@@ -21,6 +21,7 @@ import { isManager } from "../../utils/access";
 import { downloadFile } from "../../utils/saveBlob";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => {
   const line = "var(--line)";
@@ -94,7 +95,7 @@ const useStudentFilters = (students) => {
   const polos = useMemo(() => [...new Map((students || []).filter((s) => s.poloId).map((s) => [s.poloId, s.polo])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "pt-BR")), [students]);
   const tutors = useMemo(() => [...new Map((students || []).filter((s) => s.tutorId).map((s) => [s.tutorId, s.tutor])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), "pt-BR")), [students]);
   const q = search.trim().toLowerCase();
-  const filtered = (students || []).filter((s) => (!polo || String(s.poloId) === String(polo)) && (!tutor || String(s.tutorId) === String(tutor)) && (!q || String(s.name).toLowerCase().includes(q)));
+  const filtered = (students || []).filter((s) => (!polo || String(s.poloId) === String(polo)) && (!tutor || String(s.tutorId) === String(tutor)) && matchesSearch(s.name, q));
   return { polo, setPolo, tutor, setTutor, search, setSearch, polos, tutors, filtered };
 };
 

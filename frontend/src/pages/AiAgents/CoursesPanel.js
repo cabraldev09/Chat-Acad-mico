@@ -4,6 +4,7 @@ import { Scale } from "lucide-react";
 
 import api from "../../services/api";
 import { Section } from "../../components/ui";
+import { matchesSearch } from "../../utils/search";
 
 // The courses the agent talks about, each one with the format and the share of practical classes that the MEC asks for (the same the agent says and
 // the consultant sees in the grade). The rules of the team for a course are edited in the dialog.
@@ -15,7 +16,7 @@ export default function CoursesPanel({ onEditRules, onGrades, onMaterials }) {
     api.get("/grades").then(({ data }) => setGrades(data.grades || [])).catch(() => setGrades([]));
   }, []);
 
-  const list = useMemo(() => (grades || []).filter((g) => !q.trim() || String(g.courseName).toLowerCase().includes(q.trim().toLowerCase())), [grades, q]);
+  const list = useMemo(() => (grades || []).filter((g) => matchesSearch(g.courseName, q)), [grades, q]);
   const tone = (g) => (g.mec && g.mec.semPratica ? "#15803d" : "#b45309");
   return (
     <Section title="Cursos e regras do MEC" hint="Formato de cada curso e a prática presencial que o MEC exige. A IA e o consultor dizem o mesmo.">

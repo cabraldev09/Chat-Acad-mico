@@ -5,6 +5,7 @@ import { Code2, Copy, ExternalLink } from "lucide-react";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => {
   const line = theme.palette.type === "dark" ? "rgba(255,255,255,.09)" : "#e3e9f1";
@@ -48,7 +49,7 @@ const CoursePages = () => {
 
   if (!courses) return null;
   const q = search.trim().toLowerCase();
-  const shown = courses.filter((c) => !q || String(c.name).toLowerCase().includes(q)).slice(0, 60);
+  const shown = courses.filter((c) => matchesSearch(c.name, q)).slice(0, 60);
   return (
     <div>
       <div className={classes.card}>

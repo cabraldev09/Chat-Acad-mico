@@ -1,3 +1,4 @@
+import { searchSql } from "../helpers/Search";
 import { isValidCpf, maskCpf } from "../helpers/Cpf";
 import { standaloneToCrm } from "../services/ProposalServices/StandaloneToCrm";
 import { touchAnalytics } from "../services/AnalyticsServices/Realtime";
@@ -6,7 +7,7 @@ import { Request, Response } from "express";
 import { PUBLIC_DIR } from "../config/paths";
 import fs from "fs";
 import path from "path";
-import { Op } from "sequelize";
+import { Op, literal } from "sequelize";
 import { randomBytes } from "crypto";
 
 import Affiliate from "../models/Affiliate";
@@ -523,9 +524,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   if (req.query.standalone) {
     // looked up again by the name or by the CPF (digits, any part of it)
     const q = String(req.query.q || "").trim().slice(0, 80);
-    const digits = q.replace(/\D/g, "");
     const search = q
-      ? { [Op.or]: [{ recipientName: { [Op.iLike]: `%${q}%` } }, ...(digits.length >= 3 ? [{ recipientCpf: { [Op.like]: `%${digits}%` } }, { recipientPhone: { [Op.like]: `%${digits}%` } }] : [])] }
+      ? { [Op.and]: [literal(searchSql(q, ['"Proposal"."recipientName"'], ['"Proposal"."recipientCpf"', '"Proposal"."recipientPhone"']) || "true")] }
       : {};
     const own = await Proposal.findAll({
       where: { recipientName: { [Op.ne]: null }, ...(isAdminReq(req) ? {} : { createdBy: uid(req) }), ...search } as any,

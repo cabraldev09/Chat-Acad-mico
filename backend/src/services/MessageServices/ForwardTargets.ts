@@ -1,3 +1,4 @@
+import { searchSql } from "../../helpers/Search";
 import { Request } from "express";
 import { Op, literal } from "sequelize";
 
@@ -62,8 +63,7 @@ export const forwardTargets = async (req: Request, q: string, page = 1) => {
   let contacts: Array<{ id: number; name: string; number: string; profilePicUrl: string | null }> = [];
   if (search.length >= 2 && page === 1) {
     const scoped = contactScopeWhere(await connectionScopeOf(userId, role), userId);
-    const digits = search.replace(/\D/g, "");
-    const match: any = { [Op.or]: [{ name: { [Op.iLike]: `%${search}%` } }, ...(digits.length >= 4 ? [{ number: { [Op.like]: `%${digits}%` } }] : [])] };
+    const match: any = literal(searchSql(search, ['"Contact"."name"'], ['"Contact"."number"']) || "true");
     // a contact with a live conversation (even one the person does not see) is reached through that conversation, not a new one
     const free = literal(`NOT EXISTS (SELECT 1 FROM "Tickets" lt WHERE lt."contactId" = "Contact"."id" AND lt.status IN ('open', 'pending') AND lt."isHistorical" = false)`);
     const found = await Contact.findAll({

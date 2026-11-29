@@ -9,6 +9,7 @@ import InputBase from "@material-ui/core/InputBase";
 import { Check, Search, SlidersHorizontal, Users, X } from "lucide-react";
 
 import { wa } from "../chat/chatTheme";
+import { matchesSearch } from "../../utils/search";
 
 // The filters of the conversations: one panel instead of a row of cut dropdowns. Queues, attendant, connection and labels are chips and a short list, the
 // active ones are shown (and removed) under the search, and everything clears with one click. The state is the one of TicketsManager.
@@ -116,7 +117,7 @@ const FiltersPanel = ({
 }) => {
   const classes = useStyles();
   const [find, setFind] = useState("");
-  const people = useMemo(() => attendants.filter((u) => !find.trim() || String(u.name || "").toLowerCase().includes(find.trim().toLowerCase())), [attendants, find]);
+  const people = useMemo(() => attendants.filter((u) => matchesSearch(u.name, find)), [attendants, find]);
   const toggleQueue = (id) => onQueues(selectedQueueIds.includes(id) ? selectedQueueIds.filter((x) => x !== id) : [...selectedQueueIds, id]);
   return (
     <>

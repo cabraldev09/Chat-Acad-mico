@@ -43,6 +43,7 @@ import whatsBackground from "../../assets/wa-background.png";
 import whatsBackgroundDark from "../../assets/wa-background-dark.png";
 import { wa, dayLabel, clock, friendlyBody } from "../chat/chatTheme";
 import { initialsOf } from "../../utils/avatar";
+import { matchesSearch } from "../../utils/search";
 
 // the day and the time of a message, in full (shown when the pointer is over its time)
 const fullDate = (date) => new Date(date).toLocaleString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -762,7 +763,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   // ------------------------------------------------------------ in-chat search
   const term = searchTerm.trim().toLowerCase();
   const matchIds = term
-    ? messagesList.filter((m) => !m.isDeleted && (m.body || "").toLowerCase().includes(term)).map((m) => m.id)
+    ? messagesList.filter((m) => !m.isDeleted && matchesSearch(m.body, term)).map((m) => m.id)
     : [];
   const matchKey = matchIds.join(",");
 

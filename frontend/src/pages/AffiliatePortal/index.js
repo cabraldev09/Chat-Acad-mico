@@ -15,6 +15,7 @@ import ArtLibrary from "./ArtLibrary";
 import { Funnel, ShareBar } from "./HomeParts";
 import heroStudent from "../../assets/brand/aluna.webp";
 import "./central.css";
+import { matchesSearch } from "../../utils/search";
 
 // Public page of one affiliate: no login, no cookies. The token in the address is the access. It never shows prices.
 const API = String(getBackendUrl() || "").replace(/\/+$/, "");
@@ -228,7 +229,7 @@ const AffiliatePortal = ({ match }) => {
     return materials.filter(
       (m) => (kind === "all" || m.kind === kind) &&
         (colFilter === "all" || (colFilter === "none" ? !m.collection : m.collection === colFilter)) &&
-        (!q || `${m.title} ${m.description || ""} ${m.copyText || ""} ${m.course?.name || ""}`.toLowerCase().includes(q))
+        matchesSearch([m.title, m.description, m.copyText, m.course?.name], q)
     );
   }, [materials, query, kind, colFilter]);
 
@@ -418,7 +419,7 @@ const AffiliatePortal = ({ match }) => {
             <div key={g.modality}>
               <p className="ca-help">{FORMAT_NOTE[g.modality] || ""}</p>
               <div className="ca-courses">
-                {g.courses.filter((c) => !query.trim() || c.name.toLowerCase().includes(query.trim().toLowerCase())).map((c) => (
+                {g.courses.filter((c) => matchesSearch(c.name, query)).map((c) => (
                   <div className="ca-course" key={c.id}>
                     <div><strong>{c.name}</strong><small>{c.semesters} semestres ({c.semesters / 2} anos){c.category ? ` · ${c.category.replace("Graduação - ", "")}` : ""}</small></div>
                     <button type="button" className="ca-btn" title="Indicar alguém para este curso" onClick={() => setSheet({ course: c.id })}><UserPlus size={15} /></button>
