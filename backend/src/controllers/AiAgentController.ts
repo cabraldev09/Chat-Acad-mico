@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { asksCourseList, FOLDER_CAPTION } from "../services/CommercialServices/CourseFolder";
 import AiAgent from "../models/AiAgent";
 import Institution from "../models/Institution";
 import { defaultInstitution, legacyInstitutionId } from "../helpers/Institution";
@@ -511,6 +512,12 @@ export const test = async (req: Request, res: Response): Promise<Response> => {
     .filter((m: any) => m && ["user", "assistant"].includes(m.role) && String(m.content || "").trim())
     .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 2000) }));
   if (!history.length || history[history.length - 1].role !== "user") throw new AppError("ERR_AI_NO_HISTORY");
+  // a question for the list of courses ("quais voces ten?") is answered in production with the folder and the question of the area,
+  // without the model (RunInboundAutomation folderFirst); the tester shows the same, so what is seen here is what the lead receives
+  const lastUserText = String(history[history.length - 1].content || "");
+  if (asksCourseList(lastUserText) && !history.some((m: any) => m.role === "assistant" && String(m.content).includes(FOLDER_CAPTION))) {
+    return res.json({ text: `[folder com todos os cursos enviado]\n\n${FOLDER_CAPTION}`, folder: true, handoff: false, unknown: false, sources: [], tools: [], collected: req.body?.collected || {}, tokens: 0 });
+  }
   try {
     const result = await respond(agent, {
       ticket: null,
