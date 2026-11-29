@@ -34,6 +34,8 @@
   --shadow-hover: 0 8px 24px -10px rgba(15, 23, 42, 0.22);
 }
 :root[data-theme="dark"] {
+  --flow-note-bg: #3b3514;
+  --flow-note-text: #f3e6a6;
   --surface: #161717;
   --surface-2: #1d1f1f;
   --surface-3: #242626;
@@ -92,6 +94,8 @@
   --ui-t: 0.2s var(--ease-out);
 }
 :root[data-theme="dark"] {
+  --flow-note-bg: #3b3514;
+  --flow-note-text: #f3e6a6;
   --ui-border: #1b2a42;
   --ui-surface: #0c1627;
   --ui-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../src/models/ChatbotNode", () => ({ default: {} }));
 
-import { inventedCourse, notOfferedWords } from "../../../src/services/CommercialServices/InventedCourse";
+import { inventedCourse, notOfferedWords, asksWhatYouHave, mentionsCourse } from "../../../src/services/CommercialServices/InventedCourse";
 
 // What the agent said to a real lead: two health courses the institution does not offer, with a format made up.
 const catalog = [
@@ -174,3 +174,19 @@ describe("the commercial intent: price and immediate enrollment", () => {
   });
 });
 
+
+describe("the list of courses asked without the word 'cursos', typed fast", () => {
+  it("'quais voces ten?' and its variations ask for the list", () => {
+    ["quais voces ten?", "quais vcs tem", "o que vocês têm?", "quais as opções?", "tem o que?", "quais tem"].forEach(q =>
+      expect(asksWhatYouHave(q), q).toBe(true));
+  });
+  it("a question about price, scholarship or place is another question", () => {
+    ["quais vocês tem de bolsa?", "quais vcs tem de valor", "oi", "quero administração"].forEach(q => expect(asksWhatYouHave(q), q).toBe(false));
+    expect(asksForCourses("quais voces ten?")).toBe(true);
+  });
+  it("the course named by the person is told apart from one the model listed by itself", () => {
+    expect(mentionsCourse("vocês têm psicologia?", "Psicologia")).toBe(true);
+    expect(mentionsCourse("quais voces ten?", "Psicologia")).toBe(false);
+    expect(mentionsCourse("tem psicologia a distancia", "Psicologia")).toBe(true);
+  });
+});
