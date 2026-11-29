@@ -166,7 +166,11 @@ const Recovery = () => {
     { key: "parados", label: "Parados (7+ dias)" },
     { key: "desistiram", label: "Desistiram" },
     { key: "confirmar", label: "Matrículas a confirmar" },
+    { key: "esquecidos", label: "Esquecidos" },
+    { key: "qualificados", label: "Qualificados" },
   ];
+  // the last two come from the reading of the copied conversations: leads still open in the funnel, to be answered or moved forward
+  const fromReading = tab === "esquecidos" || tab === "qualificados";
   const reading = data && data.reading;
   const STOP = {
     no_api_key: "parada: falta a chave da IA em um agente",
@@ -182,7 +186,7 @@ const Recovery = () => {
   return (
     <MainContainer>
       <BoardHead title="Recuperação" sub="Leads parados há 7 dias ou mais, os que desistiram e as matrículas que a leitura achou, com o que ficou pendente.">
-        {manager && tab !== "confirmar" && <Button variant="contained" disableElevation disabled={listing || !items.length} onClick={toCampaign} style={{ background: "#fff", color: "#0b4279" }}>{listing ? "Criando a lista…" : picked.length ? `Criar campanha com ${picked.length} ${picked.length === 1 ? "selecionado" : "selecionados"}` : `Criar campanha com esta lista (${items.length})`}</Button>}
+        {manager && tab !== "confirmar" && !fromReading && <Button variant="contained" disableElevation disabled={listing || !items.length} onClick={toCampaign} style={{ background: "#fff", color: "#0b4279" }}>{listing ? "Criando a lista…" : picked.length ? `Criar campanha com ${picked.length} ${picked.length === 1 ? "selecionado" : "selecionados"}` : `Criar campanha com esta lista (${items.length})`}</Button>}
       </BoardHead>
       <div className={classes.filters}>
         {manager && (
@@ -195,7 +199,7 @@ const Recovery = () => {
           {((data && data.objections) || []).map((o) => (<MenuItem key={o.key} value={o.key}>{`${o.label} (${o.n})`}</MenuItem>))}
         </TextField>
       </div>
-      {data && tab !== "confirmar" && data.reasons.length > 0 && (
+      {data && tab !== "confirmar" && !fromReading && data.reasons.length > 0 && (
         <div className={classes.reasons} role="group" aria-label="Motivo">
           <button type="button" className={`${classes.reason} ${!reason ? classes.reasonOn : ""}`} aria-pressed={!reason} onClick={() => setReason("")}>Todos {data.total}</button>
           {data.reasons.map((r) => (
@@ -254,7 +258,7 @@ const Recovery = () => {
       )}
       {!failed && (
         <div className={`${classes.scroll} dash-scope gv-plain`}>
-          {manager && tab !== "confirmar" && items.length > 0 && (
+          {manager && tab !== "confirmar" && !fromReading && items.length > 0 && (
             <div className={classes.pick}>
               <Checkbox className={classes.check} size="small" color="primary" inputProps={{ "aria-label": "Selecionar todos desta lista" }}
                 checked={picked.length > 0 && picked.length === items.length} indeterminate={picked.length > 0 && picked.length < items.length}
@@ -263,20 +267,21 @@ const Recovery = () => {
               {picked.length > 0 && <Button size="small" onClick={() => setPicked([])}>Limpar</Button>}
             </div>
           )}
-          <GlowPanel id="recovery" title={`${(TABS.find((t) => t.key === tab) || TABS[0]).label}${data ? ` (${items.length})` : ""}`} sub={tab === "confirmar" ? "A leitura achou sinais de matrícula. Confira o RGM, a data e o polo e confirme: nada é matriculado sozinho." : "Em ordem, da conversa mais antiga para a mais nova. O resumo vem da leitura da conversa."}>
+          <GlowPanel id="recovery" title={`${(TABS.find((t) => t.key === tab) || TABS[0]).label}${data ? ` (${items.length})` : ""}`} sub={tab === "confirmar" ? "A leitura achou sinais de matrícula. Confira o RGM, a data e o polo e confirme: nada é matriculado sozinho." : tab === "esquecidos" ? "O cliente falou por último e ninguém respondeu. Comece pela conversa mais antiga." : tab === "qualificados" ? "Em andamento, já qualificados ou com proposta: os mais perto da matrícula." : "Em ordem, da conversa mais antiga para a mais nova. O resumo vem da leitura da conversa."}>
             {!data && <div className="pk pk-skel" style={{ height: 120 }} aria-hidden="true" />}
             {data && items.length === 0 && <EmptyNote>{tab === "confirmar" ? "Nenhuma matrícula a confirmar." : `Nenhum lead nesta lista${reason || objection ? " com esse filtro" : ""}.`}</EmptyNote>}
             <div className="gv-rowlist">
               {items.map((l) => (
                 <div key={l.id} className="gv-item">
-                  {manager && tab !== "confirmar" && (
+                  {manager && tab !== "confirmar" && !fromReading && (
                     <Checkbox className={classes.check} size="small" color="primary" checked={picked.includes(l.id)} onChange={() => togglePick(l.id)} inputProps={{ "aria-label": `Selecionar ${l.name}` }} />
                   )}
                   <Person name={l.name} src={l.profilePicUrl} />
                   <div className="gv-item-main">
                     <b>
                       {l.name}
-                      {l.tab !== "confirmar" && <span className="gv-tag" data-tone={l.stageType === "lost" ? "bad" : "warn"}>{l.reason || "Sem motivo"}</span>}
+                      {(l.tab === "esquecidos" || l.tab === "qualificados") && <span className="gv-tag">{l.stageName}</span>}
+                      {l.tab !== "confirmar" && l.tab !== "esquecidos" && l.tab !== "qualificados" && <span className="gv-tag" data-tone={l.stageType === "lost" ? "bad" : "warn"}>{l.reason || "Sem motivo"}</span>}
                       {l.tab !== "confirmar" && l.objectionLabel && <span className="gv-tag">Objeção: {l.objectionLabel}</span>}
                     </b>
                     <small>
@@ -301,7 +306,7 @@ const Recovery = () => {
                         <Button size="small" variant="contained" color="primary" disableElevation disabled={busy === l.id} onClick={() => setEnrolling(l)}>Confirmar matrícula</Button>
                         <Button size="small" disabled={busy === l.id} onClick={() => act(l.id, "nao_matricula")}>Não é matrícula</Button>
                       </>
-                    ) : (
+                    ) : l.tab === "esquecidos" || l.tab === "qualificados" ? null : (
                       <>
                         <Button size="small" variant="contained" color="primary" disableElevation disabled={busy === l.id} onClick={() => act(l.id, "voltar")}>{tab === "parados" ? "Retomar" : "Voltar ao funil"}</Button>
                         <Button size="small" disabled={busy === l.id} onClick={() => act(l.id, "descartar")}>Não recuperar</Button>

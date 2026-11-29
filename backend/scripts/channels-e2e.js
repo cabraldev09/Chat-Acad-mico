@@ -9474,16 +9474,22 @@ const postMeta = (id, payload, secret, badSig) => {
       // a colleague saved with the job ("Coordenador") who passes the record of a student: never a lead, never an enrollment to confirm
       const H = copied("Douglas Coordenador Leitura", "5569955550018", [[true, "Nome: Izabela Teste Pereira Cpf: 529.982.247-25 Inscrição: 266188360 Curso: Letras"], [false, "Já fiz a matrícula dela, coloquei no grupo"], [true, "Valeu"]]);
       sql(`UPDATE Tickets SET lastMessageAt = NOW() - INTERVAL '120 days' WHERE id=${Old.t}`);
+      // Quel: asked for the proposal and the consultant answered yesterday: "Qualificados" (in progress, at the proposal, nothing late)
+      const Q = copied("Quel Qualificada Leitura", "5569955550019", [[false, "Quero saber do curso de Pedagogia"], [true, "Te mando a proposta amanha"]]);
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' WHERE ticketId=${Q.t}`);
       // the catch-up of the first sync already made a lead for Ana, waiting in "Novos para conferir"
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
       assert((await http.get("/crm/triage", asUser(uTok))).data.items.some(i => String(i.id) === leadA), "the lead of the catch-up should be waiting before the reading");
       sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
       const run = (await http.post("/readings/run", {}, auth())).data;
-      assert(run.read >= 6, `readings ${JSON.stringify(run)}`);
+      assert(run.read >= 7 && run.skipped >= 1, `readings ${JSON.stringify(run)}`);
       // what went to the model is masked: no name, no RGM, no phone
       const sent = (anthropic.readingTexts || []).join(" ");
       assert(!/7654321|Bia Matriculada|Dani Desistiu|5569955550/.test(sent), "personal data went to the model");
+      // the local filter: the chat of friends (no word of a sale) never reaches the model and is closed by the rule, costing nothing
+      assert(!/churrasco/.test(sent), "a conversation with no sale went to the model");
+      assert(sql(`SELECT CONCAT(doneBy,'|',result) FROM ConversationReadings WHERE kind='importacao' AND ticketId=${E.t}`) === 'regra|{"action":"sem_sinal"}', "the friend was not closed by the rule");
       assert(!/Izabela|Teste Pereira|266188360/.test(sent) && /OUTRA PESSOA/.test(sent), "the name of a third person went to the model");
       // the colleague: no lead in the funnel, no task, no enrollment to confirm, and the contact is "Equipe" now
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId=${H.c} AND isHistorical=false`) === "0", "a colleague became a lead");
@@ -9513,6 +9519,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT CONCAT(COALESCE(rgmSuggested,''),'|',CASE WHEN enrolledAtSuggested IS NULL THEN 0 ELSE 1 END) FROM Leads WHERE id=${b[0]}`) === "7654321|1", "no RGM or date suggested for Bia");
       // one notice for the owner of the number, pointing to Recuperação
       assert(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${u.id} AND kind='reading'`) === "1", "the owner should get one notice");
+      // the notice says the situations: Ana (the client asked last) is forgotten, Quel is qualified, Fabi is a follow-up, Dani gave up
+      const noticeTitle = sql(`SELECT title FROM Notifications WHERE userId=${u.id} AND kind='reading'`);
+      assert(/1 qualificado\b/.test(noticeTitle) && /1 pronto para follow-up/.test(noticeTitle) && /1 esquecido\b/.test(noticeTitle) && /1 perdido\b/.test(noticeTitle) && /2 matrículas a confirmar/.test(noticeTitle), `notice ${noticeTitle}`);
       // Recuperação: the consultant sees Dani with the reason and the objection; another consultant does not
       const rec = (await http.get("/crm/recovery", asUser(uTok))).data;
       const item = rec.items.find(i => String(i.id) === d[0]);
@@ -9526,6 +9535,11 @@ const postMeta = (id, payload, secret, badSig) => {
       const bia = rec.items.find(i => String(i.id) === b[0]);
       assert(bia && bia.tab === "confirmar" && bia.rgmSuggested === "7654321" && rec.tabs.confirmar >= 2, `Bia is not to confirm ${JSON.stringify(bia)}`);
       assert(rec.reading === null, "a consultant saw the status of the reading");
+      // the two lists of the reading: Ana is "Esquecidos" (still open in the funnel), Quel is "Qualificados"; Fabi stays only in "Parados"
+      const ana = rec.items.find(i => String(i.id) === leadA);
+      const quel = rec.items.find(i => i.name === "Quel Qualificada Leitura");
+      assert(ana && ana.tab === "esquecidos" && quel && quel.tab === "qualificados" && rec.tabs.esquecidos === 1 && rec.tabs.qualificados === 1, `the lists of the reading ${JSON.stringify(rec.tabs)} ${JSON.stringify(ana)}`);
+      assert(rec.items.filter(i => i.name === "Fabi Parada Leitura").length === 1, "Fabi is in two lists");
       const st = (await http.get("/crm/recovery", auth())).data.reading;
       assert(st && st.done >= 6 && st.stopped === null && st.total >= st.done && st.readingNow === false, `reading status ${JSON.stringify(st)}`);
       // "Não é matrícula": Caio back to the funnel, the suggestion cleared
@@ -9535,20 +9549,21 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.post("/users", { name: "Outro Consultor Leitura", email: "leitura2@x.com", password: "senha123", role: "consultor" }, auth());
       const otherTok = (await http.post("/auth/login", { email: "leitura2@x.com", password: "senha123" })).data.token;
       assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === d[0]), "another consultant sees the recovery of someone else");
+      assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === leadA), "another consultant sees the forgotten of someone else");
       assert((await http.post(`/leads/${d[0]}/recovery`, { action: "voltar" }, asUser(otherTok))).status === 403, "another consultant acted on the lead");
       // "Como você atende": the evaluation each reading wrote, added up per consultant. Ana was read without it (as before this existed):
-      // 5 leads read, 4 evaluated, 2 enrolled (Bia and Caio). The consultant sees only themself, whatever userId says.
+      // 6 leads read (Quel too, without evaluation), 4 evaluated, 2 enrolled (Bia and Caio). The consultant sees only themself.
       const coachMine = (await http.get("/analytics/reading-coaching", { params: { userId: 1 }, ...asUser(uTok) })).data;
       assert(coachMine.scope === "mine" && coachMine.team === null && coachMine.consultants.length === 1 && coachMine.consultants[0].userId === u.id, `the consultant saw someone else ${JSON.stringify(coachMine).slice(0, 300)}`);
       const cm = coachMine.consultants[0];
-      assert(cm.read === 5 && cm.evaluated === 4 && cm.enrolled === 2 && cm.conversion === 40, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
+      assert(cm.read === 6 && cm.evaluated === 4 && cm.enrolled === 2 && cm.conversion === 33.3, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
       assert(cm.notes.tecnica.avg === 7 && cm.notes.persuasao.avg === 6 && cm.notes.negociacao.avg === 6 && cm.notes.ortografia.avg === 8.3 && cm.notes.agilidade.avg === 6.5, `the notes ${JSON.stringify(cm.notes)}`);
       assert(cm.sentGrade.pct === 50 && cm.sentProposal.pct === 75 && cm.followUp.pct === 50, `the rates ${JSON.stringify([cm.sentGrade, cm.sentProposal, cm.followUp])}`);
       assert(cm.transfers === 1 && cm.showedCompletion.pct === 0 && cm.showedSubjects.pct === 0, `the transfers ${JSON.stringify([cm.transfers, cm.showedCompletion, cm.showedSubjects])}`);
       assert(cm.improve[0].code === "followup" && cm.improve[0].n === 3 && cm.improve[0].label && cm.improve[0].how && !cm.improve.some(i => i.code === "codigo_inventado"), `the points to improve ${JSON.stringify(cm.improve)}`);
       const negotiating = cm.whyNot.find(w => w.reason === "Ainda em negociação");
       const price = cm.whyNot.find(w => w.reason === "Preço / mensalidade");
-      assert(negotiating && negotiating.n === 2 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
+      assert(negotiating && negotiating.n === 3 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
       assert(!/Dani|5569955550/.test(JSON.stringify(coachMine)), "personal data in the evaluation");
       // another consultant reads only themself (nothing of the first), even asking for them
       const coachOther = (await http.get("/analytics/reading-coaching", { params: { userId: u.id }, ...asUser(otherTok) })).data;
