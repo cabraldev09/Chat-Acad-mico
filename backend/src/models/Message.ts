@@ -84,6 +84,10 @@ class Message extends Model<Message> {
   @Column
   starred: boolean;
 
+  // who wrote it (helpers/MessageAuthor): a person, 0 for the system, empty when unknown
+  @Column
+  authorUserId: number;
+
   @Column(DataType.TEXT)
   reactions: string;
 

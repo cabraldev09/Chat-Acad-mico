@@ -6,7 +6,7 @@ import { getSetting } from "../../helpers/AppSettings";
 import { dayBounds } from "../../helpers/AppTime";
 import { OBJECTION_TYPES } from "../CommercialServices/Rules";
 import { logger } from "../../utils/logger";
-import { consultantWhere, rows, VALID_TICKET } from "./AnalyticsService";
+import { consultantWhere, rows, VALID_TICKET, CUSTOMER_TICKET } from "./AnalyticsService";
 
 // Once a day the AI reads the conversations the consultants had that day and writes down, for each one, the objections the lead raised
 // (and whether the consultant answered them), the steps of the sales process where the consultant had trouble and the ones skipped.
@@ -76,10 +76,11 @@ export const reviewTranscript = (msgs: any[], names: string[]): string =>
 // the conversations of the consultants with a human message on that day, not reviewed yet (most messages first)
 export const reviewCandidates = async (day: string, limit: number) => {
   const { start, end } = dayBounds(day);
-  return rows(`SELECT o.ticketId, MAX(o.userId) AS userId, COUNT(*) AS n FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId JOIN Users u ON u.id = o.userId
-    WHERE o.status = 'sent' AND o.sentAt BETWEEN :start AND :end AND ${VALID_TICKET} AND ${consultantWhere}
-      AND NOT EXISTS (SELECT 1 FROM ConsultantReviews r WHERE r.ticketId = o.ticketId AND r.day = :day)
-    GROUP BY o.ticketId ORDER BY n DESC LIMIT :limit`, { start, end, day, limit });
+  // what the consultant wrote that day, from the system or from the phone of their number (Messages.authorUserId)
+  return rows(`SELECT hm.ticketId, MAX(hm.authorUserId) AS userId, COUNT(*) AS n FROM Messages hm JOIN Tickets t ON t.id = hm.ticketId JOIN Users u ON u.id = hm.authorUserId
+    WHERE hm.fromMe = true AND hm.isDeleted = false AND hm.authorUserId > 0 AND hm.createdAt BETWEEN :start AND :end AND ${CUSTOMER_TICKET} AND ${consultantWhere}
+      AND NOT EXISTS (SELECT 1 FROM ConsultantReviews r WHERE r.ticketId = hm.ticketId AND r.day = :day)
+    GROUP BY hm.ticketId ORDER BY n DESC LIMIT :limit`, { start, end, day, limit });
 };
 
 export interface ReviewRun { reviewed: number; skipped: number; failed: number; stoppedByBudget: boolean; reason?: string }

@@ -1,4 +1,6 @@
 import { takePendingAck } from "../../helpers/PendingAcks";
+import { SYSTEM_AUTHOR, takeAuthor } from "../../helpers/MessageAuthor";
+import { startsWithBotMark } from "../../helpers/BotMark";
 import { Op } from "sequelize";
 import { getIO } from "../../libs/socket";
 import Message from "../../models/Message";
@@ -23,6 +25,8 @@ interface MessageData {
   quotedMsgId?: string;
   createdAt?: Date;
   isForwarded?: boolean;
+  // who wrote it (helpers/MessageAuthor): a person, or 0 for the system; left out, it is worked out below
+  authorUserId?: number | null;
 }
 interface Request {
   messageData: MessageData;
@@ -35,8 +39,15 @@ const CreateMessageService = async ({
   // (a message the system stores right after sending, and then again when the connection reports it, is the same message: the second pass changes the screens, not the counters, lessons and webhooks)
   let already = false;
   if (messageData.id) {
-    const current = await Message.findByPk(messageData.id, { attributes: ["id", "ack"] });
+    const current = await Message.findByPk(messageData.id, { attributes: ["id", "ack", "authorUserId"] });
     already = !!current;
+    // the author: what the sender said, else what a send of the system left (the phone's report came first), else what is already
+    // stored; a message typed on the phone of a WhatsApp by QR Code is of the owner of the number (decided after the insert)
+    if (messageData.fromMe && messageData.authorUserId === undefined) {
+      const sent = takeAuthor(messageData.id);
+      if (sent !== null) messageData.authorUserId = sent;
+      else if (current && current.authorUserId !== null && current.authorUserId !== undefined) messageData.authorUserId = current.authorUserId;
+    }
     if (current && (current.ack || 0) > (messageData.ack || 0)) {
       messageData.ack = current.ack;
     }
@@ -46,7 +57,18 @@ const CreateMessageService = async ({
   if (early !== null && (early < 0 || early > (messageData.ack || 0))) messageData.ack = early;
   // a reply to a message that is not in our history (older than what was synced) would break the insert and lose the reply itself: it is saved without the quote
   if (messageData.quotedMsgId && !(await Message.count({ where: { id: messageData.quotedMsgId } }))) messageData.quotedMsgId = undefined;
+  if (messageData.fromMe && messageData.authorUserId === undefined && startsWithBotMark(messageData.body)) messageData.authorUserId = SYSTEM_AUTHOR;
   await Message.upsert(messageData);
+  // a conversation copied from the phone that goes on (a message of now, not the history of the copy): it is a live conversation again,
+  // so it counts in the screens and the statistics like any other
+  if (!already && (!messageData.createdAt || +new Date(messageData.createdAt) > Date.now() - 15 * 60000)) {
+    await Ticket.update({ isHistorical: false } as any, { where: { id: messageData.ticketId, isHistorical: true } as any });
+  }
+  if (messageData.fromMe && messageData.authorUserId === undefined) {
+    const t = await Ticket.findByPk(messageData.ticketId, { attributes: ["id", "whatsappId"] });
+    const w = t?.whatsappId ? await Whatsapp.findByPk(t.whatsappId, { attributes: ["id", "channel", "ownerId"] }) : null;
+    if (w && w.channel === "whatsapp" && w.ownerId) await Message.update({ authorUserId: w.ownerId } as any, { where: { id: messageData.id, authorUserId: null } as any });
+  }
 
   const message = await Message.findByPk(messageData.id, {
     include: [

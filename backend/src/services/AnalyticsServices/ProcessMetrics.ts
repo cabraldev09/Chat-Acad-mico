@@ -1,7 +1,7 @@
 import CopilotSnapshot from "../../models/CopilotSnapshot";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
-import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION } from "./AnalyticsService";
+import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION, humanSent } from "./AnalyticsService";
 
 // How each consultant works the sales process, for the management: conversations, messages, audios and grades, how much of the
 // process the conversations went through and where the leads stopped, the leads by stage and the stage moves. Same period rules
@@ -51,12 +51,11 @@ export const processMetrics = async (users: Array<{ id: number; name: string }>,
   const rep = { ids, from: period.start, to: period.end };
   const set = (key: keyof ProcessRow) => (r: any) => { const m = out.get(Number(r.userId)); if (m) (m as any)[key] = Number(r.n || 0); };
 
-  // what the person sent (the outbox holds the real author), and the audios among them
-  const sends = `FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND ${VALID_TICKET}`;
-  (await rows(`SELECT o.userId, COUNT(*) AS n ${sends} GROUP BY o.userId`, rep)).forEach(set("messagesSent"));
-  (await rows(`SELECT o.userId, COUNT(DISTINCT o.ticketId) AS n ${sends} GROUP BY o.userId`, rep)).forEach(set("conversations"));
-  (await rows(`SELECT o.userId, COUNT(*) AS n FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId JOIN Messages m ON m.id = o.providerMsgId
-    WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND m.mediaType IN ${AUDIO} AND ${VALID_TICKET} GROUP BY o.userId`, rep)).forEach(set("audiosSent"));
+  // what the person wrote (from the system or the phone of their number, AnalyticsService.humanSent), and the audios among them
+  const sends = humanSent();
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(*) AS n ${sends} GROUP BY hm.authorUserId`, rep)).forEach(set("messagesSent"));
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(DISTINCT hm.ticketId) AS n ${sends} GROUP BY hm.authorUserId`, rep)).forEach(set("conversations"));
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(*) AS n ${sends} AND hm.mediaType IN ${AUDIO} GROUP BY hm.authorUserId`, rep)).forEach(set("audiosSent"));
   // what the leads sent in the conversations the person holds
   const received = `FROM Messages m JOIN Tickets t ON t.id = m.ticketId WHERE m.fromMe = false AND t.userId IN (:ids) AND m.createdAt BETWEEN :from AND :to AND ${VALID_TICKET}`;
   (await rows(`SELECT t.userId, COUNT(*) AS n ${received} GROUP BY t.userId`, rep)).forEach(set("messagesReceived"));
