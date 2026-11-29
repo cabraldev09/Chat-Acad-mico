@@ -249,6 +249,8 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 									try {
 										await api.put(`/contacts/${contact.id}/relation`, { relation: next });
 										toast.success(next === "customer" ? "Voltou a ser tratado como cliente." : "Fora do funil e das estatísticas.");
+										// the copilot of the open conversation follows the choice (no sales process for a friend or the team)
+										window.dispatchEvent(new Event("copilotRefresh"));
 									} catch (err) {
 										setRelation(before);
 										toastError(err);
