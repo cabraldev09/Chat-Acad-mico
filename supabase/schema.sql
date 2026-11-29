@@ -2668,7 +2668,8 @@ CREATE TABLE public."Messages" (
     "mediaPurgedAt" timestamp with time zone,
     "bodyPurgedAt" timestamp with time zone,
     "transcribeTriedAt" timestamp with time zone,
-    "isForwarded" boolean DEFAULT false NOT NULL
+    "isForwarded" boolean DEFAULT false NOT NULL,
+    "authorUserId" integer
 );
 
 
@@ -6592,6 +6593,13 @@ CREATE INDEX marketing_spends_month_source ON public."MarketingSpends" USING btr
 
 
 --
+-- Name: messages_author_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX messages_author_created ON public."Messages" USING btree ("authorUserId", "createdAt") WHERE ("fromMe" = true);
+
+
+--
 -- Name: messages_contact_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8566,6 +8574,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270107000001-proposal-recipient-co
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270107000001-reading-recovery-fields.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270108000001-proposal-crm-owner.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000001-proposal-recipient-contact-id.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000002-message-author.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000003-proposal-disclaimer-student.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).

@@ -8921,6 +8921,28 @@ const postMeta = (id, payload, secret, badSig) => {
       view = (await http.get(`/tickets/${tid}/copilot`, auth())).data;
       assert(view.aiAvailable && view.current === "custom_test" && view.suggestion.text === custom.message, "edited process not reflected");
     });
+    await test("what the consultant types on the phone of their WhatsApp by QR Code is their work: the author of the message, the statistics, and a copied conversation that goes on is live again", async () => {
+      await http.post("/users", { name: "Consultora Celular", email: "celular@x.com", password: "senha123", role: "consultor" }, auth());
+      const tok = (await http.post("/auth/login", { email: "celular@x.com", password: "senha123" })).data.token;
+      const me = Number(sql(`SELECT id FROM Users WHERE email='celular@x.com'`));
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp da Consultora Celular", channel: "whatsapp", ownerId: me }, auth())).data;
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
+        const C=require("./dist/services/MessageServices/CreateMessageService").default;
+        const contact=await Contact.create({name:"Lead do Celular",number:"5569955558801",channel:"whatsapp"});
+        const ticket=await Ticket.create({contactId:contact.id,whatsappId:${qr.id},status:"open",userId:${me},segment:"sales",isGroup:false,isHistorical:true});
+        await Message.create({id:"cel-old-1",ticketId:ticket.id,contactId:contact.id,fromMe:false,body:"Oi, quero saber de Pedagogia",mediaType:"chat",createdAt:new Date(Date.now()-20*86400000)});
+        await C({messageData:{id:"cel-1",ticketId:ticket.id,body:"Oi! Te mando a grade agora",fromMe:true,read:true,mediaType:"chat"}});
+        await C({messageData:{id:"cel-bot",ticketId:ticket.id,body:"\u200eMensagem automática",fromMe:true,read:true,mediaType:"chat"}});
+        await C({messageData:{id:"cel-sys",ticketId:ticket.id,body:"Lembrete da campanha",fromMe:true,read:true,mediaType:"chat",authorUserId:0}});
+        console.log("FIXTURE"+JSON.stringify({ticketId:ticket.id}));`).split("\n").find(l => l.startsWith("FIXTURE")).slice(7));
+      assert(sql(`SELECT string_agg(CONCAT(id,'=',COALESCE(authorUserId::text,'null')), ',' ORDER BY id) FROM Messages WHERE id IN ('cel-1','cel-bot','cel-sys')`) === `cel-1=${me},cel-bot=0,cel-sys=0`, "the authors of the messages");
+      assert(sql(`SELECT CASE WHEN isHistorical THEN 1 ELSE 0 END FROM Tickets WHERE id=${fx.ticketId}`) === "0", "the copied conversation that went on is still historical");
+      const m = (await http.get("/analytics/me", { params: { range: "today" }, ...asUser(tok) })).data.metrics;
+      assert(m.messagesSent === 1 && m.attendances === 1 && m.peopleContacted === 1, `the phone work is not in the statistics ${JSON.stringify(m)}`);
+      // 20 days with nothing and then a message of the consultant: a conversation taken up again
+      assert(m.reactivated === 1, `taken up again ${m.reactivated}`);
+    });
     await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
       const fx = JSON.parse(inDb(`
         const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
@@ -9782,6 +9804,8 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, mediaUrl, transcript, ack, createdAt, updatedAt) VALUES ('rev-${ticketId}-a1', ${ticketId}, ${contactId}, 'rev-a1.ogg', false, true, 'audio', 'rev-a1.ogg', 'Pedro de novo, também queria saber da bolsa, meu email pedro@exemplo.com', 1, NOW() - INTERVAL '5 minutes', NOW())`);
       sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, mediaUrl, ack, createdAt, updatedAt) VALUES ('rev-${ticketId}-a2', ${ticketId}, ${contactId}, 'rev-a2.ogg', false, true, 'audio', 'rev-a2.ogg', 1, NOW() - INTERVAL '4 minutes', NOW())`);
       sql(`INSERT INTO OutboundMessages (ticketId, userId, clientKey, payload, status, attempts, sentAt, providerMsgId, createdAt, updatedAt) VALUES (${ticketId}, ${u.id}, 'rev-${ticketId}', '{}', 'sent', 1, NOW(), 'rev-${ticketId}-1', NOW(), NOW())`);
+      // the author of what the consultant wrote (Messages.authorUserId): what the review and the statistics count
+      sql(`UPDATE Messages SET authorUserId=${u.id} WHERE ticketId=${ticketId} AND fromMe=true`);
       // without an OpenAI agent nothing is read and nothing is spent
       const none = await http.post("/analytics/coaching/run", {}, auth());
       assert(none.status === 200 && none.data.reason === "no_openai_agent" && none.data.reviewed === 0, `run without agent ${JSON.stringify(none.data)}`);

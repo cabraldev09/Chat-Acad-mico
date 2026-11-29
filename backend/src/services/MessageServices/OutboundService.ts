@@ -112,11 +112,11 @@ export const processOutbound = async (id: number): Promise<void> => {
       const medias = payload.medias as OutboundMedia[];
       for (let i = 0; i < medias.length; i += 1) {
         // eslint-disable-next-line no-await-in-loop
-        const sent = await SendWhatsAppMedia({ media: medias[i] as any, ticket, body: (medias[i].caption || "").trim() || undefined, deliveryKey: `outbound:${row.id}:${i}`, kind: medias[i].kind });
+        const sent = await SendWhatsAppMedia({ media: medias[i] as any, ticket, body: (medias[i].caption || "").trim() || undefined, deliveryKey: `outbound:${row.id}:${i}`, kind: medias[i].kind, authorUserId: row.userId });
         providerId = sent?.id || providerId;
       }
     } else {
-      const sent = await SendWhatsAppMessage({ body: payload.body, ticket, quotedMsg: quotedMsg || undefined, deliveryKey: `outbound:${row.id}` });
+      const sent = await SendWhatsAppMessage({ body: payload.body, ticket, quotedMsg: quotedMsg || undefined, deliveryKey: `outbound:${row.id}`, authorUserId: row.userId });
       providerId = sent?.id;
     }
     // only a row still in "sending" changes (the sweep may have reported it meanwhile)

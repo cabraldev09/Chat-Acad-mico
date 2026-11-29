@@ -1,3 +1,4 @@
+import { startsWithBotMark } from "../../helpers/BotMark";
 import Whatsapp from "../../models/Whatsapp";
 import Ticket from "../../models/Ticket";
 import Message from "../../models/Message";
@@ -205,6 +206,8 @@ export const importHistory = async (
             // message look like the group's own); in a conversation with one person, that person
             contactId: m.fromMe ? undefined : (m.author && people.get(`${m.author.number}|${m.author.lid || ""}`)) || (chat.isGroup ? null : contact.id),
             isForwarded: !!m.forwarded,
+            // what the owner of the number typed on the phone is their work (the statistics count it on its own day)
+            ...(m.fromMe && connection.ownerId && !startsWithBotMark(m.body) ? { authorUserId: connection.ownerId } : {}),
             createdAt: new Date(m.timestamp * 1000)
           })) as any,
           { ignoreDuplicates: true }

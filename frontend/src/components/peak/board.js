@@ -544,9 +544,11 @@ const MetricTip = ({ active, payload, unit, unitOne, week }) => {
  */
 export const MetricAreaCard = ({ title, badge, metrics, loading, error, onRetry }) => {
   const t = useChartTheme();
-  const [shown, setShown] = useState(metrics && metrics[0] ? metrics[0].key : null);
+  const [shown, setShown] = useState(null);
   const [mode, setMode] = useState("day");
-  const current = (metrics || []).find((m) => m.key === shown) || (metrics || [])[0];
+  // until the person picks one, the chart opens on the first series that has something in the period (never an empty chart beside numbers)
+  const firstWithData = (metrics || []).find((m) => (m.days || []).some((d) => Number(d.value) > 0)) || (metrics || [])[0];
+  const current = (metrics || []).find((m) => m.key === shown) || firstWithData;
   const week = mode === "week";
   const points = useMemo(() => {
     if (!current) return [];
