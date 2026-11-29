@@ -174,6 +174,7 @@ const Builder = () => {
   const [busy, setBusy] = useState(false);
   const [stats, setStats] = useState(null);
   const [showStats, setShowStats] = useState(false);
+  const [statsFailed, setStatsFailed] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [path, setPath] = useState([]);
   const [lists, setLists] = useState({ stages: [], tags: [], queues: [], users: [], polos: [], agents: [], flows: [], funnel: {}, institutions: [] });
@@ -218,8 +219,16 @@ const Builder = () => {
   }, [nodes, edges, dirty, flow, id, graphNow]);
 
   useEffect(() => {
-    if (!showStats) return;
-    api.get(`/flows/${id}/stats`).then(({ data }) => setStats(data)).catch(() => undefined);
+    if (!showStats) return undefined;
+    // "Resultados": loaded when turned on and again every 30 s while on (not while the tab is hidden)
+    let alive = true;
+    const load = () => {
+      if (document.hidden) return;
+      api.get(`/flows/${id}/stats`).then(({ data }) => { if (alive) { setStats(data); setStatsFailed(false); } }).catch(() => { if (alive) setStatsFailed(true); });
+    };
+    load();
+    const timer = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(timer); };
   }, [showStats, id]);
 
   const issueOf = useMemo(() => {
@@ -229,7 +238,7 @@ const Builder = () => {
   }, [issues]);
   const shownNodes = useMemo(() => nodes.map((n) => ({
     ...n,
-    data: { ...n.data, __issue: issueOf[n.id], __active: path.includes(n.id), __stat: showStats && stats ? stats.nodes[n.id] : undefined },
+    data: { ...n.data, __issue: issueOf[n.id], __active: path.includes(n.id), __stat: showStats && stats ? (stats.nodes[n.id] || 0) : undefined },
   })), [nodes, issueOf, path, showStats, stats]);
 
   const change = (fn) => { fn(); setDirty(true); };
@@ -353,7 +362,7 @@ const Builder = () => {
         </Menu>
         <Button size="small" variant="outlined" className={classes.onlyNarrow} startIcon={<PanelRight size={15} />} onClick={() => setSideOpen((v) => !v)}>Painel</Button>
         <Button size="small" variant="outlined" startIcon={<LayoutTemplate size={15} />} onClick={() => { setNodes((ns) => arrange(ns, edges)); setDirty(true); setTimeout(() => rf && rf.setViewport({ x: 40, y: 70, zoom: 0.85 }), 50); }}>Organizar</Button>
-        <Button size="small" variant={showStats ? "contained" : "outlined"} startIcon={<BarChart3 size={15} />} onClick={() => setShowStats((v) => !v)}>Números</Button>
+        <Tooltip title="Quantas pessoas passaram por cada bloco e como o fluxo terminou"><Button size="small" variant={showStats ? "contained" : "outlined"} startIcon={<BarChart3 size={15} />} onClick={() => setShowStats((v) => !v)} aria-pressed={showStats}>Resultados</Button></Tooltip>
         <Button size="small" variant="outlined" startIcon={<Play size={15} />} onClick={() => { setTab(2); setSideOpen(true); }}>Testar</Button>
         <Button size="small" variant="outlined" startIcon={<Save size={15} />} onClick={() => save()} disabled={busy || !dirty}>Salvar rascunho</Button>
         {manager && <Button size="small" variant="contained" color="primary" startIcon={<Rocket size={15} />} onClick={publish} disabled={busy}>{flow.status === "published" ? "Publicar alterações" : "Publicar"}</Button>}
@@ -376,6 +385,7 @@ const Builder = () => {
           ))}
         </div>
         <div className={classes.canvas} ref={wrapper} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+          {showStats && <FlowResults stats={stats} failed={statsFailed} />}
           <ReactFlow
             nodes={shownNodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onInit={(inst) => { setRf(inst); // starts readable, at the start block; the controls fit the whole flow
               inst.setViewport({ x: 40, y: 70, zoom: 0.85 }); }} minZoom={0.2} maxZoom={1.6} deleteKeyCode={["Backspace", "Delete"]}
@@ -410,6 +420,24 @@ const Builder = () => {
       </div>
       <VersionsDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} flowId={id} onRestored={(f) => { setVersionsOpen(false); apply(f); setDirty(true); }} />
       <EntryDialog open={entryOpen} onClose={() => setEntryOpen(false)} flow={flow} onSave={saveEntry} connections={connections} />
+    </div>
+  );
+};
+
+// "Resultados" on top of the board: how many people started, finished, went to the team, to the CRM, and are waiting now
+const RESULT_ITEMS = [["started", "Iniciaram"], ["done", "Concluíram"], ["handoff", "Passaram para a equipe"], ["crm", "Foram ao CRM"], ["waiting", "Esperando agora"]];
+const FlowResults = ({ stats, failed }) => {
+  const box = { position: "absolute", top: 10, left: 10, right: 10, zIndex: 5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 12, background: "var(--surface, #fff)", color: "var(--text-1, #0b1a2e)", border: "1px solid var(--line, #e2e8f0)", boxShadow: "0 4px 14px rgba(11,66,121,.12)", fontSize: 13, pointerEvents: "auto" };
+  if (failed && !stats) return <div style={box} role="alert">Não foi possível carregar os resultados.</div>;
+  if (!stats) return <div style={box} role="status">Carregando resultados…</div>;
+  if (!stats.started && !stats.waiting) return <div style={box} role="status">Ainda ninguém passou por este fluxo.</div>;
+  return (
+    <div style={box} role="status" aria-label="Resultados do fluxo">
+      {RESULT_ITEMS.map(([k, label]) => (
+        <span key={k} style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: "2px 10px", borderRadius: 999, background: "var(--surface-2, #f1f5f9)" }}>
+          <b style={{ fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{stats[k] || 0}</b><span style={{ color: "var(--text-2, #5b6b80)" }}>{label}</span>
+        </span>
+      ))}
     </div>
   );
 };
