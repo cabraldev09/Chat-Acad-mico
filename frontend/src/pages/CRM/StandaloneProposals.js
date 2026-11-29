@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, TextField, Tooltip, Typography } from "@material-ui/core";
-import { ClipboardList, Search, Trash2 } from "lucide-react";
+import { Banknote, ClipboardList, Search, Trash2 } from "lucide-react";
+import Autocomplete from "@material-ui/lab/Autocomplete";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
 import { CpfField, NameField, PhoneField } from "../../components/MaskedFields";
@@ -13,6 +14,94 @@ import toastError from "../../errors/toastError";
 const ProposalStudio = lazy(() => import("./ProposalStudio"));
 
 const STATUS = { draft: "Rascunho", sent: "Gerada" };
+
+const money = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+// a saved contact, optional: typed search on the contacts this person can reach (the same search of Contatos)
+const ContactPick = ({ value, onChange }) => {
+  const [input, setInput] = useState("");
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    const term = input.trim();
+    if (term.length < 2) { setOptions(value ? [value] : []); return undefined; }
+    let alive = true;
+    setLoading(true);
+    const t = setTimeout(() => {
+      api.get("/contacts", { params: { searchParam: term, pageNumber: 1 } })
+        .then(({ data }) => { if (alive) setOptions((data.contacts || []).filter((c) => !c.isGroup).slice(0, 20)); })
+        .catch(() => { if (alive) setOptions([]); })
+        .finally(() => { if (alive) setLoading(false); });
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [input, value]);
+  return (
+    <Autocomplete
+      value={value}
+      options={options}
+      loading={loading}
+      filterOptions={(x) => x}
+      getOptionLabel={(c) => (c && c.name) || ""}
+      getOptionSelected={(a, b) => a.id === b.id}
+      noOptionsText={input.trim().length < 2 ? "Digite o nome ou o telefone" : "Nenhum contato encontrado"}
+      loadingText="Buscando…"
+      onInputChange={(_e, v) => setInput(v)}
+      onChange={(_e, c) => onChange(c || null)}
+      renderOption={(c) => (<div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{c.name}</div><div style={{ fontSize: 12.5, opacity: 0.7 }}>{phoneText(c.number)}</div></div>)}
+      renderInput={(params) => <TextField {...params} size="small" variant="outlined" label="Contato salvo (opcional)" helperText="Escolha um contato para a proposta ficar com ele no CRM. Sem contato, use só o nome." />}
+    />
+  );
+};
+
+// "Taxa de matrícula" of a generated avulsa: the CPF when the lead has none, then the boleto with Pix to copy or open
+const ChargeDialog = ({ proposal, onClose }) => {
+  const [cpf, setCpf] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [payment, setPayment] = useState(null);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/proposals/${proposal.id}/enrollment-charge`, cpf ? { cpf } : {});
+      setPayment(data.payment);
+    } catch (err) {
+      toastError(err);
+    }
+    setBusy(false);
+  };
+  const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); toast.success(ok); } catch (_) { toast.info(text); } };
+  const pix = payment && (payment.pixCopiaECola || "");
+  const link = payment && (payment.pdfLink || payment.billetLink || "");
+  return (
+    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Taxa de matrícula</DialogTitle>
+      <DialogContent style={{ display: "grid", gap: 12 }}>
+        <Typography variant="body2" color="textSecondary">
+          {proposal.recipientName || "Candidato"} · proposta #{proposal.id}. A cobrança é um boleto com Pix, no valor da taxa desta proposta.
+        </Typography>
+        {!payment && (
+          <CpfField id="charge-cpf" size="small" variant="outlined" label="CPF do candidato" value={cpf} onChange={setCpf}
+            helperText={proposal.recipientCpfMasked ? `Já informado: ${proposal.recipientCpfMasked}. Deixe vazio para usar este.` : "Obrigatório para gerar o boleto, se o lead ainda não tem CPF."} />
+        )}
+        {payment && (
+          <div style={{ display: "grid", gap: 8 }}>
+            <Typography variant="body2"><b>{money(payment.amount)}</b>{payment.dueDate ? ` · vence em ${String(payment.dueDate).slice(0, 10).split("-").reverse().join("/")}` : ""}</Typography>
+            {payment.qrImage && <img src={payment.qrImage} alt="QR Code do Pix" style={{ width: 180, height: 180, justifySelf: "center" }} />}
+            {payment.barcode && <Typography variant="caption" style={{ wordBreak: "break-all" }}>Código de barras: {payment.barcode}</Typography>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {pix && <Button variant="outlined" onClick={() => copy(pix, "Pix copia e cola copiado.")}>Copiar Pix</Button>}
+              {link && <Button variant="outlined" href={link} target="_blank" rel="noopener noreferrer">Abrir boleto</Button>}
+            </div>
+            <Typography variant="caption" color="textSecondary">A cobrança também está no lead, na aba Pagamentos.</Typography>
+          </div>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{payment ? "Fechar" : "Cancelar"}</Button>
+        {!payment && <Button variant="contained" color="primary" disableElevation disabled={busy || (cpf && cpf.length !== 11)} onClick={create}>{busy ? "Gerando…" : "Gerar cobrança"}</Button>}
+      </DialogActions>
+    </Dialog>
+  );
+};
 
 // +55 69 99366-7971, as people read a phone
 const phoneText = (digits) => {
@@ -44,6 +133,8 @@ const StandaloneProposals = ({ open, onClose, ctx }) => {
   const [withContact, setWithContact] = useState(false);
   const [cpf, setCpf] = useState("");
   const [phone, setPhone] = useState("");
+  const [picked, setPicked] = useState(null); // a saved contact, optional
+  const [charging, setCharging] = useState(null);
   const [query, setQuery] = useState("");
   const [studio, setStudio] = useState(null); // { name, cpf?, phone?, id? }
   const [deleting, setDeleting] = useState(null);
@@ -104,7 +195,17 @@ const StandaloneProposals = ({ open, onClose, ctx }) => {
 
   const cpfBad = withContact && cpf && cpf.length !== 11;
   const phoneBad = withContact && phone && (phone.length < 10 || phone.length > 13);
-  const start = () => setStudio({ name: name.trim(), ownerId: Number(owner) || null, ...(withContact ? { cpf, phone } : {}) });
+  const start = () => setStudio({
+    name: name.trim(), ownerId: Number(owner) || null,
+    ...(withContact ? { cpf } : {}),
+    ...(withContact || picked ? { phone: withContact && phone ? phone : (picked && picked.number) || "" } : {}),
+    ...(picked ? { contactId: picked.id } : {}),
+  });
+  // a contact chosen fills the name (and the phone, when the person did not type one)
+  const pick = (c) => {
+    setPicked(c);
+    if (c && c.name) setName(c.name);
+  };
 
   return (
     <>
@@ -115,6 +216,7 @@ const StandaloneProposals = ({ open, onClose, ctx }) => {
             Para quem ainda não é lead. Ao gerar o link ou o PDF, a pessoa vai para o CRM na etapa Proposta, com o responsável escolhido abaixo. De lá sai a ficha de matrícula.
           </Typography>
           <div style={{ display: "grid", gap: 8 }}>
+            <ContactPick value={picked} onChange={pick} />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <NameField id="standalone-name" size="small" variant="outlined" label="Nome de quem vai receber" value={name} onChange={setName} style={{ flex: "1 1 240px" }} inputProps={{ maxLength: 120 }} />
               <Button variant="contained" color="primary" disableElevation style={{ height: 40 }} disabled={!name.trim() || cpfBad || phoneBad} onClick={start}>Montar proposta</Button>
@@ -157,6 +259,9 @@ const StandaloneProposals = ({ open, onClose, ctx }) => {
                   {p.crm && (p.crm.ownerId === (user && user.id) || isManager(user)) && (
                     <Button size="small" startIcon={formBusy === p.id ? <CircularProgress size={14} /> : <ClipboardList size={15} />} disabled={formBusy === p.id} onClick={() => enrollmentForm(p)}>Ficha de matrícula</Button>
                   )}
+                  {p.status !== "draft" && (!p.crm || p.crm.ownerId === (user && user.id) || isManager(user) || p.createdBy === (user && user.id)) && (
+                    <Button size="small" startIcon={<Banknote size={15} />} onClick={() => setCharging(p)}>Taxa de matrícula</Button>
+                  )}
                   <Button size="small" variant="outlined" onClick={() => setStudio({ name: p.recipientName || "Candidato", id: p.id })}>Abrir</Button>
                   <Tooltip title="Apagar">
                     <span>
@@ -172,10 +277,11 @@ const StandaloneProposals = ({ open, onClose, ctx }) => {
         </DialogContent>
         <DialogActions><Button onClick={onClose}>Fechar</Button></DialogActions>
       </Dialog>
+      {charging && <ChargeDialog proposal={charging} onClose={() => { setCharging(null); load(query); }} />}
       {studio && (
         <Suspense fallback={null}>
-          <ProposalStudio lead={{ id: null, name: studio.name, ...(studio.ownerId ? { ownerId: studio.ownerId } : {}), ...(studio.cpf !== undefined ? { cpf: studio.cpf, phone: studio.phone } : {}) }} proposalId={studio.id} ctx={ctx}
-            onSaved={() => load(query)} onClose={() => { setStudio(null); setName(""); setCpf(""); setPhone(""); setWithContact(false); setOwnerId(""); load(query); }} />
+          <ProposalStudio lead={{ id: null, name: studio.name, ...(studio.ownerId ? { ownerId: studio.ownerId } : {}), ...(studio.cpf !== undefined ? { cpf: studio.cpf } : {}), ...(studio.phone !== undefined ? { phone: studio.phone } : {}), ...(studio.contactId ? { contactId: studio.contactId } : {}) }} proposalId={studio.id} ctx={ctx}
+            onSaved={() => load(query)} onClose={() => { setStudio(null); setName(""); setCpf(""); setPhone(""); setPicked(null); setWithContact(false); setOwnerId(""); load(query); }} />
         </Suspense>
       )}
     </>
