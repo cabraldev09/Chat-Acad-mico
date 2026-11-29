@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 
 import CopilotRequest from "../../models/CopilotRequest";
+import { splitNextStep } from "./NextStep";
 
 // How close the text the consultant sent is to the suggestion: share of the suggestion's words that went out (0..1)
 export const closeness = (suggested: string, sent: string): number => {
@@ -21,6 +22,7 @@ export const noteSuggestionSent = async (ticketId: number, userId: number, body:
     order: [["updatedAt", "DESC"]]
   });
   if (!taken) return;
-  const share = closeness(taken.text || "", text);
+  // the stored suggestion carries the next step on its first line ("PASSO: ..."): only the message counts
+  const share = closeness(splitNextStep(taken.text || "").text, text);
   await taken.update({ outcome: share >= 0.9 ? "used" : share >= 0.3 ? "edited" : "discarded" });
 };

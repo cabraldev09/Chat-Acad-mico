@@ -194,6 +194,10 @@ const startAnthropicMock = () => {
       anthropic.auditModels = [...(anthropic.auditModels || []), req.body.model];
       return text(JSON.stringify(auditAnswer(typeof last.content === "string" ? last.content : JSON.stringify(last.content))));
     }
+    // the copilot's "Sugerir resposta": first the next step decided by reading the conversation, then the message
+    if (/Responda em duas partes: na PRIMEIRA linha, \\"PASSO: \\"/.test(JSON.stringify(req.body.system || ""))) {
+      return text("PASSO: confirmar o objetivo com o curso\nEntendi. Para eu te orientar melhor, qual é o seu objetivo com o curso?");
+    }
     const tool = (name, input) => res.json({ content: [{ type: "tool_use", id: `toolu_${anthropic.requests.length}`, name, input }], stop_reason: "tool_use", usage });
     // the print of a course: the model reads the approved text and the share of presential classes
     if (Array.isArray(req.body.tools) && req.body.tools.some(t => t.name === "registrar_print_curso")) {
@@ -5003,6 +5007,12 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql("SELECT COUNT(*) FROM Leads") === leadsBefore && sql("SELECT COUNT(*) FROM Tickets") === ticketsBefore, "tester created records");
       assert(Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`)) >= 1, "tester usage not logged");
       assert((await http.post(`/ai-agents/${aiId}/test`, { messages: [] }, auth())).status === 400, "empty conversation accepted");
+      // "quais voces ten?" (typed fast, without the word cursos): as in production, the folder and the question of the area, no model and
+      // never a "não oferecemos" about a course nobody asked for
+      const usageBefore = Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`));
+      const fold = await http.post(`/ai-agents/${aiId}/test`, { messages: [{ role: "user", content: "quais voces ten?" }] }, auth());
+      assert(fold.status === 200 && fold.data.folder === true && /folder/.test(fold.data.text) && /Qual área ou curso/.test(fold.data.text) && !/não oferec/i.test(fold.data.text), `folder ${fold.status} ${JSON.stringify(fold.data)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`)) === usageBefore, "the folder answer called the model");
       const u = (await http.get(`/ai-agents/${aiId}/usage`, auth())).data;
       assert(u.total.calls >= 5 && u.total.input > 0 && u.cap === 0, `usage ${JSON.stringify(u)}`);
       // no price typed: the reference price of the known model is used (claude-haiku-5-5 in Prices.ts), so the spending is never shown as zero
@@ -9014,10 +9024,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const tid = copilotFixture.ticketId, before = anthropic.requests.length, sent = graph.sent.length + tg.sent.length;
       const first = await http.post(`/tickets/${tid}/suggest-reply`, {}, auth());
       assert(first.status === 200 && first.data.text, `suggestion failed: ${JSON.stringify(first.data)}`);
+      // the next step comes apart from the message: only the message goes to the message box
+      assert(first.data.step === "confirmar o objetivo com o curso" && !/PASSO/i.test(first.data.text), `next step ${JSON.stringify(first.data)}`);
       const calls = anthropic.requests.length;
       assert(calls > before, "mock provider not called");
       const second = await http.post(`/tickets/${tid}/suggest-reply`, {}, auth());
       assert(second.status === 200 && second.data.cached && second.data.text === first.data.text && anthropic.requests.length === calls, "repeat charged again");
+      assert(second.data.step === first.data.step, "the cached suggestion lost its next step");
       assert(sql(`SELECT COUNT(*) FROM AiUsage WHERE ticketId=${tid} AND kind='copilot'`) !== "0", "suggestion excluded from real budgets");
       assert(graph.sent.length + tg.sent.length === sent, "copilot sent a message");
       const prompt = JSON.stringify(anthropic.requests[calls-1].system);
