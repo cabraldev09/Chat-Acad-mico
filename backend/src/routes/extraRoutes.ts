@@ -569,6 +569,7 @@ r.post("/proposal-templates", isAuth, isManager, Proposal.templates.store);
 r.put("/proposal-templates/:id", isAuth, isManager, Proposal.templates.update);
 r.delete("/proposal-templates/:id", isAuth, isManager, Proposal.templates.remove);
 r.post("/courses/import", isAuth, isManager, Lead.importCourses);
+r.post("/courses/import-update", isAuth, isManager, Lead.updateCoursesFromSheet);
 r.post("/courses/load-default", isAuth, isManager, Lead.loadDefaultCourses);
 
 // ----------------------------------------------------- enrollment payments (Efí)

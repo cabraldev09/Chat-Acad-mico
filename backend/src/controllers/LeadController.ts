@@ -659,6 +659,12 @@ export const courses = makeCrud(Course, {
     // optional numbers of a course in installments: empty means "not set"
     ["durationMonths", "installmentsTotal", "enrollmentFee", "certificationFee"].forEach(k => { if (data[k] === "") data[k] = null; });
     if (data.semesters === "" || data.semesters === null) delete data.semesters;
+    // the duration typed in the form is saved, or the reason it is not is said (it used to be dropped without a word)
+    else if (data.semesters !== undefined) {
+      const n = Number(String(data.semesters).replace(",", "."));
+      if (!Number.isInteger(n) || n < 1 || n > 20) throw new AppError("ERR_COURSE_SEMESTERS");
+      data.semesters = n;
+    }
     if (data.institutionId === "" || data.institutionId === 0) data.institutionId = null;
     return data;
   }
@@ -686,6 +692,64 @@ const countCell = (v: any): number | null => {
   if (v === undefined || v === null || String(v).trim() === "") return null;
   const n = Number(String(v).replace(/[^\d]/g, ""));
   return Number.isFinite(n) ? n : NaN;
+};
+
+// "Atualizar pela planilha": the courses already registered get ONLY the duration, the format and the degree of the sheet (the price, the
+// category, the university and "ativo" stay). The course is found by its name, with no accents or capitals; every course with that name
+// is updated (a repeated name is said in the preview). A name that is not in the system is an error, with the closest names as a hint.
+// body: { items: [{ name, semesters?, modality?, level? }], institutionId?, dryRun }
+export const updateCoursesFromSheet = async (req: Request, res: Response): Promise<Response> => {
+  const items: any[] = Array.isArray(req.body.items) ? req.body.items.slice(0, 3000) : [];
+  const dryRun = Boolean(req.body.dryRun);
+  const institutionId = req.body.institutionId ? Number(req.body.institutionId) : null;
+  const fold = (v: any): string => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const all = await Course.findAll({ where: institutionId ? { institutionId } : {}, attributes: ["id", "name", "semesters", "modality", "level"] });
+  const byName = new Map<string, Course[]>();
+  all.forEach(c => { const k = fold(c.name); byName.set(k, [...(byName.get(k) || []), c]); });
+  const closest = (name: string): string[] => {
+    const w = new Set(fold(name).split(" ").filter(x => x.length > 2));
+    return [...new Set(all.filter(c => fold(c.name).split(" ").some(x => w.has(x))).map(c => c.name))].slice(0, 3);
+  };
+  const rows: any[] = [];
+  let updated = 0;
+  let same = 0;
+  for (const [i, it] of items.entries()) {
+    const line = i + 1;
+    const name = String(it.name || "").trim();
+    if (!name) { rows.push({ line, status: "error", error: "Falta o nome do curso", name: "" }); continue; }
+    const patch: any = {};
+    if (it.semesters !== undefined && String(it.semesters).trim() !== "") {
+      const n = Number(String(it.semesters).replace(",", "."));
+      if (!Number.isInteger(n) || n < 1 || n > 20) { rows.push({ line, status: "error", error: "Duração deve ser um número de semestres de 1 a 20", name }); continue; }
+      patch.semesters = n;
+    }
+    if (it.modality !== undefined && String(it.modality).trim() !== "") patch.modality = normalizeModality(it.modality);
+    if (it.level !== undefined && String(it.level).trim() !== "") patch.level = String(it.level).trim();
+    const found = byName.get(fold(name)) || [];
+    if (!found.length) {
+      const hint = closest(name);
+      rows.push({ line, status: "error", error: `Curso não encontrado no sistema${hint.length ? `. Parecidos: ${hint.join(", ")}` : ""}`, name, ...patch });
+      continue;
+    }
+    const changing = found.filter(c => Object.keys(patch).some(k => String((c as any)[k] ?? "") !== String(patch[k] ?? "")));
+    const before = changing[0] || found[0];
+    const note = [
+      changing.length ? `Antes: ${[before.semesters ? `${before.semesters} sem.` : "", before.modality || "", before.level || ""].filter(Boolean).join(", ")}` : "",
+      found.length > 1 ? `${found.length} cursos com este nome no sistema` : ""
+    ].filter(Boolean).join(" · ");
+    if (!changing.length) { same += 1; rows.push({ line, status: "same", name, ...patch, note }); continue; }
+    if (!dryRun) {
+      // eslint-disable-next-line no-await-in-loop
+      for (const c of changing) await c.update(patch);
+    }
+    updated += 1;
+    rows.push({ line, status: "update", name, ...patch, note });
+  }
+  if (!dryRun && updated) {
+    const { getIO } = await import("../libs/socket");
+    getIO().emit("course", { action: "update" });
+  }
+  return res.json({ created: 0, updated, same, errors: rows.filter(r => r.status === "error").length, rows, dryRun });
 };
 
 // body: { items: [{ name, category, level, modality, monthlyFee, semesters, active, institution, durationMonths, installmentsTotal,

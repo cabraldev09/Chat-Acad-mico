@@ -461,12 +461,12 @@ export const EnrollmentRules = ({ s, setS, save }) => {
 const COURSE_LEVELS = ["Bacharelado", "Licenciatura", "Tecnólogo", "Pós-graduação", "MBA", "Técnico", "Técnico regular", "Técnico por competência", "Profissionalizante", "Extensão"];
 
 const COURSE_COLUMNS = [
-  { key: "name", label: "Nome do curso", required: true, aliases: ["curso", "nome"], hint: "Nome como aparece na proposta. Ex.: Administração" },
+  { key: "name", label: "Nome do curso", required: true, aliases: ["curso", "cursos", "nome"], hint: "Nome como aparece na proposta. Ex.: Administração" },
   { key: "category", label: "Categoria", aliases: ["tipo"], hint: "Ex.: Graduação, Pós-graduação, Segunda graduação, Técnico" },
-  { key: "level", label: "Nível", hint: "Bacharelado, Licenciatura, Tecnólogo, Pós-graduação, MBA, Técnico regular, Técnico por competência, Profissionalizante ou Extensão" },
-  { key: "modality", label: "Modalidade", aliases: ["modalidade de ensino"], hint: "EAD, Semipresencial ou Presencial" },
+  { key: "level", label: "Nível", aliases: ["grau"], hint: "Bacharelado, Licenciatura, Tecnólogo, Pós-graduação, MBA, Técnico regular, Técnico por competência, Profissionalizante ou Extensão" },
+  { key: "modality", label: "Modalidade", aliases: ["modalidade de ensino", "submodalidade", "formato"], hint: "EAD (ou Digital), Semipresencial ou Presencial" },
   { key: "monthlyFee", label: "Mensalidade bruta", aliases: ["mensalidade", "valor", "preco"], hint: "Valor cheio, sem bolsa. Ex.: 1073,80" },
-  { key: "semesters", label: "Semestres", aliases: ["duracao", "periodos"], hint: "Duração do curso em semestres (1 a 20). Vazio = 8" },
+  { key: "semesters", label: "Duração (semestres)", aliases: ["semestres", "duracao", "periodos"], hint: "Duração do curso em semestres (1 a 20). Vazio = 8" },
   { key: "durationMonths", label: "Duração (meses)", aliases: ["meses", "duracao em meses"], hint: "Para pós, técnicos e cursos livres. Ex.: 9" },
   { key: "installmentsTotal", label: "Parcelas", aliases: ["numero de parcelas", "nº de parcelas", "qtd de parcelas", "quantidade de parcelas"], hint: "Quantas mensalidades o curso tem, quando não vão até o fim. Ex.: 15" },
   { key: "enrollmentFee", label: "Taxa de matrícula", aliases: ["matricula"], hint: "Ex.: 99,00. Vazio = a do modelo de proposta" },
@@ -475,6 +475,15 @@ const COURSE_COLUMNS = [
   { key: "institution", label: "Instituição", aliases: ["faculdade", "universidade"], hint: "Nome exato de uma instituição já cadastrada (opcional)" },
   { key: "active", label: "Ativo", hint: "Sim ou Não. Vazio = Sim" },
 ];
+
+// "Atualizar pela planilha": only the duration, the format and the degree of the courses already registered (the price and the rest stay)
+const COURSE_UPDATE_COLUMNS = [
+  { key: "name", label: "Curso", required: true, aliases: ["curso", "cursos", "nome", "nome do curso"], hint: "Nome do curso como está no sistema (sem diferença de acento ou maiúscula)" },
+  { key: "semesters", label: "Duração (semestres)", aliases: ["duracao", "semestres", "periodos"], hint: "Número de semestres. Ex.: 8" },
+  { key: "modality", label: "Formato", aliases: ["submodalidade", "modalidade", "formato"], hint: "EAD (ou Digital), Semipresencial ou Presencial" },
+  { key: "level", label: "Grau", aliases: ["grau", "nivel"], hint: "Bacharelado, Licenciatura ou Tecnólogo" },
+];
+const COURSE_UPDATE_EXAMPLES = [{ name: "Administração", semesters: 8, modality: "Digital", level: "Bacharelado" }];
 
 const COURSE_EXAMPLES = [
   { name: "Administração (exemplo)", category: "Graduação", level: "Bacharelado", modality: "EAD", monthlyFee: "1073,80", semesters: 8, institution: "", active: "Sim" },
@@ -514,6 +523,7 @@ const CrmSettings = () => {
   const [options, setOptions] = useState({});
   const [institutions, setInstitutions] = useState([]);
   const [importOpen, setImportOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const [categories, setCategories] = useState(["Graduação", "Pós-graduação", "Segunda graduação", "Técnico", "Extensão", "Livre"]);
 
@@ -570,8 +580,31 @@ const CrmSettings = () => {
                 "Você confere tudo (e os erros linha a linha) antes de importar.",
               ]}
             />
+            <ImportWizard
+              open={updateOpen}
+              onClose={() => setUpdateOpen(false)}
+              onDone={() => setReload((r) => r + 1)}
+              title="Atualizar cursos pela planilha"
+              endpoint="/courses/import-update"
+              templateName="modelo-atualizar-cursos"
+              columns={COURSE_UPDATE_COLUMNS}
+              examples={COURSE_UPDATE_EXAMPLES}
+              instructions={[
+                "Muda só a duração, o formato e o grau dos cursos que já existem. Preço, categoria e o resto ficam como estão.",
+                "O curso é encontrado pelo nome, sem diferença de acento ou maiúscula. \"Digital\" vira EAD.",
+                "Nada é gravado antes de você conferir a prévia: o que muda, o que fica igual e os nomes que não existem no sistema.",
+              ]}
+            />
             <CrudPage embedded title="Cursos" endpoint="/courses" addLabel="Novo curso" socketEvent="course" reloadKey={reload}
               emptyText="Cadastre os cursos (ou importe o catálogo) para gerar propostas com a mensalidade certa."
+              search={(r) => [r.name, r.category, r.level, r.modality]}
+              searchPlaceholder="Buscar curso, categoria, grau ou formato"
+              filters={[
+                { key: "level", label: "Grau", options: opts(COURSE_LEVELS), match: (r, v) => r.level === v },
+                { key: "modality", label: "Formato", options: opts(options.modalities || []), match: (r, v) => r.modality === v },
+                { key: "active", label: "Situação", options: [{ value: "1", label: "Ativos" }, { value: "0", label: "Inativos" }], match: (r, v) => (v === "1") === !!r.active },
+                ...(institutions.length > 1 ? [{ key: "institutionId", label: "Universidade", options: institutions.map((i) => ({ value: i.id, label: i.name })), match: (r, v) => Number(r.institutionId) === Number(v) }] : []),
+              ]}
               headerExtra={(
                 <>
                   <Tooltip arrow title="Carrega os cursos, formatos e mensalidades sem bolsa que acompanham o sistema. Cursos já cadastrados não são alterados.">
@@ -584,6 +617,9 @@ const CrmSettings = () => {
                     }}>Carregar catálogo padrão</Button>
                   </Tooltip>
                   <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar catálogo</Button>
+                  <Tooltip arrow title="Envie uma planilha com curso, duração, formato e grau: só esses campos mudam, com prévia antes de gravar.">
+                    <Button variant="outlined" startIcon={<RefreshCw size={16} />} onClick={() => setUpdateOpen(true)}>Atualizar pela planilha</Button>
+                  </Tooltip>
                 </>
               )}
               fields={[
@@ -592,8 +628,8 @@ const CrmSettings = () => {
                 { name: "level", label: "Nível", type: "select", options: opts(COURSE_LEVELS) },
                 { name: "modality", label: "Modalidade", type: "select", options: opts(options.modalities) },
                 { name: "monthlyFee", label: "Mensalidade bruta (R$)", type: "currency" },
-                { name: "semesters", label: "Semestres", type: "number", default: 8, helper: "Graduação. Pós e técnicos usam a duração em meses." },
-                { name: "durationMonths", label: "Duração (meses)", type: "number", helper: "Pós, técnicos e cursos livres. Na pós da Cruzeiro: 6, 9 ou 12." },
+                { name: "semesters", label: "Duração (semestres)", type: "number", default: 8, helper: "Quantos semestres o curso tem (1 a 20)." },
+                { name: "durationMonths", label: "Duração em meses (pós e cursos livres)", type: "number", helper: "Deixe vazio na graduação. Preenchida, aparece no lugar dos semestres." },
                 { name: "installmentsTotal", label: "Parcelas", type: "number", helper: "Quantas mensalidades. Vazio = pela duração (regra do modelo de proposta)." },
                 { name: "enrollmentFee", label: "Taxa de matrícula (R$)", type: "currency", helper: "Vazio = a do modelo de proposta." },
                 { name: "certificationFee", label: "Taxa de certificação (R$)", type: "currency", helper: "Paga ao concluir. Vazio = a do modelo; 0 = sem taxa." },
@@ -602,7 +638,7 @@ const CrmSettings = () => {
                 { name: "active", label: "Ativo (aparece no formulário e nas propostas)", type: "switch", default: true },
               ]}
               columns={[
-                { header: "Curso", field: "name" }, { header: "Categoria", render: (r) => r.category || "—" }, { header: "Modalidade", render: (r) => r.modality || "—" },
+                { header: "Curso", field: "name" }, { header: "Categoria", render: (r) => r.category || "—" }, { header: "Grau", render: (r) => r.level || "—" }, { header: "Formato", render: (r) => r.modality || "—" },
                 { header: "Mensalidade", render: (r) => (r.monthlyFee ? Number(r.monthlyFee).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—") },
                 { header: "Duração", render: (r) => (r.durationMonths ? `${r.durationMonths} meses` : `${r.semesters} sem.`) },
                 { header: "Parcelas", render: (r) => (r.singlePayment ? "Única" : r.installmentsTotal || "—") },
@@ -684,7 +720,7 @@ const CrmSettings = () => {
               { name: "_htextos", type: "custom", render: () => <div className={classes.formHead}>Textos da proposta</div> },
               { name: "bolsaNote", label: "Nota da bolsa aplicada", type: "textarea", rows: 2 },
               { name: "observation", label: "Observação", type: "textarea", rows: 2 },
-              { name: "disclaimer", label: "Aviso da projeção", type: "textarea", rows: 3 },
+              { name: "disclaimer", label: "Aviso da projeção", type: "textarea", rows: 3, helper: "Vai para o aluno, no documento. Use {{reajuste_min}} e {{reajuste_max}} para mostrar os percentuais deste modelo." },
               { name: "finalMessage", label: "Mensagem final", type: "textarea", rows: 2 },
               { name: "waIntro", label: "WhatsApp · abertura", type: "textarea", rows: 2, helper: "Variáveis: {{nome}} e {{curso}}. Vazio usa o texto padrão." },
               { name: "waClosing", label: "WhatsApp · fechamento (validade)", type: "textarea", rows: 2, helper: "Variáveis: {{nome}}, {{curso}} e {{hoje}}." },

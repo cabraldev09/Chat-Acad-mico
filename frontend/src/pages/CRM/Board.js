@@ -25,6 +25,7 @@ import { useCrmOptions, SourceIcon, ScoreRing, OwnerAvatar, StagePill, ago, shor
 import { tint } from "../../utils/color";
 import { NEXT_LABEL, TEMP_COLOR, TEMP_LABEL } from "../../utils/commercial";
 import { putStage } from "./moveStage";
+import CourseSelect from "../../components/CourseSelect";
 
 // 2026-11-01 → 01/11/2026
 const brDay = (v) => (v ? String(v).split("-").reverse().join("/") : "");
@@ -500,10 +501,7 @@ const Board = () => {
           <MenuItem value="none">Sem responsável</MenuItem>
           {ctx.users.map((u) => (<MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>))}
         </TextField>
-        <TextField select size="small" variant="outlined" label="Curso" value={filters.courseId} onChange={(e) => setFilters({ ...filters, courseId: e.target.value })} style={phone ? { width: "100%" } : { minWidth: 170 }}>
-          <MenuItem value="">Todos</MenuItem>
-          {ctx.courses.map((c) => (<MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>))}
-        </TextField>
+        <CourseSelect courses={ctx.courses} allLabel="Todos" value={filters.courseId} onChange={(id) => setFilters((cur) => ({ ...cur, courseId: id }))} style={phone ? { width: "100%" } : { minWidth: 220 }} />
         <TextField select size="small" variant="outlined" label="Origem" value={filters.source} onChange={(e) => setFilters({ ...filters, source: e.target.value })} style={phone ? { width: "100%" } : { minWidth: 150 }}>
           <MenuItem value="">Todas</MenuItem>
           {(ctx.options.sources || []).map((s) => (<MenuItem key={s} value={s}>{s}</MenuItem>))}
@@ -538,10 +536,7 @@ const Board = () => {
           <MenuItem value="none">Sem responsável</MenuItem>
           {ctx.users.map((u) => (<MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>))}
         </TextField>
-        <TextField select size="small" variant="outlined" label="Curso" value={filters.courseId} onChange={(e) => setFilters({ ...filters, courseId: e.target.value })} style={{ minWidth: 170 }}>
-          <MenuItem value="">Todos</MenuItem>
-          {ctx.courses.map((c) => (<MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>))}
-        </TextField>
+        <CourseSelect courses={ctx.courses} allLabel="Todos" value={filters.courseId} onChange={(id) => setFilters((cur) => ({ ...cur, courseId: id }))} style={{ minWidth: 220 }} />
         <TextField select size="small" variant="outlined" label="Origem" value={filters.source} onChange={(e) => setFilters({ ...filters, source: e.target.value })} style={{ minWidth: 150 }}>
           <MenuItem value="">Todas</MenuItem>
           {(ctx.options.sources || []).map((s) => (<MenuItem key={s} value={s}>{s}</MenuItem>))}

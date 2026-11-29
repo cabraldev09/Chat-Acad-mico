@@ -8,6 +8,7 @@ import { GraduationCap, ImagePlus, CheckCircle2, AlertTriangle } from "lucide-re
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import CourseSelect from "../../components/CourseSelect";
 
 const useStyles = makeStyles((theme) => ({
   head: { display: "flex", alignItems: "center", gap: 12 },
@@ -155,10 +156,8 @@ const EnrollDialog = ({ open, lead, onClose, onDone, additional = false }) => {
           <div><b>{lead.name}</b></div>
           <div className={classes.hint}>WhatsApp: {(detail && detail.phone) || lead.phone || "não informado"} · CPF: {(detail && detail.cpf) || "não informado"}</div>
         </div>
-        <TextField select fullWidth variant="outlined" margin="dense" label="Curso" value={v.courseId} onChange={(e) => setV({ ...v, courseId: e.target.value })}
-          helperText={additional ? "O aluno continua com a primeira matrícula; esta conta como mais uma para você e para o polo." : "O curso em que o aluno se matriculou."}>
-          {courses.map((c) => (<MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>))}
-        </TextField>
+        <CourseSelect fullWidth size="medium" margin="dense" courses={courses} value={v.courseId} onChange={(id) => setV((cur) => ({ ...cur, courseId: id }))}
+          helperText={additional ? "O aluno continua com a primeira matrícula; esta conta como mais uma para você e para o polo." : "O curso em que o aluno se matriculou."} />
         {!additional && (
           <TextField select fullWidth variant="outlined" margin="dense" label="Período de entrada" value={v.entryTerm || terms.fallback || ""} onChange={(e) => setV({ ...v, entryTerm: e.target.value })}
             helperText="O semestre da meta em que esta matrícula conta, mesmo feita depois do fim do período.">
