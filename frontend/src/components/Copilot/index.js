@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Button, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, LinearProgress, makeStyles } from "@material-ui/core";
-import { Check, ChevronDown, ChevronUp, Compass, Send, Settings2, Workflow, X, FileText, GraduationCap } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Compass, Send, Settings2, Workflow, X, FileText, GraduationCap, UserPlus } from "lucide-react";
 import { toast } from "react-toastify";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
@@ -41,7 +41,17 @@ const useStyles = makeStyles(theme => ({
   current: { color: "#fff", background: "#0f766e", borderColor: "#0f766e" },
   lineButton: { flex: "1 1 160px", minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "4px 2px", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-2, #475569)", textAlign: "left", "& b": { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, "&:focus-visible": { outline: "2px solid #0f766e", borderRadius: 6 } },
   count: { flex: "none", fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 999, background: "rgba(15,118,110,.1)", color: theme.palette.type === "dark" ? "#5eead4" : "#0f766e" },
-  error: { padding: "10px 16px", fontSize: 12, display: "flex", gap: 12, alignItems: "center" }
+  error: { padding: "10px 16px", fontSize: 12, display: "flex", gap: 12, alignItems: "center" },
+  // "Is this person a lead?": a compact card in the flow of the page (never over the messages or the bar above), wrapping on the phone
+  ask: {
+    display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", margin: "8px 12px", padding: "10px 12px", borderRadius: 12,
+    background: theme.palette.type === "dark" ? "rgba(245,158,11,.10)" : "#fffbeb", border: "1px solid rgba(245,158,11,.35)", borderLeft: "4px solid #f59e0b",
+    [theme.breakpoints.down("xs")]: { margin: "6px 8px", gap: 10 }
+  },
+  askIcon: { width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none", color: "#b45309", background: "rgba(245,158,11,.18)" },
+  askText: { flex: "1 1 220px", minWidth: 0, display: "grid", gap: 2, "& b": { fontSize: 13.5, color: "var(--text-1, #0f172a)" }, "& span": { fontSize: 12.5, color: "var(--text-2, #475569)" } },
+  askActions: { display: "flex", gap: 8, flex: "none", [theme.breakpoints.down("xs")]: { flex: "1 1 100%", "& > *": { flex: 1 } } },
+  askButton: { height: 32, borderRadius: 8, textTransform: "none", fontWeight: 600, fontSize: 13, padding: "0 14px", boxShadow: "none", "&:hover": { boxShadow: "none" } }
 }));
 
 export default function Copilot({ ticket }) {
@@ -124,7 +134,8 @@ function Panel({ ticket }) {
     toast.info("Sugestão na caixa de mensagem. Revise antes de enviar.", { autoClose: 2500 });
   });
   const markLead = () => run(async () => { await api.post(`/leads/from-contact/${ticket.contactId}`); toast.success("Lead criado. As etapas do processo aparecem aqui."); setOpen(true); });
-  const markNotLead = () => run(async () => { await api.put(`/contacts/${ticket.contactId}/relation`, { relation: "friend" }); toast.success("Marcado como contato pessoal: fica fora do funil."); });
+  // a friend or family: the copilot leaves this conversation at once (the server says the same on the next reading)
+  const markNotLead = () => run(async () => { await api.put(`/contacts/${ticket.contactId}/relation`, { relation: "friend" }); if (alive.current) setData({ enabled: false, personal: true }); toast.success("Marcado como contato pessoal: fica fora do funil."); });
   // a step marked by hand (the enrollment only by the CRM); the next click gives it back to the automatic reading
   const toggle = s => run(async () => {
     const { data: result } = await api.put(`/tickets/${ticket.id}/copilot/progress`, { key: s.key, done: s.manual && s.done === true ? null : !s.done });
@@ -159,10 +170,13 @@ function Panel({ ticket }) {
     <LinearProgress variant="determinate" value={required.length ? completed / required.length * 100 : 0} style={{ height: 2 }} aria-label="Progresso até a matrícula" />
     {/* a conversation with nobody in the CRM yet (copied from the phone, or a contact just saved): the person says what it is, in one tap,
         instead of eleven steps that depend on a lead. The reading of the copied conversations also decides it by itself. */}
-    {!data.hasLead && <div className={c.note} role="status" style={{ flexWrap: "wrap", gap: 8 }}>
-      <span style={{ flex: "1 1 220px" }}>Este contato ainda não está no CRM. É alguém interessado em estudar?</span>
-      <Button size="small" variant="contained" color="primary" disableElevation className={c.button} disabled={busy || !ticket.contactId} onClick={markLead}>É lead</Button>
-      <Button size="small" variant="outlined" className={c.button} disabled={busy || !ticket.contactId} onClick={markNotLead} title="Amigo, família ou colega: sai do funil e das estatísticas">Não é lead</Button>
+    {!data.hasLead && <div className={c.ask} role="status">
+      <span className={c.askIcon} aria-hidden="true"><UserPlus size={16} /></span>
+      <div className={c.askText}><b>Este contato ainda não está no CRM</b><span>É alguém interessado em estudar?</span></div>
+      <div className={c.askActions}>
+        <Button size="small" variant="contained" color="primary" disableElevation className={c.askButton} disabled={busy || !ticket.contactId} onClick={markLead}>É lead</Button>
+        <Button size="small" variant="outlined" className={c.askButton} disabled={busy || !ticket.contactId} onClick={markNotLead} title="Amigo, família ou colega: sai do funil e das estatísticas">Não é lead</Button>
+      </div>
     </div>}
     {open && <div className={c.content}>
       {error && <div className={c.note} role="status"><span style={{ flex: 1 }}>O processo pode estar desatualizado.</span><Button size="small" className={c.button} onClick={reload}>Atualizar</Button></div>}

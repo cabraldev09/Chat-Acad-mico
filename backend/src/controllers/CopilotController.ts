@@ -4,6 +4,7 @@ import { createHash } from "crypto";
 import { Request, Response } from "express";
 import sequelize from "../database";
 import Ticket from "../models/Ticket";
+import Contact from "../models/Contact";
 import Message from "../models/Message";
 import Lead from "../models/Lead";
 import LeadStage from "../models/LeadStage";
@@ -54,6 +55,9 @@ const showNow = async (req: Request, res: Response) => {
   const ticket = await ticketOf(req);
   const config = await configOf();
   if (!eligible(ticket) || !config.enabled || !policyFor(config, ticket.whatsappId).enabled) return res.json({ enabled: false });
+  // a friend, family or someone of the team ("Não é lead", or "Quem é esta pessoa" in the contact): no sales process in their conversation
+  const contact = ticket.contactId ? await Contact.findByPk(ticket.contactId, { attributes: ["id", "isPersonal", "isStaff"] }) : null;
+  if (contact && (contact.isPersonal || contact.isStaff)) return res.json({ enabled: false, personal: true });
   const [process, quota, agent] = await Promise.all([copilotOf(ticket, config), quotaOf(config, Number(req.user.id), ticket.whatsappId), config.aiEnabled ? suggestionAgent(config, ticket) : null]);
   const note = !config.aiEnabled ? "Sugestões de IA desativadas pelo administrador." : !agent ? "O administrador precisa escolher um agente para as sugestões." : quotaExceeded(quota) ? "Limite diário atingido. Continue com o processo e os textos prontos." : !ticket.userId || ticket.aiActive ? "Assuma a conversa para pedir uma sugestão." : "";
   // a client who comes back with a story (earlier attendances) or arrives by a transfer: the summary of the AI is made as the consultant opens it
