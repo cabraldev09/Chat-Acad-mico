@@ -2419,6 +2419,30 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!call2.body.items[0].marketplace, "split sent without a registered account");
       assert((await http.post(`/leads/${plain.id}/payments`, { method: "bolix", dueDate: "2020-01-01", force: true }, auth())).status === 400, "past due date accepted");
     });
+    await test("avulsa with a saved contact: the lead is made on the contact, and the enrollment fee is charged from the avulsa with the CPF typed there", async () => {
+      const tok = (await http.post("/auth/login", { email: "avulsa@polo.test", password: "senha123" })).data.token;
+      const colTok = (await http.post("/auth/login", { email: "avulsa2@polo.test", password: "senha123" })).data.token;
+      const cid = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Dora Contato Avulsa', '5569955559901', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const d = (await http.get("/proposals/defaults", { params: { recipientName: "Dora Contato Avulsa", courseId: propCourse.id }, ...asUser(tok) })).data;
+      const params = { ...d.params, admissionType: "ENEM", firstDueDate: ymdPlus(15) };
+      const made = (await http.post("/proposals", { recipientName: "Dora Contato Avulsa", recipientPhone: "5569955559901", recipientContactId: Number(cid), courseId: propCourse.id, params }, asUser(tok))).data;
+      assert(made.recipientContactId === Number(cid), `the contact of the avulsa ${JSON.stringify(made).slice(0, 200)}`);
+      // a draft is not charged
+      const early = await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok));
+      assert(early.status === 400 && early.data.error === "ERR_PROPOSAL_GENERATE_FIRST", `charge of a draft ${early.status} ${JSON.stringify(early.data)}`);
+      const shared = (await http.post(`/proposals/${made.id}/send`, { share: true }, asUser(tok))).data;
+      assert(shared.crm && shared.crm.leadId, `no lead ${JSON.stringify(shared.crm)}`);
+      assert(sql(`SELECT contactId FROM Leads WHERE id=${shared.crm.leadId}`) === String(cid), "the lead is not on the chosen contact");
+      // the CPF: needed, checked, and saved on the lead
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok))).data.error === "ERR_LEAD_NEEDS_CPF", "charged without a CPF");
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: "123.456.789-00" }, asUser(tok))).data.error === "ERR_CPF_INVALID", "a wrong CPF was accepted");
+      // a colleague with nothing to do with it does not charge it
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(123456790) }, asUser(colTok))).status === 403, "a colleague charged someone else's avulsa");
+      const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(123456790) }, asUser(tok));
+      assert(r.status === 201 && r.data.leadId === shared.crm.leadId && r.data.payment.method === "bolix" && r.data.payment.status, `the charge ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+      assert(Number(r.data.payment.amount) === Number(params.enrollmentFee), `the fee of the proposal ${r.data.payment.amount} vs ${params.enrollmentFee}`);
+      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(123456790), "the CPF did not go to the lead");
+    });
     await test("a far due date schedules the charge: created later, with a task for the consultant", async () => {
       const l = await mkLead("Aluno Agendado", "5511955551003", { ownerId: bolixConsultantId });
       await http.put(`/leads/${l.id}`, { cpf: cpfFor(123456782) }, auth());

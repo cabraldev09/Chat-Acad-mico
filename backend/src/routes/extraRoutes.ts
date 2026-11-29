@@ -559,6 +559,7 @@ r.delete("/proposals/:id", isAuth, canAccessProposal, Proposal.remove);
 r.post("/proposals/:id/duplicate", isAuth, canAccessProposal, Proposal.duplicate);
 r.get("/proposals/:id/pdf", isAuth, canAccessProposal, Proposal.pdf);
 r.post("/proposals/:id/send", isAuth, canAccessProposal, Proposal.send);
+r.post("/proposals/:id/enrollment-charge", isAuth, canAccessProposal, Proposal.enrollmentCharge);
 r.get("/institutions", isAuth, Institutions.index);
 r.post("/institutions", isAuth, isManager, Institutions.store);
 r.put("/institutions/:id", isAuth, isManager, Institutions.update);

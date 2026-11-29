@@ -169,7 +169,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
   // a proposal "avulsa" has no lead: only the name of the person (it goes in the conversation open on screen, or as a link)
   const standalone = !lead.id;
   const who = standalone
-    ? { recipientName: lead.name, ...(lead.ownerId ? { recipientOwnerId: lead.ownerId } : {}), ...(lead.cpf !== undefined ? { recipientCpf: lead.cpf || "" } : {}), ...(lead.phone !== undefined ? { recipientPhone: lead.phone || "" } : {}) }
+    ? { recipientName: lead.name, ...(lead.ownerId ? { recipientOwnerId: lead.ownerId } : {}), ...(lead.cpf !== undefined ? { recipientCpf: lead.cpf || "" } : {}), ...(lead.phone !== undefined ? { recipientPhone: lead.phone || "" } : {}), ...(lead.contactId !== undefined ? { recipientContactId: lead.contactId || null } : {}) }
     : { leadId: lead.id };
   const classes = useStyles();
   const options = (ctx && ctx.options) || {};

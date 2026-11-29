@@ -437,6 +437,7 @@ const messages = {
       },
       backendErrors: {
         ERR_CPF_INVALID: "CPF inválido. Confira os números.",
+        ERR_PROPOSAL_GENERATE_FIRST: "Gere o link ou o PDF da proposta antes de cobrar a taxa de matrícula.",
         ERR_CPF_ALREADY_USED: "Já existe outro lead com este CPF.",
         ERR_LEAD_NEEDS_CPF: "Informe o CPF do candidato para gerar a cobrança.",
         ERR_EFI_NOT_CONFIGURED: "A Efí ainda não foi configurada. Informe as credenciais em Configurar CRM → Pagamentos (Efí).",
