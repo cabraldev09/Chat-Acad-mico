@@ -9610,7 +9610,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const E = copied("Edu Amigo Leitura", "5569955550005", [[false, "oi amigo, churrasco sábado?"], [true, "Bora!"]]);
       // Fabi: still deciding, the last word was the consultant's 8 days ago and no answer: "Parados" in Recuperação
       const F = copied("Fabi Parada Leitura", "5569955550006", [[false, "Quero Pedagogia"], [true, "Te mandei a proposta"], [false, "Vou ver com meu marido"], [true, "Combinado, fico no aguardo"]]);
-      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '8 days' WHERE ticketId=${F.t}`);
+      // the messages keep their order (one minute apart): with the same time, who wrote last would be decided by chance
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '8 days' + CAST(split_part(id, '-', 3) AS integer) * INTERVAL '1 minute' WHERE ticketId=${F.t}`);
       // a conversation older than 90 days is not read
       const Old = copied("Gabi Antiga Leitura", "5569955550017", [[false, "Quero Pedagogia"], [true, "Claro"]]);
       // a colleague saved with the job ("Coordenador") who passes the record of a student: never a lead, never an enrollment to confirm
@@ -9618,7 +9619,8 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`UPDATE Tickets SET lastMessageAt = NOW() - INTERVAL '120 days' WHERE id=${Old.t}`);
       // Quel: asked for the proposal and the consultant answered yesterday: "Qualificados" (in progress, at the proposal, nothing late)
       const Q = copied("Quel Qualificada Leitura", "5569955550019", [[false, "Quero saber do curso de Pedagogia"], [true, "Te mando a proposta amanha"]]);
-      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' WHERE ticketId=${Q.t}`);
+      // the messages keep their order (one minute apart): with the same time, who wrote last would be decided by chance
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' + CAST(split_part(id, '-', 3) AS integer) * INTERVAL '1 minute' WHERE ticketId=${Q.t}`);
       // the catch-up of the first sync already made a lead for Ana, waiting in "Novos para conferir"
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
