@@ -172,27 +172,15 @@ const ListTicketsService = async ({
   if (groups === "exclude") whereCondition = { ...whereCondition, isGroup: false };
 
   if (searchParam) {
-    const sanitizedSearchParam = searchParam.toLocaleLowerCase().trim();
-    const like = `%${sanitizedSearchParam.replace(/[\\%_]/g, m => `\\${m}`)}%`;
-
-    const or: any[] = [
-      {
-        "$contact.name$": where(fn("LOWER", col("contact.name")), "LIKE", like)
-      },
-      { "$contact.number$": { [Op.like]: like } }
-    ];
+    // the search of the whole system (helpers/Search): no accents, no capitals, the words in any order ("mae vitor" finds "Mãe do Vitor")
+    const { searchSql } = await import("../../helpers/Search");
+    const person = searchSql(searchParam, ['"contact"."name"'], ['"contact"."number"']);
+    const or: any[] = person ? [literal(person)] : [];
     // looking inside messages needs at least 3 letters (shorter than that matches everything and is slow);
     // EXISTS stops at the first hit instead of joining every message of every conversation
-    if (sanitizedSearchParam.length >= 3) {
-      or.push(
-        literal(
-          portable(
-            `EXISTS (SELECT 1 FROM Messages sm WHERE sm.ticketId = Ticket.id AND sm.isDeleted = false AND LOWER(sm.body) LIKE ${sequelize.escape(like)})`
-          )
-        )
-      );
-    }
-    whereCondition = { ...whereCondition, [Op.or]: or };
+    const inMessages = String(searchParam).trim().length >= 3 ? searchSql(searchParam, ['sm."body"']) : null;
+    if (inMessages) or.push(literal(`EXISTS (SELECT 1 FROM "Messages" sm WHERE sm."ticketId" = "Ticket"."id" AND sm."isDeleted" = false AND ${inMessages})`));
+    if (or.length) whereCondition = { ...whereCondition, [Op.or]: or };
   }
 
   if (date) {

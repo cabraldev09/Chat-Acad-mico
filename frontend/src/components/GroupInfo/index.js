@@ -10,6 +10,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { wa } from "../chat/chatTheme";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { matchesSearch } from "../../utils/search";
 
 // Group card in the conversation drawer: description and members (admins first), and who is on the team.
 const useStyles = makeStyles((theme) => {
@@ -50,7 +51,7 @@ const GroupInfo = () => {
     const q = query.trim().toLowerCase();
     if (!q) return list;
     const digits = q.replace(/\D/g, "");
-    return list.filter((p) => String(p.name || "").toLowerCase().includes(q) || (digits && String(p.number || "").includes(digits)));
+    return list.filter((p) => matchesSearch(p.name, q) || (digits && String(p.number || "").includes(digits)));
   }, [data, query]);
 
   useEffect(() => {

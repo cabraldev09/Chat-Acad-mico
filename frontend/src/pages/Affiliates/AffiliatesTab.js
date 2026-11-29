@@ -19,6 +19,7 @@ import openSocket from "../../services/socket-io";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { BONUS_STATUS, PIX_TYPES, brl, day, fetchAllUsers, initials, useStyles } from "./shared";
+import { matchesSearch } from "../../utils/search";
 
 const copy = async (text, msg) => {
   try { await navigator.clipboard.writeText(text); toast.success(msg); } catch (e) { toast.error("Não foi possível copiar."); }
@@ -322,7 +323,7 @@ const AffiliatesTab = () => {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter((a) => !q || `${a.name} ${a.city || ""} ${a.refCode} ${a.owner ? a.owner.name : ""}`.toLowerCase().includes(q));
+    return rows.filter((a) => matchesSearch([a.name, a.city, a.refCode, a.owner ? a.owner.name : ""], q));
   }, [rows, search]);
 
   const top = rank && rank.affiliates[0] && rank.affiliates[0].enrolled > 0 ? rank.affiliates[0] : null;
