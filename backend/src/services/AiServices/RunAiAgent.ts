@@ -38,7 +38,7 @@ import { isHandoffNotice } from "../../helpers/ReplyPolish";
 import { dropClosingQuestion, gapNote, RETURN_GAP_MS, sinceText, whenText } from "./Resume";
 import { connectionsOf } from "../../helpers/AgentConnections";
 import { notOfferedText, offeredCourses } from "../CommercialServices/Academic";
-import { courseLabel, inventedCourse } from "../CommercialServices/InventedCourse";
+import { areasHelp, courseLabel, inventedCourse, mentionsCourse } from "../CommercialServices/InventedCourse";
 import { graduacao2Block } from "../CommercialServices/Graduacao2";
 import { todayLine } from "../CommercialServices/Hours";
 import { maskNamedPerson, maskPii } from "./ChatExport";
@@ -503,7 +503,9 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
     const invented = !ctx.flowStarted && text && !text.includes(HANDOFF_MARKER) && !text.includes(UNKNOWN_MARKER) ? inventedCourse(text, offered, evidence.join("\n")) : null;
     if (invented) {
       logger.warn(`AI agent "${agent.name}" named a course that is not offered (${invented}): answer replaced`);
-      text = notOfferedText(invented, offered);
+      // the person asked for it: "não oferecemos X" with the closest ones. They did not (the model listed it by itself): no talk of a course
+      // they never asked for, the areas instead, with the question of which one interests them
+      text = mentionsCourse(String(ctx.userText || lastUser.content || ""), invented) ? notOfferedText(invented, offered) : areasHelp(offered) || notOfferedText(invented, offered);
     }
     // qualified only when THIS answer completed the data: data left over from an earlier attendance (the conversation reopened) never
     // hands a returning person to the team on their first "oi"
