@@ -2437,11 +2437,11 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok))).data.error === "ERR_LEAD_NEEDS_CPF", "charged without a CPF");
       assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: "123.456.789-00" }, asUser(tok))).data.error === "ERR_CPF_INVALID", "a wrong CPF was accepted");
       // a colleague with nothing to do with it does not charge it
-      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(123456790) }, asUser(colTok))).status === 403, "a colleague charged someone else's avulsa");
-      const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(123456790) }, asUser(tok));
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(colTok))).status === 403, "a colleague charged someone else's avulsa");
+      const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(tok));
       assert(r.status === 201 && r.data.leadId === shared.crm.leadId && r.data.payment.method === "bolix" && r.data.payment.status, `the charge ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
       assert(Number(r.data.payment.amount) === Number(params.enrollmentFee), `the fee of the proposal ${r.data.payment.amount} vs ${params.enrollmentFee}`);
-      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(123456790), "the CPF did not go to the lead");
+      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(523456780), "the CPF did not go to the lead");
     });
     await test("a far due date schedules the charge: created later, with a task for the consultant", async () => {
       const l = await mkLead("Aluno Agendado", "5511955551003", { ownerId: bolixConsultantId });
