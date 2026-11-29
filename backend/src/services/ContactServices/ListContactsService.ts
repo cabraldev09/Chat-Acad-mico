@@ -1,3 +1,4 @@
+import { searchSql } from "../../helpers/Search";
 import { Sequelize, Op } from "sequelize";
 import Contact from "../../models/Contact";
 
@@ -18,14 +19,9 @@ interface Response {
 
 // the search of the contacts screen (name or number); the spreadsheet of contacts uses the same one
 export const contactsSearchWhere = (searchParam = "") => {
-  // a "%" or "_" typed in the search is a character, not a wildcard
-  const like = `%${searchParam.toLowerCase().trim().replace(/[\\%_]/g, "\\$&")}%`;
-  return {
-    [Op.or]: [
-      { name: Sequelize.where(Sequelize.fn("LOWER", Sequelize.col("name")), "LIKE", like) },
-      { number: { [Op.like]: like } }
-    ]
-  };
+  // the search of the whole system (helpers/Search): "mae vitor" finds "Mãe do Vitor"; digits find the number in any mask
+  const cond = searchSql(searchParam, ['"Contact"."name"'], ['"Contact"."number"']);
+  return cond ? { [Op.and]: [Sequelize.literal(cond)] } : {};
 };
 
 const ListContactsService = async ({

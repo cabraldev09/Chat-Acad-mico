@@ -6,7 +6,8 @@ export const normalizeModality = (v: any): string | null => {
   const hit = MODALITIES.find(m => m.toLowerCase() === t.toLowerCase().replace("semi presencial", "semipresencial"));
   if (hit) return hit;
   if (/semi/i.test(t)) return "Semipresencial";
-  if (/dist|ead|online/i.test(t)) return "EAD";
+  // "Digital" (the name some universities use for the 100% online courses) is EAD
+  if (/dist|ead|online|digital/i.test(t)) return "EAD";
   if (/presen/i.test(t)) return "Presencial";
   return t;
 };

@@ -3261,7 +3261,8 @@ CREATE TABLE public."Proposals" (
     "recipientName" character varying(120),
     "recipientCpf" character varying(11),
     "recipientPhone" character varying(20),
-    "recipientOwnerId" integer
+    "recipientOwnerId" integer,
+    "recipientContactId" integer
 );
 
 
@@ -7854,6 +7855,14 @@ ALTER TABLE ONLY public."Proposals"
 
 
 --
+-- Name: Proposals Proposals_recipientContactId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Proposals"
+    ADD CONSTRAINT "Proposals_recipientContactId_fkey" FOREIGN KEY ("recipientContactId") REFERENCES public."Contacts"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Proposals Proposals_recipientOwnerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8564,7 +8573,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270106000001-message-forwarded.js'
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270107000001-proposal-recipient-contact.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270107000001-reading-recovery-fields.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270108000001-proposal-crm-owner.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000001-proposal-recipient-contact-id.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000002-message-author.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000003-proposal-disclaimer-student.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

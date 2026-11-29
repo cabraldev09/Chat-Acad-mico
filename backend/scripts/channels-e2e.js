@@ -2253,6 +2253,39 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(again.data.updated === 1 && sql("SELECT monthlyFee FROM Courses WHERE name='Direito'") === "1300.00", "update by name");
       assert(sql("SELECT semesters FROM Courses WHERE name='Pedagogia'") === "8", "semesters");
     });
+    await test("courses updated by the owner's sheet: only duration, format and degree change, with a preview, \"Digital\" is EAD, and the duration typed in the form is saved", async () => {
+      await http.post("/courses/import", { items: [
+        { name: "Gestão Planilha Teste", category: "Graduação - Teste", modality: "EAD", monthlyFee: "500,00", semesters: "2" },
+        { name: "Gestão Planilha Teste", category: "Graduação - Outra", modality: "EAD", monthlyFee: "510,00", semesters: "2" },
+        { name: "Letras Planilha Teste", category: "Graduação - Teste", modality: "EAD", monthlyFee: "600,00", semesters: "6" }] }, auth());
+      // the owner's sheet: other capitals and accents, "Digital", and a course that is not in the system
+      const items = [
+        { name: "gestao planilha TESTE", semesters: "4", modality: "Digital", level: "Tecnólogo" },
+        { name: "Letras Planilha Teste", semesters: "6", modality: "Semipresencial", level: "Licenciatura" },
+        { name: "Curso Que Nao Existe Planilha", semesters: "4", modality: "Digital" }];
+      const dry = (await http.post("/courses/import-update", { items, dryRun: true }, auth())).data;
+      assert(dry.updated === 2 && dry.errors === 1, `preview ${JSON.stringify(dry).slice(0, 400)}`);
+      assert(dry.rows[0].status === "update" && dry.rows[0].modality === "EAD" && /2 cursos com este nome/.test(dry.rows[0].note) && /Antes: 2 sem/.test(dry.rows[0].note), `row 1 ${JSON.stringify(dry.rows[0])}`);
+      assert(dry.rows[2].status === "error" && /não encontrado/.test(dry.rows[2].error), `row 3 ${JSON.stringify(dry.rows[2])}`);
+      assert(sql("SELECT string_agg(semesters::text, ',') FROM Courses WHERE name='Gestão Planilha Teste'") === "2,2", "the preview wrote");
+      const done = (await http.post("/courses/import-update", { items }, auth())).data;
+      assert(done.updated === 2, `apply ${JSON.stringify(done).slice(0, 300)}`);
+      // both courses of the same name, only the 3 fields; the price and the category stay
+      assert(sql("SELECT string_agg(CONCAT(semesters,'|',modality,'|',level,'|',monthlyFee,'|',category), ';' ORDER BY category) FROM Courses WHERE name='Gestão Planilha Teste'") === "4|EAD|Tecnólogo|510.00|Graduação - Outra;4|EAD|Tecnólogo|500.00|Graduação - Teste", "the sheet changed more than duration, format and degree");
+      assert(sql("SELECT CONCAT(semesters,'|',modality,'|',level) FROM Courses WHERE name='Letras Planilha Teste'") === "6|Semipresencial|Licenciatura", "format and degree of Letras");
+      assert(sql("SELECT COUNT(*) FROM Courses WHERE name IN ('Gestão Planilha Teste', 'Letras Planilha Teste')") === "3", "a course was doubled");
+      // the same sheet again changes nothing
+      const again = (await http.post("/courses/import-update", { items: items.slice(0, 2), dryRun: true }, auth())).data;
+      assert(again.updated === 0 && again.same === 2, `second time ${JSON.stringify(again).slice(0, 200)}`);
+      // the duration of the form: a wrong number is said, a right one is saved
+      const id = sql("SELECT id FROM Courses WHERE name='Letras Planilha Teste'");
+      const bad = await http.put(`/courses/${id}`, { semesters: "zero" }, auth());
+      assert(bad.status === 400 && bad.data.error === "ERR_COURSE_SEMESTERS", `wrong duration ${bad.status} ${JSON.stringify(bad.data)}`);
+      assert((await http.put(`/courses/${id}`, { semesters: 8 }, auth())).status === 200 && sql(`SELECT semesters FROM Courses WHERE id=${id}`) === "8", "the duration was not saved");
+      // only the management updates the courses
+      const consTok = (await http.post("/auth/login", { email: "avulsa@polo.test", password: "senha123" })).data.token;
+      assert((await http.post("/courses/import-update", { items, dryRun: true }, asUser(consTok))).status === 403, "a consultant updated the courses");
+    });
     await test("a transfer student's projection covers only the semesters left to attend", async () => {
       const direito = sql("SELECT id FROM Courses WHERE name='Direito'");
       const l = await mkLead("Aluno Transferido", "11 94444-0004", { courseId: Number(direito), admissionType: "Transferência externa", entrySemester: 4, entryTerm: "2027/1" });
@@ -2427,6 +2460,30 @@ const postMeta = (id, payload, secret, badSig) => {
       const call2 = billet.calls.filter(c => c.method === "POST").pop();
       assert(!call2.body.items[0].marketplace, "split sent without a registered account");
       assert((await http.post(`/leads/${plain.id}/payments`, { method: "bolix", dueDate: "2020-01-01", force: true }, auth())).status === 400, "past due date accepted");
+    });
+    await test("avulsa with a saved contact: the lead is made on the contact, and the enrollment fee is charged from the avulsa with the CPF typed there", async () => {
+      const tok = (await http.post("/auth/login", { email: "avulsa@polo.test", password: "senha123" })).data.token;
+      const colTok = (await http.post("/auth/login", { email: "avulsa2@polo.test", password: "senha123" })).data.token;
+      const cid = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Dora Contato Avulsa', '5569955559901', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const d = (await http.get("/proposals/defaults", { params: { recipientName: "Dora Contato Avulsa", courseId: propCourse.id }, ...asUser(tok) })).data;
+      const params = { ...d.params, admissionType: "ENEM", firstDueDate: ymdPlus(15) };
+      const made = (await http.post("/proposals", { recipientName: "Dora Contato Avulsa", recipientPhone: "5569955559901", recipientContactId: Number(cid), courseId: propCourse.id, params }, asUser(tok))).data;
+      assert(made.recipientContactId === Number(cid), `the contact of the avulsa ${JSON.stringify(made).slice(0, 200)}`);
+      // a draft is not charged
+      const early = await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok));
+      assert(early.status === 400 && early.data.error === "ERR_PROPOSAL_GENERATE_FIRST", `charge of a draft ${early.status} ${JSON.stringify(early.data)}`);
+      const shared = (await http.post(`/proposals/${made.id}/send`, { share: true }, asUser(tok))).data;
+      assert(shared.crm && shared.crm.leadId, `no lead ${JSON.stringify(shared.crm)}`);
+      assert(sql(`SELECT contactId FROM Leads WHERE id=${shared.crm.leadId}`) === String(cid), "the lead is not on the chosen contact");
+      // the CPF: needed, checked, and saved on the lead
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok))).data.error === "ERR_LEAD_NEEDS_CPF", "charged without a CPF");
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: "123.456.789-00" }, asUser(tok))).data.error === "ERR_CPF_INVALID", "a wrong CPF was accepted");
+      // a colleague with nothing to do with it does not charge it
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(colTok))).status === 403, "a colleague charged someone else's avulsa");
+      const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(tok));
+      assert(r.status === 201 && r.data.leadId === shared.crm.leadId && r.data.payment.method === "bolix" && r.data.payment.status, `the charge ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+      assert(Number(r.data.payment.amount) === Number(params.enrollmentFee), `the fee of the proposal ${r.data.payment.amount} vs ${params.enrollmentFee}`);
+      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(523456780), "the CPF did not go to the lead");
     });
     await test("a far due date schedules the charge: created later, with a task for the consultant", async () => {
       const l = await mkLead("Aluno Agendado", "5511955551003", { ownerId: bolixConsultantId });
@@ -2664,6 +2721,21 @@ const postMeta = (id, payload, secret, badSig) => {
       const safety = (await http.get(`/channels/${wa.id}/safety`, auth())).data;
       assert(safety.unofficial === true && safety.riskMode === "strict" && safety.dailyLimit === 20, `safety ${JSON.stringify(safety)}`);
       assert((await http.put(`/whatsapp/${wa.id}`, { name: "QR de teste", riskMode: "xyz" }, auth())).status === 400, "bad riskMode accepted");
+    });
+    await test("the search of the whole system: no accents, no capitals and the words in any order (contacts, conversations, CRM)", async () => {
+      const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Mãe do Vitor Busca', '5569955557711', '', false, 'person', 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('open', ${c}, ${tgId}, 1, 0, false, 'sales', false, 'Olá', NOW(), NOW(), NOW())`);
+      sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Mãe do Vitor Busca', '5569955557711', (SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1), ${c}, 1, 'Teste', false, NOW(), NOW())`);
+      const contacts = async q => ((await http.get("/contacts", { params: { searchParam: q }, ...auth() })).data.contacts || []).map(x => x.name);
+      assert((await contacts("mae")).includes("Mãe do Vitor Busca"), "\"mae\" did not find \"Mãe\"");
+      assert((await contacts("vitor MAE")).includes("Mãe do Vitor Busca"), "the words in another order did not find it");
+      assert(!(await contacts("vitor pai")).includes("Mãe do Vitor Busca"), "a word that is not there still found it");
+      assert((await contacts("7711")).includes("Mãe do Vitor Busca"), "the digits of the number did not find it");
+      const tickets = (await http.get("/tickets", { params: { searchParam: "mae vitor", status: "open", showAll: "true" }, ...auth() })).data.tickets || [];
+      assert(tickets.some(t => String(t.contactId) === String(c)), `the conversation was not found ${tickets.length}`);
+      const leads = (await http.get("/leads", { params: { search: "vitor mãe" }, ...auth() })).data;
+      const list = Array.isArray(leads) ? leads : leads.leads || leads.items || [];
+      assert(list.some(l => l.name === "Mãe do Vitor Busca"), `the lead was not found ${JSON.stringify(leads).slice(0, 200)}`);
     });
     await test("messages can be starred, forwarded, and reactions respect the channel", async () => {
       const m = sql(`SELECT id FROM Messages WHERE ticketId=${tgTicket} AND fromMe=1 ORDER BY createdAt LIMIT 1`).split("\n")[0];

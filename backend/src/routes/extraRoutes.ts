@@ -559,6 +559,7 @@ r.delete("/proposals/:id", isAuth, canAccessProposal, Proposal.remove);
 r.post("/proposals/:id/duplicate", isAuth, canAccessProposal, Proposal.duplicate);
 r.get("/proposals/:id/pdf", isAuth, canAccessProposal, Proposal.pdf);
 r.post("/proposals/:id/send", isAuth, canAccessProposal, Proposal.send);
+r.post("/proposals/:id/enrollment-charge", isAuth, canAccessProposal, Proposal.enrollmentCharge);
 r.get("/institutions", isAuth, Institutions.index);
 r.post("/institutions", isAuth, isManager, Institutions.store);
 r.put("/institutions/:id", isAuth, isManager, Institutions.update);
@@ -568,6 +569,7 @@ r.post("/proposal-templates", isAuth, isManager, Proposal.templates.store);
 r.put("/proposal-templates/:id", isAuth, isManager, Proposal.templates.update);
 r.delete("/proposal-templates/:id", isAuth, isManager, Proposal.templates.remove);
 r.post("/courses/import", isAuth, isManager, Lead.importCourses);
+r.post("/courses/import-update", isAuth, isManager, Lead.updateCoursesFromSheet);
 r.post("/courses/load-default", isAuth, isManager, Lead.loadDefaultCourses);
 
 // ----------------------------------------------------- enrollment payments (Efí)

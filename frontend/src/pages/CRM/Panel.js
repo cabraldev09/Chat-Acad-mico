@@ -18,6 +18,7 @@ import "../../styles/dash.css";
 import StatsHubBar from "../../components/StatsHub";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
 import { Badge, CountStat, GlowPanel, GlowRank, GlowStat, SectionTitle, CompareStat, ShareStats, BarsChart, BoardHead, Switch, Funnel, ShareList, EmptyNote, Person, RangePicker, rangeDates, rangeText, useCycle } from "../../components/peak";
+import CourseSelect from "../../components/CourseSelect";
 
 const useStyles = makeStyles((theme) => {
   const line = "var(--line)";
@@ -220,9 +221,7 @@ const Panel = ({ mode = "now" }) => {
             <MenuItem value="">Todos</MenuItem>{users.map((u) => (<MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>))}
           </TextField>
         )}
-        <TextField select size="small" label="Curso" variant="outlined" value={courseId} onChange={(e) => setCourseId(e.target.value)} style={{ minWidth: 150 }}>
-          <MenuItem value="">Todos</MenuItem>{courses.map((c) => (<MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>))}
-        </TextField>
+        <CourseSelect courses={courses} allLabel="Todos" value={courseId} onChange={setCourseId} style={{ minWidth: 220 }} />
       </div>
 
       <TopLoader active={loading} />
