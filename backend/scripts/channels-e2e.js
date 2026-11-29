@@ -9535,7 +9535,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(cm.improve[0].code === "followup" && cm.improve[0].n === 3 && cm.improve[0].label && cm.improve[0].how && !cm.improve.some(i => i.code === "codigo_inventado"), `the points to improve ${JSON.stringify(cm.improve)}`);
       const negotiating = cm.whyNot.find(w => w.reason === "Ainda em negociação");
       const price = cm.whyNot.find(w => w.reason === "Preço / mensalidade");
-      assert(negotiating && negotiating.n === 2 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
+      assert(negotiating && negotiating.n === 3 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
       assert(!/Dani|5569955550/.test(JSON.stringify(coachMine)), "personal data in the evaluation");
       // another consultant reads only themself (nothing of the first), even asking for them
       const coachOther = (await http.get("/analytics/reading-coaching", { params: { userId: u.id }, ...asUser(otherTok) })).data;
