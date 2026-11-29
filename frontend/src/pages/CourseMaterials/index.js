@@ -9,6 +9,7 @@ import { copyText, errorText } from "../Analysis/shared";
 import { BackButton, Badge, Button, Card, CardContent, Input, Portal, cn } from "../Analysis/orig";
 import { ContactChooser } from "../Analysis/ContactChooser";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { matchesSearch } from "../../utils/search";
 
 // THE COMMERCIAL AREA OF THE COURSES. Each course with its format and the practical share that the MEC asks for, the text the institution approved and the prints it
 // sent. The management attaches a print, the AI reads it, the management confirms; from then on the agent and the consultants say the same. Whoever sells copies
@@ -225,7 +226,7 @@ const CourseList = () => {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState("");
   useEffect(() => { api.get("/course-materials").then(({ data: d }) => setData(d)).catch((e) => { toastError(e); setData({ courses: [] }); }); }, []);
-  const list = useMemo(() => (data ? data.courses : []).filter((c) => (!q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase())) && (!only || (only === "off" ? c.active === false : only === "waiting" ? c.waiting > 0 : only === "noText" ? !c.approvedText : c.mec.formato === only))), [data, q, only]);
+  const list = useMemo(() => (data ? data.courses : []).filter((c) => matchesSearch(c.name, q) && (!only || (only === "off" ? c.active === false : only === "waiting" ? c.waiting > 0 : only === "noText" ? !c.approvedText : c.mec.formato === only))), [data, q, only]);
   const waiting = data ? data.courses.filter((c) => c.waiting > 0).length : 0;
   const [busyId, setBusyId] = useState(null);
   // a course that is no longer offered is turned off here: the AI, the forms and the lists stop showing it at once

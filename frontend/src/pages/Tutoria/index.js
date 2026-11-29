@@ -18,6 +18,7 @@ import NoticeDialog from "./NoticeDialog";
 import IssuesPanel from "./IssuesPanel";
 import MyProtocols from "./MyProtocols";
 import { canOperateRetention } from "../../utils/access";
+import { matchesSearch } from "../../utils/search";
 
 // the columns of the spreadsheet of students the tutor brings (the management also says whose they are)
 const STUDENT_COLUMNS = [
@@ -131,7 +132,7 @@ export default function Tutoria() {
     overdue: students.filter(s => s.late || s.idle).length,
   };
   const q = search.trim().toLowerCase();
-  const rows = students.filter((s) => match(s) && (!q || `${s.name} ${s.phone || ""} ${s.course || ""} ${s.polo || ""}`.toLowerCase().includes(q)));
+  const rows = students.filter((s) => match(s) && matchesSearch([s.name, s.phone, s.course, s.polo], q));
 
   const open = async (s) => {
     setBusy(s.leadId);

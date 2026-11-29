@@ -14,6 +14,7 @@ import { BackButton, Badge, Button, Card, CardContent, Input, Portal, cn, format
 import SectionBoundary from "../../components/SectionBoundary";
 import { EnrollmentBanner, FollowUpPanel, ProposalCard } from "./FollowUp";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { matchesSearch } from "../../utils/search";
 
 // "Análise curricular", as in the original system: the PDF of the candidate's curricular analysis (SIAA) becomes the
 // forecast of the entry, semester by semester, with the text ready for WhatsApp. The numbers come from the academic
@@ -421,7 +422,7 @@ const GradeTable = ({ subjects, onStatus, onEdit, onRemove, onAdd, onDocument })
   const [period, setPeriod] = useState("ALL");
   const [q, setQ] = useState("");
   const periods = [...new Set(subjects.map(periodOf))].sort((a, b) => a - b);
-  const rows = subjects.filter((s) => (filter === "ALL" || s.status === filter) && (period === "ALL" || String(periodOf(s)) === period) && (!q.trim() || String(s.name || "").toLowerCase().includes(q.trim().toLowerCase())));
+  const rows = subjects.filter((s) => (filter === "ALL" || s.status === filter) && (period === "ALL" || String(periodOf(s)) === period) && matchesSearch(s.name, q));
   const FILTERS = [["ALL", "Todas"], ["EXEMPTED", "Dispensadas"], ["PENDING", "Pendentes"], ["REVIEW", "Revisar"]];
   return (
     <div className="space-y-3">

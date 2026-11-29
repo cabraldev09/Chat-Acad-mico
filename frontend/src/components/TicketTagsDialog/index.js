@@ -8,6 +8,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles(theme => {
   const dark = theme.palette.type === "dark";
@@ -68,7 +69,7 @@ const TicketTagsDialog = ({ open, onClose, ticket, onSaved }) => {
   }, [open, ticket?.id]);
 
   const toggle = id => setSelected(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
-  const shown = (tags || []).filter(t => !query.trim() || String(t.name).toLowerCase().includes(query.trim().toLowerCase()));
+  const shown = (tags || []).filter(t => matchesSearch(t.name, query));
   const changed = !sameSet(selected, initial);
 
   const save = async () => {
