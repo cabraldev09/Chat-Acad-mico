@@ -84,13 +84,14 @@ const LeadCard = ({ contactId, attendantId }) => {
         <Button size="small" variant="contained" color="primary" startIcon={<FilePlus2 size={16} />} disabled={busy}
           onClick={async () => {
             setBusy(true);
-            try { const { data } = await api.post(`/leads/from-contact/${contactId}`, {}); setLead(data); setStudio({}); load(); } catch (e) { toastError(e); }
+            // the studio opens on the lead just made (a reload here could read it back empty and close the studio); the copilot learns it now
+            try { const { data } = await api.post(`/leads/from-contact/${contactId}`, {}); setLead(data); setStudio({}); window.dispatchEvent(new Event("copilotRefresh")); } catch (e) { toastError(e); }
             setBusy(false);
           }}>
           Gerar proposta
         </Button>
         <Button size="small" variant="outlined" startIcon={<UserPlus size={16} />} disabled={busy}
-          onClick={async () => { try { await api.post(`/leads/from-contact/${contactId}`, {}); toast.success("Lead criado"); load(); } catch (e) { toastError(e); } }}>
+          onClick={async () => { try { const { data } = await api.post(`/leads/from-contact/${contactId}`, {}); setLead(data); toast.success("Lead criado"); window.dispatchEvent(new Event("copilotRefresh")); } catch (e) { toastError(e); } }}>
           Só criar o lead
         </Button>
       </div>

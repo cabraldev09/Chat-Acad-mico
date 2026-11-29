@@ -245,7 +245,7 @@ const retakeFor = (key: StepKey, s: Slots, standard: string): string =>
 
 export const copilotOf = async (ticket: Ticket, config?: CopilotConfig): Promise<Copilot> => {
   const settings = config || await configOf();
-  const lead = ticket.contactId ? await Lead.findOne({ where: { contactId: ticket.contactId }, attributes: ["id", "name", "cpf", "enrolledAt", "courseId", "poloId", "city", "state", "email", "phone", "entryTerm", "admissionType", "contactId"] }) : null;
+  const lead = ticket.contactId ? await Lead.findOne({ where: { contactId: ticket.contactId, isHistorical: false } as any, attributes: ["id", "name", "cpf", "enrolledAt", "courseId", "poloId", "city", "state", "email", "phone", "entryTerm", "admissionType", "contactId"] }) : null;
   const state = lead ? await hydrate(await loadState(lead.id), lead) : { slots: {} as Slots };
   const { slots, asked, got, proposalSent, now } = await readConversation(ticket, state.slots, lead?.cpf || null);
   const progress = await CopilotProgress.findByPk(ticket.id);
