@@ -111,14 +111,14 @@ const summary = (type, d) => {
   }
 };
 
-const rowStyle = { position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px", borderTop: "1px solid rgba(127,140,160,.22)", fontSize: 12.5, minHeight: 30 };
-const handleStyle = { width: 11, height: 11, background: "#fff", border: "2px solid #0693E3", right: -6 };
+const rowStyle = { position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "6px 10px", borderTop: "1px solid var(--line, rgba(127,140,160,.22))", fontSize: 12.5, minHeight: 30, color: "var(--text-1, #1f2937)" };
+const handleStyle = { width: 11, height: 11, background: "var(--surface, #fff)", border: "2px solid #0693E3", right: -6 };
 
 // one output of a block: a row with its own handle (so every option can lead somewhere else)
 const Exit = ({ id, label, muted, count }) => (
-  <div style={{ ...rowStyle, opacity: muted ? 0.7 : 1 }}>
+  <div style={{ ...rowStyle, color: muted ? "var(--text-2, #5b6472)" : rowStyle.color }}>
     <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
-    {count ? <span style={{ fontSize: 11, opacity: 0.7 }}>{count}</span> : null}
+    {count ? <span style={{ fontSize: 11, color: "var(--text-2, #5b6472)" }}>{count}</span> : null}
     <Handle type="source" position={Position.Right} id={id} style={{ ...handleStyle, top: "50%" }} />
   </div>
 );
@@ -134,15 +134,15 @@ const FlowNode = ({ id, type, data, selected }) => {
   const comment = type === "comment";
   return (
     <div style={{
-      width: ["buttons", "condition", "stage"].includes(type) ? 280 : 250, borderRadius: 14, overflow: "visible", background: comment ? "#fff8c5" : "var(--card, #fff)", color: comment ? "#5c4b00" : "inherit",
+      width: ["buttons", "condition", "stage"].includes(type) ? 280 : 250, borderRadius: 14, overflow: "visible", background: comment ? "var(--flow-note-bg, #fff8c5)" : "var(--surface, #fff)", color: comment ? "var(--flow-note-text, #5c4b00)" : "var(--text-1, #1f2937)",
       border: `2px solid ${border}`, boxShadow: data.__active ? "0 0 0 4px rgba(254,248,76,.55)" : "0 4px 14px rgba(11,66,121,.12)", fontFamily: "inherit",
     }}>
       {type !== "start" && !comment && <Handle type="target" position={Position.Left} style={{ ...handleStyle, left: -6, right: "auto", top: 22 }} />}
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: comment ? "transparent" : b.color, color: comment ? "inherit" : "#fff", borderRadius: "12px 12px 0 0", fontWeight: 700, fontSize: 13 }}>
         <Icon size={15} /> <span style={{ flex: 1 }}>{["stage", "commercial"].includes(type) && data.title ? data.title : b.title}</span>
-        {stat ? <span title="Pessoas que passaram por aqui" style={{ background: "rgba(255,255,255,.25)", borderRadius: 999, padding: "1px 8px", fontSize: 11.5 }}>{stat}</span> : null}
+        {stat !== undefined ? <span title="Pessoas que passaram por aqui" style={{ background: "rgba(0,0,0,.28)", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>{stat === 1 ? "1 pessoa" : `${stat} pessoas`}</span> : null}
       </div>
-      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, opacity: summary(type, data) && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? 0.55 : 0.9, display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
+      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summary(type, data) && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
         {summary(type, data)}
       </div>
       {type === "buttons" && (
