@@ -5,10 +5,13 @@ import Ticket from "../../models/Ticket";
 import { PUBLIC_DIR } from "../../config/paths";
 import { getSetting } from "../../helpers/AppSettings";
 import SendWhatsAppMedia from "../WbotServices/SendWhatsAppMedia";
+import { asksWhatYouHave } from "./InventedCourse";
 
 // "Quais cursos vocês têm?": the person gets the folder with every course (graduation and post-graduation) and the question of which one
 // interests them, instead of a list typed by the AI (that would be incomplete and could carry a wrong format or duration). Once per conversation.
-export const FOLDER_CAPTION = "Temos esses cursos de graduação e pós-graduação. Qual deles te interessa?";
+export const FOLDER_CAPTION = "Temos esses cursos de graduação e pós-graduação. Qual área ou curso mais te interessa?";
+// the caption the folder had before (a conversation that got it is not sent it again)
+const OLD_CAPTIONS = ["Temos esses cursos de graduação e pós-graduação. Qual deles te interessa?"];
 
 const plain = (s: string): string => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -17,7 +20,8 @@ export const asksCourseList = (text: string): boolean => {
   return (
     /\b(quais|que|qual)\s+(sao\s+(os\s+)?)?cursos?\b/.test(t) ||
     /\bcursos?\b[^?.!]{0,30}\b(voces?|vcs?|tem|tens|oferece[mn]?|oferta[mn]?|disponive(l|is)|existe[mn]?)\b/.test(t) ||
-    /\b(lista|catalogo|relacao|folder)\s+(de|dos)\s+cursos\b/.test(t)
+    /\b(lista|catalogo|relacao|folder)\s+(de|dos)\s+cursos\b/.test(t) ||
+    asksWhatYouHave(text)
   );
 };
 
@@ -30,7 +34,7 @@ const folderFile = async (): Promise<string | null> => {
 };
 
 export const sendCourseFolder = async (ticket: Ticket): Promise<boolean> => {
-  if (await Message.count({ where: { ticketId: ticket.id, fromMe: true, body: FOLDER_CAPTION } as any })) return false;
+  if (await Message.count({ where: { ticketId: ticket.id, fromMe: true, body: [FOLDER_CAPTION, ...OLD_CAPTIONS] } as any })) return false;
   const source = await folderFile();
   if (!source) return false;
   // SendWhatsAppMedia consumes the file it sends: it gets a copy

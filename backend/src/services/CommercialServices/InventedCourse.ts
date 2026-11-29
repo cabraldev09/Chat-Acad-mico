@@ -103,8 +103,22 @@ export const areasHelp = (list: Array<{ name: string }>): string | null => {
   const names = have.map(a => AREA_LABEL[a]);
   return `Posso te ajudar a escolher. Temos cursos nas áreas de ${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}.\n\nQual dessas áreas combina mais com o que você quer para a sua carreira?`;
 };
+
+// "quais voces ten?", "o que vcs tem", "quais as opções": the same question without the word "cursos", typed fast (ten, tem, têm, teem).
+// Short and with nothing about price, scholarship, place or documents (those are other questions).
+const WHAT_YOU_HAVE = /\b(quais|qual|que|o que)\s+(e que\s+)?(voces?|vcs?|vc|ces)\s+(tem|ten|teem|tm|tems|tens|oferece[mn]?|oferta[mn]?|trabalha[mn]?)\b|\b(quais|que)\s+(sao\s+)?(as\s+)?opcoes\b|\b(tem|ten)\s+o\s+que\b|\bquais\s+(tem|ten|existem|ha)\b/;
+const OTHER_SUBJECT = /\b(bolsa|valor|valores|preco|mensalidade|desconto|horario|polo|documento|pagamento|boleto|prazo|vaga)\b/;
+export const asksWhatYouHave = (text: string): boolean => {
+  const t = plainName(text);
+  return !!t && t.split(" ").length <= 10 && WHAT_YOU_HAVE.test(t) && !OTHER_SUBJECT.test(t);
+};
+
+// the person named this course in what they wrote (so a "não oferecemos X" answers them; otherwise it would be news they never asked for)
+export const mentionsCourse = (text: string, name: string): boolean => new RegExp(`\\b${plainName(name)}\\b`).test(plainName(text));
+
 export const asksForCourses = (text: string): boolean =>
-  /\b(quais (sao )?(os )?cursos|que cursos|lista de cursos|cursos (voces|vcs|vc|voce) tem|o que (voce|vc|voces|vcs) (indica|indicam|recomenda)|me indica|qualquer um|nao sei( ainda)?( qual)?|tanto faz|nao decidi|estou em duvida)\b/.test(plainName(text));
+  /\b(quais (sao )?(os )?cursos|que cursos|lista de cursos|cursos (voces|vcs|vc|voce) tem|o que (voce|vc|voces|vcs) (indica|indicam|recomenda)|me indica|qualquer um|nao sei( ainda)?( qual)?|tanto faz|nao decidi|estou em duvida)\b/.test(plainName(text))
+  || asksWhatYouHave(text);
 
 // A known course that is not offered, named without "curso de" ("Quero saber sobre enfermagem", or just "Enfermagem"): said by the system,
 // never left to the model. A word that is also an ordinary word ("direito a bolsa") needs the wish around it.

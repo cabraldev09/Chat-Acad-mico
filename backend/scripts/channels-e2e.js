@@ -5003,6 +5003,12 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql("SELECT COUNT(*) FROM Leads") === leadsBefore && sql("SELECT COUNT(*) FROM Tickets") === ticketsBefore, "tester created records");
       assert(Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`)) >= 1, "tester usage not logged");
       assert((await http.post(`/ai-agents/${aiId}/test`, { messages: [] }, auth())).status === 400, "empty conversation accepted");
+      // "quais voces ten?" (typed fast, without the word cursos): as in production, the folder and the question of the area, no model and
+      // never a "não oferecemos" about a course nobody asked for
+      const usageBefore = Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`));
+      const fold = await http.post(`/ai-agents/${aiId}/test`, { messages: [{ role: "user", content: "quais voces ten?" }] }, auth());
+      assert(fold.status === 200 && fold.data.folder === true && /folder/.test(fold.data.text) && /Qual área ou curso/.test(fold.data.text) && !/não oferec/i.test(fold.data.text), `folder ${fold.status} ${JSON.stringify(fold.data)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM AiUsage WHERE kind='test'`)) === usageBefore, "the folder answer called the model");
       const u = (await http.get(`/ai-agents/${aiId}/usage`, auth())).data;
       assert(u.total.calls >= 5 && u.total.input > 0 && u.cap === 0, `usage ${JSON.stringify(u)}`);
       // no price typed: the reference price of the known model is used (claude-haiku-5-5 in Prices.ts), so the spending is never shown as zero
