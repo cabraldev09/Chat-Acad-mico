@@ -82,6 +82,10 @@ Terminada a cópia, cada conversa com mensagem nos últimos 90 dias é lida uma 
 modelo mais barato, ou o OpenBot pela API (veja `docs/API-V1.md`, "Fila de leituras"). O texto vai pseudonimizado: nome, CPF, telefone, e-mail
 e números trocados por marcadores.
 
+- **Filtro local, antes da IA (custo baixo):** uma conversa copiada só vai ao modelo se tiver alguma palavra de venda, do cliente ou do
+  consultor (curso, faculdade, graduação, pós, EAD, matrícula, mensalidade, bolsa, polo, inscrição, valor, proposta, grade, vestibular...)
+  ou o nome de um curso do catálogo. Sem isso (amigo, família, fornecedor), a leitura é fechada pela regra (`doneBy = regra`, `sem_sinal`),
+  não custa nada e não mexe no CRM. A lista fica em `ReadingServices/Kinds.ts` (`hasSalesSignal`).
 - **Interruptor:** Integrações, "Leituras das conversas". Vem ligado (decisão do dono registrada pela coordenação em 26/11). Só o
   administrador liga, desliga, escolhe quem lê e roda uma rodada agora (`isSystemAdmin`). Desligado, nada entra na fila nem é lido, e a API
   não entrega leituras.
@@ -110,7 +114,13 @@ O que vira no CRM:
   - Os botões são "Retomar" / "Voltar ao funil" e "Não recuperar".
 - **Situação da leitura:** a gestão vê no topo da Recuperação quantas foram lidas, quantas estão na fila e, se parou, por quê (sem chave
   de IA, desligada) e quantos números não têm dono. Sem chave de IA, a gestão recebe um aviso por dia no sino.
-- **Um aviso só** ao dono do número e à gestão do polo, quando a leitura termina: "Leitura do WhatsApp: 40 leads, 6 matrículas a confirmar, 9 para recuperar".
+- **Situações** (`categoryOf`, guardada no resultado de cada leitura): **esquecido** (o cliente falou por último e ninguém respondeu),
+  **qualificado** (em andamento, qualificado ou com proposta), **pronto para follow-up** (o consultor falou por último; parado há 7 dias vai
+  para Parados) e **perdido** (desistiu).
+  - Recuperação ganha as abas **Esquecidos** e **Qualificados**, com leads ainda abertos no funil (sem campanha nem "Voltar ao funil": o
+    consultor abre o lead e responde). Mesmo escopo das outras abas: o consultor vê os dele, a coordenação os dos seus polos.
+- **Um aviso só** ao dono do número e à gestão do polo, quando a leitura termina: "Leitura do WhatsApp: 40 leads (8 qualificados,
+  12 prontos para follow-up, 5 esquecidos, 9 perdidos, 6 matrículas a confirmar)". Se nenhuma conversa era de venda, não há aviso.
 
 ### A avaliação do consultor (na mesma leitura)
 A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consultor atendeu. Não há uma segunda chamada à IA. Vale só para leads; colega, amigo e conversa curta não são avaliados.

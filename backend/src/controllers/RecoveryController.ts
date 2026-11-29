@@ -98,7 +98,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const scope = scopeSql(await crmPolosOf(req));
   const reason = req.query.reason ? String(req.query.reason).slice(0, 160) : null;
   const objection = req.query.objection ? String(req.query.objection).slice(0, 20) : null;
-  // three lists: who stopped answering (7 days with the last word of the consultant), who gave up, and the enrollments the reading found,
+  // three lists (and two more from the reading, below): who stopped answering (7 days with the last word of the consultant), who gave up, and the enrollments the reading found,
   // to be confirmed by a person. In the order of the conversation: the oldest first
   const rows = (await sequelize.query(
     portable(`
@@ -125,11 +125,38 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     ...r, reasonDetail: r.reason && r.reason !== groupOf(r) ? r.reason : null, reason: groupOf(r),
     profilePicUrl: publicPicUrl(picture), objectionLabel: r.objection ? OBJECTION_LABEL[r.objection] || r.objection : null
   }));
-  const toRecover = all.filter(r => r.tab !== "confirmar");
+  // two more lists from the reading of the copied conversations, of leads still open in the funnel (not in the lists above): "esquecidos"
+  // (the client spoke last and nobody answered) and "qualificados" (in progress, qualified or further). The latest reading of each lead.
+  const listed = new Set(all.map(r => Number(r.id)));
+  const read = (await sequelize.query(
+    portable(`
+    SELECT l.id, l.name, l.phone, l.ownerId, u.name AS ownerName, c.name AS courseName, l.lastContactAt, l.lostAt, l.recoveryAt,
+      COALESCE(l.recoveryReason, l.lostReason) AS reason, l.recoveryObjection AS objection, l.lostReason, s.name AS stageName, s.type AS stageType,
+      lc.summary, l.recoveryState, l.recoveryStage, l.recoveryPending, l.serviceTip, l.rgmSuggested, l.enrolledAtSuggested, l.poloId, p.name AS poloName,
+      ct.profilePicUrl AS picture,
+      (SELECT w.name FROM Tickets t JOIN Whatsapps w ON w.id = t.whatsappId WHERE t.contactId = l.contactId ORDER BY t.updatedAt DESC LIMIT 1) AS connectionName,
+      (SELECT w.channel FROM Tickets t JOIN Whatsapps w ON w.id = t.whatsappId WHERE t.contactId = l.contactId ORDER BY t.updatedAt DESC LIMIT 1) AS connectionChannel,
+      CASE WHEN r.result LIKE '%"categoria":"esquecido"%' THEN 'esquecidos' ELSE 'qualificados' END AS tab
+    FROM ConversationReadings r JOIN Leads l ON l.id = r.leadId JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Users u ON u.id = l.ownerId
+      LEFT JOIN Courses c ON c.id = l.courseId LEFT JOIN LeadCommercials lc ON lc.leadId = l.id LEFT JOIN Polos p ON p.id = l.poloId
+      LEFT JOIN Contacts ct ON ct.id = l.contactId
+    WHERE r.kind = 'importacao' AND r.status = 'feita' AND (r.result LIKE '%"categoria":"esquecido"%' OR r.result LIKE '%"categoria":"qualificado"%')
+      AND r.id = (SELECT MAX(r2.id) FROM ConversationReadings r2 WHERE r2.kind = 'importacao' AND r2.leadId = l.id AND r2.status = 'feita')
+      AND l.isHistorical = false AND l.enrolledAt IS NULL AND s.type = 'open' AND s.name <> :confirm
+      AND COALESCE(l.recoveryState, '') NOT IN ('aberta', 'descartada')
+      AND (:ownerId IS NULL OR l.ownerId = :ownerId) ${scope}
+    ORDER BY COALESCE(l.lastContactAt, l.createdAt) ASC LIMIT 800`),
+    { replacements: { ownerId, confirm: CONFIRM_STAGE }, type: QueryTypes.SELECT }
+  )) as any[];
+  read.filter(r => !listed.has(Number(r.id))).forEach(({ picture, ...r }) => all.push({
+    ...r, reasonDetail: null, reason: r.reason || "Sem motivo", profilePicUrl: publicPicUrl(picture), objectionLabel: r.objection ? OBJECTION_LABEL[r.objection] || r.objection : null
+  }));
+  const fromReading = (r: any) => r.tab === "esquecidos" || r.tab === "qualificados";
+  const toRecover = all.filter(r => r.tab !== "confirmar" && !fromReading(r));
   // the counts by reason are of the whole list (the filters only narrow the rows shown)
   const byReason = new Map<string, number>();
   toRecover.forEach(r => byReason.set(r.reason || "Sem motivo", (byReason.get(r.reason || "Sem motivo") || 0) + 1));
-  const items = all.filter(r => r.tab === "confirmar" || ((!reason || (r.reason || "Sem motivo") === reason) && (!objection || r.objection === objection)));
+  const items = all.filter(r => r.tab === "confirmar" || fromReading(r) || ((!reason || (r.reason || "Sem motivo") === reason) && (!objection || r.objection === objection)));
   // the points to improve the reading of the conversation found (small labels beside "Melhorar no atendimento")
   const { improveLabelsOf } = await import("../services/ReadingServices/Coaching");
   const labels = await improveLabelsOf(items.map(r => Number(r.id)));
@@ -137,7 +164,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   return res.json({
     items,
     total: toRecover.length,
-    tabs: { parados: all.filter(r => r.tab === "parados").length, desistiram: all.filter(r => r.tab === "desistiram").length, confirmar: all.filter(r => r.tab === "confirmar").length },
+    tabs: { parados: all.filter(r => r.tab === "parados").length, desistiram: all.filter(r => r.tab === "desistiram").length, confirmar: all.filter(r => r.tab === "confirmar").length,
+      esquecidos: all.filter(r => r.tab === "esquecidos").length, qualificados: all.filter(r => r.tab === "qualificados").length },
     reasons: [...byReason].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n),
     objections: Object.entries(OBJECTION_LABEL).map(([key, label]) => ({ key, label, n: toRecover.filter(r => r.objection === key).length })).filter(o => o.n),
     reading: isManagerRole(reqRole(req)) ? await readingStatus(sequelize) : null

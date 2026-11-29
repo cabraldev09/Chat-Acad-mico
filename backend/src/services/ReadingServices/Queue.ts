@@ -8,7 +8,7 @@ import { portable } from "../../helpers/sqlDialect";
 import ConversationReading from "../../models/ConversationReading";
 import { logger } from "../../utils/logger";
 import { MAX_MESSAGES, reviewTranscript } from "../AnalyticsServices/ConsultantReview";
-import { IMPORT_SYSTEM, OUTCOME_SYSTEM, ReadingKind, importHints, maskLabelledNames, maskLongNumbers, parseImportAnswer, parseOutcomeAnswer } from "./Kinds";
+import { CATEGORIES, IMPORT_SYSTEM, OUTCOME_SYSTEM, ReadingKind, categoryCount, categoryOf, hasSalesSignal, importHints, maskLabelledNames, maskLongNumbers, parseImportAnswer, parseOutcomeAnswer } from "./Kinds";
 
 // THE QUEUE OF READINGS. Each conversation to be read waits here. Who reads it is a setting:
 //  - "sistema": the system's own AI, with the cheapest model of the key it has (up to 900 tokens of answer: the reading and the evaluation), within the daily spending caps;
@@ -44,15 +44,29 @@ const reviewSteps = async (): Promise<Array<{ key: string; label: string }>> => 
 };
 
 export interface ReadingInput { system: string; text: string }
+// a reading closed by a rule, with no model: too short ("curta") or a copied conversation with no word of a sale ("sem_sinal")
+export interface RuleResult { rule: { action: "nada" | "sem_sinal"; curta?: boolean } }
 
-// what the reader receives for one reading: the instructions and the masked conversation (null = nothing worth reading)
-export const inputOf = async (reading: ConversationReading): Promise<ReadingInput | null> => {
+// the names of the courses of the catalog (a lead often says only "quero Pedagogia"), kept for 10 minutes
+let courseNamesCache: { at: number; names: string[] } | null = null;
+const courseNames = async (): Promise<string[]> => {
+  if (courseNamesCache && Date.now() - courseNamesCache.at < 600000) return courseNamesCache.names;
+  const names = (await rows(`SELECT DISTINCT name FROM Courses WHERE name IS NOT NULL`, {}).catch(() => [])).map(r => String(r.name || "")).filter(Boolean);
+  courseNamesCache = { at: Date.now(), names };
+  return names;
+};
+
+// what the reader receives for one reading: the instructions and the masked conversation, or the rule that closes it with no model
+export const inputOf = async (reading: ConversationReading): Promise<ReadingInput | RuleResult> => {
   const end = reading.kind === "revisao" ? dayBounds(reading.ref).end : new Date();
   const msgs = (await rows(`SELECT m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false AND m.createdAt <= :end
       AND ((m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage')))
         OR m.mediaType IN ('audio', 'ptt') OR m.transcript IS NOT NULL)
       ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId: reading.ticketId, end })).reverse();
-  if (msgs.length < 2 || !msgs.some(m => !m.fromMe)) return null;
+  if (msgs.length < 2 || !msgs.some(m => !m.fromMe)) return { rule: { action: "nada", curta: true } };
+  // the local filter of the copied conversations: no word of a sale (a course, the enrollment, the price...), no model. Friends, family and
+  // suppliers of a consultant's phone cost nothing and touch nothing in the CRM.
+  if (reading.kind === "importacao" && !hasSalesSignal(msgs.map(m => `${m.body || ""} ${m.transcript || ""}`), await courseNames())) return { rule: { action: "sem_sinal" } };
   const [who] = await rows(`SELECT ct.name AS contact, u.name AS consultant, l.name AS lead FROM Tickets t JOIN Contacts ct ON ct.id = t.contactId
       LEFT JOIN Users u ON u.id = COALESCE(:userId, t.userId) LEFT JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId: reading.ticketId, userId: reading.userId || null });
   const names = [who?.contact, who?.consultant, who?.lead].filter(Boolean);
@@ -82,17 +96,24 @@ const tellOwner = async (userId: number | null): Promise<void> => {
   const done = await ConversationReading.findAll({ where: { kind: "importacao", userId, status: "feita", doneAt: { [Op.gt]: since } } as any, attributes: ["result"] });
   if (!done.length) return;
   await setSetting(`readings_notice_${userId}`, String(Date.now()));
-  const count = (a: string) => done.filter(r => { try { return JSON.parse(r.result || "{}").action === a; } catch { return false; } }).length;
-  const leads = done.length - count("nao_lead");
-  const confirm = count("confirmar");
-  const recover = count("recuperar");
+  const results = done.map(r => { try { return JSON.parse(r.result || "{}"); } catch { return {}; } });
+  const leads = results.filter(r => ["andamento", "confirmar", "recuperar"].includes(r.action)).length;
+  // only conversations with no sale in them (friends, family): nothing to tell
+  if (!leads) return;
+  const confirm = results.filter(r => r.action === "confirmar").length;
+  const by = (c: string) => results.filter(r => r.categoria === c).length;
+  const parts = CATEGORIES.map(c => ({ c, n: by(c) })).filter(x => x.n).map(x => categoryCount(x.c, x.n));
+  if (confirm) parts.push(`${confirm} ${confirm === 1 ? "matrícula" : "matrículas"} a confirmar`);
+  const urgent = by("esquecido") + by("perdido");
   const { notify, managerIdsOfUser } = await import("../NotificationServices/Notify");
   await notify([userId, ...(await managerIdsOfUser(userId))], {
     kind: "reading",
-    level: recover ? "warning" : "info",
-    title: `Leitura do WhatsApp: ${leads} ${leads === 1 ? "lead" : "leads"}, ${confirm} ${confirm === 1 ? "matrícula" : "matrículas"} a confirmar, ${recover} para recuperar`,
-    body: recover ? "Os que pararam ou desistiram estão em CRM, Recuperação, com o motivo de cada um." : "Os leads estão no funil, cada um com o resumo da conversa.",
-    link: recover ? "/crm/recuperacao" : "/crm",
+    level: urgent ? "warning" : "info",
+    title: `Leitura do WhatsApp: ${leads} ${leads === 1 ? "lead" : "leads"}${parts.length ? ` (${parts.join(", ")})` : ""}`,
+    body: by("esquecido")
+      ? "Comece pelos esquecidos: o cliente falou por último e ninguém respondeu. Cada situação tem uma aba em CRM, Recuperação."
+      : "Cada lead está no funil com o resumo da conversa. Cada situação tem uma aba em CRM, Recuperação.",
+    link: "/crm/recuperacao",
     dedupeKey: `reading:${userId}:${Date.now()}`
   });
 };
@@ -109,7 +130,13 @@ export const completeReading = async (id: number, answerText: string, by: { who:
       const answer = parseImportAnswer(answerText);
       const { applyImport } = await import("./ImportedLeads");
       const done = await applyImport(reading, answer);
-      result = { ...answer, action: done.action };
+      // who wrote last (the client waiting = forgotten): the situations of the notice and of the tabs of Recuperação
+      const [last] = await rows(`SELECT m.fromMe FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false ORDER BY m.createdAt DESC LIMIT 1`, { ticketId: reading.ticketId });
+      const lastFromMe = last ? !!last.fromMe : null;
+      // still deciding but quiet for days with the consultant's last word: applyImport put it in "Parados" (a follow-up), not "qualificado"
+      const categoria = done.action === "recuperar" && answer.situation === "em_andamento" && lastFromMe ? "follow_up"
+        : ["andamento", "recuperar"].includes(done.action) ? categoryOf(answer, lastFromMe) : null;
+      result = { ...answer, action: done.action, ...(categoria ? { categoria } : {}) };
       if (done.leadId && !reading.leadId) reading.set({ leadId: done.leadId });
     } else if (reading.kind === "resultado") {
       const { knownOutcome } = await import("./Outcome");
@@ -153,9 +180,11 @@ export const claimReadings = async (claimKey: string, limit: number, polos: numb
     if (!taken) continue;
     // eslint-disable-next-line no-await-in-loop
     const input = await inputOf(r);
-    if (!input) {
+    if ("rule" in input) {
       // eslint-disable-next-line no-await-in-loop
-      await ConversationReading.update({ status: "feita", doneBy: "regra", doneAt: new Date(), result: JSON.stringify({ action: "nada", curta: true }), claimedBy: null, claimedUntil: null } as any, { where: { id: r.id } });
+      await ConversationReading.update({ status: "feita", doneBy: "regra", doneAt: new Date(), result: JSON.stringify(input.rule), claimedBy: null, claimedUntil: null } as any, { where: { id: r.id } });
+      // eslint-disable-next-line no-await-in-loop
+      if (r.kind === "importacao") await tellOwner(r.userId).catch(err => logger.warn(`Aviso da leitura: ${err}`));
       continue;
     }
     out.push({ id: r.id, tipo: r.kind as ReadingKind, instrucoes: input.system, conversa: input.text, reservadaAte: until });
@@ -215,10 +244,12 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
     try {
       // eslint-disable-next-line no-await-in-loop
       const input = await inputOf(r);
-      if (!input) {
-        r.set({ status: "feita", doneBy: "regra", doneAt: new Date(), result: JSON.stringify({ action: "nada", curta: true }) } as any);
+      if ("rule" in input) {
+        r.set({ status: "feita", doneBy: "regra", doneAt: new Date(), result: JSON.stringify(input.rule) } as any);
         // eslint-disable-next-line no-await-in-loop
         await r.save();
+        // eslint-disable-next-line no-await-in-loop
+        if (r.kind === "importacao") await tellOwner(r.userId).catch(err => logger.warn(`Aviso da leitura: ${err}`));
         run.skipped += 1;
         continue;
       }

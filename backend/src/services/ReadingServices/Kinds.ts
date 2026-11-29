@@ -277,3 +277,50 @@ export const importHints = (contactName: string | null | undefined, texts: strin
   if (hasRecordOfSomeone(texts, own)) hints.push("a conversa traz dados de cadastro de alguém (Nome:, CPF:, Inscrição:), o que é comum entre colegas que falam de um aluno");
   return hints.length ? `Pistas do sistema: ${hints.join("; ")}.\n\n` : "";
 };
+
+// ------------------------------------------------------------------------------------------------ filtro local (custo baixo)
+// A copied phone has friends, family, suppliers. Before paying the model, a conversation needs one word of a sale, in any message (the client
+// asking or the consultant offering): a course, the enrollment, the price, the scholarship. Without it the reading is done by the rule
+// ("sem_sinal"), costs nothing and touches nothing in the CRM. The names of the courses of the catalog count too (passed by the caller).
+const SALES_WORDS = [
+  "curso", "cursos", "cursar", "faculdade", "graduacao", "graduar", "pos", "pos-graduacao", "posgraduacao", "mba", "especializacao", "ead",
+  "licenciatura", "bacharelado", "tecnologo", "diploma", "matricula", "matriculas", "matricular", "rematricula", "mensalidade", "mensalidades",
+  "bolsa", "bolsas", "desconto", "polo", "inscricao", "inscrever", "vestibular", "enem", "proposta", "grade", "semestre", "boleto", "rgm",
+  "estudar", "transferencia", "historico", "valor", "valores", "preco", "parcela", "parcelas"
+];
+const SALES_RE = new RegExp(`(^|[^a-z0-9])(${SALES_WORDS.map(w => w.replace("-", "\\-")).join("|")})([^a-z0-9]|$)`);
+export const normalizeText = (t: string): string => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+export const hasSalesSignal = (texts: string[], courseNames: string[] = []): boolean => {
+  const all = normalizeText(texts.join("\n"));
+  if (!all.trim()) return false;
+  if (SALES_RE.test(all)) return true;
+  // a course of the catalog said by name ("quero Pedagogia"): names of 5 letters or more, whole words
+  return courseNames.some(n => {
+    const name = normalizeText(n).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    return name.length >= 5 && new RegExp(`(^|[^a-z0-9])${name.replace(/ /g, "\\s+")}([^a-z0-9]|$)`).test(all);
+  });
+};
+
+// ------------------------------------------------------------------------------------------------ as quatro situações
+// What the consultant does with each lead the reading found (the notice after the copy and the filter of Recuperação):
+//  - perdido: gave up;
+//  - esquecido: the client spoke last and nobody answered;
+//  - qualificado: in progress, at "qualified" or further;
+//  - follow_up: in progress or stopped answering, the consultant spoke last (time to write again).
+// An enrollment to confirm and who is not a lead have no situation here.
+export const CATEGORIES = ["qualificado", "follow_up", "esquecido", "perdido"] as const;
+export type Category = typeof CATEGORIES[number];
+export const CATEGORY_LABEL: Record<Category, string> = { qualificado: "Qualificados", follow_up: "Prontos para follow-up", esquecido: "Esquecidos", perdido: "Perdidos" };
+const CATEGORY_ONE: Record<Category, string> = { qualificado: "qualificado", follow_up: "pronto para follow-up", esquecido: "esquecido", perdido: "perdido" };
+// "1 esquecido", "3 prontos para follow-up"
+export const categoryCount = (c: Category, n: number): string => `${n} ${n === 1 ? CATEGORY_ONE[c] : CATEGORY_LABEL[c].toLowerCase()}`;
+const QUALIFIED: string[] = ["qualified", "ready_for_proposal", "proposal", "enrollment_in_progress"];
+
+export const categoryOf = (answer: Pick<ImportAnswer, "isLead" | "situation" | "stage">, lastFromMe: boolean | null): Category | null => {
+  if (!answer.isLead || answer.situation === "matriculado") return null;
+  if (answer.situation === "desistiu") return "perdido";
+  if (lastFromMe === false) return "esquecido";
+  if (answer.situation === "em_andamento" && answer.stage && QUALIFIED.includes(answer.stage)) return "qualificado";
+  return "follow_up";
+};
