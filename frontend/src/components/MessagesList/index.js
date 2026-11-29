@@ -33,6 +33,7 @@ import ModalImageCors, { imageRatio, rememberRatio } from "../ModalImageCors";
 import MediaGallery, { openGallery } from "../MediaGallery";
 import MessageOptionsMenu, { REACTIONS } from "../MessageOptionsMenu";
 import ReactionBar from "../ReactionBar";
+import ReactionsPopover from "../ReactionsPopover";
 import Audio from "../Audio";
 import FileCard from "../FileCard";
 import LinkCard, { hasLink } from "../LinkCard";
@@ -302,6 +303,12 @@ const useStyles = makeStyles((theme) => {
       backgroundColor: c.panel,
       boxShadow: "0 1px 3px rgba(11,66,121,.25)",
       zIndex: 2,
+      // a button: a click shows who reacted (as on WhatsApp)
+      border: 0,
+      font: "inherit",
+      color: "inherit",
+      cursor: "pointer",
+      "&:focus-visible": { outline: "2px solid #0b4279", outlineOffset: 2 },
     },
     withReactions: { marginBottom: 14 },
     // the day sits in its place between the messages; while the conversation scrolls, the day on top floats over it and fades out 1.5 s
@@ -438,7 +445,9 @@ const fileNameOf = (m) => {
   return bodyIsName ? m.body : fromUrl || "arquivo";
 };
 
-const isOnlyFileName = (m) => !m.body || looksLikeFileName(m.body, m.mediaUrl) || /^[\p{Extended_Pictographic}\s]*(Imagem|Vídeo|Áudio|Mensagem de voz|Documento|Figurinha|Foto)$/u.test(m.body) || m.body === (m.mediaUrl || "").split("?")[0].split("/").pop() || /^\d{10,}\.\w{2,5}$/.test(m.body);
+const isOnlyFileName = (m) => !m.body || looksLikeFileName(m.body, m.mediaUrl) || /^[\p{Extended_Pictographic}\s]*(Imagem|Vídeo|Áudio|Mensagem de voz|Documento|Figurinha|Foto)$/u.test(m.body) || m.body === (m.mediaUrl || "").split("?")[0].split("/").pop() || /^\d{10,}\.\w{2,5}$/.test(m.body)
+  // a document whose text is its own name (WhatsApp sends the name as the text): the name is already on the card, not a second time below
+  || (m.mediaType !== "image" && m.mediaType !== "video" && m.body === fileNameOf(m));
 
 
 // Who wrote, in a group: each person with their own name and color (as on WhatsApp). The color is always the same for the same person.
@@ -542,6 +551,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   useEffect(() => { setPicked(null); }, [ticketId]);
   const [anchorEl, setAnchorEl] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [whoReacted, setWhoReacted] = useState(null); // { id, el }
   // the day floating on top while scrolling (the label of the last day that went above the top), hidden 1.5 s after the scroll stops
   const [floatDay, setFloatDay] = useState({ label: "", show: false });
   const floatTimer = useRef(null);
@@ -1042,10 +1052,11 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
             </>
           )}
           {rx.length > 0 && (
-            <span className={classes.reactions}>
+            <button type="button" className={classes.reactions} title="Ver quem reagiu" aria-label={`${rx.length} ${rx.length === 1 ? "reação" : "reações"}: ver quem reagiu`}
+              onClick={(e) => { e.stopPropagation(); setWhoReacted({ id: m.id, el: e.currentTarget }); }}>
               {[...new Set(rx.map((r) => r.emoji))].join("")}
               {rx.length > 1 && <span style={{ fontSize: 11 }}>{rx.length}</span>}
-            </span>
+            </button>
           )}
         </div>
         {!mine && !picked && !m.isDeleted && (REACTIONS[channel] || REACTIONS.whatsapp).length > 0 && (
@@ -1101,6 +1112,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
           </>
         );
       })()}
+      <ReactionsPopover messageId={whoReacted && whoReacted.id} anchorEl={whoReacted && whoReacted.el} onClose={() => setWhoReacted(null)} />
       <div ref={listRef} id="messagesList" className={clsx(classes.list, picked && classes.listPicking)} onScroll={onScroll}>
         {floatDay.label && (
           <div className={classes.floatDayWrap} aria-hidden="true">

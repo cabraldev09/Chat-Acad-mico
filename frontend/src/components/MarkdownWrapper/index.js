@@ -162,6 +162,8 @@ const MarkdownWrapper = ({ children }) => {
 	if(children && children.includes('data:image/'))
 		children = null;
 	
+	// as on WhatsApp, "_" only makes italic around words: inside a word (a file name like "Pos_Graduacao_Black.xlsx") it stays as it is
+	if (children && children.includes("_")) children = children.split(/(https?:\/\/\S+)/).map((part, i) => (i % 2 ? part : part.replace(/([\p{L}\p{N}])_(?=[\p{L}\p{N}])/gu, "$1\\_"))).join("");
 	if (children && boldRegex.test(children)) {
 		children = children.replace(boldRegex, "**$1**");
 	}

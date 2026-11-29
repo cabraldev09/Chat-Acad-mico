@@ -32,8 +32,11 @@ interface Reaction {
   emoji: string;
   fromMe: boolean;
   sender?: string;
+  // the name the person shows on WhatsApp, kept for the list "who reacted" when no contact of them is stored here
+  name?: string;
 }
 
+export const parseReactions = (m: Message): Reaction[] => parse(m);
 const parse = (m: Message): Reaction[] => {
   try {
     return m.reactions ? JSON.parse(m.reactions) : [];
@@ -71,7 +74,7 @@ export const applyReaction = async (id: string, emoji: string, fromMe: boolean, 
   // my own reaction comes back from WhatsApp with my phone id: it is the same person as "me", never a second reaction
   if (fromMe) sender = "me";
   const next = parse(message).filter(r => !(r.fromMe === fromMe && (r.sender || "") === sender));
-  if (emoji) next.push({ emoji, fromMe, sender });
+  if (emoji) next.push({ emoji, fromMe, sender, ...(!fromMe && shownName ? { name: String(shownName).slice(0, 80) } : {}) });
   const stored = next.length ? JSON.stringify(next) : null;
   // the echo of a reaction that is already saved changes nothing: no write, no broadcast
   if ((message.reactions || null) === stored) return message;
