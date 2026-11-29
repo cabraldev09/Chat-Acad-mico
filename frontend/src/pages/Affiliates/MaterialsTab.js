@@ -16,6 +16,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AudiencePicker, ReleaseDialog } from "./Audience";
 import { KINDS, KIND_LABEL, fetchAllUsers, saveBlob, useStyles } from "./shared";
+import CourseSelect from "../../components/CourseSelect";
 
 const sizeOf = (bytes) => (bytes ? (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "");
 const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return String(url || ""); } };
@@ -214,10 +215,7 @@ const MaterialForm = ({ open, material, courses, campaigns, consultants, affilia
             <MenuItem value="">Nenhuma (só na lista geral)</MenuItem>
             {COLLECTIONS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
           </TextField>
-          <TextField select label="Curso (opcional)" value={f.courseId || ""} onChange={set("courseId")} margin="dense" variant="outlined">
-            <MenuItem value="">Nenhum</MenuItem>
-            {courses.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}{c.modality ? ` · ${c.modality}` : ""}</MenuItem>)}
-          </TextField>
+          <CourseSelect margin="dense" size="medium" courses={courses} allLabel="Nenhum" label="Curso (opcional)" value={f.courseId || ""} onChange={(id) => set("courseId")({ target: { value: id } })} />
         </div>
         <TextField label="Descrição" value={f.description || ""} onChange={set("description")} fullWidth multiline rows={2} margin="dense" variant="outlined" />
         <TextField label="Texto pronto para copiar" value={f.copyText || ""} onChange={set("copyText")} fullWidth multiline rows={4} margin="dense" variant="outlined"

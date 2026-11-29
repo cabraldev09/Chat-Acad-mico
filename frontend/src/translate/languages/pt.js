@@ -437,6 +437,7 @@ const messages = {
       },
       backendErrors: {
         ERR_CPF_INVALID: "CPF inválido. Confira os números.",
+        ERR_COURSE_SEMESTERS: "A duração do curso deve ser um número de semestres de 1 a 20.",
         ERR_PROPOSAL_GENERATE_FIRST: "Gere o link ou o PDF da proposta antes de cobrar a taxa de matrícula.",
         ERR_CPF_ALREADY_USED: "Já existe outro lead com este CPF.",
         ERR_LEAD_NEEDS_CPF: "Informe o CPF do candidato para gerar a cobrança.",

@@ -7,6 +7,7 @@ import IconAction from "../../components/IconAction";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import CourseSelect from "../../components/CourseSelect";
 
 const useStyles = makeStyles((theme) => ({
   row: { display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: theme.border.divider },
@@ -123,10 +124,7 @@ const CohortsPanel = () => {
         Cada turma guarda o que a instituição confirmou: modalidade contratada, ingresso, regime de transição, calendário, início das atividades presenciais, aulas ao vivo, práticas, avaliações e local.
         {data.gaps.published ? ` ${data.gaps.published} turma(s) publicada(s), ${data.gaps.incomplete} com informação faltando.` : " Nenhuma turma publicada ainda: o agente fala só da regra nacional e diz que o resto o consultor confirma."}
       </Typography>
-      <TextField select fullWidth size="small" variant="outlined" label="Curso" value={courseId} onChange={(e) => setCourseId(e.target.value)} style={{ margin: "8px 0" }} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}>
-        <MenuItem value="">Escolha um curso</MenuItem>
-        {data.courses.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-      </TextField>
+      <CourseSelect fullWidth courses={data.courses} value={courseId} onChange={setCourseId} label="Escolha um curso" style={{ margin: "8px 0" }} />
       {course && (
         <>
           {cohorts.length === 0 && <Typography variant="body2" color="textSecondary">Nenhuma turma cadastrada para este curso.</Typography>}

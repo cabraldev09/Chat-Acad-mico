@@ -1,3 +1,4 @@
+import { studentDisclaimer } from "./Texts";
 import { logoDataUri, brandLogoDataUri } from "../../helpers/LogoFile";
 import { fmtDateTime } from "../../helpers/AppTime";
 
@@ -128,7 +129,7 @@ ${rules.map(t => `<div class="kv muted">${esc(t)}</div>`).join("")}
 ${i.texts.observation ? `<div class="obs">Observação: ${esc(i.texts.observation)}</div>` : ""}
 
 <h2>Projeção por semestre</h2>
-${i.texts.disclaimer ? `<div class="note">${esc(i.texts.disclaimer)}</div>` : ""}
+${studentDisclaimer(i.texts.disclaimer, p.annualMin, p.annualMax) ? `<div class="note">${esc(studentDisclaimer(i.texts.disclaimer, p.annualMin, p.annualMax))}</div>` : ""}
 <table class="proj"><thead><tr>
 <th>Sem.</th><th>Período</th><th>Bolsa</th><th>Ajuste bolsa</th><th>Reajuste semestral</th><th>Anual ${Number(p.annualMin)}%</th><th>Ajustes totais ${Number(p.annualMin)}%</th><th>Mensalidade ${Number(p.annualMin)}%</th><th>Anual ${Number(p.annualMax)}%</th><th>Ajustes totais ${Number(p.annualMax)}%</th><th>Mensalidade ${Number(p.annualMax)}%</th><th>Diferença/ mês</th>
 </tr></thead><tbody>${rows}</tbody></table>

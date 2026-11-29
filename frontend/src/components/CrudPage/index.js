@@ -131,9 +131,21 @@ const CrudPage = ({
   wizard,
   saveActions = [],
   onSaved,
+  // a search over the list (the texts of each row: search(row) => [texts]) and filters [{ key, label, options: [{ value, label }], match(row, value) }]
+  search,
+  searchPlaceholder = "Buscar",
+  filters = [],
 }) => {
   const classes = useStyles();
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState({});
   const [rows, setRows] = useState([]);
+  // the search ignores accents and capitals and takes the words in any order ("adm ead" finds "Administração · EAD")
+  const fold = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const shown = rows.filter((row) =>
+    (!words.length || !search || (() => { const hay = (search(row) || []).map(fold).join(" "); return words.every((w) => hay.includes(w)); })())
+    && filters.every((f) => picked[f.key] === undefined || picked[f.key] === "" || f.match(row, picked[f.key])));
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -480,7 +492,26 @@ const CrudPage = ({
           </Button>
         </MainHeaderButtonsWrapper>
       </MainHeader>
+      {(search || filters.length > 0) && rows.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", margin: "0 0 10px" }}>
+          {search && (
+            <TextField size="small" variant="outlined" placeholder={searchPlaceholder} value={query} style={{ flex: "1 1 240px", minWidth: 0 }}
+              onChange={(e) => { const v = e.target.value; setQuery(v); }} inputProps={{ "aria-label": searchPlaceholder }} />
+          )}
+          {filters.map((f) => (
+            <TextField key={f.key} select size="small" variant="outlined" label={f.label} value={picked[f.key] || ""} style={{ flex: "0 1 180px", minWidth: 140 }}
+              onChange={(e) => { const v = e.target.value; setPicked((p) => ({ ...p, [f.key]: v })); }}>
+              <MenuItem value="">Todos</MenuItem>
+              {f.options.map((o) => (<MenuItem key={String(o.value)} value={o.value}>{o.label}</MenuItem>))}
+            </TextField>
+          ))}
+          <Typography variant="body2" color="textSecondary" style={{ whiteSpace: "nowrap" }}>{shown.length === rows.length ? `${rows.length} no total` : `${shown.length} de ${rows.length}`}</Typography>
+        </div>
+      )}
       <Paper className={classes.mainPaper} variant="outlined">
+        {!loading && rows.length > 0 && shown.length === 0 && (
+          <Typography className={classes.empty}>Nada encontrado com essa busca ou filtro.</Typography>
+        )}
         {!loading && rows.length === 0 ? (
           <Typography className={classes.empty}>{emptyText}</Typography>
         ) : (
@@ -496,7 +527,7 @@ const CrudPage = ({
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((row) => (
+              {shown.map((row) => (
                 <TableRow key={row.id}>
                   {columns.map((c) => (
                     <TableCell key={c.header} align={c.align || "left"} data-label={c.header}>
