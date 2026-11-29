@@ -153,8 +153,12 @@ const CreateMessageService = async ({
       import("../SafetyServices/Consent").then(m => m.noteConsent(message.ticket.contactId, "inbound")).catch(() => undefined);
       // a bare number from 0 to 10 answers the satisfaction survey that was sent to this person
       if (message.mediaType === "chat") captureNpsAnswer(message.ticket.contactId, message.body, message.ticket.whatsappId).catch(() => undefined);
-    } else if (message.ticket.userId && !already) {
-      hookHumanReply(message.ticket.contactId, message.ticket.userId);
+    } else if (!already) {
+      // the first contact is the first message a PERSON wrote: the author of the message (also typed on the phone of a WhatsApp by QR
+      // Code), or the one in charge of the conversation when the author is not known; never the system (author 0, the bot mark)
+      const author = message.authorUserId === null || message.authorUserId === undefined ? null : Number(message.authorUserId);
+      const person = author && author > 0 ? author : author === null && !String(message.body || "").startsWith("\u200e") ? message.ticket.userId : null;
+      if (person) hookHumanReply(message.ticket.contactId, person, message.createdAt ? new Date(message.createdAt) : undefined);
     }
     // a person handles this conversation: it is followed for the CRM (stage and situation of the lead) a moment after it goes quiet
     if (message.ticket.userId && !message.ticket.aiActive && !already) {

@@ -14,6 +14,7 @@ import Whatsapp from "../../models/Whatsapp";
 import Ticket from "../../models/Ticket";
 import Payment from "../../models/Payment";
 import { getIO } from "../../libs/socket";
+import { IMPORTED, originOf } from "../../helpers/LeadOrigin";
 import { isQueueMode } from "../../helpers/LeadQueue";
 import { getSetting, setSetting } from "../../helpers/AppSettings";
 import { normalizeEmail, normalizePhone } from "../../helpers/Phone";
@@ -395,6 +396,33 @@ export const changeStage = async (
 // lock keeps two simultaneous messages from creating two leads.
 const creating = new Map<number, Promise<Lead | null>>();
 
+// The real arrival of a lead: the first message the person ever sent us (any conversation of theirs that is not a group) and, from it,
+// whether the lead is new or part of the portfolio (the person had written long before the lead was made: a copied conversation, an old
+// client who writes again). Never rewrites a date it already has, unless `again` (a lead brought back from the history).
+export const stampArrival = async (lead: Lead, opts: { imported?: boolean; again?: boolean } = {}): Promise<void> => {
+  if (lead.firstMessageAt && !opts.again && !(opts.imported && lead.origin !== IMPORTED)) return;
+  const [row] = (await sequelize.query(
+    `SELECT MIN(m."createdAt") AS first FROM "Messages" m JOIN "Tickets" t ON t.id = m."ticketId" WHERE t."contactId" = :contactId AND t."isGroup" = false AND m."fromMe" = false`,
+    { type: QueryTypes.SELECT, replacements: { contactId: lead.contactId } }
+  )) as any[];
+  const first = row && row.first ? new Date(row.first) : null;
+  const firstMessageAt = lead.firstMessageAt && !opts.again ? lead.firstMessageAt : first;
+  const origin = lead.origin === IMPORTED ? IMPORTED : originOf(firstMessageAt, new Date(lead.createdAt || Date.now()), !!opts.imported);
+  if (+(lead.firstMessageAt || 0) === +(firstMessageAt || 0) && lead.origin === origin) return;
+  lead.set({ firstMessageAt, origin } as any);
+  await lead.update({ firstMessageAt, origin } as any);
+};
+
+// the owner of the WhatsApp by QR Code the person wrote to: the lead of that number is theirs (not the round robin's)
+const numberOwnerOf = async (contactId: number): Promise<number | null> => {
+  const [row] = (await sequelize.query(
+    `SELECT w."ownerId" FROM "Tickets" t JOIN "Whatsapps" w ON w.id = t."whatsappId" JOIN "Users" u ON u.id = w."ownerId"
+      WHERE t."contactId" = :contactId AND t."isGroup" = false AND w.channel = 'whatsapp' AND w."ownerId" IS NOT NULL AND COALESCE(w."aiFirst", false) = false ORDER BY t."updatedAt" DESC LIMIT 1`,
+    { type: QueryTypes.SELECT, replacements: { contactId } }
+  )) as any[];
+  return row && row.ownerId ? Number(row.ownerId) : null;
+};
+
 export const ensureLead = async (contact: Contact, channel: string): Promise<Lead | null> => {
   // groups and people of the team are not candidates
   if (contact.isGroup || contact.isStaff || contact.isPersonal || contact.kind === "channel") return null;
@@ -413,13 +441,16 @@ export const ensureLead = async (contact: Contact, channel: string): Promise<Lea
   const job = (async () => {
     const { channelSource } = await import("./crmOptions");
     const isPhone = ["whatsapp", "whatsapp_cloud"].includes(channel);
+    const owner = await numberOwnerOf(contact.id);
     const { lead } = await upsertLead({
       name: contact.name,
       phone: isPhone ? contact.number : null,
       source: channelSource(channel),
       channel,
-      contactId: contact.id
+      contactId: contact.id,
+      ...(owner ? { ownerId: owner } : {})
     });
+    if (lead) await stampArrival(lead as Lead).catch(err => logger.warn(`CRM arrival of lead ${(lead as Lead).id}: ${err}`));
     return lead as Lead | null;
   })().finally(() => creating.delete(contact.id));
   creating.set(contact.id, job);
@@ -472,9 +503,13 @@ export const hookInbound = async (contactId: number, channel?: string, sentPdf =
         firstContactAt: null,
         slaAlertedAt: null,
         ...(first ? { stageId: first.id } : {}),
-        ...(lead.ownerId ? {} : { ownerId: await pickOwner() })
+        ...(lead.ownerId ? {} : { ownerId: (await numberOwnerOf(contactId)) || (await pickOwner()) })
       } as any);
       await addActivity(lead.id, null, "reopened", "Voltou a escrever: lead reativado a partir do histórico.");
+      // the person had written before: an old client of the portfolio, not a new lead of the period
+      await stampArrival(lead, { again: true }).catch(() => undefined);
+    } else if (!lead.firstMessageAt) {
+      await stampArrival(lead).catch(() => undefined);
     }
     await lead.update({ lastInboundAt: new Date(), lastContactAt: new Date() });
     await rescore(lead);
@@ -519,14 +554,16 @@ export const backfillLeads = async (): Promise<{ created: number; skipped: numbe
   return { created, skipped };
 };
 
-export const hookHumanReply = async (contactId: number, userId: number): Promise<void> => {
+export const hookHumanReply = async (contactId: number, userId: number, at?: Date): Promise<void> => {
   try {
     const lead = await Lead.findOne({ where: { contactId } });
     if (!lead) return;
     const now = new Date();
+    // the moment of the message (a message typed on the phone may arrive here a little later), never in the future
+    const when = at && +at < +now ? at : now;
     // conditional update: only the first concurrent caller "wins" first contact
     const [claimed] = await Lead.update(
-      { firstContactAt: now } as any,
+      { firstContactAt: when } as any,
       { where: { id: lead.id, firstContactAt: null as any } }
     );
     // a lead nobody owns goes to whoever answers it, decided by a conditional write: two answers at the same time never overwrite each other

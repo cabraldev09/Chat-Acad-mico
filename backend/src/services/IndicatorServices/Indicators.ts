@@ -22,6 +22,7 @@ import { getConfig } from "../../channels/types";
 export { MAX_PERIOD_DAYS, cleanIndicatorQuery, consultantCode, assertPseudonymSecret } from "./IndicatorQuery";
 import { consultantCode } from "./IndicatorQuery";
 import type { IndicatorQuery } from "./IndicatorQuery";
+import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
 
 const q = async (sql: string, replacements: Record<string, any>): Promise<any[]> =>
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
@@ -64,11 +65,11 @@ export const buildIndicators = async (query: IndicatorQuery, now: Date = new Dat
 
   const [bySource, byStage, contacted, followUps, tasks] = await Promise.all([
     q(`SELECT l.poloId AS polo, COALESCE(l.source,'Outro') AS origem, COUNT(*) AS total, SUM(CASE WHEN s.type='won' THEN 1 ELSE 0 END) AS won
-         FROM Leads l JOIN LeadStages s ON s.id = l.stageId WHERE l.createdAt BETWEEN :from AND :to AND ${base} GROUP BY l.poloId, l.source`, rep),
+         FROM Leads l JOIN LeadStages s ON s.id = l.stageId WHERE ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to AND ${base} GROUP BY l.poloId, l.source`, rep),
     q(`SELECT l.poloId AS polo, s.id AS stage, s.name AS name, s.type AS type, s.position AS position, COUNT(*) AS total
-         FROM Leads l JOIN LeadStages s ON s.id = l.stageId WHERE l.createdAt BETWEEN :from AND :to AND ${base} GROUP BY l.poloId, s.id, s.name, s.type, s.position`, rep),
-    q(`SELECT l.poloId AS polo, l.createdAt AS c, l.firstContactAt AS f FROM Leads l
-         WHERE l.firstContactAt IS NOT NULL AND l.createdAt BETWEEN :from AND :to AND ${base} LIMIT 20000`, rep),
+         FROM Leads l JOIN LeadStages s ON s.id = l.stageId WHERE ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to AND ${base} GROUP BY l.poloId, s.id, s.name, s.type, s.position`, rep),
+    q(`SELECT l.poloId AS polo, ${arrivedSql()} AS c, l.firstContactAt AS f FROM Leads l
+         WHERE l.firstContactAt IS NOT NULL AND ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to AND ${base} LIMIT 20000`, rep),
     q(`SELECT l.poloId AS polo, COUNT(*) AS total FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE l.nextFollowUpAt < :now AND s.type = 'open' AND ${base} GROUP BY l.poloId`, rep),
     q(`SELECT l.poloId AS polo, COUNT(*) AS total FROM LeadTasks t JOIN Leads l ON l.id = t.leadId

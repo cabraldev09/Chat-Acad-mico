@@ -177,6 +177,14 @@ class Lead extends Model<Lead> {
   @Column
   firstContactAt: Date;
 
+  // when the person first wrote (any conversation of theirs); "novo" or "importado" (came with the portfolio of a connected WhatsApp)
+  @Column
+  firstMessageAt: Date;
+
+  @Default("novo")
+  @Column
+  origin: string;
+
   @Column
   lastContactAt: Date;
 

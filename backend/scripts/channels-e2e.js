@@ -8865,6 +8865,39 @@ const postMeta = (id, payload, secret, badSig) => {
       // 20 days with nothing and then a message of the consultant: a conversation taken up again
       assert(m.reactivated === 1, `taken up again ${m.reactivated}`);
     });
+    await test("real dates: the portfolio of a connected WhatsApp is not new leads; a person who writes now is, belongs to the owner of the number, and the consultant's first message on the phone is the first contact", async () => {
+      await http.post("/users", { name: "Consultora Carteira", email: "carteira@x.com", password: "senha123", role: "consultor" }, auth());
+      const owner = Number(sql(`SELECT id FROM Users WHERE email='carteira@x.com'`));
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp da Consultora Carteira", channel: "whatsapp", ownerId: owner }, auth())).data;
+      const before = (await http.get("/crm/metrics", { params: { now: 1 }, ...auth() })).data.attention;
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
+        const C=require("./dist/services/MessageServices/CreateMessageService").default;
+        const day=86400000;
+        // a client of 40 days ago, copied with the phone (the consultant answered then), who writes again today
+        const old=await Contact.create({name:"5569955557701",number:"5569955557701",channel:"whatsapp"});
+        const t1=await Ticket.create({contactId:old.id,whatsappId:${qr.id},status:"open",segment:"sales",isGroup:false,isHistorical:true});
+        await Message.create({id:"cart-old-in",ticketId:t1.id,contactId:old.id,fromMe:false,body:"Quero saber de Administração",mediaType:"chat",createdAt:new Date(Date.now()-40*day)});
+        await Message.create({id:"cart-old-out",ticketId:t1.id,contactId:old.id,fromMe:true,body:"Claro, te explico",mediaType:"chat",authorUserId:${owner},createdAt:new Date(Date.now()-40*day+3600000)});
+        await C({messageData:{id:"cart-old-again",ticketId:t1.id,contactId:old.id,body:"Oi, voltei",fromMe:false,read:false,mediaType:"chat"}});
+        // a new person who writes for the first time today, answered from the phone of the consultant
+        const fresh=await Contact.create({name:"Pessoa Nova Carteira",number:"5569955557702",channel:"whatsapp"});
+        const t2=await Ticket.create({contactId:fresh.id,whatsappId:${qr.id},status:"pending",segment:"sales",isGroup:false});
+        await C({messageData:{id:"cart-new-in",ticketId:t2.id,contactId:fresh.id,body:"Boa tarde, quero estudar",fromMe:false,read:false,mediaType:"chat"}});
+        await new Promise(r=>setTimeout(r,1500));
+        await C({messageData:{id:"cart-new-out",ticketId:t2.id,body:"Boa tarde! Qual curso te interessa?",fromMe:true,read:true,mediaType:"chat"}});
+        await new Promise(r=>setTimeout(r,1500));
+        console.log("FIXTURE"+JSON.stringify({old:old.id,fresh:fresh.id}));`).split("\n").find(l => l.startsWith("FIXTURE")).slice(7));
+      const lead = id => sql(`SELECT CONCAT(origin,'|',COALESCE(ownerId::text,'-'),'|',CASE WHEN firstMessageAt < NOW() - INTERVAL '30 days' THEN 'antiga' WHEN firstMessageAt IS NULL THEN 'sem' ELSE 'hoje' END,'|',CASE WHEN firstContactAt IS NULL THEN 'sem-contato' ELSE 'contatado' END) FROM Leads WHERE contactId=${id}`);
+      assert(lead(fx.old).startsWith(`importado|${owner}|antiga`), `the client of the portfolio ${lead(fx.old)}`);
+      assert(lead(fx.fresh) === `novo|${owner}|hoje|contatado`, `the new person ${lead(fx.fresh)}`);
+      const after = (await http.get("/crm/metrics", { params: { now: 1 }, ...auth() })).data.attention;
+      assert(Number(after.portfolio) === Number(before.portfolio || 0) + 1, `the portfolio is shown apart ${before.portfolio} -> ${after.portfolio}`);
+      assert(Number(after.waitingFirstContact) === Number(before.waitingFirstContact || 0), `the portfolio became "waiting for a first contact" ${before.waitingFirstContact} -> ${after.waitingFirstContact}`);
+      // the new leads of today count the new person, never the client of 40 days ago
+      const today = (await http.get("/crm/metrics", { params: { from: new Date(Date.now() - 3600000).toISOString(), to: new Date(Date.now() + 60000).toISOString(), ownerId: owner }, ...auth() })).data.kpi;
+      assert(Number(today.leads) === 1, `new leads of today ${JSON.stringify(today)}`);
+    });
     await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
       const fx = JSON.parse(inDb(`
         const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;

@@ -4,6 +4,7 @@ import { logger } from "../../utils/logger";
 import { getAppTz } from "../../helpers/AppTime";
 import { FEE_PENDING_TAG } from "../PaymentServices/FeeTags";
 import { DOCS_PENDING_LABEL } from "../CrmServices/Documents";
+import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
 
 // Insights: short sentences read from the data the system already keeps (no AI, nothing invented), each with where to act.
 // The management reads them for the consultants it may see; a consultant reads them about their own leads and conversations.
@@ -43,7 +44,7 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
   const out: Insight[] = [];
 
   await safe("firstContact", async () => {
-    const [r] = await rows(`SELECT COUNT(*) AS n, MIN(l.createdAt) AS oldest FROM Leads l WHERE ${open} AND ${owner} AND l.firstContactAt IS NULL AND l.createdAt < :hourAgo`, rep);
+    const [r] = await rows(`SELECT COUNT(*) AS n, MIN(l.createdAt) AS oldest FROM Leads l WHERE ${open} AND ${owner} AND l.firstContactAt IS NULL AND ${liveSql()} AND ${arrivedSql()} < :hourAgo`, rep);
     const n = Number(r?.n || 0);
     if (n) {
       const h = (now.getTime() - new Date(r.oldest).getTime()) / 3600000;
@@ -64,7 +65,7 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
   });
 
   await safe("stale", async () => {
-    const [r] = await rows(`SELECT COUNT(*) AS n FROM Leads l WHERE ${open} AND ${owner} AND COALESCE(l.lastContactAt, l.createdAt) < :threeDays`, rep);
+    const [r] = await rows(`SELECT COUNT(*) AS n FROM Leads l WHERE ${open} AND ${owner} AND ${liveSql()} AND COALESCE(l.lastContactAt, l.createdAt) < :threeDays`, rep);
     const n = Number(r?.n || 0);
     if (n) out.push({ key: "stale", tone: "warn", title: `${plural(n, "lead está esfriando", "leads estão esfriando")}`, detail: "Sem nenhum contato há mais de 3 dias. Uma mensagem curta de retomada costuma resolver.", link: "/crm?followUp=overdue" });
   });
@@ -94,7 +95,7 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
 
   await safe("offlineWithWork", async () => {
     if (!manager) return;
-    const list = await rows(`SELECT u.id, u.name, u.lastSeenAt, COUNT(l.id) AS n FROM Users u JOIN Leads l ON l.ownerId = u.id WHERE u.id IN (:ids) AND ${open} AND l.firstContactAt IS NULL AND l.createdAt < :hourAgo GROUP BY u.id, u.name, u.lastSeenAt`, rep);
+    const list = await rows(`SELECT u.id, u.name, u.lastSeenAt, COUNT(l.id) AS n FROM Users u JOIN Leads l ON l.ownerId = u.id WHERE u.id IN (:ids) AND ${open} AND l.firstContactAt IS NULL AND ${liveSql()} AND ${arrivedSql()} < :hourAgo GROUP BY u.id, u.name, u.lastSeenAt`, rep);
     const away = list.filter(u => !u.lastSeenAt || now.getTime() - new Date(u.lastSeenAt).getTime() > 2 * 3600000);
     if (away.length) {
       const names = away.slice(0, 3).map(u => String(u.name).split(" ")[0]).join(", ");

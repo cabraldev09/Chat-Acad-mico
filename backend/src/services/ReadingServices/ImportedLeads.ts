@@ -76,10 +76,14 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
   if (!t) return { action: "nada", leadId: null };
   const contact = await Contact.findByPk(t.contactId);
   if (!contact) return { action: "nada", leadId: null };
-  const [times] = await rows(`SELECT MAX(m.createdAt) AS lastAt,
-      MIN(CASE WHEN m.fromMe = true THEN m.createdAt END) AS firstMine FROM Messages m WHERE m.ticketId = :ticketId`, { ticketId });
+  // the first contact is the first message a person of the team wrote AFTER the client's first message (the bot and a message the team
+  // sent before the person ever wrote do not count)
+  const [times] = await rows(`SELECT MAX(m.createdAt) AS lastAt, MIN(m.createdAt) FILTER (WHERE m.fromMe = false) AS firstTheirs FROM Messages m WHERE m.ticketId = :ticketId`, { ticketId });
+  const firstTheirs = times?.firstTheirs ? new Date(times.firstTheirs) : null;
+  const [mine] = firstTheirs ? await rows(`SELECT MIN(m.createdAt) AS firstMine FROM Messages m WHERE m.ticketId = :ticketId AND m.fromMe = true
+      AND COALESCE(m.authorUserId, -1) <> 0 AND left(COALESCE(m.body, ''), 1) <> chr(8206) AND m.createdAt >= :from`, { ticketId, from: firstTheirs }) : [null];
   const lastAt = times?.lastAt ? new Date(times.lastAt) : new Date();
-  const firstMine = times?.firstMine ? new Date(times.firstMine) : null;
+  const firstMine = mine?.firstMine ? new Date(mine.firstMine) : null;
   let lead = await Lead.findOne({ where: { contactId: contact.id } });
 
   if (!answer.isLead) {
@@ -110,6 +114,9 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
   } else if (lead.isHistorical && !lead.enrolledAt) {
     await lead.update({ isHistorical: false });
   }
+  // a lead found by the reading of a copied conversation is part of the portfolio of that WhatsApp: never a new lead of the period
+  const { stampArrival } = await import("../CrmServices/LeadCore");
+  await stampArrival(lead, { imported: true }).catch(err => logger.warn(`Leitura: chegada do lead ${lead!.id}: ${err}`));
   // the reading never rewrites the dates the lead already has (createdAt, the enrollment, the loss): it only fills what is empty. The lead
   // was answered when the consultant first wrote, so it is not a "new lead to check".
   const patch: any = { lastContactAt: lastAt };
