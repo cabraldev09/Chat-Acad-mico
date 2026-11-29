@@ -24,7 +24,7 @@ export const standaloneToCrm = async (p: Proposal, actorId: number, opts: { cont
     courseId: p.courseId || null,
     institutionId: p.institutionId || null,
     ownerId,
-    contactId: opts.contactId || null,
+    contactId: opts.contactId || (p as any).recipientContactId || null,
     source: "Proposta avulsa",
     channel: "proposta"
   } as any, actorId);

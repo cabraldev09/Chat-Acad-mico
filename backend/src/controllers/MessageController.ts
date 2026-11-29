@@ -19,6 +19,7 @@ import { chatIdOf } from "../helpers/ChatId";
 import Contact from "../models/Contact";
 import { previewOf } from "../helpers/MessagePreview";
 import Message from "../models/Message";
+import Ticket from "../models/Ticket";
 import { logger } from "../utils/logger";
 
 import ListMessagesService from "../services/MessageServices/ListMessagesService";
@@ -222,6 +223,35 @@ export const info = async (req: Request, res: Response): Promise<Response> => {
     deliveryRemaining: found.deliveryRemaining,
     playedRemaining: found.playedRemaining
   });
+};
+
+// "Who reacted", as on WhatsApp: each reaction with the person (the name saved here, then the name of the profile, then the phone) and
+// the picture; "Você" for the reactions of this side. Only for whoever can read the conversation.
+export const reactions = async (req: Request, res: Response): Promise<Response> => {
+  const message = await Message.findByPk(req.params.messageId, { attributes: ["id", "ticketId", "reactions"] });
+  if (!message) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  const { parseReactions } = await import("../services/MessageServices/MessageActions");
+  const list = parseReactions(message);
+  const ticket = await Ticket.findByPk(message.ticketId, { attributes: ["id", "isGroup", "contactId"], include: [{ association: "contact", attributes: ["id", "name", "number", "profilePicUrl"] }] as any });
+  const { withKnownContacts } = await import("../services/ContactServices/KnownPeople");
+  const { publicPicUrl } = await import("../helpers/PicUrl");
+  const others = list.filter(r => !r.fromMe).map((r, i) => {
+    const raw = String(r.sender || "");
+    const key = raw.split("@")[0];
+    return { i, key: key || `x${i}`, isLid: /@lid$/.test(raw), name: r.name, emoji: r.emoji };
+  });
+  const known = await withKnownContacts(others);
+  const contact: any = (ticket as any)?.contact;
+  const items = [
+    ...known.map(p => {
+      // in a private conversation the other person is the contact of the conversation, whatever id the reaction came with
+      const own = !ticket?.isGroup && contact ? contact : null;
+      const name = own ? own.name : p.name || (p.number ? `+${p.number}` : "Participante");
+      return { emoji: p.emoji, fromMe: false, name, number: own ? own.number : p.number, profilePicUrl: publicPicUrl(own ? own.profilePicUrl : p.profilePicUrl) };
+    }),
+    ...list.filter(r => r.fromMe).map(r => ({ emoji: r.emoji, fromMe: true, name: "Você", number: null, profilePicUrl: null }))
+  ];
+  return res.json({ total: items.length, items });
 };
 
 export const loadMedia = async (req: Request, res: Response): Promise<Response> => {

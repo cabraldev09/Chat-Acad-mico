@@ -1,3 +1,4 @@
+import { documentName } from "../../helpers/DocumentName";
 import { deliver } from "../OutboundServices/Deliver";
 import { bodyOfMedia } from "../../helpers/MediaLabel";
 
@@ -37,6 +38,9 @@ const sendMedia = async ({
   displayName,
   kind
 }: Request): Promise<ProviderMessage> => {
+  // a document (spreadsheet, PDF, text...) reaches the other side with the name it had on the computer, as on WhatsApp, never the
+  // random name it got here ("1795786788160-36a0….xlsx"); pictures, videos and voice notes have no name to show
+  if (!displayName && !/^(image|video|audio)\//.test(media.mimetype || "")) displayName = documentName(media.originalname) || undefined;
   // Once a provider resolves the send, any later database or filesystem error is
   // ambiguous: the media may already be on the recipient's phone.
   let acceptedByProvider = false;

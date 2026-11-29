@@ -483,6 +483,15 @@ const save = async (req: Request, existing?: Proposal) => {
     if (owner && !(await User.count({ where: { id: owner } }))) throw new AppError("ERR_NO_USER_FOUND", 404);
     (contact as any).recipientOwnerId = owner;
   }
+  // a saved contact chosen in the avulsa: only one this person can reach (their conversation, or one nobody is attending)
+  if (!lead.id && req.body.recipientContactId !== undefined) {
+    const cid = Number(req.body.recipientContactId) || null;
+    if (cid) {
+      const { hasContactAccessOrFree } = await import("../middleware/canAccessContact");
+      if (!(await hasContactAccessOrFree(req, cid))) throw new AppError("ERR_NO_PERMISSION", 403);
+    }
+    (contact as any).recipientContactId = cid;
+  }
   if (!lead.id && existing && req.body.recipientName !== undefined && cleanRecipient(req.body.recipientName)) (contact as any).recipientName = cleanRecipient(req.body.recipientName);
   if (existing) {
     await existing.update({ ...data, ...contact });
@@ -704,6 +713,34 @@ const sendStandalone = async (req: Request, res: Response, p: Proposal): Promise
   touchAnalytics(p.createdBy);
   const crm = await toCrmSafely(p, uid(req), { sent: true, contactId: (ticket as any).contactId });
   return res.json({ ...present(p), crm });
+};
+
+// "Gerar taxa de matrícula" of an avulsa already generated: the person is in the CRM (made now if needed), the CPF typed here fills the
+// lead when it has none, and the charge is the same of the CRM (boleto with Pix), with the enrollment fee of this proposal.
+export const enrollmentCharge = async (req: Request, res: Response): Promise<Response> => {
+  const p = await Proposal.findByPk(req.params.id);
+  if (!p) throw new AppError("ERR_NOT_FOUND", 404);
+  if (p.status === "draft") throw new AppError("ERR_PROPOSAL_GENERATE_FIRST", 400);
+  if (!p.leadId) {
+    await standaloneToCrm(p, uid(req));
+    await p.reload();
+  }
+  const lead = p.leadId ? await Lead.findByPk(p.leadId) : null;
+  if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
+  const typed = String(req.body?.cpf || "").replace(/\D/g, "") || String(p.recipientCpf || "").replace(/\D/g, "");
+  if ((!lead.cpf || !isValidCpf(lead.cpf)) && typed) {
+    if (!isValidCpf(typed)) throw new AppError("ERR_CPF_INVALID");
+    const other = await Lead.findOne({ where: { cpf: typed, id: { [Op.ne]: lead.id } } });
+    if (other) throw new AppError("ERR_CPF_ALREADY_USED");
+    await lead.update({ cpf: typed });
+  }
+  let amount: number | undefined;
+  try { amount = Number(JSON.parse(p.params).params.enrollmentFee) || undefined; } catch { amount = undefined; }
+  const { createEnrollmentCharge, present: presentPayment } = await import("../services/PaymentServices/EnrollmentPayments");
+  const payment = await createEnrollmentCharge(lead, uid(req), { amount, dueDate: req.body?.dueDate || null });
+  const { onEnrollmentStarted } = await import("../services/CommercialServices/Milestones");
+  void onEnrollmentStarted(lead.id);
+  return res.status(201).json({ leadId: lead.id, payment: presentPayment(payment, true) });
 };
 
 // the avulsa goes to the CRM; a failure there never undoes what was already sent (it is logged, and the next PDF tries again)

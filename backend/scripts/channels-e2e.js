@@ -630,6 +630,15 @@ const postMeta = (id, payload, secret, badSig) => {
       const s = tg.sent.slice(before).find(x => x.method === "sendPhoto");
       assert(s && s.files.length === 1 && String(s.body.chat_id) === "5551", "sendPhoto payload");
     });
+    await test("a document goes with the name it had on the computer, never the random name it got on the server", async () => {
+      const form = new FormData();
+      form.append("medias", Buffer.from("%PDF-1.4\n%%EOF\n"), { filename: "Pos_Graduacao_Black_Organizada.pdf", contentType: "application/pdf" });
+      const before = tg.sent.length;
+      const r = await http.post(`/messages/${tgTicket}`, form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${token}` } });
+      assert(r.status === 200, `status ${r.status} ${JSON.stringify(r.data)}`);
+      const s = await waitFor(() => tg.sent.slice(before).find(x => x.method === "sendDocument"), 8000, "document sent");
+      assert(s.files[0] && s.files[0].name === "Pos_Graduacao_Black_Organizada.pdf", `the file name ${JSON.stringify(s.files)}`);
+    });
     await test("duplicate update is ignored", async () => {
       const n = msgCount(tgTicket);
       tg.updates.push({ update_id: 3, message: { message_id: 10, chat: { id: 5551, type: "private" }, from: { first_name: "Ana" }, text: "repetida" } });
@@ -2419,6 +2428,30 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!call2.body.items[0].marketplace, "split sent without a registered account");
       assert((await http.post(`/leads/${plain.id}/payments`, { method: "bolix", dueDate: "2020-01-01", force: true }, auth())).status === 400, "past due date accepted");
     });
+    await test("avulsa with a saved contact: the lead is made on the contact, and the enrollment fee is charged from the avulsa with the CPF typed there", async () => {
+      const tok = (await http.post("/auth/login", { email: "avulsa@polo.test", password: "senha123" })).data.token;
+      const colTok = (await http.post("/auth/login", { email: "avulsa2@polo.test", password: "senha123" })).data.token;
+      const cid = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Dora Contato Avulsa', '5569955559901', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const d = (await http.get("/proposals/defaults", { params: { recipientName: "Dora Contato Avulsa", courseId: propCourse.id }, ...asUser(tok) })).data;
+      const params = { ...d.params, admissionType: "ENEM", firstDueDate: ymdPlus(15) };
+      const made = (await http.post("/proposals", { recipientName: "Dora Contato Avulsa", recipientPhone: "5569955559901", recipientContactId: Number(cid), courseId: propCourse.id, params }, asUser(tok))).data;
+      assert(made.recipientContactId === Number(cid), `the contact of the avulsa ${JSON.stringify(made).slice(0, 200)}`);
+      // a draft is not charged
+      const early = await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok));
+      assert(early.status === 400 && early.data.error === "ERR_PROPOSAL_GENERATE_FIRST", `charge of a draft ${early.status} ${JSON.stringify(early.data)}`);
+      const shared = (await http.post(`/proposals/${made.id}/send`, { share: true }, asUser(tok))).data;
+      assert(shared.crm && shared.crm.leadId, `no lead ${JSON.stringify(shared.crm)}`);
+      assert(sql(`SELECT contactId FROM Leads WHERE id=${shared.crm.leadId}`) === String(cid), "the lead is not on the chosen contact");
+      // the CPF: needed, checked, and saved on the lead
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, {}, asUser(tok))).data.error === "ERR_LEAD_NEEDS_CPF", "charged without a CPF");
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: "123.456.789-00" }, asUser(tok))).data.error === "ERR_CPF_INVALID", "a wrong CPF was accepted");
+      // a colleague with nothing to do with it does not charge it
+      assert((await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(colTok))).status === 403, "a colleague charged someone else's avulsa");
+      const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(tok));
+      assert(r.status === 201 && r.data.leadId === shared.crm.leadId && r.data.payment.method === "bolix" && r.data.payment.status, `the charge ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+      assert(Number(r.data.payment.amount) === Number(params.enrollmentFee), `the fee of the proposal ${r.data.payment.amount} vs ${params.enrollmentFee}`);
+      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(523456780), "the CPF did not go to the lead");
+    });
     await test("a far due date schedules the charge: created later, with a task for the consultant", async () => {
       const l = await mkLead("Aluno Agendado", "5511955551003", { ownerId: bolixConsultantId });
       await http.put(`/leads/${l.id}`, { cpf: cpfFor(123456782) }, auth());
@@ -2682,6 +2715,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(tgReact && String(tgReact.body.chat_id) === "5551" && tgReact.body.reaction[0].emoji === "👍", `setMessageReaction ${JSON.stringify(tgReact && tgReact.body)}`);
       tg.updates.push({ update_id: 40, message_reaction: { chat: { id: 5551, type: "private" }, message_id: 10, user: { id: 5551 }, new_reaction: [{ type: "emoji", emoji: "❤" }] } });
       await waitFor(() => sql(`SELECT reactions FROM Messages WHERE id='tg-${tgId}-5551-10'`).includes("❤"), 8000, "telegram inbound reaction");
+      // who reacted, as on WhatsApp: the person of the conversation with the emoji
+      const who = (await http.get(`/messages/tg-${tgId}-5551-10/reactions`, auth())).data;
+      const contactName = sql(`SELECT c.name FROM Contacts c JOIN Tickets t ON t.contactId=c.id JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`);
+      assert(who.total === 1 && who.items[0].emoji === "❤" && who.items[0].name === contactName && who.items[0].fromMe === false, `who reacted ${JSON.stringify(who)}`);
       // the list tells about the reaction without opening the conversation
       await waitFor(() => sql(`SELECT lastMessageType FROM Tickets t JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`) === "reaction", 6000, "reaction in the list preview");
       assert(sql(`SELECT lastMessage FROM Tickets t JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`).startsWith("Reagiu com ❤"), "reaction preview text");
@@ -2715,6 +2752,8 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/messages/${m}/react`, { emoji: "🙏" }, auth())).status === 200, "react again");
       const rx = JSON.parse(sql(`SELECT reactions FROM Messages WHERE id='${m}'`));
       assert(rx.filter(r => r.fromMe).length === 1, `reaction doubled ${JSON.stringify(rx)}`);
+      const mineWho = (await http.get(`/messages/${m}/reactions`, auth())).data;
+      assert(mineWho.items.some(i => i.fromMe && i.name === "Você" && i.emoji === "🙏"), `my reaction in the list ${JSON.stringify(mineWho)}`);
     });
     await test("password recovery by e-mail: the account is set on screen, the link works once, nobody can tell who has an account", async () => {
       // a tiny SMTP server that keeps what it receives
@@ -9489,16 +9528,22 @@ const postMeta = (id, payload, secret, badSig) => {
       // a colleague saved with the job ("Coordenador") who passes the record of a student: never a lead, never an enrollment to confirm
       const H = copied("Douglas Coordenador Leitura", "5569955550018", [[true, "Nome: Izabela Teste Pereira Cpf: 529.982.247-25 Inscrição: 266188360 Curso: Letras"], [false, "Já fiz a matrícula dela, coloquei no grupo"], [true, "Valeu"]]);
       sql(`UPDATE Tickets SET lastMessageAt = NOW() - INTERVAL '120 days' WHERE id=${Old.t}`);
+      // Quel: asked for the proposal and the consultant answered yesterday: "Qualificados" (in progress, at the proposal, nothing late)
+      const Q = copied("Quel Qualificada Leitura", "5569955550019", [[false, "Quero saber do curso de Pedagogia"], [true, "Te mando a proposta amanha"]]);
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' WHERE ticketId=${Q.t}`);
       // the catch-up of the first sync already made a lead for Ana, waiting in "Novos para conferir"
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
       assert((await http.get("/crm/triage", asUser(uTok))).data.items.some(i => String(i.id) === leadA), "the lead of the catch-up should be waiting before the reading");
       sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
       const run = (await http.post("/readings/run", {}, auth())).data;
-      assert(run.read >= 6, `readings ${JSON.stringify(run)}`);
+      assert(run.read >= 7 && run.skipped >= 1, `readings ${JSON.stringify(run)}`);
       // what went to the model is masked: no name, no RGM, no phone
       const sent = (anthropic.readingTexts || []).join(" ");
       assert(!/7654321|Bia Matriculada|Dani Desistiu|5569955550/.test(sent), "personal data went to the model");
+      // the local filter: the chat of friends (no word of a sale) never reaches the model and is closed by the rule, costing nothing
+      assert(!/churrasco/.test(sent), "a conversation with no sale went to the model");
+      assert(sql(`SELECT CONCAT(doneBy,'|',result) FROM ConversationReadings WHERE kind='importacao' AND ticketId=${E.t}`) === 'regra|{"action":"sem_sinal"}', "the friend was not closed by the rule");
       assert(!/Izabela|Teste Pereira|266188360/.test(sent) && /OUTRA PESSOA/.test(sent), "the name of a third person went to the model");
       // the colleague: no lead in the funnel, no task, no enrollment to confirm, and the contact is "Equipe" now
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId=${H.c} AND isHistorical=false`) === "0", "a colleague became a lead");
@@ -9528,6 +9573,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT CONCAT(COALESCE(rgmSuggested,''),'|',CASE WHEN enrolledAtSuggested IS NULL THEN 0 ELSE 1 END) FROM Leads WHERE id=${b[0]}`) === "7654321|1", "no RGM or date suggested for Bia");
       // one notice for the owner of the number, pointing to Recuperação
       assert(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${u.id} AND kind='reading'`) === "1", "the owner should get one notice");
+      // the notice says the situations: Ana (the client asked last) is forgotten, Quel is qualified, Fabi is a follow-up, Dani gave up
+      const noticeTitle = sql(`SELECT title FROM Notifications WHERE userId=${u.id} AND kind='reading'`);
+      assert(/1 qualificado\b/.test(noticeTitle) && /1 pronto para follow-up/.test(noticeTitle) && /1 esquecido\b/.test(noticeTitle) && /1 perdido\b/.test(noticeTitle) && /2 matrículas a confirmar/.test(noticeTitle), `notice ${noticeTitle}`);
       // Recuperação: the consultant sees Dani with the reason and the objection; another consultant does not
       const rec = (await http.get("/crm/recovery", asUser(uTok))).data;
       const item = rec.items.find(i => String(i.id) === d[0]);
@@ -9541,6 +9589,11 @@ const postMeta = (id, payload, secret, badSig) => {
       const bia = rec.items.find(i => String(i.id) === b[0]);
       assert(bia && bia.tab === "confirmar" && bia.rgmSuggested === "7654321" && rec.tabs.confirmar >= 2, `Bia is not to confirm ${JSON.stringify(bia)}`);
       assert(rec.reading === null, "a consultant saw the status of the reading");
+      // the two lists of the reading: Ana is "Esquecidos" (still open in the funnel), Quel is "Qualificados"; Fabi stays only in "Parados"
+      const ana = rec.items.find(i => String(i.id) === leadA);
+      const quel = rec.items.find(i => i.name === "Quel Qualificada Leitura");
+      assert(ana && ana.tab === "esquecidos" && quel && quel.tab === "qualificados" && rec.tabs.esquecidos === 1 && rec.tabs.qualificados === 1, `the lists of the reading ${JSON.stringify(rec.tabs)} ${JSON.stringify(ana)}`);
+      assert(rec.items.filter(i => i.name === "Fabi Parada Leitura").length === 1, "Fabi is in two lists");
       const st = (await http.get("/crm/recovery", auth())).data.reading;
       assert(st && st.done >= 6 && st.stopped === null && st.total >= st.done && st.readingNow === false, `reading status ${JSON.stringify(st)}`);
       // "Não é matrícula": Caio back to the funnel, the suggestion cleared
@@ -9550,20 +9603,21 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.post("/users", { name: "Outro Consultor Leitura", email: "leitura2@x.com", password: "senha123", role: "consultor" }, auth());
       const otherTok = (await http.post("/auth/login", { email: "leitura2@x.com", password: "senha123" })).data.token;
       assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === d[0]), "another consultant sees the recovery of someone else");
+      assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === leadA), "another consultant sees the forgotten of someone else");
       assert((await http.post(`/leads/${d[0]}/recovery`, { action: "voltar" }, asUser(otherTok))).status === 403, "another consultant acted on the lead");
       // "Como você atende": the evaluation each reading wrote, added up per consultant. Ana was read without it (as before this existed):
-      // 5 leads read, 4 evaluated, 2 enrolled (Bia and Caio). The consultant sees only themself, whatever userId says.
+      // 6 leads read (Quel too, without evaluation), 4 evaluated, 2 enrolled (Bia and Caio). The consultant sees only themself.
       const coachMine = (await http.get("/analytics/reading-coaching", { params: { userId: 1 }, ...asUser(uTok) })).data;
       assert(coachMine.scope === "mine" && coachMine.team === null && coachMine.consultants.length === 1 && coachMine.consultants[0].userId === u.id, `the consultant saw someone else ${JSON.stringify(coachMine).slice(0, 300)}`);
       const cm = coachMine.consultants[0];
-      assert(cm.read === 5 && cm.evaluated === 4 && cm.enrolled === 2 && cm.conversion === 40, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
+      assert(cm.read === 6 && cm.evaluated === 4 && cm.enrolled === 2 && cm.conversion === 33.3, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
       assert(cm.notes.tecnica.avg === 7 && cm.notes.persuasao.avg === 6 && cm.notes.negociacao.avg === 6 && cm.notes.ortografia.avg === 8.3 && cm.notes.agilidade.avg === 6.5, `the notes ${JSON.stringify(cm.notes)}`);
       assert(cm.sentGrade.pct === 50 && cm.sentProposal.pct === 75 && cm.followUp.pct === 50, `the rates ${JSON.stringify([cm.sentGrade, cm.sentProposal, cm.followUp])}`);
       assert(cm.transfers === 1 && cm.showedCompletion.pct === 0 && cm.showedSubjects.pct === 0, `the transfers ${JSON.stringify([cm.transfers, cm.showedCompletion, cm.showedSubjects])}`);
       assert(cm.improve[0].code === "followup" && cm.improve[0].n === 3 && cm.improve[0].label && cm.improve[0].how && !cm.improve.some(i => i.code === "codigo_inventado"), `the points to improve ${JSON.stringify(cm.improve)}`);
       const negotiating = cm.whyNot.find(w => w.reason === "Ainda em negociação");
       const price = cm.whyNot.find(w => w.reason === "Preço / mensalidade");
-      assert(negotiating && negotiating.n === 2 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
+      assert(negotiating && negotiating.n === 3 && price && price.n === 1 && price.leadIds[0] === Number(d[0]) && /mensalidade alta/.test(price.examples[0]), `why it did not convert ${JSON.stringify(cm.whyNot)}`);
       assert(!/Dani|5569955550/.test(JSON.stringify(coachMine)), "personal data in the evaluation");
       // another consultant reads only themself (nothing of the first), even asking for them
       const coachOther = (await http.get("/analytics/reading-coaching", { params: { userId: u.id }, ...asUser(otherTok) })).data;
