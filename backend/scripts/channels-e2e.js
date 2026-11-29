@@ -2693,6 +2693,21 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(safety.unofficial === true && safety.riskMode === "strict" && safety.dailyLimit === 20, `safety ${JSON.stringify(safety)}`);
       assert((await http.put(`/whatsapp/${wa.id}`, { name: "QR de teste", riskMode: "xyz" }, auth())).status === 400, "bad riskMode accepted");
     });
+    await test("the search of the whole system: no accents, no capitals and the words in any order (contacts, conversations, CRM)", async () => {
+      const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Mãe do Vitor Busca', '5569955557711', '', false, 'person', 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('open', ${c}, ${tgId}, 1, 0, false, 'sales', false, 'Olá', NOW(), NOW(), NOW())`);
+      sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Mãe do Vitor Busca', '5569955557711', (SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1), ${c}, 1, 'Teste', false, NOW(), NOW())`);
+      const contacts = async q => ((await http.get("/contacts", { params: { searchParam: q }, ...auth() })).data.contacts || []).map(x => x.name);
+      assert((await contacts("mae")).includes("Mãe do Vitor Busca"), "\"mae\" did not find \"Mãe\"");
+      assert((await contacts("vitor MAE")).includes("Mãe do Vitor Busca"), "the words in another order did not find it");
+      assert(!(await contacts("vitor pai")).includes("Mãe do Vitor Busca"), "a word that is not there still found it");
+      assert((await contacts("7711")).includes("Mãe do Vitor Busca"), "the digits of the number did not find it");
+      const tickets = (await http.get("/tickets", { params: { searchParam: "mae vitor", status: "open", showAll: "true" }, ...auth() })).data.tickets || [];
+      assert(tickets.some(t => String(t.contactId) === String(c)), `the conversation was not found ${tickets.length}`);
+      const leads = (await http.get("/leads", { params: { search: "vitor mãe" }, ...auth() })).data;
+      const list = Array.isArray(leads) ? leads : leads.leads || leads.items || [];
+      assert(list.some(l => l.name === "Mãe do Vitor Busca"), `the lead was not found ${JSON.stringify(leads).slice(0, 200)}`);
+    });
     await test("messages can be starred, forwarded, and reactions respect the channel", async () => {
       const m = sql(`SELECT id FROM Messages WHERE ticketId=${tgTicket} AND fromMe=1 ORDER BY createdAt LIMIT 1`).split("\n")[0];
       assert(m, "no outbound message to work with");

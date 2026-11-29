@@ -7,6 +7,7 @@ import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => ({
   intro: { fontSize: 13.5, color: theme.palette.text.secondary, marginBottom: theme.spacing(1.5) },
@@ -194,7 +195,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
       )}
       <div className={classes.list}>
         {docs.length === 0 && <div className={classes.empty}>Nada aqui ainda. Comece com o calendário, as formas de ingresso e as perguntas que mais chegam.</div>}
-        {docs.filter((d) => !q.trim() || d.title.toLowerCase().includes(q.trim().toLowerCase())).map((d) => (
+        {docs.filter((d) => matchesSearch(d.title, q)).map((d) => (
           <div key={d.id} className={classes.doc}>
             <span className={classes.docIcon}>{d.kind === "faq" ? <HelpCircle size={18} /> : d.source === "url" ? <Link2 size={18} /> : <FileText size={18} />}</span>
             <span className={classes.docTitle} title={d.title}>{d.title}</span>
