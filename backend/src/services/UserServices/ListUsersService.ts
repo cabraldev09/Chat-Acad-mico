@@ -1,3 +1,4 @@
+import { searchSql } from "../../helpers/Search";
 import { Sequelize, Op } from "sequelize";
 import Queue from "../../models/Queue";
 import User from "../../models/User";
@@ -18,18 +19,9 @@ const ListUsersService = async ({
   searchParam = "",
   pageNumber = "1"
 }: Request): Promise<Response> => {
-  const whereCondition = {
-    [Op.or]: [
-      {
-        "$User.name$": Sequelize.where(
-          Sequelize.fn("LOWER", Sequelize.col("User.name")),
-          "LIKE",
-          `%${searchParam.toLowerCase()}%`
-        )
-      },
-      { email: { [Op.iLike]: `%${searchParam.trim()}%` } }
-    ]
-  };
+  // the search of the whole system (helpers/Search): no accents, words in any order
+  const cond = searchSql(searchParam, ['"User"."name"', '"User"."email"']);
+  const whereCondition: any = cond ? { [Op.and]: [Sequelize.literal(cond)] } : {};
   const limit = 20;
   const offset = limit * (+pageNumber - 1);
 

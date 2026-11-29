@@ -10,6 +10,7 @@ import MecDefaultsPanel from "./MecDefaultsPanel";
 import CohortsPanel from "./CohortsPanel";
 import NormsPanel from "./NormsPanel";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => ({
   row: { display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: theme.border.divider },
@@ -81,7 +82,7 @@ const RegulationsDialog = ({ open, onClose }) => {
               O agente só fala de mudança de modalidade, aulas ao vivo, práticas presenciais e percentuais com o que estiver cadastrado aqui para o curso. Sem regra, ele diz que vai confirmar com um consultor.
             </Typography>
             <TextField fullWidth size="small" variant="outlined" placeholder="Buscar curso" value={q} onChange={(e) => setQ(e.target.value)} style={{ margin: "8px 0" }} />
-            {data.courses.filter((c) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 80).map((c) => {
+            {data.courses.filter((c) => matchesSearch(c.name, q)).slice(0, 80).map((c) => {
               const rules = data.rules.filter((r) => r.courseId === c.id);
               return (
                 <div key={c.id} className={classes.row}>

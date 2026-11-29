@@ -1,3 +1,4 @@
+import { searchSql } from "../../helpers/Search";
 import { Op, Sequelize } from "sequelize";
 import QuickAnswer from "../../models/QuickAnswer";
 
@@ -17,13 +18,9 @@ const ListQuickAnswerService = async ({
   pageNumber = "1"
 }: Request): Promise<Response> => {
   // typing "/ficha" in a conversation must find "fichamatricula": the shortcut counts as much as the text
-  const term = `%${searchParam.toLowerCase().trim()}%`;
-  const whereCondition = {
-    [Op.or]: [
-      Sequelize.where(Sequelize.fn("LOWER", Sequelize.col("shortcut")), "LIKE", term),
-      Sequelize.where(Sequelize.fn("LOWER", Sequelize.col("message")), "LIKE", term)
-    ]
-  };
+  // the search of the whole system (helpers/Search): no accents, words in any order
+  const cond = searchSql(searchParam, ['"QuickAnswer"."shortcut"', '"QuickAnswer"."message"']);
+  const whereCondition: any = cond ? { [Op.and]: [Sequelize.literal(cond)] } : {};
   const limit = 40;
   const offset = limit * (+pageNumber - 1);
 
