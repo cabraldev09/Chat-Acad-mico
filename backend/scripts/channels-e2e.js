@@ -194,6 +194,10 @@ const startAnthropicMock = () => {
       anthropic.auditModels = [...(anthropic.auditModels || []), req.body.model];
       return text(JSON.stringify(auditAnswer(typeof last.content === "string" ? last.content : JSON.stringify(last.content))));
     }
+    // the copilot's "Sugerir resposta": first the next step decided by reading the conversation, then the message
+    if (/Responda em duas partes: na PRIMEIRA linha, \\"PASSO: \\"/.test(JSON.stringify(req.body.system || ""))) {
+      return text("PASSO: confirmar o objetivo com o curso\nEntendi. Para eu te orientar melhor, qual é o seu objetivo com o curso?");
+    }
     const tool = (name, input) => res.json({ content: [{ type: "tool_use", id: `toolu_${anthropic.requests.length}`, name, input }], stop_reason: "tool_use", usage });
     // the print of a course: the model reads the approved text and the share of presential classes
     if (Array.isArray(req.body.tools) && req.body.tools.some(t => t.name === "registrar_print_curso")) {
@@ -8987,10 +8991,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const tid = copilotFixture.ticketId, before = anthropic.requests.length, sent = graph.sent.length + tg.sent.length;
       const first = await http.post(`/tickets/${tid}/suggest-reply`, {}, auth());
       assert(first.status === 200 && first.data.text, `suggestion failed: ${JSON.stringify(first.data)}`);
+      // the next step comes apart from the message: only the message goes to the message box
+      assert(first.data.step === "confirmar o objetivo com o curso" && !/PASSO/i.test(first.data.text), `next step ${JSON.stringify(first.data)}`);
       const calls = anthropic.requests.length;
       assert(calls > before, "mock provider not called");
       const second = await http.post(`/tickets/${tid}/suggest-reply`, {}, auth());
       assert(second.status === 200 && second.data.cached && second.data.text === first.data.text && anthropic.requests.length === calls, "repeat charged again");
+      assert(second.data.step === first.data.step, "the cached suggestion lost its next step");
       assert(sql(`SELECT COUNT(*) FROM AiUsage WHERE ticketId=${tid} AND kind='copilot'`) !== "0", "suggestion excluded from real budgets");
       assert(graph.sent.length + tg.sent.length === sent, "copilot sent a message");
       const prompt = JSON.stringify(anthropic.requests[calls-1].system);
