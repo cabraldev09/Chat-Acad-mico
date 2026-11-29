@@ -1,7 +1,8 @@
+import { searchSql } from "../helpers/Search";
 import { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
-import { Op } from "sequelize";
+import { Op, literal } from "sequelize";
 
 import { PUBLIC_DIR } from "../config/paths";
 import AppError from "../errors/AppError";
@@ -45,8 +46,9 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const and: any[] = [];
   const q = String(req.query.search || "").trim();
   if (q) {
-    const like = `%${q.replace(/[%_]/g, "")}%`;
-    and.push({ [Op.or]: [{ courseName: { [Op.iLike]: like } }, { knowledgeArea: { [Op.iLike]: like } }, { degree: { [Op.iLike]: like } }] });
+    // the search of the whole system (helpers/Search): "administracao" finds "Administração", the words in any order
+    const cond = searchSql(q, ['"CommercialGrade"."courseName"', '"CommercialGrade"."knowledgeArea"', '"CommercialGrade"."degree"']);
+    if (cond) and.push(literal(cond));
   }
   if (req.query.degree) and.push({ degree: String(req.query.degree) });
   if (req.query.area) and.push({ knowledgeArea: String(req.query.area) });

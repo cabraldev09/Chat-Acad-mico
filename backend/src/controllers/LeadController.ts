@@ -1,3 +1,4 @@
+import { searchSql } from "../helpers/Search";
 import { findCatalogCourse } from "../helpers/Institution";
 import { normalizeModality, modalityTotals } from "../helpers/CourseModality";
 import { touchAnalytics } from "../services/AnalyticsServices/Realtime";
@@ -79,14 +80,9 @@ const buildWhere = (q: any) => {
   if (q.affiliate === "any") where.affiliateId = { [Op.ne]: null };
   else if (q.affiliate) where.affiliateId = Number(q.affiliate);
   if (q.search) {
-    // "maria" finds "Maria"; a "%" or "_" typed by the person is a character, not a wildcard
-    const s = `%${String(q.search).trim().replace(/[\\%_]/g, "\\$&")}%`;
-    const digits = String(q.search).replace(/\D/g, "");
-    where[Op.or] = [
-      { name: { [Op.iLike]: s } },
-      { email: { [Op.iLike]: s } },
-      ...(digits.length >= 4 ? [{ phone: { [Op.like]: `%${digits}%` } }] : [])
-    ];
+    // the search of the whole system (helpers/Search): no accents, words in any order; 4+ digits also find the phone
+    const cond = searchSql(q.search, ['"Lead"."name"', '"Lead"."email"'], ['"Lead"."phone"']);
+    if (cond) where[Op.and] = [...(where[Op.and] || []), literal(cond)];
   }
   // the leads that came in a period (the "Ver leads" of the Painel do CRM): from/to are days of the company, as in the panel's numbers
   const isDay = (v: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
