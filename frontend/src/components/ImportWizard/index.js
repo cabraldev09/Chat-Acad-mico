@@ -171,7 +171,7 @@ const ImportWizard = ({ open, onClose, onDone, title, endpoint, columns, templat
   };
 
   const okCount = preview ? preview.created + preview.updated : 0;
-  const label = (st) => ({ new: "Novo", update: "Atualiza", error: "Erro" }[st] || st);
+  const label = (st) => ({ new: "Novo", update: "Atualiza", same: "Igual", error: "Erro" }[st] || st);
   const tone = (st) =>
     st === "error" ? { color: "#dc2626", backgroundColor: "rgba(220,38,38,.12)" } : st === "update" ? { color: "#b45309", backgroundColor: "rgba(217,119,6,.14)" } : { color: "#15803d", backgroundColor: "rgba(22,163,74,.13)" };
 
@@ -226,6 +226,7 @@ const ImportWizard = ({ open, onClose, onDone, title, endpoint, columns, templat
             <div className={classes.summary}>
               <span className={classes.pill} style={tone("new")}>{preview.created} novos</span>
               <span className={classes.pill} style={tone("update")}>{preview.updated} atualizações</span>
+              {preview.same > 0 && <span className={classes.pill} style={tone("same")}>{preview.same} sem mudança</span>}
               <span className={classes.pill} style={tone("error")}>{preview.errors} com erro</span>
               <Typography variant="body2" color="textSecondary" style={{ alignSelf: "center" }}>{fileName}</Typography>
             </div>
@@ -245,6 +246,7 @@ const ImportWizard = ({ open, onClose, onDone, title, endpoint, columns, templat
                       <td className={classes.td}>
                         <span className={classes.pill} style={{ ...tone(r.status), padding: "1px 9px", fontSize: 12 }}>{label(r.status)}</span>
                         {r.error && <div className={classes.err}>{r.error}</div>}
+                        {r.note && <div style={{ fontSize: 12, opacity: 0.75 }}>{r.note}</div>}
                       </td>
                       {columns.map((c) => (<td key={c.key} className={classes.td}>{r[c.key] === null || r[c.key] === undefined ? "" : String(r[c.key])}</td>))}
                     </tr>

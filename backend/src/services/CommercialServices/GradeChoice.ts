@@ -21,7 +21,7 @@ const modalityOf = (m: string | null | undefined): string | null => {
   const t = plain(m || "");
   if (!t) return null;
   if (t.includes("semi")) return "semipresencial";
-  if (t.includes("ead") || t.includes("distancia")) return "ead";
+  if (t.includes("ead") || t.includes("distancia") || t.includes("digital")) return "ead";
   if (t.includes("presencial")) return "presencial";
   return t;
 };

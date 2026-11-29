@@ -7,6 +7,7 @@ import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import CourseSelect from "../../components/CourseSelect";
 import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => ({
@@ -53,9 +54,7 @@ const TopicPicker = ({ topic, courses, onChange }) => {
       </TextField>
       {m && (
         <>
-          <TextField select size="small" variant="outlined" margin="dense" label="Curso" style={{ flex: "1 1 200px" }} InputLabelProps={{ shrink: true }} value={Number(m[1])} onChange={(e) => onChange(`courses/${e.target.value}/${m[2]}`)}>
-            {courses.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-          </TextField>
+          <CourseSelect margin="dense" courses={courses} value={Number(m[1])} onChange={(id) => id !== "" && onChange(`courses/${id}/${m[2]}`)} style={{ flex: "1 1 200px" }} />
           <TextField select size="small" variant="outlined" margin="dense" label="Parte" style={{ flex: "1 1 140px" }} InputLabelProps={{ shrink: true }} value={m[2]} onChange={(e) => onChange(`courses/${m[1]}/${e.target.value}`)}>
             {COURSE_TOPICS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </TextField>
