@@ -33,6 +33,7 @@ import ModalImageCors, { imageRatio, rememberRatio } from "../ModalImageCors";
 import MediaGallery, { openGallery } from "../MediaGallery";
 import MessageOptionsMenu, { REACTIONS } from "../MessageOptionsMenu";
 import ReactionBar from "../ReactionBar";
+import ReactionsPopover from "../ReactionsPopover";
 import Audio from "../Audio";
 import FileCard from "../FileCard";
 import LinkCard, { hasLink } from "../LinkCard";
@@ -302,6 +303,12 @@ const useStyles = makeStyles((theme) => {
       backgroundColor: c.panel,
       boxShadow: "0 1px 3px rgba(11,66,121,.25)",
       zIndex: 2,
+      // a button: a click shows who reacted (as on WhatsApp)
+      border: 0,
+      font: "inherit",
+      color: "inherit",
+      cursor: "pointer",
+      "&:focus-visible": { outline: "2px solid #0b4279", outlineOffset: 2 },
     },
     withReactions: { marginBottom: 14 },
     // the day stays on top while the conversation scrolls (as on WhatsApp): the next day's label takes its place
@@ -434,7 +441,9 @@ const fileNameOf = (m) => {
   return bodyIsName ? m.body : fromUrl || "arquivo";
 };
 
-const isOnlyFileName = (m) => !m.body || looksLikeFileName(m.body, m.mediaUrl) || /^[\p{Extended_Pictographic}\s]*(Imagem|Vídeo|Áudio|Mensagem de voz|Documento|Figurinha|Foto)$/u.test(m.body) || m.body === (m.mediaUrl || "").split("?")[0].split("/").pop() || /^\d{10,}\.\w{2,5}$/.test(m.body);
+const isOnlyFileName = (m) => !m.body || looksLikeFileName(m.body, m.mediaUrl) || /^[\p{Extended_Pictographic}\s]*(Imagem|Vídeo|Áudio|Mensagem de voz|Documento|Figurinha|Foto)$/u.test(m.body) || m.body === (m.mediaUrl || "").split("?")[0].split("/").pop() || /^\d{10,}\.\w{2,5}$/.test(m.body)
+  // a document whose text is its own name (WhatsApp sends the name as the text): the name is already on the card, not a second time below
+  || (m.mediaType !== "image" && m.mediaType !== "video" && m.body === fileNameOf(m));
 
 
 // Who wrote, in a group: each person with their own name and color (as on WhatsApp). The color is always the same for the same person.
@@ -538,6 +547,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   useEffect(() => { setPicked(null); }, [ticketId]);
   const [anchorEl, setAnchorEl] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [whoReacted, setWhoReacted] = useState(null); // { id, el }
   const [newCount, setNewCount] = useState(0);
   const [firstUnreadId, setFirstUnreadId] = useState(null);
   const [unreadTotal, setUnreadTotal] = useState(0);
@@ -1027,10 +1037,11 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
             </>
           )}
           {rx.length > 0 && (
-            <span className={classes.reactions}>
+            <button type="button" className={classes.reactions} title="Ver quem reagiu" aria-label={`${rx.length} ${rx.length === 1 ? "reação" : "reações"}: ver quem reagiu`}
+              onClick={(e) => { e.stopPropagation(); setWhoReacted({ id: m.id, el: e.currentTarget }); }}>
               {[...new Set(rx.map((r) => r.emoji))].join("")}
               {rx.length > 1 && <span style={{ fontSize: 11 }}>{rx.length}</span>}
-            </span>
+            </button>
           )}
         </div>
         {!mine && !picked && !m.isDeleted && (REACTIONS[channel] || REACTIONS.whatsapp).length > 0 && (
@@ -1086,6 +1097,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
           </>
         );
       })()}
+      <ReactionsPopover messageId={whoReacted && whoReacted.id} anchorEl={whoReacted && whoReacted.el} onClose={() => setWhoReacted(null)} />
       <div ref={listRef} id="messagesList" className={clsx(classes.list, picked && classes.listPicking)} onScroll={onScroll}>
         {messagesList.length === 0 && !loading && <div className={classes.empty}>Nenhuma mensagem ainda. Diga olá!</div>}
         <div ref={contentRef} className={classes.content}>

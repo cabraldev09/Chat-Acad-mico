@@ -342,3 +342,5 @@ Modelos da Meta e autorizar o envio com modelos.
 - **Encaminhada:** a mensagem encaminhada no WhatsApp mostra "Encaminhada" (`Messages.isForwarded`).
 - **Participantes:** no painel do contato, a lista com criador e admins primeiro, busca por nome ou número, e "Número oculto pelo WhatsApp" quando o celular só conhece a identificação interna (LID). A LID nunca aparece como telefone.
 - **Dados da mensagem** (menu da mensagem enviada, `GET /messages/:messageId/info`): quem leu, quem ouviu (áudio) e a quem foi entregue, com o horário, como o celular mostra. Só em números por QR Code; no número oficial a Meta não informa por pessoa.
+- **Quem reagiu** (clique nas reações embaixo da mensagem, `GET /messages/:messageId/reactions`): como no WhatsApp, "2 reações" com um filtro por emoji e cada pessoa com a foto e o emoji. O nome vem do contato salvo, depois do nome do perfil e por último do telefone; as reações deste lado aparecem como "Você".
+- **Nome do arquivo:** um documento (planilha, PDF, texto) sai com o nome que tinha no computador, nunca com o nome sorteado do servidor; o nome não se repete como legenda e o "_" dentro de uma palavra não vira itálico.

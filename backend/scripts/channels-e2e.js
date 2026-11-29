@@ -630,6 +630,15 @@ const postMeta = (id, payload, secret, badSig) => {
       const s = tg.sent.slice(before).find(x => x.method === "sendPhoto");
       assert(s && s.files.length === 1 && String(s.body.chat_id) === "5551", "sendPhoto payload");
     });
+    await test("a document goes with the name it had on the computer, never the random name it got on the server", async () => {
+      const form = new FormData();
+      form.append("medias", Buffer.from("%PDF-1.4\n%%EOF\n"), { filename: "Pos_Graduacao_Black_Organizada.pdf", contentType: "application/pdf" });
+      const before = tg.sent.length;
+      const r = await http.post(`/messages/${tgTicket}`, form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${token}` } });
+      assert(r.status === 200, `status ${r.status} ${JSON.stringify(r.data)}`);
+      const s = await waitFor(() => tg.sent.slice(before).find(x => x.method === "sendDocument"), 8000, "document sent");
+      assert(s.files[0] && s.files[0].name === "Pos_Graduacao_Black_Organizada.pdf", `the file name ${JSON.stringify(s.files)}`);
+    });
     await test("duplicate update is ignored", async () => {
       const n = msgCount(tgTicket);
       tg.updates.push({ update_id: 3, message: { message_id: 10, chat: { id: 5551, type: "private" }, from: { first_name: "Ana" }, text: "repetida" } });
@@ -2667,6 +2676,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(tgReact && String(tgReact.body.chat_id) === "5551" && tgReact.body.reaction[0].emoji === "👍", `setMessageReaction ${JSON.stringify(tgReact && tgReact.body)}`);
       tg.updates.push({ update_id: 40, message_reaction: { chat: { id: 5551, type: "private" }, message_id: 10, user: { id: 5551 }, new_reaction: [{ type: "emoji", emoji: "❤" }] } });
       await waitFor(() => sql(`SELECT reactions FROM Messages WHERE id='tg-${tgId}-5551-10'`).includes("❤"), 8000, "telegram inbound reaction");
+      // who reacted, as on WhatsApp: the person of the conversation with the emoji
+      const who = (await http.get(`/messages/tg-${tgId}-5551-10/reactions`, auth())).data;
+      const contactName = sql(`SELECT c.name FROM Contacts c JOIN Tickets t ON t.contactId=c.id JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`);
+      assert(who.total === 1 && who.items[0].emoji === "❤" && who.items[0].name === contactName && who.items[0].fromMe === false, `who reacted ${JSON.stringify(who)}`);
       // the list tells about the reaction without opening the conversation
       await waitFor(() => sql(`SELECT lastMessageType FROM Tickets t JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`) === "reaction", 6000, "reaction in the list preview");
       assert(sql(`SELECT lastMessage FROM Tickets t JOIN Messages m ON m.ticketId=t.id WHERE m.id='tg-${tgId}-5551-10'`).startsWith("Reagiu com ❤"), "reaction preview text");
@@ -2700,6 +2713,8 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/messages/${m}/react`, { emoji: "🙏" }, auth())).status === 200, "react again");
       const rx = JSON.parse(sql(`SELECT reactions FROM Messages WHERE id='${m}'`));
       assert(rx.filter(r => r.fromMe).length === 1, `reaction doubled ${JSON.stringify(rx)}`);
+      const mineWho = (await http.get(`/messages/${m}/reactions`, auth())).data;
+      assert(mineWho.items.some(i => i.fromMe && i.name === "Você" && i.emoji === "🙏"), `my reaction in the list ${JSON.stringify(mineWho)}`);
     });
     await test("password recovery by e-mail: the account is set on screen, the link works once, nobody can tell who has an account", async () => {
       // a tiny SMTP server that keeps what it receives
