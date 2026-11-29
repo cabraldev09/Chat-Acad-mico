@@ -6,6 +6,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { i18n } from "../../translate/i18n";
 import SendReleaseDialog, { QuotaLine } from "../../components/SendRelease";
+import CourseSelect from "../../components/CourseSelect";
 
 const useStyles = makeStyles((theme) => ({
   kinds: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: theme.spacing(1), marginBottom: theme.spacing(2) },
@@ -126,10 +127,7 @@ export default function NoticeDialog({ open, onClose, manager, students = [], tu
               {tutors.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
             </TextField>
           )}
-          <TextField id="notice-course" select label="Curso" variant="outlined" size="small" InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }} value={f.courseId} onChange={set("courseId")} className={manager ? c.wide : undefined}>
-            <MenuItem value="">Todos os cursos</MenuItem>
-            {courses.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
-          </TextField>
+          <CourseSelect id="notice-course" courses={courses} allLabel="Todos os cursos" value={f.courseId} onChange={(id) => set("courseId")({ target: { value: id } })} className={manager ? c.wide : undefined} />
         </div>
 
         {!ready && <p className={c.note}>{f.kind === "prova" ? "Informe a data e a disciplina para ver quantos alunos recebem e quanto custa." : "Informe a data para ver quantos alunos recebem e quanto custa."}</p>}

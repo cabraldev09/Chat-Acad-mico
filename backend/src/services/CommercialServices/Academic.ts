@@ -122,7 +122,7 @@ const modalityOf = (m: string | null | undefined): string | null => {
   const p = plain(m || "");
   if (!p) return null;
   if (p.includes("SEMI")) return "SEMIPRESENCIAL";
-  if (p.includes("EAD") || p.includes("DISTANCIA")) return "EAD";
+  if (p.includes("EAD") || p.includes("DISTANCIA") || p.includes("DIGITAL")) return "EAD";
   if (p.includes("PRESENCIAL")) return "PRESENCIAL";
   return p;
 };
@@ -251,7 +251,8 @@ export const runAcademicTool = async (name: string, input: any, ctx: AcademicCtx
       const view = await cached(ctx, `curso:${course.id}:${intake}`, async () => {
         const { grade } = await pickGrade(course, intake);
         const reg = await regulationOf(course, intake);
-        const semesters = grade?.durationSemesters || course.semesters || null;
+        // the duration of the course registered by the team comes first (the grade PDF may be of another curriculum or older)
+        const semesters = course.semesters || grade?.durationSemesters || null;
         return {
           id: course.id,
           nome: course.name,

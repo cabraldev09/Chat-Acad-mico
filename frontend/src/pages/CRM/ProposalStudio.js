@@ -169,7 +169,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
   // a proposal "avulsa" has no lead: only the name of the person (it goes in the conversation open on screen, or as a link)
   const standalone = !lead.id;
   const who = standalone
-    ? { recipientName: lead.name, ...(lead.ownerId ? { recipientOwnerId: lead.ownerId } : {}), ...(lead.cpf !== undefined ? { recipientCpf: lead.cpf || "" } : {}), ...(lead.phone !== undefined ? { recipientPhone: lead.phone || "" } : {}) }
+    ? { recipientName: lead.name, ...(lead.ownerId ? { recipientOwnerId: lead.ownerId } : {}), ...(lead.cpf !== undefined ? { recipientCpf: lead.cpf || "" } : {}), ...(lead.phone !== undefined ? { recipientPhone: lead.phone || "" } : {}), ...(lead.contactId !== undefined ? { recipientContactId: lead.contactId || null } : {}) }
     : { leadId: lead.id };
   const classes = useStyles();
   const options = (ctx && ctx.options) || {};
@@ -189,7 +189,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
   const [error, setError] = useState("");
   // the values the preview on the screen was made with (the chips read them, never a value still being typed)
   const [shown, setShown] = useState(null);
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(true);
   const [texts, setTexts] = useState(false);
   const [saved, setSaved] = useState(null);
   const [savedAt, setSavedAt] = useState(null);
@@ -648,22 +648,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
               </>)}
             </div>
 
-            <div className={classes.card}>
-              <div className={classes.cardHead}><MessageSquare size={17} /> Mensagem para o WhatsApp</div>
-              <div className={classes.note} style={{ marginBottom: 8 }}>Copie e cole na conversa ou envie pelo sistema. Você pode editar cada bloco.</div>
-              {blocks.map((b) => (
-                <div key={b.id} style={{ marginBottom: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>{b.title}</span>
-                    <Button size="small" startIcon={<Copy size={14} />} onClick={() => copyText(textOf(b), b.title)}>Copiar</Button>
-                  </div>
-                  <TextField fullWidth multiline variant="outlined" margin="dense" value={textOf(b)} disabled={!!locked}
-                    onChange={(e) => { e && e.persist && e.persist(); return (setBlockEdits((m) => ({ ...m, [b.id]: e.target.value }))); }} />
-                </div>
-              ))}
-              <Button fullWidth variant="outlined" startIcon={<Copy size={15} />} disabled={!blocks.length} onClick={() => copyText(blocks.map(textOf).join("\n\n"), "Mensagem completa")}>Copiar tudo</Button>
-            </div>
-
+            {/* the discounts of each semester come before the text that is copied: the message is written from them */}
             <div className={classes.card}>
               <button type="button" className={classes.adv} onClick={() => setAdvanced(!advanced)}>
                 <SlidersHorizontal size={17} /> Bolsa, pontualidade e reajustes
@@ -711,6 +696,22 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
             </div>
 
             <div className={classes.card}>
+              <div className={classes.cardHead}><MessageSquare size={17} /> Mensagem para o WhatsApp</div>
+              <div className={classes.note} style={{ marginBottom: 8 }}>Copie e cole na conversa ou envie pelo sistema. Você pode editar cada bloco.</div>
+              {blocks.map((b) => (
+                <div key={b.id} style={{ marginBottom: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>{b.title}</span>
+                    <Button size="small" startIcon={<Copy size={14} />} onClick={() => copyText(textOf(b), b.title)}>Copiar</Button>
+                  </div>
+                  <TextField fullWidth multiline variant="outlined" margin="dense" value={textOf(b)} disabled={!!locked}
+                    onChange={(e) => { e && e.persist && e.persist(); return (setBlockEdits((m) => ({ ...m, [b.id]: e.target.value }))); }} />
+                </div>
+              ))}
+              <Button fullWidth variant="outlined" startIcon={<Copy size={15} />} disabled={!blocks.length} onClick={() => copyText(blocks.map(textOf).join("\n\n"), "Mensagem completa")}>Copiar tudo</Button>
+            </div>
+
+            <div className={classes.card}>
               <button type="button" className={classes.adv} onClick={() => setTexts(!texts)}>
                 <Type size={17} /> Textos do documento
                 <ChevronDown size={16} style={{ marginLeft: "auto", transform: texts ? "rotate(180deg)" : "none", transition: "transform .2s" }} />
@@ -719,6 +720,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
                 <div style={{ paddingTop: 12 }}>
                   {[["observation", "Observação"], ["disclaimer", "Aviso da projeção"], ["finalMessage", "Mensagem final"], ["bolsaNote", "Nota da bolsa aplicada"]].map(([k, label]) => (
                     <TextField key={k} fullWidth multiline rows={2} variant="outlined" margin="dense" label={label} disabled={!!locked}
+                      helperText={k === "disclaimer" ? "Texto para o aluno. {{reajuste_min}} e {{reajuste_max}} viram os percentuais desta proposta." : undefined}
                       value={(snapshot && snapshot.texts && snapshot.texts[k]) || ""} onChange={(e) => { const v = e.target.value; setSnapshot((s) => ({ ...(s || {}), texts: { ...((s && s.texts) || {}), [k]: v } })); }} />
                   ))}
                 </div>

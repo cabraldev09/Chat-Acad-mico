@@ -13,7 +13,7 @@ export const normalizeModalityName = (v: any): string | null => {
   const t = String(v || "").trim();
   if (!t) return null;
   if (/semi/i.test(t)) return "Semipresencial";
-  if (/dist|ead|online/i.test(t)) return "EAD";
+  if (/dist|ead|online|digital/i.test(t)) return "EAD";
   if (/flex/i.test(t)) return "Flex";
   if (/presen/i.test(t)) return "Presencial";
   return t;

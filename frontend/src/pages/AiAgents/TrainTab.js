@@ -7,6 +7,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { EmptyState, Section, Segmented } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { matchesSearch } from "../../utils/search";
 
 // THE TRAINER, in one simple screen: on the left "Ensinar" (a rule, how I answer a customer, a conversation or a file, or a chat with the agent), on the
 // right "Testar agora" (the same customer message answered again after every change), and below "O que o agente aprendeu", where each lesson can be
@@ -71,7 +72,7 @@ const Learned = ({ agentId, version, onChanged }) => {
     try { await api.delete(`/ai-rules/${r.id}`); load(); onChanged && onChanged(); } catch (e) { toastError(e); }
   };
   const count = (k) => (rules || []).filter((r) => (k === "todas" ? true : k === "desligadas" ? !r.active : r.kind === k)).length;
-  const shown = (rules || []).filter((r) => (filter === "todas" ? true : filter === "desligadas" ? !r.active : r.kind === filter) && (!q.trim() || r.text.toLowerCase().includes(q.trim().toLowerCase())));
+  const shown = (rules || []).filter((r) => (filter === "todas" ? true : filter === "desligadas" ? !r.active : r.kind === filter) && matchesSearch(r.text, q));
   const activeCount = (rules || []).filter((r) => r.active).length;
 
   return (

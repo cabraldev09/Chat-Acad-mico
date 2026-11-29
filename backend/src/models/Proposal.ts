@@ -80,6 +80,10 @@ class Proposal extends Model<Proposal> {
   @Column
   recipientOwnerId: number;
 
+  // the contact the "avulsa" was made for, when one was chosen (the lead is made on it)
+  @Column
+  recipientContactId: number;
+
   @BelongsTo(() => Lead)
   lead: Lead;
 

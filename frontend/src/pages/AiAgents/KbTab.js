@@ -7,6 +7,8 @@ import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import CourseSelect from "../../components/CourseSelect";
+import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => ({
   intro: { fontSize: 13.5, color: theme.palette.text.secondary, marginBottom: theme.spacing(1.5) },
@@ -52,9 +54,7 @@ const TopicPicker = ({ topic, courses, onChange }) => {
       </TextField>
       {m && (
         <>
-          <TextField select size="small" variant="outlined" margin="dense" label="Curso" style={{ flex: "1 1 200px" }} InputLabelProps={{ shrink: true }} value={Number(m[1])} onChange={(e) => onChange(`courses/${e.target.value}/${m[2]}`)}>
-            {courses.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-          </TextField>
+          <CourseSelect margin="dense" courses={courses} value={Number(m[1])} onChange={(id) => id !== "" && onChange(`courses/${id}/${m[2]}`)} style={{ flex: "1 1 200px" }} />
           <TextField select size="small" variant="outlined" margin="dense" label="Parte" style={{ flex: "1 1 140px" }} InputLabelProps={{ shrink: true }} value={m[2]} onChange={(e) => onChange(`courses/${m[1]}/${e.target.value}`)}>
             {COURSE_TOPICS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </TextField>
@@ -194,7 +194,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
       )}
       <div className={classes.list}>
         {docs.length === 0 && <div className={classes.empty}>Nada aqui ainda. Comece com o calendário, as formas de ingresso e as perguntas que mais chegam.</div>}
-        {docs.filter((d) => !q.trim() || d.title.toLowerCase().includes(q.trim().toLowerCase())).map((d) => (
+        {docs.filter((d) => matchesSearch(d.title, q)).map((d) => (
           <div key={d.id} className={classes.doc}>
             <span className={classes.docIcon}>{d.kind === "faq" ? <HelpCircle size={18} /> : d.source === "url" ? <Link2 size={18} /> : <FileText size={18} />}</span>
             <span className={classes.docTitle} title={d.title}>{d.title}</span>
