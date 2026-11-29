@@ -525,6 +525,11 @@ export const fromContact = async (req: Request, res: Response): Promise<Response
   const contact = await Contact.findByPk(req.params.contactId);
   if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
   if (!(await hasContactAccessOrFree(req, contact.id))) throw new AppError("ERR_NO_PERMISSION", 403);
+  // a contact marked as friend or team: the person who asks for the lead here ("É lead", "Gerar proposta") says it is a client after all
+  if (contact.isPersonal || contact.isStaff) {
+    const { applyRelation } = await import("../services/CrmServices/Relation");
+    await applyRelation(contact, "customer", true);
+  }
   const { channelSource } = await import("../services/CrmServices/crmOptions");
   const whatsapp = req.body.whatsappId ? await Whatsapp.findByPk(req.body.whatsappId) : null;
   const channel = whatsapp?.channel || contact.channel || "whatsapp";
@@ -541,6 +546,9 @@ export const fromContact = async (req: Request, res: Response): Promise<Response
     },
     uid(req)
   );
+  if (lead.isHistorical && !lead.enrolledAt) await lead.update({ isHistorical: false } as any);
+  // the lead of this contact already exists and belongs to someone this person cannot see: said, instead of an empty screen
+  if (!created && !(await Lead.count({ where: await withLeadReadScope(req, { id: lead.id }) }))) throw new AppError("ERR_LEAD_OTHER_OWNER", 409);
   return res.status(created ? 201 : 200).json(lead);
 };
 

@@ -304,8 +304,12 @@ const useStyles = makeStyles((theme) => {
       zIndex: 2,
     },
     withReactions: { marginBottom: 14 },
-    // the day stays on top while the conversation scrolls (as on WhatsApp): the next day's label takes its place
-    day: { alignSelf: "center", margin: "12px 0 8px", padding: "5px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: 400, color: c.textSecondary, backgroundColor: c.chatChip, boxShadow: c.shadow, position: "sticky", top: 8, zIndex: 3 },
+    // the day sits in its place between the messages; while the conversation scrolls, the day on top floats over it and fades out 1.5 s
+    // after the scroll stops (as on WhatsApp Web), so it never covers a bubble of a conversation at rest
+    day: { alignSelf: "center", margin: "12px 0 8px", padding: "5px 12px", borderRadius: 8, fontSize: 12.5, fontWeight: 400, color: c.textSecondary, backgroundColor: c.chatChip, boxShadow: c.shadow },
+    floatDayWrap: { position: "sticky", top: 8, height: 0, zIndex: 4, display: "flex", justifyContent: "center", overflow: "visible", pointerEvents: "none" },
+    floatDay: { margin: 0, opacity: 0, transition: "opacity .25s ease" },
+    floatDayOn: { opacity: 1 },
     // the rounded pill in the middle of the conversation (as it was before #232), drawn above the floating day label: when both meet, it stays readable
     unreadDivider: {
       alignSelf: "center",
@@ -538,6 +542,10 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   useEffect(() => { setPicked(null); }, [ticketId]);
   const [anchorEl, setAnchorEl] = useState(null);
   const [atBottom, setAtBottom] = useState(true);
+  // the day floating on top while scrolling (the label of the last day that went above the top), hidden 1.5 s after the scroll stops
+  const [floatDay, setFloatDay] = useState({ label: "", show: false });
+  const floatTimer = useRef(null);
+  useEffect(() => () => clearTimeout(floatTimer.current), []);
   const [newCount, setNewCount] = useState(0);
   const [firstUnreadId, setFirstUnreadId] = useState(null);
   const [unreadTotal, setUnreadTotal] = useState(0);
@@ -737,6 +745,13 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     if (bottom !== atBottom) setAtBottom(bottom);
     if (bottom && newCount) setNewCount(0);
     captureAnchor();
+    const list = e.currentTarget;
+    const top = list.getBoundingClientRect().top + 24;
+    let label = "";
+    list.querySelectorAll("[data-day]").forEach((el) => { if (el.getBoundingClientRect().top <= top) label = el.getAttribute("data-day"); });
+    setFloatDay((f) => (f.show && f.label === label ? f : { label, show: !!label }));
+    clearTimeout(floatTimer.current);
+    floatTimer.current = setTimeout(() => setFloatDay((f) => (f.show ? { ...f, show: false } : f)), 1500);
     // near the top: the previous page comes; the place is kept by keepPlace when it arrives
     if (hasMore && !loading && !pageLoading.current && scrollTop < 300) {
       pageLoading.current = true;
@@ -903,7 +918,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     const groupIn = isGroup && !m.fromMe;
     if (newDay) {
       items.push(
-        <span key={`day-${m.id}`} className={classes.day}>
+        <span key={`day-${m.id}`} className={classes.day} data-day={dayLabel(m.createdAt)}>
           {dayLabel(m.createdAt)}
         </span>
       );
@@ -1087,6 +1102,11 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
         );
       })()}
       <div ref={listRef} id="messagesList" className={clsx(classes.list, picked && classes.listPicking)} onScroll={onScroll}>
+        {floatDay.label && (
+          <div className={classes.floatDayWrap} aria-hidden="true">
+            <span className={clsx(classes.day, classes.floatDay, floatDay.show && classes.floatDayOn)}>{floatDay.label}</span>
+          </div>
+        )}
         {messagesList.length === 0 && !loading && <div className={classes.empty}>Nenhuma mensagem ainda. Diga olá!</div>}
         <div ref={contentRef} className={classes.content}>
         {messagesList.length > 0 && items}

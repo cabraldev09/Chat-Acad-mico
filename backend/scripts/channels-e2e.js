@@ -8828,6 +8828,34 @@ const postMeta = (id, payload, secret, badSig) => {
       view = (await http.get(`/tickets/${tid}/copilot`, auth())).data;
       assert(view.aiAvailable && view.current === "custom_test" && view.suggestion.text === custom.message, "edited process not reflected");
     });
+    await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
+        const contact=await Contact.create({name:"Amiga do Copiloto",number:"5511990000951",channel:"telegram"});
+        const ticket=await Ticket.create({contactId:contact.id,whatsappId:${tgId},status:"open",userId:1,segment:"sales",isGroup:false,aiActive:false});
+        await Message.create({id:"copilot-friend-1",ticketId:ticket.id,contactId:contact.id,fromMe:false,body:"Oi amiga, tudo bem?",mediaType:"chat"});
+        console.log(JSON.stringify({contactId:contact.id,ticketId:ticket.id}));`));
+      assert((await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data.hasLead === false, "the copilot should ask before the choice");
+      // "Não é lead" (or "Amigo ou família" in the contact): the copilot is off for this conversation, also after a reload
+      assert((await http.put(`/contacts/${fx.contactId}/relation`, { relation: "friend" }, auth())).status === 200, "relation not saved");
+      const off = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(off.enabled === false && off.personal === true, `the copilot still asks about a friend ${JSON.stringify(off)}`);
+      // "Gerar proposta" / "É lead" on the same contact: the person says it is a client after all; the lead is made and the copilot is back
+      const made = await http.post(`/leads/from-contact/${fx.contactId}`, {}, auth());
+      assert([200, 201].includes(made.status) && made.data.id && !made.data.isHistorical, `the lead of the contact ${made.status} ${JSON.stringify(made.data).slice(0, 200)}`);
+      assert(sql(`SELECT CASE WHEN isPersonal THEN 1 ELSE 0 END FROM Contacts WHERE id=${fx.contactId}`) === "0", "the contact is still personal");
+      const on = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(on.enabled && on.hasLead && on.leadId === made.data.id, `the copilot did not come back ${JSON.stringify(on).slice(0, 200)}`);
+      // a consultant in a conversation of a contact whose lead belongs to someone else: a clear refusal, not an empty screen
+      await http.post("/users", { name: "Consultora Outro Dono", email: "outro-dono@x.com", password: "senha123", role: "consultor" }, auth());
+      const tok = (await http.post("/auth/login", { email: "outro-dono@x.com", password: "senha123" })).data.token;
+      const me = sql(`SELECT id FROM Users WHERE email='outro-dono@x.com'`);
+      sql(`UPDATE Leads SET ownerId=1 WHERE id=${made.data.id}`);
+      sql(`UPDATE Tickets SET userId=${me} WHERE id=${fx.ticketId}`);
+      const other = await http.post(`/leads/from-contact/${fx.contactId}`, {}, asUser(tok));
+      assert(other.status === 409 && other.data.error === "ERR_LEAD_OTHER_OWNER", `lead of another consultant ${other.status} ${JSON.stringify(other.data)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId=${fx.contactId}`) === "1", "a second lead was made for the contact");
+    });
     await test("copilot reuses CRM facts and does not confuse a draft or unrelated PDF with completed sales steps", async () => {
       inDb(`const Lead=require("./dist/models/Lead").default, Course=require("./dist/models/Course").default, Stage=require("./dist/models/LeadStage").default, Proposal=require("./dist/models/Proposal").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
         const {copilotOf}=require("./dist/services/CommercialServices/Process");const ticket=await Ticket.findByPk(${copilotFixture.ticketId});
