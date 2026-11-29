@@ -1,4 +1,5 @@
 import { withInstitutionOf } from "../helpers/Institution";
+import { NEXT_STEP_RULE, splitNextStep } from "../services/CopilotServices/NextStep";
 import { getIO } from "../libs/socket";
 import { createHash } from "crypto";
 import { Request, Response } from "express";
@@ -109,6 +110,7 @@ const MODES: Record<string, string> = {
   mais_formal: "Use um tom mais formal e institucional.",
   mais_calorosa: "Use um tom mais próximo e acolhedor, ainda profissional."
 };
+const splitStored = (raw: string | null) => splitNextStep(String(raw || ""));
 const lastBriefOf = async (ticketId: number): Promise<CopilotRequest | null> =>
   CopilotRequest.findOne({ where: { ticketId, kind: "brief", status: "ready" } as any, order: [["createdAt", "DESC"]] });
 const briefJson = (r: CopilotRequest | null) => {
@@ -127,7 +129,7 @@ const suggestNow = async (req: Request, res: Response) => {
   if (!agent) return res.json({ text: "", note: "Peça ao administrador para escolher um agente nas configurações do copiloto." });
   const last = await Message.findOne({ where: { ticketId: ticket.id, isDeleted: false } as any, order: [["createdAt", "DESC"], ["id", "DESC"]] });
   if (!last || last.fromMe) return res.json({ text: "", note: "Aguarde uma mensagem do contato antes de pedir uma sugestão." });
-  const history = await loadHistory(ticket, 20);
+  const history = await loadHistory(ticket, 40);
   if (!history.length || history[history.length - 1].role !== "user") return res.json({ text: "", note: "Não há mensagem do contato para responder agora." });
   const [step, lead] = await Promise.all([copilotOf(ticket, config), Lead.findOne({ where: { contactId: ticket.contactId } })]);
   const state = lead ? await hydrate(await loadState(lead.id), lead) : null;
@@ -141,12 +143,14 @@ const suggestNow = async (req: Request, res: Response) => {
   const guide = [
     "A conversa já está em andamento: NÃO cumprimente (sem Oi, Olá, Bom dia, Que bom) e não se apresente. Se a pessoa mandou só um cumprimento ou \"ok\", retome a etapa atual com uma frase curta.",
     Object.keys(known).length ? `Já sabemos (não pergunte de novo): ${Object.entries(known).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("; ")}.` : "",
-    current ? `Etapa ATUAL do processo: ${current.label}. ${current.instruction || ""} Escreva só o que serve a esta etapa, em no máximo 2 parágrafos curtos e uma única pergunta no fim.` : "",
+    NEXT_STEP_RULE,
+    current ? `Pista do sistema (detectada por regras, pode estar atrasada em relação à conversa): etapa ${current.label}. ${current.instruction || ""} Se a conversa já passou desta etapa, siga para o passo que a conversa pede.` : "",
+    "A mensagem tem no máximo 2 parágrafos curtos e uma única pergunta no fim.",
     "Escreva a próxima mensagem do CONSULTOR que assumiu a conversa. Use a voz dele, sem se apresentar como assistente virtual. Seja profissional, breve e sem emoji.",
     "Responda primeiro o que a pessoa perguntou e conduza com uma pergunta para a próxima etapa. Nunca invente valores, bolsas, prazos ou confirmação de matrícula.",
     "Leia a conversa inteira antes de escrever: não pergunte de novo o que a pessoa já disse (nome, cidade, polo, curso, se já tem graduação). Quando o polo ou a cidade já estão definidos, avance para qualificar: objetivo com o curso, primeira graduação ou não, formato e horários, e o que falta para a simulação da bolsa.",
     "Sobre valores: diga que trabalhamos com bolsas de estudo, que dependem da disponibilidade, e que o consultor faz a simulação. Nunca fale em valor de tabela.",
-    `Processo aprovado pelo gestor:\n${step.steps.map(s => `${s.done ? "Concluído" : s.key === step.current ? "ATUAL" : "Pendente"}: ${s.label}. ${s.instruction}`).join("\n")}`,
+    `Processo aprovado pelo gestor (marcação automática, confira com a conversa):\n${step.steps.map(s => `${s.done ? "Concluído" : s.key === step.current ? "Detectado agora" : "Pendente"}: ${s.label}. ${s.instruction}`).join("\n")}`,
     step.suggestion ? `Texto de referência da próxima etapa:\n${step.suggestion.text}` : ""
   ].filter(Boolean).join("\n\n");
   // the summary of the whole story of the client (when the consultant already asked for it) helps the reply not to repeat questions
@@ -161,13 +165,17 @@ const suggestNow = async (req: Request, res: Response) => {
   const contextKey = createHash("sha256").update(JSON.stringify({ messageId: last.id, body: last.body, summary, mode, progress: step.steps.map(s => [s.key, s.done]) })).digest("hex");
   const { request, cached } = await reserveSuggestion(config, ticket, Number(req.user.id), contextKey, { kind: "suggestion", mode });
   const sourcesOf = (r: CopilotRequest) => { try { return JSON.parse(r.sources || "[]"); } catch { return []; } };
-  if (cached) return res.json({ id: request.id, text: request.status === "ready" ? request.text : "", sources: sourcesOf(request), cached: true, note: request.status === "pending" && Date.now() - +new Date(request.createdAt) < 180000 ? "A sugestão desta mensagem já está sendo preparada. Aguarde." : "Esta mensagem já foi processada. Peça uma variação ou aguarde uma nova mensagem." });
+  const stored = request.status === "ready" ? splitStored(request.text) : { step: null, text: "" };
+  if (cached) return res.json({ id: request.id, text: stored.text, step: stored.step, sources: sourcesOf(request), cached: true, note: request.status === "pending" && Date.now() - +new Date(request.createdAt) < 180000 ? "A sugestão desta mensagem já está sendo preparada. Aguarde." : "Esta mensagem já foi processada. Peça uma variação ou aguarde uma nova mensagem." });
   try {
     const result = await respond(agent, { ticket: null, accountingTicketId: ticket.id, usageKind: "copilot", history, summary, collected: known, sandbox: true });
-    const text = result.handoff || result.unknown ? "" : midConversation(polishReply(String(result.text || "").replace(/\[(HANDOFF|DESCONHECIDO)\]/g, "").trim()), known);
+    const parts = splitNextStep(String(result.text || "").replace(/\[(HANDOFF|DESCONHECIDO)\]/g, "").trim());
+    const text = result.handoff || result.unknown ? "" : midConversation(polishReply(parts.text), known);
+    const nextStep = text ? parts.step : null;
     const sources = [...new Set(result.sources || [])].slice(0, 5);
-    await request.update({ status: "ready", text, sources: JSON.stringify(sources) });
-    return res.json({ id: request.id, text, sources, mode, note: text ? "" : "Não há informação suficiente na base. Confira com a equipe e use o roteiro para continuar." });
+    // stored with the step on its first line, so a repeated request (cached) shows the same step
+    await request.update({ status: "ready", text: nextStep ? `PASSO: ${nextStep}\n${text}` : text, sources: JSON.stringify(sources) });
+    return res.json({ id: request.id, text, step: nextStep, sources, mode, note: text ? "" : "Não há informação suficiente na base. Confira com a equipe e use o roteiro para continuar." });
   } catch (err) {
     // Keep the attempt counted: the provider may have processed it before the connection failed.
     await request.update({ status: "failed" });
