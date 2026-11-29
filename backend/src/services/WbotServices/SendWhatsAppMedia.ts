@@ -12,6 +12,7 @@ import { whatsappProvider, ProviderMessage } from "../../providers/WhatsApp";
 import formatBody from "../../helpers/Mustache";
 import Whatsapp from "../../models/Whatsapp";
 import { getAdapter } from "../../channels";
+import { SYSTEM_AUTHOR, rememberAuthor } from "../../helpers/MessageAuthor";
 import CreateMessageService from "../MessageServices/CreateMessageService";
 import { paceSend, recordSendResult } from "../SafetyServices/SendGuard";
 import { isAudio, toVoiceNote, toMp3 } from "../../helpers/ConvertAudio";
@@ -28,6 +29,8 @@ interface Request {
   displayName?: string;
   // how the file goes: a WhatsApp sticker or a GIF (otherwise by its type)
   kind?: "sticker" | "gif";
+  // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)
+  authorUserId?: number | null;
 }
 
 const sendMedia = async ({
@@ -36,8 +39,10 @@ const sendMedia = async ({
   body,
   automated = false,
   displayName,
-  kind
+  kind,
+  authorUserId
 }: Request): Promise<ProviderMessage> => {
+  const author = Number(authorUserId) > 0 ? Number(authorUserId) : SYSTEM_AUTHOR;
   // a document (spreadsheet, PDF, text...) reaches the other side with the name it had on the computer, as on WhatsApp, never the
   // random name it got here ("1795786788160-36a0….xlsx"); pictures, videos and voice notes have no name to show
   if (!displayName && !/^(image|video|audio)\//.test(media.mimetype || "")) displayName = documentName(media.originalname) || undefined;
@@ -78,7 +83,8 @@ const sendMedia = async ({
           read: true,
           mediaType: media.mimetype.split("/")[0],
           mediaUrl: path.basename(outgoing.path),
-          ack: 1
+          ack: 1,
+          authorUserId: author
         }
       });
       await ticket.update({
@@ -142,6 +148,7 @@ const sendMedia = async ({
       );
       acceptedByProvider = true;
       recordSendResult(whatsapp, true);
+      rememberAuthor(sentMessage.id, author);
     } catch (sendErr) {
       recordSendResult(whatsapp, false);
       throw sendErr;

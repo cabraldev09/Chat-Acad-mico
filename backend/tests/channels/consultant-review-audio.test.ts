@@ -17,9 +17,11 @@ vi.mock("../../src/services/AiServices/RunAiAgent", () => ({
 vi.mock("../../src/services/AnalyticsServices/AnalyticsService", () => ({
   consultantWhere: "1=1",
   VALID_TICKET: "1=1",
+  CUSTOMER_TICKET: "1=1",
   rows: vi.fn(async (sql: string) => {
     st.queries.push(sql);
-    if (/FROM OutboundMessages/.test(sql)) return [{ ticketId: 11, userId: 5, n: 6 }];
+    // the candidates of the day: what the consultant wrote (Messages by author)
+    if (/FROM Messages hm/.test(sql)) return [{ ticketId: 11, userId: 5, n: 6 }];
     if (/FROM Messages m/.test(sql)) {
       // newest first, as the query orders them
       return [

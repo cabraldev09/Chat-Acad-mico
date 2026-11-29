@@ -1,5 +1,5 @@
 import { logger } from "../../utils/logger";
-import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION } from "./AnalyticsService";
+import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION, humanSent } from "./AnalyticsService";
 
 // one block that fails (an old row with broken JSON) leaves that block empty and is logged; the rest of the picture still comes
 const safe = (p: Promise<any[]>, what: string): Promise<any[]> => p.catch(err => { logger.warn(`Estatísticas do comercial (${what}): ${(err as Error).message}`); return []; });
@@ -78,17 +78,17 @@ export const salesInsights = async (users: Array<{ id: number; name: string }>, 
   const at = (id: any) => per.get(Number(id));
 
   // ---- volume: conversations (each ticket once), people (each contact once) and people reached for the first time
-  const sends = `FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND ${VALID_TICKET}`;
-  (await rows(`SELECT o.userId, COUNT(DISTINCT o.ticketId) AS c, COUNT(DISTINCT t.contactId) AS p ${sends} GROUP BY o.userId`, rep)).forEach(r => {
+  // the work of the person, from the system or from the phone of their number (AnalyticsService.humanSent)
+  const sends = humanSent();
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(DISTINCT hm.ticketId) AS c, COUNT(DISTINCT t.contactId) AS p ${sends} GROUP BY hm.authorUserId`, rep)).forEach(r => {
     const m = at(r.userId); if (m) { m.conversations = n(r.c); m.peopleContacted = n(r.p); }
   });
-  (await rows(`SELECT o.userId, COUNT(DISTINCT t.contactId) AS n ${sends}
-    AND NOT EXISTS (SELECT 1 FROM OutboundMessages o2 JOIN Tickets t2 ON t2.id = o2.ticketId WHERE t2.contactId = t.contactId AND o2.status = 'sent' AND o2.sentAt < :from)
-    GROUP BY o.userId`, rep)).forEach(r => { const m = at(r.userId); if (m) m.newContacts = n(r.n); });
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(DISTINCT t.contactId) AS n ${sends}
+    AND NOT EXISTS (SELECT 1 FROM Messages m2 JOIN Tickets t2 ON t2.id = m2.ticketId WHERE t2.contactId = t.contactId AND m2.fromMe = true AND m2.authorUserId > 0 AND m2.createdAt < :from)
+    GROUP BY hm.authorUserId`, rep)).forEach(r => { const m = at(r.userId); if (m) m.newContacts = n(r.n); });
 
   // ---- audio: how many audios the person sent and in how many of their conversations
-  (await rows(`SELECT o.userId, COUNT(*) AS n, COUNT(DISTINCT o.ticketId) AS c FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId JOIN Messages m ON m.id = o.providerMsgId
-    WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND m.mediaType IN ${AUDIO} AND ${VALID_TICKET} GROUP BY o.userId`, rep)).forEach(r => {
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(*) AS n, COUNT(DISTINCT hm.ticketId) AS c ${sends} AND hm.mediaType IN ${AUDIO} GROUP BY hm.authorUserId`, rep)).forEach(r => {
     const m = at(r.userId); if (m) { m.audiosSent = n(r.n); m.conversationsWithAudio = n(r.c); }
   });
 

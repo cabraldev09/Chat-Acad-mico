@@ -14,6 +14,7 @@ import Whatsapp from "../../models/Whatsapp";
 import { logger } from "../../utils/logger";
 import { getAdapter } from "../../channels";
 import CreateMessageService from "../MessageServices/CreateMessageService";
+import { SYSTEM_AUTHOR, rememberAuthor } from "../../helpers/MessageAuthor";
 import {
   isUnofficial,
   paceSend,
@@ -33,6 +34,8 @@ interface Request {
   choices?: { question: string; options: Array<{ id: string; label: string }> };
   // the same key twice never sends twice (a retry of a send that already reached WhatsApp answers with the first one)
   deliveryKey?: string;
+  // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)
+  authorUserId?: number | null;
 }
 
 const sendMessage = async ({
@@ -40,8 +43,10 @@ const sendMessage = async ({
   ticket,
   quotedMsg,
   automated = false,
-  choices
+  choices,
+  authorUserId
 }: Request): Promise<ProviderMessage> => {
+  const author = Number(authorUserId) > 0 ? Number(authorUserId) : SYSTEM_AUTHOR;
   if (!ticket.whatsappId) {
     throw new AppError("ERR_TICKET_NO_WHATSAPP");
   }
@@ -68,7 +73,8 @@ const sendMessage = async ({
             read: true,
             mediaType: "chat",
             ack: 1,
-            quotedMsgId: quotedMsg?.id
+            quotedMsgId: quotedMsg?.id,
+            authorUserId: author
           }
         });
         await ticket.update({ lastMessage: previewOf(text) });
@@ -128,6 +134,7 @@ const sendMessage = async ({
     );
 
     recordSendResult(whatsapp, true);
+    rememberAuthor(sentMessage.id, author);
     if (automated) {
       emitTyping(ticket.id, "agent", "idle", 0);
       const total = Date.now() - t0;
@@ -141,7 +148,7 @@ const sendMessage = async ({
     {
       try {
         await CreateMessageService({
-          messageData: { id: sentMessage.id, ticketId: ticket.id, body: text, fromMe: true, read: true, mediaType: "chat", ack: sentMessage.ack || 0, quotedMsgId: quotedMsg?.id }
+          messageData: { id: sentMessage.id, ticketId: ticket.id, body: text, fromMe: true, read: true, mediaType: "chat", ack: sentMessage.ack || 0, quotedMsgId: quotedMsg?.id, authorUserId: author }
         });
       } catch (err) {
         logger.error({ ticketId: ticket.id, err: String((err as any)?.message || err) }, "A mensagem do robô foi enviada, mas não foi gravada na conversa");

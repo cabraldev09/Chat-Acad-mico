@@ -71,6 +71,14 @@ export const rows = async (sql: string, replacements: Record<string, any>): Prom
 
 // Customers only: no groups, copied history, team members' chats or personal contacts; and of the university of the screen, when one is chosen
 export const VALID_TICKET = `t.isHistorical = false AND t.isGroup = false AND NOT EXISTS (SELECT 1 FROM Contacts sc WHERE sc.id = t.contactId AND (sc.isStaff = true OR sc.isPersonal = true OR sc.kind <> 'person')) AND ${instOf("t")}`;
+// A conversation with a customer, copied from a phone or not: the work done in it counts on the day it was done (a conversation copied
+// from the phone and continued only on the phone stays "historical", but what the consultant writes there is still their work)
+export const CUSTOMER_TICKET = `t.isGroup = false AND NOT EXISTS (SELECT 1 FROM Contacts sc WHERE sc.id = t.contactId AND (sc.isStaff = true OR sc.isPersonal = true OR sc.kind <> 'person')) AND ${instOf("t")}`;
+// THE WORK OF A PERSON: the messages they wrote, from the system or, on a WhatsApp by QR Code, from their phone (Messages.authorUserId, see
+// helpers/MessageAuthor); what the system sends by itself (AI, robots, campaigns) has the author 0 and never counts. One definition for
+// Estatísticas, Meu desempenho, Consultores and the panels.
+export const humanSent = (alias = "hm", from = ":from", to = ":to"): string =>
+  `FROM Messages ${alias} JOIN Tickets t ON t.id = ${alias}.ticketId WHERE ${alias}.fromMe = true AND ${alias}.isDeleted = false AND ${alias}.authorUserId IN (:ids) AND ${alias}.createdAt BETWEEN ${from} AND ${to} AND ${CUSTOMER_TICKET}`;
 // the client wrote last and nobody marked that message "Já resolvido" (an "ok" that needs no answer)
 export const REPLY_PENDING = "(t.replyDismissedMessageId IS NULL OR t.replyDismissedMessageId <> t.lastMessageId)";
 
@@ -252,21 +260,27 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
   const rep = { ids: userIds, from: period.start, to: period.end, now, endOfToday: dayBounds(todayInAppTz()).end };
   const set = (r: any, key: keyof Metrics) => { const m = out.get(Number(r.userId)); if (m) (m[key] as number) = Number(r.n || 0); };
 
-  // human messages: one row per send, by who sent it (the outbox is the only place with the real author; robots never go through it)
-  const sends = `FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND ${VALID_TICKET}`;
-  (await rows(`SELECT o.userId, COUNT(*) AS n ${sends} GROUP BY o.userId`, rep)).forEach(r => set(r, "messagesSent"));
-  // each conversation (ticket) once, however many messages it had; each person once, however many conversations they had
-  (await rows(`SELECT o.userId, COUNT(DISTINCT o.ticketId) AS n ${sends} GROUP BY o.userId`, rep)).forEach(r => set(r, "attendances"));
-  (await rows(`SELECT o.userId, COUNT(DISTINCT t.contactId) AS n ${sends} GROUP BY o.userId`, rep)).forEach(r => set(r, "peopleContacted"));
+  // the work of the person (humanSent): every message they wrote, each conversation once, each person once
+  const sends = humanSent();
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(*) AS n ${sends} GROUP BY hm.authorUserId`, rep)).forEach(r => set(r, "messagesSent"));
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(DISTINCT hm.ticketId) AS n ${sends} GROUP BY hm.authorUserId`, rep)).forEach(r => set(r, "attendances"));
+  (await rows(`SELECT hm.authorUserId AS userId, COUNT(DISTINCT t.contactId) AS n ${sends} GROUP BY hm.authorUserId`, rep)).forEach(r => set(r, "peopleContacted"));
+  // a conversation taken up again: a message of the person after 7 days or more with nothing in it (never compared with itself)
   (await rows(
-    `SELECT o.userId, COUNT(DISTINCT o.ticketId) AS n ${sends} AND NOT EXISTS (SELECT 1 FROM Messages m WHERE m.ticketId = o.ticketId AND m.createdAt < o.sentAt AND m.createdAt >= o.sentAt - INTERVAL '7 days') GROUP BY o.userId`,
+    `SELECT hm.authorUserId AS userId, COUNT(DISTINCT hm.ticketId) AS n ${sends}
+       AND EXISTS (SELECT 1 FROM Messages m0 WHERE m0.ticketId = hm.ticketId AND m0.createdAt < hm.createdAt - INTERVAL '7 days')
+       AND NOT EXISTS (SELECT 1 FROM Messages m1 WHERE m1.ticketId = hm.ticketId AND m1.id <> hm.id AND m1.createdAt < hm.createdAt AND m1.createdAt >= hm.createdAt - INTERVAL '7 days')
+     GROUP BY hm.authorUserId`,
     rep
   )).forEach(r => set(r, "reactivated"));
 
-  // leads worked: a real activity of the person on the lead, or a message of the person in the lead's conversation
+  // leads worked: the leads the person wrote to, sent a proposal or a grade to, called or logged a contact with (moving a card, making a
+  // task or writing a note is not working a lead)
   const worked = await rows(
-    `SELECT DISTINCT a.userId, a.leadId FROM LeadActivities a WHERE a.userId IN (:ids) AND a.createdAt BETWEEN :from AND :to AND a.type NOT IN ('system', 'reopened')
-     UNION SELECT DISTINCT o.userId, wl.id FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId JOIN Leads wl ON wl.contactId = t.contactId WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND ${VALID_TICKET}`,
+    `SELECT DISTINCT hm.authorUserId AS userId, wl.id AS leadId ${sends.replace("JOIN Tickets t ON t.id = hm.ticketId", "JOIN Tickets t ON t.id = hm.ticketId JOIN Leads wl ON wl.contactId = t.contactId")}
+     UNION SELECT DISTINCT p.createdBy AS userId, p.leadId FROM Proposals p WHERE p.createdBy IN (:ids) AND p.sentAt BETWEEN :from AND :to AND p.leadId IS NOT NULL
+     UNION SELECT DISTINCT a.userId, a.leadId FROM LeadActivities a WHERE a.userId IN (:ids) AND a.createdAt BETWEEN :from AND :to
+       AND a.type NOT IN ('system', 'reopened', 'stage', 'task', 'note', 'assumed', 'sla', 'process_at_enroll')`,
     rep
   );
   worked.forEach(r => { const m = out.get(Number(r.userId)); if (m) m.leadsWorked += 1; });
@@ -300,8 +314,7 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
   const contacted = await rows(
     `SELECT r.userId, r.c,
        (SELECT MIN(x.at) FROM (
-          SELECT o.sentAt AS at FROM OutboundMessages o JOIN Tickets tt ON tt.id = o.ticketId WHERE tt.contactId = r.contactId AND o.userId = r.userId AND o.status = 'sent'
-          UNION ALL SELECT a.createdAt AS at FROM LeadActivities a WHERE a.leadId = r.id AND a.userId = r.userId AND a.type NOT IN ('system', 'reopened', 'note')
+          SELECT fm.createdAt AS at FROM Messages fm JOIN Tickets tt ON tt.id = fm.ticketId WHERE tt.contactId = r.contactId AND fm.fromMe = true AND fm.authorUserId = r.userId AND fm.createdAt >= r.c
        ) x) AS f
      FROM (
        SELECT l.id, l.contactId, l.createdAt AS c, COALESCE(t.userId, l.ownerId) AS userId FROM Leads l
@@ -333,8 +346,7 @@ export const computeSeries = async (userIds: number[], period: Period): Promise<
   const rep = { ids: userIds, from: period.start, to: period.end, tz };
   const dayOf = (col: string) => `to_char(${col} AT TIME ZONE :tz, 'YYYY-MM-DD')`;
   const sent = await rows(
-    `SELECT o.userId, ${dayOf("o.sentAt")} AS day, COUNT(*) AS m, COUNT(DISTINCT o.ticketId) AS a, COUNT(DISTINCT t.contactId) AS p FROM OutboundMessages o JOIN Tickets t ON t.id = o.ticketId
-     WHERE o.status = 'sent' AND o.userId IN (:ids) AND o.sentAt BETWEEN :from AND :to AND ${VALID_TICKET} GROUP BY o.userId, day`,
+    `SELECT hm.authorUserId AS userId, ${dayOf("hm.createdAt")} AS day, COUNT(*) AS m, COUNT(DISTINCT hm.ticketId) AS a, COUNT(DISTINCT t.contactId) AS p ${humanSent()} GROUP BY hm.authorUserId, day`,
     rep
   );
   const won = await rows(`SELECT userId, day, COUNT(*) AS n FROM (SELECT ownerId AS userId, ${dayOf("wonAt")} AS day FROM Leads WHERE ownerId IN (:ids) AND wonAt BETWEEN :from AND :to AND isHistorical = false UNION ALL SELECT ownerId AS userId, ${dayOf("enrolledAt")} AS day FROM LeadEnrollments WHERE ownerId IN (:ids) AND enrolledAt BETWEEN :from AND :to) w GROUP BY userId, day`, rep);
@@ -379,7 +391,7 @@ export const computePresence = async (userIds: number[], config: AnalyticsConfig
   if (!userIds.length) return out;
   const last = await rows(
     `SELECT userId, MAX(at) AS at FROM (
-       SELECT userId, sentAt AS at FROM OutboundMessages WHERE status = 'sent' AND userId IN (:ids) AND sentAt > :since
+       SELECT authorUserId AS userId, createdAt AS at FROM Messages WHERE fromMe = true AND authorUserId IN (:ids) AND createdAt > :since
        UNION ALL SELECT userId, createdAt FROM LeadActivities WHERE userId IN (:ids) AND createdAt > :since AND type NOT IN ('system', 'reopened')
        UNION ALL SELECT userId, doneAt FROM LeadTasks WHERE userId IN (:ids) AND doneAt > :since
      ) x GROUP BY userId`,
