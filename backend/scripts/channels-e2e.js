@@ -9869,8 +9869,8 @@ const postMeta = (id, payload, secret, badSig) => {
       // Nina wrote twice and nobody of the team ever answered; the model says "proposta"
       const N = copied("Nina Ninguem Fatos", "5569944440003", 2, [[false, "Quero Pedagogia"], [false, "Alguém pode me ajudar?"]], { lead: true });
       // Sara is a student of the register; the model says "matriculado"
-      const S = copied("Sara Aluna Fatos", "5569944440004", 4, [[false, "Oi, já sou aluna, fiz no semestre passado"], [true, "Que bom! Em que posso ajudar?"], [false, "Não consigo entrar no portal"]], { lead: true });
-      sql(`INSERT INTO Students (rgm, name, phone, createdAt, updatedAt) VALUES ('9988776', 'Sara Aluna Fatos', '(69) 94444-0004', NOW(), NOW())`);
+      const S = copied("Sara Souza Teste", "5569944440004", 4, [[false, "Oi, já sou aluna, fiz no semestre passado"], [true, "Que bom! Em que posso ajudar?"], [false, "Não consigo entrar no portal"]], { lead: true });
+      sql(`INSERT INTO Students (rgm, name, phone, createdAt, updatedAt) VALUES ('9988776', 'Sara Souza Teste', '(69) 94444-0004', NOW(), NOW())`);
       // Pedro: a long personal chat (no word of a sale) whose lead the system made by itself
       const friendChat = [[false, "E aí, beleza?"], [true, "Tudo certo e você?"], [false, "De boa, sábado tem jogo"], [true, "Bora, que horas?"], [false, "As 16h no campo"], [true, "Fechado, levo a bola"]];
       const Pe = copied("Pedro Amigo Fatos", "5569944440005", 5, friendChat, { lead: true });
