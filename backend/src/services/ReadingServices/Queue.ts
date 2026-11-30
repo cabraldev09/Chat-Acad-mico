@@ -8,6 +8,7 @@ import { portable } from "../../helpers/sqlDialect";
 import ConversationReading from "../../models/ConversationReading";
 import { logger } from "../../utils/logger";
 import { MAX_MESSAGES, reviewTranscript } from "../AnalyticsServices/ConsultantReview";
+import { conversationFacts, factsHeader, mediaLine, reconcileAnswer, stageFloor } from "./Evidence";
 import { CATEGORIES, IMPORT_SYSTEM, OUTCOME_SYSTEM, ReadingKind, categoryCount, categoryOf, hasSalesSignal, importHints, maskLabelledNames, maskLongNumbers, parseImportAnswer, parseOutcomeAnswer } from "./Kinds";
 
 // THE QUEUE OF READINGS. Each conversation to be read waits here. Who reads it is a setting:
@@ -19,7 +20,18 @@ const rows = async (sql: string, replacements: Record<string, any>): Promise<any
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
 
 const CLAIM_MINUTES = 30;
+// 3 attempts in a row, then the reading waits; once a day a failed one gets 3 more (an outage of the AI, a bad answer of the model), up to
+// 9 in all. Before, 3 failures were final and the conversation never reached the CRM (the progress stopped short of 100%).
 const MAX_ATTEMPTS = 3;
+const MAX_TOTAL_ATTEMPTS = 9;
+export const retryFailedReadings = async (): Promise<number> => {
+  const [, count] = await sequelize.query(
+    portable(`UPDATE ConversationReadings SET status = 'pendente', claimedBy = NULL, claimedUntil = NULL, updatedAt = NOW()
+      WHERE status = 'falhou' AND attempts < :max AND updatedAt < :before`),
+    { replacements: { max: MAX_TOTAL_ATTEMPTS, before: new Date(Date.now() - 6 * 3600000) } }
+  ) as any;
+  return Number(count?.rowCount ?? count ?? 0) || 0;
+};
 
 // "enabled": the administrator's switch (on by default, decided by the owner on 26/11); off, nothing is put in the queue nor read
 export interface ReadingSettings { enabled: boolean; provider: "sistema" | "openbot"; waitHours: number; maxPerDay: number }
@@ -45,7 +57,17 @@ const reviewSteps = async (): Promise<Array<{ key: string; label: string }>> => 
 
 export interface ReadingInput { system: string; text: string }
 // a reading closed by a rule, with no model: too short ("curta") or a copied conversation with no word of a sale ("sem_sinal")
-export interface RuleResult { rule: { action: "nada" | "sem_sinal"; curta?: boolean } }
+export interface RuleResult { rule: { action: "nada" | "sem_sinal"; curta?: boolean }; messages?: number }
+
+// a long conversation with no word of a sale (friends, family, a supplier) whose lead the system made by itself: that lead leaves the funnel
+// (it was in "Novos para conferir" as if it were someone interested). A short one ("oi", "tudo bem?") may still be a lead: it stays.
+const NO_SALE_MIN_MESSAGES = 6;
+const applyRule = async (reading: ConversationReading, input: RuleResult): Promise<void> => {
+  if (reading.kind !== "importacao" || input.rule.action !== "sem_sinal" || (input.messages || 0) < NO_SALE_MIN_MESSAGES) return;
+  const { leaveFunnelIfUntouched } = await import("./ImportedLeads");
+  await leaveFunnelIfUntouched(reading.ticketId, "A leitura do WhatsApp indicou que esta conversa é pessoal (nenhuma palavra sobre estudar): saiu do funil.")
+    .catch(err => logger.warn(`Leitura #${reading.id}: lead da conversa pessoal: ${err}`));
+};
 
 // the names of the courses of the catalog (a lead often says only "quero Pedagogia"), kept for 10 minutes
 let courseNamesCache: { at: number; names: string[] } | null = null;
@@ -56,17 +78,43 @@ const courseNames = async (): Promise<string[]> => {
   return names;
 };
 
+// the messages of a copied conversation as the model reads them: the first ones (what the person asked for, the course) and the last ones
+// (where it stopped), with the files sent ("[enviou um PDF: proposta]": their kind, never their name)
+const IMPORT_HEAD = 8;
+export const importMessages = async (ticketId: number): Promise<any[]> => {
+  const where = `m.ticketId = :ticketId AND m.isDeleted = false
+      AND ((m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage')))
+        OR m.mediaType IN ('audio', 'ptt', 'document', 'image', 'video') OR m.transcript IS NOT NULL)`;
+  const cols = "m.id, m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript, m.createdAt, m.authorUserId";
+  const last = (await rows(`SELECT ${cols} FROM Messages m WHERE ${where} ORDER BY m.createdAt DESC, m.id DESC LIMIT ${MAX_MESSAGES}`, { ticketId })).reverse();
+  const head = await rows(`SELECT ${cols} FROM Messages m WHERE ${where} ORDER BY m.createdAt ASC, m.id ASC LIMIT ${IMPORT_HEAD}`, { ticketId });
+  const seen = new Set(last.map(m => String(m.id)));
+  return [...head.filter(m => !seen.has(String(m.id))), ...last];
+};
+
+// the person of a copied conversation is already a student (the register of the students, by the last 8 digits of the phone)
+export const isStudentContact = async (ticketId: number): Promise<boolean> => {
+  const [hit] = await rows(`SELECT 1 AS ok FROM Tickets t JOIN Contacts c ON c.id = t.contactId JOIN Students s ON s.phone IS NOT NULL AND LENGTH(REGEXP_REPLACE(s.phone, '[^0-9]', '', 'g')) >= 8
+      AND RIGHT(REGEXP_REPLACE(s.phone, '[^0-9]', '', 'g'), 8) = RIGHT(REGEXP_REPLACE(c.number, '[^0-9]', '', 'g'), 8) WHERE t.id = :ticketId LIMIT 1`, { ticketId }).catch(() => []);
+  return !!hit;
+};
+
+// the facts of a copied conversation are taken from all of it (up to 300 messages), not only from what the model reads: a proposal sent in
+// the middle of a long conversation still counts
+export const factsOf = async (ticketId: number) => conversationFacts((await rows(`SELECT m.body, m.fromMe, m.mediaType, m.createdAt, m.authorUserId FROM Messages m
+    WHERE m.ticketId = :ticketId AND m.isDeleted = false ORDER BY m.createdAt DESC, m.id DESC LIMIT 300`, { ticketId })).reverse());
+
 // what the reader receives for one reading: the instructions and the masked conversation, or the rule that closes it with no model
 export const inputOf = async (reading: ConversationReading): Promise<ReadingInput | RuleResult> => {
   const end = reading.kind === "revisao" ? dayBounds(reading.ref).end : new Date();
-  const msgs = (await rows(`SELECT m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false AND m.createdAt <= :end
+  const msgs = reading.kind === "importacao" ? await importMessages(reading.ticketId) : (await rows(`SELECT m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false AND m.createdAt <= :end
       AND ((m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage')))
         OR m.mediaType IN ('audio', 'ptt') OR m.transcript IS NOT NULL)
       ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId: reading.ticketId, end })).reverse();
   if (msgs.length < 2 || !msgs.some(m => !m.fromMe)) return { rule: { action: "nada", curta: true } };
   // the local filter of the copied conversations: no word of a sale (a course, the enrollment, the price...), no model. Friends, family and
   // suppliers of a consultant's phone cost nothing and touch nothing in the CRM.
-  if (reading.kind === "importacao" && !hasSalesSignal(msgs.map(m => `${m.body || ""} ${m.transcript || ""}`), await courseNames())) return { rule: { action: "sem_sinal" } };
+  if (reading.kind === "importacao" && !hasSalesSignal(msgs.map(m => `${m.body || ""} ${m.transcript || ""}`), await courseNames())) return { rule: { action: "sem_sinal" }, messages: msgs.length };
   const [who] = await rows(`SELECT ct.name AS contact, u.name AS consultant, l.name AS lead FROM Tickets t JOIN Contacts ct ON ct.id = t.contactId
       LEFT JOIN Users u ON u.id = COALESCE(:userId, t.userId) LEFT JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId: reading.ticketId, userId: reading.userId || null });
   const names = [who?.contact, who?.consultant, who?.lead].filter(Boolean);
@@ -75,9 +123,15 @@ export const inputOf = async (reading: ConversationReading): Promise<ReadingInpu
     // someone else's data) goes as a hint; the name written after "Nome:" is of another person and never leaves
     const bodies = msgs.map(m => String(m.body || ""));
     const own = [who?.contact, who?.lead].filter(Boolean) as string[];
-    const hints = importHints(who?.contact, bodies, own);
-    const masked = msgs.map(m => ({ ...m, body: maskLabelledNames(String(m.body || ""), own), transcript: m.transcript ? maskLabelledNames(String(m.transcript), own) : m.transcript }));
-    const text = hints + maskLongNumbers(reviewTranscript(masked, names)).replace(/^Interessado:/gm, "Contato:");
+    const hints = importHints(who?.contact, bodies, own)
+      + (await isStudentContact(reading.ticketId) ? "Pista do sistema: este contato já é aluno matriculado (está no cadastro de alunos).\n\n" : "");
+    // a file is a line of its kind (the name of a file is often the person's); the dates and what was sent go on top
+    const masked = msgs.map(m => {
+      const media = mediaLine(m);
+      if (media && !m.transcript) return { ...m, mediaType: "chat", body: media };
+      return { ...m, body: maskLabelledNames(String(m.body || ""), own), transcript: m.transcript ? maskLabelledNames(String(m.transcript), own) : m.transcript };
+    });
+    const text = factsHeader(await factsOf(reading.ticketId)) + hints + maskLongNumbers(reviewTranscript(masked, names)).replace(/^Interessado:/gm, "Contato:");
     return { system: IMPORT_SYSTEM, text };
   }
   // besides what the review masks (CPF, phones, e-mails, runs of 8 digits, the names), any number of 6 digits or more (an RGM, a protocol)
@@ -118,6 +172,21 @@ const tellOwner = async (userId: number | null): Promise<void> => {
   });
 };
 
+// the answer of the model checked against what the system knows (services/ReadingServices/Evidence): who spoke last and when, what was sent
+// in the conversation, a proposal recorded or an enrollment form filled in the system. A student of the register is never "an enrollment
+// to confirm" (the enrollment exists already): the lead the system made for the conversation leaves the funnel instead.
+const checkedImport = async (reading: ConversationReading, answer: ReturnType<typeof parseImportAnswer>): Promise<ReturnType<typeof parseImportAnswer>> => {
+  if (!answer.isLead) return answer;
+  if (answer.situation === "matriculado" && await isStudentContact(reading.ticketId)) return { ...answer, isLead: false, contactType: "outro", evaluation: null, isStudent: true };
+  const facts = await factsOf(reading.ticketId);
+  const [recorded] = await rows(`SELECT
+      EXISTS (SELECT 1 FROM Proposals p WHERE p.leadId = l.id AND p.sentAt IS NOT NULL) AS proposal,
+      EXISTS (SELECT 1 FROM EnrollmentForms f WHERE f.leadId = l.id AND f.submittedAt IS NOT NULL) AS form
+    FROM Tickets t JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId: reading.ticketId }).catch(() => []);
+  const yes = (v: any) => v === true || v === 1 || v === "1" || v === "t";
+  return reconcileAnswer(answer, facts, stageFloor(facts, { proposalSent: yes(recorded?.proposal), formSubmitted: yes(recorded?.form) }));
+};
+
 // the answer of a reading (from the system's AI or from the outside worker): checked, applied, kept as codes
 export const completeReading = async (id: number, answerText: string, by: { who: "sistema" | "openbot"; claimKey?: string; model?: string | null; tokens?: number | null }): Promise<any> => {
   const reading = await ConversationReading.findByPk(id);
@@ -127,7 +196,7 @@ export const completeReading = async (id: number, answerText: string, by: { who:
   let result: any;
   try {
     if (reading.kind === "importacao") {
-      const answer = parseImportAnswer(answerText);
+      const answer = await checkedImport(reading, parseImportAnswer(answerText));
       const { applyImport } = await import("./ImportedLeads");
       const done = await applyImport(reading, answer);
       // who wrote last (the client waiting = forgotten): the situations of the notice and of the tabs of Recuperação
@@ -151,7 +220,7 @@ export const completeReading = async (id: number, answerText: string, by: { who:
   } catch (err) {
     const code = String((err as Error)?.message || "ERR_AI_BAD_ANSWER").slice(0, 200);
     const attempts = reading.attempts + 1;
-    reading.set({ attempts, error: code, status: attempts >= MAX_ATTEMPTS ? "falhou" : "pendente", claimedBy: null, claimedUntil: null } as any);
+    reading.set({ attempts, error: code, status: attempts % MAX_ATTEMPTS === 0 ? "falhou" : "pendente", claimedBy: null, claimedUntil: null } as any);
     await reading.save();
     if (code === "ERR_AI_BAD_ANSWER") throw new AppError("ERR_READING_BAD_ANSWER", 422);
     throw err;
@@ -183,6 +252,8 @@ export const claimReadings = async (claimKey: string, limit: number, polos: numb
     if ("rule" in input) {
       // eslint-disable-next-line no-await-in-loop
       await ConversationReading.update({ status: "feita", doneBy: "regra", doneAt: new Date(), result: JSON.stringify(input.rule), claimedBy: null, claimedUntil: null } as any, { where: { id: r.id } });
+      // eslint-disable-next-line no-await-in-loop
+      await applyRule(r, input);
       // eslint-disable-next-line no-await-in-loop
       if (r.kind === "importacao") await tellOwner(r.userId).catch(err => logger.warn(`Aviso da leitura: ${err}`));
       continue;
@@ -249,6 +320,8 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
         // eslint-disable-next-line no-await-in-loop
         await r.save();
         // eslint-disable-next-line no-await-in-loop
+        await applyRule(r, input);
+        // eslint-disable-next-line no-await-in-loop
         if (r.kind === "importacao") await tellOwner(r.userId).catch(err => logger.warn(`Aviso da leitura: ${err}`));
         run.skipped += 1;
         continue;
@@ -269,7 +342,7 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
       if (r.status !== "feita" && r.status !== "falhou") {
         const attempts = (r.attempts || 0) + 1;
         // eslint-disable-next-line no-await-in-loop
-        await ConversationReading.update({ attempts, error: code.slice(0, 200), status: attempts >= MAX_ATTEMPTS ? "falhou" : "pendente", claimedBy: null, claimedUntil: null } as any, { where: { id: r.id, status: { [Op.notIn]: ["feita", "falhou"] } } as any }).catch(() => undefined);
+        await ConversationReading.update({ attempts, error: code.slice(0, 200), status: attempts % MAX_ATTEMPTS === 0 ? "falhou" : "pendente", claimedBy: null, claimedUntil: null } as any, { where: { id: r.id, status: { [Op.notIn]: ["feita", "falhou"] } } as any }).catch(() => undefined);
       }
     }
   }

@@ -10,6 +10,7 @@ import Contact from "../../models/Contact";
 import ConversationReading from "../../models/ConversationReading";
 import { logger } from "../../utils/logger";
 import { ImportAnswer, findRgm, lostReasonFor, teamByName } from "./Kinds";
+import { nearestStageKey } from "./Evidence";
 
 // THE CONVERSATIONS COPIED FROM A CONSULTANT'S PHONE (WhatsApp by QR Code), read once each: who is a lead, who already enrolled, who stopped
 // and why. What it becomes in the CRM (see applyImport) is silent: one notice at the end for the owner of the number and the management.
@@ -42,15 +43,23 @@ export const importCandidates = async (whatsappId?: number | null, limit = 500):
     ORDER BY t.lastMessageAt ASC LIMIT :limit`,
   { whatsappId: whatsappId || 0, since: new Date(Date.now() - LOOKBACK_DAYS * 864e5), limit });
 
+// every candidate goes to the queue, not only the first 500 (a phone with 1,200 conversations was read in parts, one more part each half
+// hour, and the progress stayed short of 100% meanwhile)
+const ENQUEUE_PAGE = 500;
 export const enqueueImported = async (whatsappId?: number | null): Promise<number> => {
   let added = 0;
-  for (const c of await importCandidates(whatsappId)) {
+  for (let page = 0; page < 40; page += 1) {
     // eslint-disable-next-line no-await-in-loop
-    const [, created] = await ConversationReading.findOrCreate({
-      where: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia" },
-      defaults: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia", leadId: c.leadId ? Number(c.leadId) : null, userId: Number(c.userId) || null, poloId: c.poloId ? Number(c.poloId) : null } as any
-    });
-    if (created) added += 1;
+    const list = await importCandidates(whatsappId, ENQUEUE_PAGE);
+    for (const c of list) {
+      // eslint-disable-next-line no-await-in-loop
+      const [, created] = await ConversationReading.findOrCreate({
+        where: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia" },
+        defaults: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia", leadId: c.leadId ? Number(c.leadId) : null, userId: Number(c.userId) || null, poloId: c.poloId ? Number(c.poloId) : null } as any
+      });
+      if (created) added += 1;
+    }
+    if (list.length < ENQUEUE_PAGE) break;
   }
   return added;
 };
@@ -67,6 +76,29 @@ const confirmStage = async (): Promise<LeadStage> => {
 };
 
 export interface ImportOutcome { action: "nao_lead" | "andamento" | "confirmar" | "recuperar" | "nada"; leadId: number | null }
+
+// a lead the system made by itself (in an open column, no proposal, no enrollment) leaves the funnel, with the reason in its history
+// (reversible: "Voltar ao funil"). A lead someone worked on is never touched.
+// The person may be a lead on another number (the official one, another consultant's): a conversation on that other number keeps the lead.
+const dropUntouched = async (lead: Lead, note: string, ticketId: number): Promise<boolean> => {
+  if (lead.enrolledAt || lead.isHistorical) return false;
+  const [other] = await rows(`SELECT 1 AS ok FROM Tickets o JOIN Tickets t ON t.id = :ticketId WHERE o.contactId = t.contactId AND o.whatsappId <> t.whatsappId
+      AND EXISTS (SELECT 1 FROM Messages m WHERE m.ticketId = o.id AND m.fromMe = false) LIMIT 1`, { ticketId });
+  if (other) return false;
+  const stage = await LeadStage.findByPk(lead.stageId);
+  const proposals = await Proposal.count({ where: { leadId: lead.id } as any });
+  if (!stage || stage.type !== "open" || proposals) return false;
+  await lead.update({ isHistorical: true });
+  const { addActivity } = await import("../CrmServices/LeadCore");
+  await addActivity(lead.id, null, "system", note);
+  return true;
+};
+
+export const leaveFunnelIfUntouched = async (ticketId: number, note: string): Promise<boolean> => {
+  const [t] = await rows(`SELECT t.contactId FROM Tickets t WHERE t.id = :ticketId`, { ticketId });
+  const lead = t ? await Lead.findOne({ where: { contactId: t.contactId } }) : null;
+  return lead ? dropUntouched(lead, note, ticketId) : false;
+};
 
 // what a reading of a copied conversation does in the CRM
 export const applyImport = async (reading: ConversationReading, answer: ImportAnswer): Promise<ImportOutcome> => {
@@ -95,14 +127,11 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     }
     // a lead the system made by itself for this conversation (still in the funnel, untouched: no proposal, no enrollment) leaves the CRM
     if (lead && !lead.enrolledAt) {
-      const stage = await LeadStage.findByPk(lead.stageId);
-      const proposals = await Proposal.count({ where: { leadId: lead.id } as any });
-      if (!lead.isHistorical && stage && stage.type === "open" && !proposals) {
-        await lead.update({ isHistorical: true });
-        await addActivity(lead.id, null, "system", answer.contactType === "equipe" || answer.contactType === "parceiro"
+      await dropUntouched(lead, answer.isStudent
+          ? "A leitura do WhatsApp indicou que esta pessoa já é aluna (está no cadastro de alunos): saiu do funil."
+          : answer.contactType === "equipe" || answer.contactType === "parceiro"
           ? "A leitura do WhatsApp indicou que esta conversa é com alguém da equipe ou parceiro (fala de outra pessoa): saiu do funil."
-          : "A leitura do WhatsApp indicou que esta conversa não é de alguém interessado em estudar: saiu do funil.");
-      }
+          : "A leitura do WhatsApp indicou que esta conversa não é de alguém interessado em estudar: saiu do funil.", ticketId);
       // what an earlier reading made for it goes away: the enrollment to confirm, its task, the place in Recuperação
       await undoReadingTraces(lead);
     }
@@ -142,13 +171,18 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
 
   const current = await LeadStage.findByPk(lead.stageId);
   if (lead.enrolledAt || (current && current.type === "won")) return { action: "nada", leadId: lead.id };
-  const { resolveStage } = await import("../CommercialServices/Pipeline");
+  const { resolveStage, effectiveMap, keyOfStage } = await import("../CommercialServices/Pipeline");
 
   if (answer.situation === "em_andamento") {
-    const target = answer.stage ? await resolveStage(answer.stage) : null;
-    const to = target ? await LeadStage.findByPk(target) : null;
-    // only forward (a stage the consultant already passed is kept)
-    if (to && (!current || current.type !== "open" || to.position > current.position)) await changeStage(lead.id, to.id, null).catch(err => logger.warn(`Leitura: etapa do lead ${lead!.id}: ${err}`));
+    // the column of the stage; a funnel with no column for it uses the nearest one before it (never a later one). No stage (nobody of the
+    // team ever answered): the lead stays where it is
+    const map = await effectiveMap();
+    const key = answer.stage ? nearestStageKey(answer.stage, k => !!map[k as keyof typeof map]) : null;
+    const to = key ? await LeadStage.findByPk(map[key]!) : null;
+    // only forward (a stage the consultant already passed is kept); a lead in a column of a situation ("Sem resposta", "Follow-up") that the
+    // conversation shows still deciding goes back to the journey
+    const inSituation = ["no_response", "follow_up"].includes(String(keyOfStage(map, current?.id)));
+    if (to && (!current || current.type !== "open" || inSituation || to.position > current.position)) await changeStage(lead.id, to.id, null).catch(err => logger.warn(`Leitura: etapa do lead ${lead!.id}: ${err}`));
     // still deciding, but the last word was the consultant's and nobody answered for days: it goes to Recuperação as stalled
     const [last] = await rows(`SELECT m.fromMe, m.createdAt FROM Messages m WHERE m.ticketId = :ticketId ORDER BY m.createdAt DESC, m.id DESC LIMIT 1`, { ticketId });
     const quietDays = last ? (Date.now() - new Date(last.createdAt).getTime()) / 864e5 : 0;

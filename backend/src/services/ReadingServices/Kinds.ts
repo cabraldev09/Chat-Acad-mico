@@ -38,7 +38,15 @@ const raw = (text: string): any => {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("ERR_AI_BAD_ANSWER");
   return parsed;
 };
-const oneOf = <T extends string>(v: any, list: readonly T[], fallback: T | null = null): T | null => (list.includes(String(v) as T) ? (String(v) as T) : fallback);
+// a code as the list has it, even when a cheap model writes it with a capital, an accent, a space or a hyphen ("Em andamento", "Proposal")
+const codeKey = (v: any): string => String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+const oneOf = <T extends string>(v: any, list: readonly T[], fallback: T | null = null): T | null => {
+  if (v === null || v === undefined || typeof v === "object") return fallback;
+  const key = codeKey(v);
+  return list.find(item => item === v || codeKey(item) === key) ?? fallback;
+};
+// true, "true" or "sim" (a model that quotes the boolean); anything else is false
+const yesCode = (v: any): boolean => v === true || ["true", "sim", "yes"].includes(codeKey(v));
 const codes = (v: any, allowed: string[], max = 6): string[] => [...new Set((Array.isArray(v) ? v : []).map(String).filter(k => allowed.includes(k)))].slice(0, max);
 
 // ------------------------------------------------------------------------------------------------ importacao
@@ -151,13 +159,16 @@ export interface ImportAnswer {
   polo: string;
   // how the consultant did (null: not a lead, or a reading made before the evaluation existed)
   evaluation: Evaluation | null;
+  // set by the system (never by the model): the person is in the register of the students
+  isStudent?: boolean;
 }
 
 export const parseImportAnswer = (text: string): ImportAnswer => {
   const p = raw(text);
   // a colleague, a partner or someone else is never a lead, whatever "e_lead" says (the enrollment they talk about is of another person)
-  const contactType = oneOf(p.contato_tipo, CONTACT_TYPES, p.e_lead === true ? "lead" : "outro") as ImportAnswer["contactType"];
-  const isLead = p.e_lead === true && contactType === "lead";
+  const lead = yesCode(p.e_lead);
+  const contactType = oneOf(p.contato_tipo, CONTACT_TYPES, lead ? "lead" : "outro") as ImportAnswer["contactType"];
+  const isLead = lead && contactType === "lead";
   const situation = oneOf(p.situacao, SITUATIONS, "em_andamento") as ImportAnswer["situation"];
   return {
     isLead,
@@ -286,7 +297,10 @@ const SALES_WORDS = [
   "curso", "cursos", "cursar", "faculdade", "graduacao", "graduar", "pos", "pos-graduacao", "posgraduacao", "mba", "especializacao", "ead",
   "licenciatura", "bacharelado", "tecnologo", "diploma", "matricula", "matriculas", "matricular", "rematricula", "mensalidade", "mensalidades",
   "bolsa", "bolsas", "desconto", "polo", "inscricao", "inscrever", "vestibular", "enem", "proposta", "grade", "semestre", "boleto", "rgm",
-  "estudar", "transferencia", "historico", "valor", "valores", "preco", "parcela", "parcelas"
+  "estudar", "transferencia", "historico", "valor", "valores", "preco", "parcela", "parcelas",
+  // who writes first by an ad or asks in general ("vi o anúncio", "queria informações", "tenho interesse", "tem vaga na turma?")
+  "informacao", "informacoes", "interesse", "interessado", "interessada", "anuncio", "turma", "turmas", "vaga", "vagas",
+  "presencial", "semipresencial", "formacao"
 ];
 const SALES_RE = new RegExp(`(^|[^a-z0-9])(${SALES_WORDS.map(w => w.replace("-", "\\-")).join("|")})([^a-z0-9]|$)`);
 export const normalizeText = (t: string): string => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

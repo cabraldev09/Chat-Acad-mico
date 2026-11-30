@@ -9,6 +9,12 @@ describe("leitura das conversas copiadas: filtro local antes da IA", () => {
     expect(hasSalesSignal(["tem pós em EAD?"])).toBe(true);
     expect(hasSalesSignal(["oi", "Te mando a proposta e a grade"])).toBe(true);
   });
+  it("quem pede informação, vem do anúncio ou pergunta da turma também passa (antes ficava de fora e o lead nunca era lido)", () => {
+    expect(hasSalesSignal(["Oi, vi o anúncio e queria mais informações"])).toBe(true);
+    expect(hasSalesSignal(["Boa tarde, tenho interesse"])).toBe(true);
+    expect(hasSalesSignal(["Ainda tem vaga na turma de fevereiro?"])).toBe(true);
+    expect(hasSalesSignal(["É semipresencial?"])).toBe(true);
+  });
   it("o nome de um curso do catálogo conta como sinal", () => {
     expect(hasSalesSignal(["Oi, quero saber de Pedagogia"], ["Pedagogia", "Administração"])).toBe(true);
     expect(hasSalesSignal(["oi, e a administracao?"], ["Administração"])).toBe(true);

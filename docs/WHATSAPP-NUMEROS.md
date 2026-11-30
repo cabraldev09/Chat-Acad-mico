@@ -85,7 +85,23 @@ e números trocados por marcadores.
 - **Filtro local, antes da IA (custo baixo):** uma conversa copiada só vai ao modelo se tiver alguma palavra de venda, do cliente ou do
   consultor (curso, faculdade, graduação, pós, EAD, matrícula, mensalidade, bolsa, polo, inscrição, valor, proposta, grade, vestibular...)
   ou o nome de um curso do catálogo. Sem isso (amigo, família, fornecedor), a leitura é fechada pela regra (`doneBy = regra`, `sem_sinal`),
-  não custa nada e não mexe no CRM. A lista fica em `ReadingServices/Kinds.ts` (`hasSalesSignal`).
+  não custa nada e não mexe no CRM. A lista fica em `ReadingServices/Kinds.ts` (`hasSalesSignal`). Pedido de informação, anúncio,
+  interesse, turma, vaga e semipresencial também contam. Exceção: uma conversa pessoal longa (6 mensagens ou mais) cujo lead o sistema
+  criou sozinho tira esse lead do funil, salvo se a pessoa também fala por outro número.
+- **O que o modelo lê:** as 8 primeiras e as 40 últimas mensagens, com os arquivos como uma linha do seu tipo ("[enviou um PDF: proposta]",
+  "[enviou uma imagem]"), nunca o nome do arquivo. No topo vão os fatos que o texto não mostra: as datas, quem falou por último e há quantos
+  dias, o que o consultor já enviou e se o contato está no cadastro de alunos.
+- **A resposta do modelo é conferida pelos fatos (`ReadingServices/Evidence.ts`), antes de mexer no CRM:**
+  - a etapa nunca fica abaixo do que foi feito: grade enviada = Qualificado; proposta em PDF (ou registrada no sistema) ou a taxa por Pix ou
+    boleto = Proposta; ficha de matrícula enviada ou preenchida, ou comprovante depois da taxa = Matrícula em andamento;
+  - "parou de responder" só vale com a última mensagem do consultor há 7 dias ou mais; com o cliente por último ou poucos dias, é "em andamento";
+  - ninguém da equipe respondeu: o lead não sai da primeira coluna;
+  - o funil sem a coluna da etapa usa a coluna anterior que existe, nunca uma depois;
+  - um lead em "Sem resposta" ou "Follow-up" que a conversa mostra decidindo volta para a etapa da jornada;
+  - quem está no cadastro de alunos nunca vira "Matrícula a confirmar": o lead que o sistema criou sai do funil.
+- **Fila inteira e sem espera:** todas as conversas copiadas entram na fila de uma vez (antes, 500 por rodada), e a leitura logo depois da
+  cópia espera uma rodada em andamento terminar, em vez de ficar meia hora parada. Uma leitura que falhou 3 vezes volta à fila uma vez por
+  dia, até 9 tentativas.
 - **Interruptor:** Integrações, "Leituras das conversas". Vem ligado (decisão do dono registrada pela coordenação em 26/11). Só o
   administrador liga, desliga, escolhe quem lê e roda uma rodada agora (`isSystemAdmin`). Desligado, nada entra na fila nem é lido, e a API
   não entrega leituras.

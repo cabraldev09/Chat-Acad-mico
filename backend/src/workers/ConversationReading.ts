@@ -25,6 +25,12 @@ export const readingRound = async (): Promise<void> => {
     if (!(await readingSettings()).enabled) return;
     const added = await enqueueImported();
     const today = todayInAppTz();
+    // once a day the readings that failed (an outage, a bad answer) are tried again, up to a limit
+    if ((await getSetting("readings_retry_day", "")) !== today) {
+      await setSetting("readings_retry_day", today);
+      const { retryFailedReadings } = await import("../services/ReadingServices/Queue");
+      await retryFailedReadings().catch(err => logger.warn(`Leituras que falharam não voltaram à fila: ${(err as Error).message}`));
+    }
     let outcomes = 0;
     if ((await getSetting("readings_outcome_day", "")) !== today) {
       await setSetting("readings_outcome_day", today);
@@ -54,13 +60,20 @@ export const readingRound = async (): Promise<void> => {
   }
 };
 
-// right after the copy of a phone: its conversations are put in the queue and (with the system's AI) read at once
+// right after the copy of a phone: its conversations are put in the queue and (with the system's AI) read at once. A round already going
+// on (another number, the half-hourly round) is waited for: before, the copy found it busy and its conversations waited half an hour.
+const WAIT_STEP_MS = 5000;
+const WAIT_MAX_MS = Number(process.env.READINGS_AFTER_COPY_WAIT_MS) || 20 * 60000;
 export const readAfterCopy = async (whatsappId: number): Promise<void> => {
   try {
     const { readingSettings } = await import("../services/ReadingServices/Queue");
     if (!(await readingSettings()).enabled) return;
     const { enqueueImported } = await import("../services/ReadingServices/ImportedLeads");
     await enqueueImported(whatsappId);
+    for (let waited = 0; busy && waited < WAIT_MAX_MS; waited += WAIT_STEP_MS) {
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise(resolve => setTimeout(resolve, WAIT_STEP_MS));
+    }
     await readingRound();
   } catch (err) {
     logger.warn(`Leitura depois da cópia: ${(err as Error).message}`);
