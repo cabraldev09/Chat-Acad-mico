@@ -35,6 +35,10 @@ export const completeNamesFromPhone = async (whatsapp: Whatsapp): Promise<number
     // eslint-disable-next-line no-await-in-loop
     await contact.update({ name }).catch(() => undefined);
     getIO().emit("contact", { action: "update", contact });
+    // the lead of this person, still only a number too, takes the same name (a name somebody typed in the lead is never replaced)
+    // eslint-disable-next-line no-await-in-loop
+    await sequelize.query(`UPDATE "Leads" SET name = :name WHERE "contactId" = :id AND (name IS NULL OR btrim(name) = '' OR name ~ '^[+0-9 ().-]*$')`,
+      { replacements: { name, id: contact.id } }).catch(() => undefined);
     done += 1;
   }
   return done;

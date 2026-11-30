@@ -15,6 +15,7 @@ import { progressForUsers } from "../../controllers/GoalController";
 import { KPI_KEYS } from "./definitions";
 import { businessMinutes, getBusinessConfig } from "../../helpers/BusinessTime";
 import { analyticsInstitutionId, analyticsInstitutionScope, currentAnalyticsInstitution, withAnalyticsInstitution } from "./InstitutionScope";
+import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
 
 export { analyticsInstitutionId, analyticsInstitutionScope, withAnalyticsInstitution };
 
@@ -317,9 +318,9 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
           SELECT fm.createdAt AS at FROM Messages fm JOIN Tickets tt ON tt.id = fm.ticketId WHERE tt.contactId = r.contactId AND fm.fromMe = true AND fm.authorUserId = r.userId AND fm.createdAt >= r.c
        ) x) AS f
      FROM (
-       SELECT l.id, l.contactId, l.createdAt AS c, COALESCE(t.userId, l.ownerId) AS userId FROM Leads l
+       SELECT l.id, l.contactId, ${arrivedSql()} AS c, COALESCE(t.userId, l.ownerId) AS userId FROM Leads l
        LEFT JOIN Tickets t ON t.id = (SELECT t2.id FROM Tickets t2 WHERE t2.contactId = l.contactId AND t2.status <> 'closed' ORDER BY t2.id DESC LIMIT 1)
-       WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND l.createdAt BETWEEN :from AND :to
+       WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to
      ) r WHERE r.userId IN (:ids) LIMIT 20000`,
     rep
   );

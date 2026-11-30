@@ -20,6 +20,7 @@ import AiAgent from "../models/AiAgent";
 import AppError from "../errors/AppError";
 import { askOnce, resolveKey } from "../services/AiServices/RunAiAgent";
 import { buildPoloSupervisorInput, parsePoloSupervisorAnswer, poloSupervisorEvidence, POLO_SUPERVISOR_MIN_SAMPLE } from "../services/AiServices/PoloSupervisor";
+import { arrivedSql, liveSql } from "../helpers/LeadOrigin";
 
 const q = async (sql: string, replacements: Record<string, any>): Promise<any[]> =>
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
@@ -399,7 +400,7 @@ const buildManagerOverview = async (p: ReturnType<typeof period>, scopePolos: nu
   const one = async (sql: string): Promise<number> => num(((await q(sql, rep))[0] || {}).n);
   const [waitingFirstContact, overdueTasks, onboardingLate, feePending, connectionsDown, paymentErrors] = await Promise.all([
     one(`SELECT COUNT(*) AS n FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type = 'open' AND l.isHistorical = false AND l.firstContactAt IS NULL AND l.createdAt < ${nowMinus(1, "HOUR")}${LP}`),
+         WHERE s.type = 'open' AND l.isHistorical = false AND l.firstContactAt IS NULL AND ${liveSql()} AND ${arrivedSql()} < ${nowMinus(1, "HOUR")}${LP}`),
     one(`SELECT COUNT(*) AS n FROM LeadTasks t JOIN Leads l ON l.id = t.leadId
          WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} AND l.isHistorical = false${LP}`),
     one(`SELECT COUNT(*) AS n FROM Leads l WHERE l.isHistorical = false AND l.onboardingStatus = 'pending' AND l.enrolledAt < ${nowMinus(onboardingHours, "HOUR")}${LP}`),

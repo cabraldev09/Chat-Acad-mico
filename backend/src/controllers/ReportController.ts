@@ -8,6 +8,7 @@ import { dayBounds, shiftDays } from "../helpers/AppTime";
 import { getBusinessConfig, businessMinutes } from "../helpers/BusinessTime";
 import { portable, nowSql, diffHours, countIf } from "../helpers/sqlDialect";
 import { crmPolosOf, poloSql, reqRole } from "../middleware/scope";
+import { arrivedSql, liveSql } from "../helpers/LeadOrigin";
 
 const q = async (sql: string, replacements: Record<string, any>): Promise<any[]> =>
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
@@ -62,7 +63,7 @@ export const crmReport = async (req: Request, res: Response): Promise<Response> 
   const rep = { from, to, ownerOnly };
   // the coordination: the leads of its polos only (middleware/scope)
   const polos = poloSql(await crmPolosOf(req));
-  const f = `AND l.isHistorical = false AND l.createdAt BETWEEN :from AND :to AND (:ownerOnly IS NULL OR l.ownerId = :ownerOnly) ${polos}`;
+  const f = `AND l.isHistorical = false AND ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to AND (:ownerOnly IS NULL OR l.ownerId = :ownerOnly) ${polos}`;
 
   const key = groupBy === "polo" ? "p.id" : "u.id";
   const join = groupBy === "polo" ? "LEFT JOIN Polos p ON p.id = l.poloId" : "LEFT JOIN Users u ON u.id = l.ownerId";
@@ -80,7 +81,7 @@ export const crmReport = async (req: Request, res: Response): Promise<Response> 
   );
 
   const contactedRows = await q(
-    `SELECT ${key} AS gid, l.createdAt AS c, l.firstContactAt AS fc
+    `SELECT ${key} AS gid, ${arrivedSql()} AS c, l.firstContactAt AS fc
      FROM Leads l ${join}
      WHERE l.firstContactAt IS NOT NULL ${f} LIMIT 50000`,
     rep

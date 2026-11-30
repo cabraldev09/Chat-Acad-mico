@@ -126,3 +126,30 @@ porque conta só o que precisa de resposta (`AWAITING_REPLY` em `services/Analyt
   - com "?" é pergunta e conta ("Ok?", "Tá bom?").
 
 O alerta mostra há quanto tempo o mais antigo espera e fica alto a partir de 1 hora ou de 5 conversas.
+
+## Quem escreveu e quando o lead chegou (desde 29/11/2026)
+
+### Autor de cada mensagem (`Messages.authorUserId`)
+Cada mensagem enviada guarda quem a escreveu:
+- pela tela, quem enviou;
+- no celular de um WhatsApp por QR Code, o dono do número;
+- 0 quando foi o sistema (IA, campanha ou mensagem com a marca de robô).
+
+Conversas atendidas, mensagens, pessoas contatadas, leads trabalhados, retomadas e primeiro contato leem essa fonte. O que o consultor faz pelo celular conta para ele.
+
+### Chegada do lead
+- **`Leads.firstMessageAt`:** a primeira mensagem que a pessoa nos enviou, em qualquer conversa dela que não seja grupo.
+- **`Leads.origin`:**
+  - `novo`, quando a pessoa escreve agora;
+  - `importado`, quando o lead veio da leitura de um WhatsApp conectado, ou quando a pessoa já tinha escrito mais de um dia antes de o lead existir.
+
+**"Leads novos"** de um período contam `COALESCE(firstMessageAt, createdAt)` dentro dele, sem a carteira importada. A mesma regra vale no Painel do CRM, em Estatísticas, no Meu desempenho, nos relatórios e nos indicadores dos polos (`helpers/LeadOrigin.ts`).
+
+A carteira importada também fica fora de "Sem primeiro contato" e de "Esfriando". O Painel do CRM mostra quantos leads ela tem, à parte.
+
+### Regras que acompanham
+- **Primeiro contato:** a primeira mensagem escrita por uma pessoa da equipe, inclusive pelo celular, na hora em que ela foi escrita. A IA e as mensagens automáticas não contam.
+- **Dono do lead:** o lead que chega por um WhatsApp por QR Code com dono é desse dono. Não vale para um número de atendimento com "IA atende primeiro".
+- **Nome:** o lead que ainda é só o número ganha o nome que a agenda do celular tem para o contato.
+
+**O passado:** a migração preenche só as duas colunas novas. Nenhuma data que o lead já tem é reescrita. Reorganizar a carteira atual é outro passo, que primeiro mostra a prévia e só aplica com o ok do dono.

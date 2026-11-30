@@ -2,7 +2,7 @@ import { fillDays } from "../../utils/chartDays";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { Typography, TextField, MenuItem, makeStyles, Button, Menu } from "@material-ui/core";
-import { AlertTriangle, Download, Sprout, RefreshCw, Clock, Hourglass, Users } from "lucide-react";
+import { AlertTriangle, Archive, Download, Sprout, RefreshCw, Clock, Hourglass, Users } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import GlowCard from "../../components/GlowCard";
@@ -254,6 +254,12 @@ const Panel = ({ mode = "now" }) => {
                     <div className={classes.lane} style={{ marginBottom: 0 }} role="button" tabIndex={0} onClick={() => history.push("/crm")}
                       onKeyDown={(e) => { if (e.key === "Enter") history.push("/crm"); }}>
                       <Sprout size={15} /> <b>{lane.total}</b> indicação{lane.total > 1 ? "ões" : ""} de afiliados aguardando o 1º contato
+                    </div>
+                  )}
+                  {/* the portfolio that came with a connected WhatsApp is shown apart: it is never counted as new leads of the period */}
+                  {Number(attention.portfolio) > 0 && (
+                    <div className={classes.lane} style={{ marginBottom: 0 }} title="Conversas copiadas de um WhatsApp conectado. Não entram em Leads novos, Sem primeiro contato nem Esfriando.">
+                      <Archive size={15} /> <b>{nf(attention.portfolio)}</b> {Number(attention.portfolio) === 1 ? "lead da carteira importada" : "leads da carteira importada"}, fora dos leads novos
                     </div>
                   )}
                   {reached.some((f) => f.reached > 0)

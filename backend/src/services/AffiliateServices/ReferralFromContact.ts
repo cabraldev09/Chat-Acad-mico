@@ -74,7 +74,8 @@ export const registerAffiliateReferrals = async (senderNumber: string, people: V
         }
       }
     } catch (err) {
-      logger.error(`Affiliate referral from shared contact failed: ${err}`);
+      // the lead may already exist without its first-contact task: say which step failed, with the stack (it was silent before)
+      logger.error(`Affiliate referral from shared contact failed: ${(err as Error)?.stack || err}`);
     }
   }
   return created;

@@ -1,5 +1,6 @@
 import { searchSql } from "../helpers/Search";
 import { findCatalogCourse } from "../helpers/Institution";
+import { arrivedSql, liveSql } from "../helpers/LeadOrigin";
 import { normalizeModality, modalityTotals } from "../helpers/CourseModality";
 import { touchAnalytics } from "../services/AnalyticsServices/Realtime";
 import { hasContactAccessOrFree } from "../middleware/canAccessContact";
@@ -64,6 +65,9 @@ import makeCrud from "./crudFactory";
 import { syncHandoffTasks } from "../services/CrmServices/HandoffTasks";
 import { runTaskSweep } from "../workers/TaskSweep";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
+// one rule for when a lead arrived and whether it is new (not the imported portfolio)
+const ARRIVED = arrivedSql();
+const LIVE = liveSql();
 
 const uid = (req: Request) => Number(req.user.id);
 
@@ -930,7 +934,7 @@ export const triageList = async (req: Request, res: Response): Promise<Response>
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId
     LEFT JOIN Tickets t ON t.id = (SELECT t2.id FROM Tickets t2 WHERE t2.contactId = l.contactId AND t2.status <> 'closed' ORDER BY t2.id DESC LIMIT 1)
     LEFT JOIN Users u ON u.id = COALESCE(t.userId, l.ownerId)
-    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND l.enrolledAt IS NULL AND l.isHistorical = false
+    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND l.enrolledAt IS NULL AND ${LIVE} AND l.isHistorical = false
       AND (:ownerId IS NULL OR COALESCE(t.userId, l.ownerId) = :ownerId) ${polos}
       AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.leadId = l.id AND r.kind = 'importacao' AND r.status = 'feita')
     ORDER BY l.createdAt ASC LIMIT 200`),
@@ -949,19 +953,21 @@ const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: numbe
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
   const byOwner = await q(`
     SELECT COALESCE(u.name,'Sem responsável') AS name, u.id AS ownerId, COUNT(*) AS open,
-      ${countIf(`l.firstContactAt IS NULL AND l.createdAt < ${nowMinus(1, "HOUR")}`)} AS waiting,
-      ${countIf(`COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, "DAY")}`)} AS stale
+      ${countIf(`l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, "HOUR")}`)} AS waiting,
+      ${countIf(`${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, "DAY")}`)} AS stale
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Users u ON u.id = l.ownerId
     WHERE s.type = 'open' ${f} GROUP BY u.id, u.name ORDER BY waiting DESC, open DESC`);
   const [attention] = await q(`
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND l.firstContactAt IS NULL AND l.createdAt < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
+         WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.ownerId IS NULL ${f}) AS unassigned,
+      (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
+         WHERE s.type='open' AND l.origin = 'importado' ${f}) AS portfolio,
       (SELECT COUNT(DISTINCT l.id) FROM Leads l JOIN LeadTags lt ON lt.leadId = l.id JOIN Tags tg ON tg.id = lt.tagId
          WHERE tg.name = :feeTag ${f}) AS feePending,
       (SELECT COUNT(DISTINCT l.id) FROM Leads l JOIN LeadTags lt ON lt.leadId = l.id JOIN Tags tg ON tg.id = lt.tagId
@@ -977,6 +983,7 @@ const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: numbe
       stale: Number(attention.stale) || 0,
       waitingFirstContact: Number(attention.waitingFirstContact) || 0,
       unassigned: Number(attention.unassigned) || 0,
+      portfolio: Number(attention.portfolio) || 0,
       feePending: Number(attention.feePending) || 0,
       docsPending: Number(attention.docsPending) || 0,
       feeTagId: tagIdOf(FEE_PENDING_TAG.name),
@@ -1009,17 +1016,17 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
   const [kpi] = await q(`
     SELECT COUNT(*) AS leads,
       ${countIf("s.type='won'")} AS won, ${countIf("s.type='lost'")} AS lost, ${countIf("s.type='open'")} AS open,
-      AVG(CASE WHEN l.firstContactAt IS NOT NULL THEN ${diffMinutes('l.createdAt', 'l.firstContactAt')} END) AS avgFirstContactMin,
+      AVG(CASE WHEN l.firstContactAt IS NOT NULL THEN GREATEST(0, ${diffMinutes(ARRIVED, 'l.firstContactAt')}) END) AS avgFirstContactMin,
       AVG(CASE WHEN l.wonAt IS NOT NULL THEN ${diffHours('l.createdAt', 'l.wonAt')}/24 END) AS avgDaysToEnroll,
       ${countIf("s.type='open' AND l.ownerId IS NULL")} AS unassigned
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-    WHERE l.createdAt BETWEEN :from AND :to ${f}`);
+    WHERE ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f}`);
 
   // time to the first contact counts only working hours (plain elapsed time when none are configured)
   const business = await getBusinessConfig();
   const contacted = await q(`
-    SELECT l.createdAt AS c, l.firstContactAt AS f, l.ownerId AS o FROM Leads l
-    WHERE l.firstContactAt IS NOT NULL AND l.createdAt BETWEEN :from AND :to ${f} LIMIT 20000`);
+    SELECT ${ARRIVED} AS c, l.firstContactAt AS f, l.ownerId AS o FROM Leads l
+    WHERE l.firstContactAt IS NOT NULL AND ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} LIMIT 20000`);
   const sums: Record<string, { s: number; n: number }> = {};
   let allSum = 0;
   contacted.forEach(r => {
@@ -1033,34 +1040,34 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
   const funnel = await q(`
     SELECT s.id, s.name, s.color, s.type, s.position, COUNT(l.id) AS total
     FROM LeadStages s
-    LEFT JOIN Leads l ON l.stageId = s.id AND l.createdAt BETWEEN :from AND :to ${f}
+    LEFT JOIN Leads l ON l.stageId = s.id AND ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f}
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
 
   const bySource = await q(`
     SELECT COALESCE(l.source,'Outro') AS name, COUNT(*) AS leads, ${countIf("s.type='won'")} AS won
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-    WHERE l.createdAt BETWEEN :from AND :to ${f} GROUP BY l.source ORDER BY leads DESC`);
+    WHERE ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} GROUP BY l.source ORDER BY leads DESC`);
 
   const byCourse = await q(`
     SELECT COALESCE(c.name,'Sem curso') AS name, COUNT(*) AS leads, ${countIf("s.type='won'")} AS won
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Courses c ON c.id = l.courseId
-    WHERE l.createdAt BETWEEN :from AND :to ${f} GROUP BY c.id, c.name ORDER BY leads DESC LIMIT 12`);
+    WHERE ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} GROUP BY c.id, c.name ORDER BY leads DESC LIMIT 12`);
 
   const byOwner = await q(`
     SELECT COALESCE(u.name,'Sem responsável') AS name, u.id AS ownerId, COUNT(*) AS leads, ${countIf("s.type='won'")} AS won,
       ${countIf("s.type='open'")} AS open,
-      AVG(CASE WHEN l.firstContactAt IS NOT NULL THEN ${diffMinutes('l.createdAt', 'l.firstContactAt')} END) AS avgFirstContactMin
+      AVG(CASE WHEN l.firstContactAt IS NOT NULL THEN GREATEST(0, ${diffMinutes(ARRIVED, 'l.firstContactAt')}) END) AS avgFirstContactMin
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Users u ON u.id = l.ownerId
-    WHERE l.createdAt BETWEEN :from AND :to ${f} GROUP BY u.id, u.name ORDER BY won DESC, leads DESC`);
+    WHERE ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} GROUP BY u.id, u.name ORDER BY won DESC, leads DESC`);
 
   const lostReasons = await q(`
     SELECT COALESCE(l.lostReason,'Não informado') AS name, COUNT(*) AS total
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-    WHERE s.type='lost' AND l.createdAt BETWEEN :from AND :to ${f} GROUP BY l.lostReason ORDER BY total DESC`);
+    WHERE s.type='lost' AND ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} GROUP BY l.lostReason ORDER BY total DESC`);
 
   const created = await q(`
-    SELECT ${dayOf('l.createdAt')} AS day, COUNT(*) AS total FROM Leads l
-    WHERE l.createdAt BETWEEN :from AND :to ${f} GROUP BY ${dayOf('l.createdAt')} ORDER BY day`);
+    SELECT ${dayOf(ARRIVED)} AS day, COUNT(*) AS total FROM Leads l
+    WHERE ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f} GROUP BY ${dayOf(ARRIVED)} ORDER BY day`);
   const wonDaily = await q(`
     SELECT ${dayOf('l.wonAt')} AS day, COUNT(*) AS total FROM Leads l
     WHERE l.wonAt BETWEEN :from AND :to ${f} GROUP BY ${dayOf('l.wonAt')} ORDER BY day`);
@@ -1079,7 +1086,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
   const triage = await q(`
     SELECT l.id, l.name, l.phone, l.source, l.createdAt, l.ownerId AS ownerId, u.name AS ownerName FROM Leads l JOIN LeadStages s ON s.id = l.stageId
     LEFT JOIN Users u ON u.id = l.ownerId
-    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND l.enrolledAt IS NULL ${f}
+    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND l.enrolledAt IS NULL AND ${LIVE} ${f}
     ORDER BY l.createdAt ASC LIMIT 30`);
 
   // the same count for the period right before this one, to show the change
@@ -1088,24 +1095,26 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
     portable(`SELECT COUNT(*) AS leads, ${countIf("s.type='won'")} AS won, ${countIf("s.type='lost'")} AS lost,
         (SELECT COUNT(*) FROM Leads l WHERE l.wonAt BETWEEN :pfrom AND :pto ${f}) AS enrollments
       FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-      WHERE l.createdAt BETWEEN :pfrom AND :pto ${f}`),
+      WHERE ${ARRIVED} BETWEEN :pfrom AND :pto AND ${LIVE} ${f}`),
     { replacements: { ...rep, pfrom: new Date(from.getTime() - span - 1), pto: new Date(from.getTime() - 1) }, type: QueryTypes.SELECT }
   ) as any[];
 
   // open leads nobody contacted for over an hour, by consultant (now, not tied to the period)
   const waitingByOwner = await q(`
     SELECT l.ownerId AS ownerId, COUNT(*) AS total FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND l.createdAt < ${nowMinus(1, "HOUR")} ${f} GROUP BY l.ownerId`);
+    WHERE s.type = 'open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, "HOUR")} ${f} GROUP BY l.ownerId`);
 
   const [attention] = await q(`
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND l.firstContactAt IS NULL AND l.createdAt < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
+         WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.ownerId IS NULL ${f}) AS unassigned,
+      (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
+         WHERE s.type='open' AND l.origin = 'importado' ${f}) AS portfolio,
       (SELECT COUNT(DISTINCT l.id) FROM Leads l JOIN LeadTags lt ON lt.leadId = l.id JOIN Tags tg ON tg.id = lt.tagId
          WHERE tg.name = :feeTag ${f}) AS feePending,
       (SELECT COUNT(DISTINCT l.id) FROM Leads l JOIN LeadTags lt ON lt.leadId = l.id JOIN Tags tg ON tg.id = lt.tagId
@@ -1149,6 +1158,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
       stale: Number(attention.stale) || 0,
       waitingFirstContact: Number(attention.waitingFirstContact) || 0,
       unassigned: Number(attention.unassigned) || 0,
+      portfolio: Number(attention.portfolio) || 0,
       feePending: Number(attention.feePending) || 0,
       docsPending: Number(attention.docsPending) || 0,
       feeTagId: tagIdOf(FEE_PENDING_TAG.name),

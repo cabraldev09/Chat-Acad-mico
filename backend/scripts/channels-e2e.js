@@ -7898,7 +7898,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Estranho'`) === "0", "a stranger's card created a lead");
       // the first-contact tasks are written a moment after the leads (a side effect, not part of the answer): wait for them, then the same check
       try { await waitFor(() => sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", 10000, "first-contact tasks"); } catch (err) { /* the assertion below says what was found */ }
-      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", `first-contact tasks missing: ${sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`)} of 2`);
+      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", `first-contact tasks missing: ${sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`)} of 2 (what the referral printed: ${raw.slice(0, 1500)}; tasks of the referrals: ${sql(`SELECT string_agg(id||':'||COALESCE(userId,0)||':'||CASE WHEN doneAt IS NULL THEN 'aberta' ELSE 'fechada' END, ' | ') FROM LeadTasks WHERE title LIKE '%Marta Indicadora%'`)})`);
       // a normal lead does not land in the affiliate column
       const normal = (await http.post("/leads", { name: "Lead comum", phone: "69988887777", source: "Site" }, auth())).data;
       const nl = normal.lead || normal;
@@ -8947,6 +8947,42 @@ const postMeta = (id, payload, secret, badSig) => {
       // 20 days with nothing and then a message of the consultant: a conversation taken up again
       assert(m.reactivated === 1, `taken up again ${m.reactivated}`);
     });
+    await test("real dates: the portfolio of a connected WhatsApp is not new leads; a person who writes now is, belongs to the owner of the number, and the consultant's first message on the phone is the first contact", async () => {
+      await http.post("/users", { name: "Consultora Carteira", email: "carteira@x.com", password: "senha123", role: "consultor" }, auth());
+      const owner = Number(sql(`SELECT id FROM Users WHERE email='carteira@x.com'`));
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp da Consultora Carteira", channel: "whatsapp", ownerId: owner }, auth())).data;
+      const before = (await http.get("/crm/metrics", { params: { now: 1 }, ...auth() })).data.attention;
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
+        const C=require("./dist/services/MessageServices/CreateMessageService").default;
+        const day=86400000;
+        // a client of 40 days ago, copied with the phone (the consultant answered then), who writes again today
+        const old=await Contact.create({name:"5569955557701",number:"5569955557701",channel:"whatsapp"});
+        const t1=await Ticket.create({contactId:old.id,whatsappId:${qr.id},status:"open",segment:"sales",isGroup:false,isHistorical:true});
+        await Message.create({id:"cart-old-in",ticketId:t1.id,contactId:old.id,fromMe:false,body:"Quero saber de Administração",mediaType:"chat",createdAt:new Date(Date.now()-40*day)});
+        await Message.create({id:"cart-old-out",ticketId:t1.id,contactId:old.id,fromMe:true,body:"Claro, te explico",mediaType:"chat",authorUserId:${owner},createdAt:new Date(Date.now()-40*day+3600000)});
+        await C({messageData:{id:"cart-old-again",ticketId:t1.id,contactId:old.id,body:"Oi, voltei",fromMe:false,read:false,mediaType:"chat"}});
+        // a new person who writes for the first time today, answered from the phone of the consultant
+        const fresh=await Contact.create({name:"Pessoa Nova Carteira",number:"5569955557702",channel:"whatsapp"});
+        const t2=await Ticket.create({contactId:fresh.id,whatsappId:${qr.id},status:"pending",segment:"sales",isGroup:false});
+        await C({messageData:{id:"cart-new-in",ticketId:t2.id,contactId:fresh.id,body:"Boa tarde, quero estudar",fromMe:false,read:false,mediaType:"chat"}});
+        await new Promise(r=>setTimeout(r,1500));
+        await C({messageData:{id:"cart-new-out",ticketId:t2.id,body:"Boa tarde! Qual curso te interessa?",fromMe:true,read:true,mediaType:"chat"}});
+        await new Promise(r=>setTimeout(r,1500));
+        console.log("FIXTURE"+JSON.stringify({old:old.id,fresh:fresh.id}));`).split("\n").find(l => l.startsWith("FIXTURE")).slice(7));
+      const lead = id => sql(`SELECT CONCAT(origin,'|',COALESCE(ownerId::text,'-'),'|',CASE WHEN firstMessageAt < NOW() - INTERVAL '30 days' THEN 'antiga' WHEN firstMessageAt IS NULL THEN 'sem' ELSE 'hoje' END,'|',CASE WHEN firstContactAt IS NULL THEN 'sem-contato' ELSE 'contatado' END) FROM Leads WHERE contactId=${id}`);
+      assert(lead(fx.old).startsWith(`importado|${owner}|antiga`), `the client of the portfolio ${lead(fx.old)}`);
+      assert(lead(fx.fresh) === `novo|${owner}|hoje|contatado`, `the new person ${lead(fx.fresh)}`);
+      const after = (await http.get("/crm/metrics", { params: { now: 1 }, ...auth() })).data.attention;
+      assert(Number(after.portfolio) === Number(before.portfolio || 0) + 1, `the portfolio is shown apart ${before.portfolio} -> ${after.portfolio}`);
+      assert(Number(after.waitingFirstContact) === Number(before.waitingFirstContact || 0), `the portfolio became "waiting for a first contact" ${before.waitingFirstContact} -> ${after.waitingFirstContact}`);
+      // the new leads of today count the new person, never the client of 40 days ago
+      // the day of the app (Porto Velho): between 20:00 and midnight there the day in UTC is already the next one, and a period asked in
+      // UTC dates had no lead at all (the test failed only at night)
+      const pvhDay = new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+      const today = (await http.get("/crm/metrics", { params: { from: pvhDay, to: pvhDay, ownerId: owner }, ...auth() })).data.kpi;
+      assert(Number(today.leads) === 1, `new leads of today ${JSON.stringify(today)}`);
+    });
     await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
       const fx = JSON.parse(inDb(`
         const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
@@ -9590,7 +9626,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const E = copied("Edu Amigo Leitura", "5569955550005", [[false, "oi amigo, churrasco sábado?"], [true, "Bora!"]]);
       // Fabi: still deciding, the last word was the consultant's 8 days ago and no answer: "Parados" in Recuperação
       const F = copied("Fabi Parada Leitura", "5569955550006", [[false, "Quero Pedagogia"], [true, "Te mandei a proposta"], [false, "Vou ver com meu marido"], [true, "Combinado, fico no aguardo"]]);
-      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '8 days' WHERE ticketId=${F.t}`);
+      // the messages keep their order (one minute apart): with the same time, who wrote last would be decided by chance
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '8 days' + CAST(split_part(id, '-', 3) AS integer) * INTERVAL '1 minute' WHERE ticketId=${F.t}`);
       // a conversation older than 90 days is not read
       const Old = copied("Gabi Antiga Leitura", "5569955550017", [[false, "Quero Pedagogia"], [true, "Claro"]]);
       // a colleague saved with the job ("Coordenador") who passes the record of a student: never a lead, never an enrollment to confirm
@@ -9598,7 +9635,8 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`UPDATE Tickets SET lastMessageAt = NOW() - INTERVAL '120 days' WHERE id=${Old.t}`);
       // Quel: asked for the proposal and the consultant answered yesterday: "Qualificados" (in progress, at the proposal, nothing late)
       const Q = copied("Quel Qualificada Leitura", "5569955550019", [[false, "Quero saber do curso de Pedagogia"], [true, "Te mando a proposta amanha"]]);
-      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' WHERE ticketId=${Q.t}`);
+      // the messages keep their order (one minute apart): with the same time, who wrote last would be decided by chance
+      sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '1 day' + CAST(split_part(id, '-', 3) AS integer) * INTERVAL '1 minute' WHERE ticketId=${Q.t}`);
       // the catch-up of the first sync already made a lead for Ana, waiting in "Novos para conferir"
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];

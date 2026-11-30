@@ -2581,7 +2581,9 @@ CREATE TABLE public."Leads" (
     "recoveryPending" text,
     "serviceTip" text,
     "rgmSuggested" character varying(40),
-    "enrolledAtSuggested" timestamp with time zone
+    "enrolledAtSuggested" timestamp with time zone,
+    "firstMessageAt" timestamp with time zone,
+    origin character varying(20) DEFAULT 'novo'::character varying NOT NULL
 );
 
 
@@ -6456,6 +6458,13 @@ CREATE INDEX leads_affiliate_id ON public."Leads" USING btree ("affiliateId");
 
 
 --
+-- Name: leads_arrived; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX leads_arrived ON public."Leads" USING btree (COALESCE("firstMessageAt", "createdAt")) WHERE ((origin)::text = 'novo'::text);
+
+
+--
 -- Name: leads_contact_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8576,6 +8585,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270108000001-proposal-crm-owner.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000001-proposal-recipient-contact-id.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000002-message-author.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000003-proposal-disclaimer-student.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270130000001-lead-first-message-origin.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
