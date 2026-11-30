@@ -7870,6 +7870,9 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("affiliates in the CRM: a contact shared by an affiliate becomes a tagged lead in the affiliate column", async () => {
       const ow = (await http.post("/users", { name: "Dona da Indicação", email: "afil-ref@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const tk = (await http.post("/auth/login", { email: "afil-ref@x.com", password: "senha123" })).data.token;
+      // the consultant of the affiliate answers from her own WhatsApp (as in real life): without a number the sweep of the tasks releases
+      // the first-contact tasks of a consultant who cannot make it, and the test failed whenever the sweep ran in the middle of it
+      assert((await http.post("/whatsapp", { name: "WhatsApp da Dona da Indicação", channel: "whatsapp", ownerId: ow.id }, auth())).status === 200, "the consultant's number");
       const aff = (await http.post("/affiliates", { name: "Marta Indicadora", phone: "(69) 97777-0001" }, asUser(tk))).data;
       assert(aff.id && aff.ownerId === ow.id, "affiliate not created");
       const script = `
@@ -7883,6 +7886,9 @@ const postMeta = (id, payload, secret, badSig) => {
           const people = parseVcards(card);
           const fromAffiliate = await registerAffiliateReferrals("5569977770001", people);
           const fromStranger = await registerAffiliateReferrals("5569911110000", parseVcards("BEGIN:VCARD\\nFN:Estranho\\nTEL:+55 11 92222-0003\\nEND:VCARD"));
+          // the sweep of the tasks (every 5 minutes in the server) runs now, so the test never depends on when it happens: a consultant
+          // with no WhatsApp number cannot make the first contact and their tasks are released; the affiliate's consultant has one
+          await require("./dist/workers/TaskSweep").runTaskSweep();
           console.log(JSON.stringify({ n: people.length, fromAffiliate, fromStranger }));
           process.exit(0);
         })().catch(e => { console.error(e); process.exit(1); });`;
