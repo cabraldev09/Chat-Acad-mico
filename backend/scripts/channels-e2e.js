@@ -149,6 +149,10 @@ const readingAnswer = (system, text) => {
   if (/churrasco/i.test(t)) return { e_lead: false, situacao: "em_andamento" };
   // the hint of the system (a job of the team in the saved name, a record of someone else's data): a colleague, never a lead
   if (/cargo da equipe/i.test(t)) return { e_lead: true, contato_tipo: "equipe", situacao: "matriculado", curso: "Letras", resumo: "Colega passou os dados de uma aluna." };
+  // the mistakes of a cheap model that the facts of the conversation correct (services/ReadingServices/Evidence)
+  if (/vou pensar com calma/i.test(t)) return { e_lead: true, situacao: "em_andamento", curso: "Pedagogia", etapa: "in_service", objecao: "nenhuma", resumo: "Recebeu a proposta e vai pensar." };
+  if (/quanto fica a mensalidade agora/i.test(t)) return { e_lead: true, situacao: "sem_resposta", curso: "Pedagogia", objecao: "nenhuma", resumo: "Perguntou o valor." };
+  if (/j[aá] sou alun[oa]/i.test(t)) return { e_lead: true, situacao: "matriculado", curso: "Pedagogia", resumo: "Aluna pedindo ajuda com o portal." };
   // with the evaluation of the consultant (the default answer below has none: a reading made before it existed)
   if (/fiz a matr[ií]cula|j[aá] me matriculei/i.test(t)) return { e_lead: true, situacao: "matriculado", curso: "Pedagogia", etapa: "", objecao: "nenhuma", motivo: "", resumo: "Já fez a matrícula em Pedagogia.", proximo_passo: "Confirmar o RGM",
     avaliacao: { por_que_nao_converteu: "", tecnica: 8, persuasao: 7, negociacao: 8, ortografia: 9, agilidade: 8, enviou_grade: true, apresentou_proposta: true, fez_followup: true, transferencia: false, apresentou_previsao_conclusao: null, apresentou_disciplinas: null, melhorar: ["followup"] } };
@@ -9843,6 +9847,68 @@ const postMeta = (id, payload, secret, badSig) => {
       const cfg = (await http.get("/readings/settings", auth())).data;
       assert(cfg.summary.byWho.openbot >= 1, `summary ${JSON.stringify(cfg.summary)}`);
       await http.put("/readings/settings", { provider: "sistema" }, auth());
+    });
+
+    await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
+      const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Fatos", channel: "whatsapp", ownerId: u.id }, auth())).data;
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() WHERE id=${qr.id}`);
+      const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+      // a copied conversation: the messages one minute apart, starting `days` ago; [fromMe, body, mediaType]
+      const copied = (name, number, days, lines, opts = {}) => {
+        const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const t = sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, closedAt, createdAt, updatedAt) VALUES ('closed', ${c}, ${qr.id}, ${u.id}, 0, false, 'sales', true, 'x', NOW() - INTERVAL '${days} days' + INTERVAL '${lines.length} minutes', NOW(), NOW() - INTERVAL '${days + 1} days', NOW()) RETURNING id`).split("\n")[0];
+        lines.forEach(([fromMe, body, media], i) => sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('fx-${t}-${i}', ${t}, ${c}, '${body}', ${fromMe}, true, '${media || "chat"}', 1, NOW() - INTERVAL '${days} days' + INTERVAL '${i} minutes', NOW())`));
+        const lead = opts.lead ? sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('${name}', '${number}', ${stage1}, ${c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0] : null;
+        return { c, t, lead };
+      };
+      // Paula got the proposal as a PDF; the model says "em atendimento"
+      const P = copied("Paula Prado Teste", "5569944440001", 3, [[false, "Quero saber de Pedagogia"], [true, "Proposta Pedagogia Paula.pdf", "document"], [false, "Vou pensar com calma"]]);
+      // Wagner asked the price and nobody answered; the model says "sem resposta"
+      const W = copied("Wagner Esperando Fatos", "5569944440002", 20, [[true, "Oi, tudo bem? Sou da faculdade"], [false, "Quanto fica a mensalidade agora?"]]);
+      // Nina wrote twice and nobody of the team ever answered; the model says "proposta"
+      const N = copied("Nina Ninguem Fatos", "5569944440003", 2, [[false, "Quero Pedagogia"], [false, "Alguém pode me ajudar?"]], { lead: true });
+      // Sara is a student of the register; the model says "matriculado"
+      const S = copied("Sara Aluna Fatos", "5569944440004", 4, [[false, "Oi, já sou aluna, fiz no semestre passado"], [true, "Que bom! Em que posso ajudar?"], [false, "Não consigo entrar no portal"]], { lead: true });
+      sql(`INSERT INTO Students (rgm, name, phone, createdAt, updatedAt) VALUES ('9988776', 'Sara Aluna Fatos', '(69) 94444-0004', NOW(), NOW())`);
+      // Pedro: a long personal chat (no word of a sale) whose lead the system made by itself
+      const friendChat = [[false, "E aí, beleza?"], [true, "Tudo certo e você?"], [false, "De boa, sábado tem jogo"], [true, "Bora, que horas?"], [false, "As 16h no campo"], [true, "Fechado, levo a bola"]];
+      const Pe = copied("Pedro Amigo Fatos", "5569944440005", 5, friendChat, { lead: true });
+      // Otto: the same kind of chat, but he talks to the official number too: his lead stays
+      const O = copied("Otto Amigo Fatos", "5569944440006", 5, friendChat, { lead: true });
+      const official = sql(`SELECT id FROM Whatsapps WHERE id <> ${qr.id} ORDER BY id LIMIT 1`);
+      const ot = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('open', ${O.c}, ${official}, 0, false, 'sales', false, 'x', NOW(), NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('fx-official-${ot}', ${ot}, ${O.c}, 'Quero saber de Pedagogia', false, true, 'chat', 1, NOW(), NOW())`);
+      sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
+      const before = (anthropic.readingTexts || []).length;
+      await http.post("/readings/run", {}, auth());
+      const sent = (anthropic.readingTexts || []).slice(before).join("\n");
+      // the model sees the dates and the kind of file, never the name of the file nor of the person
+      assert(/Fatos do sistema: a conversa vai de/.test(sent) && /\[enviou um PDF: proposta\]/.test(sent) && !/Paula|Proposta Pedagogia/.test(sent), `the facts or the file went wrong to the model ${sent.slice(0, 600)}`);
+      assert(/já é aluno matriculado/.test(sent) && !/9988776/.test(sent), "the hint of the student");
+      const stageOf = c => sql(`SELECT CONCAT(s.name,'|',s.type,'|',COALESCE(l.recoveryState,''),'|',CASE WHEN l.isHistorical THEN 1 ELSE 0 END,'|',l.stageId) FROM Leads l JOIN LeadStages s ON s.id=l.stageId WHERE l.contactId=${c}`).split("|");
+      const resultOf = t => JSON.parse(sql(`SELECT result FROM ConversationReadings WHERE kind='importacao' AND ticketId=${t}`) || "{}");
+      const p = stageOf(P.c);
+      assert(/Proposta/i.test(p[0]) && p[1] === "open", `Paula should be at the proposal ${p}`);
+      // Wagner waits for the team: in progress and "esquecido", never in "Sem resposta" nor in Parados
+      const w = stageOf(W.c);
+      assert(!/sem resposta/i.test(w[0]) && w[1] === "open" && w[2] === "" && resultOf(W.t).situation === "em_andamento" && resultOf(W.t).categoria === "esquecido", `Wagner ${w} ${JSON.stringify(resultOf(W.t))}`);
+      const n = stageOf(N.c);
+      assert(n[4] === stage1 && n[3] === "0", `Nina left the first column although nobody answered her ${n}`);
+      // Sara: no enrollment to confirm (the register has it), the lead the system made leaves the funnel
+      const sa = stageOf(S.c);
+      assert(sa[0] !== "Matrícula a confirmar" && sa[3] === "1", `Sara ${sa}`);
+      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${S.lead} AND automationKey='confirm-enroll-${S.lead}' AND doneAt IS NULL`) === "0", "a student got a task to confirm the enrollment");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${S.lead} AND body LIKE '%cadastro de alunos%'`)) === 1, "the history of Sara does not say why");
+      // Pedro: closed by the rule, with no model, and his lead out of the funnel; Otto keeps his (the official number)
+      assert(sql(`SELECT doneBy FROM ConversationReadings WHERE kind='importacao' AND ticketId=${Pe.t}`) === "regra" && stageOf(Pe.c)[3] === "1", `Pedro ${stageOf(Pe.c)}`);
+      assert(stageOf(O.c)[3] === "0", "the lead of someone who talks to the official number left the funnel");
+      // a reading that failed 3 times is tried again the next day, up to 9 attempts
+      const failed = sql(`INSERT INTO ConversationReadings (kind, ticketId, ref, status, attempts, error, userId, createdAt, updatedAt) VALUES ('importacao', ${ot}, 'falhou-teste', 'falhou', 3, 'ERR_AI_TIMEOUT', ${u.id}, NOW() - INTERVAL '2 days', NOW() - INTERVAL '1 day') RETURNING id`).split("\n")[0];
+      const final = sql(`INSERT INTO ConversationReadings (kind, ticketId, ref, status, attempts, error, userId, createdAt, updatedAt) VALUES ('importacao', ${ot}, 'falhou-final', 'falhou', 9, 'ERR_AI_TIMEOUT', ${u.id}, NOW() - INTERVAL '5 days', NOW() - INTERVAL '1 day') RETURNING id`).split("\n")[0];
+      execFileSync(process.execPath, ["-e", `require("reflect-metadata"); const db=require("./dist/database").default; (async()=>{ await require("./dist/services/ReadingServices/Queue").retryFailedReadings(); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env, timeout: 25000 });
+      assert(sql(`SELECT status FROM ConversationReadings WHERE id=${failed}`) === "pendente" && sql(`SELECT status FROM ConversationReadings WHERE id=${final}`) === "falhou", "the failed readings were not tried again (or the last one was)");
+      sql(`DELETE FROM ConversationReadings WHERE id IN (${failed}, ${final})`);
     });
     await test("the daily review: the AI reads a consultant's conversation without CPF, phone or names, keeps only codes, and the management sees the training needed", async () => {
       const u = (await http.post("/users", { name: "Consultora Revisada", email: "review-cons@x.com", password: "senha123", role: "consultor" }, auth())).data;
