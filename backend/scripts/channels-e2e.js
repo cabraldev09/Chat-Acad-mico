@@ -7898,7 +7898,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Estranho'`) === "0", "a stranger's card created a lead");
       // the first-contact tasks are written a moment after the leads (a side effect, not part of the answer): wait for them, then the same check
       try { await waitFor(() => sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", 10000, "first-contact tasks"); } catch (err) { /* the assertion below says what was found */ }
-      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", `first-contact tasks missing: ${sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`)} of 2`);
+      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`) === "2", `first-contact tasks missing: ${sql(`SELECT COUNT(*) FROM LeadTasks WHERE userId=${ow.id} AND title LIKE '%Marta Indicadora%'`)} of 2 (what the referral printed: ${raw.slice(0, 1500)}; tasks of the referrals: ${sql(`SELECT string_agg(id||':'||COALESCE(userId,0)||':'||CASE WHEN doneAt IS NULL THEN 'aberta' ELSE 'fechada' END, ' | ') FROM LeadTasks WHERE title LIKE '%Marta Indicadora%'`)})`);
       // a normal lead does not land in the affiliate column
       const normal = (await http.post("/leads", { name: "Lead comum", phone: "69988887777", source: "Site" }, auth())).data;
       const nl = normal.lead || normal;
@@ -8977,7 +8977,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(Number(after.portfolio) === Number(before.portfolio || 0) + 1, `the portfolio is shown apart ${before.portfolio} -> ${after.portfolio}`);
       assert(Number(after.waitingFirstContact) === Number(before.waitingFirstContact || 0), `the portfolio became "waiting for a first contact" ${before.waitingFirstContact} -> ${after.waitingFirstContact}`);
       // the new leads of today count the new person, never the client of 40 days ago
-      const today = (await http.get("/crm/metrics", { params: { from: new Date(Date.now() - 3600000).toISOString(), to: new Date(Date.now() + 60000).toISOString(), ownerId: owner }, ...auth() })).data.kpi;
+      // the day of the app (Porto Velho): between 20:00 and midnight there the day in UTC is already the next one, and a period asked in
+      // UTC dates had no lead at all (the test failed only at night)
+      const pvhDay = new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+      const today = (await http.get("/crm/metrics", { params: { from: pvhDay, to: pvhDay, ownerId: owner }, ...auth() })).data.kpi;
       assert(Number(today.leads) === 1, `new leads of today ${JSON.stringify(today)}`);
     });
     await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
