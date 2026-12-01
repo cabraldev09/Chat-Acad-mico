@@ -495,7 +495,7 @@ export const tasksIndex = async (req: Request, res: Response): Promise<Response>
   const rows = await LeadTask.findAll({
     where: await taskWhere(req, status),
     include: [
-      { model: Lead, as: "lead", attributes: ["id", "name", "phone", "stageId", "contactId"], include: [{ model: LeadStage, as: "stage", attributes: ["name", "color"] }] },
+      { model: Lead, as: "lead", attributes: ["id", "name", "phone", "stageId", "contactId", "poloId"], include: [{ model: LeadStage, as: "stage", attributes: ["name", "color"] }] },
       { model: User, as: "user", attributes: ["id", "name"] },
       { model: User, as: "doneBy", attributes: ["id", "name"], required: false }
     ],
