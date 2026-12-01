@@ -5402,7 +5402,8 @@ const postMeta = (id, payload, secret, badSig) => {
       sl.lastOutboundAt = new Date(Date.now() - 2 * 86400000).toISOString();
       sql(`UPDATE LeadCommercials SET slots='${JSON.stringify(sl).replace(/'/g, "''")}' WHERE leadId=${leadId(D)}`);
       llm = anthropic.requests.length;
-      out = await say(D, "wamid.com-d5", "oi, voltei", t => t.some(x => /falar com você de novo/.test(x)), "the return");
+      // the greeting and the course come in two bubbles: settle reads the whole turn, not only the first bubble
+      out = await say(D, "wamid.com-d5", "oi, voltei", t => t.some(x => /falar com você de novo/.test(x)), "the return", { settle: 1500 });
       assert(/Direito/.test(out.join(" ")) && !/Qual curso/.test(out.join(" ")) && anthropic.requests.length === llm, `the return should remember the course and not ask it again: ${out}`);
       await waitFor(() => runOf(D) === "waiting|orientar", 8000, "back to the guidance, not to the start");
       // who comes back is asked, once, whether the interest is still that course (nothing of the script goes on before the answer)
