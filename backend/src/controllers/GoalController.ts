@@ -11,7 +11,7 @@ import Polo from "../models/Polo";
 import User from "../models/User";
 import Lead from "../models/Lead";
 import LeadEnrollment from "../models/LeadEnrollment";
-import { dayBounds, getAppTz } from "../helpers/AppTime";
+import { dayBounds, getAppTz, todayInAppTz } from "../helpers/AppTime";
 import PoloMember from "../models/PoloMember";
 import { crmPolosOf } from "../middleware/scope";
 
@@ -417,7 +417,7 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
       const canceled = g?.canceled || 0;
       const missing = target === null ? null : target - done; // negative = above the target
       const pct = pctOf(done, target);
-      const doneByMonth = months.map(m => (crm[m] || 0) + (Number(manualMonthly[m]) || 0));
+      const doneByMonth = doneByMonthOf(months, crm, manualMonthly, carry);
       const plan = rollMonthly({ target, months, monthly, custom: monthlyCustom, doneByMonth, done, now: today.slice(0, 7) });
       const byMonth = months.map((m, i) => {
         const mDone = doneByMonth[i];
@@ -498,6 +498,26 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
 
 export const poloBoard = async (req: Request, res: Response): Promise<Response> =>
   res.json(await buildPoloBoard(Number(req.query.goalId) || 0, String(req.query.month || "")));
+
+// THE "REALIZADO" TYPED WITHOUT A MONTH (the spreadsheet, the editor of the totals): it has to show in a month, or the semester says 25 done
+// and every month says 0. What was typed the first time is the base, from before the CRM counted: it goes to the first month of the
+// semester. A later change of the typed total goes to the month in which it was made (before the start: the first month; after the end:
+// the last), so the months always add up to the total of the semester.
+export const doneByMonthOf = (months: string[], crm: Record<string, number>, manualMonthly: Record<string, number>, base: number): number[] =>
+  months.map((m, i) => (crm[m] || 0) + (Number(manualMonthly[m]) || 0) + (i === 0 ? base : 0));
+
+const monthIn = (months: string[], now: string): string => (now < months[0] ? months[0] : now > months[months.length - 1] ? months[months.length - 1] : now);
+export const manualSplit = (o: { months: string[]; prevManual: number; prevMonthly: Record<string, number>; newManual: number; isNew: boolean; now: string }): { manual: number; monthly: Record<string, number> } => {
+  const monthly = { ...o.prevMonthly };
+  if (o.isNew || !o.months.length) return { manual: o.newManual, monthly };
+  // newManual is the typed total minus what the CRM counts (the base and every month together)
+  const delta = o.newManual - o.prevManual - Object.values(o.prevMonthly).reduce((t, n) => t + (Number(n) || 0), 0);
+  if (!delta) return { manual: o.prevManual, monthly };
+  const key = monthIn(o.months, o.now);
+  monthly[key] = (Number(monthly[key]) || 0) + delta;
+  if (!monthly[key]) delete monthly[key];
+  return { manual: o.prevManual, monthly };
+};
 
 const poloLine = (goalId: number, months: string[], r: any) => {
   const target = int(r.target);
@@ -630,7 +650,9 @@ export const applyPoloImport = async (goal: Goal, items: any[], dryRun: boolean,
       // eslint-disable-next-line no-await-in-loop
       const previous = await GoalPolo.findOne({ where: { goalId: goal.id, poloId: polo.id } });
       const inCrm = (await Lead.count({ where: { isHistorical: false, poloId: polo.id, wonAt: { [Op.gte]: startAt, [Op.lte]: endAt } as any } })) + (await LeadEnrollment.count({ where: { poloId: polo.id, enrolledAt: { [Op.gte]: startAt, [Op.lte]: endAt } as any } }));
-      const row = poloLine(goal.id, months, { poloId: polo.id, target, manual: (int(it.done) || 0) - inCrm, canceled: int(it.canceled) || 0, manualMonthly: parseJson(previous?.manualMonthly, {}) });
+      // the total typed minus what the CRM counts; a change of it after the first sheet goes to the month of this sheet
+      const split = manualSplit({ months, prevManual: previous?.manualCount || 0, prevMonthly: parseJson(previous?.manualMonthly, {}), newManual: (int(it.done) || 0) - inCrm, isNew: !previous || (!previous.manualCount && !Object.keys(parseJson(previous.manualMonthly, {})).length), now: todayInAppTz().slice(0, 7) });
+      const row = poloLine(goal.id, months, { poloId: polo.id, target, manual: split.manual, canceled: int(it.canceled) || 0, manualMonthly: split.monthly });
       if (previous) await previous.update(row as any);
       else await GoalPolo.create(row as any);
     }

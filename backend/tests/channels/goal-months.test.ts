@@ -36,3 +36,27 @@ describe("meta de cada mês de um polo: uma conta só, que não perde o que fico
     expect(rollMonthly({ ...base(26), doneByMonth: [0, 0, 0, 0, 0, 0, 0], done: 0, now: "2027-08" })).toEqual([4, 4, 4, 4, 4, 3, 3]);
   });
 });
+
+// "Metas": o realizado digitado na planilha (sem mês) precisa aparecer em algum mês, senão o semestre mostra 25 feitas e todos os meses 0
+import { doneByMonthOf, manualSplit } from "../../src/controllers/GoalController";
+
+describe("o realizado digitado (sem mês) entra num mês", () => {
+  it("o realizado de antes, sem mês, entra no primeiro mês do semestre: os meses somam o total do semestre", () => {
+    const by = doneByMonthOf(months, { "2026-12": 2 }, { "2027-01": 1 }, 25);
+    expect(by).toEqual([25, 2, 1, 0, 0, 0, 0]);
+    expect(sum(by)).toBe(28);
+  });
+  it("a primeira planilha é a base (vai para o primeiro mês); uma planilha depois muda só o mês em que foi carregada", () => {
+    expect(manualSplit({ months, prevManual: 0, prevMonthly: {}, newManual: 25, isNew: true, now: "2026-12" })).toEqual({ manual: 25, monthly: {} });
+    // em janeiro o realizado da planilha passou de 25 para 31: os 6 a mais são de janeiro
+    expect(manualSplit({ months, prevManual: 25, prevMonthly: {}, newManual: 31, isNew: false, now: "2027-01" })).toEqual({ manual: 25, monthly: { "2027-01": 6 } });
+    // no mesmo mês, de novo (o total passou a 33): os 2 a mais somam no mesmo mês
+    expect(manualSplit({ months, prevManual: 25, prevMonthly: { "2027-01": 6 }, newManual: 33, isNew: false, now: "2027-01" })).toEqual({ manual: 25, monthly: { "2027-01": 8 } });
+    // nada mudou (o total digitado continua 31): nada muda
+    expect(manualSplit({ months, prevManual: 25, prevMonthly: { "2027-01": 6 }, newManual: 31, isNew: false, now: "2027-02" })).toEqual({ manual: 25, monthly: { "2027-01": 6 } });
+  });
+  it("uma mudança depois do fim do semestre fica no último mês; antes do começo, no primeiro", () => {
+    expect(manualSplit({ months, prevManual: 10, prevMonthly: {}, newManual: 12, isNew: false, now: "2027-08" }).monthly).toEqual({ "2027-05": 2 });
+    expect(manualSplit({ months, prevManual: 10, prevMonthly: {}, newManual: 12, isNew: false, now: "2026-09" }).monthly).toEqual({ "2026-11": 2 });
+  });
+});

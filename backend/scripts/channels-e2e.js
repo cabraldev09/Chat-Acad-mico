@@ -8112,7 +8112,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(imp.status === 200 && sql(`SELECT COUNT(*) FROM Polos WHERE code='7777'`) === "1", "import did not create the polo");
       const after = (await http.get(`/goals/polos?goalId=${goal.id}`, asUser(tk))).data;
       const again = after.rows.find(r => r.poloId === polo.id);
-      assert(again.target === 30 && again.done === 5 && again.manual === 4, `import discounts the CRM ${JSON.stringify([again.target, again.done, again.manual])}`);
+      // the first realizado typed (2) is the base, in the first month; the sheet raised the total to 5: the 2 more are of the month of the sheet,
+      // and the months add up to the semester (the screen showed 25 done in the semester and 0 in every month)
+      assert(again.target === 30 && again.done === 5 && again.manual === 2, `import discounts the CRM ${JSON.stringify([again.target, again.done, again.manual])}`);
+      assert(again.months.reduce((t, m) => t + m.done, 0) === again.done && again.months[0].done >= 2, `the months do not add up to the semester ${JSON.stringify(again.months.map(m => [m.month, m.done]))}`);
       // the team goals list does not show the polo semester
       assert(!(await http.get("/goals", auth())).data.some(g => g.id === goal.id), "polo goal leaked into the team goals");
     });
