@@ -288,7 +288,7 @@ const startAnthropicMock = () => {
       // the model denies a course the catalogue has and pushes the old one (a real conversation): the rules put it right
       if (/saber de rh/i.test(said2)) return turn("A Gestão de Recursos Humanos não está entre os cursos que oferecemos. Podemos explorar outras opções, como Direito, que você já conhece? Qual delas você prefere?", { intent: "other" });
       if (/nasa/i.test(said2)) return turn("Essa informação eu prefiro confirmar com a equipe para não te passar nada incorreto.", { intent: "unknown", pergunta_sem_resposta: "convênio com a Nasa" });
-      if (/vou pensar/i.test(said2)) return turn("Combinado! Fico no aguardo. 😊", { intent: "follow_up", retorno_em: "2026-12-01", motivo_retorno: "vai conversar com a família" });
+      if (/vou pensar/i.test(said2)) return turn("Combinado! Fico no aguardo. 😊", { intent: "follow_up", retorno_em: new Date(Date.now() + 864e5).toISOString().slice(0, 10), motivo_retorno: "vai conversar com a família" });
       if (/não tenho o histórico/i.test(said2)) return turn("Sem problema!", { intent: "other", tem_historico: false }, [{ type: "tool_use", id: `toolu_x${anthropic.requests.length}`, name: "escolher_resultado", input: { resultado: "sem_historico" } }]);
       return turn("Claro! Pode me contar mais?", { intent: "other" });
     }
@@ -5383,7 +5383,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT aiActive FROM Tickets WHERE id=${ticketOf(D)}`) === "1" && !/^done/.test(runOf(D)), "the conversation ended on the first 'vou pensar'");
       await say(D, "wamid.com-d4b", "não, é só isso", t => t.some(x => /Fico à disposição/.test(x)), "follow-up");
       await waitFor(() => leadStage(D) === stageName("follow_up") && /^done/.test(runOf(D)), 8000, "column 'Follow-up' and the run ended");
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(D)} AND title LIKE 'Retomar contato:%' AND dueAt >= '2026-11-30 12:00' AND dueAt < '2026-12-02 00:00'`)) === 1, `no follow-up task on the date the person gave: ${sql(`SELECT string_agg(title || ' @ ' || dueAt::text, ' | ') FROM LeadTasks WHERE leadId=${leadId(D)}`)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(D)} AND title LIKE 'Retomar contato:%' AND dueAt >= NOW() AND dueAt < NOW() + INTERVAL '2 days'`)) === 1, `no follow-up task on the date the person gave: ${sql(`SELECT string_agg(title || ' @ ' || dueAt::text, ' | ') FROM LeadTasks WHERE leadId=${leadId(D)}`)}`);
       assert(sql(`SELECT followUpReason FROM LeadCommercials WHERE leadId=${leadId(D)}`).includes("família"), "reason not kept");
       // two days later
       const sl = JSON.parse(sql(`SELECT slots FROM LeadCommercials WHERE leadId=${leadId(D)}`));
