@@ -10175,7 +10175,8 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadP} AND body LIKE 'Processo de vendas nesta conversa: faltou %Grade do curso%'`)) === 1, "the skipped steps are not in the history of the lead");
         assert(sql(`SELECT CONCAT(userId, '|', CASE WHEN updatedAt < NOW() - INTERVAL '30 hours' THEN 1 ELSE 0 END) FROM CopilotSnapshots WHERE ticketId=${P.t}`) === `${c1.id}|1`, "the picture of the process is not of the consultant on the day of the conversation");
         const c1Tok = (await http.post("/auth/login", { email: "trinta1@x.com", password: "senha123" })).data.token;
-        const me = (await http.get("/analytics/me/overview", { params: { range: "custom", from: "2020-01-01", to: "2099-12-31" }, ...asUser(c1Tok) })).data;
+        const week = n => new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+        const me = (await http.get("/analytics/me/overview", { params: { range: "custom", from: week(7), to: week(0) }, ...asUser(c1Tok) })).data;
         const grade = (me.process && me.process.steps || []).find(x => x.key === "grade");
         assert(me.process && me.process.conversations >= 1 && grade && grade.skipped >= 1 && grade.label === "Grade do curso", `Meu desempenho: the process ${JSON.stringify(me.process)}`);
         // the server's button: shows the number and, with "sim", puts its conversations back in the queue
