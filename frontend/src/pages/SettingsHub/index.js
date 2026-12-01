@@ -3,13 +3,14 @@ import Operations from "./Operations";
 import MetaTemplates from "./MetaTemplates";
 import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
+import CatalogBackup from "./CatalogBackup";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -52,6 +53,7 @@ const GROUPS = [
   { id: "email", section: "Sistema", label: "E-mail", icon: Mail, hint: "Conta que envia os e-mails", admin: true, system: true, keywords: "email e-mail envio smtp resend remetente gmail" },
   { id: "entregas", section: "Sistema", label: "Entregas e arquivos", icon: SlidersHorizontal, hint: "Mensagens interrompidas e acesso a arquivos", keywords: "entrega mensagem interrompida conferir arquivo revogar link" },
   { id: "retencao", section: "Sistema", label: "Retenção de dados", icon: Archive, hint: "Prazo para apagar conversas e áudios antigos", admin: true, system: true, keywords: "retenção lgpd apagar conversas áudios prazo dias simulação privacidade" },
+  { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
   { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, keywords: "erro falha tela navegador" },
 ];
 // old links (alerts, bookmarks) to groups that were renamed or merged
@@ -679,6 +681,7 @@ const SettingsHub = () => {
                 {current.id === "regras" && admin && <RegrasAcademicas />}
                 {current.id === "email" && system && <><Email /><EmailModels /></>}
                 {current.id === "retencao" && system && <DataRetention />}
+                {current.id === "backup" && system && <CatalogBackup />}
                 {current.id === "erros" && admin && <ErrosDeTela />}
               </SectionBoundary>
             )}

@@ -20,6 +20,7 @@ import { noteAutomation } from "./AutomationTrace";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { runFlowForTicket } from "../FlowServices/Runner";
 import { runCampaignFlow } from "../FlowServices/CampaignFlow";
+import { moveCampaignReply } from "../CampaignServices/ReplyNumber";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
 import { addActivity, changeStage } from "../CrmServices/LeadCore";
 import { applyToLead } from "../AiServices/Tools";
@@ -486,8 +487,17 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       return;
     }
     if (ticket.botReminderAt) await ticket.update({ botReminderAt: null });
+    // the answer to a campaign that continues on another number (by QR Code): the person is told, the conversation moves and the other
+    // number writes first; the bot or AI agent of the campaign, if any, talks there
+    const moved = await moveCampaignReply(ticket).catch(err => { logger.warn(`campaign reply move: ${err}`); return null; });
+    if (moved) {
+      trace(ticket, `a pessoa respondeu a uma campanha que atende em outro número: a conversa passou para a conexão ${moved.campaign.replyWhatsappId}`);
+      const there = await ShowTicketService(moved.ticketId);
+      if (await runCampaignFlow(there, body)) trace(there, "o bot ou agente de IA da campanha começou no número das respostas");
+      return;
+    }
     // the answer to a campaign with a bot: that bot qualifies the person (at any hour, ahead of the agent of the number)
-    if (await runCampaignFlow(ticket)) {
+    if (await runCampaignFlow(ticket, body)) {
       trace(ticket, "a pessoa respondeu a uma campanha com bot: o bot da campanha começou");
       return;
     }

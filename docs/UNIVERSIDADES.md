@@ -119,6 +119,7 @@ atendimento de sempre do número. Ele também é o bot de uma campanha (campo "B
 
 ## Bot de uma campanha
 
-No passo Envio da campanha, "Bot para quem responder" escolhe um fluxo publicado. Quem responder à campanha nos 7 dias seguintes, no número
-de onde ela saiu, entra nesse bot (`FlowServices/CampaignFlow.ts`, chamado em `RunInboundAutomation` antes do agente de IA e também fora do
+No passo Envio da campanha, "Quem atende as respostas" escolhe "Um bot (fluxo)" e um fluxo publicado (ou um agente de IA, veja
+`docs/AGENTE-COMERCIAL.md`, "Campanha: quem atende as respostas e em que número"). Quem responder à campanha nos 7 dias seguintes, no número
+de onde ela saiu (ou no número das respostas), entra nesse bot (`FlowServices/CampaignFlow.ts`, chamado em `RunInboundAutomation` antes do agente de IA e também fora do
 horário). Só uma vez por envio, nunca por cima de um fluxo em andamento e nunca depois que alguém da equipe já escreveu para a pessoa.

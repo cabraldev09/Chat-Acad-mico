@@ -13,7 +13,6 @@ import MessagesSquareIcon from "lucide-react/dist/esm/icons/messages-square";
 import PlugIcon from "lucide-react/dist/esm/icons/plug-2";
 import ContactIcon from "lucide-react/dist/esm/icons/contact";
 import ZapIcon from "lucide-react/dist/esm/icons/zap";
-import RotateCcwIcon from "lucide-react/dist/esm/icons/rotate-ccw";
 import FileTextIcon from "lucide-react/dist/esm/icons/file-text";
 import CalendarClockIcon from "lucide-react/dist/esm/icons/calendar-clock";
 import MegaphoneIcon from "lucide-react/dist/esm/icons/megaphone";
@@ -364,10 +363,6 @@ const MainListItems = (props) => {
         </>
       )}
       {<ListItemLink to="/crm/tarefas" primary="Tarefas" icon={<ListTodoIcon className="ico" />} collapsed={collapsed} adornment={tasksBadge} />}
-      {/* the leads that stopped or gave up, with the reason: to be tried again */}
-      {user.role !== "relacionamento" && user.role !== "tutor" && user.role !== "academico" && (
-        <ListItemLink to="/crm/recuperacao" primary="Recuperação" icon={<RotateCcwIcon className="ico" />} collapsed={collapsed} />
-      )}
       {/* proposals of a scholarship for someone who is not a lead of yours (a colleague's lead, a simulation) */}
       {["admin", "coordenacao", "consultor"].includes(user.profile === "admin" ? "admin" : user.role || "consultor") && (
         <ListItemLink to="/crm/propostas" primary="Propostas" icon={<FileTextIcon className="ico" />} collapsed={collapsed} />
@@ -450,7 +445,6 @@ const MainListItems = (props) => {
           primary="Estatísticas"
           icon={<BarChartIcon className="ico" />}
           collapsed={collapsed}
-          adornment={tasksBadge}
         />
       )}
       {["tutor", "academico"].includes(user.role) && !isManager(user) ? (

@@ -144,6 +144,9 @@ export const inputOf = async (reading: ConversationReading): Promise<ReadingInpu
 // the owner of a number hears once, when the copy of their phone is all read, what came out of it (no notice per lead)
 const tellOwner = async (userId: number | null): Promise<void> => {
   if (!userId) return;
+  // the notices of the reading in the bell are off (the owner decided, 01/12): the leads go to the funnel and to Tarefas quietly.
+  // A setting brings them back (readings_notices = true).
+  if ((await getSetting("readings_notices", "false")) !== "true") return;
   const left = await ConversationReading.count({ where: { kind: "importacao", userId, status: { [Op.in]: ["pendente", "reservada"] } } as any });
   if (left) return;
   const since = new Date(Number(await getSetting(`readings_notice_${userId}`, "0")) || 0);
@@ -165,9 +168,9 @@ const tellOwner = async (userId: number | null): Promise<void> => {
     level: urgent ? "warning" : "info",
     title: `Leitura do WhatsApp: ${leads} ${leads === 1 ? "lead" : "leads"}${parts.length ? ` (${parts.join(", ")})` : ""}`,
     body: by("esquecido")
-      ? "Comece pelos esquecidos: o cliente falou por último e ninguém respondeu. Cada situação tem uma aba em CRM, Recuperação."
-      : "Cada lead está no funil com o resumo da conversa. Cada situação tem uma aba em CRM, Recuperação.",
-    link: "/crm/recuperacao",
+      ? "Comece pelos esquecidos: o cliente falou por último e ninguém respondeu."
+      : "Cada lead está no funil com o resumo da conversa.",
+    link: "/crm",
     dedupeKey: `reading:${userId}:${Date.now()}`
   });
 };
