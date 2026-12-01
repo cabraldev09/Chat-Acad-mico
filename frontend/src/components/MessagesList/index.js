@@ -852,7 +852,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     // the text of the voice note (written down once by the transcription), for whoever can already read this conversation
     if (m.mediaType === "audio") {
       const pic = !m.fromMe && m.contact && m.contact.profilePicUrl;
-      const name = !m.fromMe && m.contact ? senderName(m.contact) : "";
+      // a voice note of the team shows the initials of who recorded it (the server sends the name of the author)
+      const name = m.fromMe ? (m.authorName || "") : m.contact ? senderName(m.contact) : "";
       return (
         <>
           <Audio

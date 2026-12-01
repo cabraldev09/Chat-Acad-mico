@@ -22,4 +22,20 @@ describe("desconectar um número por QR Code", () => {
     await safeLogout({ logout: async () => { order.push("logout"); } }, async () => { order.push("cleanup"); });
     expect(order).toEqual(["logout", "cleanup"]);
   });
+  it("pede ao WhatsApp para tirar o aparelho e espera a confirmação antes de fechar (antes: o celular continuava mostrando conectado)", async () => {
+    const { unlinkDevice } = await import("../../src/providers/WhatsApp/SafeLogout");
+    const calls: string[] = [];
+    const states = ["CONNECTED", "CONNECTED", "UNPAIRED"];
+    const page = { evaluate: async (fn: () => any) => { const src = String(fn); if (/triggerLogout/.test(src)) { calls.push("logout"); return undefined; } calls.push("state"); return states.shift(); } };
+    await expect(unlinkDevice(page, async () => undefined)).resolves.toBe(true);
+    expect(calls).toEqual(["logout", "state", "state", "state"]);
+    // the page goes back to the QR Code (context destroyed): also out
+    let n = 0;
+    const reloading = { evaluate: async () => { n += 1; if (n > 1) throw new Error("Execution context was destroyed"); } };
+    await expect(unlinkDevice(reloading, async () => undefined)).resolves.toBe(true);
+    // WhatsApp never confirms: gives up after the tries
+    const stuck = { evaluate: async () => "CONNECTED" };
+    await expect(unlinkDevice(stuck, async () => undefined, 3)).resolves.toBe(false);
+    await expect(unlinkDevice(null)).resolves.toBe(false);
+  });
 });

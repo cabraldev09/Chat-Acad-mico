@@ -60,7 +60,7 @@ import {
   WhatsappContextPayload
 } from "../../../handlers/handleWhatsappEvents";
 import { killLeftoverBrowsers } from "./browserProcesses";
-import { safeLogout } from "../SafeLogout";
+import { safeLogout, unlinkDevice } from "../SafeLogout";
 import { applyPuppeteerCompat } from "../PuppeteerCompat";
 import { forwardUnavailable } from "../ForwardFallback";
 
@@ -956,6 +956,10 @@ export const reconcileStatuses = async (): Promise<void> => {
   }
 };
 
+// WhatsApp Web no longer forwards by the module the library used (see ForwardFallback): the copy is sent the usual way, marked as
+// forwarded the same way WhatsApp marks it, so the phone of the contact shows "Encaminhada"
+const FORWARDED = { isForwarded: true, forwardingScore: 1 };
+
 const sendMessage = async (
   sessionId: number,
   to: string,
@@ -974,8 +978,9 @@ const sendMessage = async (
 
   const sentMessage = await wbot.sendMessage(to, body, {
     quotedMessageId: quotedMsgSerializedId,
-    linkPreview: options?.linkPreview
-  });
+    linkPreview: options?.linkPreview,
+    ...(options?.forwarded ? { extra: FORWARDED } : {})
+  } as any);
 
   return convertToProviderMessage(sentMessage);
 };
@@ -1027,6 +1032,7 @@ const sendMedia = async (
     mediaOptions.sendMediaAsDocument = options?.sendMediaAsDocument || true;
   }
 
+  if (options?.forwarded) (mediaOptions as any).extra = FORWARDED;
   const sentMessage = await wbot.sendMessage(to, messageMedia, mediaOptions);
   return convertToProviderMessage(sentMessage);
 };
@@ -1367,8 +1373,16 @@ const afterConnection = async (whatsapp: Whatsapp, copyHistory: boolean) => {
 
 // "desconectar" (see SafeLogout): whatever the logout of WhatsApp Web says, the browser is closed, the saved login is put aside (the next
 // start shows a new QR Code) and the number is marked as disconnected
-const logout = async (sessionId: number): Promise<void> =>
-  safeLogout(sessions.find(s => s.id === sessionId) || clients.get(sessionId) || null, async () => {
+const logout = async (sessionId: number): Promise<void> => {
+  const wbot: any = sessions.find(s => s.id === sessionId) || clients.get(sessionId) || null;
+  // unlink first and wait for WhatsApp to confirm, so the phone drops the device too (see unlinkDevice); the cleanup closes the browser
+  const unlink = wbot ? {
+    logout: async () => {
+      const done = await unlinkDevice(wbot.pupPage);
+      if (!done) logger.warn(`Session ${sessionId}: o WhatsApp Web não confirmou a saída; se o aparelho continuar no celular, remova por lá`);
+    }
+  } : null;
+  return safeLogout(unlink, async () => {
     loggedOut.delete(sessionId);
     removeSession(sessionId);
     reconnectAttempts.delete(sessionId);
@@ -1380,6 +1394,7 @@ const logout = async (sessionId: number): Promise<void> =>
       getIO().emit("whatsappSession", { action: "update", session: row });
     }
   }, m => logger.warn(`Session ${sessionId}: ${m}`));
+};
 
 // The id WhatsApp keeps for a message depends on how the chat is addressed (phone or internal id), so building it
 // by hand often misses. Fall back to searching the latest messages of the chat for the short id we store.
