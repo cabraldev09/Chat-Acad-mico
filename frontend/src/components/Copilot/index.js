@@ -42,6 +42,8 @@ const useStyles = makeStyles(theme => ({
   lineButton: { flex: "1 1 160px", minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "4px 2px", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-2, #475569)", textAlign: "left", "& b": { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, "&:focus-visible": { outline: "2px solid #0f766e", borderRadius: 6 } },
   count: { flex: "none", fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 999, background: "rgba(15,118,110,.1)", color: theme.palette.type === "dark" ? "#5eead4" : "#0f766e" },
   error: { padding: "10px 16px", fontSize: 12, display: "flex", gap: 12, alignItems: "center" },
+  // why the AI cannot suggest now (no key, limit reached, turned off): visible under the button, not only in a tooltip
+  aiNote: { padding: "4px 12px", fontSize: 12, lineHeight: 1.4, textAlign: "right", color: theme.palette.type === "dark" ? "#fcd34d" : "#92400e", background: "var(--surface-2, #f8fafc)", borderBottom: "1px solid var(--line, #e2e8f0)", overflowWrap: "anywhere" },
   // the emblem: a route with a small star (the way to the enrollment, guided)
   emblemStar: { position: "absolute", top: -3, right: -3, color: "#f59e0b" },
   // "Próximo passo" decided by the AI with the suggestion, under the bar
@@ -139,7 +141,16 @@ function Panel({ ticket }) {
     finally { if (alive.current) { setBusy(false); reload(); } }
   };
   // the AI writes the answer to the last message of the lead and it goes to the message box, to be read and edited before sending
+  // the button is never greyed out for a reason the person cannot see: a conversation not taken is taken first, one with the AI agent is
+  // taken back from it first, and what only the administrator can fix (key, limit, turned off) is said under the button and on the click
+  const withAi = !!ticket.aiActive;
+  const notTaken = !withAi && (!ticket.userId || ticket.status !== "open");
+  const suggestLabel = withAi ? "Tirar da IA e sugerir" : notTaken ? "Assumir e sugerir" : "Sugerir resposta";
+  const suggestHint = data.aiNote || (withAi ? "A IA para de responder, a conversa fica com você e a IA escreve uma sugestão" : notTaken ? "A conversa passa a ser sua e a IA escreve uma sugestão" : "A IA escreve a resposta para a última mensagem");
   const suggest = () => run(async () => {
+    if (data.aiNote) { toast.info(data.aiNote); return; }
+    if (withAi) await api.post(`/tickets/${ticket.id}/ai`, { active: false });
+    else if (notTaken) await api.post(`/tickets/${ticket.id}/claim`);
     const { data: result } = await api.post(`/tickets/${ticket.id}/suggest-reply`, {});
     if (!result.text) { toast.info(result.note || "Sem sugestão neste momento."); return; }
     if (alive.current) setNextStep(result.step || null);
@@ -179,8 +190,9 @@ function Panel({ ticket }) {
         {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
       {data.canManage && <IconButton size="small" title="Editar o processo da equipe" aria-label="Editar processo" onClick={() => setEditor(true)}><Settings2 size={17} /></IconButton>}
-      <Button variant="contained" size="small" className={c.primary} disabled={busy || !data.aiAvailable || !canSend} title={data.aiNote || (canSend ? "A IA escreve a resposta para a última mensagem" : "Assuma a conversa para responder")} aria-label="Sugerir resposta" startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <Workflow size={14} />} onClick={suggest}><span className={c.wide}>{busy ? "Aguarde…" : "Sugerir resposta"}</span></Button>
+      <Button variant="contained" size="small" className={c.primary} disabled={busy} title={suggestHint} aria-label={suggestLabel} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <Workflow size={14} />} onClick={suggest}><span className={c.wide}>{busy ? "Aguarde…" : suggestLabel}</span></Button>
     </div>
+    {data.aiNote && <div className={c.aiNote} role="status">{data.aiNote}</div>}
     <LinearProgress variant="determinate" value={required.length ? completed / required.length * 100 : 0} style={{ height: 2 }} aria-label="Progresso até a matrícula" />
     {nextStep && <div className={c.nextStep} role="status">
       <Sparkles size={14} aria-hidden="true" style={{ color: "#0f766e", flex: "none" }} />

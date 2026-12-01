@@ -524,8 +524,17 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 export const update = async (req: Request, res: Response): Promise<Response> => {
   const existing = await Proposal.findByPk(req.params.id);
   if (!existing) throw new AppError("ERR_NOT_FOUND", 404);
-  if (existing.status !== "draft") throw new AppError("ERR_PROPOSAL_ALREADY_SENT");
-  return res.json(present(await save(req, existing)));
+  // a sent proposal of a lead is part of its history (it is duplicated to change); an "avulsa" (not a lead's) that was already sent can
+  // be corrected in place by whoever made it, or by the management: the link shows the new values, and the change is recorded
+  const avulsa = !!existing.recipientName;
+  if (existing.status !== "draft" && !(avulsa && (isAdminReq(req) || existing.createdBy === uid(req)))) throw new AppError("ERR_PROPOSAL_ALREADY_SENT");
+  const wasSent = existing.status !== "draft";
+  const before = Number(existing.firstMonthly);
+  const saved = await save(req, existing);
+  if (wasSent && saved.leadId) {
+    await addActivity(saved.leadId, uid(req), "system", `Proposta avulsa #${saved.id} editada depois de enviada (mensalidade com bolsa de ${before.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} para ${Number(saved.firstMonthly).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})`).catch(() => undefined);
+  }
+  return res.json(present(saved));
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {

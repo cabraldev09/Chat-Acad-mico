@@ -65,28 +65,26 @@ const TaskAlert = () => {
   const [hiddenAt, setHiddenAt] = useState(() => {
     try { return Number(sessionStorage.getItem("taskAlertHidden") || 0); } catch (e) { return 0; }
   });
-  // the task screen is the list itself; the panels (CRM, statistics, my performance) already show these counts in their own cards
-  const repeated = ["/crm/tarefas", "/crm/painel", "/estatisticas", "/meu-desempenho", "/reports"].some((p) => location.pathname.startsWith(p));
-  if (!total || total <= hiddenAt || repeated) return null;
+  // a short line only where the work happens (Conversas and the funnel); the other screens have the menu badge and their own cards
+  const here = location.pathname.startsWith("/tickets") || location.pathname === "/crm";
+  if (!total || total <= hiddenAt || !here) return null;
   const late = overdue > 0 || triageLate > 0;
-  const evening = new Date().getHours() >= 16;
   const hide = () => {
     setHiddenAt(total);
     try { sessionStorage.setItem("taskAlertHidden", String(total)); } catch (e) { /* it just comes back */ }
   };
   const parts = [
-    overdue > 0 ? `${overdue} ${overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}` : null,
-    today > 0 ? `${today} ${today === 1 ? "tarefa" : "tarefas"} para hoje` : null,
-    triage > 0 ? `${triage} ${triage === 1 ? "lead novo" : "leads novos"} para conferir${triageLate > 0 ? ` (${triageLate} de dias anteriores)` : ""}` : null,
+    overdue > 0 ? `${overdue} ${overdue === 1 ? "atrasada" : "atrasadas"}` : null,
+    today > 0 ? `${today} para hoje` : null,
+    triage > 0 ? `${triage} ${triage === 1 ? "lead novo" : "leads novos"} para conferir` : null,
   ].filter(Boolean);
-  const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}` : parts[0];
-  const tail = triage > 0 ? `Informe se é lead ainda hoje${evening ? ", antes do dia fechar" : ""}.` : "Contatos combinados com os leads.";
+  const said = `Tarefas: ${parts.join(" · ")}`;
   return (
-    <Notice tone={late ? "danger" : "info"} icon={AlarmClock} title={`${said}. ${tail}`}
+    <Notice tone={late ? "danger" : "info"} icon={AlarmClock} title={said}
       action={overdue + today > 0 ? "Ver tarefas" : "Conferir leads"}
       onAction={() => history.push(overdue + today > 0 ? (overdue > 0 ? "/crm/tarefas?status=overdue" : "/crm/tarefas?status=today") : "/crm/painel")}
       onClose={hide}>
-      <b>{said}</b>. {tail}
+      <b>{said}</b>
     </Notice>
   );
 };

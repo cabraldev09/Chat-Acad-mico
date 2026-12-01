@@ -310,6 +310,8 @@ r.delete("/schedules/:id", isAuth, Schedule.remove);
 const salesStaff = campaignStaff;
 r.get("/campaigns", isAuth, salesStaff, Campaign.index);
 r.get("/campaigns/templates", isAuth, salesStaff, Campaign.templates);
+// the active AI agents a campaign can choose to answer who replies (name only)
+r.get("/campaigns/ai-agents", isAuth, salesStaff, Campaign.aiAgents);
 r.post("/campaigns", isAuth, salesStaff, Campaign.store);
 r.post("/campaigns/preflight", isAuth, salesStaff, Campaign.preflightDraft);
 // the offer of a recovery campaign, person by person, before the send (only the management sets an offer)

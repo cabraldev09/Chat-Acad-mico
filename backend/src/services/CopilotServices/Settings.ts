@@ -57,8 +57,10 @@ export const suggestionAgent = async (config: CopilotConfig, ticket: Ticket): Pr
   if (TUTORIA_SEGMENTS.includes(String(ticket.segment || ""))) return findAgentForTicket(ticket);
   return agentToQualify(ticket);
 };
+// only the suggestions asked count in the daily limits: the summary of the client (made by itself or by the button) and an attempt that
+// failed do not take the place of a real suggestion of the consultant
 export const quotaOf = async (config: CopilotConfig, userId: number, connectionId: number) => {
-  const where = { createdAt: { [Op.gte]: dayBounds().start, [Op.lte]: dayBounds().end } };
+  const where = { createdAt: { [Op.gte]: dayBounds().start, [Op.lte]: dayBounds().end }, kind: "suggestion", status: { [Op.ne]: "failed" } };
   const [total, user, connection] = await Promise.all([
     CopilotRequest.count({ where }), CopilotRequest.count({ where: { ...where, userId } }),
     CopilotRequest.count({ where: { ...where, whatsappId: connectionId } })
@@ -68,11 +70,20 @@ export const quotaOf = async (config: CopilotConfig, userId: number, connectionI
     connection: { used: connection, limit: rule.dailyLimit }, timezone: getAppTz(), resetsAt: dayBounds().end };
 };
 export const quotaExceeded = (quota: Awaited<ReturnType<typeof quotaOf>>): boolean => [quota.total, quota.user, quota.connection].some(x => x.limit > 0 && x.used >= x.limit);
+// which limit was reached, said to the consultant, and when it frees again (midnight of the day of the system)
+const LIMIT_NAMES: Array<["total" | "user" | "connection", string]> = [["user", "do consultor"], ["connection", "desta conexão"], ["total", "da equipe"]];
+export const quotaNote = (quota: Awaited<ReturnType<typeof quotaOf>>): string => {
+  const hit = LIMIT_NAMES.find(([k]) => quota[k].limit > 0 && quota[k].used >= quota[k].limit);
+  if (!hit) return "";
+  return `Limite diário ${hit[1]} atingido (${quota[hit[0]].limit} sugestões). Libera de novo à meia-noite. Até lá, use o processo e os textos prontos.`;
+};
 // Durable reservation under a database lock: parallel tabs, users and API workers share the same daily allowance.
 export const reserveSuggestion = async (config: CopilotConfig, ticket: Ticket, userId: number, contextKey: string, extra: { kind?: string; mode?: string | null } = {}): Promise<{ request: CopilotRequest; cached: boolean }> => sequelize.transaction(async transaction => {
   await sequelize.query("SELECT pg_advisory_xact_lock(918275)", { transaction });
   const previous = await CopilotRequest.findOne({ where: { ticketId: ticket.id, contextKey, configVersion: config.version }, transaction });
-  if (previous) return { request: previous, cached: true };
+  // an attempt that failed is not a result: the same message can be asked again (the failure did not count in the limits)
+  if (previous && previous.status === "failed") await previous.destroy({ transaction });
+  else if (previous) return { request: previous, cached: true };
   if (quotaExceeded(await quotaOf(config, userId, ticket.whatsappId))) throw new AppError("ERR_COPILOT_DAILY_LIMIT", 429);
   const recent = await CopilotRequest.findOne({ where: { userId, createdAt: { [Op.gt]: new Date(Date.now() - 4000) } }, transaction });
   if (recent) throw new AppError("ERR_TOO_MANY_REQUESTS", 429);
