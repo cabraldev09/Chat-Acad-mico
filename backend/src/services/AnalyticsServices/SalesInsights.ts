@@ -1,5 +1,6 @@
 import { logger } from "../../utils/logger";
 import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION, humanSent } from "./AnalyticsService";
+import { skippedSteps } from "./ProcessSummary";
 
 // one block that fails (an old row with broken JSON) leaves that block empty and is logged; the rest of the picture still comes
 const safe = (p: Promise<any[]>, what: string): Promise<any[]> => p.catch(err => { logger.warn(`Estatísticas do comercial (${what}): ${(err as Error).message}`); return []; });
@@ -11,6 +12,7 @@ const safe = (p: Promise<any[]>, what: string): Promise<any[]> => p.catch(err =>
 
 export interface StepDef { key: string; label: string; optional?: boolean }
 
+
 const AUDIO = `('audio', 'ptt')`;
 // a lead open in the same column for longer than this is "stopped" there
 export const STALL_DAYS = 7;
@@ -19,14 +21,8 @@ const n = (v: any): number => Number(v || 0);
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 const pct = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
 
-// which required steps a conversation skipped: a step not done while a later step of the process is done
-export const skippedSteps = (order: StepDef[], doneKeys: string[]): string[] => {
-  const done = new Set(doneKeys);
-  const required = order.filter(s => !s.optional);
-  let lastDone = -1;
-  required.forEach((s, i) => { if (done.has(s.key)) lastDone = i; });
-  return required.slice(0, Math.max(0, lastDone)).filter(s => !done.has(s.key)).map(s => s.key);
-};
+// which required steps a conversation skipped (one rule for every screen: ProcessSummary)
+export { skippedSteps };
 
 // Who skipped one step, with which lead and when: the conversations behind one line of "the steps most often skipped". "When" is
 // the last time the process of that conversation changed (what the system records), the most recent first. Only names: no phone.

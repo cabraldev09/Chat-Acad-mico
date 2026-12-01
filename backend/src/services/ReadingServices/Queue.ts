@@ -221,7 +221,11 @@ export const completeReading = async (id: number, answerText: string, by: { who:
       // still deciding but quiet for days with the consultant's last word: applyImport put it in "Parados" (a follow-up), not "qualificado"
       const categoria = done.action === "recuperar" && answer.situation === "em_andamento" && lastFromMe ? "follow_up"
         : ["andamento", "recuperar"].includes(done.action) ? categoryOf(answer, lastFromMe) : null;
-      result = { ...answer, action: done.action, ...(categoria ? { categoria } : {}) };
+      // what of the sales process this conversation did and skipped, from its facts (no AI): Estatísticas, Meu desempenho, the lead's history
+      const processo = answer.isLead && done.leadId && done.action !== "nao_lead"
+        ? await (await import("./Process")).recordProcess(reading).catch(err => { logger.warn(`Leitura #${reading.id}: processo: ${(err as Error).message}`); return null; })
+        : null;
+      result = { ...answer, action: done.action, ...(categoria ? { categoria } : {}), ...(processo ? { processo } : {}) };
       if (done.leadId && !reading.leadId) reading.set({ leadId: done.leadId });
     } else if (reading.kind === "resultado") {
       const { knownOutcome } = await import("./Outcome");
