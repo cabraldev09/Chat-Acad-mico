@@ -85,13 +85,17 @@ describe("leitura das conversas: o resumo por consultor", () => {
     expect(readRowOf(1, 10, "{quebrado", false)).toBe(null);
     expect(readRowOf(1, 10, null, false)).toBe(null);
     expect(readRowOf(1, 10, kept("em_andamento", null), true)!.enrolled).toBe(true);
-    expect(readRowOf(1, 10, kept("matriculado", null), false)!.enrolled).toBe(true);
+    // the reading never enrolls: "matriculado" without the enrollment confirmed in the CRM is an enrollment to confirm, not a sale
+    expect(readRowOf(1, 10, kept("matriculado", null), false)).toMatchObject({ enrolled: false, toConfirm: true });
+    expect(readRowOf(1, 10, kept("matriculado", null), true)).toMatchObject({ enrolled: true, toConfirm: false });
   });
 
   it("as contas: conversão, médias, porcentagens, transferências, pontos a melhorar e por que não converteu", () => {
     const rows = [
-      // enrolled, evaluated
-      readRowOf(1, 1, kept("matriculado", ev({ tecnica: 9, persuasao: 8, negociacao: 8, ortografia: 10, agilidade: 9, enviou_grade: true, apresentou_proposta: true, fez_followup: true, transferencia: false, melhorar: ["followup"], por_que_nao_converteu: "" })), false),
+      // enrolled (confirmed in the CRM), evaluated
+      readRowOf(1, 1, kept("matriculado", ev({ tecnica: 9, persuasao: 8, negociacao: 8, ortografia: 10, agilidade: 9, enviou_grade: true, apresentou_proposta: true, fez_followup: true, transferencia: false, melhorar: ["followup"], por_que_nao_converteu: "" })), true),
+      // the reading says enrolled, nobody confirmed it yet: not a sale, not a "why it did not convert" either
+      readRowOf(1, 5, kept("matriculado", null), false),
       // gave up for the price
       readRowOf(1, 2, kept("desistiu", ev({ tecnica: 5, melhorar: ["apresentar_bolsa", "tratar_objecao"], por_que_nao_converteu: "Achou caro" }), { objection: "preco" }), false),
       // stopped answering, a transfer
@@ -100,7 +104,7 @@ describe("leitura das conversas: o resumo por consultor", () => {
       readRowOf(1, 4, kept("em_andamento", null), false)
     ].filter(Boolean) as any[];
     const c = coachingOf(1, "Ana", rows);
-    expect(c).toMatchObject({ userId: 1, name: "Ana", read: 4, evaluated: 3, enrolled: 1, conversion: 25 });
+    expect(c).toMatchObject({ userId: 1, name: "Ana", read: 5, evaluated: 3, enrolled: 1, toConfirm: 1, conversion: 20 });
     // tecnica: (9 + 5 + 4) / 3 = 6; persuasao: (8 + 4) / 2 = 6 (the null is no evidence, not a zero)
     expect(c.notes.tecnica).toEqual({ avg: 6, n: 3 });
     expect(c.notes.persuasao).toEqual({ avg: 6, n: 2 });

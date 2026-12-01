@@ -307,7 +307,7 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
   // proposals and enrollments (the same wonAt rule as the goals)
   (await rows(`SELECT createdBy AS userId, COUNT(*) AS n FROM Proposals WHERE createdBy IN (:ids) AND sentAt BETWEEN :from AND :to GROUP BY createdBy`, rep)).forEach(r => set(r, "proposalsSent"));
   (await rows(`SELECT createdBy AS userId, COUNT(*) AS n FROM Proposals WHERE createdBy IN (:ids) AND viewedAt BETWEEN :from AND :to GROUP BY createdBy`, rep)).forEach(r => set(r, "proposalsViewed"));
-  (await rows(`SELECT userId, COUNT(*) AS n FROM (SELECT ownerId AS userId FROM Leads WHERE ownerId IN (:ids) AND wonAt BETWEEN :from AND :to AND isHistorical = false UNION ALL SELECT ownerId AS userId FROM LeadEnrollments WHERE ownerId IN (:ids) AND enrolledAt BETWEEN :from AND :to) w GROUP BY userId`, rep)).forEach(r => set(r, "enrollments"));
+  (await rows(`SELECT userId, COUNT(*) AS n FROM (SELECT l.ownerId AS userId FROM Leads l WHERE l.ownerId IN (:ids) AND l.wonAt BETWEEN :from AND :to AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION} UNION ALL SELECT e.ownerId AS userId FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId WHERE e.ownerId IN (:ids) AND e.enrolledAt BETWEEN :from AND :to AND ${LEAD_IN_INSTITUTION}) w GROUP BY userId`, rep)).forEach(r => set(r, "enrollments"));
 
   // time to the first contact: leads created in the period, by whoever answers them (the owner of the open conversation, or of the lead while nobody has it).
   // Only a HUMAN contact counts: the first message the person sent in the conversation (or the first thing they logged on the lead), never the robot's greeting.
@@ -350,7 +350,7 @@ export const computeSeries = async (userIds: number[], period: Period): Promise<
     `SELECT hm.authorUserId AS userId, ${dayOf("hm.createdAt")} AS day, COUNT(*) AS m, COUNT(DISTINCT hm.ticketId) AS a, COUNT(DISTINCT t.contactId) AS p ${humanSent()} GROUP BY hm.authorUserId, day`,
     rep
   );
-  const won = await rows(`SELECT userId, day, COUNT(*) AS n FROM (SELECT ownerId AS userId, ${dayOf("wonAt")} AS day FROM Leads WHERE ownerId IN (:ids) AND wonAt BETWEEN :from AND :to AND isHistorical = false UNION ALL SELECT ownerId AS userId, ${dayOf("enrolledAt")} AS day FROM LeadEnrollments WHERE ownerId IN (:ids) AND enrolledAt BETWEEN :from AND :to) w GROUP BY userId, day`, rep);
+  const won = await rows(`SELECT userId, day, COUNT(*) AS n FROM (SELECT l.ownerId AS userId, ${dayOf("l.wonAt")} AS day FROM Leads l WHERE l.ownerId IN (:ids) AND l.wonAt BETWEEN :from AND :to AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION} UNION ALL SELECT e.ownerId AS userId, ${dayOf("e.enrolledAt")} AS day FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId WHERE e.ownerId IN (:ids) AND e.enrolledAt BETWEEN :from AND :to AND ${LEAD_IN_INSTITUTION}) w GROUP BY userId, day`, rep);
   const days: string[] = [];
   for (let d = dayBounds(period.from).start; d.getTime() <= period.end.getTime(); d = shiftDays(d, 1)) days.push(iso(d));
   for (const id of userIds) {
@@ -466,15 +466,45 @@ export const totalsOf = (bundles: ConsultantBundle[]): Record<string, number | n
   return total;
 };
 
-export const byPolo = async (bundles: ConsultantBundle[]): Promise<Array<{ poloId: number; name: string; consultants: number; totals: Record<string, number | null> }>> => {
+// THE TEAM COUNTED AS ONE: a conversation, a person or a lead worked by two consultants is one for the team (the sum of each one's counts
+// counted it twice). The same rules of computeMetrics, without the split by person.
+export const teamDistinct = async (userIds: number[], period: Period): Promise<Record<string, number>> => {
+  if (!userIds.length) return {};
+  const rep = { ids: userIds, from: period.start, to: period.end };
+  const sends = humanSent();
+  const [a] = await rows(`SELECT COUNT(DISTINCT hm.ticketId) AS attendances, COUNT(DISTINCT t.contactId) AS people ${sends}`, rep);
+  const [r] = await rows(
+    `SELECT COUNT(DISTINCT hm.ticketId) AS n ${sends}
+       AND EXISTS (SELECT 1 FROM Messages m0 WHERE m0.ticketId = hm.ticketId AND m0.createdAt < hm.createdAt - INTERVAL '7 days')
+       AND NOT EXISTS (SELECT 1 FROM Messages m1 WHERE m1.ticketId = hm.ticketId AND m1.id <> hm.id AND m1.createdAt < hm.createdAt AND m1.createdAt >= hm.createdAt - INTERVAL '7 days')`,
+    rep
+  );
+  const [w] = await rows(
+    `SELECT COUNT(*) AS n FROM (SELECT wl.id AS leadId ${sends.replace("JOIN Tickets t ON t.id = hm.ticketId", "JOIN Tickets t ON t.id = hm.ticketId JOIN Leads wl ON wl.contactId = t.contactId")}
+     UNION SELECT p.leadId FROM Proposals p WHERE p.createdBy IN (:ids) AND p.sentAt BETWEEN :from AND :to AND p.leadId IS NOT NULL
+     UNION SELECT a.leadId FROM LeadActivities a WHERE a.userId IN (:ids) AND a.createdAt BETWEEN :from AND :to
+       AND a.type NOT IN ('system', 'reopened', 'stage', 'task', 'note', 'assumed', 'sla', 'process_at_enroll')) x`,
+    rep
+  );
+  return { attendances: Number(a?.attendances || 0), peopleContacted: Number(a?.people || 0), reactivated: Number(r?.n || 0), leadsWorked: Number(w?.n || 0) };
+};
+
+// the totals of a group: the sums of each one, with what two people may share counted once (teamDistinct)
+export const groupTotals = async (bundles: ConsultantBundle[], period: Period): Promise<Record<string, number | null>> => {
+  const total = { ...totalsOf(bundles), ...(await teamDistinct(bundles.map(b => b.user.id), period)) };
+  total.conversion = (total.leadsWorked as number) > 0 ? Math.round(((total.enrollments as number) / (total.leadsWorked as number)) * 1000) / 10 : null;
+  return total;
+};
+
+export const byPolo = async (bundles: ConsultantBundle[], period?: Period): Promise<Array<{ poloId: number; name: string; consultants: number; totals: Record<string, number | null> }>> => {
   if (!bundles.length) return [];
   const members = await PoloMember.findAll({ where: { userId: bundles.map(b => b.user.id) }, attributes: ["poloId", "userId"] });
   const polos = await Polo.findAll({ where: { id: [...new Set(members.map(m => m.poloId))] }, attributes: ["id", "name"] });
-  return polos.map(p => {
+  return Promise.all(polos.map(async p => {
     const ids = new Set(members.filter(m => m.poloId === p.id).map(m => m.userId));
     const list = bundles.filter(b => ids.has(b.user.id));
-    return { poloId: p.id, name: p.name, consultants: list.length, totals: totalsOf(list) };
-  });
+    return { poloId: p.id, name: p.name, consultants: list.length, totals: period ? await groupTotals(list, period) : totalsOf(list) };
+  }));
 };
 
 export interface Alert { level: "high" | "medium" | "low"; userId: number; name: string; code: string; text: string; link: string }

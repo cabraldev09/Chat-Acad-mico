@@ -9881,11 +9881,11 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === leadA), "another consultant sees the forgotten of someone else");
       assert((await http.post(`/leads/${d[0]}/recovery`, { action: "voltar" }, asUser(otherTok))).status === 403, "another consultant acted on the lead");
       // "Como você atende": the evaluation each reading wrote, added up per consultant. Ana was read without it (as before this existed):
-      // 6 leads read (Quel too, without evaluation), 4 evaluated, 2 enrolled (Bia and Caio). The consultant sees only themself.
+      // 6 leads read (Quel too, without evaluation), 4 evaluated, none enrolled: Bia and Caio are only "to confirm" (the reading never enrolls). The consultant sees only themself.
       const coachMine = (await http.get("/analytics/reading-coaching", { params: { userId: 1 }, ...asUser(uTok) })).data;
       assert(coachMine.scope === "mine" && coachMine.team === null && coachMine.consultants.length === 1 && coachMine.consultants[0].userId === u.id, `the consultant saw someone else ${JSON.stringify(coachMine).slice(0, 300)}`);
       const cm = coachMine.consultants[0];
-      assert(cm.read === 6 && cm.evaluated === 4 && cm.enrolled === 2 && cm.conversion === 33.3, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
+      assert(cm.read === 6 && cm.evaluated === 4 && cm.enrolled === 0 && cm.toConfirm === 2 && cm.conversion === 0, `the counts of the evaluation ${JSON.stringify(cm).slice(0, 400)}`);
       assert(cm.notes.tecnica.avg === 7 && cm.notes.persuasao.avg === 6 && cm.notes.negociacao.avg === 6 && cm.notes.ortografia.avg === 8.3 && cm.notes.agilidade.avg === 6.5, `the notes ${JSON.stringify(cm.notes)}`);
       assert(cm.sentGrade.pct === 50 && cm.sentProposal.pct === 75 && cm.followUp.pct === 50, `the rates ${JSON.stringify([cm.sentGrade, cm.sentProposal, cm.followUp])}`);
       assert(cm.transfers === 1 && cm.showedCompletion.pct === 0 && cm.showedSubjects.pct === 0, `the transfers ${JSON.stringify([cm.transfers, cm.showedCompletion, cm.showedSubjects])}`);
@@ -10105,8 +10105,10 @@ const postMeta = (id, payload, secret, badSig) => {
         const again = await http.post("/analytics/coaching/run", {}, auth());
         assert(again.status === 200 && !sql(`SELECT COUNT(*) FROM ConsultantReviews WHERE ticketId=${ticketId}`).startsWith("2"), "the same conversation was read twice");
         // with enough conversations the training appears for the management, in the alerts and in the commercial view
-        for (let i = 0; i < 5; i += 1) sql(`INSERT INTO ConsultantReviews (userId, ticketId, day, objections, difficulties, skipped, createdAt, updatedAt) VALUES (${u.id}, ${ticketId}, '2000-01-0${i + 1}', '[{"type":"preco","handled":false}]', '[]', '[]', NOW(), NOW())`);
-        const coach = await http.get("/analytics/coaching?range=week", auth());
+        const pvhDayAgo = n => new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+        // the reviews count by the day they are about (ConsultantReviews.day): five other days of the last week
+        for (let i = 0; i < 5; i += 1) sql(`INSERT INTO ConsultantReviews (userId, ticketId, day, objections, difficulties, skipped, createdAt, updatedAt) VALUES (${u.id}, ${ticketId}, '${pvhDayAgo(i + 1)}', '[{"type":"preco","handled":false}]', '[]', '[]', NOW(), NOW())`);
+        const coach = await http.get("/analytics/coaching", { params: { range: "custom", from: pvhDayAgo(6), to: pvhDayAgo(0) }, ...auth() });
         const mine = coach.status === 200 && coach.data.consultants.find(c => c.userId === u.id);
         assert(mine && mine.items.some(it => it.kind === "objection" && it.key === "preco"), `coaching ${coach.status} ${JSON.stringify(mine)}`);
         const team = (await http.get("/analytics/team?range=today", auth())).data;
