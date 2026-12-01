@@ -220,6 +220,29 @@ Quando a pessoa responde, em até 7 dias e com a oferta valendo, o sistema age *
   - se faltar a forma de ingresso, a proposta fica em rascunho e a tarefa pede que o consultor envie.
 - **Consultor:** o sistema manda a oferta na hora (`offerIntro`), e a conversa volta ao consultor, com uma tarefa.
 
+## Campanha: quem atende as respostas e em que número (`CampaignServices/AgentFlow.ts`, `ReplyNumber.ts`)
+No passo **Envio** da campanha (API oficial ou QR Code), "Quem atende as respostas" tem três opções:
+- **Ninguém (a equipe responde):** a resposta segue o atendimento de sempre do número.
+- **Um bot (fluxo):** um fluxo publicado de Chatbot e fluxos (`flowId`).
+- **Um agente de IA:** um agente ativo da mesma universidade da conexão de envio (`aiAgentId`) e "O que ele deve fazer" (`aiInstructions`,
+  até 600 caracteres). O servidor guarda um fluxo interno da campanha (`ChatFlows.kind = 'campaign'`, que não aparece em Chatbot e fluxos)
+  com uma Etapa com IA: o agente, o objetivo da campanha e as instruções. Ele responde a própria mensagem da pessoa. Tirar o agente
+  despublica esse fluxo. Agente inativo ou de outra universidade: `ERR_CAMPAIGN_AI_AGENT`. A lista de agentes vem de `GET /campaigns/ai-agents`.
+
+Bot e agente valem para quem responder nos 7 dias seguintes, uma vez por envio (`FlowServices/CampaignFlow.ts`). Só uma mensagem escrita
+por uma pessoa da equipe depois do envio deixa o bot de fora; avisos do sistema não contam.
+
+**Atender as respostas em outro número (opcional, `replyWhatsappId`):** só número por QR Code, da mesma universidade e que a pessoa pode
+usar. Número oficial é recusado (`ERR_CAMPAIGN_REPLY_OFFICIAL`), porque ele só escreve primeiro com um modelo aprovado. O mesmo número do
+envio também é recusado (`ERR_CAMPAIGN_REPLY_SAME`). Quando alguém responde no número de envio, nos 7 dias seguintes:
+1. recebe ali "Vamos continuar a conversa pelo nosso outro número. Já te chamamos por lá.";
+2. a conversa passa para o outro número, com o histórico (`TicketServices/TutorNumber.moveConversation`, o mesmo da tutoria);
+3. o outro número escreve "Oi, {primeiro nome}! Continuando por aqui.". É resposta a quem acabou de escrever, então não é barrada como
+   contato frio, mas passa pelo envio normal (descadastro e ritmo do número valem);
+4. o bot ou agente da campanha, se houver, conversa no número novo.
+
+Isso acontece uma vez por envio. Quem pediu SAIR não é movido. A troca fica registrada na conversa ("envio nº ...").
+
 ## Simulador de leads (`backend/scripts/lead-sim`)
 
 Para testar o processo com conversas inteiras, sem WhatsApp e sem gastar com o provedor de IA:

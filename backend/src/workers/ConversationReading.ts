@@ -38,14 +38,14 @@ export const readingRound = async (): Promise<void> => {
     }
     const run = await runLocalReadings();
     // stopped with no key of AI and conversations waiting: the management hears it once a day (before, it stayed quiet and Recuperação empty)
-    if (run.reason === "no_api_key" && (await getSetting("readings_nokey_day", "")) !== today) {
+    if (run.reason === "no_api_key" && (await getSetting("readings_notices", "false")) === "true" && (await getSetting("readings_nokey_day", "")) !== today) {
       await setSetting("readings_nokey_day", today);
       const { notify, managerIds } = await import("../services/NotificationServices/Notify");
       await notify(await managerIds(), {
         kind: "reading",
         level: "warning",
         title: "Leitura das conversas parada: falta a chave da IA",
-        body: "As conversas copiadas do WhatsApp esperam a leitura. Cadastre a chave em um agente de IA para os leads aparecerem no funil e em Recuperação.",
+        body: "As conversas copiadas do WhatsApp esperam a leitura. Cadastre a chave em um agente de IA para os leads aparecerem no funil.",
         link: "/ai-agents",
         dedupeKey: `reading-nokey:${today}`
       });

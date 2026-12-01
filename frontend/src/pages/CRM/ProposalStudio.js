@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import {
   Dialog, IconButton, Button, TextField, MenuItem, Typography, makeStyles, Collapse, FormControlLabel, Switch,
@@ -8,6 +8,8 @@ import { Autocomplete } from "@material-ui/lab";
 import { X, Save, Download, SendHorizonal, ChevronDown, SlidersHorizontal, Type, Plus, Trash2, GraduationCap, Wallet, Copy, MessageSquare, CalendarClock, Lock, Check, CopyPlus, FilePlus2, AlertTriangle } from "lucide-react";
 
 import api from "../../services/api";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isManager } from "../../utils/access";
 import toastError from "../../errors/toastError";
 import { termLabel } from "./LeadFields";
 import { CurrencyField } from "../../components/MaskedFields";
@@ -166,6 +168,7 @@ export const toParams = (f) => {
 };
 
 const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) => {
+  const { user } = useContext(AuthContext);
   // a proposal "avulsa" has no lead: only the name of the person (it goes in the conversation open on screen, or as a link)
   const standalone = !lead.id;
   const who = standalone
@@ -460,7 +463,10 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
   const copyText = async (text, what) => {
     try { await navigator.clipboard.writeText(text); toast.success(`${what} copiado. Cole no WhatsApp.`); } catch (e) { toast.error("Não consegui copiar. Selecione o texto e copie manualmente."); }
   };
-  const locked = saved && saved.status !== "draft";
+  // a sent "avulsa" (not a lead's) is edited in place by whoever made it or by the management; a lead's sent proposal is duplicated
+  const sent = !!saved && saved.status !== "draft";
+  const editableSent = sent && !!saved.recipientName && (isManager(user) || Number(saved.createdBy) === Number(user && user.id));
+  const locked = sent && !editableSent;
   const dirty = !!f && !locked && cleanSnap !== null && snapOf() !== cleanSnap;
   const tryClose = () => { if (dirty) setLeaveOpen(true); else onClose(); };
   const course = courses.find((c) => c.id === courseId);
@@ -488,7 +494,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
       <div className={classes.top}>
         <IconButton onClick={tryClose} aria-label="Fechar"><X /></IconButton>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className={classes.title}>{saved ? `Proposta #${saved.id}` : "Nova proposta"}{saved ? (locked ? " · enviada" : " · rascunho") : ""}</div>
+          <div className={classes.title}>{saved ? `Proposta #${saved.id}` : "Nova proposta"}{saved ? (sent ? (editableSent ? " · enviada (pode editar)" : " · enviada") : " · rascunho") : ""}</div>
           <Typography variant="body2" color="textSecondary" noWrap>{lead.name}{institution ? ` · ${institution.name}` : ""}{lead.affiliate ? ` · indicado pelo afiliado ${lead.affiliate.name}` : ""}</Typography>
         </div>
         {locked && <Button variant="outlined" size="small" startIcon={<CopyPlus size={15} />} disabled={!!busy} onClick={duplicate}>Duplicar para editar</Button>}

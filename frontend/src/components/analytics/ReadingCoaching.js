@@ -122,7 +122,7 @@ const WhyNot = ({ items }) => (!items || !items.length ? <EmptyNote>Todas as con
 const OldNote = ({ c, manager }) => (c && c.read > c.evaluated ? (
   <div className="gv-card" role="note" style={{ flexDirection: "row", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
     <span style={{ flex: 1, minWidth: 0 }}>
-      {num(c.evaluated)} de {num(c.read)} conversas já avaliadas. As outras foram lidas antes da avaliação existir; use "Ler de novo" na Recuperação para avaliar as antigas{manager ? " (cada leitura gasta IA)" : ""}.
+      {num(c.evaluated)} de {num(c.read)} conversas já avaliadas. As outras foram lidas antes da avaliação existir e são avaliadas quando forem lidas de novo.
     </span>
   </div>
 ) : null);

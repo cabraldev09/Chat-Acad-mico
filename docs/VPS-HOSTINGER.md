@@ -3,14 +3,17 @@
 O site continua na Vercel e o banco no Supabase. A VPS só roda a API: webhooks da Meta e do Resend, tempo real e rotinas.
 
 A Vercel publica só o `main` (`frontend/vercel.json`, `git.deploymentEnabled`). Branches de PR não geram prévia, porque o plano gratuito aceita 100 publicações por dia e as prévias esgotavam o limite, travando a publicação do `main`. A tela de cada PR é conferida pelo teste `telas` do CI.
-Trocar de servidor não apaga conversas nem leads, porque eles ficam no banco. Ficam para trás os arquivos enviados nas
-conversas (fotos e documentos guardados na VPS antiga) e as sessões de WhatsApp por QR.
+Trocar de servidor não apaga conversas nem leads, porque eles ficam no banco. Ficam para trás, se não forem copiados, os arquivos
+do volume `/data` (fotos e documentos das conversas, PDFs das grades, prints dos cursos, documentos das fichas, certificado da Efí) e
+as sessões de WhatsApp por QR. O passo a passo completo, com o que levar e em que ordem, está em `docs/MIGRACAO.md`.
 
 ## 1. Comprar
 - Na Hostinger, escolha VPS **KVM 1** ou **KVM 2**. Prefira o período de 12 ou 24 meses: no plano mensal a renovação dobra de preço.
 - **Localização: Brasil (São Paulo).**
 - **Sistema: Ubuntu 24.04**, sem painel.
-- **Backups automáticos:** desnecessários, porque o banco fica no Supabase.
+- **Backups automáticos:** necessários. O banco fica no Supabase, mas os arquivos do volume `/data` (anexos das conversas, grades,
+  fichas, certificado da Efí, sessões do WhatsApp) e o `.env` com o `JWT_SECRET` ficam só no servidor. Ative o backup da Hostinger ou,
+  no mínimo, o `deploy/vps/backup.sh` com cópia externa (`.backup.env`). Veja `docs/MIGRACAO.md`.
 - Anote o **IP** e a **senha de root**.
 
 ## 2. Antes de instalar
@@ -40,7 +43,8 @@ No fim ele mostra a linha para `deploy/vps/known_hosts`.
 2. **Vercel:** em `VITE_BACKEND_URL`, coloque `https://NOVO-ENDERECO/` (com a barra) e faça **Redeploy**.
 3. **Meta** (developers.facebook.com → WhatsApp → Configuração): na URL de retorno, use `https://NOVO-ENDERECO/webhooks/meta/<id da conexão>`.
 4. **Resend → Webhooks:** o endpoint passa a ser `https://NOVO-ENDERECO/webhooks/resend`.
-5. **No Chat, digite de novo as chaves salvas.** Elas são cifradas com o `JWT_SECRET` do servidor, então as do servidor antigo não abrem:
+5. **Se o `JWT_SECRET` mudou, digite de novo no Chat as chaves salvas.** Elas são cifradas com o `JWT_SECRET` do servidor, então com
+   outro valor as do servidor antigo não abrem (os documentos das fichas também não). Usar o mesmo `JWT_SECRET` evita este passo:
    - token, App Secret e Verify Token da conexão API Oficial;
    - chave e segredo do webhook do Resend;
    - chaves de IA;

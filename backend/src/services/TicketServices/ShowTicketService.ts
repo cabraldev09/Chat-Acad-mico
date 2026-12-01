@@ -29,7 +29,8 @@ const ShowTicketService = async (id: string | number): Promise<Ticket> => {
       {
         model: Whatsapp,
         as: "whatsapp",
-        attributes: ["name", "channel", "businessHours"]
+        // ownerId and aiFirst: a personal number (by QR Code) where the AI agent cannot take the conversation ("IA qualificar" is hidden)
+        attributes: ["name", "channel", "businessHours", "ownerId", "aiFirst"]
       },
       {
         model: Tag,

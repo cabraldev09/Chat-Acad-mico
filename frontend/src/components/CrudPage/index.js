@@ -106,7 +106,7 @@ const defaultValueFor = (f) => {
 
 /*
  fields: [{ name, label, type: text|textarea|number|select|switch|datetime|password|color|multiselect,
-            options: [{value,label}], required, helper, multiline rows, hideOn: (values)=>bool }]
+            options: [{value,label}], required, helper, multiline rows, hideOn: (values)=>bool, invalid: (value, values)=>bool }]
  columns: [{ header, field | render(row) }]
 */
 const CrudPage = ({
@@ -200,7 +200,9 @@ const CrudPage = ({
     setOpen(true);
   };
 
-  const missing = (names) => fields.find((f) => (!names || names.includes(f.name)) && f.required && !(f.hideOn && f.hideOn(values)) && ["", undefined, null].includes(values[f.name]));
+  // a required field left empty, or a field that says it is incomplete (invalid(value, values), for a custom field with parts)
+  const missing = (names) => fields.find((f) => (!names || names.includes(f.name)) && !(f.hideOn && f.hideOn(values))
+    && ((f.required && ["", undefined, null].includes(values[f.name])) || (f.invalid && f.invalid(values[f.name], values))));
   const buildPayload = () => {
     let payload = { ...values };
     Object.keys(payload).forEach((k) => k.endsWith("__label") && delete payload[k]);

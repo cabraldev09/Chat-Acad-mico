@@ -46,8 +46,22 @@ export const moveToTutorNumber = async (ticketId: number, whatsappId: number, tu
   const to = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "name"] });
   if (!tutor || !to) return null;
   const note = `Conversa do número oficial passou para a tutoria no WhatsApp de ${tutor.name} (conexão ${to.name}).`;
-  // one move at a time for this conversation (two transfers at once must not leave two conversations on the tutor's number), and
-  // the conversation the student already has there, live or closed, is the one that continues (never a second one beside it)
+  return moveConversation(ticketId, whatsappId, { userId: tutor.id, actorId, queueId, note });
+};
+
+// Moves a conversation to another number of WhatsApp (the same phone of the person): with a person (userId) it is theirs and open, the robots
+// stay out; without one it waits on the new number (pending) and the automation of the conversation is kept. When the person already has a
+// conversation there, that one continues and this one is closed, each with a note saying where the other one is.
+export const moveConversation = async (
+  ticketId: number,
+  whatsappId: number,
+  opts: { userId: number | null; actorId: number | null; queueId?: number | null; note: string }
+): Promise<Ticket | null> => {
+  const { userId, actorId, queueId, note } = opts;
+  // with a person the conversation is theirs (no robot answers); without one it waits on the new number as it was
+  const owned = userId ? { userId, status: "open", aiActive: false, chatbotNodeId: -1 } : { userId: null, status: "pending", chatbotNodeId: -1 };
+  // one move at a time for this conversation (two transfers at once must not leave two conversations on the target number), and
+  // the conversation the person already has there, live or closed, is the one that continues (never a second one beside it)
   // the database is loaded only here: the pure helpers of this file are unit tested without a database configuration
   const { default: sequelize } = await import("../../database");
   const result = await sequelize.transaction(async transaction => {
@@ -59,14 +73,16 @@ export const moveToTutorNumber = async (ticketId: number, whatsappId: number, tu
       (await Ticket.findOne({ where: { contactId: ticket.contactId, whatsappId, status: "closed", isHistorical: false, id: { [Op.ne]: ticket.id } } as any, order: [["updatedAt", "DESC"]], transaction, lock: transaction.LOCK.UPDATE }));
     if (other) {
       const wasClosed = other.status === "closed";
-      await other.update({ userId: tutor.id, status: "open", ...(queueId ? { queueId } : {}), aiActive: false, chatbotNodeId: -1, ...(wasClosed ? { closedAt: null } : {}) } as any, { transaction });
-      await TicketEvent.create({ ticketId: other.id, type: "transfer", actorId, toUserId: tutor.id, toQueueId: queueId || other.queueId || null, note: `${note} A conversa anterior (nº ${ticket.id}) está no histórico do contato.` } as any, { transaction });
+      // a conversation already with a person there stays with them
+      const keep = !userId && other.userId ? { status: "open" } : owned;
+      await other.update({ ...keep, ...(queueId ? { queueId } : {}), ...(wasClosed ? { closedAt: null } : {}) } as any, { transaction });
+      await TicketEvent.create({ ticketId: other.id, type: "transfer", actorId, toUserId: userId, toQueueId: queueId || other.queueId || null, note: `${note} A conversa anterior (nº ${ticket.id}) está no histórico do contato.` } as any, { transaction });
       await ticket.update({ status: "closed", closedAt: new Date(), aiActive: false, chatbotNodeId: -1 }, { transaction });
-      await TicketEvent.create({ ticketId: ticket.id, type: "transfer", actorId, toUserId: tutor.id, note: `${note} Continua na conversa nº ${other.id}.` } as any, { transaction });
+      await TicketEvent.create({ ticketId: ticket.id, type: "transfer", actorId, toUserId: userId, note: `${note} Continua na conversa nº ${other.id}.` } as any, { transaction });
       return { kept: other, closedId: ticket.id, fromStatus };
     }
-    await ticket.update({ whatsappId, userId: tutor.id, status: "open", ...(queueId ? { queueId } : {}), aiActive: false, chatbotNodeId: -1 }, { transaction });
-    await TicketEvent.create({ ticketId: ticket.id, type: "transfer", actorId, toUserId: tutor.id, toQueueId: queueId || ticket.queueId || null, note } as any, { transaction });
+    await ticket.update({ whatsappId, ...owned, ...(queueId ? { queueId } : {}) } as any, { transaction });
+    await TicketEvent.create({ ticketId: ticket.id, type: "transfer", actorId, toUserId: userId, toQueueId: queueId || ticket.queueId || null, note } as any, { transaction });
     return { kept: ticket, closedId: null as number | null, fromStatus };
   });
   if (!result) return null;
@@ -83,4 +99,24 @@ export const moveToTutorNumber = async (ticketId: number, whatsappId: number, tu
   else if (result.fromStatus !== "open") io.to(result.fromStatus).emit("ticket", { action: "delete", ticketId: result.kept.id });
   await emit(result.kept.id);
   return result.kept;
+};
+
+// The person is told on the number they wrote to that the conversation continues on another one, and then it moves (the tutoring of a student,
+// the reply of a campaign). A notice that could not go out never stops the move.
+export const noticeAndMove = async (opts: {
+  ticket: Ticket;
+  contact: import("../../models/Contact").default;
+  notice: string;
+  toWhatsappId: number;
+  userId: number | null;
+  queueId?: number | null;
+  note: string;
+}): Promise<Ticket | null> => {
+  const { ticket, contact, notice, toWhatsappId, userId, queueId, note } = opts;
+  const from = await Whatsapp.findByPk(ticket.whatsappId);
+  if (from) {
+    const { default: SendToContact } = await import("../ChannelServices/SendToContact");
+    await SendToContact({ contact, whatsapp: from, body: notice, ticketId: ticket.id, keepOpen: userId ? { userId } : null }).catch(err => logger.warn(`Aviso da troca de número (conversa ${ticket.id}): ${err}`));
+  }
+  return moveConversation(ticket.id, toWhatsappId, { userId, actorId: null, queueId, note });
 };

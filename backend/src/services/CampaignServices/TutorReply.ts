@@ -8,7 +8,6 @@ import Lead from "../../models/Lead";
 import Ticket from "../../models/Ticket";
 import User from "../../models/User";
 import Whatsapp from "../../models/Whatsapp";
-import { logger } from "../../utils/logger";
 
 // A STUDENT ANSWERS A CAMPAIGN OF THE TUTORING (the official number of the Tutoria): the answer goes to THEIR tutor, at once.
 // - the conversation is the tutor's (assigned), and the tutor hears it in the bell;
@@ -81,14 +80,11 @@ export const continueWithTutor = async (ticketId: number, tutorId: number, shipp
     link: `/tickets/${ticket.id}`,
     dedupeKey: `tutor-reply:${ticket.id}:${shippingId}`
   });
-  const { tutorMoveFor, moveToTutorNumber } = await import("../TicketServices/TutorNumber");
+  const { tutorMoveFor, noticeAndMove } = await import("../TicketServices/TutorNumber");
   const move = await tutorMoveFor(ticket, tutor.id);
   if (!move) return "tutor";
-  const official = await Whatsapp.findByPk(ticket.whatsappId);
-  if (official) {
-    const { default: SendToContact } = await import("../ChannelServices/SendToContact");
-    await SendToContact({ contact, whatsapp: official, body: movedNotice(tutor.name), ticketId: ticket.id, keepOpen: { userId: tutor.id } }).catch(err => logger.warn(`Aviso da troca de número (conversa ${ticket.id}): ${err}`));
-  }
-  const moved = await moveToTutorNumber(ticket.id, move.whatsappId, tutor.id, null, ticket.queueId || null);
+  const to = await Whatsapp.findByPk(move.whatsappId, { attributes: ["id", "name"] });
+  const note = `Conversa do número oficial passou para a tutoria no WhatsApp de ${tutor.name} (conexão ${to?.name || move.whatsappName}).`;
+  const moved = await noticeAndMove({ ticket, contact, notice: movedNotice(tutor.name), toWhatsappId: move.whatsappId, userId: tutor.id, queueId: ticket.queueId || null, note });
   return moved ? "moved" : "tutor";
 };

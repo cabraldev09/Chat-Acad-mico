@@ -288,7 +288,7 @@ const startAnthropicMock = () => {
       // the model denies a course the catalogue has and pushes the old one (a real conversation): the rules put it right
       if (/saber de rh/i.test(said2)) return turn("A Gestão de Recursos Humanos não está entre os cursos que oferecemos. Podemos explorar outras opções, como Direito, que você já conhece? Qual delas você prefere?", { intent: "other" });
       if (/nasa/i.test(said2)) return turn("Essa informação eu prefiro confirmar com a equipe para não te passar nada incorreto.", { intent: "unknown", pergunta_sem_resposta: "convênio com a Nasa" });
-      if (/vou pensar/i.test(said2)) return turn("Combinado! Fico no aguardo. 😊", { intent: "follow_up", retorno_em: "2026-12-01", motivo_retorno: "vai conversar com a família" });
+      if (/vou pensar/i.test(said2)) return turn("Combinado! Fico no aguardo. 😊", { intent: "follow_up", retorno_em: new Date(Date.now() + 864e5).toISOString().slice(0, 10), motivo_retorno: "vai conversar com a família" });
       if (/não tenho o histórico/i.test(said2)) return turn("Sem problema!", { intent: "other", tem_historico: false }, [{ type: "tool_use", id: `toolu_x${anthropic.requests.length}`, name: "escolher_resultado", input: { resultado: "sem_historico" } }]);
       return turn("Claro! Pode me contar mais?", { intent: "other" });
     }
@@ -303,6 +303,11 @@ const startAnthropicMock = () => {
       return text("Anotado!");
     }
     const said = typeof last.content === "string" ? last.content : "";
+    // the AI agent of a campaign (CampaignServices/AgentFlow): the stage carries the objective of the campaign and what the agent should do
+    if (/Etapa atual: Resposta da campanha/.test(systemText)) {
+      anthropic.campaignStage = [...(anthropic.campaignStage || []), systemText];
+      return text("Que bom que você respondeu. Você ainda pensa em estudar com a gente?");
+    }
     if (inStage) {
       if (/A conversa desta etapa está começando/.test(said)) return text("Olá! Sou o assistente desta etapa. Como posso ajudar?");
       if (/email ruim/i.test(said)) return tool("salvar_lead", { nome: "Paulo Mendes", email: "paulo" });
@@ -2149,6 +2154,11 @@ const postMeta = (id, payload, secret, badSig) => {
       const file = await http.get(`/proposals/${made.data.id}/pdf`, { ...asUser(tok), responseType: "arraybuffer" });
       assert(file.status === 200 && /Proposta%20-%20Amiga%20da%20Equipe\.pdf/.test(String(file.headers["content-disposition"])), `pdf ${file.status} ${file.headers["content-disposition"]}`);
       assert(sql(`SELECT viewedAt IS NOT NULL FROM Proposals WHERE id=${made.data.id}`) === "1", "the view was not noted");
+      // a sent avulsa is corrected in place by its author (and the management); another consultant cannot; it stays "sent"
+      const fixed = await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, recipientName: "Amiga da Equipe", params: { ...params, bolsaFirst: 35 } }, asUser(tok));
+      assert(fixed.status === 200 && fixed.data.status === "sent", `the author could not edit the sent avulsa ${fixed.status} ${JSON.stringify(fixed.data).slice(0, 160)}`);
+      assert((await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, params }, asUser(otherTok))).status >= 400, "another consultant edited the avulsa");
+      assert((await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, recipientName: "Amiga da Equipe", params }, auth())).status === 200, "the management could not edit the sent avulsa");
     });
 
     await test("avulsa: CPF and phone are optional, it is found again by name, CPF or phone, and its author deletes it (even after the link went out)", async () => {
@@ -5383,7 +5393,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT aiActive FROM Tickets WHERE id=${ticketOf(D)}`) === "1" && !/^done/.test(runOf(D)), "the conversation ended on the first 'vou pensar'");
       await say(D, "wamid.com-d4b", "não, é só isso", t => t.some(x => /Fico à disposição/.test(x)), "follow-up");
       await waitFor(() => leadStage(D) === stageName("follow_up") && /^done/.test(runOf(D)), 8000, "column 'Follow-up' and the run ended");
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(D)} AND title LIKE 'Retomar contato:%' AND dueAt >= '2026-11-30 12:00' AND dueAt < '2026-12-02 00:00'`)) === 1, `no follow-up task on the date the person gave: ${sql(`SELECT string_agg(title || ' @ ' || dueAt::text, ' | ') FROM LeadTasks WHERE leadId=${leadId(D)}`)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(D)} AND title LIKE 'Retomar contato:%' AND dueAt >= NOW() AND dueAt < NOW() + INTERVAL '2 days'`)) === 1, `no follow-up task on the date the person gave: ${sql(`SELECT string_agg(title || ' @ ' || dueAt::text, ' | ') FROM LeadTasks WHERE leadId=${leadId(D)}`)}`);
       assert(sql(`SELECT followUpReason FROM LeadCommercials WHERE leadId=${leadId(D)}`).includes("família"), "reason not kept");
       // two days later
       const sl = JSON.parse(sql(`SELECT slots FROM LeadCommercials WHERE leadId=${leadId(D)}`));
@@ -6971,6 +6981,80 @@ const postMeta = (id, payload, secret, badSig) => {
         try { sql(`DELETE FROM Institutions WHERE id=${instId}`); } catch (e) { sql(`UPDATE Institutions SET active=false, name='Arquivada e2e', shortName=NULL, slug=NULL WHERE id=${instId}`); }
         sql(`DELETE FROM UserQueues WHERE queueId=${queue.id}`);
         sql(`UPDATE Whatsapps SET ownerId=${qrOwner ? qrOwner : "NULL"}, status='${qrStatus}', pairingPhone=${qrPhone ? `'${qrPhone}'` : "NULL"} WHERE id=${qr}`);
+      }
+    });
+    await test("a campaign answered by an AI agent: the agent and what it should do become a hidden flow of the campaign, and who replies is answered by the agent with the objective of the campaign", async () => {
+      const list = (await http.post("/contact-lists", { name: "Lista IA da campanha e2e" }, auth())).data;
+      const base = { objective: "Saber se a pessoa ainda quer estudar", name: "Campanha com agente e2e", contactListId: list.id, whatsappId: cid, message: "Olá" };
+      const bad = await http.post("/campaigns", { ...base, aiAgentId: 999999 }, auth());
+      assert(bad.status === 400 && bad.data.error === "ERR_CAMPAIGN_AI_AGENT", `an unknown agent was accepted ${bad.status} ${JSON.stringify(bad.data)}`);
+      const made = await http.post("/campaigns", { ...base, aiAgentId: aiId, aiInstructions: "Pergunte se a pessoa ainda quer estudar e qual curso." }, auth());
+      assert(made.status === 201 && made.data.aiAgentId === aiId && made.data.flowId, `the campaign with an agent ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
+      const camp = made.data;
+      try {
+        assert(sql(`SELECT kind||'|'||status FROM ChatFlows WHERE id=${camp.flowId}`) === "campaign|published", "the hidden flow of the agent is not published");
+        assert(!(await http.get("/flows", auth())).data.some(f => f.id === camp.flowId) && !(await http.get("/flows/published", auth())).data.some(f => f.id === camp.flowId), "the hidden flow of the campaign shows among the flows");
+        assert((await http.get("/campaigns/ai-agents", asUser(agentToken))).data.some(a => a.id === aiId), "a consultant does not see the agents a campaign can use");
+        // the internal flow of one campaign is never the bot of another
+        assert((await http.post("/campaigns", { ...base, flowId: camp.flowId }, auth())).status === 400, "another campaign used the hidden flow of the agent");
+        const answered = "5569987650121";
+        sql(`INSERT INTO CampaignShippings (campaignId, number, name, status, sentAt, stepsDone, createdAt, updatedAt) VALUES (${camp.id}, '${answered}', 'Paula Agente', 'sent', NOW() - INTERVAL '1 hour', 1, NOW(), NOW())`);
+        const before = graph.sent.length;
+        const asked = (anthropic.campaignStage || []).length;
+        await inboundCloud(answered, "wamid.camp-ai-1", "oi, recebi a mensagem de vocês");
+        await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.to === answered && /Que bom que você respondeu/.test(JSON.stringify(x.body))), 25000, "the answer of the agent of the campaign");
+        const prompt = (anthropic.campaignStage || []).slice(asked).join("\n");
+        assert(/Saber se a pessoa ainda quer estudar/.test(prompt) && /Pergunte se a pessoa ainda quer estudar e qual curso\./.test(prompt), `the stage did not carry the objective and the instructions: ${prompt.slice(0, 300)}`);
+        assert(Number(sql(`SELECT COUNT(*) FROM ChatFlowRuns r JOIN Tickets t ON t.id=r.ticketId JOIN Contacts c ON c.id=t.contactId WHERE c.number='${answered}' AND r.flowId=${camp.flowId}`)) === 1, "the run of the agent of the campaign");
+        // what it should do changes the same hidden flow; clearing the agent drops it
+        const edited = await http.put(`/campaigns/${camp.id}`, { aiInstructions: "Ofereça a bolsa de retorno." }, auth());
+        assert(edited.status === 200 && edited.data.flowId === camp.flowId && /Ofereça a bolsa de retorno/.test(sql(`SELECT published FROM ChatFlows WHERE id=${camp.flowId}`)), `editing the instructions ${edited.status} ${JSON.stringify(edited.data).slice(0, 200)}`);
+      } finally {
+        const cleared = await http.put(`/campaigns/${camp.id}`, { aiAgentId: null }, auth());
+        assert(cleared.status === 200 && cleared.data.flowId === null && cleared.data.aiAgentId === null, `clearing the agent ${cleared.status} ${JSON.stringify(cleared.data).slice(0, 200)}`);
+        assert(sql(`SELECT status FROM ChatFlows WHERE id=${camp.flowId}`) === "draft", "the hidden flow stayed published after the agent was cleared");
+      }
+    });
+    await test("a campaign that answers on another number: who replies on the official number is told there, the conversation moves to the QR Code number (the agent of the campaign talks there), once per send; an official number is refused for the replies", async () => {
+      const inst = sql(`SELECT COALESCE(institutionId::text,'NULL') FROM Whatsapps WHERE id=${cid}`);
+      const qr = Number(sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, institutionId, createdAt, updatedAt) VALUES ('QR Respostas e2e', 'CONNECTED', 'whatsapp', false, ${inst}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const qr2 = Number(sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, institutionId, createdAt, updatedAt) VALUES ('QR Envio e2e', 'CONNECTED', 'whatsapp', false, ${inst}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const list = (await http.post("/contact-lists", { name: "Lista respostas em outro número e2e" }, auth())).data;
+      const base = { objective: "Chamar quem não terminou a matrícula", name: "Campanha respostas no QR e2e", contactListId: list.id, message: "Olá" };
+      const official = await http.post("/campaigns", { ...base, whatsappId: qr2, replyWhatsappId: cid }, auth());
+      assert(official.status === 400 && official.data.error === "ERR_CAMPAIGN_REPLY_OFFICIAL", `an official number was accepted for the replies ${official.status} ${JSON.stringify(official.data)}`);
+      const same = await http.post("/campaigns", { ...base, whatsappId: qr, replyWhatsappId: qr }, auth());
+      assert(same.status === 400 && same.data.error === "ERR_CAMPAIGN_REPLY_SAME", `the sending number was accepted for the replies ${same.status}`);
+      const made = await http.post("/campaigns", { ...base, whatsappId: cid, replyWhatsappId: qr, aiAgentId: aiId, aiInstructions: "Pergunte o que faltou para terminar a matrícula." }, auth());
+      assert(made.status === 201 && made.data.replyWhatsappId === qr && made.data.flowId, `the campaign with a number for the replies ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
+      const camp = made.data;
+      try {
+        const from = "5569987650131";
+        sql(`INSERT INTO CampaignShippings (campaignId, number, name, status, sentAt, stepsDone, createdAt, updatedAt) VALUES (${camp.id}, '${from}', 'Rita Respostas', 'sent', NOW() - INTERVAL '1 hour', 1, NOW(), NOW())`);
+        const before = graph.sent.length;
+        const asked = (anthropic.campaignStage || []).length;
+        await inboundCloud(from, "wamid.camp-qr-1", "oi, quero terminar a matrícula");
+        await waitFor(() => { const t = ticketOf(from); return t && sql(`SELECT whatsappId FROM Tickets WHERE id=${t}`) === String(qr); }, 25000, "the conversation to move to the number of the replies");
+        const t = ticketOf(from);
+        assert(graph.sent.slice(before).some(x => x.body && x.body.to === from && x.body.type === "text" && /Vamos continuar a conversa pelo nosso outro número/.test(x.body.text.body)), "the person was not told on the official number");
+        assert(Number(sql(`SELECT COUNT(*) FROM TicketEvents WHERE ticketId=${t} AND type='transfer' AND note LIKE '%QR Respostas e2e%'`)) >= 1, "the move was not written down");
+        // the first message of the other number goes through the usual send (here the QR Code session does not exist, so it is refused by the provider)
+        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM OutboundDeliveries WHERE ticketId=${t} AND whatsappId=${qr}`)) >= 1, 15000, "the first message of the number of the replies");
+        // the AI agent of the campaign talks on the new number, with the instructions
+        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM ChatFlowRuns WHERE ticketId=${t} AND flowId=${camp.flowId}`)) === 1, 20000, "the agent of the campaign on the number of the replies");
+        await waitFor(() => (anthropic.campaignStage || []).slice(asked).some(s => /Pergunte o que faltou para terminar a matrícula/.test(s)), 20000, "the agent of the campaign asked");
+        // nothing else answered on the official number
+        assert(!graph.sent.slice(before).some(x => x.body && x.body.to === from && x.body.type === "text" && !/Vamos continuar a conversa/.test(x.body.text.body)), "a robot of the official number answered too");
+        // once per send: another message on the official number stays there
+        const again = graph.sent.length;
+        await inboundCloud(from, "wamid.camp-qr-2", "oi de novo");
+        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM Tickets t JOIN Contacts c ON c.id=t.contactId WHERE c.number='${from}' AND t.whatsappId=${cid}`)) >= 1, 10000, "the second message on the official number");
+        await sleep(2500);
+        assert(!graph.sent.slice(again).some(x => x.body && x.body.to === from && /Vamos continuar a conversa/.test(JSON.stringify(x.body))), "the person was moved twice for the same send");
+      } finally {
+        // the scenarios after this one see the official number as before
+        await http.put(`/campaigns/${camp.id}`, { aiAgentId: null, replyWhatsappId: null }, auth());
+        sql(`UPDATE Whatsapps SET status='DISCONNECTED' WHERE id IN (${qr}, ${qr2})`);
       }
     });
     await test("AI functions: the agent starts a published flow by itself and the flow takes over", async () => {
@@ -9055,6 +9139,8 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(anthropic.requests.length === calls, "provider called after quota");
       const view = (await http.get(`/tickets/${tid}/copilot`, auth())).data;
       assert(view.enabled && !view.aiAvailable && view.suggestion && view.quota.user.used === 1, "free process unavailable after cap");
+      // the reason is said before the click: which limit and when it frees again
+      assert(/Limite diário do consultor atingido \(1 sugestões\)/.test(view.aiNote) && /meia-noite/.test(view.aiNote), `quota note: ${view.aiNote}`);
     });
     await test("copilot reservations serialize concurrent users and remain counted after worker restart", async () => {
       inDb(`const {reserveSuggestion,configOf}=require("./dist/services/CopilotServices/Settings"); const Ticket=require("./dist/models/Ticket").default;
@@ -9073,6 +9159,41 @@ const postMeta = (id, payload, secret, badSig) => {
       config.steps = config.steps.filter(s => s.key !== "custom_test");
       config.aiEnabled=true; config.agentId=null; config.dailyLimit=100; config.userDailyLimit=20; config.connectionDailyLimit=50;
       await http.put("/copilot/settings",config,auth());
+    });
+    await test("copilot: the last word of the team gets a follow-up (nothing sent), summaries and failures do not count, a missing key is said before the click", async () => {
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default, Agent=require("./dist/models/AiAgent").default;
+        const contact=await Contact.create({name:"Retomada copiloto",number:"5511990000902",channel:"telegram"});
+        const ticket=await Ticket.create({contactId:contact.id,whatsappId:${tgId},status:"open",userId:1,segment:"sales",isGroup:false,aiActive:false});
+        await Message.create({id:"copilot-follow-in",ticketId:ticket.id,contactId:contact.id,fromMe:false,body:"Quero saber de Pedagogia",mediaType:"chat",createdAt:new Date(Date.now()-120000)});
+        await Message.create({id:"copilot-follow-out",ticketId:ticket.id,contactId:contact.id,fromMe:true,body:"Claro! Em qual cidade você mora?",mediaType:"chat",createdAt:new Date(Date.now()-60000)});
+        const keyless=await Agent.create({name:"Copiloto sem chave",provider:"anthropic",model:"claude-haiku-5-5",apiKey:null,active:false,dailyTokenCap:1000000});
+        console.log("FIXTURE"+JSON.stringify({ticketId:ticket.id,keyless:keyless.id}));`).split("\n").find(l => l.startsWith("FIXTURE")).slice(7));
+      let config = (await http.get("/copilot/settings", auth())).data;
+      config.agentId = copilotFixture.agentId;
+      config = (await http.put("/copilot/settings", config, auth())).data;
+      // the throttle of 4 s per person (the reservations of the test before were just made)
+      await new Promise(r => setTimeout(r, 4200));
+      const usedBefore = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data.quota.user.used;
+      // a summary and a failed attempt do not take the place of a suggestion in the daily limits
+      inDb(`const R=require("./dist/models/CopilotRequest").default; await R.create({userId:1,ticketId:${fx.ticketId},whatsappId:${tgId},contextKey:"brief-not-counted",configVersion:0,status:"ready",kind:"brief"}); await R.create({userId:1,ticketId:${fx.ticketId},whatsappId:${tgId},contextKey:"failed-not-counted",configVersion:0,status:"failed",kind:"suggestion"});`);
+      await new Promise(r => setTimeout(r, 4200));
+      const view = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(view.quota.user.used === usedBefore, `a summary or a failure counted in the limit: ${usedBefore} -> ${view.quota.user.used}`);
+      assert(view.aiAvailable && !view.aiNote, `the AI is available with a key: ${view.aiNote}`);
+      const before = anthropic.requests.length, sent = graph.sent.length + tg.sent.length;
+      const follow = await http.post(`/tickets/${fx.ticketId}/suggest-reply`, {}, auth());
+      assert(follow.status === 200 && follow.data.text && follow.data.followUp === true, `no follow-up when the team spoke last: ${JSON.stringify(follow.data)}`);
+      assert(!/PASSO/i.test(follow.data.text) && anthropic.requests.length > before, `follow-up text ${JSON.stringify(follow.data)}`);
+      assert(/contato ainda não respondeu/.test(JSON.stringify(anthropic.requests[anthropic.requests.length - 1].system)), "the model was not told the contact did not answer");
+      assert(graph.sent.length + tg.sent.length === sent, "the follow-up was sent by itself");
+      // an agent with no key (and no key of the system): the copilot says so under the button, before any click
+      config.agentId = fx.keyless;
+      config = (await http.put("/copilot/settings", config, auth())).data;
+      const noKey = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(!noKey.aiAvailable && noKey.aiNote === "Falta a chave de API da IA. O administrador cadastra em Agentes de IA." && !noKey.briefAvailable, `missing key not said: ${JSON.stringify({ aiNote: noKey.aiNote, briefAvailable: noKey.briefAvailable })}`);
+      config.agentId = null;
+      await http.put("/copilot/settings", config, auth());
     });
 
     await test("operation settings validate budgets and restrict staff access", async () => {
@@ -9381,6 +9502,42 @@ const postMeta = (id, payload, secret, badSig) => {
         sql(`UPDATE Whatsapps SET team=${team ? `'${team}'` : "NULL"} WHERE id=${cid}`);
       }
     });
+    await test("a campaign by QR Code that answers on another QR Code number: the notice goes out on the sending number, the conversation moves and the other number writes first, once per send and never to who opted out (WhatsApp of the phones simulated in process)", async () => {
+      inDb(`const Whatsapp=require("./dist/models/Whatsapp").default,Contact=require("./dist/models/Contact").default,Ticket=require("./dist/models/Ticket").default,Message=require("./dist/models/Message").default,TicketEvent=require("./dist/models/TicketEvent").default,OutboundDelivery=require("./dist/models/OutboundDelivery").default;
+        const Campaign=require("./dist/models/Campaign").default,CampaignShipping=require("./dist/models/CampaignShipping").default,ContactList=require("./dist/models/ContactList").default;
+        const {whatsappProvider}=require("./dist/providers/WhatsApp"),{withReactiveReply}=require("./dist/helpers/ReactiveReply"),{moveCampaignReply}=require("./dist/services/CampaignServices/ReplyNumber");
+        const sent=[];
+        whatsappProvider.sendMessage=async(sessionId,chatId,body)=>{sent.push({sessionId,chatId,body});return {id:"qr-proc-"+sent.length+"-"+Date.now(),body,fromMe:true,hasMedia:false,type:"chat",timestamp:Math.floor(Date.now()/1000),from:"",to:chatId,ack:1};};
+        whatsappProvider.sendTyping=async()=>{};
+        const from=await Whatsapp.create({name:"QR Envio processo",status:"CONNECTED",channel:"whatsapp",isDefault:false});
+        const to=await Whatsapp.create({name:"QR Respostas processo",status:"CONNECTED",channel:"whatsapp",isDefault:false});
+        const list=await ContactList.create({name:"Lista processo e2e"});
+        const campaign=await Campaign.create({name:"Campanha QR processo",objective:"Teste",message:"Oi",contactListId:list.id,whatsappId:from.id,replyWhatsappId:to.id,status:"finished"});
+        const contact=await Contact.create({name:"5569977112233",number:"5569977112233",isGroup:false});
+        const out=await Contact.create({name:"Saiu Processo",number:"5569977112244",isGroup:false,optOut:true});
+        await CampaignShipping.create({campaignId:campaign.id,number:contact.number,name:"Joana Processo",status:"sent",sentAt:new Date(Date.now()-3600000),stepsDone:1});
+        await CampaignShipping.create({campaignId:campaign.id,number:out.number,name:"Saiu Processo",status:"sent",sentAt:new Date(Date.now()-3600000),stepsDone:1});
+        const ticket=await Ticket.create({contactId:contact.id,whatsappId:from.id,status:"pending",isGroup:false,unreadMessages:1});
+        const outTicket=await Ticket.create({contactId:out.id,whatsappId:from.id,status:"pending",isGroup:false,unreadMessages:1});
+        await Message.create({id:"proc-in-"+ticket.id,ticketId:ticket.id,contactId:contact.id,body:"oi",fromMe:false,read:false,mediaType:"chat",ack:0});
+        try{
+          const first=await Ticket.findByPk(ticket.id);
+          const moved=await withReactiveReply(()=>moveCampaignReply(first));
+          assert.equal(moved&&moved.ticketId,ticket.id);
+          assert.equal((await Ticket.findByPk(ticket.id)).whatsappId,to.id,"the conversation did not move");
+          assert.equal(sent.length,2,JSON.stringify(sent));
+          assert.equal(sent[0].sessionId,from.id);assert.match(sent[0].body,/Vamos continuar a conversa pelo nosso outro número/);
+          assert.equal(sent[1].sessionId,to.id);assert.match(sent[1].body,/Oi, Joana! Continuando por aqui\\./);
+          // once per send, and never for who asked not to receive messages
+          assert.equal(await withReactiveReply(async()=>moveCampaignReply(await Ticket.create({contactId:contact.id,whatsappId:from.id,status:"pending",isGroup:false,unreadMessages:1}))),null);
+          assert.equal(await withReactiveReply(async()=>moveCampaignReply(await Ticket.findByPk(outTicket.id))),null);
+          assert.equal(sent.length,2);
+        }finally{
+          const ids=(await Ticket.findAll({where:{contactId:[contact.id,out.id]}})).map(t=>t.id);
+          await Message.destroy({where:{ticketId:ids}});await TicketEvent.destroy({where:{ticketId:ids}});await OutboundDelivery.destroy({where:{ticketId:ids}});await Ticket.destroy({where:{id:ids}});
+          await CampaignShipping.destroy({where:{campaignId:campaign.id}});await campaign.destroy();await list.destroy();await contact.destroy();await out.destroy();await from.destroy();await to.destroy();
+        }`);
+    });
     await test("one tutoring conversation per student: the empty one opened by the enrollment on another number is folded into the one where the student writes, and the agent of every number stays out of the tutoring", async () => {
       inDb(`const Ticket=require("./dist/models/Ticket").default,Contact=require("./dist/models/Contact").default,Whatsapp=require("./dist/models/Whatsapp").default,TicketEvent=require("./dist/models/TicketEvent").default,TicketTag=require("./dist/models/TicketTag").default,Tag=require("./dist/models/Tag").default,Message=require("./dist/models/Message").default,AiAgent=require("./dist/models/AiAgent").default;
         const FindOrCreate=require("./dist/services/TicketServices/FindOrCreateTicketService").default,{findAgentForTicket}=require("./dist/services/AiServices/RunAiAgent"),{connectionsOf}=require("./dist/helpers/AgentConnections");
@@ -9652,6 +9809,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
       assert((await http.get("/crm/triage", asUser(uTok))).data.items.some(i => String(i.id) === leadA), "the lead of the catch-up should be waiting before the reading");
       sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
+      // the notices of the reading in the bell are off by default (the owner turned them off); on here, to keep checking what they say
+      sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('readings_notices', 'true', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
       const run = (await http.post("/readings/run", {}, auth())).data;
       assert(run.read >= 7 && run.skipped >= 1, `readings ${JSON.stringify(run)}`);
       // what went to the model is masked: no name, no RGM, no phone
@@ -9687,7 +9846,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${Old.t}`) === "0", "a conversation of 120 days was read");
       // Bia: the RGM, the day it was said and nothing written as enrolled (only the suggestion)
       assert(sql(`SELECT CONCAT(COALESCE(rgmSuggested,''),'|',CASE WHEN enrolledAtSuggested IS NULL THEN 0 ELSE 1 END) FROM Leads WHERE id=${b[0]}`) === "7654321|1", "no RGM or date suggested for Bia");
-      // one notice for the owner of the number, pointing to Recuperação
+      // one notice for the owner of the number (with the notices on)
       assert(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${u.id} AND kind='reading'`) === "1", "the owner should get one notice");
       // the notice says the situations: Ana (the client asked last) is forgotten, Quel is qualified, Fabi is a follow-up, Dani gave up
       const noticeTitle = sql(`SELECT title FROM Notifications WHERE userId=${u.id} AND kind='reading'`);

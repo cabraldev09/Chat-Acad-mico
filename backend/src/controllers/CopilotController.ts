@@ -14,7 +14,7 @@ import CopilotProgress from "../models/CopilotProgress";
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { policyFor } from "../services/CopilotServices/Policy";
-import { configOf, saveConfig, quotaOf, quotaExceeded, suggestionAgent, reserveSuggestion } from "../services/CopilotServices/Settings";
+import { configOf, saveConfig, quotaOf, quotaExceeded, quotaNote, suggestionAgent, reserveSuggestion } from "../services/CopilotServices/Settings";
 import { copilotOf } from "../services/CommercialServices/Process";
 import { hydrate, loadState } from "../services/CommercialServices/Slots";
 import { briefOf, NEXT_LABEL } from "../services/CommercialServices/Rules";
@@ -48,6 +48,7 @@ const ticketOf = async (req: Request): Promise<Ticket> => {
   if (!ticket) throw new AppError("ERR_NO_TICKET_FOUND", 404);
   return ticket;
 };
+const NO_KEY_NOTE = "Falta a chave de API da IA. O administrador cadastra em Agentes de IA.";
 // the copilot is the sales process (matrícula): it shows only in the conversations of the commercial side, never in the tutoring
 // (onboarding, support) or in the relationship with the student
 const eligible = (ticket: Ticket): boolean => !ticket.isGroup && !ticket.isHistorical && ticket.status !== "closed" && sideOfSegment(ticket.segment) === "atendimento";
@@ -60,10 +61,13 @@ const showNow = async (req: Request, res: Response) => {
   const contact = ticket.contactId ? await Contact.findByPk(ticket.contactId, { attributes: ["id", "isPersonal", "isStaff"] }) : null;
   if (contact && (contact.isPersonal || contact.isStaff)) return res.json({ enabled: false, personal: true });
   const [process, quota, agent] = await Promise.all([copilotOf(ticket, config), quotaOf(config, Number(req.user.id), ticket.whatsappId), config.aiEnabled ? suggestionAgent(config, ticket) : null]);
-  const note = !config.aiEnabled ? "Sugestões de IA desativadas pelo administrador." : !agent ? "O administrador precisa escolher um agente para as sugestões." : quotaExceeded(quota) ? "Limite diário atingido. Continue com o processo e os textos prontos." : !ticket.userId || ticket.aiActive ? "Assuma a conversa para pedir uma sugestão." : "";
+  // what stops the AI here, said under the button (before the click, not only after it). A conversation not taken or with the AI agent is
+  // not a reason: the button takes it (or takes it from the agent) and then suggests.
+  const noKey = !!agent && !(await resolveKey(agent).catch(() => ""));
+  const note = !config.aiEnabled ? "Sugestões de IA desativadas pelo administrador." : !agent ? "O administrador precisa escolher um agente para as sugestões." : noKey ? NO_KEY_NOTE : quotaNote(quota);
   // a client who comes back with a story (earlier attendances) or arrives by a transfer: the summary of the AI is made as the consultant opens it
   // the summary does not need the conversation taken (the consultant reads it before answering); it is made by itself only for the attendant
-  const briefAvailable = config.aiEnabled && !!agent && !quotaExceeded(quota);
+  const briefAvailable = config.aiEnabled && !!agent && !noKey && !quotaExceeded(quota);
   let autoBrief = false;
   if (briefAvailable && ticket.userId === Number(req.user.id) && !ticket.aiActive) {
     const since = new Date(ticket.createdAt);
@@ -128,9 +132,12 @@ const suggestNow = async (req: Request, res: Response) => {
   const agent = await suggestionAgent(config, ticket);
   if (!agent) return res.json({ text: "", note: "Peça ao administrador para escolher um agente nas configurações do copiloto." });
   const last = await Message.findOne({ where: { ticketId: ticket.id, isDeleted: false } as any, order: [["createdAt", "DESC"], ["id", "DESC"]] });
-  if (!last || last.fromMe) return res.json({ text: "", note: "Aguarde uma mensagem do contato antes de pedir uma sugestão." });
+  if (!last) return res.json({ text: "", note: "Ainda não há mensagens nesta conversa." });
   const history = await loadHistory(ticket, 40);
-  if (!history.length || history[history.length - 1].role !== "user") return res.json({ text: "", note: "Não há mensagem do contato para responder agora." });
+  if (!history.length) return res.json({ text: "", note: "Ainda não há mensagens com texto nesta conversa." });
+  // the last word was the team's (the contact did not answer yet): instead of refusing, a short follow-up that leads to the next step.
+  // It only fills the message box, like any suggestion: nothing is sent by itself.
+  const followUp = !!last.fromMe || history[history.length - 1].role !== "user";
   const [step, lead] = await Promise.all([copilotOf(ticket, config), Lead.findOne({ where: { contactId: ticket.contactId } })]);
   const state = lead ? await hydrate(await loadState(lead.id), lead) : null;
   // what is already known goes to the model as known (it never asks the name or the city again, and the next-question helper skips them)
@@ -147,7 +154,9 @@ const suggestNow = async (req: Request, res: Response) => {
     current ? `Pista do sistema (detectada por regras, pode estar atrasada em relação à conversa): etapa ${current.label}. ${current.instruction || ""} Se a conversa já passou desta etapa, siga para o passo que a conversa pede.` : "",
     "A mensagem tem no máximo 2 parágrafos curtos e uma única pergunta no fim.",
     "Escreva a próxima mensagem do CONSULTOR que assumiu a conversa. Use a voz dele, sem se apresentar como assistente virtual. Seja profissional, breve e sem emoji.",
-    "Responda primeiro o que a pessoa perguntou e conduza com uma pergunta para a próxima etapa. Nunca invente valores, bolsas, prazos ou confirmação de matrícula.",
+    followUp
+      ? "A ÚLTIMA mensagem da conversa foi do consultor e o contato ainda não respondeu. Escreva uma retomada curta (no máximo 2 frases) que leve ao próximo passo, sem repetir o que o consultor acabou de enviar e sem cobrar resposta. Nunca invente valores, bolsas, prazos ou confirmação de matrícula."
+      : "Responda primeiro o que a pessoa perguntou e conduza com uma pergunta para a próxima etapa. Nunca invente valores, bolsas, prazos ou confirmação de matrícula.",
     "Leia a conversa inteira antes de escrever: não pergunte de novo o que a pessoa já disse (nome, cidade, polo, curso, se já tem graduação). Quando o polo ou a cidade já estão definidos, avance para qualificar: objetivo com o curso, primeira graduação ou não, formato e horários, e o que falta para a simulação da bolsa.",
     "Sobre valores: diga que trabalhamos com bolsas de estudo, que dependem da disponibilidade, e que o consultor faz a simulação. Nunca fale em valor de tabela.",
     `Processo aprovado pelo gestor (marcação automática, confira com a conversa):\n${step.steps.map(s => `${s.done ? "Concluído" : s.key === step.current ? "Detectado agora" : "Pendente"}: ${s.label}. ${s.instruction}`).join("\n")}`,
@@ -167,19 +176,39 @@ const suggestNow = async (req: Request, res: Response) => {
   const sourcesOf = (r: CopilotRequest) => { try { return JSON.parse(r.sources || "[]"); } catch { return []; } };
   const stored = request.status === "ready" ? splitStored(request.text) : { step: null, text: "" };
   if (cached) return res.json({ id: request.id, text: stored.text, step: stored.step, sources: sourcesOf(request), cached: true, note: request.status === "pending" && Date.now() - +new Date(request.createdAt) < 180000 ? "A sugestão desta mensagem já está sendo preparada. Aguarde." : "Esta mensagem já foi processada. Peça uma variação ou aguarde uma nova mensagem." });
+  // the free text of the step (the reminder while the lead does not answer, or the message of the step): used when the AI gives nothing
+  const fallback = followUp && step.suggestion?.text ? String(step.suggestion.text) : "";
   try {
-    const result = await respond(agent, { ticket: null, accountingTicketId: ticket.id, usageKind: "copilot", history, summary, collected: known, sandbox: true });
-    const parts = splitNextStep(String(result.text || "").replace(/\[(HANDOFF|DESCONHECIDO)\]/g, "").trim());
-    const text = result.handoff || result.unknown ? "" : midConversation(polishReply(parts.text), known);
-    const nextStep = text ? parts.step : null;
-    const sources = [...new Set(result.sources || [])].slice(0, 5);
+    let raw = "";
+    let found: string[] = [];
+    let empty = false;
+    if (followUp) {
+      // the conversation ends with the consultant: one plain call over the transcript (the model is never asked to continue its own turn)
+      const apiKey = await resolveKey(agent);
+      if (!apiKey) throw new Error("ERR_AI_NO_API_KEY");
+      const transcript = history.map(t => `${t.role === "user" ? "Contato" : "Consultor"}: ${t.content}`).join("\n\n");
+      const system = `Você escreve a próxima mensagem de um consultor de matrículas para o WhatsApp dele. O consultor revisa antes de enviar.\n\n${summary}`;
+      raw = (await askOnce(agent, apiKey, system, `Conversa até agora:\n${transcript}\n\nEscreva a retomada do consultor.`, 350, { ticketId: ticket.id, kind: "copilot" })).text;
+    } else {
+      const result = await respond(agent, { ticket: null, accountingTicketId: ticket.id, usageKind: "copilot", history, summary, collected: known, sandbox: true });
+      raw = String(result.text || "");
+      found = result.sources || [];
+      empty = !!(result.handoff || result.unknown);
+    }
+    const parts = splitNextStep(raw.replace(/\[(HANDOFF|DESCONHECIDO)\]/g, "").trim());
+    const written = empty ? "" : midConversation(polishReply(parts.text), known);
+    const text = written || fallback;
+    const nextStep = written ? parts.step : null;
+    const sources = [...new Set(found)].slice(0, 5);
     // stored with the step on its first line, so a repeated request (cached) shows the same step
     await request.update({ status: "ready", text: nextStep ? `PASSO: ${nextStep}\n${text}` : text, sources: JSON.stringify(sources) });
-    return res.json({ id: request.id, text, step: nextStep, sources, mode, note: text ? "" : "Não há informação suficiente na base. Confira com a equipe e use o roteiro para continuar." });
+    return res.json({ id: request.id, text, step: nextStep, sources, mode, followUp, note: text ? "" : "Não há informação suficiente na base. Confira com a equipe e use o roteiro para continuar." });
   } catch (err) {
-    // Keep the attempt counted: the provider may have processed it before the connection failed.
+    // A failed attempt does not count in the daily limits (the token limits of the agent still account what the provider charged)
     await request.update({ status: "failed" });
     const code = String((err as Error).message || "");
+    // a follow-up still has the free text of the step when the AI did not answer (never when the key is missing: the manager must know)
+    if (fallback && !/ERR_AI_NO_API_KEY/.test(code)) return res.json({ id: null, text: fallback, step: null, sources: [], mode, followUp, note: "A IA não respondeu agora. Este é o texto pronto da etapa." });
     if (/ERR_AI_TOKEN_CAP|ERR_AI_RATE_REQUIRED/.test(code)) throw new AppError("ERR_COPILOT_TOKEN_LIMIT", 429);
     if (/ERR_AI_NO_API_KEY/.test(code)) throw new AppError("ERR_AI_NO_API_KEY", 400);
     throw new AppError("ERR_AI_SUGGEST_FAILED", 502);
@@ -187,7 +216,7 @@ const suggestNow = async (req: Request, res: Response) => {
 };
 
 // The whole story of the client summed up by the AI, with the next step: what a consultant needs when the client comes back or arrives
-// by a transfer. Counted in the same daily limits as the suggestions, and made once per new message (the same story is not paid twice).
+// by a transfer. Paused when the daily limits of the suggestions are reached (it does not count in them), and made once per new message.
 export const brief = (req: Request, res: Response) => withInstitutionOf({ ticketId: Number(req.params.ticketId) || null }, () => briefNow(req, res));
 const briefNow = async (req: Request, res: Response) => {
   const ticket = await ticketOf(req);

@@ -38,6 +38,7 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import StepsEditor, { emptyStep } from "./StepsEditor";
 import NewListDialog from "./NewListDialog";
 import { PACES, PacePicker, TemplatePicker, paceOf } from "./SmartFields";
+import { ReplyHandler, ReplyNumberPicker, replyIn, replyMissing, replyOut } from "./ReplyFields";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import Title from "../../components/Title";
@@ -421,7 +422,7 @@ const TestDialog = ({ campaign, onClose }) => {
 };
 
 // the last step of the form: who receives, who is left out and why, how long it takes, and how the message looks (before saving)
-const DraftReview = ({ payload, lists, connections, bots = [] }) => {
+const DraftReview = ({ payload, lists, connections, bots = [], agents = [] }) => {
   const [pre, setPre] = useState(null);
   const key = JSON.stringify(payload);
   useEffect(() => {
@@ -446,7 +447,10 @@ const DraftReview = ({ payload, lists, connections, bots = [] }) => {
         {row("Conexão", conn ? `${conn.name} · ${riskOf(conn)[0]}` : "Sem conexão padrão")}
         {row("Mensagem", payload.templateName && conn && conn.channel === "whatsapp_cloud" ? `Modelo aprovado “${payload.templateName}”` : `${steps.length} ${steps.length === 1 ? "mensagem" : "mensagens em sequência"}`)}
         {row("Início", payload.scheduledAt ? format(parseISO(payload.scheduledAt), "dd/MM 'às' HH:mm") : "Quando você clicar em Iniciar")}
-        {row("Quem responder", payload.flowId ? `Entra no bot “${(bots.find((b) => b.id === Number(payload.flowId)) || {}).name || "escolhido"}”, que qualifica e passa ao consultor` : "Segue o atendimento do número")}
+        {row("Quem responder", payload.aiAgentId
+          ? `O agente de IA “${(agents.find((a) => a.id === Number(payload.aiAgentId)) || {}).name || "escolhido"}” responde${payload.aiInstructions ? `: ${payload.aiInstructions}` : ""}`
+          : payload.flowId ? `Entra no bot “${(bots.find((b) => b.id === Number(payload.flowId)) || {}).name || "escolhido"}”, que qualifica e passa ao consultor` : "A equipe responde pelo atendimento do número")}
+        {payload.replyWhatsappId ? row("Respostas em", `${(connections.find((c) => c.id === Number(payload.replyWhatsappId)) || {}).name || "outro número"}: quem responder recebe um aviso e a conversa continua por lá`) : null}
       </div>
       {preview && (
         <div>
@@ -558,12 +562,15 @@ const Campaigns = () => {
   const [pickedList, setPickedList] = useState(null);
   // the published bots: who answers the campaign goes into the chosen one
   const [bots, setBots] = useState([]);
+  // the active AI agents that can answer who replies (null: loading, false: could not load)
+  const [agents, setAgents] = useState(null);
   const loadLists = useCallback(() => api.get("/contact-lists").then(({ data }) => setLists(data)), []);
   const tutoringNumber = connections.find((c) => c.team === "tutoria" && c.channel === "whatsapp_cloud") || connections.find((c) => c.team === "tutoria");
 
   useEffect(() => {
     loadLists();
     api.get("/flows/published").then(({ data }) => setBots(Array.isArray(data) ? data : [])).catch(() => setBots([]));
+    api.get("/campaigns/ai-agents").then(({ data }) => setAgents(Array.isArray(data) ? data : [])).catch(() => setAgents(false));
     api.get("/whatsapp").then(({ data }) =>
       setConnections(data.filter((w) => ["whatsapp", "whatsapp_cloud"].includes(w.channel)))
     );
@@ -620,9 +627,9 @@ const Campaigns = () => {
             wizard={[
               { title: "Público", hint: "Dê um nome, diga para que serve o disparo e escolha quem recebe. Dá para criar a lista aqui mesmo.", fields: ["name", "objective", "contactListId"] },
               { title: "Mensagem", hint: "Na API oficial, quem nunca respondeu só recebe por um modelo aprovado pela Meta.", fields: ["whatsappId", "template", "steps"] },
-              ...(isManager(user) ? [{ title: "Oferta", hint: "Só para recuperar leads: a condição, o valor de cada pessoa e o que acontece quando ela responder.", fields: ["offer"] }] : []),
-              { title: "Envio", hint: "O ritmo protege o número. Sem data, a campanha espera você clicar em Iniciar. Com um bot, quem responder é qualificado por ele.", fields: ["pace", "flowId", "scheduledAt"] },
-              { title: "Revisar", fields: [], review: (payload) => <DraftReview payload={payload} lists={lists} connections={connections} bots={bots} /> },
+              // the "Oferta" step (recovery campaigns) left the form with Recuperação; a campaign that already has an offer keeps it when edited
+              { title: "Envio", hint: "O ritmo protege o número. Sem data, a campanha espera você clicar em Iniciar. Escolha quem atende quem responder: a equipe, um bot ou um agente de IA.", fields: ["pace", "responder", "replyWhatsappId", "scheduledAt"] },
+              { title: "Revisar", fields: [], review: (payload) => <DraftReview payload={payload} lists={lists} connections={connections} bots={bots} agents={agents || []} /> },
             ]}
             saveActions={[{ key: "test", label: "Salvar e enviar teste" }, { key: "start", label: "Salvar e iniciar" }]}
             onSaved={(row, action) => { setReloadKey((k) => k + 1); if (action === "test") setTesting(row); if (action === "start") setStarting(row); }}
@@ -630,6 +637,8 @@ const Campaigns = () => {
               ...row,
               pace: paceOf(row),
               offer: offerIn(row),
+              responder: replyIn(row),
+              replyWhatsappId: row.replyWhatsappId || "",
               template: { name: row.templateName || "", language: row.templateLanguage || "pt_BR", body: row.templateBody || "", params: (() => { try { return JSON.parse(row.templateParams || "[]"); } catch (e) { return []; } })() },
               steps: Array.isArray(row.steps) && row.steps.length
                 ? row.steps.map((st) => ({ ...st, mediaName: st.mediaUrl || "" }))
@@ -637,11 +646,12 @@ const Campaigns = () => {
             })}
             mapOut={(payload) => {
               const steps = (payload.steps || []).map(({ mediaName, ...st }) => st);
-              const { pace, template, offer, ...rest } = payload;
+              const { pace, template, offer, responder, flowId, ...rest } = payload;
               const p = pace || PACES.normal;
               const t = template || {};
               return {
                 ...rest, steps, message: steps[0] ? steps[0].body : "",
+                ...replyOut(responder), replyWhatsappId: tutor ? undefined : rest.replyWhatsappId || null,
                 intervalMin: p.intervalMin, intervalMax: p.intervalMax, batchSize: p.batchSize, batchPause: p.batchPause,
                 templateName: t.name || null, templateLanguage: t.language || "pt_BR", templateBody: t.body || null, templateParams: JSON.stringify(t.params || []),
                 ...offerOut(offer, isManager(user)),
@@ -693,12 +703,19 @@ const Campaigns = () => {
               },
               { name: "offer", type: "custom", label: "Oferta", default: emptyOffer(), render: (value, setValue, values) => <OfferEditor value={value} setValue={setValue} contactListId={values.contactListId} /> },
               {
-                name: "flowId",
-                type: "select",
-                label: "Bot para quem responder (opcional)",
-                options: [{ value: "", label: "Nenhum: a resposta segue o atendimento do número" }, ...bots.map((b) => ({ value: b.id, label: b.name }))],
-                helper: "Quem responder à campanha nos 7 dias seguintes entra neste bot: ele faz as perguntas com botões e passa ao consultor. Os botões e as perguntas se editam em Chatbot e fluxos.",
-                emptyText: "Nenhum bot publicado. Publique um em Chatbot e fluxos.",
+                name: "responder",
+                type: "custom",
+                label: "Quem atende as respostas (escolha o bot ou o agente)",
+                default: replyIn({}),
+                invalid: (value) => replyMissing(value),
+                render: (value, setValue, values) => <ReplyHandler value={value} setValue={setValue} bots={bots} agents={agents} objective={values.objective} />,
+              },
+              {
+                name: "replyWhatsappId",
+                type: "custom",
+                label: "Atender as respostas em outro número",
+                hideOn: () => tutor,
+                render: (value, setValue, values) => <ReplyNumberPicker value={value} setValue={setValue} connections={connections} sendingId={values.whatsappId} />,
               },
               { name: "pace", type: "custom", label: "Ritmo de envio", default: { key: "normal", ...PACES.normal }, render: (value, setValue) => <PacePicker value={value} setValue={setValue} /> },
               { name: "scheduledAt", label: "Agendar início (vazio = iniciar manualmente)", type: "datetime", helper: "Com uma data, a campanha começa sozinha nesse horário. Dá para iniciar antes pelo botão de iniciar." },
