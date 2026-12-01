@@ -1,0 +1,57 @@
+name: Reler as conversas de um número
+
+# A IA lê de novo, com as regras atuais, as conversas dos consultores de um número de WhatsApp (ou de todos): as leituras desse número
+# voltam para a fila e a API lê na próxima rodada (até 30 minutos). Com `executar = nao`, só mostra, por número, quantas conversas
+# foram lidas, estão na fila ou falharam (nada é alterado). Imprime só ids e contagens: nenhum nome, telefone ou texto de conversa.
+# Não mexe no WhatsApp nem manda mensagem a ninguém; muda só a fila das leituras e, depois da nova leitura, a etapa dos leads no CRM.
+on:
+  workflow_dispatch:
+    inputs:
+      numero:
+        description: "id do número (Conexões) ou todos"
+        required: true
+        default: "todos"
+        type: string
+      executar:
+        description: "nao = só mostrar; sim = ler de novo"
+        required: true
+        default: "nao"
+        type: choice
+        options: ["nao", "sim"]
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  reler:
+    runs-on: ubuntu-latest
+    env:
+      VPS_KNOWN_HOSTS: deploy/vps/known_hosts
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confere a entrada
+        env:
+          NUMERO: ${{ inputs.numero }}
+        run: |
+          [[ "$NUMERO" =~ ^([0-9]+|todos)$ ]] || { echo "::error::numero deve ser um id ou todos"; exit 1; }
+      - name: Prepara o SSH e confere a identidade do servidor
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          VPS_HOST=$(grep -v '^#' "$VPS_KNOWN_HOSTS" | awk 'NF{print $1; exit}'); echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
+          install -m 700 -d ~/.ssh
+          body=$(printf '%s' "$KEY" | grep -v '^-----' | tr -d ' \r\n\t')
+          { echo "-----BEGIN OPENSSH PRIVATE KEY-----"; printf '%s' "$body" | fold -w 70; echo; echo "-----END OPENSSH PRIVATE KEY-----"; } > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          grep -v '^#' deploy/vps/known_hosts > ~/.ssh/known_hosts
+          want=$(awk '{print $3}' ~/.ssh/known_hosts)
+          seen=$(ssh-keyscan -T 15 -t ed25519 "$VPS_HOST" 2>/dev/null | awk '$2=="ssh-ed25519"{print $3}')
+          [ -n "$seen" ] && [ "$seen" = "$want" ] || { echo "::error::A chave do servidor não confere"; exit 1; }
+      - name: Mostra e, se pedido, lê de novo
+        env:
+          NUMERO: ${{ inputs.numero }}
+          EXECUTAR: ${{ inputs.executar }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" \
+            "docker exec chat-academico-api-1 node scripts/reread-number.js '$NUMERO' '$EXECUTAR'"
