@@ -7,8 +7,10 @@ import { IMPROVE, NOTE_KEYS, NoteKey, lostReasonFor } from "./Kinds";
 export interface ReadRow {
   userId: number;
   leadId: number | null;
-  // the reading said the person enrolled, or the lead was enrolled after
+  // the enrollment confirmed in the CRM (the reading never enrolls: what it says is only "to confirm")
   enrolled: boolean;
+  // the reading says the person enrolled and nobody confirmed it yet
+  toConfirm: boolean;
   situation: string;
   objection: string | null;
   evaluation: any | null;
@@ -24,6 +26,7 @@ export interface ReadingCoaching {
   read: number;
   evaluated: number;
   enrolled: number;
+  toConfirm: number;
   conversion: number | null;
   notes: Record<NoteKey, NoteSummary>;
   sentGrade: Rate;
@@ -52,6 +55,7 @@ export const whyGroupOf = (r: { situation: string; objection: string | null }): 
 export const coachingOf = (userId: number, name: string, rows: ReadRow[]): ReadingCoaching => {
   const evaluated = rows.filter(r => r.evaluation && typeof r.evaluation === "object");
   const enrolled = rows.filter(r => r.enrolled).length;
+  const toConfirm = rows.filter(r => r.toConfirm).length;
   const notes = Object.fromEntries(NOTE_KEYS.map(k => {
     const values = evaluated.map(r => r.evaluation.notes?.[k]).filter(v => typeof v === "number" && Number.isFinite(v)) as number[];
     return [k, { avg: values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null, n: values.length }];
@@ -68,7 +72,7 @@ export const coachingOf = (userId: number, name: string, rows: ReadRow[]): Readi
   }));
   // why it did not convert: every lead that did not enroll, grouped by the reason; the sentences of the evaluation as examples
   const why = new Map<string, WhyItem>();
-  rows.filter(r => !r.enrolled).forEach(r => {
+  rows.filter(r => !r.enrolled && !r.toConfirm).forEach(r => {
     const reason = whyGroupOf(r);
     const item = why.get(reason) || { reason, n: 0, leadIds: [], examples: [] };
     item.n += 1;
@@ -84,6 +88,7 @@ export const coachingOf = (userId: number, name: string, rows: ReadRow[]): Readi
     read: rows.length,
     evaluated: evaluated.length,
     enrolled,
+    toConfirm,
     conversion: pctOf(enrolled, rows.length),
     notes,
     sentGrade: rate(evaluated.map(r => r.evaluation.sentGrade)),
@@ -105,7 +110,8 @@ export const readRowOf = (userId: number, leadId: number | null, resultText: str
   return {
     userId,
     leadId: leadId ? Number(leadId) : null,
-    enrolled: leadEnrolled || r.situation === "matriculado",
+    enrolled: leadEnrolled,
+    toConfirm: !leadEnrolled && r.situation === "matriculado",
     situation: String(r.situation || "em_andamento"),
     objection: typeof r.objection === "string" ? r.objection : null,
     evaluation: r.evaluation && typeof r.evaluation === "object" ? r.evaluation : null
