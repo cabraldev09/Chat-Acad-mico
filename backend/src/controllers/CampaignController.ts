@@ -33,6 +33,7 @@ import User from "../models/User";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { CampaignStep, MAX_CAMPAIGN_STEPS, cleanSteps, stepsOf } from "../helpers/CampaignText";
 import { legacyInstitutionId } from "../helpers/Institution";
+import { retireCampaignAgentFlow, saveCampaignAgentFlow } from "../services/CampaignServices/AgentFlow";
 
 // message/mediaUrl (the first step) stay filled for older screens and integrations
 const applySteps = async (data: any, existing?: Campaign) => {
@@ -58,12 +59,72 @@ const applySteps = async (data: any, existing?: Campaign) => {
   }
 };
 
+// the number where the replies continue: another number by QR Code of the same university that this person may use (the official API
+// would need an approved template to write first, outside the 24 h)
+const applyReplyNumber = async (data: any, req: Request, existing?: Campaign) => {
+  if (data.replyWhatsappId === undefined) return;
+  const id = Number(data.replyWhatsappId) > 0 ? Number(data.replyWhatsappId) : null;
+  data.replyWhatsappId = id;
+  if (!id) return;
+  const to = await Whatsapp.findByPk(id, { attributes: ["id", "channel"] });
+  if (!to) throw new AppError("ERR_CAMPAIGN_REPLY_NUMBER", 400);
+  if (to.channel === "whatsapp_cloud") throw new AppError("ERR_CAMPAIGN_REPLY_OFFICIAL", 400);
+  if (to.channel !== "whatsapp") throw new AppError("ERR_CAMPAIGN_REPLY_NUMBER", 400);
+  // the move happens on the number the campaign goes out from: "the default connection" is fixed to the one it is now
+  let sending = Number(data.whatsappId !== undefined ? data.whatsappId : existing?.whatsappId) || null;
+  if (!sending) {
+    const standard = await Whatsapp.findOne({ where: { isDefault: true }, attributes: ["id"] });
+    if (!standard) throw new AppError("ERR_CAMPAIGN_REPLY_NUMBER", 400);
+    await assertConnectionUse(req, standard.id);
+    sending = standard.id;
+    data.whatsappId = standard.id;
+  }
+  if (sending === id) throw new AppError("ERR_CAMPAIGN_REPLY_SAME", 400);
+  await assertConnectionUse(req, id);
+  const { institutionIdForWhatsapp } = await import("../helpers/Institution");
+  if ((await institutionIdForWhatsapp(sending)) !== (await institutionIdForWhatsapp(id))) throw new AppError("ERR_CAMPAIGN_REPLY_NUMBER", 400);
+};
+
+// the AI agent that answers who replies: the campaign keeps an internal flow with one AI stage (CampaignServices/AgentFlow), rebuilt when the
+// agent, what it should do, the objective or the name change; clearing the agent drops that flow
+const applyAgent = async (data: any, req: Request, existing?: Campaign) => {
+  const { cleanAiInstructions, assertCampaignAgent, saveCampaignAgentFlow, retireCampaignAgentFlow, isCampaignAgentFlow } = await import("../services/CampaignServices/AgentFlow");
+  if (data.aiInstructions !== undefined) data.aiInstructions = cleanAiInstructions(data.aiInstructions);
+  if (data.aiAgentId !== undefined) data.aiAgentId = Number(data.aiAgentId) > 0 ? Number(data.aiAgentId) : null;
+  const agentId = data.aiAgentId !== undefined ? data.aiAgentId : existing?.aiAgentId || null;
+  if (!agentId) {
+    if (existing?.aiAgentId && (await isCampaignAgentFlow(existing.flowId))) {
+      await retireCampaignAgentFlow(existing.flowId);
+      if (data.flowId === undefined || Number(data.flowId) === Number(existing.flowId)) data.flowId = null;
+    }
+    if (data.aiAgentId === null) data.aiInstructions = null;
+    return;
+  }
+  const touched = ["aiAgentId", "aiInstructions", "objective", "name", "whatsappId"].some(k => data[k] !== undefined);
+  if (!touched) return;
+  const { institutionIdForWhatsapp } = await import("../helpers/Institution");
+  const sending = Number(data.whatsappId !== undefined ? data.whatsappId : existing?.whatsappId) || null;
+  const institutionId = sending ? await institutionIdForWhatsapp(sending) : existing?.institutionId || (await institutionIdForWhatsapp(null));
+  await assertCampaignAgent(agentId, institutionId);
+  data.flowId = await saveCampaignAgentFlow({
+    currentFlowId: existing?.flowId || null,
+    campaignName: data.name !== undefined ? data.name : existing?.name,
+    agentId,
+    objective: data.objective !== undefined ? data.objective : existing?.objective,
+    instructions: data.aiInstructions !== undefined ? data.aiInstructions : existing?.aiInstructions,
+    userId: Number(req.user.id) || null
+  });
+};
+
 const crud = makeCrud(Campaign, {
   event: "campaign",
   fields: [
     "name",
     "objective",
     "flowId",
+    "aiAgentId",
+    "aiInstructions",
+    "replyWhatsappId",
     "message",
     "mediaUrl",
     "steps",
@@ -104,6 +165,8 @@ const crud = makeCrud(Campaign, {
         const { default: ChatFlow } = await import("../models/ChatFlow");
         const flow = await ChatFlow.findByPk(data.flowId, { attributes: ["id", "status", "kind"] });
         if (!flow || flow.status !== "published") throw new AppError("ERR_CAMPAIGN_FLOW", 400);
+        // the internal flow of an AI agent belongs to its own campaign
+        if (flow.kind === "campaign" && Number(existing?.flowId) !== flow.id) throw new AppError("ERR_CAMPAIGN_FLOW", 400);
       }
     }
     // the coordination uses only the lists of its polos (helpers/ListScope)
@@ -188,7 +251,13 @@ const crud = makeCrud(Campaign, {
     } else if (data.scheduledAt === null && status === "scheduled") {
       data.status = "draft";
     }
+    await applyReplyNumber(data, _req, existing);
+    await applyAgent(data, _req, existing);
     return data;
+  },
+  // the internal flow of the AI agent goes with the campaign
+  afterDelete: async (row: Campaign) => {
+    if (row.aiAgentId) await retireCampaignAgentFlow(row.flowId).catch(() => undefined);
   }
 });
 
@@ -365,8 +434,16 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
     institutionId: c.institutionId || await legacyInstitutionId(),
     templateName: c.templateName,
     templateLanguage: c.templateLanguage,
+    aiAgentId: c.aiAgentId,
+    aiInstructions: c.aiInstructions,
+    replyWhatsappId: c.replyWhatsappId,
     createdById: Number(req.user.id)
   } as any);
+  // the copy gets its own AI agent flow (editing one campaign never changes the other)
+  if (c.aiAgentId) {
+    const flowId = await saveCampaignAgentFlow({ currentFlowId: null, campaignName: copy.name, agentId: c.aiAgentId, objective: c.objective, instructions: c.aiInstructions, userId: Number(req.user.id) || null }).catch(() => null);
+    await copy.update({ flowId, ...(flowId ? {} : { aiAgentId: null }) } as any);
+  }
   getIO().emit("campaign", { action: "create", row: copy });
   return res.status(201).json(copy);
 };
@@ -753,6 +830,14 @@ export const removeItem = async (req: Request, res: Response): Promise<Response>
 
 
 // the approved templates of an official number (read on the Meta), for the campaign to pick one
+// the AI agents a campaign can use to answer who replies: the active ones, by name (the full settings of an agent stay with the management)
+export const aiAgents = async (_req: Request, res: Response): Promise<Response> => {
+  const { default: AiAgent } = await import("../models/AiAgent");
+  const legacyId = await legacyInstitutionId();
+  const rows = await AiAgent.findAll({ where: { active: true }, attributes: ["id", "name", "institutionId"], order: [["name", "ASC"]] });
+  return res.json(rows.map(a => ({ id: a.id, name: a.name, institutionId: a.institutionId || legacyId })));
+};
+
 export const templates = async (req: Request, res: Response): Promise<Response> => {
   const whatsappId = Number(req.query.whatsappId);
   if (!whatsappId) throw new AppError("ERR_NOT_FOUND", 404);

@@ -317,13 +317,14 @@ export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { key
 };
 
 // start a flow for a ticket on purpose (a trigger, or the "test on my number" button)
-export const startFlowForTicket = async (flowId: number, ticketId: number): Promise<boolean> => {
+// (pending: the message that started it, answered by an AI stage right away)
+export const startFlowForTicket = async (flowId: number, ticketId: number, pending?: string | null): Promise<boolean> => {
   const flow = await ChatFlow.findByPk(flowId);
   if (!flow || flow.status !== "published") return false;
   const ticket = await ShowTicketService(ticketId);
   if (ticket.isGroup) return false;
   await ChatFlowRun.update({ status: "done" }, { where: { ticketId, status: { [Op.in]: ["waiting", "delayed"] } } });
-  await startRun(flow, ticket);
+  await startRun(flow, ticket, undefined, pending);
   return true;
 };
 
