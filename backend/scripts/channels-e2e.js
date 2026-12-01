@@ -2154,6 +2154,11 @@ const postMeta = (id, payload, secret, badSig) => {
       const file = await http.get(`/proposals/${made.data.id}/pdf`, { ...asUser(tok), responseType: "arraybuffer" });
       assert(file.status === 200 && /Proposta%20-%20Amiga%20da%20Equipe\.pdf/.test(String(file.headers["content-disposition"])), `pdf ${file.status} ${file.headers["content-disposition"]}`);
       assert(sql(`SELECT viewedAt IS NOT NULL FROM Proposals WHERE id=${made.data.id}`) === "1", "the view was not noted");
+      // a sent avulsa is corrected in place by its author (and the management); another consultant cannot; it stays "sent"
+      const fixed = await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, recipientName: "Amiga da Equipe", params: { ...params, bolsaFirst: 35 } }, asUser(tok));
+      assert(fixed.status === 200 && fixed.data.status === "sent", `the author could not edit the sent avulsa ${fixed.status} ${JSON.stringify(fixed.data).slice(0, 160)}`);
+      assert((await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, params }, asUser(otherTok))).status >= 400, "another consultant edited the avulsa");
+      assert((await http.put(`/proposals/${made.data.id}`, { courseId: propCourse.id, recipientName: "Amiga da Equipe", params }, auth())).status === 200, "the management could not edit the sent avulsa");
     });
 
     await test("avulsa: CPF and phone are optional, it is found again by name, CPF or phone, and its author deletes it (even after the link went out)", async () => {
