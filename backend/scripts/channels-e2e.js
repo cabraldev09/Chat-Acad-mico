@@ -10118,6 +10118,75 @@ const postMeta = (id, payload, secret, badSig) => {
         await http.delete(`/ai-agents/${agent.id}`, auth());
       }
     });
+    await test("the AI reads every conversation of the consultants of the last 30 days once (the WhatsApp of each one and the official number, a copy at once, a conversation going on after a quiet day), hears the voice notes first, and a number can be read again from the server", async () => {
+      const mk = async (name, email) => {
+        const user = (await http.post("/users", { name, email, password: "senha123", role: "consultor" }, auth())).data;
+        return user;
+      };
+      const c1 = await mk("Consultora Trinta", "trinta1@x.com");
+      const c2 = await mk("Consultor Oficial", "trinta2@x.com");
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Trinta Dias", channel: "whatsapp", ownerId: c1.id }, auth())).data;
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() - INTERVAL '40 days' WHERE id=${qr.id}`);
+      const official = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Oficial dos Trinta Dias', 'CONNECTED', 'whatsapp_cloud', false, NOW() - INTERVAL '60 days', NOW()) RETURNING id`).split("\n")[0];
+      // a conversation: [fromMe, body, author, media]; the messages one minute apart, starting `hoursAgo` hours ago
+      const conv = (name, number, whatsappId, hoursAgo, lines, opts = {}) => {
+        const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const t = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('open', ${c}, ${whatsappId}, 0, false, '${opts.segment || "sales"}', ${opts.copy ? "true" : "false"}, 'x', NOW() - INTERVAL '${hoursAgo} hours' + INTERVAL '${lines.length} minutes', NOW() - INTERVAL '${hoursAgo + 1} hours', NOW()) RETURNING id`).split("\n")[0];
+        lines.forEach(([fromMe, body, author, media], i) => sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, mediaUrl, authorUserId, ack, createdAt, updatedAt) VALUES ('tr-${t}-${i}', ${t}, ${c}, '${body}', ${fromMe}, true, '${(media && media.type) || "chat"}', ${media && media.url ? `'${media.url}'` : "NULL"}, ${author === undefined ? "NULL" : author}, 1, NOW() - INTERVAL '${hoursAgo} hours' + INTERVAL '${i} minutes', NOW())`));
+        return { c, t };
+      };
+      // the voice note of the copy: its file is on the disk (the phone download is tested elsewhere), with no transcript yet
+      const voice = `trinta-voz-${Date.now()}.ogg`;
+      fs.mkdirSync(path.join(ROOT, "public"), { recursive: true });
+      fs.writeFileSync(path.join(ROOT, "public", voice), Buffer.alloc(6000, 1));
+      const A = conv("Alice Copia Trinta", "5569933330001", qr.id, 30, [[false, "Oi, quero saber de Pedagogia"], [true, "Claro, te explico", c1.id], [false, "", undefined, { type: "audio", url: voice }]], { copy: true });
+      // going on in the QR number, quiet for 2 days: read now; quiet for 2 hours: waits
+      const B = conv("Bruno Assentado Trinta", "5569933330002", qr.id, 48, [[false, "Quero saber do curso de Pedagogia"], [true, "Te mando a grade", c1.id]]);
+      const R = conv("Rita Recente Trinta", "5569933330003", qr.id, 2, [[false, "Quero saber de Pedagogia"], [true, "Te mando a grade", c1.id]]);
+      // the official number: a consultant answered (read, and the lead goes to that consultant); only the AI answered (not read)
+      const O = conv("Otavio Oficial Trinta", "5569933330004", official, 72, [[false, "Quero saber do curso de Pedagogia"], [true, "Bom dia, sou o consultor", c2.id]]);
+      const I = conv("Iara Robo Trinta", "5569933330005", official, 72, [[false, "Quero saber de Pedagogia"], [true, "Sou a assistente virtual", 0]]);
+      // older than 30 days, and a conversation of the tutoring: never read
+      const Old = conv("Olga Antiga Trinta", "5569933330006", qr.id, 24 * 35, [[false, "Quero saber de Pedagogia"], [true, "Claro", c1.id]], { copy: true });
+      const T = conv("Tito Tutoria Trinta", "5569933330007", official, 72, [[false, "Não consigo entrar na plataforma"], [true, "Vou verificar", c2.id]], { segment: "support" });
+      const agent = (await http.post("/ai-agents", { name: "Transcrição Trinta", provider: "openai", model: "gpt-4o-mini", apiKey: "sk-e2e-trinta", active: true }, auth())).data;
+      try {
+        if (!agent.active) await http.put(`/ai-agents/${agent.id}`, { active: true }, auth());
+        sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
+        const heard = anthropic.transcriptions || 0;
+        const before = (anthropic.readingTexts || []).length;
+        await http.post("/readings/run", {}, auth());
+        const readingOf = t => sql(`SELECT CONCAT(status, '|', COALESCE(userId::text, '')) FROM ConversationReadings WHERE kind='importacao' AND ticketId=${t}`);
+        assert(readingOf(A.t) === `feita|${c1.id}` && readingOf(B.t) === `feita|${c1.id}` && readingOf(O.t) === `feita|${c2.id}`, `the readings ${readingOf(A.t)} ${readingOf(B.t)} ${readingOf(O.t)}`);
+        assert(readingOf(R.t) === "" && readingOf(I.t) === "" && readingOf(Old.t) === "" && readingOf(T.t) === "", `read what should wait or stay out: ${[R, I, Old, T].map(x => readingOf(x.t)).join(",")}`);
+        // the voice note was heard once before the reading, and the model read its text
+        assert((anthropic.transcriptions || 0) === heard + 1 && /valor do curso de Direito/.test(sql(`SELECT transcript FROM Messages WHERE id='tr-${A.t}-2'`)), "the voice note of the copy was not transcribed");
+        const sent = (anthropic.readingTexts || []).slice(before).join("\n");
+        assert(/\[áudio\] qual o valor do curso de Direito/.test(sent), `the model did not read the voice note: ${sent.slice(0, 400)}`);
+        // the lead of the official number goes to the consultant who answered, as a lead of the CRM (not a copy of a phone)
+        const lo = sql(`SELECT CONCAT(COALESCE(ownerId::text, ''), '|', COALESCE(origin, ''), '|', COALESCE(source, '')) FROM Leads WHERE contactId=${O.c}`);
+        assert(lo.startsWith(`${c2.id}|`) && !/WhatsApp do consultor/.test(lo), `the lead of the official number ${lo}`);
+        // the server's button: shows the number and, with "sim", puts its conversations back in the queue
+        const reread = args => execFileSync(process.execPath, ["scripts/reread-number.js", ...args], { cwd: ROOT, env, timeout: 30000 }).toString();
+        const shown = reread([String(qr.id), "nao"]);
+        assert(new RegExp(`número ${qr.id} \\(QR Code\\): 2 lidas, 0 na fila`).test(shown) && /nada foi alterado/.test(shown), `the check of the number ${shown}`);
+        assert(!/Alice|Bruno|5569933/.test(shown), "personal data in the output of the workflow");
+        const done = reread([String(qr.id), "sim"]);
+        assert(/2 na fila para ler de novo/.test(done), `read again ${done}`);
+        assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE kind='importacao' AND status='pendente' AND ticketId IN (${A.t}, ${B.t})`) === "2", "the readings of the number did not go back to the queue");
+        assert(readingOf(O.t) === `feita|${c2.id}`, "another number was read again");
+        // with the reading turned off, nothing changes
+        sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('readings_enabled', 'false', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
+        let off = "";
+        try { reread([String(qr.id), "sim"]); } catch (e) { off = String(e.stdout || ""); }
+        assert(/desligada/.test(off), `the reading turned off ${off}`);
+      } finally {
+        sql(`DELETE FROM Settings WHERE key = 'readings_enabled'`);
+        await http.delete(`/ai-agents/${agent.id}`, auth());
+        await http.post("/readings/run", {}, auth());
+        try { fs.unlinkSync(path.join(ROOT, "public", voice)); } catch (e) { /* already gone */ }
+      }
+    });
     await test("database backup restores into a disposable database with the operational tables", async () => {
       const restoreDb=`${DB}_restore`;
       const archive=execFileSync(`${PGBIN}/pg_dump`,["-U",PGUSER,"-d",DB,"--format=custom","--schema=public","--no-owner","--no-acl"],{maxBuffer:32*1024*1024});

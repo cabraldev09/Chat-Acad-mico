@@ -223,11 +223,8 @@ export const reread = async (req: Request, res: Response): Promise<Response> => 
   const w = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "ownerId", "channel"] });
   if (!w || (w.channel || "whatsapp") !== "whatsapp" || !w.ownerId) throw new AppError("ERR_NO_WAPP_FOUND", 404);
   if (!(await mayReread(req, Number(w.ownerId)))) throw new AppError("ERR_NO_PERMISSION", 403);
-  const sequelize = (await import("../database")).default;
-  await sequelize.query(portable(`DELETE FROM ConversationReadings WHERE kind = 'importacao' AND status IN ('feita', 'falhou', 'pendente')
-      AND ticketId IN (SELECT id FROM Tickets WHERE whatsappId = :whatsappId)`), { replacements: { whatsappId }, type: QueryTypes.DELETE });
-  const { enqueueImported } = await import("../services/ReadingServices/ImportedLeads");
-  const queued = await enqueueImported(whatsappId);
+  const { rereadNumber } = await import("../services/ReadingServices/ImportedLeads");
+  const queued = await rereadNumber(whatsappId);
   // the queue is read at once (in the background), not only in the next round of the worker
   import("../services/ReadingServices/Queue").then(({ runLocalReadings }) => runLocalReadings({ only: "importacao" })).catch(() => undefined);
   return res.json({ queued });
