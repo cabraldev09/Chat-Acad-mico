@@ -40,7 +40,6 @@ const Schedules = lazy(() => import("../pages/Schedules/"));
 const Campaigns = lazy(() => import("../pages/Campaigns/"));
 const Chatbot = lazy(() => import("../pages/Chatbot/"));
 const FlowBuilder = lazy(() => import("../pages/Chatbot/FlowBuilder"));
-const LegacyChatbot = lazy(() => import("../pages/Chatbot/Legacy"));
 const AiAgents = lazy(() => import("../pages/AiAgents/"));
 const AiAgentCentral = lazy(() => import("../pages/AiAgents/Central"));
 const Webhooks = lazy(() => import("../pages/Webhooks/"));
@@ -54,7 +53,6 @@ const CrmBoard = lazy(() => import("../pages/CRM/Board"));
 const CrmPanel = lazy(() => import("../pages/CRM/Panel"));
 const CrmResults = lazy(() => import("../pages/CRM/Results"));
 const CrmTasks = lazy(() => import("../pages/CRM/Tasks"));
-const CrmRecovery = lazy(() => import("../pages/CRM/Recovery"));
 const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
 const Goals = lazy(() => import("../pages/Goals"));
@@ -164,7 +162,8 @@ const Routes = () => {
                 <Route exact path="/ai-agents/:id/central" component={AiAgentCentral} isPrivate managerOnly />
                 {/* the old address of the improvement board: inside the layout every Route renders on its own, so the redirect needs its own path */}
                 <Route exact path="/ai-agents/:id/melhorar" component={({ match }) => <Redirect to={`/ai-agents/${match.params.id}/central?secao=ensinar`} />} isPrivate managerOnly />
-                <Route exact path="/chatbot-antigo" component={LegacyChatbot} isPrivate managerOnly />
+                {/* the old chatbot menu left the screens (the flows replaced it): the old address goes to the flows */}
+                <Route exact path="/chatbot-antigo" component={() => <Redirect to="/chatbot" />} isPrivate managerOnly />
                 <Route exact path="/ai-agents" component={AiAgents} isPrivate managerOnly />
                 <Route exact path="/integrations" component={Webhooks} isPrivate systemAdminOnly />
                 <Route exact path="/reports" component={Reports} isPrivate />
@@ -178,7 +177,8 @@ const Routes = () => {
                 <Route exact path="/crm" component={CrmBoard} isPrivate />
                 <Route exact path="/crm/painel" component={CrmPanel} isPrivate />
                 <Route exact path="/crm/tarefas" component={CrmTasks} isPrivate />
-                <Route exact path="/crm/recuperacao" component={CrmRecovery} isPrivate />
+                {/* Recuperação left the screens (the enrollments to confirm stay in the funnel and in Tarefas): the old address goes to the funnel */}
+                <Route exact path="/crm/recuperacao" component={() => <Redirect to="/crm" />} isPrivate />
                 <Route exact path="/crm/propostas" component={CrmProposals} isPrivate salesOnly />
                 <Route exact path="/crm/comissoes" component={CrmCommissions} isPrivate salesOnly />
                 <Route exact path="/configuracoes" component={SettingsHub} isPrivate managerOnly />

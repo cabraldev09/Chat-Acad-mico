@@ -48,6 +48,18 @@ class Campaign extends Model<Campaign> {
   @Column
   flowId: number;
 
+  // the AI agent that answers who replies and what it should do (the campaign keeps an internal flow of one "Etapa com IA" in flowId,
+  // see CampaignServices/AgentFlow)
+  @Column
+  aiAgentId: number;
+
+  @Column(DataType.TEXT)
+  aiInstructions: string;
+
+  // another number by QR Code where the conversation continues when someone replies (see CampaignServices/ReplyNumber)
+  @Column
+  replyWhatsappId: number;
+
   // the university of the group this belongs to (see models/Institution)
   @Column
   institutionId: number;

@@ -48,7 +48,8 @@ class ChatFlow extends Model<ChatFlow> {
   @Column
   createdBy: number;
 
-  // flow = the menu and automations of the chatbot; agent = an AI agent built in blocks (see AiAgent)
+  // flow = the menu and automations of the chatbot; agent = an AI agent built in blocks (see AiAgent); campaign = the internal flow of a
+  // campaign answered by an AI agent (CampaignServices/AgentFlow), never listed among the flows
   @Default("flow")
   @Column
   kind: string;
