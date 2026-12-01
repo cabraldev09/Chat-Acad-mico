@@ -113,8 +113,9 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
     else out.push({ key: "enroll_same", tone: "info", title: `${plural(a, "matrícula", "matrículas")} nos últimos 7 dias`, detail: "O mesmo número dos 7 dias anteriores.", link: "/estatisticas" });
   });
 
+  // the new leads of the month by the moment they arrived (the imported portfolio and the leads the reading of a phone made are not "new")
   await safe("bestSource", async () => {
-    const list = await rows(`SELECT COALESCE(l.source, 'Outro') AS name, COUNT(*) AS leads, SUM(CASE WHEN l.wonAt IS NOT NULL THEN 1 ELSE 0 END) AS won FROM Leads l WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND l.createdAt >= :month AND ${owner} GROUP BY COALESCE(l.source, 'Outro')`, rep);
+    const list = await rows(`SELECT COALESCE(l.source, 'Outro') AS name, COUNT(*) AS leads, SUM(CASE WHEN l.wonAt IS NOT NULL THEN 1 ELSE 0 END) AS won FROM Leads l WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} >= :month AND ${owner} GROUP BY COALESCE(l.source, 'Outro')`, rep);
     const ranked = list.map(s => ({ name: String(s.name), leads: Number(s.leads), won: Number(s.won) })).filter(s => s.leads >= 5).sort((x, y) => y.won / y.leads - x.won / x.leads);
     if (ranked.length >= 2 && ranked[0].won > 0) {
       const best = ranked[0];
@@ -123,12 +124,12 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
   });
 
   await safe("topCourse", async () => {
-    const [top] = await rows(`SELECT c.name, COUNT(*) AS leads, SUM(CASE WHEN l.wonAt IS NOT NULL THEN 1 ELSE 0 END) AS won FROM Leads l JOIN Courses c ON c.id = l.courseId WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND l.createdAt >= :month AND ${owner} GROUP BY c.name ORDER BY COUNT(*) DESC LIMIT 1`, rep);
+    const [top] = await rows(`SELECT c.name, COUNT(*) AS leads, SUM(CASE WHEN l.wonAt IS NOT NULL THEN 1 ELSE 0 END) AS won FROM Leads l JOIN Courses c ON c.id = l.courseId WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} >= :month AND ${owner} GROUP BY c.name ORDER BY COUNT(*) DESC LIMIT 1`, rep);
     if (top && Number(top.leads) >= 3) out.push({ key: "top_course", tone: "info", title: `${top.name} é o curso mais procurado`, detail: `${plural(Number(top.leads), "lead", "leads")} nos últimos 30 dias e ${plural(Number(top.won), "matrícula", "matrículas")}.`, link: "/estatisticas/captacao" });
   });
 
   await safe("peakHour", async () => {
-    const list = await rows(`SELECT l.createdAt AS at FROM Leads l WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND l.createdAt >= :month AND ${owner}`, rep);
+    const list = await rows(`SELECT ${arrivedSql()} AS at FROM Leads l WHERE l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} >= :month AND ${owner}`, rep);
     if (list.length < 10) return;
     const hours = new Array(24).fill(0);
     const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: getAppTz(), hour: "2-digit", hour12: false });
