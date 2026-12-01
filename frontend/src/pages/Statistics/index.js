@@ -423,6 +423,32 @@ const PolosAndGoals = ({ params, period }) => {
   );
 };
 
+// what each consultant skipped of the sales process, from the facts of each conversation (no AI): the same rule of "Etapas do processo"
+const ProcessByConsultant = ({ params }) => {
+  const { data, loading, error, reload } = useAnalytics("/analytics/commercial", params);
+  if (error && !data) return <Failed onRetry={reload} />;
+  const list = ((data && data.consultants) || []).filter((m) => m.processSamples > 0).sort((a, b) => (b.skipped || []).reduce((t, x) => t + x.n, 0) - (a.skipped || []).reduce((t, x) => t + x.n, 0));
+  return (
+    <GlowPanel title="O que cada consultor pulou do processo" sub="Pelo que aconteceu em cada conversa do período (sem IA): uma etapa que ficou para trás enquanto a conversa avançou."
+      loading={loading && !data} empty={!list.length} emptyText="Nenhuma conversa com o processo no período.">
+      <table className="pk-table pk-stack">
+        <thead><tr><th>Consultor</th><th className="r">Conversas</th><th>Etapas que mais faltaram</th></tr></thead>
+        <tbody>
+          {list.map((m) => (
+            <tr key={m.userId}>
+              <td data-main="1">{m.name}</td>
+              <td className="r" data-label="Conversas">{num(m.processSamples)}</td>
+              <td data-label="Etapas que mais faltaram">{(m.skipped || []).length
+                ? m.skipped.slice(0, 3).map((x) => `${x.label} (${num(x.n)} de ${num(m.processSamples)})`).join(", ")
+                : "Nenhuma etapa pulada"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </GlowPanel>
+  );
+};
+
 const Training = ({ params }) => {
   const c = useKit();
   const { data, loading, error, reload } = useAnalytics("/analytics/coaching", params);
@@ -535,7 +561,7 @@ export default function Statistics() {
   if (tutor) return <Redirect to="/estatisticas/tutoria" />;
   // a consultant has their own place (Meu desempenho); the statistics of the team are the management's
   if (!manager) return <Redirect to="/meu-desempenho" />;
-  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <><TeamReadingCoaching params={params} /><Training params={params} /></>, disparos: <Sends params={params} /> };
+  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <><ProcessByConsultant params={params} /><TeamReadingCoaching params={params} /><Training params={params} /></>, disparos: <Sends params={params} /> };
   return (
     <div className={`${c.page} dash-scope gv-plain`}>
       <StatsHubBar />

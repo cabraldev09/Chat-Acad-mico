@@ -10151,6 +10151,8 @@ const postMeta = (id, payload, secret, badSig) => {
       // older than 30 days, and a conversation of the tutoring: never read
       const Old = conv("Olga Antiga Trinta", "5569933330006", qr.id, 24 * 35, [[false, "Quero saber de Pedagogia"], [true, "Claro", c1.id]], { copy: true });
       const T = conv("Tito Tutoria Trinta", "5569933330007", official, 72, [[false, "Não consigo entrar na plataforma"], [true, "Vou verificar", c2.id]], { segment: "support" });
+      // the proposal went as a PDF, the grade never: the sales process of this conversation skipped the grade (the facts, no AI)
+      const P = conv("Pietra Processo Trinta", "5569933330008", qr.id, 40, [[false, "Quero o curso de Pedagogia"], [true, "Proposta Pedagogia.pdf", c1.id, { type: "document" }], [false, "Vou ver"]], { copy: true });
       const agent = (await http.post("/ai-agents", { name: "Transcrição Trinta", provider: "openai", model: "gpt-4o-mini", apiKey: "sk-e2e-trinta", active: true }, auth())).data;
       try {
         if (!agent.active) await http.put(`/ai-agents/${agent.id}`, { active: true }, auth());
@@ -10168,13 +10170,24 @@ const postMeta = (id, payload, secret, badSig) => {
         // the lead of the official number goes to the consultant who answered, as a lead of the CRM (not a copy of a phone)
         const lo = sql(`SELECT CONCAT(COALESCE(ownerId::text, ''), '|', COALESCE(origin, ''), '|', COALESCE(source, '')) FROM Leads WHERE contactId=${O.c}`);
         assert(lo.startsWith(`${c2.id}|`) && !/WhatsApp do consultor/.test(lo), `the lead of the official number ${lo}`);
+        // the sales process of each conversation read: kept in the reading, in the history of the lead, and in Meu desempenho of the consultant
+        const proc = JSON.parse(sql(`SELECT result FROM ConversationReadings WHERE kind='importacao' AND ticketId=${P.t}`) || "{}").processo || {};
+        assert((proc.feitas || []).includes("proposal") && (proc.puladas || []).includes("grade"), `the process of the conversation ${JSON.stringify(proc)}`);
+        const leadP = sql(`SELECT id FROM Leads WHERE contactId=${P.c}`);
+        assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadP} AND body LIKE 'Processo de vendas nesta conversa: faltou %Grade do curso%'`)) === 1, "the skipped steps are not in the history of the lead");
+        assert(sql(`SELECT CONCAT(userId, '|', CASE WHEN updatedAt < NOW() - INTERVAL '30 hours' THEN 1 ELSE 0 END) FROM CopilotSnapshots WHERE ticketId=${P.t}`) === `${c1.id}|1`, "the picture of the process is not of the consultant on the day of the conversation");
+        const c1Tok = (await http.post("/auth/login", { email: "trinta1@x.com", password: "senha123" })).data.token;
+        const week = n => new Date(Date.now() - n * 864e5).toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+        const me = (await http.get("/analytics/me/overview", { params: { range: "custom", from: week(7), to: week(0) }, ...asUser(c1Tok) })).data;
+        const grade = (me.process && me.process.steps || []).find(x => x.key === "grade");
+        assert(me.process && me.process.conversations >= 1 && grade && grade.skipped >= 1 && grade.label === "Grade do curso", `Meu desempenho: the process ${JSON.stringify(me.process)}`);
         // the server's button: shows the number and, with "sim", puts its conversations back in the queue
         const reread = args => execFileSync(process.execPath, ["scripts/reread-number.js", ...args], { cwd: ROOT, env, timeout: 30000 }).toString();
         const shown = reread([String(qr.id), "nao"]);
-        assert(new RegExp(`número ${qr.id} \\(QR Code\\): 2 lidas, 0 na fila`).test(shown) && /nada foi alterado/.test(shown), `the check of the number ${shown}`);
+        assert(new RegExp(`número ${qr.id} \\(QR Code\\): 3 lidas, 0 na fila`).test(shown) && /nada foi alterado/.test(shown), `the check of the number ${shown}`);
         assert(!/Alice|Bruno|5569933/.test(shown), "personal data in the output of the workflow");
         const done = reread([String(qr.id), "sim"]);
-        assert(/2 na fila para ler de novo/.test(done), `read again ${done}`);
+        assert(/3 na fila para ler de novo/.test(done), `read again ${done}`);
         assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE kind='importacao' AND status='pendente' AND ticketId IN (${A.t}, ${B.t})`) === "2", "the readings of the number did not go back to the queue");
         assert(readingOf(O.t) === `feita|${c2.id}`, "another number was read again");
         // with the reading turned off, nothing changes

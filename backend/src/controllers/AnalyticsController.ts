@@ -310,6 +310,12 @@ export const meOverview = async (req: Request, res: Response): Promise<Response>
   ]);
   const { coachingFor } = await import("../services/AnalyticsServices/ConsultantReview");
   const [coaching] = await coachingFor([{ id, name: "" }], p.start, p.end, await stepLabelOf()).catch(() => [] as any[]);
+  // what of the sales process the person's conversations skipped in the period, from the facts of each conversation (no AI)
+  const { configOf } = await import("../services/CopilotServices/Settings");
+  const { summarizeProcess } = await import("../services/AnalyticsServices/ProcessSummary");
+  const { rows: query } = await import("../services/AnalyticsServices/AnalyticsService");
+  const snaps = await query(`SELECT doneKeys FROM CopilotSnapshots WHERE userId = :id AND updatedAt BETWEEN :from AND :to LIMIT 5000`, { id, from: p.start, to: p.end }).catch(() => [] as any[]);
+  const processSummary = summarizeProcess(snaps, (await configOf()).steps);
   return res.json({
     period: period(req),
     ...bundle,
@@ -320,7 +326,8 @@ export const meOverview = async (req: Request, res: Response): Promise<Response>
     results: { now: { ...bundle.metrics, gradesSent: grades }, before: previous.get(id) || null },
     team,
     tips: tipsFor({ metrics: bundle.metrics, grades }, team),
-    coaching: coaching ? { reviewed: coaching.reviewed, items: coaching.items || [], strengths: coaching.strengths || [] } : null
+    coaching: coaching ? { reviewed: coaching.reviewed, items: coaching.items || [], strengths: coaching.strengths || [] } : null,
+    process: processSummary
   });
 };
 

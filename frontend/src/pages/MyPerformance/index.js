@@ -97,6 +97,9 @@ const MyPerformance = () => {
   const leads = data.leads || { stages: [], open: 0, waiting: 0, stale: 0 };
   const todo = data.insights || [];
   const coaching = data.coaching;
+  // the steps of the sales process the person's conversations skipped (only the ones that happened)
+  const process = data.process || { conversations: 0, steps: [] };
+  const skippedSteps = (process.steps || []).filter((st) => st.skipped > 0);
   const series = data.series || [];
   const badge = rangeText(period);
   // what was done today is the last day of the series, when the period reaches today
@@ -248,6 +251,19 @@ const MyPerformance = () => {
                 <ul className="gv-notes">{coaching.items.map((it) => <li key={`${it.kind}-${it.key}`}>{it.text}</li>)}</ul>
                 {(coaching.strengths || []).length > 0 && <div className="gv-cap" style={{ marginTop: 10 }}>Pontos fortes: {coaching.strengths.join(", ")}</div>}
               </>
+            )}
+          </GlowPanel>
+          <GlowPanel id="process" title="O que faltou do processo de vendas" sub="Pelo que aconteceu em cada conversa sua do período (sem IA): uma etapa que ficou para trás enquanto a conversa avançou.">
+            {!process.conversations ? (
+              <EmptyNote>Ainda não há conversas suas com o processo no período.</EmptyNote>
+            ) : skippedSteps.length === 0 ? (
+              <EmptyNote>{`Nenhuma etapa pulada nas ${num(process.conversations)} conversas do período.`}</EmptyNote>
+            ) : (
+              <ul className="gv-notes">
+                {skippedSteps.map((st) => (
+                  <li key={st.key}><strong>{st.label}</strong>{`: faltou em ${num(st.skipped)} de ${num(process.conversations)} ${process.conversations === 1 ? "conversa" : "conversas"} (${fmt(st.share, "percent")})`}</li>
+                ))}
+              </ul>
             )}
           </GlowPanel>
         </div>
