@@ -104,6 +104,19 @@ export const isStudentContact = async (ticketId: number): Promise<boolean> => {
 export const factsOf = async (ticketId: number) => conversationFacts((await rows(`SELECT m.body, m.fromMe, m.mediaType, m.createdAt, m.authorUserId FROM Messages m
     WHERE m.ticketId = :ticketId AND m.isDeleted = false ORDER BY m.createdAt DESC, m.id DESC LIMIT 300`, { ticketId })).reverse());
 
+// the voice notes of a copied or settled conversation are turned into text before it is read (services/ReadingServices/Audio). With a cap
+// of minutes reached, the reading waits for the next round; after a day it is read with what there is (the marks of the voice notes).
+const AUDIO_WAIT_MS = 24 * 3600000;
+const waitsForAudio = async (r: ConversationReading): Promise<boolean> => {
+  if (r.kind !== "importacao") return false;
+  const { prepareAudios } = await import("./Audio");
+  const state = await prepareAudios(r.ticketId).catch(err => {
+    logger.warn(`Leitura #${r.id}: áudios: ${(err as Error).message}`);
+    return "ready" as const;
+  });
+  return state === "wait" && Date.now() - new Date(r.createdAt).getTime() < AUDIO_WAIT_MS;
+};
+
 // what the reader receives for one reading: the instructions and the masked conversation, or the rule that closes it with no model
 export const inputOf = async (reading: ConversationReading): Promise<ReadingInput | RuleResult> => {
   const end = reading.kind === "revisao" ? dayBounds(reading.ref).end : new Date();
@@ -248,6 +261,12 @@ export const claimReadings = async (claimKey: string, limit: number, polos: numb
     const [taken] = await ConversationReading.update({ status: "reservada", claimedBy: claimKey, claimedUntil: until } as any, { where: { id: r.id, updatedAt: r.updatedAt } as any });
     if (!taken) continue;
     // eslint-disable-next-line no-await-in-loop
+    if (await waitsForAudio(r)) {
+      // eslint-disable-next-line no-await-in-loop
+      await ConversationReading.update({ status: "pendente", claimedBy: null, claimedUntil: null } as any, { where: { id: r.id } });
+      continue;
+    }
+    // eslint-disable-next-line no-await-in-loop
     const input = await inputOf(r);
     if ("rule" in input) {
       // eslint-disable-next-line no-await-in-loop
@@ -313,6 +332,8 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
   let spent = 0;
   for (const r of list) {
     try {
+      // eslint-disable-next-line no-await-in-loop
+      if (await waitsForAudio(r)) { run.skipped += 1; continue; }
       // eslint-disable-next-line no-await-in-loop
       const input = await inputOf(r);
       if ("rule" in input) {

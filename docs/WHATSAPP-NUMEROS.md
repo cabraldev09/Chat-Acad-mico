@@ -77,8 +77,27 @@ A cópia ao conectar traz só os **últimos 90 dias** (configuração `whatsapp_
 ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da cópia diz quantas
 ficaram de fora por serem antigas.
 
-Terminada a cópia, cada conversa com mensagem nos últimos 90 dias é lida uma vez, em ordem, da mais antiga para a mais nova
-(`services/ReadingServices`). Só são lidos os números QR com dono. Quem lê é a IA do sistema, com o
+A IA lê **uma vez cada conversa dos consultores dos últimos 30 dias** (`READING_IMPORT_LOOKBACK_DAYS`), em ordem, da mais antiga para a
+mais nova (`services/ReadingServices`):
+- **Quais:**
+  - as do WhatsApp por QR de cada consultor, copiadas do celular ou não;
+  - as do número oficial em que um consultor respondeu (só a IA respondeu: fica de fora).
+- **Quando:** a copiada, logo depois da cópia. A que continua, depois de 24 horas sem mensagem nova (`READING_SETTLED_HOURS`).
+- **Ficam de fora:** grupos, equipe, contatos pessoais, afiliados e as conversas da tutoria e do relacionamento.
+- **Quem é o consultor da conversa:** quem mais escreveu nela, pela tela ou pelo celular (`authorUserId`, só quem é da venda). Sem ninguém,
+  é o dono do número. O lead novo vai para esse consultor. Só a conversa copiada vira "carteira importada"; a que continua mantém a chegada que
+  o CRM já tinha.
+- **Áudios antes da leitura** (`ReadingServices/Audio.ts`):
+  - cada áudio da conversa sem transcrição é baixado do celular (a cópia não traz o arquivo; só pelo QR e até 60 dias) e transcrito pela
+    OpenAI, com o limite diário de minutos (`ai_transcribe_human_daily_minutes`, padrão 120) e os limites de gasto;
+  - com o limite atingido, a leitura espera a próxima rodada, até um dia. Depois disso, lê com o marcador "[áudio sem transcrição]", sem
+    inventar o conteúdo.
+- **Reler um número:** o workflow **"Reler as conversas de um número"** (`reler-conversas.yml`, roda `scripts/reread-number.js` no servidor).
+  - `executar = nao`: mostra, por número, quantas conversas estão lidas, na fila, com falha e quantas esperam leitura.
+  - `executar = sim`: põe de novo na fila as conversas daquele número (ou de todos), e a API lê na próxima rodada (até 30 minutos).
+  - Imprime só ids e contagens. Com a leitura desligada, não mexe em nada.
+
+Quem lê é a IA do sistema, com o
 modelo mais barato, ou o OpenBot pela API (veja `docs/API-V1.md`, "Fila de leituras"). O texto vai pseudonimizado: nome, CPF, telefone, e-mail
 e números trocados por marcadores.
 

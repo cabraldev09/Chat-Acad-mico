@@ -15,8 +15,10 @@ import { nearestStageKey } from "./Evidence";
 // THE CONVERSATIONS COPIED FROM A CONSULTANT'S PHONE (WhatsApp by QR Code), read once each: who is a lead, who already enrolled, who stopped
 // and why. What it becomes in the CRM (see applyImport) is silent: one notice at the end for the owner of the number and the management.
 export const IMPORT_SOURCE = "WhatsApp do consultor";
-// the same 90 days of the copy (whatsapp_copy_days): older sales are not worth a reading
-const LOOKBACK_DAYS = Number(process.env.READING_IMPORT_LOOKBACK_DAYS || 90);
+// the last 30 days of conversations of the consultants: older sales are not worth a reading
+const LOOKBACK_DAYS = Number(process.env.READING_IMPORT_LOOKBACK_DAYS || 30);
+// a conversation that goes on (not a copy of the phone) is read once, after this time with no new message: it has settled
+const SETTLED_HOURS = Number(process.env.READING_SETTLED_HOURS || 24);
 // a lead still deciding whose last message was the consultant's, with no answer for these days, goes to Recuperação as stalled
 export const STALLED_DAYS = Number(process.env.READING_STALLED_DAYS || 7);
 const CONFIRM_STAGE = "Matrícula a confirmar";
@@ -26,22 +28,38 @@ export const STALLED_REASON = "Parou de responder";
 const rows = async (sql: string, replacements: Record<string, any>): Promise<any[]> =>
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
 
-// the private conversations of the numbers of a person (QR Code) that began before the number was connected here (copied from the phone, or
-// brought by the catch-up of the first sync) and that are not read yet; recent ones only, one reading per conversation
+// (built when used: the analytics module is loaded late, it imports much of the app)
+// the consultant of a conversation: who of the team wrote the most in it (by hand or from the phone); with nobody, the owner of the WhatsApp
+// number by QR Code, when that owner is a consultant. Tutors, the academic team and the relationship team are not the sales.
+const consultantWhere = (): string => require("../AnalyticsServices/AnalyticsService").consultantWhere;
+const WRITER = (): string => `(SELECT hm.authorUserId FROM Messages hm JOIN Users u ON u.id = hm.authorUserId
+    WHERE hm.ticketId = t.id AND hm.fromMe = true AND hm.authorUserId > 0 AND ${consultantWhere()}
+    GROUP BY hm.authorUserId ORDER BY COUNT(*) DESC, hm.authorUserId ASC LIMIT 1)`;
+const NUMBER_OWNER = (): string => `(SELECT u.id FROM Users u WHERE u.id = w.ownerId AND w.channel = 'whatsapp' AND ${consultantWhere()})`;
+// a copy of the phone: a copied ticket, or messages older than the moment the number was connected here
+const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt))))`;
+
+// The private conversations of the consultants of the last 30 days, not read yet, one reading each: the WhatsApp of each consultant (QR Code,
+// copied or going on) and the official number when a consultant answered there. A copy is read at once; a conversation going on, when it has
+// been quiet for a day.
 export const importCandidates = async (whatsappId?: number | null, limit = 500): Promise<any[]> =>
-  rows(`SELECT t.id AS ticketId, t.contactId, w.ownerId AS userId, l.id AS leadId, l.poloId FROM Tickets t
+  rows(`SELECT x.* FROM (SELECT t.id AS ticketId, t.contactId, COALESCE(${WRITER()}, ${NUMBER_OWNER()}) AS userId, l.id AS leadId, l.poloId, t.lastMessageAt FROM Tickets t
       JOIN Whatsapps w ON w.id = t.whatsappId JOIN Contacts c ON c.id = t.contactId LEFT JOIN Leads l ON l.contactId = t.contactId
-    WHERE w.channel = 'whatsapp' AND w.ownerId IS NOT NULL ${whatsappId ? "AND w.id = :whatsappId" : ""}
+    WHERE w.channel IN ('whatsapp', 'whatsapp_cloud') ${whatsappId ? "AND w.id = :whatsappId" : ""}
       AND t.isGroup = false AND c.isGroup = false AND COALESCE(c.isStaff, false) = false AND COALESCE(c.isPersonal, false) = false
-      AND COALESCE(c.kind, 'person') = 'person'
+      AND COALESCE(c.kind, 'person') = 'person' AND COALESCE(t.segment, '') NOT IN ('onboarding', 'support', 'relationship')
       AND NOT EXISTS (SELECT 1 FROM Users u2 WHERE u2.phone IS NOT NULL AND LENGTH(u2.phone) >= 8 AND RIGHT(REGEXP_REPLACE(u2.phone, '[^0-9]', '', 'g'), 8) = RIGHT(REGEXP_REPLACE(c.number, '[^0-9]', '', 'g'), 8))
       AND NOT EXISTS (SELECT 1 FROM Affiliates a2 WHERE a2.phone IS NOT NULL AND LENGTH(a2.phone) >= 8 AND RIGHT(REGEXP_REPLACE(a2.phone, '[^0-9]', '', 'g'), 8) = RIGHT(REGEXP_REPLACE(c.number, '[^0-9]', '', 'g'), 8))
       AND t.lastMessageAt > :since
       AND EXISTS (SELECT 1 FROM Messages m WHERE m.ticketId = t.id AND m.fromMe = false)
-      AND (t.isHistorical = true OR EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt)))
-      AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'importacao' AND r.ticketId = t.id)
-    ORDER BY t.lastMessageAt ASC LIMIT :limit`,
-  { whatsappId: whatsappId || 0, since: new Date(Date.now() - LOOKBACK_DAYS * 864e5), limit });
+      AND (${COPIED} OR t.lastMessageAt < :settled)
+      AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'importacao' AND r.ticketId = t.id)) x
+    WHERE x.userId IS NOT NULL ORDER BY x.lastMessageAt ASC LIMIT :limit`,
+  { whatsappId: whatsappId || 0, since: new Date(Date.now() - LOOKBACK_DAYS * 864e5), settled: new Date(Date.now() - SETTLED_HOURS * 3600000), limit });
+
+// whether the conversation of a reading is a copy of the phone (its lead is part of the portfolio of that WhatsApp, never a new lead)
+const isCopy = async (ticketId: number): Promise<boolean> =>
+  !!(await rows(`SELECT 1 AS ok FROM Tickets t JOIN Whatsapps w ON w.id = t.whatsappId WHERE t.id = :ticketId AND ${COPIED}`, { ticketId }))[0];
 
 // every candidate goes to the queue, not only the first 500 (a phone with 1,200 conversations was read in parts, one more part each half
 // hour, and the progress stayed short of 100% meanwhile)
@@ -62,6 +80,15 @@ export const enqueueImported = async (whatsappId?: number | null): Promise<numbe
     if (list.length < ENQUEUE_PAGE) break;
   }
   return added;
+};
+
+// "Ler de novo" (CRM, Recuperação) and the workflow "Reler as conversas de um número": the readings of the copied conversations of a number
+// are reset and put back in the queue, to be read with the current rules (the worker reads them in its next round). What a new reading
+// finds replaces what the old one left. Returns how many went to the queue.
+export const rereadNumber = async (whatsappId: number): Promise<number> => {
+  await sequelize.query(portable(`DELETE FROM ConversationReadings WHERE kind = 'importacao' AND status IN ('feita', 'falhou', 'pendente')
+      AND ticketId IN (SELECT id FROM Tickets WHERE whatsappId = :whatsappId)`), { replacements: { whatsappId }, type: QueryTypes.DELETE });
+  return enqueueImported(whatsappId);
 };
 
 // the column of the enrollments the reading found (always to be confirmed by a person): right after "Matrícula em andamento"
@@ -138,19 +165,25 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     return { action: "nao_lead", leadId: lead ? lead.id : null };
   }
 
+  // the consultant of the conversation (who wrote the most in it), else the owner of the number
+  const consultant = Number(reading.userId || t.ownerId) || null;
+  const copy = await isCopy(ticketId);
   if (!lead) {
-    ({ lead } = await upsertLead({ name: contact.name, phone: contact.number, source: IMPORT_SOURCE, channel: "whatsapp", contactId: contact.id, ownerId: Number(t.ownerId) || null }) as { lead: Lead });
+    ({ lead } = await upsertLead({ name: contact.name, phone: contact.number, source: copy ? IMPORT_SOURCE : "WhatsApp", channel: "whatsapp", contactId: contact.id, ownerId: consultant }) as { lead: Lead });
   } else if (lead.isHistorical && !lead.enrolledAt) {
     await lead.update({ isHistorical: false });
   }
-  // a lead found by the reading of a copied conversation is part of the portfolio of that WhatsApp: never a new lead of the period
-  const { stampArrival } = await import("../CrmServices/LeadCore");
-  await stampArrival(lead, { imported: true }).catch(err => logger.warn(`Leitura: chegada do lead ${lead!.id}: ${err}`));
+  // a lead found by the reading of a copied conversation is part of the portfolio of that WhatsApp: never a new lead of the period. A
+  // conversation going on keeps the arrival the CRM already gave it.
+  if (copy) {
+    const { stampArrival } = await import("../CrmServices/LeadCore");
+    await stampArrival(lead, { imported: true }).catch(err => logger.warn(`Leitura: chegada do lead ${lead!.id}: ${err}`));
+  }
   // the reading never rewrites the dates the lead already has (createdAt, the enrollment, the loss): it only fills what is empty. The lead
   // was answered when the consultant first wrote, so it is not a "new lead to check".
   const patch: any = { lastContactAt: lastAt };
   if (!lead.firstContactAt && firstMine) patch.firstContactAt = firstMine;
-  if (!lead.ownerId && t.ownerId) patch.ownerId = Number(t.ownerId);
+  if (!lead.ownerId && consultant) patch.ownerId = consultant;
   if (!lead.courseId && answer.course) {
     const { findCourse } = await import("../CommercialServices/Academic");
     const course = await findCourse({ courseName: answer.course }).catch(() => null);
@@ -218,7 +251,7 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     await addActivity(lead.id, null, "system", rgm
       ? `A leitura do WhatsApp indica que a matrícula foi feita. RGM sugerido pela conversa: ${rgm}. Confirme na tela de matrícula, com o comprovante.`
       : "A leitura do WhatsApp indica que a matrícula foi feita, sem RGM na conversa. Confirme na tela de matrícula, com o comprovante.");
-    const owner = Number(lead.ownerId || t.ownerId) || null;
+    const owner = Number(lead.ownerId || consultant) || null;
     if (owner) {
       const { ensureTask } = await import("../CrmServices/Tasks");
       await ensureTask({ key: `confirm-enroll-${lead.id}`, leadId: lead.id, userId: owner, title: rgm ? `Confirmar a matrícula (RGM sugerido: ${rgm})` : "Confirmar a matrícula: informe o RGM", dueAt: new Date(Date.now() + 864e5), type: "documentos" });
