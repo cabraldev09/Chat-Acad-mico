@@ -9652,8 +9652,7 @@ const postMeta = (id, payload, secret, badSig) => {
       const leadA = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Ana Andamento Leitura', '5569955550001', ${stage1}, ${A.c}, ${u.id}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
       assert((await http.get("/crm/triage", asUser(uTok))).data.items.some(i => String(i.id) === leadA), "the lead of the catch-up should be waiting before the reading");
       sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
-      // the reading is off by default (the owner took it out); on here, with its notices, to keep testing it
-      sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('readings_enabled', 'true', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
+      // the notices of the reading in the bell are off by default (the owner turned them off); on here, to keep checking what they say
       sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('readings_notices', 'true', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
       const run = (await http.post("/readings/run", {}, auth())).data;
       assert(run.read >= 7 && run.skipped >= 1, `readings ${JSON.stringify(run)}`);
@@ -9816,7 +9815,7 @@ const postMeta = (id, payload, secret, badSig) => {
       const fabiId = sql(`SELECT id FROM Leads WHERE name = 'Fabi Parada Leitura' AND recoveryState = 'aberta'`);
       const chosenList = (await http.post("/contact-lists/from-leads", { audience: "recovery", name: "Recuperação escolhida", leadIds: [Number(fabiId)] }, auth())).data;
       assert(chosenList.imported === 1, `the chosen audience ${JSON.stringify(chosenList)}`);
-      assert((await http.get("/readings/settings", auth())).data.enabled === true, "the readings turned on at the start of this test should stay on");
+      assert((await http.get("/readings/settings", auth())).data.enabled === true, "the readings should come on by default");
       // off: nothing is read nor handed out, and "Ler agora" says why
       assert((await http.put("/readings/settings", { enabled: false }, auth())).data.enabled === false, "the switch did not turn off");
       const offBefore = anthropic.readings;

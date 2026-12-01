@@ -331,7 +331,7 @@ const Webhooks = () => {
       <div className={classes.wrap}>
         <ApiTokens />
         <LegacyToken />
-        {/* the reading of the conversations left the screens (the owner took it out, 01/12); the backend switch stays off */}
+        <ReadingsCard />
         <div style={{ minHeight: 360, display: "flex", flexDirection: "column" }}>
           <CrudPage
             embedded

@@ -36,8 +36,7 @@ export const retryFailedReadings = async (): Promise<number> => {
 // "enabled": the administrator's switch (on by default, decided by the owner on 26/11); off, nothing is put in the queue nor read
 export interface ReadingSettings { enabled: boolean; provider: "sistema" | "openbot"; waitHours: number; maxPerDay: number }
 export const readingSettings = async (): Promise<ReadingSettings> => ({
-  // off unless the administrator turns it on (the owner took the reading of the conversations out, 01/12)
-  enabled: (await getSetting("readings_enabled", "false")) === "true",
+  enabled: (await getSetting("readings_enabled", "true")) !== "false",
   provider: (await getSetting("readings_provider", "sistema")) === "openbot" ? "openbot" : "sistema",
   waitHours: Math.min(72, Math.max(1, Number(await getSetting("readings_openbot_wait_hours", "6")) || 6)),
   maxPerDay: Math.min(2000, Math.max(0, Number(await getSetting("readings_max_per_day", "300")) || 0))
