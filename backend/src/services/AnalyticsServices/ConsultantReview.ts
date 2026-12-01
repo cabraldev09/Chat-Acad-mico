@@ -3,7 +3,7 @@ import { Op } from "sequelize";
 import AiAgent from "../../models/AiAgent";
 import ConsultantReview from "../../models/ConsultantReview";
 import { getSetting } from "../../helpers/AppSettings";
-import { dayBounds } from "../../helpers/AppTime";
+import { dayBounds, getAppTz } from "../../helpers/AppTime";
 import { OBJECTION_TYPES } from "../CommercialServices/Rules";
 import { logger } from "../../utils/logger";
 import { consultantWhere, rows, VALID_TICKET, CUSTOMER_TICKET } from "./AnalyticsService";
@@ -162,7 +162,9 @@ export const coachingFrom = (reviews: Array<{ objections: any[]; difficulties: s
 
 export const coachingFor = async (users: Array<{ id: number; name: string }>, from: Date, to: Date, stepLabel: (k: string) => string): Promise<Coaching[]> => {
   if (!users.length) return [];
-  const reviews = await ConsultantReview.findAll({ where: { userId: users.map(u => u.id), createdAt: { [Op.between]: [from, to] } } as any, attributes: ["userId", "objections", "difficulties", "skipped"] });
+  // by the day the conversation was reviewed for (a day read late, or through the OpenBot, belongs to its own day, not to the day it was read)
+  const dayOf = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: getAppTz() });
+  const reviews = await ConsultantReview.findAll({ where: { userId: users.map(u => u.id), day: { [Op.between]: [dayOf(from), dayOf(to)] } } as any, attributes: ["userId", "objections", "difficulties", "skipped"] });
   return users.map(u => {
     const mine = reviews.filter(r => r.userId === u.id).map(r => ({ objections: r.objections || [], difficulties: r.difficulties || [], skipped: r.skipped || [] }));
     return { userId: u.id, name: u.name, reviewed: mine.length, ...coachingFrom(mine, stepLabel) };

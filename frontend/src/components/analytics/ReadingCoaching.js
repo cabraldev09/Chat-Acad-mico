@@ -65,7 +65,9 @@ const Bars = ({ notes }) => (
 const Facts = ({ c }) => {
   const rows = [
     ["Conversas lidas", num(c.read), c.evaluated < c.read ? `${num(c.evaluated)} avaliadas` : null],
-    ["Matrículas", num(c.enrolled), c.conversion === null ? null : `${dec(c.conversion)}% das conversas`],
+    // only the enrollments confirmed in the CRM; what the reading found and nobody confirmed yet is apart
+    ["Matrículas confirmadas", num(c.enrolled), c.conversion === null ? null : `${dec(c.conversion)}% das conversas`],
+    ...(c.toConfirm ? [["Matrículas a confirmar", num(c.toConfirm), "a leitura encontrou; falta confirmar no CRM"]] : []),
     ...RATES.map(([k, label]) => [label, pctText(c[k]), c[k] && c[k].n ? `em ${num(c[k].n)} ${c[k].n === 1 ? "conversa" : "conversas"}` : "sem evidência"]),
     ...(c.transfers ? TRANSFER_RATES.map(([k, label]) => [label, pctText(c[k]), `${num(c.transfers)} ${c.transfers === 1 ? "transferência" : "transferências"}`]) : []),
   ];

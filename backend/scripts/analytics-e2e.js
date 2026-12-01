@@ -1739,6 +1739,19 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);
       }
     });
+    await test("the team counted as one: a conversation two consultants answered is one attendance and one person for the team (the sum of each one counted it twice)", async () => {
+      const total = async () => (await A(admin, "/analytics/team?range=today")).data;
+      const before = await total();
+      const t = mkTicket();
+      [[ids.joao, "Oi, sou o João"], [ids.laura, "Oi, sou a Laura, assumo daqui"]].forEach(([uid, body], i) =>
+        sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, authorUserId, createdAt, updatedAt) VALUES ('two-${t.ticketId}-${i}', ${t.ticketId}, ${t.contactId}, '${body}', true, true, 'chat', 1, ${uid}, NOW(), NOW())`));
+      const after = await total();
+      const each = k => after.consultants.reduce((n, c) => n + c.metrics[k], 0) - before.consultants.reduce((n, c) => n + c.metrics[k], 0);
+      assert(each("attendances") === 2 && each("peopleContacted") === 2, `each one counts it ${each("attendances")}/${each("peopleContacted")}`);
+      assert(after.totals.attendances - before.totals.attendances === 1, `team attendances ${after.totals.attendances - before.totals.attendances}`);
+      assert(after.totals.peopleContacted - before.totals.peopleContacted === 1, `team people ${after.totals.peopleContacted - before.totals.peopleContacted}`);
+      assert(after.totals.messagesSent - before.totals.messagesSent === 2, `team messages ${after.totals.messagesSent - before.totals.messagesSent}`);
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);

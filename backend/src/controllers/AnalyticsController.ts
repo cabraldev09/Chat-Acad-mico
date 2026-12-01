@@ -7,7 +7,7 @@ import { KPI_DEFINITIONS } from "../services/AnalyticsServices/definitions";
 import { focusFor } from "../services/AnalyticsServices/Focus";
 import { remember } from "../helpers/TtlCache";
 import {
-  alertsOf, bundlesFor, byPolo, canSeeConsultant, getConfig, resolvePeriod, saveConfig, teamPresence, totalsOf, unassignedTasks, visibleConsultantIds
+  alertsOf, bundlesFor, byPolo, canSeeConsultant, getConfig, resolvePeriod, saveConfig, teamPresence, groupTotals, unassignedTasks, visibleConsultantIds
 } from "../services/AnalyticsServices/AnalyticsService";
 
 const period = (req: Request) => {
@@ -52,8 +52,8 @@ export const team = async (req: Request, res: Response): Promise<Response> => {
       consultants: bundles,
       // the whole team (tutors, academic, relationship, coordination) for "Equipe agora"
       team: await teamPresence(req.user),
-      totals: totalsOf(bundles),
-      polos: await byPolo(bundles),
+      totals: await groupTotals(bundles, p),
+      polos: await byPolo(bundles, p),
       alerts: await withCoaching(alertsOf(bundles, config), bundles.map(b => ({ id: b.user.id, name: b.user.name }))),
       // what the OpenBot recommends to the management (no personal data): the administrators only; the coordination gets an empty list
       openbotInsights: roleOf(req.user) === "admin" ? await (await import("../services/InsightServices/OpenbotInsights")).activeInsights() : [],

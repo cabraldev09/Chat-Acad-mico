@@ -1,6 +1,7 @@
 import { logger } from "../../utils/logger";
 import { Period, rows, VALID_TICKET, LEAD_IN_INSTITUTION, humanSent } from "./AnalyticsService";
 import { skippedSteps } from "./ProcessSummary";
+import { getAppTz } from "../../helpers/AppTime";
 
 // one block that fails (an old row with broken JSON) leaves that block empty and is logged; the rest of the picture still comes
 const safe = (p: Promise<any[]>, what: string): Promise<any[]> => p.catch(err => { logger.warn(`Estatísticas do comercial (${what}): ${(err as Error).message}`); return []; });
@@ -60,7 +61,9 @@ export const salesInsights = async (users: Array<{ id: number; name: string }>, 
   const labelOf = new Map(steps.map(s => [s.key, s.label]));
   const empty = { consultants: [], stages: [], objections: { byType: [], byConsultant: [] }, lostReasons: [], sales: { byConsultant: [], byCity: [], byCourse: [], top: [] }, process: { skipped: [], samples: 0, steps: [], previousSamples: 0 }, volume: { conversations: 0, peopleContacted: 0, newContacts: 0 } };
   if (!ids.length) return empty;
-  const rep = { ids, from: period.start, to: period.end, stalledBefore: new Date(Date.now() - STALL_DAYS * 86400000) };
+  const dayOf = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: getAppTz() });
+  // the reviews of the consultants by the day they are about (ConsultantReviews.day), not by the day they were written
+  const rep = { ids, from: period.start, to: period.end, fromDay: dayOf(new Date(period.start)), toDay: dayOf(new Date(period.end)), stalledBefore: new Date(Date.now() - STALL_DAYS * 86400000) };
 
   const per = new Map<number, any>(ids.map(id => [id, {
     userId: id, name: nameOf.get(id) || `#${id}`,
@@ -114,8 +117,8 @@ export const salesInsights = async (users: Array<{ id: number; name: string }>, 
         WHERE l.ownerId IN (:ids) AND l.wonAt BETWEEN :from AND :to AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION}
       UNION ALL
       SELECT e.ownerId AS userId, COALESCE(NULLIF(p.city, ''), 'Sem cidade') AS city, COALESCE(c.name, NULLIF(e.courseName, ''), 'Sem curso') AS course
-        FROM LeadEnrollments e LEFT JOIN Polos p ON p.id = e.poloId LEFT JOIN Courses c ON c.id = e.courseId
-        WHERE e.ownerId IN (:ids) AND e.enrolledAt BETWEEN :from AND :to
+        FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId LEFT JOIN Polos p ON p.id = e.poloId LEFT JOIN Courses c ON c.id = e.courseId
+        WHERE e.ownerId IN (:ids) AND e.enrolledAt BETWEEN :from AND :to AND ${LEAD_IN_INSTITUTION}
     ) w GROUP BY w.userId, w.city, w.course`, rep);
   const sum = (key: "city" | "course") => {
     const acc = new Map<string, number>();
@@ -192,10 +195,10 @@ export const salesInsights = async (users: Array<{ id: number; name: string }>, 
   lost.forEach(r => reasons.set(String(r.reason), (reasons.get(String(r.reason)) || 0) + n(r.n)));
 
   // ---- objections: what the daily review read in each consultant's conversations, plus what the AI agent heard before the handover
-  const reviewed = await safe(rows(`SELECT r.userId, COUNT(*) AS n FROM ConsultantReviews r WHERE r.userId IN (:ids) AND r.createdAt BETWEEN :from AND :to GROUP BY r.userId`, rep), "revisões");
+  const reviewed = await safe(rows(`SELECT r.userId, COUNT(*) AS n FROM ConsultantReviews r WHERE r.userId IN (:ids) AND r.day BETWEEN :fromDay AND :toDay GROUP BY r.userId`, rep), "revisões");
   reviewed.forEach(r => { const m = at(r.userId); if (m) m.reviewed = n(r.n); });
   const obj = await safe(rows(`SELECT r.userId, o->>'type' AS type, COUNT(*) AS n, SUM(CASE WHEN (o->>'handled') = 'false' THEN 1 ELSE 0 END) AS unhandled
-    FROM ConsultantReviews r, jsonb_array_elements(r.objections) o WHERE r.userId IN (:ids) AND r.createdAt BETWEEN :from AND :to GROUP BY r.userId, type`, rep), "objeções");
+    FROM ConsultantReviews r, jsonb_array_elements(r.objections) o WHERE r.userId IN (:ids) AND r.day BETWEEN :fromDay AND :toDay GROUP BY r.userId, type`, rep), "objeções");
   obj.forEach(r => { const m = at(r.userId); if (m) m.objections.push({ type: String(r.type), n: n(r.n), unhandled: n(r.unhandled) }); });
   const agentObj = await safe(rows(`SELECT CAST(lc.slots AS json)->>'objectionType' AS type, COUNT(*) AS n FROM LeadCommercials lc JOIN Leads l ON l.id = lc.leadId
     WHERE ${LEAD_IN_INSTITUTION} AND l.ownerId IN (:ids) AND lc.updatedAt BETWEEN :from AND :to AND lc.slots LIKE '{%' GROUP BY type`, rep), "objeções do agente");
