@@ -8586,6 +8586,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000001-proposal-recipient-co
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000002-message-author.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270129000003-proposal-disclaimer-student.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270130000001-lead-first-message-origin.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270201000001-readings-off.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

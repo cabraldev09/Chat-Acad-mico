@@ -620,7 +620,7 @@ const Campaigns = () => {
             wizard={[
               { title: "Público", hint: "Dê um nome, diga para que serve o disparo e escolha quem recebe. Dá para criar a lista aqui mesmo.", fields: ["name", "objective", "contactListId"] },
               { title: "Mensagem", hint: "Na API oficial, quem nunca respondeu só recebe por um modelo aprovado pela Meta.", fields: ["whatsappId", "template", "steps"] },
-              ...(isManager(user) ? [{ title: "Oferta", hint: "Só para recuperar leads: a condição, o valor de cada pessoa e o que acontece quando ela responder.", fields: ["offer"] }] : []),
+              // the "Oferta" step (recovery campaigns) left the form with Recuperação; a campaign that already has an offer keeps it when edited
               { title: "Envio", hint: "O ritmo protege o número. Sem data, a campanha espera você clicar em Iniciar. Com um bot, quem responder é qualificado por ele.", fields: ["pace", "flowId", "scheduledAt"] },
               { title: "Revisar", fields: [], review: (payload) => <DraftReview payload={payload} lists={lists} connections={connections} bots={bots} /> },
             ]}

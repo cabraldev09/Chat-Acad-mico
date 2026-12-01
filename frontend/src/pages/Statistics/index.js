@@ -15,7 +15,6 @@ import { ConversationsOverview } from "../Reports";
 import { Team, Alerts, OpenbotInsights, Detail, ConfigPanel, PoloBoard, supervisorPeriod } from "../CommercialCenter";
 import { Leads, mins } from "../CommercialCenter/ProcessTab";
 import Sends from "./Sends";
-import { TeamReadingCoaching } from "../../components/analytics/ReadingCoaching";
 
 // Estatísticas: one panel with the real numbers of the system, in tabs. The management sees the whole team; a consultant sees only their
 // own numbers (the server decides, whatever is asked); a tutor sees the tutoring. Every block handles loading, empty and error.
@@ -535,7 +534,7 @@ export default function Statistics() {
   if (tutor) return <Redirect to="/estatisticas/tutoria" />;
   // a consultant has their own place (Meu desempenho); the statistics of the team are the management's
   if (!manager) return <Redirect to="/meu-desempenho" />;
-  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <><TeamReadingCoaching params={params} /><Training params={params} /></>, disparos: <Sends params={params} /> };
+  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <Training params={params} />, disparos: <Sends params={params} /> };
   return (
     <div className={`${c.page} dash-scope gv-plain`}>
       <StatsHubBar />

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Menu, MenuItem, TextField, Tooltip, makeStyles } from "@material-ui/core";
-import { AlertTriangle, Copy, FileInput, History, MoreVertical, Plus, MessageSquare, Trash2, Workflow } from "lucide-react";
+import { AlertTriangle, Copy, FileInput, MoreVertical, Plus, MessageSquare, Trash2, Workflow } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -121,7 +121,6 @@ const Chatbot = () => {
       <MainHeader>
         <Title>Chatbot e fluxos</Title>
         <MainHeaderButtonsWrapper>
-          <Button variant="outlined" startIcon={<History size={16} />} onClick={() => history.push("/chatbot-antigo")}>Menu antigo</Button>
           <Button variant="outlined" startIcon={<FileInput size={16} />} onClick={importLegacy}>Importar o menu atual</Button>
           <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setOpen(true)}>Novo fluxo</Button>
         </MainHeaderButtonsWrapper>

@@ -14,15 +14,15 @@ export const readingRound = async (): Promise<void> => {
     const { enqueueImported } = await import("../services/ReadingServices/ImportedLeads");
     const { enqueueOutcomes } = await import("../services/ReadingServices/Outcome");
     const { readingSettings, runLocalReadings } = await import("../services/ReadingServices/Queue");
-    // once a day, without AI: the leads unanswered for 7 days go to "Parados" in Recuperação (and leave when they answer)
+    // the administrator's switch: off (the default), nothing is marked, put in the queue nor read
+    if (!(await readingSettings()).enabled) return;
+    // once a day, without AI: the leads unanswered for 7 days go to "Parados" (and leave when they answer)
     const day = todayInAppTz();
     if ((await getSetting("recovery_stalled_day", "")) !== day) {
       await setSetting("recovery_stalled_day", day);
       const { markStalled } = await import("../services/ReadingServices/Stalled");
       await markStalled().catch(err => logger.warn(`Recuperação: parados não conferidos: ${(err as Error).message}`));
     }
-    // the administrator's switch: off, nothing is put in the queue nor read
-    if (!(await readingSettings()).enabled) return;
     const added = await enqueueImported();
     const today = todayInAppTz();
     // once a day the readings that failed (an outage, a bad answer) are tried again, up to a limit
@@ -38,14 +38,14 @@ export const readingRound = async (): Promise<void> => {
     }
     const run = await runLocalReadings();
     // stopped with no key of AI and conversations waiting: the management hears it once a day (before, it stayed quiet and Recuperação empty)
-    if (run.reason === "no_api_key" && (await getSetting("readings_nokey_day", "")) !== today) {
+    if (run.reason === "no_api_key" && (await getSetting("readings_notices", "false")) === "true" && (await getSetting("readings_nokey_day", "")) !== today) {
       await setSetting("readings_nokey_day", today);
       const { notify, managerIds } = await import("../services/NotificationServices/Notify");
       await notify(await managerIds(), {
         kind: "reading",
         level: "warning",
         title: "Leitura das conversas parada: falta a chave da IA",
-        body: "As conversas copiadas do WhatsApp esperam a leitura. Cadastre a chave em um agente de IA para os leads aparecerem no funil e em Recuperação.",
+        body: "As conversas copiadas do WhatsApp esperam a leitura. Cadastre a chave em um agente de IA para os leads aparecerem no funil.",
         link: "/ai-agents",
         dedupeKey: `reading-nokey:${today}`
       });
