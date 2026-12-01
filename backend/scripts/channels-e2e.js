@@ -2780,6 +2780,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const f = await http.post(`/messages/${m}/forward`, { ticketIds: [Number(other)] }, auth());
       assert(f.status === 200 && f.data.sent === 1, `forward ${f.status} ${JSON.stringify(f.data)}`);
       assert(tg.sent.slice(before).some(x => x.method === "sendMessage" && String(x.body.chat_id) === "5552"), "not delivered to the other chat");
+      // the copy shows "Encaminhada" in the other conversation too
+      await waitFor(() => sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${other} AND fromMe=true AND isForwarded=true`) !== "0", 6000, "forwarded copy without the mark");
       assert((await http.post(`/messages/${m}/forward`, { ticketIds: [] }, auth())).status === 400, "empty target accepted");
       assert((await http.post(`/messages/${m}/forward`, { ticketIds: [Number(other)] }, asUser(agentToken))).status === 403, "agent forwarded outside own permissions");
     });

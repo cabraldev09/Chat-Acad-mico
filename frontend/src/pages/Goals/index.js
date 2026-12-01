@@ -185,7 +185,7 @@ const Goals = () => {
         )}
 
         {goals && goals.length === 0 && (
-          <div className={classes.empty}>{manager ? "Nenhum período de metas ainda. Use “Nova meta” para criar o primeiro, por exemplo de 26/09 a 26/10." : "Ainda não há metas de consultores cadastradas. A gestão vai cadastrar em breve."}</div>
+          <div className={classes.empty}>{manager ? "Nenhum período de metas ainda. Use “Nova meta” para criar o primeiro, por exemplo de 26/09 a 26/10." : "Ainda não há metas de consultores cadastradas. Elas aparecem aqui quando a gestão cadastrar."}</div>
         )}
 
         {view && !manager && (

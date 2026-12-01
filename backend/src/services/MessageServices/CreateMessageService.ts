@@ -3,6 +3,7 @@ import { SYSTEM_AUTHOR, takeAuthor } from "../../helpers/MessageAuthor";
 import { startsWithBotMark } from "../../helpers/BotMark";
 import { Op } from "sequelize";
 import { getIO } from "../../libs/socket";
+import { withAuthorNames } from "../../helpers/AuthorNames";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
@@ -39,8 +40,10 @@ const CreateMessageService = async ({
   // (a message the system stores right after sending, and then again when the connection reports it, is the same message: the second pass changes the screens, not the counters, lessons and webhooks)
   let already = false;
   if (messageData.id) {
-    const current = await Message.findByPk(messageData.id, { attributes: ["id", "ack", "authorUserId"] });
+    const current = await Message.findByPk(messageData.id, { attributes: ["id", "ack", "authorUserId", "isForwarded"] });
     already = !!current;
+    // a copy stored as forwarded stays forwarded when the connection reports it again without the mark
+    if (current && current.isForwarded) messageData.isForwarded = true;
     // the author: what the sender said, else what a send of the system left (the phone's report came first), else what is already
     // stored; a message typed on the phone of a WhatsApp by QR Code is of the owner of the number (decided after the insert)
     if (messageData.fromMe && messageData.authorUserId === undefined) {
@@ -167,6 +170,7 @@ const CreateMessageService = async ({
   }
 
   // the screens hear about the message first: nobody waits for the webhook queue to see what arrived
+  if (message.fromMe && message.mediaType === "audio") await withAuthorNames([message]);
   const io = getIO();
   io.to(message.ticketId.toString())
     .to(message.ticket.status)

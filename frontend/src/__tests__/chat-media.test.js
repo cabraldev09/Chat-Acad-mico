@@ -75,4 +75,29 @@ describe("áudio", () => {
     fireEvent.click(speed);
     expect(screen.getByText(/^(1|1,5|2)x$/).textContent).not.toBe(first);
   });
+  it("o áudio mostra a onda do som (lida do arquivo) e, no áudio da equipe, as iniciais de quem gravou", async () => {
+    const samples = new Float32Array(4000).map((_, i) => (i < 2000 ? 0.1 : 0.9));
+    const close = vi.fn(() => Promise.resolve());
+    window.AudioContext = function Ctx() { return { decodeAudioData: (buf, ok) => { ok({ getChannelData: () => samples }); }, close }; };
+    window.fetch = vi.fn(() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }));
+    const { container } = render(<ThemeProvider theme={theme}><Audio url="https://x.test/onda.ogg" fromMe initials="AL" /></ThemeProvider>);
+    await waitFor(() => expect(container.querySelectorAll("[aria-hidden='true'] > span[style*='height']").length).toBe(40));
+    const bars = Array.from(container.querySelectorAll("[aria-hidden='true'] > span[style*='height']"));
+    // the quiet half is lower than the loud half
+    expect(parseInt(bars[5].style.height, 10)).toBeLessThan(parseInt(bars[35].style.height, 10));
+    expect(screen.getByText("AL")).toBeTruthy();
+    expect(screen.getByLabelText("Posição do áudio")).toBeTruthy();
+    delete window.AudioContext;
+  });
+  it("sem conseguir ler o arquivo, fica a barra simples", async () => {
+    window.fetch = vi.fn(() => Promise.resolve({ ok: false }));
+    const { container } = render(<ThemeProvider theme={theme}><Audio url="https://x.test/sem-onda.ogg" /></ThemeProvider>);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container.querySelectorAll("span[style*='height']").length).toBe(0);
+    expect(screen.getByLabelText("Posição do áudio").getAttribute("style")).toMatch(/linear-gradient/);
+  });
+  it("áudio enviado pela equipe usa o nome de quem gravou", async () => {
+    mount([msg(1, { fromMe: true, mediaType: "audio", mediaUrl: "https://x.test/eq.ogg", body: "", authorName: "Ana Lima" })]);
+    await waitFor(() => expect(screen.getByText("AL")).toBeTruthy());
+  });
 });
