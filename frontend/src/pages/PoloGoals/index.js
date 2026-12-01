@@ -748,7 +748,7 @@ const PoloGoals = () => {
             )}
 
             <div className={classes.hint} style={{ marginTop: 12 }}>
-              Em cada mês aparece quantas foram feitas e a meta daquele mês (feitas/meta). O traço em cada barra marca onde o polo deveria estar hoje, pelo tempo {month ? "do mês" : "do período"}. A meta do semestre é dividida pelos meses, e o que fica sem fazer num mês passa para os seguintes. Clicar em um mês mostra só os números dele, os mesmos do cartão; clicar de novo volta ao semestre.
+              Em cada mês aparece quantas foram feitas e a meta daquele mês (feitas/meta). O traço em cada barra marca onde o polo deveria estar hoje, pelo tempo {month ? "do mês" : "do período"}. A meta do semestre é dividida pelos meses, e o que fica sem fazer num mês passa para os seguintes. Clicar em um mês mostra só os números dele, os mesmos do cartão; clicar de novo volta ao semestre. As matrículas do CRM entram no mês em que foram feitas; o realizado da planilha sem mês entra no primeiro mês do semestre, e o que muda numa planilha depois entra no mês em que ela foi carregada.
             </div>
 
             {shown.rows.length > 0 && (
