@@ -36,6 +36,8 @@ interface Request {
   deliveryKey?: string;
   // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)
   authorUserId?: number | null;
+  // a copy forwarded from another conversation ("Encaminhada")
+  forwarded?: boolean;
 }
 
 const sendMessage = async ({
@@ -44,7 +46,8 @@ const sendMessage = async ({
   quotedMsg,
   automated = false,
   choices,
-  authorUserId
+  authorUserId,
+  forwarded = false
 }: Request): Promise<ProviderMessage> => {
   const author = Number(authorUserId) > 0 ? Number(authorUserId) : SYSTEM_AUTHOR;
   if (!ticket.whatsappId) {
@@ -74,7 +77,8 @@ const sendMessage = async ({
             mediaType: "chat",
             ack: 1,
             quotedMsgId: quotedMsg?.id,
-            authorUserId: author
+            authorUserId: author,
+            isForwarded: forwarded
           }
         });
         await ticket.update({ lastMessage: previewOf(text) });
@@ -129,7 +133,8 @@ const sendMessage = async ({
         quotedMessageId: quotedMsg?.id,
         quotedMessageFromMe: quotedMsg?.fromMe,
         // a link a person writes goes with its card (title and picture), as on the phone; automatic messages stay plain
-        linkPreview: !automated
+        linkPreview: !automated && !forwarded,
+        forwarded
       }
     );
 
@@ -148,7 +153,7 @@ const sendMessage = async ({
     {
       try {
         await CreateMessageService({
-          messageData: { id: sentMessage.id, ticketId: ticket.id, body: text, fromMe: true, read: true, mediaType: "chat", ack: sentMessage.ack || 0, quotedMsgId: quotedMsg?.id, authorUserId: author }
+          messageData: { id: sentMessage.id, ticketId: ticket.id, body: text, fromMe: true, read: true, mediaType: "chat", ack: sentMessage.ack || 0, quotedMsgId: quotedMsg?.id, authorUserId: author, isForwarded: forwarded }
         });
       } catch (err) {
         logger.error({ ticketId: ticket.id, err: String((err as any)?.message || err) }, "A mensagem do robô foi enviada, mas não foi gravada na conversa");

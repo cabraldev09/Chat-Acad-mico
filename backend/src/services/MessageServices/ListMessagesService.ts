@@ -2,6 +2,7 @@ import AppError from "../../errors/AppError";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import ShowTicketService from "../TicketServices/ShowTicketService";
+import { withAuthorNames } from "../../helpers/AuthorNames";
 
 interface Request {
   ticketId: string;
@@ -47,7 +48,7 @@ const ListMessagesService = async ({
   });
 
   const hasMore = rows.length > limit;
-  const messages = rows.slice(0, limit);
+  const messages = await withAuthorNames(rows.slice(0, limit));
 
   return {
     messages: messages.reverse(),

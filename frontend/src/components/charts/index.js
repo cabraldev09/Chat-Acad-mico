@@ -243,7 +243,7 @@ export const BarsChart = ({ data, keys, xKey = "name", height = 240, horizontal,
             <CartesianGrid vertical={!!horizontal} horizontal={!horizontal} stroke={t.grid} strokeDasharray="3 4" />
             {horizontal
               ? <><XAxis type="number" allowDecimals={false} {...axisProps(t)} /><YAxis type="category" dataKey={xKey} width={120} {...axisProps(t)} /></>
-              : <><XAxis dataKey={xKey} interval={0} {...axisProps(t)} /><YAxis allowDecimals={false} width={44} {...axisProps(t)} /></>}
+              : <><XAxis dataKey={xKey} interval="preserveStartEnd" minTickGap={10} {...axisProps(t)} /><YAxis allowDecimals={false} width={44} {...axisProps(t)} /></>}
             <Tooltip cursor={{ fill: t.cursor }} content={<Tip unit={unit} />} />
             {keys.filter(([k]) => !hidden.includes(k)).map(([k, name, color]) => (
               <Bar key={k} dataKey={k} name={name} fill={tone(t, color)} stackId={stacked ? "s" : undefined} radius={horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={horizontal ? 14 : 28} isAnimationActive={false} />
