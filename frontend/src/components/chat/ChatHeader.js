@@ -306,6 +306,10 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
   const plain = !!ticket.isGroup || !!contact.isStaff;
   // the tutoring talks to enrolled students: no "qualify the lead" there
   const tutoring = ["onboarding", "support"].includes(String(ticket.segment || ""));
+  // "IA qualificar" only where the agent can take the conversation: not while it already has it, and not on a personal number by QR Code
+  // whose conversations go straight to the owner (the server refuses it with ERR_AI_PERSONAL_NUMBER)
+  const personalLine = !!(ticket.whatsapp && ticket.whatsapp.ownerId && !ticket.whatsapp.aiFirst);
+  const canQualify = !tutoring && !ticket.aiActive && !personalLine;
   const SHORT = { "IA qualificar o lead": "IA qualificar", "Aceitar atendimento": "Aceitar", "Devolver à fila": "Devolver", "Finalizar atendimento": "Finalizar", "Reabrir atendimento": "Reabrir" };
   const button = (label, onClick, primary, icon, hint) => (
     <Tooltip title={hint || ""}>
@@ -358,13 +362,13 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
       <div className={classes.actions}>
         {ticket.status === "pending" && !plain &&
           button("Aceitar atendimento", () => setStatus("open", user?.id), true, <UserCheck size={16} />, "Assumir esta conversa: ela passa a ser sua")}
-        {ticket.status === "pending" && !plain && !tutoring && !ticket.aiActive &&
+        {ticket.status === "pending" && !plain && canQualify &&
           button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
         {ticket.status === "open" && !plain && ticket.userId && ticket.userId !== user?.id && isManager(user) &&
           button("Assumir conversa", takeOver, true, <UserCheck size={16} />, `Tira a conversa de ${ticket.user?.name || "outro atendente"}: ela passa a ser sua`)}
         {ticket.status === "open" && !plain && (
           <>
-            {!tutoring && button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
+            {canQualify && button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
             {button("Devolver à fila", () => setStatus("pending", null), false, <Undo2 size={16} />, "A conversa deixa de ser sua e volta para Aguardando, para outro atendente assumir")}
             {button("Finalizar atendimento", () => setStatus("closed", user?.id), true, <CheckCircle2 size={16} />, "Encerra a conversa. Se o contato escrever de novo, ela reabre")}
           </>

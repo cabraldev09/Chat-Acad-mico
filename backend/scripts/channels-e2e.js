@@ -9139,6 +9139,8 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(anthropic.requests.length === calls, "provider called after quota");
       const view = (await http.get(`/tickets/${tid}/copilot`, auth())).data;
       assert(view.enabled && !view.aiAvailable && view.suggestion && view.quota.user.used === 1, "free process unavailable after cap");
+      // the reason is said before the click: which limit and when it frees again
+      assert(/Limite diário do consultor atingido \(1 sugestões\)/.test(view.aiNote) && /meia-noite/.test(view.aiNote), `quota note: ${view.aiNote}`);
     });
     await test("copilot reservations serialize concurrent users and remain counted after worker restart", async () => {
       inDb(`const {reserveSuggestion,configOf}=require("./dist/services/CopilotServices/Settings"); const Ticket=require("./dist/models/Ticket").default;
@@ -9157,6 +9159,41 @@ const postMeta = (id, payload, secret, badSig) => {
       config.steps = config.steps.filter(s => s.key !== "custom_test");
       config.aiEnabled=true; config.agentId=null; config.dailyLimit=100; config.userDailyLimit=20; config.connectionDailyLimit=50;
       await http.put("/copilot/settings",config,auth());
+    });
+    await test("copilot: the last word of the team gets a follow-up (nothing sent), summaries and failures do not count, a missing key is said before the click", async () => {
+      const fx = JSON.parse(inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default, Agent=require("./dist/models/AiAgent").default;
+        const contact=await Contact.create({name:"Retomada copiloto",number:"5511990000902",channel:"telegram"});
+        const ticket=await Ticket.create({contactId:contact.id,whatsappId:${tgId},status:"open",userId:1,segment:"sales",isGroup:false,aiActive:false});
+        await Message.create({id:"copilot-follow-in",ticketId:ticket.id,contactId:contact.id,fromMe:false,body:"Quero saber de Pedagogia",mediaType:"chat",createdAt:new Date(Date.now()-120000)});
+        await Message.create({id:"copilot-follow-out",ticketId:ticket.id,contactId:contact.id,fromMe:true,body:"Claro! Em qual cidade você mora?",mediaType:"chat",createdAt:new Date(Date.now()-60000)});
+        const keyless=await Agent.create({name:"Copiloto sem chave",provider:"anthropic",model:"claude-haiku-5-5",apiKey:null,active:false,dailyTokenCap:1000000});
+        console.log("FIXTURE"+JSON.stringify({ticketId:ticket.id,keyless:keyless.id}));`).split("\n").find(l => l.startsWith("FIXTURE")).slice(7));
+      let config = (await http.get("/copilot/settings", auth())).data;
+      config.agentId = copilotFixture.agentId;
+      config = (await http.put("/copilot/settings", config, auth())).data;
+      // the throttle of 4 s per person (the reservations of the test before were just made)
+      await new Promise(r => setTimeout(r, 4200));
+      const usedBefore = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data.quota.user.used;
+      // a summary and a failed attempt do not take the place of a suggestion in the daily limits
+      inDb(`const R=require("./dist/models/CopilotRequest").default; await R.create({userId:1,ticketId:${fx.ticketId},whatsappId:${tgId},contextKey:"brief-not-counted",configVersion:0,status:"ready",kind:"brief"}); await R.create({userId:1,ticketId:${fx.ticketId},whatsappId:${tgId},contextKey:"failed-not-counted",configVersion:0,status:"failed",kind:"suggestion"});`);
+      await new Promise(r => setTimeout(r, 4200));
+      const view = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(view.quota.user.used === usedBefore, `a summary or a failure counted in the limit: ${usedBefore} -> ${view.quota.user.used}`);
+      assert(view.aiAvailable && !view.aiNote, `the AI is available with a key: ${view.aiNote}`);
+      const before = anthropic.requests.length, sent = graph.sent.length + tg.sent.length;
+      const follow = await http.post(`/tickets/${fx.ticketId}/suggest-reply`, {}, auth());
+      assert(follow.status === 200 && follow.data.text && follow.data.followUp === true, `no follow-up when the team spoke last: ${JSON.stringify(follow.data)}`);
+      assert(!/PASSO/i.test(follow.data.text) && anthropic.requests.length > before, `follow-up text ${JSON.stringify(follow.data)}`);
+      assert(/contato ainda não respondeu/.test(JSON.stringify(anthropic.requests[anthropic.requests.length - 1].system)), "the model was not told the contact did not answer");
+      assert(graph.sent.length + tg.sent.length === sent, "the follow-up was sent by itself");
+      // an agent with no key (and no key of the system): the copilot says so under the button, before any click
+      config.agentId = fx.keyless;
+      config = (await http.put("/copilot/settings", config, auth())).data;
+      const noKey = (await http.get(`/tickets/${fx.ticketId}/copilot`, auth())).data;
+      assert(!noKey.aiAvailable && noKey.aiNote === "Falta a chave de API da IA. O administrador cadastra em Agentes de IA." && !noKey.briefAvailable, `missing key not said: ${JSON.stringify({ aiNote: noKey.aiNote, briefAvailable: noKey.briefAvailable })}`);
+      config.agentId = null;
+      await http.put("/copilot/settings", config, auth());
     });
 
     await test("operation settings validate budgets and restrict staff access", async () => {

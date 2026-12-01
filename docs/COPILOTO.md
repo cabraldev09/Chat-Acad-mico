@@ -2,15 +2,23 @@
 
 Em **Configurações → Copiloto**, a administração e a coordenação controlam a disponibilidade, o agente usado nas sugestões, os limites e o processo comercial. No atendimento, o botão de ajustes abre a revisão do processo da equipe.
 
-O roteiro começa disponível para todas as conexões, inclusive futuras. As sugestões pagas começam desligadas; a gestão escolhe quando ativá-las. É possível excluir uma conexão ou dar a ela um limite diferente do padrão. O roteiro não ativa o atendimento automático do agente.
+O roteiro começa disponível para todas as conexões, inclusive futuras. As sugestões pagas começam ligadas (`aiEnabled` é verdadeiro no padrão); a gestão pode desligá-las. É possível excluir uma conexão ou dar a ela um limite diferente do padrão. O roteiro não ativa o atendimento automático do agente.
 
-Os limites diários abrangem a equipe, cada consultor e cada conexão. Zero significa ilimitado. O dia segue o fuso configurado no sistema. Uma reserva persistida antes da geração impede ultrapassar os limites com abas simultâneas ou reinícios. Falhas continuam contadas porque o provedor pode ter processado a chamada. Repetir um pedido para a mesma mensagem e progresso reutiliza o resultado. Alterar a configuração ou o progresso permite uma nova sugestão, sujeita aos mesmos limites.
+Os limites diários abrangem a equipe, cada consultor e cada conexão. Zero significa ilimitado. O dia segue o fuso configurado no sistema. Uma reserva persistida antes da geração impede ultrapassar os limites com abas simultâneas ou reinícios. Só contam as sugestões pedidas: o resumo do cliente (automático ou pelo botão) e as tentativas que falharam não contam, e uma tentativa que falhou pode ser pedida de novo para a mesma mensagem. O custo real de cada chamada continua nos limites de tokens do agente e do sistema. Repetir um pedido para a mesma mensagem e progresso reutiliza o resultado. Alterar a configuração ou o progresso permite uma nova sugestão, sujeita aos mesmos limites.
 
 As sugestões são contabilizadas como `copilot` no consumo de IA e também respeitam os limites de tokens do agente e do sistema. Ferramentas rodam em simulação: pedir uma sugestão não envia mensagens nem altera o lead. O consultor revisa o texto e decide entre editar e enviar. O envio passa pelas mesmas regras do canal que uma mensagem normal.
 
 O processo padrão (desde 25/11/2026) tem 11 etapas: curso de interesse, já tem graduação, cidade e polo, formato e duração do curso, tutoria, grade do curso, corpo docente, dados para a bolsa, proposta, ficha e documentos, e matrícula (a taxa e o comprovante fazem parte da matrícula). Um processo salvo igual ao antigo, de 15 etapas, passa sozinho para o novo; a mensagem que o gestor escreveu numa etapa que continua é mantida.
 
-**A tela (simples):** uma linha com a etapa atual e o avanço (por exemplo, "Proposta 8/11") e o botão **Sugerir resposta**, que coloca a resposta da IA na caixa de mensagem para o consultor revisar. Clicando na linha abre a lista de etapas: cada etapa se marca e desmarca pelo círculo (a matrícula só pelo CRM), e a etapa atual mostra a orientação e, quando existe, o seu atalho: "Abrir proposta", "Enviar a grade" ou "Registrar matrícula". Saíram da tela a mensagem pronta de cada etapa, o resumo do lead, os ajustes da sugestão (outra versão, mais curta, mais formal, mais calorosa) e as avaliações de útil. O gestor pode renomear, reordenar, adicionar e remover etapas, definir objetivos e mensagens prontas. A matrícula permanece na última posição e depende do registro real no CRM.
+**A tela (simples):** uma linha com a etapa atual e o avanço (por exemplo, "Proposta 8/11") e o botão **Sugerir resposta**, que coloca a resposta da IA na caixa de mensagem para o consultor revisar.
+
+**O botão nunca fica cinza por um motivo escondido** (só enquanto aguarda a resposta):
+- conversa ainda não assumida: o botão diz **Assumir e sugerir**, assume a conversa (`POST /tickets/:id/claim`) e pede a sugestão;
+- conversa com o agente de IA: o botão diz **Tirar da IA e sugerir**, tira a conversa da IA (`POST /tickets/:id/ai` com `active: false`) e pede a sugestão;
+- o que só o administrador resolve aparece em uma linha embaixo do botão e num aviso ao clicar (`aiNote`): sugestões desligadas, nenhum agente escolhido, falta a chave de API do agente ("Falta a chave de API da IA. O administrador cadastra em Agentes de IA.") ou limite diário atingido, dizendo qual (do consultor, desta conexão ou da equipe) e que libera de novo à meia-noite;
+- a última mensagem foi da equipe e o contato não respondeu: em vez de recusar, a IA escreve uma retomada curta que leva ao próximo passo (`followUp: true` na resposta). Se a IA não responder, vem o texto pronto da etapa. Nada é enviado sozinho: o texto só vai para a caixa de mensagem.
+
+"IA qualificar" não aparece enquanto a IA já atende a conversa, nem num número pessoal por QR Code sem "Agente de IA atende primeiro" (o servidor recusaria com `ERR_AI_PERSONAL_NUMBER`). Clicando na linha abre a lista de etapas: cada etapa se marca e desmarca pelo círculo (a matrícula só pelo CRM), e a etapa atual mostra a orientação e, quando existe, o seu atalho: "Abrir proposta", "Enviar a grade" ou "Registrar matrícula". Saíram da tela a mensagem pronta de cada etapa, o resumo do lead, os ajustes da sugestão (outra versão, mais curta, mais formal, mais calorosa) e as avaliações de útil. O gestor pode renomear, reordenar, adicionar e remover etapas, definir objetivos e mensagens prontas. A matrícula permanece na última posição e depende do registro real no CRM.
 
 **O que conta como feito (25/11/2026):**
 - **Proposta:** só uma proposta enviada de verdade (pelo estúdio ou um PDF com "proposta" mandado na conversa). A frase pronta "estou te encaminhando a proposta" sozinha não conta. A etapa tem o botão "Abrir proposta", que abre o estúdio do lead.
@@ -29,7 +37,7 @@ Para desligar apenas o consumo de IA, desative as sugestões. O roteiro e seus t
   - sozinho, quando quem atende abre uma conversa de cliente que já tinha histórico, que chegou por transferência ou que voltou pela carteira;
   - nos outros casos, pelo botão "Resumir histórico".
 - Fica guardado na conversa e só é refeito quando chega mensagem nova.
-- Conta nos mesmos limites diários das sugestões.
+- Não conta nos limites diários das sugestões, mas só é feito enquanto esses limites não foram atingidos.
 - Rotas: `POST/GET /tickets/:id/copilot/brief`.
 
 ## Sugestão de resposta
