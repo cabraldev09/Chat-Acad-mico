@@ -31,6 +31,8 @@ interface Request {
   kind?: "sticker" | "gif";
   // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)
   authorUserId?: number | null;
+  // a copy forwarded from another conversation ("Encaminhada")
+  forwarded?: boolean;
 }
 
 const sendMedia = async ({
@@ -40,7 +42,8 @@ const sendMedia = async ({
   automated = false,
   displayName,
   kind,
-  authorUserId
+  authorUserId,
+  forwarded = false
 }: Request): Promise<ProviderMessage> => {
   const author = Number(authorUserId) > 0 ? Number(authorUserId) : SYSTEM_AUTHOR;
   // a document (spreadsheet, PDF, text...) reaches the other side with the name it had on the computer, as on WhatsApp, never the
@@ -84,7 +87,8 @@ const sendMedia = async ({
           mediaType: media.mimetype.split("/")[0],
           mediaUrl: path.basename(outgoing.path),
           ack: 1,
-          authorUserId: author
+          authorUserId: author,
+          isForwarded: !!forwarded
         }
       });
       await ticket.update({
@@ -130,7 +134,8 @@ const sendMedia = async ({
     const mediaOptions = {
       caption: kind === "sticker" ? undefined : hasBody,
       sendAudioAsVoice: asVoice,
-      ...mediaOptionsOf(media, kind)
+      ...mediaOptionsOf(media, kind),
+      ...(forwarded ? { forwarded: true } : {})
     };
 
     const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);

@@ -348,7 +348,7 @@ const AffiliatePortal = ({ match }) => {
         {shown.length ? (
           <div className="ca-collections">{shown.map((k) => CollectionTile({ k }))}</div>
         ) : (
-          <div className="ca-empty"><Folders size={34} /><strong>As coleções chegam em breve</strong>Quando a equipe publicar os materiais, eles aparecem aqui organizados.</div>
+          <div className="ca-empty"><Folders size={34} /><strong>Nenhuma coleção publicada</strong>Os materiais que a equipe publicar aparecem aqui, organizados por coleção.</div>
         )}
 
         {data.videos.length > 0 && (

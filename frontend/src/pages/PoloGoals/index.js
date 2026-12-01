@@ -586,7 +586,7 @@ const PoloGoals = () => {
         <GoalsTabs current="polo" />
         {!goal && (
           <div className={classes.empty}>
-            Ainda não há um período de metas por polo.{manager ? " Crie o semestre, defina o início e o fim, e carregue a planilha dos polos." : " A administração vai cadastrar as metas em breve."}
+            Ainda não há um período de metas por polo.{manager ? " Crie o semestre, defina o início e o fim, e carregue a planilha dos polos." : " As metas aparecem aqui quando a administração cadastrar."}
           </div>
         )}
 

@@ -46,7 +46,9 @@ button.pk:hover, a.pk:hover { border-color: #b8c0cc; box-shadow: 0 2px 4px rgba(
 .pk-grid-4 { display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0; }
 @media (max-width: 1100px) { .pk-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 460px) { .pk-grid-4 { grid-template-columns: 1fr; } }
-.pk-grid-wide { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; min-width: 0; }
+.pk-grid-wide { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: stretch; min-width: 0; }
+/* cards side by side have the same height (no gap under the shorter one); a card that is a wrapper fills it too */
+.pk-grid-wide > * { min-width: 0; }
 
 /* small stat card */
 .pk-stat { padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 6px; min-height: 124px; }

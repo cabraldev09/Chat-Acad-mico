@@ -210,11 +210,12 @@ export const forwardMessage = async (req: Request, id: string, ticketIds: number
           path: path.join(PUBLIC_DIR, copyName)
         } as Express.Multer.File,
         ticket,
-        body: caption
+        body: caption,
+        forwarded: true
       });
     } else {
       // eslint-disable-next-line no-await-in-loop
-      await SendWhatsAppMessage({ body: what.body, ticket });
+      await SendWhatsAppMessage({ body: what.body, ticket, forwarded: true });
     }
     sent += 1;
   }
@@ -362,10 +363,11 @@ export const forwardBatch = async (req: Request, messageIds: string[], ticketIds
       await SendWhatsAppMedia({
         media: { filename: copyName, originalname: what.media, mimetype: mimeFromName(what.media), path: path.join(PUBLIC_DIR, copyName) } as Express.Multer.File,
         ticket,
-        body: what.body
+        body: what.body,
+        forwarded: true
       });
     } else {
-      await SendWhatsAppMessage({ body: what.body, ticket });
+      await SendWhatsAppMessage({ body: what.body, ticket, forwarded: true });
     }
   };
 
