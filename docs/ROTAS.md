@@ -1,6 +1,6 @@
-# Rotas da API (628)
+# Rotas da API (633)
 
-Públicas: 40 · logado (qualquer perfil): 342 · gestão: 184 · admin: 50
+Públicas: 40 · logado (qualquer perfil): 344 · gestão: 185 · admin: 52
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -270,6 +270,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /proposals/:id → canAccessProposal
 - POST /proposals/:id/duplicate → canAccessProposal
 - POST /proposals/:id/send → canAccessProposal
+- POST /proposals/:id/enrollment-charge → canAccessProposal
 - POST /leads/:id/payments → canAccessLead
 - POST /payments/:id/refresh → canAccessPayment
 - POST /payments/:id/cancel → canAccessPayment

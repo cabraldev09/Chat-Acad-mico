@@ -1670,6 +1670,75 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(forJoao.seen.some(([, p]) => (p.whatsapp || {}).id === wJ && JSON.stringify(p).includes("QR-SEGREDO")) && !idsOf(forJoao).includes(wG), "the owner's events changed");
       [forA, forNone, forAdmin, forJoao].forEach(x => x.socket.close());
     });
+
+    // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
+    // files, never a secret; the import into the same database creates nothing; a course deleted is created again
+    await test("catalog backup: admin only, no secrets, dry run skips everything, a deleted course comes back", async () => {
+      const JSZip = require("jszip");
+      const fs = require("fs");
+      const FormData = require("form-data");
+      const inst = Number(sql(`INSERT INTO Institutions (name, active, isDefault, createdAt, updatedAt) VALUES ('Universidade Catálogo E2E', true, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const course = Number(sql(`INSERT INTO Courses (name, modality, institutionId, active, semesters, singlePayment, createdAt, updatedAt) VALUES ('Curso Catálogo E2E', 'EAD', ${inst}, true, 8, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const gradeFile = `e2e-catalogo-${process.pid}.pdf`;
+      const gradeDir = path.join(ROOT, "public", "grades");
+      fs.mkdirSync(gradeDir, { recursive: true });
+      fs.writeFileSync(path.join(gradeDir, gradeFile), "%PDF-1.4 grade de teste");
+      const hash = crypto.createHash("sha256").update(gradeFile).digest("hex");
+      sql(`INSERT INTO CommercialGrades (courseName, courseTracks, hasTcc, complete, contentHash, catalogKey, fileName, createdAt, updatedAt) VALUES ('GRADE CATALOGO E2E', '[]', false, true, '${hash}', 'e2e-${hash.slice(0, 20)}', '${gradeFile}', NOW(), NOW())`);
+      sql(`INSERT INTO AiAgents (name, provider, model, apiKey, maxHistory, active, maxTokens, dailyTokenCap, handoffAfterTurns, waitSeconds, learnFromTeam, createdAt, updatedAt) VALUES ('Agente Catálogo E2E', 'openai', 'gpt-test', 'sk-SEGREDO-DO-AGENTE', 12, true, 350, 300000, 14, 4, true, NOW(), NOW())`);
+      sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('ai_openai_key', 'sk-SEGREDO-OPENAI', NOW(), NOW()), ('mail_pass', 'SEGREDO-EMAIL', NOW(), NOW()), ('efi_client_secret', 'SEGREDO-EFI', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+      try {
+        // access: coordination and consultant are refused (export and import)
+        for (const tok of [coord, joao]) {
+          assert((await http.get("/catalog/export", as(tok))).status === 403, "a non-administrator exported the catalog");
+          const form = new FormData();
+          form.append("file", Buffer.from("x"), { filename: "catalogo.zip" });
+          assert((await http.post("/catalog/import?dryRun=1", form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${tok}` } })).status === 403, "a non-administrator imported the catalog");
+        }
+        const exp = await http.get("/catalog/export", { ...as(admin), responseType: "arraybuffer" });
+        assert(exp.status === 200 && /application\/zip/.test(exp.headers["content-type"]), `export ${exp.status}`);
+        const zip = await JSZip.loadAsync(Buffer.from(exp.data));
+        const text = await zip.file("catalog.json").async("string");
+        const catalog = JSON.parse(text);
+        assert(catalog.version === 1 && catalog.exportedAt && catalog.counts.Courses >= 1, `catalog header ${JSON.stringify(catalog.counts)}`);
+        assert(catalog.tables.Courses.some(c => c.name === "Curso Catálogo E2E"), "the course is not in the catalog");
+        assert(catalog.tables.CommercialGrades.some(g => g.fileName === gradeFile) && zip.file(`files/grades/${gradeFile}`), "the grade or its PDF is not in the zip");
+        for (const secret of ["sk-SEGREDO", "SEGREDO-EMAIL", "SEGREDO-EFI", "enc:v1:", "admin@whaticket.com", "\"apiKey\"", "\"password"]) assert(!text.includes(secret), `the catalog carries ${secret}`);
+        for (const table of ["Users", "Leads", "Contacts", "Tickets", "Messages", "Payments"]) assert(!(table in catalog.tables), `the catalog has ${table}`);
+        assert(catalog.tables.Settings.every(s => !/key|secret|token|pass/i.test(s.key)), "a secret setting went out");
+
+        const send = (q, tok = admin) => {
+          const form = new FormData();
+          form.append("file", Buffer.from(exp.data), { filename: "catalogo.zip", contentType: "application/zip" });
+          return http.post(`/catalog/import${q}`, form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${tok}` }, maxBodyLength: Infinity });
+        };
+        // the same database: nothing to create
+        const dry = await send("?dryRun=1");
+        assert(dry.status === 200 && dry.data.dryRun === true, `dry run ${dry.status} ${JSON.stringify(dry.data).slice(0, 300)}`);
+        const created = Object.entries(dry.data.tables).filter(([, s]) => s.created || s.errors.length);
+        assert(created.length === 0, `dry run on the same database would create or failed: ${JSON.stringify(created).slice(0, 500)}`);
+        assert(dry.data.tables.Courses.skipped >= 1 && dry.data.tables.CommercialGrades.skipped >= 1, "dry run did not recognize the course and the grade");
+
+        // a course deleted is created again (the dry run first: it says so and writes nothing)
+        sql(`DELETE FROM Courses WHERE id = ${course}`);
+        const dry2 = await send("?dryRun=1");
+        assert(dry2.status === 200 && dry2.data.tables.Courses.created === 1, `dry run after the delete ${JSON.stringify(dry2.data.tables.Courses)}`);
+        assert(Number(sql(`SELECT COUNT(*) FROM Courses WHERE name = 'Curso Catálogo E2E'`)) === 0, "the dry run wrote the course");
+        const real = await send("");
+        assert(real.status === 200 && real.data.dryRun === false && real.data.tables.Courses.created === 1, `import ${JSON.stringify(real.data.tables && real.data.tables.Courses)}`);
+        assert(Number(sql(`SELECT COUNT(*) FROM Courses WHERE name = 'Curso Catálogo E2E' AND institutionId = ${inst}`)) === 1, "the course did not come back with its institution");
+        assert(Object.entries(real.data.tables).every(([t, s]) => t === "Courses" ? s.created === 1 : s.created === 0), `the import created more than the course: ${JSON.stringify(real.data.tables).slice(0, 500)}`);
+        assert(sql(`SELECT apiKey FROM AiAgents WHERE name = 'Agente Catálogo E2E'`) === "sk-SEGREDO-DO-AGENTE", "the import changed an existing agent");
+        // a file that is not a catalog
+        const bad = new FormData();
+        bad.append("file", Buffer.from("não é zip"), { filename: "catalogo.zip" });
+        const refused = await http.post("/catalog/import?dryRun=1", bad, { headers: { ...bad.getHeaders(), Authorization: `Bearer ${admin}` } });
+        assert(refused.status === 400 && refused.data.error === "ERR_CATALOG_INVALID", `invalid file ${refused.status} ${JSON.stringify(refused.data)}`);
+      } finally {
+        fs.rmSync(path.join(gradeDir, gradeFile), { force: true });
+        sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);
+      }
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);
