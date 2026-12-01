@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Paper, Checkbox, makeStyles, FormControlLabel, Switch, Menu, MenuItem } from "@material-ui/core";
 import { useHistory, useLocation } from "react-router-dom";
-import { ArrowLeft, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList } from "lucide-react";
+import { ArrowLeft, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList, GraduationCap, Undo2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { format, parseISO, formatDistanceToNowStrict, isToday, isTomorrow, startOfDay } from "date-fns";
 import ptBR from "date-fns/locale/pt-BR";
@@ -18,6 +18,8 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { isOverdue, StagePill } from "./shared";
 import { fetchAllUsers } from "../../utils/fetchAllUsers";
 import { isManager } from "../../utils/access";
+import EnrollDialog from "./EnrollDialog";
+import { confirmDialog } from "../../components/ConfirmDialog";
 
 // Tarefas de acompanhamento: the next contacts combined with each lead. Urgent ones first, each row with what to do right away (open the
 // conversation, reschedule, hand to someone, conclude). The automatic tasks close by themselves when what they ask for happens.
@@ -36,15 +38,19 @@ const useStyles = makeStyles((theme) => ({
     display: "grid", gridTemplateColumns: "auto auto minmax(0,1fr) auto auto", alignItems: "center", gap: theme.spacing(1.5), padding: theme.spacing(1.25, 1.5),
     margin: theme.spacing(0.75, 1), borderRadius: 12, border: "1px solid var(--line, rgba(148,163,184,.35))", borderLeftWidth: 4, background: "var(--surface, transparent)",
     "&:hover": { background: theme.palette.action.hover },
+    [theme.breakpoints.down("md")]: { gridTemplateColumns: "auto auto minmax(0,1fr) auto", gap: theme.spacing(1) },
     [theme.breakpoints.down("sm")]: { gridTemplateColumns: "auto auto minmax(0,1fr)", gap: theme.spacing(1), margin: theme.spacing(0.75, 0.5) },
   },
   typeIcon: { width: 34, height: 34, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none" },
   dayHead: { display: "flex", alignItems: "center", gap: 8, padding: theme.spacing(1.5, 1.5, 0.25), fontSize: 12, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2, #64748b)" },
   summary: { display: "flex", gap: 6, flexWrap: "wrap", padding: theme.spacing(1, 1.5) },
-  summaryChip: { display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 99, fontSize: 12.5, background: "var(--surface-2, rgba(11,66,121,.06))", color: "var(--text-1, inherit)", "& b": { fontVariantNumeric: "tabular-nums" } },
+  summaryChip: { display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 99, fontSize: 12.5, background: "var(--surface-2, rgba(11,66,121,.06))", color: "var(--text-1, inherit)", border: "1px solid transparent", font: "inherit", cursor: "pointer", "& b": { fontVariantNumeric: "tabular-nums" } },
+  summaryOn: { borderColor: "currentColor", fontWeight: 700 },
   lateTag: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 99, background: "rgba(220,38,38,.12)", color: "#dc2626" },
   due: { fontSize: 13, textAlign: "right", whiteSpace: "nowrap", [theme.breakpoints.down("sm")]: { gridColumn: "3", textAlign: "left" } },
-  actions: { display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "wrap", [theme.breakpoints.down("sm")]: { gridColumn: "1 / -1", justifyContent: "flex-start", paddingLeft: 0 } },
+  // the buttons go to a line of their own below the large screens: the list never gets wider than the screen
+  actions: { display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "wrap", [theme.breakpoints.down("md")]: { gridColumn: "1 / -1", justifyContent: "flex-start", paddingLeft: 52 }, [theme.breakpoints.down("sm")]: { paddingLeft: 0 } },
+  actionMain: { background: "var(--accent, #0b4279)", borderColor: "var(--accent, #0b4279)", color: "#fff" },
   action: {
     display: "inline-flex", alignItems: "center", gap: 5, height: 30, boxSizing: "border-box", border: "1px solid var(--line-strong, rgba(148,163,184,.5))", borderRadius: 8,
     background: "var(--surface, transparent)", color: "inherit", padding: "0 10px", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
@@ -53,13 +59,16 @@ const useStyles = makeStyles((theme) => ({
   empty: { padding: 40, textAlign: "center", color: "var(--text-2, #64748b)", fontSize: 14 },
 }));
 
-const TYPES = { ligar: "Ligar", whatsapp: "WhatsApp", email: "E-mail", visita: "Visita", proposta: "Proposta", documentos: "Documentos", outro: "Outro" };
+const TYPES = { ligar: "Ligar", whatsapp: "WhatsApp", email: "E-mail", visita: "Visita", proposta: "Proposta", documentos: "Documentos", matricula: "Matrícula", outro: "Outro" };
 // the kind of contact, with its icon and colour (the same in the summary on top and in each card)
 const TYPE_LOOK = {
   ligar: [Phone, "#2563eb"], whatsapp: [MessageCircle, "#16a34a"], email: [Mail, "#7c3aed"], visita: [MapPin, "#ea580c"],
-  proposta: [FileText, "#0f766e"], documentos: [Folder, "#ca8a04"], outro: [ClipboardList, "#64748b"],
+  proposta: [FileText, "#0f766e"], documentos: [Folder, "#ca8a04"], matricula: [GraduationCap, "#0f766e"], outro: [ClipboardList, "#64748b"],
 };
 const lookOf = (type) => TYPE_LOOK[type] || TYPE_LOOK.outro;
+// "Confirmar a matrícula": the enrollment the reading of a conversation found; a person confirms it (with the RGM and the proof) or says it is not
+const isConfirm = (t) => /^confirm-enroll-/.test(String(t.automationKey || ""));
+const kindOf = (t) => (isConfirm(t) ? "matricula" : t.type in TYPE_LOOK ? t.type : "outro");
 const URGENCY = { late: "#dc2626", today: "#d97706", soon: "#2563eb", done: "#94a3b8" };
 const urgencyOf = (t, done) => (done ? "done" : isOverdue(t.dueAt) ? "late" : isToday(parseISO(t.dueAt)) ? "today" : "soon");
 // the heading of a day in the list: late ones together, then today, tomorrow and each day by its name
@@ -117,6 +126,9 @@ const Tasks = () => {
   const [onlyPerson, setOnlyPerson] = useState(personId);
   const [team, setTeam] = useState([]);
   const [menu, setMenu] = useState(null); // { anchor, task, kind: "when" | "who" }
+  // the kind of task the list shows (a chip on top), and the enrollment being confirmed
+  const [kind, setKind] = useState(null);
+  const [enrolling, setEnrolling] = useState(null);
   const pick = useRef(null);
   useEffect(() => { if (manager) fetchAllUsers().then((list) => setTeam(list || [])).catch(() => undefined); }, [manager]);
 
@@ -145,7 +157,9 @@ const Tasks = () => {
   }, [load]);
 
   const list = rows || [];
-  const shown = onlyPerson === null ? list : onlyPerson === 0 ? list.filter((t) => !t.user) : list.filter((t) => t.user && t.user.id === onlyPerson);
+  const byPerson = onlyPerson === null ? list : onlyPerson === 0 ? list.filter((t) => !t.user) : list.filter((t) => t.user && t.user.id === onlyPerson);
+  const kinds = byPerson.reduce((acc, t) => ({ ...acc, [kindOf(t)]: (acc[kindOf(t)] || 0) + 1 }), {});
+  const shown = kind && kinds[kind] ? byPerson.filter((t) => kindOf(t) === kind) : byPerson;
   const personName = onlyPerson ? ((list.find((t) => t.user && t.user.id === onlyPerson) || {}).user || {}).name : "";
   const changed = () => { load(); try { window.dispatchEvent(new Event("tasks:changed")); } catch (e) { /* old browser */ } };
 
@@ -175,6 +189,12 @@ const Tasks = () => {
     }
   };
   const openChat = (t) => history.push(t.ticketId ? `/tickets/${t.ticketId}` : `/crm?lead=${t.leadId}`);
+  // the conversation did not show an enrollment: the lead goes back to the funnel and the task closes (the same of the old Recuperação)
+  const notEnrollment = async (t) => {
+    const ok = await confirmDialog({ title: "Não é matrícula?", message: `${t.lead ? t.lead.name : "O lead"} volta para o funil e a tarefa fecha.`, confirmText: "Não é matrícula" });
+    if (!ok) return;
+    try { await api.post(`/leads/${t.leadId}/recovery`, { action: "nao_matricula" }); toast.success("Lead de volta ao funil.", { autoClose: 2500 }); changed(); } catch (err) { toastError(err); }
+  };
 
   const countOf = (key) => (counts && key !== "done" ? counts[key] : null);
   return (
@@ -213,16 +233,22 @@ const Tasks = () => {
         ) : shown.length === 0 ? (
           <div className={classes.empty}>{EMPTY[TABS[tab][0]]}</div>
         ) : <>
-          <div className={classes.summary} aria-label="Tarefas por tipo">
-            {Object.entries(shown.reduce((acc, t) => ({ ...acc, [t.type in TYPE_LOOK ? t.type : "outro"]: (acc[t.type in TYPE_LOOK ? t.type : "outro"] || 0) + 1 }), {})).map(([type, n]) => {
+          <div className={classes.summary} role="group" aria-label="Mostrar só um tipo de tarefa">
+            {Object.entries(kinds).map(([type, n]) => {
               const [Icon, color] = lookOf(type);
-              return <span key={type} className={classes.summaryChip}><Icon size={14} style={{ color }} aria-hidden="true" /><b>{n}</b> {TYPES[type] || type}</span>;
+              const on = kind === type;
+              return (
+                <button key={type} type="button" className={`${classes.summaryChip} ${on ? classes.summaryOn : ""}`} aria-pressed={on} onClick={() => setKind(on ? null : type)} title={on ? "Mostrar todos os tipos" : `Mostrar só ${TYPES[type] || type}`}>
+                  <Icon size={14} style={{ color }} aria-hidden="true" /><b>{n}</b> {TYPES[type] || type}
+                </button>
+              );
             })}
+            {kind && kinds[kind] ? <button type="button" className={classes.summaryChip} onClick={() => setKind(null)}>Mostrar todos</button> : null}
           </div>
           {shown.map((t, i) => {
           const done = isDone(t);
           const late = !done && isOverdue(t.dueAt);
-          const [TypeIcon, typeColor] = lookOf(t.type);
+          const [TypeIcon, typeColor] = lookOf(kindOf(t));
           const day = dayOf(t, !!t.doneAt);
           const newDay = i === 0 || dayOf(shown[i - 1], !!shown[i - 1].doneAt) !== day;
           return (
@@ -230,7 +256,7 @@ const Tasks = () => {
             {newDay && <div className={classes.dayHead} role="heading" aria-level={3}>{day}</div>}
             <div className={classes.row} style={{ borderLeftColor: URGENCY[urgencyOf(t, done)] }}>
               <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />
-              <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[t.type] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
+              <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600, textDecoration: done ? "line-through" : "none", opacity: done ? 0.6 : 1, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   {t.priority === "high" && !done && <span className={classes.chip} style={{ background: "rgba(220,38,38,.12)", color: "#b91c1c" }}><AlertTriangle size={12} /> Urgente</span>}
@@ -241,7 +267,7 @@ const Tasks = () => {
                   <span style={{ fontWeight: 600, color: "var(--text-1, inherit)" }}>{t.lead ? t.lead.name : ""}</span>
                   {t.lead && t.lead.stage ? <StagePill stage={t.lead.stage} size="sm" /> : null}
                   {t.lead && t.lead.phone ? <span>{phoneOf(t.lead.phone)}</span> : null}
-                  <span>{TYPES[t.type] || t.type}</span>
+                  <span>{TYPES[kindOf(t)] || t.type}</span>
                   {all && <span>{t.user ? t.user.name : "Sem responsável"}</span>}
                   {done && t.closedReason && CLOSED[t.closedReason] ? <span>{CLOSED[t.closedReason]}</span> : null}
                 </div>
@@ -250,6 +276,8 @@ const Tasks = () => {
                 {done && t.doneAt ? `Concluída ${format(parseISO(t.doneAt), "dd/MM HH:mm")}${t.doneBy ? ` por ${t.doneBy.name.split(" ")[0]}` : ""}` : `${late ? "Venceu " : ""}${format(parseISO(t.dueAt), "dd/MM HH:mm")}`}
               </span>
               <div className={classes.actions}>
+                {!done && isConfirm(t) && <button type="button" className={`${classes.action} ${classes.actionMain}`} onClick={() => setEnrolling(t)}><GraduationCap size={14} /> Confirmar matrícula</button>}
+                {!done && isConfirm(t) && <button type="button" className={classes.action} onClick={() => notEnrollment(t)}><Undo2 size={14} /> Não é matrícula</button>}
                 <button type="button" className={classes.action} onClick={() => openChat(t)}><MessageCircle size={14} /> {t.ticketId ? "Abrir conversa" : "Abrir lead"}</button>
                 {!done && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "when" })}><Clock size={14} /> Remarcar</button>}
                 {!done && manager && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "who" })}><UserCheck size={14} /> Passar para</button>}
@@ -261,6 +289,9 @@ const Tasks = () => {
         })}
         </>}
       </Paper>
+      {enrolling && (
+        <EnrollDialog open={!!enrolling} lead={{ ...(enrolling.lead || {}), id: enrolling.leadId }} onClose={() => setEnrolling(null)} onDone={() => { setEnrolling(null); changed(); }} />
+      )}
       <Menu anchorEl={menu ? menu.anchor : null} open={!!menu} onClose={() => setMenu(null)}>
         {menu && menu.kind === "when" && [
           <MenuItem key="1h" onClick={() => reschedule(menu.task, new Date(Date.now() + 3600000))}>Daqui a 1 hora</MenuItem>,
