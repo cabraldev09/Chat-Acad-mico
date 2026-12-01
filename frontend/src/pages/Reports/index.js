@@ -14,7 +14,6 @@ import openSocket from "../../services/socket-io";
 import api from "../../services/api";
 import Management from "./Management";
 import MyDay from "./MyDay";
-import { Insights } from "./shared";
 import { isManager } from "../../utils/access";
 import { fillDays } from "../../utils/chartDays";
 import toastError from "../../errors/toastError";
@@ -55,6 +54,9 @@ const useStyles = makeStyles((theme) => {
     dateInput: { border: 0, background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer", colorScheme: theme.palette.type },
     layout: { display: "grid", gap: theme.spacing(2.5), gridTemplateColumns: "minmax(0, 1fr) 340px", alignItems: "start", [theme.breakpoints.down("md")]: { gridTemplateColumns: "1fr" } },
     stack: { display: "grid", gap: theme.spacing(2.5), minWidth: 0 },
+    // the overview: the list and the queue side by side end at the same line (the last card of each column grows)
+    fill: { display: "flex", flexDirection: "column", gap: theme.spacing(2.5), minWidth: 0, "& > :last-child": { flex: 1 } },
+    layoutFill: { alignItems: "stretch" },
     panel: { background: "var(--card-bg)", border: "1px solid var(--card-line)", borderRadius: 14, padding: theme.spacing(2.25, 2.5), boxShadow: "var(--card-shadow)", minWidth: 0 },
     panelTitle: { fontSize: 14, fontWeight: 650, margin: 0, letterSpacing: "-0.01em", display: "flex", alignItems: "center", gap: 8 },
     panelSub: { fontSize: 12.5, color: theme.palette.text.secondary, marginTop: 2 },
@@ -330,10 +332,9 @@ const ReportsClassic = ({ embedded = false, days: daysProp, date: dateProp }) =>
       )}
 
       {tab === "geral" && (
-        <div className={classes.layout}>
-          <div className={classes.stack}>
-            {/* inside the overview the queue has its own card: what the queue already says is not repeated here */}
-            {data && data.insights && data.insights.filter((i) => !embedded || !i.key).length > 0 && <Insights items={data.insights.filter((i) => !embedded || !i.key)} />}
+        <div className={`${classes.layout} ${classes.layoutFill}`}>
+          <div className={classes.fill}>
+            {/* "Leitura do período" (the automatic sentences about the numbers) left the screen at the owner's request (01/12) */}
             {/* inside the overview of the statistics these numbers are already on top of the page: here they would only repeat */}
             {!embedded && (
               <div className="pk-grid">
@@ -413,36 +414,9 @@ const ReportsClassic = ({ embedded = false, days: daysProp, date: dateProp }) =>
               )}
             </div>
 
-            <div className={classes.charts}>
-              <div className={classes.panel}>
-                <h2 className={classes.panelTitle}>Atendimentos por dia</h2>
-                <div className={classes.panelSub}>Novos e finalizados. Clique numa barra para ver o dia.</div>
-                <div style={{ marginTop: 12 }}><ChartLegend items={[["leads", "Novos"], ["muted", "Finalizados"]]} /></div>
-                <div className={classes.chartBox} style={{ marginTop: 4 }}>
-                  <ResponsiveContainer>
-                    <BarChart data={series} margin={{ top: 6, right: 4, left: -24, bottom: 0 }} barGap={2} barCategoryGap="22%">
-                      <CartesianGrid vertical={false} stroke={ct.grid} strokeDasharray="3 4" />
-                      <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11.5, fill: ct.axis }} tickMargin={8} interval="preserveStartEnd" minTickGap={16} />
-                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11.5, fill: ct.axis }} />
-                      <Tooltip cursor={{ fill: ct.cursor }} content={<ChartTooltip />} />
-                      <Bar dataKey="created" name="Novos" radius={[3, 3, 0, 0]} maxBarSize={22} style={{ cursor: "pointer" }} onClick={(d) => { if (d && !embedded) setPeriod({ range: "custom", from: d.key, to: d.key }); }} isAnimationActive={false}>
-                        {series.map((s) => <Cell key={s.key} fill={s.key === shown ? ct.c.brand : ct.c.leads} />)}
-                      </Bar>
-                      <Bar dataKey="closed" name="Finalizados" fill={ct.c.muted} fillOpacity={0.45} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-              <div className={classes.panel}>
-                <h2 className={classes.panelTitle}>Mensagens por hora</h2>
-                <div style={{ marginTop: 12 }}>
-                  <BarsChart data={hourData} keys={[["received", "Recebidas", "leads"], ["sent", "Enviadas", "brand"]]} height={230} />
-                </div>
-              </div>
-            </div>
           </div>
 
-          <div className={classes.stack}>
+          <div className={classes.fill}>
             <div className={classes.panel}>
               {/* the head of the card opens the queue itself (Conversas → Aguardando) */}
               <button type="button" className="mx-head" onClick={() => history.push("/tickets?filtro=pending")} title="Abrir a fila em Conversas"
@@ -482,6 +456,34 @@ const ReportsClassic = ({ embedded = false, days: daysProp, date: dateProp }) =>
                   )}
                 </>
               )}
+            </div>
+          </div>
+          {/* the two charts take the whole width under the list and the queue (before, a gap stayed under the queue) */}
+          <div className={classes.charts} style={{ gridColumn: "1 / -1" }}>
+            <div className={classes.panel}>
+              <h2 className={classes.panelTitle}>Atendimentos por dia</h2>
+              <div className={classes.panelSub}>Novos e finalizados. Clique numa barra para ver o dia.</div>
+              <div style={{ marginTop: 12 }}><ChartLegend items={[["leads", "Novos"], ["muted", "Finalizados"]]} /></div>
+              <div className={classes.chartBox} style={{ marginTop: 4 }}>
+                <ResponsiveContainer>
+                  <BarChart data={series} margin={{ top: 6, right: 4, left: -24, bottom: 0 }} barGap={2} barCategoryGap="22%">
+                    <CartesianGrid vertical={false} stroke={ct.grid} strokeDasharray="3 4" />
+                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11.5, fill: ct.axis }} tickMargin={8} interval="preserveStartEnd" minTickGap={16} />
+                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11.5, fill: ct.axis }} />
+                    <Tooltip cursor={{ fill: ct.cursor }} content={<ChartTooltip />} />
+                    <Bar dataKey="created" name="Novos" radius={[3, 3, 0, 0]} maxBarSize={22} style={{ cursor: "pointer" }} onClick={(d) => { if (d && !embedded) setPeriod({ range: "custom", from: d.key, to: d.key }); }} isAnimationActive={false}>
+                      {series.map((s) => <Cell key={s.key} fill={s.key === shown ? ct.c.brand : ct.c.leads} />)}
+                    </Bar>
+                    <Bar dataKey="closed" name="Finalizados" fill={ct.c.muted} fillOpacity={0.45} radius={[3, 3, 0, 0]} maxBarSize={22} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+            <div className={classes.panel}>
+              <h2 className={classes.panelTitle}>Mensagens por hora</h2>
+              <div style={{ marginTop: 12 }}>
+                <BarsChart data={hourData} keys={[["received", "Recebidas", "leads"], ["sent", "Enviadas", "brand"]]} height={230} />
+              </div>
             </div>
           </div>
         </div>
