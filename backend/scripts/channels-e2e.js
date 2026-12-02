@@ -3927,6 +3927,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(withCurrent.status === 200, `own password with the current one: ${withCurrent.status}`);
       const back = (await http.post("/auth/login", { email: "coord-c@x.com", password: "outraSenha123" })).data.token;
       assert((await http.put(`/users/${made.data.id}`, { password: "senha123", currentPassword: "outraSenha123" }, asUser(back))).status === 200, "the password did not go back");
+      // what this test placed is taken back: a seller in a polo gives the polo a sales queue, and the conversations of the next tests
+      // (the visual flows, the menus) would go to these people instead of the flows
+      assert([200, 204].includes((await http.delete(`/polos/${coordPolo.data.id}/members/${team.data.id}`, auth())).status), "the seller of the coordination's polo was not taken back");
+      assert([200, 204].includes((await http.delete(`/polos/${farPolo.id}`, auth())).status), "the far polo was not removed");
     });
     await test("a non-manager role reaches only what is theirs: no staff contact details, no hand-off of leads, no other number's state", async () => {
       const owner = (await http.post("/users", { name: "Dona Lead", email: "dona-lead@x.com", password: "senha123", role: "consultor" }, auth())).data;
