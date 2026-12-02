@@ -50,7 +50,12 @@ export const checkToken = async (token: string): Promise<boolean> => {
 export const confirmReset = async (token: string, password: string): Promise<void> => {
   if (String(password || "").length < MIN_PASSWORD) throw new AppError("ERR_PASSWORD_TOO_SHORT", 400);
   if (!/^[a-f0-9]{64}$/.test(String(token || ""))) throw new AppError("ERR_INVALID_RESET_TOKEN", 400);
-  const row = await PasswordReset.findOne({ where: { tokenHash: hashOf(token), usedAt: null, expiresAt: { [Op.gt]: new Date() } } as any });
+  // the link is taken in one step (marked as used only if it still was not): two requests with the same link never both pass
+  const [taken, rows] = await PasswordReset.update(
+    { usedAt: new Date() },
+    { where: { tokenHash: hashOf(token), usedAt: null, expiresAt: { [Op.gt]: new Date() } } as any, returning: true }
+  );
+  const row = taken ? (rows as any[])[0] : null;
   if (!row) throw new AppError("ERR_INVALID_RESET_TOKEN", 400);
   const user = await User.findByPk(row.userId);
   if (!user) throw new AppError("ERR_INVALID_RESET_TOKEN", 400);

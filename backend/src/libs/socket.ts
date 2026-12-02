@@ -233,7 +233,8 @@ export const initIO = (server: Server): SocketIO => {
   io = new SocketIO(server, { cors: { origin: corsOrigin() } });
   io.use(async (socket, next) => {
     try {
-      const token = String(socket.handshake.auth?.token || socket.handshake.query.token || "");
+      // the token only in the handshake body: in the address (?token=) it would be written in the logs of proxies and servers
+      const token = String(socket.handshake.auth?.token || "");
       socket.data.user = await sessionUser(token);
       socket.data.token = token;
       socket.data.visibleTickets = new Set<string>();

@@ -81,7 +81,7 @@ const userSchema = (isNew) => Yup.object().shape({
 });
 
 // only the fields of the form go to the server (the screen data of the person, such as sectors or the number objects, stays out)
-const FORM_FIELDS = ["name", "email", "password", "profile", "role", "coordArea", "phone"];
+const FORM_FIELDS = ["name", "email", "password", "currentPassword", "profile", "role", "coordArea", "phone"];
 
 const DAYS = [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [0, "Dom"]];
 // the hours of the person, day by day (each day its own start and end): starts as the team's week (Mon-Thu 08-18, Fri 08-17)
@@ -113,6 +113,7 @@ const UserModal = ({ open, onClose, userId }) => {
 		name: "",
 		email: "",
 		password: "",
+		currentPassword: "",
 		profile: "user",
 		role: "consultor",
 		coordArea: "",
@@ -123,6 +124,8 @@ const UserModal = ({ open, onClose, userId }) => {
 	// the management edits the team; anyone else only opens their own profile (name, phone and password): the e-mail of the
 	// login, the role, the sectors, the number and the working hours stay with the management
 	const manager = isManager(loggedInUser);
+	// changing one's own password asks for the current one (a session left open is not enough to take the account)
+	const isSelf = Boolean(userId) && Number(userId) === Number(loggedInUser && loggedInUser.id);
 
 	const [user, setUser] = useState(initialState);
 	const [selectedQueueIds, setSelectedQueueIds] = useState([]);
@@ -189,6 +192,7 @@ const UserModal = ({ open, onClose, userId }) => {
 		FORM_FIELDS.forEach((f) => { if (values[f] !== undefined) userData[f] = values[f]; });
 		// an empty password when editing means "keep the current one": it is not sent
 		if (!String(userData.password || "").trim()) delete userData.password;
+		if (!userData.password || !isSelf) delete userData.currentPassword;
 		try {
 			let savedId = userId;
 			if (userId) {
@@ -318,6 +322,19 @@ const UserModal = ({ open, onClose, userId }) => {
 										}}
 										fullWidth
 									/>
+									{isSelf && String(values.password || "").trim() && (
+										<Field
+											as={TextField}
+											name="currentPassword"
+											variant="outlined"
+											margin="dense"
+											label="Senha atual"
+											helperText="Para trocar a sua senha, informe a senha atual."
+											autoComplete="current-password"
+											type="password"
+											fullWidth
+										/>
+									)}
 								</div>
 								<PhoneField
 									id="user-phone"

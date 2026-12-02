@@ -2,7 +2,7 @@ import { searchSql } from "../helpers/Search";
 import { isValidCpf, maskCpf } from "../helpers/Cpf";
 import { standaloneToCrm } from "../services/ProposalServices/StandaloneToCrm";
 import { touchAnalytics } from "../services/AnalyticsServices/Realtime";
-import { assertLead, isAdminReq } from "../middleware/scope";
+import { assertLead, isAdminReq, poloTeamIds, seesEveryPolo } from "../middleware/scope";
 import { Request, Response } from "express";
 import { PUBLIC_DIR } from "../config/paths";
 import fs from "fs";
@@ -538,7 +538,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
-  // the proposals "avulsas": each person sees the ones they made; the management sees all of them
+  // the proposals "avulsas": each person sees the ones they made; the coordination the ones of its polos' team; the administrator all
   if (req.query.standalone) {
     // looked up again by the name or by the CPF (digits, any part of it)
     const q = String(req.query.q || "").trim().slice(0, 80);
@@ -546,7 +546,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
       ? { [Op.and]: [literal(searchSql(q, ['"Proposal"."recipientName"'], ['"Proposal"."recipientCpf"', '"Proposal"."recipientPhone"']) || "true")] }
       : {};
     const own = await Proposal.findAll({
-      where: { recipientName: { [Op.ne]: null }, ...(isAdminReq(req) ? {} : { createdBy: uid(req) }), ...search } as any,
+      where: { recipientName: { [Op.ne]: null }, ...(seesEveryPolo(req) ? {} : { createdBy: isAdminReq(req) ? { [Op.in]: await poloTeamIds(req) } : uid(req) }), ...search } as any,
       include: [{ model: User, as: "author", attributes: ["id", "name"] }, { model: Lead, as: "lead", attributes: ["id", "ownerId"], include: [{ model: User, as: "owner", attributes: ["id", "name"] }] }],
       order: [["id", "DESC"]],
       limit: 100

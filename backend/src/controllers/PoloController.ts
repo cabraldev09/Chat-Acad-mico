@@ -152,6 +152,19 @@ const assertPoloTeam = async (req: Request, poloId: number): Promise<void> => {
   if (!(await canChangePolo(req, poloId))) throw new AppError("ERR_NO_PERMISSION", 403);
 };
 
+// the coordination brings into its polo only people of its polos or with no polo yet: a person of another polo is placed by the
+// administrator (otherwise a coordination would take a colleague of another polo into its team and then change their password)
+const assertMayJoin = async (req: Request, poloId: number, userIds: number[]): Promise<void> => {
+  if (seesEveryPolo(req)) return;
+  const already = new Set((await PoloMember.findAll({ where: { poloId }, attributes: ["userId"] })).map(m => m.userId));
+  const mine = await poloIdsOf(Number(req.user.id));
+  for (const id of userIds.filter(u => !already.has(u))) {
+    // eslint-disable-next-line no-await-in-loop
+    const theirs = await poloIdsOf(id);
+    if (theirs.length && !theirs.some(p => mine.includes(p))) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+};
+
 // body: { members: [{ userId, role }] } — replaces the whole team of the polo
 export const setMembers = async (req: Request, res: Response): Promise<Response> => {
   const polo = await Polo.findByPk(req.params.id);
@@ -173,6 +186,7 @@ export const setMembers = async (req: Request, res: Response): Promise<Response>
   }
   const found = await User.count({ where: { id: rows.map(r => r.userId) } });
   if (found !== new Set(rows.map(r => r.userId)).size) throw new AppError("ERR_NO_USER_FOUND", 404);
+  await assertMayJoin(req, polo.id, rows.map(r => r.userId));
 
   await PoloMember.destroy({ where: { poloId: polo.id } });
   if (rows.length) await PoloMember.bulkCreate(rows as any);
@@ -189,6 +203,7 @@ export const addMember = async (req: Request, res: Response): Promise<Response> 
   const role = req.body.role || "comercial";
   if (!userId || !(POLO_FUNCTIONS as readonly string[]).includes(role)) throw new AppError("ERR_POLO_MEMBER_INVALID", 400);
   if (!(await User.count({ where: { id: userId } }))) throw new AppError("ERR_NO_USER_FOUND", 404);
+  await assertMayJoin(req, polo.id, [userId]);
   await PoloMember.findOrCreate({ where: { poloId: polo.id, userId, role }, defaults: { poloId: polo.id, userId, role } as any });
   // the answer goes right away; the queues of the polo are rebuilt in the background (the screen does not wait for them)
   syncPoloQueues(polo).catch(err => logger.warn(`polo ${polo.id} queues: ${err}`));

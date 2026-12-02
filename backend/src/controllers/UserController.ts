@@ -4,6 +4,15 @@ import { getIO } from "../libs/socket";
 import AppError from "../errors/AppError";
 import User from "../models/User";
 import { isManagerRole, roleOf } from "../helpers/Roles";
+import { poloIdsOf } from "../middleware/scope";
+
+// the target is in no polo, or in one of mine
+export const sharesPoloOrNone = async (me: number, target: number): Promise<boolean> => {
+  const theirs = await poloIdsOf(target);
+  if (!theirs.length) return true;
+  const mine = await poloIdsOf(me);
+  return theirs.some(p => mine.includes(p));
+};
 
 import CreateUserService from "../services/UserServices/CreateUserService";
 import ListUsersService from "../services/UserServices/ListUsersService";
@@ -18,12 +27,17 @@ type IndexQuery = {
 
 // Administrators manage everyone. Coordinators manage the team (create, edit, set sectors and roles) but can neither
 // create or promote administrators nor change an administrator. Nobody else manages users.
-const assertMayManage = (req: Request, wanted: { role?: string; profile?: string }, target?: User | null): void => {
+const assertMayManage = async (req: Request, wanted: { role?: string; profile?: string }, target?: User | null): Promise<void> => {
   const me = roleOf(req.user);
   if (me === "admin") return;
   if (me !== "coordenacao") throw new AppError("ERR_NO_PERMISSION", 403);
   if (wanted.role === "admin" || wanted.profile === "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   if (target && roleOf(target) === "admin") throw new AppError("ERR_NO_PERMISSION", 403);
+  // the coordination of a polo manages its own team: a person of another polo (whose password or e-mail it could change and then enter
+  // as that person) is the administrator's. Someone with no polo yet (just created) can be managed, to be placed in a polo.
+  if (target && Number(target.id) !== Number(req.user.id) && !(await sharesPoloOrNone(Number(req.user.id), Number(target.id)))) {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
 };
 
 import { frontBase, notify } from "../services/MailServices/Notify";
@@ -55,7 +69,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const { email, password, name, profile, role, queueIds, whatsappId, coordArea, phone } = req.body;
   // people are created by the administration only (there is no public sign-up)
-  assertMayManage(req, { role, profile });
+  await assertMayManage(req, { role, profile });
 
   const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone });
 
@@ -93,7 +107,7 @@ export const update = async (
   let userData = req.body;
   if (isManagerRole(roleOf(req.user))) {
     const target = await User.findByPk(userId, { attributes: ["id", "profile", "role"] });
-    assertMayManage(req, { role: userData.role, profile: userData.profile }, target);
+    await assertMayManage(req, { role: userData.role, profile: userData.profile }, target);
   } else {
     // a person editing their own profile (canEditUser lets nobody else through): only the name, the phone and the password.
     // Role, sectors, number, e-mail (the login) and the limits of attendance stay with the management.
@@ -101,6 +115,12 @@ export const update = async (
     userData = { name, phone, password };
   }
 
+  // one's own password changes only with the current one: an open session (or a stolen access token) is not enough to take the account
+  if (Number(userId) === Number(req.user.id) && String(userData.password || "").trim()) {
+    const me = await User.findByPk(userId);
+    if (!me || !(await me.checkPassword(String(req.body.currentPassword || "")))) throw new AppError("ERR_CURRENT_PASSWORD", 400);
+  }
+  if (userData && typeof userData === "object") delete userData.currentPassword;
   const user = await UpdateUserService({ userData, userId });
 
   const io = getIO();
@@ -119,7 +139,7 @@ export const remove = async (
   const { userId } = req.params;
 
   // the administration removes anyone; the coordination removes the team, never an administrator
-  assertMayManage(req, {}, await User.findByPk(userId));
+  await assertMayManage(req, {}, await User.findByPk(userId));
 
   await DeleteUserService(userId);
 

@@ -5,7 +5,7 @@ import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { SEALED_SETTINGS } from "../helpers/SecretSettings";
 
-import UpdateSettingService from "../services/SettingServices/UpdateSettingService";
+import UpdateSettingService, { CREATABLE, CREATABLE_PREFIX } from "../services/SettingServices/UpdateSettingService";
 import ListSettingsService from "../services/SettingServices/ListSettingsService";
 
 // The generic list of settings is for the administration (the coordination has the same powers, see Roles.isManagerRole). The secrets never
@@ -42,6 +42,12 @@ export const update = async (
   if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone
   if (key.startsWith("ai_price_") && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
+  // the coordination writes only the settings of its screens (an allow list): the rest of the table (the e-mail server, the readings,
+  // the old API token, Meta...) is the administrator's. A list of what is forbidden let the coordination point the e-mail server to
+  // its own and receive the administrator's password reset link.
+  if (roleOf(req.user) !== "admin" && !CREATABLE.includes(key) && !CREATABLE_PREFIX.some(p => key.startsWith(p))) {
+    throw new AppError("ERR_NO_PERMISSION", 403);
+  }
   const { value } = req.body;
 
   const setting = await UpdateSettingService({

@@ -32,7 +32,7 @@ export const isStudentAuth = async (req: Request, res: Response, next: NextFunct
   const [, token] = header.split(" ");
   let payload: any;
   try {
-    payload = verify(token, studentSecret());
+    payload = verify(token, studentSecret(), { algorithms: ["HS256"] });
   } catch (e) {
     throw new AppError("ERR_SESSION_EXPIRED", 401);
   }
@@ -59,15 +59,8 @@ export const login = async (req: Request, res: Response): Promise<Response> => {
   // the same error for a wrong login, a wrong password, a blocked or a not yet activated account
   const bad = new AppError("RGM, e-mail ou senha incorretos.", 401);
   if (!student || !student.passwordHash || !student.activatedAt || student.blockedAt) {
-    // a person of the team typed their own login here: only after their password is checked the portal says to use the team login
-    // (nothing is told about who exists without the right password)
-    const typed = String(req.body?.login || "").trim().toLowerCase();
-    if (!student && typed.includes("@")) {
-      const User = (await import("../models/User")).default;
-      const member = await User.findOne({ where: where(fn("lower", col("email")), typed) as any, attributes: ["id", "passwordHash"] });
-      if (member && member.passwordHash && (await compare(password, member.passwordHash))) throw new AppError("ERR_PORTAL_STAFF_ACCOUNT", 409);
-      if (member) throw bad;
-    }
+    // a person of the team who typed their own login here gets the same answer as anyone (the page already says where the team enters):
+    // testing a team password here would be a second door, with its own limit, to guess the passwords of the team
     await burnPasswordTime(password);
     throw bad;
   }
@@ -91,7 +84,7 @@ export const activate = async (req: Request, res: Response): Promise<Response> =
   const student = t.student;
   if (student.blockedAt) throw new AppError("Este acesso está bloqueado. Procure a sua equipe acadêmica.", 400);
   const firstAccess = !student.activatedAt;
-  await student.update({ passwordHash: await hash(password, 10), activatedAt: student.activatedAt || new Date(), sessionVersion: (student.sessionVersion || 0) + 1 });
+  await student.update({ passwordHash: await hash(password, 12), activatedAt: student.activatedAt || new Date(), sessionVersion: (student.sessionVersion || 0) + 1 });
   await StudentToken.update({ usedAt: new Date() }, { where: { studentId: student.id, usedAt: null } as any });
   if (firstAccess) notify(student.email, studentActivatedMail(student.name, student.rgm, `${frontBase()}/portal/login`), "student activated", { leadId: student.leadId || null });
   return res.json({ ok: true });
@@ -148,6 +141,6 @@ export const changePassword = async (req: Request, res: Response): Promise<Respo
   if (next.length < MIN_PASSWORD) throw new AppError("A nova senha precisa ter pelo menos 8 caracteres.", 400);
   if (!s.passwordHash || !(await compare(String(req.body?.password || ""), s.passwordHash))) throw new AppError("A senha atual não confere.", 400);
   // the new password asks for a new login everywhere
-  await s.update({ passwordHash: await hash(next, 10), sessionVersion: (s.sessionVersion || 0) + 1 });
+  await s.update({ passwordHash: await hash(next, 12), sessionVersion: (s.sessionVersion || 0) + 1 });
   return res.json({ ok: true });
 };
