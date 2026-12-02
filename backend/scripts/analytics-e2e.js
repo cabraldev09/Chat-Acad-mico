@@ -153,10 +153,13 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       JWT_SECRET: "e2e", DASHBOARD_CACHE_MS: "0", JWT_REFRESH_SECRET: "e2e-r", LOGIN_RATE_MAX: "1000", TELEGRAM_API_URL: `http://localhost:${TG_PORT}`, OPENAI_API_URL: `http://localhost:${AI_PORT}`,
       SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", LOG_LEVEL: "warn",
       // the background transcription of voice notes is run by the scenario itself (one run at a time, at the moment it wants)
-      HUMAN_TRANSCRIBE_MS: "86400000"
+      HUMAN_TRANSCRIBE_MS: "86400000",
+      // the daily round of the dropout risk tasks: any hour, every 1.5 s; it starts off (below) and the scenario turns it on
+      RISK_TASKS_MS: "1500", RISK_TASKS_FROM_HOUR: "0"
     };
     execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
+    sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('risk_auto_task_threshold', '0', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
     await startTelegramMock();
     await startAiMock();
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -1943,6 +1946,137 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const again = run();
       assert(again.consultants === 0 && again.managers === 0, `second run ${JSON.stringify(again)}`);
       assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE dedupeKey LIKE 'weekly_coaching%${week}'`)) === out.consultants + out.managers, "duplicated notices");
+    });
+    await test("alunos em risco: a nota soma os sinais, a coordenação acadêmica vê só os seus polos, a tarefa do tutor nunca se repete e a rodada diária cria a que falta", async () => {
+      const pA = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('RSA', 'Polo Risco A', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const pB = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('RSB', 'Polo Risco B', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const made = await http.post("/users", { name: "Coordenação Acadêmica Risco", email: "coord-risco@x.com", password: "senha123", role: "coordenacao", coordArea: "academica", profile: "user", queueIds: [queueId] }, as(admin));
+      assert(made.status === 200, `academic coordination ${made.status} ${JSON.stringify(made.data)}`);
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${pA}, ${userId("coord-risco@x.com")}, 'coordenacao', NOW(), NOW())`);
+      const coordAc = (await http.post("/auth/login", { email: "coord-risco@x.com", password: "senha123" })).data.token;
+      const won = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`).split("\n")[0];
+      const student = ({ name, polo, tutor, days, status }) => {
+        const t = mkTicket({ closed: true });
+        const id = Number(sql(`INSERT INTO Leads (name, phone, source, stageId, poloId, contactId, isHistorical, enrolledAt, wonAt, onboardingStatus, onboardingTutorId, createdAt, updatedAt)
+          VALUES ('${name}', '55697${Math.floor(Math.random() * 1e7)}', 'Risco', ${won}, ${polo}, ${t.contactId}, false, NOW() - INTERVAL '${days} days', NOW() - INTERVAL '${days} days', '${status}', ${tutor || "NULL"}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        // the seed message of the ticket is the student's, and old: unanswered for days unless the scenario answers it
+        sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '30 hours' WHERE ticketId = ${t.ticketId}`);
+        return { id, ...t };
+      };
+      // S1 (polo A, with tutor): every signal on -> 100
+      const s1 = student({ name: "Aluno Risco Um", polo: pA, tutor: ids.tutor, days: 40, status: "started" });
+      sql(`INSERT INTO Students (rgm, name, leadId, poloId, activatedAt, lastLoginAt, createdAt, updatedAt) VALUES ('RS1${Date.now() % 1e6}', 'Aluno Risco Um', ${s1.id}, ${pA}, NOW() - INTERVAL '40 days', NOW() - INTERVAL '20 days', NOW(), NOW())`);
+      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s1.id}, 'efi', 'mensalidade', 'RSK${Date.now()}', 300, 'pending', 'Mensalidade', 'bolix', (CURRENT_DATE - 6), NOW() - INTERVAL '20 days', NOW())`);
+      sql(`INSERT INTO NpsSurveys (leadId, kind, status, score, awaitingComment, sentAt, answeredAt, createdAt, updatedAt) VALUES (${s1.id}, 'd30', 'answered', 3, false, NOW() - INTERVAL '5 days', NOW() - INTERVAL '5 days', NOW(), NOW())`);
+      // S2 (polo A): enrolled 2 days ago, onboarding done, the team answered last -> no risk
+      const s2 = student({ name: "Aluno Risco Dois", polo: pA, tutor: ids.tutor, days: 2, status: "done" });
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, authorUserId, createdAt, updatedAt) VALUES ('rs2-${s2.ticketId}', ${s2.ticketId}, ${s2.contactId}, 'Oi, tudo certo?', true, true, 'chat', 1, ${ids.tutor}, NOW() - INTERVAL '1 hour', NOW())`);
+      // S3 (polo B, no tutor): onboarding stopped and unanswered -> 40
+      const s3 = student({ name: "Aluno Risco Três", polo: pB, tutor: null, days: 20, status: "pending" });
+      // S4 (polo B, with tutor): unanswered, overdue, onboarding stopped, no tutor contact -> the daily round creates its task
+      const s4 = student({ name: "Aluno Risco Quatro", polo: pB, tutor: ids.tutor, days: 35, status: "started" });
+      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s4.id}, 'efi', 'mensalidade', 'RSK4${Date.now()}', 300, 'expired', 'Mensalidade', 'bolix', (CURRENT_DATE - 10), NOW() - INTERVAL '20 days', NOW())`);
+
+      // who may read it: the administration and the academic coordination; a consultant, a tutor and the commercial coordination are refused
+      for (const [label, token] of [["consultor", joao], ["tutor", tutor], ["coordenação comercial", coord]]) {
+        assert((await http.get("/retention/risk-score", as(token))).status === 403, `${label} read the risk list`);
+        assert((await http.post(`/retention/risk-score/${s1.id}/task`, {}, as(token))).status === 403, `${label} created a risk task`);
+      }
+      const all = await http.get("/retention/risk-score", as(admin));
+      assert(all.status === 200, `risk list ${all.status} ${JSON.stringify(all.data).slice(0, 300)}`);
+      const row = id => all.data.students.find(s => s.id === id);
+      const r1 = row(s1.id);
+      assert(r1 && r1.score === 100 && r1.level === "high" && r1.reasons.length === 6, `S1 ${JSON.stringify(r1)}`);
+      const texts = r1.reasons.map(r => r.text).join(" | ");
+      assert(/portal do aluno há 20 dias/.test(texts) && /cobrança vencida há 6 dias/.test(texts) && /nota 3/.test(texts) && /ambientação não foi concluída/.test(texts) && /Sem contato do tutor há 40 dias/.test(texts) && /ainda não teve resposta/.test(texts), `S1 reasons ${texts}`);
+      assert(r1.suggestion.startsWith("Olá, Aluno!") && (r1.suggestion.match(/\?/g) || []).length === 1 && !/\p{Extended_Pictographic}/u.test(r1.suggestion), `suggestion ${r1.suggestion}`);
+      assert(!row(s2.id), "a student without signals is listed");
+      assert(row(s3.id) && row(s3.id).score === 40 && row(s3.id).tutorId === null, `S3 ${JSON.stringify(row(s3.id))}`);
+      assert(row(s4.id) && row(s4.id).score >= 70, `S4 ${JSON.stringify(row(s4.id))}`);
+      const order = all.data.students.map(s => s.score);
+      assert(order.every((v, i) => i === 0 || order[i - 1] >= v), "not sorted by score");
+      // filters by polo and tutor
+      const onlyB = (await http.get(`/retention/risk-score?poloId=${pB}`, as(admin))).data.students.map(s => s.id);
+      assert(onlyB.includes(s3.id) && onlyB.includes(s4.id) && !onlyB.includes(s1.id), `polo filter ${onlyB}`);
+      const byTutor = (await http.get(`/retention/risk-score?tutorId=${ids.tutor}&poloId=${pB}`, as(admin))).data.students.map(s => s.id);
+      assert(byTutor.includes(s4.id) && !byTutor.includes(s3.id), `tutor filter ${byTutor}`);
+      // the academic coordination of polo A sees polo A only, whatever the query says
+      const mine = (await http.get(`/retention/risk-score?poloId=${pB}`, as(coordAc))).data.students.map(s => s.id);
+      assert(mine.length === 0, `coordination of A read polo B ${mine}`);
+      const mineAll = (await http.get("/retention/risk-score", as(coordAc))).data.students.map(s => s.id);
+      assert(mineAll.includes(s1.id) && !mineAll.includes(s3.id) && !mineAll.includes(s4.id), `coordination of A ${mineAll}`);
+      assert((await http.post(`/retention/risk-score/${s4.id}/task`, {}, as(coordAc))).status === 403, "coordination of A created a task for polo B");
+
+      // the task: one for the tutor, never two open
+      const first = await http.post(`/retention/risk-score/${s1.id}/task`, {}, as(coordAc));
+      assert(first.status === 201 && first.data.created === true, `task ${first.status} ${JSON.stringify(first.data)}`);
+      const again = await http.post(`/retention/risk-score/${s1.id}/task`, {}, as(admin));
+      assert(again.status === 200 && again.data.created === false && again.data.taskId === first.data.taskId, `again ${JSON.stringify(again.data)}`);
+      const [owner, kind, open] = sql(`SELECT userId, kind, COUNT(*) OVER () FROM LeadTasks WHERE leadId = ${s1.id} AND automationKey LIKE 'risk-score:%' AND doneAt IS NULL`).split("|");
+      assert(Number(owner) === ids.tutor && kind === "retention" && Number(open) === 1, `task row ${owner}/${kind}/${open}`);
+      assert((await http.get("/retention/risk-score", as(admin))).data.students.find(s => s.id === s1.id).taskOpen === true, "the list does not show the open task");
+      const noTutor = await http.post(`/retention/risk-score/${s3.id}/task`, {}, as(admin));
+      assert(noTutor.status === 400 && noTutor.data.error === "ERR_RISK_NO_TUTOR", `no tutor ${noTutor.status} ${JSON.stringify(noTutor.data)}`);
+
+      // the daily round: off (0) creates nothing; on (70) creates the task of S4 once, and never a second one for S1
+      await sleep(3500);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s4.id} AND automationKey LIKE 'risk-score:%'`)) === 0, "the round ran while off");
+      const cfg = await http.put("/retention/config", { risk: { autoTaskThreshold: 70 } }, as(admin));
+      assert(cfg.status === 200 && cfg.data.risk.autoTaskThreshold === 70, `config ${cfg.status} ${JSON.stringify(cfg.data.risk)}`);
+      assert((await http.put("/retention/config", { risk: { autoTaskThreshold: 150 } }, as(admin))).status === 400, "a threshold above 100 was accepted");
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s4.id} AND automationKey LIKE 'risk-score:%'`)) === 1, 15000, "the daily round task");
+      await sleep(3500);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s4.id} AND automationKey LIKE 'risk-score:%'`)) === 1, "the round repeated the task");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s1.id} AND automationKey LIKE 'risk-score:%'`)) === 1, "the round duplicated the open task of S1");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s3.id} AND automationKey LIKE 'risk-score:%'`)) === 0, "a task without a tutor");
+      assert(/^\d{4}-\d{2}-\d{2}$/.test(sql(`SELECT value FROM Settings WHERE key = 'risk_auto_task_last_run'`)), "the day of the round was not saved");
+    });
+    await test("o que o polo pode vender: com cursos marcados a proposta de outro curso é recusada (e avisada antes), sem nada marcado vale tudo", async () => {
+      const pR = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('OFR', 'Polo Oferta Restrito', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const pF = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('OFL', 'Polo Oferta Livre', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const course = async (name, modality) => {
+        const r = await http.post("/courses", { name, modality, category: "Graduação", semesters: 8, monthlyFee: 500, active: true }, as(admin));
+        assert(r.status === 200 || r.status === 201, `course ${name} ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data;
+      };
+      const cA = await course("Pedagogia Oferta Teste", "EAD");
+      const cB = await course("Enfermagem Oferta Teste", "Semipresencial");
+      // who may change it: the administration and the coordination of that polo
+      assert((await http.get(`/polos/${pR}/offers`, as(joao))).status === 403, "a consultant read the offers");
+      assert((await http.put(`/polos/${pR}/offers`, { offers: [] }, as(coord))).status === 403, "the coordination of another polo changed the offers");
+      assert((await http.put(`/polos/${pR}/offers`, { offers: [{ courseId: cA.id, modality: "presencial" }] }, as(admin))).status === 400, "an invalid format was accepted");
+      const set = await http.put(`/polos/${pR}/offers`, { offers: [{ courseId: cA.id, modality: "ead" }, { courseId: cA.id, modality: "ead" }] }, as(admin));
+      assert(set.status === 200 && set.data.restricted === true && set.data.offers.length === 1, `set ${set.status} ${JSON.stringify(set.data).slice(0, 300)}`);
+      const listed = (await http.get("/polos", as(admin))).data;
+      assert(listed.find(p => p.id === pR).offerCourses === 1 && listed.find(p => p.id === pF).offerCourses === 0, "the count of courses per polo");
+
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`).split("\n")[0];
+      const lead = polo => Number(sql(`INSERT INTO Leads (name, phone, source, stageId, poloId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('Lead Oferta ${polo}', '55698${Math.floor(Math.random() * 1e7)}', 'Oferta', ${open}, ${polo}, ${ids.admin}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lR = lead(pR);
+      const lF = lead(pF);
+      const params = { semesters: 8, startYear: 2027, startSemester: 1, admissionType: "ENEM", firstDueDate: "2027-02-01" };
+      // the studio warns before anything is sent
+      const warn = await http.post("/proposals/preview", { leadId: lR, courseId: cB.id, params }, as(admin));
+      assert(warn.status === 200 && warn.data.offer && warn.data.offer.allowed === false && /Polo Oferta Restrito/.test(warn.data.offer.text), `preview ${warn.status} ${JSON.stringify(warn.data.offer)}`);
+      const fine = await http.post("/proposals/preview", { leadId: lR, courseId: cA.id, params }, as(admin));
+      assert(fine.status === 200 && fine.data.offer === null, `preview allowed ${JSON.stringify(fine.data.offer)}`);
+      // creating: refused for the course the polo does not offer, accepted for the one it does
+      const refused = await http.post("/proposals", { leadId: lR, courseId: cB.id, params }, as(admin));
+      assert(refused.status === 400 && refused.data.error === "ERR_POLO_COURSE_NOT_OFFERED", `store refused ${refused.status} ${JSON.stringify(refused.data)}`);
+      assert((await http.post("/proposals", { leadId: lR, courseId: cA.id, params }, as(admin))).status === 201, "the offered course was refused");
+      // the polo with nothing ticked sells everything
+      const free = await http.post("/proposals", { leadId: lF, courseId: cB.id, params }, as(admin));
+      assert(free.status === 201, `free polo ${free.status} ${JSON.stringify(free.data)}`);
+      // the polo restricts its offer after the draft: sending is refused
+      assert((await http.put(`/polos/${pF}/offers`, { offers: [{ courseId: cA.id, modality: "ead" }] }, as(admin))).status === 200, "restrict the free polo");
+      const send = await http.post(`/proposals/${free.data.id}/send`, {}, as(admin));
+      assert(send.status === 400 && send.data.error === "ERR_POLO_COURSE_NOT_OFFERED", `send ${send.status} ${JSON.stringify(send.data)}`);
+      assert(sql(`SELECT status FROM Proposals WHERE id = ${free.data.id}`) === "draft", "the refused proposal changed");
+      // nothing ticked again: everything goes back to normal
+      const cleared = await http.put(`/polos/${pR}/offers`, { offers: [] }, as(admin));
+      assert(cleared.status === 200 && cleared.data.restricted === false, `cleared ${JSON.stringify(cleared.data).slice(0, 200)}`);
+      assert((await http.post("/proposals", { leadId: lR, courseId: cB.id, params }, as(admin))).status === 201, "after clearing, the course was still refused");
+      sql(`UPDATE Courses SET active = false WHERE id IN (${cA.id}, ${cB.id})`);
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
