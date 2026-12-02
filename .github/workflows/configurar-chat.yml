@@ -4,14 +4,14 @@ name: Configurar o Chat no servidor
 #  - redefine a senha do administrador (o caminho ADMIN_RESET do bootstrap-production.js);
 #  - deixa o site entrar com e sem "www" (FRONTEND_URL);
 #  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste.
-# Os valores sensíveis são escondidos do log.
+# Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
+# o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
 on:
   workflow_dispatch:
     inputs:
       admin_email:
         description: "E-mail do administrador"
         required: true
-        default: "cabraldev4@gmail.com"
       admin_password:
         description: "Senha nova do administrador (mínimo 8 caracteres)"
         required: true
@@ -24,9 +24,9 @@ on:
         required: false
         default: ""
       mail_forward_to:
-        description: "Para onde vão os e-mails de endereços sem dono"
+        description: "Para onde vão os e-mails de endereços sem dono (vazio = mantém o atual)"
         required: false
-        default: "cabraldev4@gmail.com"
+        default: ""
 
 permissions:
   contents: read
@@ -43,16 +43,14 @@ jobs:
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
       FRONTS: "https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Esconde os valores sensíveis do log
-        env:
-          PASS: ${{ inputs.admin_password }}
-          KEY: ${{ inputs.resend_key }}
-          WHSEC: ${{ inputs.resend_webhook_secret }}
         run: |
-          echo "::add-mask::$PASS"
-          [ -z "$KEY" ] || echo "::add-mask::$KEY"
-          [ -z "$WHSEC" ] || echo "::add-mask::$WHSEC"
+          for k in admin_password resend_key resend_webhook_secret; do
+            v=$(jq -r --arg k "$k" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH")
+            [ -z "$v" ] || echo "::add-mask::$v"
+          done
+          PASS=$(jq -r '.inputs.admin_password // ""' "$GITHUB_EVENT_PATH")
           [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
       - name: Prepara o SSH
         env:
@@ -67,8 +65,8 @@ jobs:
       - name: Endereços do site e senha do administrador
         env:
           ADM_EMAIL: ${{ inputs.admin_email }}
-          ADM_PASS: ${{ inputs.admin_password }}
         run: |
+          ADM_PASS=$(jq -r '.inputs.admin_password // ""' "$GITHUB_EVENT_PATH")
           q() { printf '%q' "$1"; }
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" \
             "FRONTS=$(q "$FRONTS") ADM_EMAIL=$(q "$ADM_EMAIL") ADM_PASS=$(q "$ADM_PASS") bash -s" <<'REMOTE'
@@ -88,8 +86,8 @@ jobs:
       - name: Confere o login
         env:
           ADM_EMAIL: ${{ inputs.admin_email }}
-          ADM_PASS: ${{ inputs.admin_password }}
         run: |
+          ADM_PASS=$(jq -r '.inputs.admin_password // ""' "$GITHUB_EVENT_PATH")
           API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
           echo "API=$API" >> "$GITHUB_ENV"
           body=$(jq -n --arg e "$ADM_EMAIL" --arg p "$ADM_PASS" '{email:$e,password:$p}')
@@ -103,11 +101,11 @@ jobs:
       - name: E-mail pelo Resend
         if: ${{ inputs.resend_key != '' }}
         env:
-          KEY: ${{ inputs.resend_key }}
-          WHSEC: ${{ inputs.resend_webhook_secret }}
           FWD: ${{ inputs.mail_forward_to }}
         run: |
-          body=$(jq -n --arg k "$KEY" --arg w "$WHSEC" --arg f "$FWD" '{provider:"resend", fromName:"Cruzeiro do Sul Virtual", fromEmail:"nao-responda@mail.cruzeirodosulvirtual.app.br", replyTo:"atendimento@mail.cruzeirodosulvirtual.app.br", forwardTo:$f, resendKey:$k} + (if $w == "" then {} else {inboundSecret:$w} end)')
+          KEY=$(jq -r '.inputs.resend_key // ""' "$GITHUB_EVENT_PATH")
+          WHSEC=$(jq -r '.inputs.resend_webhook_secret // ""' "$GITHUB_EVENT_PATH")
+          body=$(jq -n --arg k "$KEY" --arg w "$WHSEC" --arg f "$FWD" '{provider:"resend", fromName:"Cruzeiro do Sul Virtual", fromEmail:"nao-responda@mail.cruzeirodosulvirtual.app.br", replyTo:"atendimento@mail.cruzeirodosulvirtual.app.br", resendKey:$k} + (if $w == "" then {} else {inboundSecret:$w} end) + (if $f == "" then {} else {forwardTo:$f} end)')
           code=$(curl -sS -o /tmp/mail.json -w '%{http_code}' -X PUT "$API/mail/settings" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$body")
           echo "configurações de e-mail: HTTP $code"; jq -c 'del(.resendKey, .pass, .inboundSecret)' /tmp/mail.json || true
           [ "$code" = 200 ] || exit 1
