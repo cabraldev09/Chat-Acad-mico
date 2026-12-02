@@ -57,7 +57,7 @@ class Proposal extends Model<Proposal> {
   @Column
   viewedAt: Date;
 
-  // the last day the conditions of the proposal hold (a recovery campaign sets it)
+  // the last day the conditions of the proposal hold (old proposals of the former recovery campaign have it)
   @Column(DataType.DATEONLY)
   validUntil: string;
 

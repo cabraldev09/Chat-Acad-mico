@@ -9691,101 +9691,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.put("/tutoria/audit/settings", { enabled: false, maxPerDay: 5 }, auth())).data.maxPerDay === 5, "settings");
       await http.put("/tutoria/audit/settings", { enabled: true, maxPerDay: 40 }, auth());
     });
-    await test("recovery campaign: only the management sets the offer, it is reviewed person by person, the template carries each one's values, and the answer gets the proposal with its last day", async () => {
-      const consultant = (await http.post("/users", { name: "Consultor Oferta", email: "oferta@x.com", password: "senha123", role: "consultor" }, auth())).data;
-      const cTok = (await http.post("/auth/login", { email: "oferta@x.com", password: "senha123" })).data.token;
-      const course = (await http.post("/courses", { name: "Pedagogia Oferta Teste", modality: "EAD", category: "Graduação - Teste", semesters: 8, monthlyFee: 500, active: true }, auth())).data;
-      const lost = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`);
-      // people who wrote to the official number before (their consent was noted when they wrote) and gave up on the price
-      const lead = (name, phone) => {
-        const contact = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, consentAt, createdAt, updatedAt) VALUES ('${name}', '${phone}', '', false, 'person', 'whatsapp', NOW() - INTERVAL '20 days', NOW(), NOW()) RETURNING id`).split("\n")[0];
-        return sql(`INSERT INTO Leads (name, phone, contactId, stageId, courseId, ownerId, source, admissionType, isHistorical, lostAt, lostReason, recoveryState, recoveryAt, recoveryReason, recoveryObjection, createdAt, updatedAt) VALUES ('${name}', '${phone}', ${contact}, ${lost}, ${course.id}, ${consultant.id}, 'WhatsApp', 'ENEM', false, NOW(), 'Preço / mensalidade', 'aberta', NOW(), 'Achou caro', 'preco', NOW() - INTERVAL '20 days', NOW()) RETURNING id`).split("\n")[0];
-      };
-      const rafa = lead("Rafa Oferta", "5511944440101");
-      lead("Sara Oferta", "5511944440102");
-      // the list comes from Recuperação (the leads of the consultant that gave up)
-      const list = (await http.post("/contact-lists/from-leads", { audience: "recovery", name: "Recuperação e2e", ownerId: consultant.id }, auth())).data;
-      assert(list.imported === 2, `recovery list ${JSON.stringify(list)}`);
-      const until = new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10);
-      const offer = { monthlyMode: "bolsa", bolsaPct: 40, enrollmentExempt: true, startDate: "2027-02-10", validUntil: until };
-      const base = { objective: "Recuperar quem achou caro", name: "Recuperação com oferta", message: "Oi {{name}}, a sua solicitação segue em aberto.", contactListId: list.id, whatsappId: cid, templateName: "recuperacao_oferta", templateLanguage: "pt_BR", templateParams: JSON.stringify(["primeiro_nome", "oferta_mensalidade", "oferta_prazo"]), intervalMin: 0, intervalMax: 0, batchSize: 50, batchPause: 1 };
-      // only the management sets an offer, and only after reviewing it
-      assert((await http.post("/campaigns", { ...base, offer, approach: "proposta", offerReviewed: true }, asUser(cTok))).status === 403, "a consultant set an offer");
-      const unreviewed = await http.post("/campaigns", { ...base, offer, approach: "proposta" }, auth());
-      assert(unreviewed.status === 400 && unreviewed.data.error === "ERR_OFFER_REVIEW", `an offer saved without review ${unreviewed.status}`);
-      const bad = await http.post("/campaigns", { ...base, offer: { ...offer, bolsaPct: 0 }, approach: "proposta", offerReviewed: true }, auth());
-      assert(bad.status === 400 && bad.data.error === "ERR_OFFER_BOLSA", `a broken offer ${bad.status} ${JSON.stringify(bad.data)}`);
-      // person by person: 40% over the price of the course
-      const preview = (await http.post("/campaigns/offer-preview", { contactListId: list.id, offer }, auth())).data;
-      assert(preview.total === 2 && preview.rows.every(r => r.monthly === "R$ 300,00" && r.fee === "isenta"), `preview ${JSON.stringify(preview)}`);
-      assert((await http.post("/campaigns/offer-preview", { contactListId: list.id, offer }, asUser(cTok))).status === 403, "a consultant saw the offer preview");
-      await http.put("/operations/config", { outbound_allow_templates: "true", outbound_allow_marketing: "true" }, auth());
-      const c = await http.post("/campaigns", { ...base, offer, approach: "proposta", offerReviewed: true }, auth());
-      assert(c.status < 300 && c.data.approach === "proposta", `campaign ${c.status} ${JSON.stringify(c.data).slice(0, 200)}`);
-      const before = graph.sent.length;
-      const started = await http.post(`/campaigns/${c.data.id}/start`, {}, auth());
-      assert(started.status === 200, `start ${started.status} ${JSON.stringify(started.data)}`);
-      const sent = await waitFor(() => graph.sent.slice(before).find(x => x.body && x.body.type === "template" && x.body.to === "5511944440101"), 20000, "the template of the offer");
-      const params = sent.body.template.components[0].parameters.map(p => p.text);
-      assert(params[0] === "Rafa" && params[1] === "R$ 300,00" && params[2] === until.split("-").reverse().join("/"), `template values ${JSON.stringify(params)}`);
-      // Rafa answers: the proposal of the offer is made in the consultant's name and sent, with its last day; the consultant gets a task
-      // the shipping is marked as sent right after the call to the Meta returns: the reply comes after that, as in real life
-      await waitFor(() => sql(`SELECT COUNT(*) FROM CampaignShippings WHERE campaignId=${c.data.id} AND sentAt IS NOT NULL AND number LIKE '%944440101'`) === "1", 10000, "the shipping marked as sent");
-      const out = graph.sent.length;
-      await postMeta(cid, cloudEvent([{ from: "5511944440101", id: "wamid.recovery.1", type: "text", text: { body: "Tenho interesse sim" } }]), cloudCfg.appSecret);
-      await waitFor(() => sql(`SELECT COUNT(*) FROM Proposals WHERE leadId=${rafa} AND status='sent'`) === "1", 25000, "the proposal of the offer was sent");
-      const p = sql(`SELECT CONCAT(createdBy,'|',firstMonthly,'|',validUntil) FROM Proposals WHERE leadId=${rafa}`).split("|");
-      assert(p[0] === String(consultant.id) && Number(p[1]) === 300 && p[2] === until, `proposal ${p}`);
-      await waitFor(() => graph.sent.slice(out).some(x => x.body && JSON.stringify(x.body).includes(`vale até ${until.split("-").reverse().join("/")}`)), 15000, "the proposal says its last day");
-      assert(sql(`SELECT recoveryState FROM Leads WHERE id=${rafa}`) === "voltou", "the lead is still in Recuperação");
-      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rafa} AND userId=${consultant.id} AND automationKey='recovery-reply-${c.data.id}-${rafa}'`) === "1", "the consultant has no task");
-      // a second message does not make a second proposal
-      await postMeta(cid, cloudEvent([{ from: "5511944440101", id: "wamid.recovery.2", type: "text", text: { body: "Pode mandar de novo?" } }]), cloudCfg.appSecret);
-      await new Promise(r => setTimeout(r, 4500));
-      assert(sql(`SELECT COUNT(*) FROM Proposals WHERE leadId=${rafa}`) === "1", "a second proposal was made");
-      // a Utility template (approved, cheaper) never carries the values: the offer goes when the person answers
-      sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('meta_template_categories', '{"solicitacao_em_aberto":"UTILITY"}', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
-      const sara = sql(`SELECT id FROM Leads WHERE phone='5511944440102'`);
-      const saraList = (await http.post("/contact-lists/from-leads", { audience: "recovery", name: "Recuperação Sara", leadIds: [Number(sara)] }, auth())).data;
-      const utility = { ...base, name: "Recuperação por Utilidade", contactListId: saraList.id, templateName: "solicitacao_em_aberto", offer, approach: "consultor", offerReviewed: true };
-      const withValues = await http.post("/campaigns", { ...utility, templateParams: JSON.stringify(["primeiro_nome", "oferta_mensalidade"]) }, auth());
-      assert(withValues.status === 400 && withValues.data.error === "ERR_OFFER_UTILITY_VALUES", `the values went in a Utility template ${withValues.status}`);
-      const u = (await http.post("/campaigns", { ...utility, templateParams: JSON.stringify(["primeiro_nome", "curso"]) }, auth())).data;
-      const uBefore = graph.sent.length;
-      assert((await http.post(`/campaigns/${u.id}/start`, {}, auth())).status === 200, "start the Utility campaign");
-      const uSent = await waitFor(() => graph.sent.slice(uBefore).find(x => x.body && x.body.type === "template" && x.body.to === "5511944440102"), 20000, "the Utility template");
-      assert(!JSON.stringify(uSent.body).includes("300,00"), "a value went in the Utility template");
-      await waitFor(() => sql(`SELECT COUNT(*) FROM CampaignShippings WHERE campaignId=${u.id} AND sentAt IS NOT NULL`) === "1", 10000, "the Utility shipping marked as sent");
-      const sOut = graph.sent.length;
-      await postMeta(cid, cloudEvent([{ from: "5511944440102", id: "wamid.recovery.sara", type: "text", text: { body: "Oi, ainda tenho interesse" } }]), cloudCfg.appSecret);
-      // the offer goes in the window her reply opened, then the consultant follows (a task)
-      const offerMsg = await waitFor(() => graph.sent.slice(sOut).find(x => x.body && x.body.to === "5511944440102" && x.body.text && /R\$ 300,00/.test(x.body.text.body)), 20000, "the offer after the reply");
-      assert(/isenta/.test(offerMsg.body.text.body) && offerMsg.body.text.body.includes(until.split("-").reverse().join("/")), `the offer text ${offerMsg.body.text.body}`);
-      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${sara} AND automationKey='recovery-reply-${u.id}-${sara}'`) === "1", "the consultant has no task for Sara");
-      assert(sql(`SELECT COUNT(*) FROM Proposals WHERE leadId=${sara}`) === "0", "a proposal was made in the consultant approach");
-      // "SAIR" to the campaign: the opt-out as always, and nothing of the offer (no proposal, no offer text, no task); out of Recuperação
-      const tiago = lead("Tiago Oferta", "5511944440103");
-      const tiagoList = (await http.post("/contact-lists/from-leads", { audience: "recovery", name: "Recuperação Tiago", leadIds: [Number(tiago)] }, auth())).data;
-      const t = (await http.post("/campaigns", { ...base, name: "Recuperação que pede para sair", contactListId: tiagoList.id, offer, approach: "proposta", offerReviewed: true }, auth())).data;
-      assert((await http.post(`/campaigns/${t.id}/start`, {}, auth())).status === 200, "start the campaign of Tiago");
-      await waitFor(() => sql(`SELECT COUNT(*) FROM CampaignShippings WHERE campaignId=${t.id} AND sentAt IS NOT NULL`) === "1", 20000, "the shipping to Tiago");
-      const tOut = graph.sent.length;
-      await postMeta(cid, cloudEvent([{ from: "5511944440103", id: "wamid.recovery.sair", type: "text", text: { body: "SAIR" } }]), cloudCfg.appSecret);
-      await waitFor(() => sql(`SELECT COUNT(*) FROM Contacts WHERE number='5511944440103' AND optOut = true`) === "1", 10000, "the opt-out of Tiago");
-      await new Promise(r => setTimeout(r, 4500));
-      assert(sql(`SELECT COUNT(*) FROM Proposals WHERE leadId=${tiago}`) === "0", "a proposal went to who asked to stop");
-      assert(!graph.sent.slice(tOut).some(x => x.body && x.body.to === "5511944440103" && JSON.stringify(x.body).includes("300,00")), "the offer went to who asked to stop");
-      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${tiago} AND automationKey LIKE 'recovery-%'`) === "0", "a recovery task for who asked to stop");
-      assert(sql(`SELECT recoveryState FROM Leads WHERE id=${tiago}`) === "descartada", "who asked to stop is still in Recuperação");
-      // the preview of the offer follows the lists by polo (ESP-001): a coordination without polo does not open a list that is not its own,
-      // so it sees no name, course nor value of it
-      await http.post("/users", { name: "Coordenação Sem Polo Oferta", email: "coord-oferta@x.com", password: "senha123", role: "coordenacao", coordArea: "comercial" }, auth());
-      const coordTok = (await http.post("/auth/login", { email: "coord-oferta@x.com", password: "senha123" })).data.token;
-      const blind = await http.post("/campaigns/offer-preview", { contactListId: list.id, offer }, asUser(coordTok));
-      assert(blind.status === 403 && !blind.data.rows, `the preview crossed a list out of scope ${blind.status} ${JSON.stringify(blind.data)}`);
-      await http.put("/operations/config", { outbound_allow_marketing: "false" }, auth());
-    });
-    await test("the conversations copied from a consultant's phone are read once: real leads in the funnel with a summary, enrollments with the RGM, the ones without it to confirm, who gave up in Recuperação with the reason; one notice; OpenBot takes masked readings through the API", async () => {
+    await test("the conversations copied from a consultant's phone are read once: real leads in the funnel with a summary, enrollments with the RGM, the ones without it to confirm, who gave up lost with the reason; one notice; OpenBot takes masked readings through the API", async () => {
       const u = (await http.post("/users", { name: "Consultora Leitura", email: "leitura@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
       const qr = (await http.post("/whatsapp", { name: "WhatsApp da Leitura", channel: "whatsapp", ownerId: u.id }, auth())).data;
@@ -9801,7 +9707,7 @@ const postMeta = (id, payload, secret, badSig) => {
       const C = copied("Caio Confirmar Leitura", "5569955550003", [[false, "Oi"], [true, "Como posso ajudar?"], [false, "Fiz a matrícula ontem pelo site"]]);
       const D = copied("Dani Desistiu Leitura", "5569955550004", [[false, "Quero Pedagogia"], [true, "A mensalidade com bolsa fica ótima"], [false, "Achei muito caro, não vou fazer"], [true, "Entendo, qualquer coisa me chama"]]);
       const E = copied("Edu Amigo Leitura", "5569955550005", [[false, "oi amigo, churrasco sábado?"], [true, "Bora!"]]);
-      // Fabi: still deciding, the last word was the consultant's 8 days ago and no answer: "Parados" in Recuperação
+      // Fabi: still deciding, the last word was the consultant's 8 days ago and no answer: counted as one to follow up
       const F = copied("Fabi Parada Leitura", "5569955550006", [[false, "Quero Pedagogia"], [true, "Te mandei a proposta"], [false, "Vou ver com meu marido"], [true, "Combinado, fico no aguardo"]]);
       // the messages keep their order (one minute apart): with the same time, who wrote last would be decided by chance
       sql(`UPDATE Messages SET createdAt = NOW() - INTERVAL '8 days' + CAST(split_part(id, '-', 3) AS integer) * INTERVAL '1 minute' WHERE ticketId=${F.t}`);
@@ -9851,7 +9757,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(c[1] === "Matrícula a confirmar" && c[4] === "0", `Caio ${c}`);
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${c[0]} AND automationKey='confirm-enroll-${c[0]}' AND userId=${u.id}`)) === 1, "no task to confirm the enrollment");
       const d = leadOf(D.c);
-      assert(d[2] === "lost" && d[5] === "aberta" && d[6] === "Preço / mensalidade", `Dani ${d}`);
+      assert(d[2] === "lost" && d[6] === "Preço / mensalidade", `Dani ${d}`);
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId=${E.c} AND isHistorical=false`) === "0", "a friend became a lead");
       assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${Old.t}`) === "0", "a conversation of 120 days was read");
       // Bia: the RGM, the day it was said and nothing written as enrolled (only the suggestion)
@@ -9861,35 +9767,13 @@ const postMeta = (id, payload, secret, badSig) => {
       // the notice says the situations: Ana (the client asked last) is forgotten, Quel is qualified, Fabi is a follow-up, Dani gave up
       const noticeTitle = sql(`SELECT title FROM Notifications WHERE userId=${u.id} AND kind='reading'`);
       assert(/1 qualificado\b/.test(noticeTitle) && /1 pronto para follow-up/.test(noticeTitle) && /1 esquecido\b/.test(noticeTitle) && /1 perdido\b/.test(noticeTitle) && /2 matrículas a confirmar/.test(noticeTitle), `notice ${noticeTitle}`);
-      // Recuperação: the consultant sees Dani with the reason and the objection; another consultant does not
-      const rec = (await http.get("/crm/recovery", asUser(uTok))).data;
-      const item = rec.items.find(i => String(i.id) === d[0]);
-      assert(item && item.reason === "Preço / mensalidade" && item.reasonDetail === "Achou a mensalidade alta" && item.objection === "preco" && rec.reasons.length >= 1, `recovery ${JSON.stringify(rec).slice(0, 400)}`);
-      // like on WhatsApp: the number the conversation came through and the picture of the contact (null when it has none)
-      assert(item.connectionName === sql(`SELECT w.name FROM Tickets t JOIN Whatsapps w ON w.id=t.whatsappId WHERE t.contactId=${D.c} ORDER BY t.updatedAt DESC LIMIT 1`) && "profilePicUrl" in item && !("picture" in item), `the connection or the picture of Dani ${JSON.stringify(item)}`);
-      assert(item.tab === "desistiram" && item.serviceTip === "Apresentar a bolsa antes do valor cheio" && item.recoveryStage === "Depois de saber o valor" && /Mostrar a bolsa/.test(item.recoveryPending), `the fields of the reading ${JSON.stringify(item)}`);
-      const fabi = rec.items.find(i => i.name === "Fabi Parada Leitura");
-      assert(fabi && fabi.tab === "parados" && fabi.reason === "Parou de responder" && fabi.recoveryPending, `Fabi is not in Parados ${JSON.stringify(fabi)}`);
-      assert(!rec.items.some(i => /Douglas Coordenador/.test(i.name)), "a colleague is in Recuperação");
-      const bia = rec.items.find(i => String(i.id) === b[0]);
-      assert(bia && bia.tab === "confirmar" && bia.rgmSuggested === "7654321" && rec.tabs.confirmar >= 2, `Bia is not to confirm ${JSON.stringify(bia)}`);
-      assert(rec.reading === null, "a consultant saw the status of the reading");
-      // the two lists of the reading: Ana is "Esquecidos" (still open in the funnel), Quel is "Qualificados"; Fabi stays only in "Parados"
-      const ana = rec.items.find(i => String(i.id) === leadA);
-      const quel = rec.items.find(i => i.name === "Quel Qualificada Leitura");
-      assert(ana && ana.tab === "esquecidos" && quel && quel.tab === "qualificados" && rec.tabs.esquecidos === 1 && rec.tabs.qualificados === 1, `the lists of the reading ${JSON.stringify(rec.tabs)} ${JSON.stringify(ana)}`);
-      assert(rec.items.filter(i => i.name === "Fabi Parada Leitura").length === 1, "Fabi is in two lists");
-      const st = (await http.get("/crm/recovery", auth())).data.reading;
-      assert(st && st.done >= 6 && st.stopped === null && st.total >= st.done && st.readingNow === false, `reading status ${JSON.stringify(st)}`);
       // "Não é matrícula": Caio back to the funnel, the suggestion cleared
-      assert((await http.post(`/leads/${c[0]}/recovery`, { action: "nao_matricula" }, asUser(uTok))).status === 200, "not an enrollment");
-      assert(leadOf(C.c)[1] !== "Matrícula a confirmar" && !(await http.get("/crm/recovery", asUser(uTok))).data.items.some(i => String(i.id) === c[0]), "Caio is still to confirm");
+      assert((await http.post(`/leads/${c[0]}/not-enrollment`, {}, asUser(uTok))).status === 200, "not an enrollment");
+      assert(leadOf(C.c)[1] !== "Matrícula a confirmar", "Caio is still to confirm");
       assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${c[0]} AND automationKey='confirm-enroll-${c[0]}' AND doneAt IS NULL`) === "0", "the task to confirm stayed open after Não é matrícula");
       await http.post("/users", { name: "Outro Consultor Leitura", email: "leitura2@x.com", password: "senha123", role: "consultor" }, auth());
       const otherTok = (await http.post("/auth/login", { email: "leitura2@x.com", password: "senha123" })).data.token;
-      assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === d[0]), "another consultant sees the recovery of someone else");
-      assert(!(await http.get("/crm/recovery", asUser(otherTok))).data.items.some(i => String(i.id) === leadA), "another consultant sees the forgotten of someone else");
-      assert((await http.post(`/leads/${d[0]}/recovery`, { action: "voltar" }, asUser(otherTok))).status === 403, "another consultant acted on the lead");
+      assert((await http.post(`/leads/${b[0]}/not-enrollment`, {}, asUser(otherTok))).status === 403, "another consultant acted on the lead");
       // "Como você atende": the evaluation each reading wrote, added up per consultant. Ana was read without it (as before this existed):
       // 6 leads read (Quel too, without evaluation), 4 evaluated, none enrolled: Bia and Caio are only "to confirm" (the reading never enrolls). The consultant sees only themself.
       const coachMine = (await http.get("/analytics/reading-coaching", { params: { userId: 1 }, ...asUser(uTok) })).data;
@@ -9918,55 +9802,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const coachCoord = (await http.get("/analytics/reading-coaching", asUser(coordEvalTok))).data;
       assert(coachCoord.consultants.length === 0, `a coordination without polo saw consultants ${coachCoord.consultants.length}`);
       assert((await http.get("/analytics/reading-coaching", { params: { userId: u.id }, ...asUser(coordEvalTok) })).status === 403, "a coordination without polo opened a consultant");
-      // Recuperação: the points to improve of Dani as small labels (the unknown code dropped)
-      const dani = (await http.get("/crm/recovery", asUser(uTok))).data.items.find(i => String(i.id) === d[0]);
-      assert(dani && JSON.stringify(dani.improveLabels) === JSON.stringify(["Apresentar a bolsa e o valor final", "Tratar a objeção", "Apresentar a previsão de conclusão"]), `the labels in Recuperação ${JSON.stringify(dani && dani.improveLabels)}`);
       // nothing is read twice; the sale that ended (Dani) is read for "por que perdemos"
       sql(`DELETE FROM Settings WHERE key='readings_outcome_day'`);
       const readsBefore = anthropic.readings;
       await http.post("/readings/run", {}, auth());
       assert(anthropic.readings - readsBefore === 1, `only the outcome of Dani should be read now (${anthropic.readings - readsBefore})`);
-      // "Parados" without a new reading: the team's last message 10 days ago, no answer -> Recuperação; the person answers -> out of it
-      const stalledC = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Gil Parado Diario', '5569955550021', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
-      const stalledT = sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageFromMe, lastMessageAt, createdAt, updatedAt) VALUES ('open', ${stalledC}, ${qr.id}, ${u.id}, 0, false, 'sales', false, 'Te mandei a proposta', true, NOW() - INTERVAL '10 days', NOW() - INTERVAL '12 days', NOW()) RETURNING id`).split("\n")[0];
-      const stalledL = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Gil Parado Diario', '5569955550021', ${stage1}, ${stalledC}, ${u.id}, 'WhatsApp', false, NOW() - INTERVAL '12 days', NOW()) RETURNING id`).split("\n")[0];
-      const firstRun = (await http.post("/readings/run", {}, auth())).data;
-      assert(firstRun.stalled && firstRun.stalled.marked >= 1, `the daily check did not run ${JSON.stringify(firstRun.stalled)}`);
-      const gil = (await http.get("/crm/recovery", asUser(uTok))).data.items.find(i => String(i.id) === stalledL);
-      assert(gil && gil.tab === "parados" && gil.reason === "Parou de responder", `Gil is not in Parados ${JSON.stringify(gil)}`);
-      // a colleague (team contact) with the same silence never goes to Recuperação
-      const staffC = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, isStaff, createdAt, updatedAt) VALUES ('Colega Parado Diario', '5569955550022', '', false, 'person', 'whatsapp', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
-      sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageFromMe, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${staffC}, ${qr.id}, ${u.id}, 0, false, 'sales', false, 'ok', true, NOW() - INTERVAL '10 days', NOW() - INTERVAL '12 days', NOW())`);
-      const staffL = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, createdAt, updatedAt) VALUES ('Colega Parado Diario', '5569955550022', ${stage1}, ${staffC}, ${u.id}, 'WhatsApp', false, NOW() - INTERVAL '12 days', NOW()) RETURNING id`).split("\n")[0];
-      await http.post("/readings/run", {}, auth());
-      assert(sql(`SELECT COALESCE(recoveryState,'') FROM Leads WHERE id = ${staffL}`) === "", "a colleague went to Parados");
-      // the person answers and the consultant answers right after: the last word is the team's again, but the lead came back
-      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('stall-back-1', ${stalledT}, ${stalledC}, 'Oi, ainda tenho interesse', false, true, 'chat', 0, NOW(), NOW())`);
-      sql(`UPDATE Tickets SET lastMessageFromMe = true, lastMessageAt = NOW() WHERE id = ${stalledT}`);
-      await http.post("/readings/run", {}, auth());
-      assert(sql(`SELECT recoveryState FROM Leads WHERE id = ${stalledL}`) === "voltou", "who answered is still in Parados");
       const why = (await http.get("/analytics/outcomes", { params: { range: "custom", from: "2020-01-01", to: "2099-12-31" }, ...auth() })).data;
       assert(why.lost >= 1 && why.reasons.some(r => r.reason === "Preço / mensalidade"), `outcomes ${JSON.stringify(why).slice(0, 300)}`);
-      // back to the funnel: out of Recuperação, in an open column
-      assert((await http.post(`/leads/${d[0]}/recovery`, { action: "voltar" }, asUser(uTok))).status === 200, "back to the funnel");
-      assert(leadOf(D.c)[2] === "open" && !(await http.get("/crm/recovery", asUser(uTok))).data.items.some(i => String(i.id) === d[0]), "the lead stayed in Recuperação");
-      // "Ler de novo": the owner of the number puts its copied conversations back in the queue (the colleague, now Equipe, stays out);
-      // another consultant cannot, and the list of numbers of a consultant has only theirs
-      const nums = (await http.get("/crm/recovery/reread", asUser(uTok))).data;
-      assert(nums.length === 1 && nums[0].id === qr.id, `numbers to read again ${JSON.stringify(nums)}`);
-      assert((await http.post("/crm/recovery/reread", { whatsappId: qr.id }, asUser(otherTok))).status === 403, "another consultant read again a number that is not theirs");
-      // the real case of 26/11: "Ler de novo" after the daily count of readings was used up. The conversations of the phone are read all the
-      // same (only the spending caps stop them), without anyone pressing "Ler tudo agora", and they do not count in the day
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
-      for (const [k, v] of [["readings_day", today], ["readings_count", "300"]]) sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('${k}', '${v}', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value`);
-      const reread = (await http.post("/crm/recovery/reread", { whatsappId: qr.id }, asUser(uTok))).data;
-      assert(reread.queued >= 6 && sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${H.t}`) === "0", `read again ${JSON.stringify(reread)}`);
-      await waitFor(() => sql(`SELECT COUNT(*) FROM ConversationReadings r JOIN Tickets t ON t.id=r.ticketId WHERE t.whatsappId=${qr.id} AND r.kind='importacao' AND r.status IN ('pendente','reservada')`) === "0", 20000, "the reading again did not finish");
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${b[0]} AND automationKey='confirm-enroll-${b[0]}'`)) === 1, "reading again doubled the task of Bia");
-      assert(sql(`SELECT value FROM Settings WHERE key='readings_count'`) === "300", "the copied conversations counted in the daily count");
-      const afterReread = (await http.get("/crm/recovery", auth())).data.reading;
-      assert(afterReread && afterReread.stopped === null && afterReread.total >= afterReread.done && afterReread.total > 0, `the progress after reading again ${JSON.stringify(afterReread)}`);
-      sql(`DELETE FROM Settings WHERE key IN ('readings_day', 'readings_count')`);
       // OpenBot: with it reading, the system's AI leaves the new reading waiting; the token takes it masked and answers
       assert((await http.put("/readings/settings", { provider: "openbot", waitHours: 6 }, asUser(uTok))).status === 403, "a consultant changed who reads");
       // only the administrator, not the coordination, turns the readings on or off and runs a round (the audit of #205)
@@ -9975,12 +9817,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.get("/readings/settings", asUser(coordTok))).status === 200, "the coordination should see the readings");
       assert((await http.put("/readings/settings", { enabled: false }, asUser(coordTok))).status === 403, "the coordination turned the readings off");
       assert((await http.post("/readings/run", {}, asUser(coordTok))).status === 403, "the coordination ran a round");
-      // "Ler tudo agora" (past the daily limit) is the administrator's too
-      assert((await http.post("/crm/recovery/read-all", {}, asUser(coordTok))).status === 403, "the coordination read everything past the limit");
-      assert((await http.post("/crm/recovery/read-all", {}, asUser(uTok))).status === 403, "a consultant read everything past the limit");
-      // the audience chosen on the screen: only the ticked leads go to the list (Fabi, still in Parados; not the others of Recuperação)
-      const fabiId = sql(`SELECT id FROM Leads WHERE name = 'Fabi Parada Leitura' AND recoveryState = 'aberta'`);
-      const chosenList = (await http.post("/contact-lists/from-leads", { audience: "recovery", name: "Recuperação escolhida", leadIds: [Number(fabiId)] }, auth())).data;
+      // leads chosen one by one: only the ticked ones go to the list
+      const fabiId = sql(`SELECT id FROM Leads WHERE name = 'Fabi Parada Leitura'`);
+      const chosenList = (await http.post("/contact-lists/from-leads", { name: "Leads escolhidos", leadIds: [Number(fabiId)] }, auth())).data;
       assert(chosenList.imported === 1, `the chosen audience ${JSON.stringify(chosenList)}`);
       assert((await http.get("/readings/settings", auth())).data.enabled === true, "the readings should come on by default");
       // off: nothing is read nor handed out, and "Ler agora" says why

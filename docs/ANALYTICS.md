@@ -120,7 +120,7 @@ porque conta só o que precisa de resposta (`AWAITING_REPLY` em `services/Analyt
 - o cliente escreveu por último nos últimos 7 dias. O que passou disso é **esquecida** (`forgottenReply`, até 60 dias), num aviso separado;
 - o contato tem lead em negociação, ou não tem lead;
   - lead ganho, matriculado ou perdido só tira a conversa quando não há outro lead em negociação;
-  - o lead perdido que escreveu depois da perda (voltou, respondeu a uma recuperação) continua contando;
+  - o lead perdido que escreveu depois da perda (voltou, escreveu de novo) continua contando;
 - não é conversa de aluno (`segment` onboarding);
 - a última mensagem não encerra o assunto (`helpers/ClosingMessage.ts`): ok, obrigada, valeu, emoji, figurinha e reação;
   - com "?" é pergunta e conta ("Ok?", "Tá bom?").

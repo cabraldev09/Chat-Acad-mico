@@ -205,8 +205,7 @@ export const handleMessage = async (
       contact,
       contextPayload.whatsappId,
       contextPayload.unreadMessages,
-      groupContact,
-      processedMessage.body
+      groupContact
     );
 
     // keep the order the phone shows: a message that reached us late (offline period, history) is stored

@@ -116,7 +116,7 @@ class Campaign extends Model<Campaign> {
   @Column(DataType.TEXT)
   templateBody: string;
 
-  // a recovery campaign: the offer set by the management (JSON, see CampaignServices/Offer) and what happens when the person answers
+  // legacy of the former recovery campaign with an offer (removed 01/12/2026): kept only so the columns stay mapped; nothing reads them
   @Column(DataType.TEXT)
   offer: string;
 

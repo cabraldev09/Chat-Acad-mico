@@ -215,7 +215,7 @@ export const completeReading = async (id: number, answerText: string, by: { who:
       const answer = await checkedImport(reading, parseImportAnswer(answerText));
       const { applyImport } = await import("./ImportedLeads");
       const done = await applyImport(reading, answer);
-      // who wrote last (the client waiting = forgotten): the situations of the notice and of the tabs of Recuperação
+      // who wrote last (the client waiting = forgotten): the situations of the notice
       const [last] = await rows(`SELECT m.fromMe FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false ORDER BY m.createdAt DESC LIMIT 1`, { ticketId: reading.ticketId });
       const lastFromMe = last ? !!last.fromMe : null;
       // still deciding but quiet for days with the consultant's last word: applyImport put it in "Parados" (a follow-up), not "qualificado"
@@ -293,9 +293,9 @@ export interface LocalRun { read: number; skipped: number; failed: number; stopp
 
 // The system's own reading: what is pending (with "openbot", only what waited longer than the setting), up to the daily limit, with the
 // cheapest model of the key it has; stops at the first spending-cap refusal (the rest waits for the next round)
-// ignoreDailyLimit: "Ler tudo agora" of the administrator (Recuperação): the whole queue now, past the daily limit (the spending caps
+// ignoreDailyLimit: "Ler tudo agora" of the administrator: the whole queue now, past the daily limit (the spending caps
 // of the AI still stop it); the readings still count in the day
-// a round of the system's own reading is going on (the progress in Recuperação says "Lendo…")
+// a round of the system's own reading is going on 
 let readingNow = 0;
 export const isReadingNow = (): boolean => readingNow > 0;
 export const runLocalReadings = async (opts: { limit?: number; only?: ReadingKind; ignoreDailyLimit?: boolean } = {}): Promise<LocalRun> => {
@@ -376,7 +376,7 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
   }
   await setSetting("readings_day", today);
   await setSetting("readings_count", String(used + spent));
-  // why the queue stopped this round (shown in Recuperação): the spending cap of the readings, or nothing
+  // why the queue stopped this round : the spending cap of the readings, or nothing
   await setSetting("readings_last_stop", run.stoppedByBudget ? `budget:${today}` : "");
   return run;
 };

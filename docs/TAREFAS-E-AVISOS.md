@@ -20,6 +20,10 @@
   - Só a gestão passa uma tarefa para outra pessoa. A pessoa só mexe nas tarefas dela, nas que criou e nas sem responsável. Apagar fica no histórico do lead.
   - A tela (`/crm/tarefas`) tem as abas Atrasadas, Hoje (só o que ainda vence hoje, sem repetir as atrasadas), Próximos, Todas abertas e Concluídas, com os números de `GET /lead-tasks/counts`. Urgentes vêm primeiro.
   - Cada linha tem: abrir a conversa, remarcar (1 hora, amanhã às 9h, escolher) e, para a gestão, passar para outra pessoa.
+  - Filtro por tipo de tarefa no topo da lista.
+  - **Confirmar a matrícula** (`automationKey = confirm-enroll-<lead>`, criada pela leitura das conversas quando a conversa indica matrícula):
+    "Confirmar matrícula" abre a tela de matrícula com o RGM sugerido; "Não é matrícula" (`POST /leads/:id/not-enrollment`) devolve o lead
+    ao funil, apaga a sugestão e fecha a tarefa. A leitura nunca matricula ninguém.
   - Quando uma tarefa muda de mãos (a varredura de 5 min ou a gestão), a nova pessoa recebe o aviso e o lembrete volta a valer para ela.
 
 ## Central de avisos (`Notifications`)
@@ -44,3 +48,4 @@
 | Orçamento a 80% e 100% (`budget`) | a gestão (o do mês não repete todo dia) |
 | Trabalho sem responsável há 30 min (`unassigned`) | a gestão, no máximo uma vez por hora |
 | Treinamento sugerido (`training`) | a gestão, uma vez por semana por consultor |
+| Leitura das conversas terminou, ou falta a chave de IA (`reading`) | o dono do número e a gestão. **Desligado por padrão** (`readings_notices`, decisão do dono em 01/12) |

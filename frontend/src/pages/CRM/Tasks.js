@@ -189,11 +189,11 @@ const Tasks = () => {
     }
   };
   const openChat = (t) => history.push(t.ticketId ? `/tickets/${t.ticketId}` : `/crm?lead=${t.leadId}`);
-  // the conversation did not show an enrollment: the lead goes back to the funnel and the task closes (the same of the old Recuperação)
+  // the conversation did not show an enrollment: the lead goes back to the funnel and the task closes
   const notEnrollment = async (t) => {
     const ok = await confirmDialog({ title: "Não é matrícula?", message: `${t.lead ? t.lead.name : "O lead"} volta para o funil e a tarefa fecha.`, confirmText: "Não é matrícula" });
     if (!ok) return;
-    try { await api.post(`/leads/${t.leadId}/recovery`, { action: "nao_matricula" }); toast.success("Lead de volta ao funil.", { autoClose: 2500 }); changed(); } catch (err) { toastError(err); }
+    try { await api.post(`/leads/${t.leadId}/not-enrollment`); toast.success("Lead de volta ao funil.", { autoClose: 2500 }); changed(); } catch (err) { toastError(err); }
   };
 
   const countOf = (key) => (counts && key !== "done" ? counts[key] : null);

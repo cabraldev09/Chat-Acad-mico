@@ -93,7 +93,7 @@ export const REPLY_PENDING = "(t.replyDismissedMessageId IS NULL OR t.replyDismi
 export const REPLY_WINDOW_DAYS = 7;
 // what the client's last message must be to need an answer (also used by Atendimento, DashboardController)
 //  - the sale is decided (a won, enrolled or lost lead) only when the contact has no lead in negotiation, and a lost lead who wrote after
-//    the loss (came back, answered a recovery) still waits for an answer
+//    the loss (came back, wrote again) still waits for an answer
 export const REPLY_NEEDED = `COALESCE(t.segment, '') <> 'onboarding' AND COALESCE(t.lastMessageType, 'chat') NOT IN ('reaction', 'sticker')
   AND NOT ${closingSql("t.lastMessage")}
   AND NOT (

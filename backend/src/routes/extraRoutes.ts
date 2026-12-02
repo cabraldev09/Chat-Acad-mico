@@ -19,7 +19,6 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
-import * as Recovery from "../controllers/RecoveryController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -314,8 +313,6 @@ r.get("/campaigns/templates", isAuth, salesStaff, Campaign.templates);
 r.get("/campaigns/ai-agents", isAuth, salesStaff, Campaign.aiAgents);
 r.post("/campaigns", isAuth, salesStaff, Campaign.store);
 r.post("/campaigns/preflight", isAuth, salesStaff, Campaign.preflightDraft);
-// the offer of a recovery campaign, person by person, before the send (only the management sets an offer)
-r.post("/campaigns/offer-preview", isAuth, isManager, Campaign.offerPreview);
 r.get("/campaigns/:id", isAuth, salesStaff, ownCampaign, campaignVisible, Campaign.show);
 r.put("/campaigns/:id", isAuth, salesStaff, ownCampaign, campaignVisible, Campaign.update);
 r.delete("/campaigns/:id", isAuth, salesStaff, ownCampaign, campaignVisible, Campaign.remove);
@@ -372,14 +369,8 @@ r.get("/crm/options", isAuth, cached(), Lead.options);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);
-// "Recuperação": the leads that stopped or gave up, with the reason (each one sees the ones it may see; see RecoveryController)
-r.get("/crm/recovery", isAuth, Recovery.index);
-// read again the conversations copied from a number (its owner, or the management)
-r.get("/crm/recovery/reread", isAuth, salesStaff, Recovery.rereadNumbers);
-r.post("/crm/recovery/reread", isAuth, salesStaff, Recovery.reread);
-// "Ler tudo agora": the whole queue of copied conversations, past the daily limit (only the administrator, like the other reading switches)
-r.post("/crm/recovery/read-all", isAuth, isSystemAdmin, Recovery.readAll);
-r.post("/leads/:id/recovery", isAuth, canAccessLead, Recovery.act);
+// "Não é matrícula" (Tarefas): the enrollment a reading suggested did not happen, the lead goes back to the funnel
+r.post("/leads/:id/not-enrollment", isAuth, canAccessLead, Readings.notEnrollment);
 // the readings of conversations (who reads them, the counts): the administration sees; only the administrator (not the coordination)
 // turns them on or off, chooses who reads and runs a round now
 r.get("/readings/settings", isAuth, isAdmin, Readings.settings);
