@@ -58,3 +58,24 @@ export const callWithBudget = async (agent: AiAgent, kind: "reply" | "summary" |
   });
   return response;
 };
+
+// THE DAILY CAPS FOR THE CALLS THAT DO NOT GO THROUGH AN AGENT (the reading of a PDF by its images, the voice notes written down): before
+// the call, is there still room in the daily caps of the whole AI (ai_daily_token_cap, ai_daily_usd_cap, set by the administrator in
+// Limites e orçamento)? A lead who sends files or voice notes again and again stops at the cap like the agents do.
+export const globalRoom = async (tokens: number, estimatedUsd: number): Promise<boolean> => {
+  const [capTokens, capUsd] = (await Promise.all([getSetting("ai_daily_token_cap", "0"), getSetting("ai_daily_usd_cap", "0")])).map(v => Number(v) || 0);
+  if (!(capTokens > 0) && !(capUsd > 0)) return true;
+  const since = { createdAt: { [Op.gte]: dayBounds().start } };
+  const active = { expiresAt: { [Op.gt]: new Date() } };
+  if (capTokens > 0) {
+    const used = (await Promise.all(["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"].map(f => AiUsage.sum(f as any, { where: since })))).reduce((a: number, v) => a + (Number(v) || 0), 0);
+    const held = Number(await Reservation.sum("tokens", { where: active }) || 0);
+    if (used + held + tokens > capTokens) return false;
+  }
+  if (capUsd > 0) {
+    const spent = Number(await AiUsage.sum("estimatedUsd", { where: since }) || 0);
+    const held = Number(await Reservation.sum("estimatedUsd", { where: active }) || 0);
+    if (spent + held + estimatedUsd > capUsd) return false;
+  }
+  return true;
+};

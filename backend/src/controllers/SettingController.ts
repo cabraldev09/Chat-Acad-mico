@@ -40,6 +40,8 @@ export const update = async (
   if (key.startsWith("retention_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the account of the charges (Efí) is set only on its own screen, by the administrator (Configurações, Pagamentos)
   if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone
+  if (key.startsWith("ai_price_") && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   const { value } = req.body;
 
   const setting = await UpdateSettingService({

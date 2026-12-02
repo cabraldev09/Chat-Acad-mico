@@ -43,7 +43,12 @@ const summaryFor = async (ticket: Ticket, team: Team, actorId: number): Promise<
     const { request, cached } = await reserveSuggestion(config, ticket, actorId, contextKey, { kind: "handoff" });
     if (cached) return request.status === "ready" ? request.text || "" : "";
     try {
-      const out = await askOnce(agent, apiKey, SUMMARY_SYSTEM, `Repasse para a ${TEAM_LABEL[team] === "tutoria" ? "tutoria" : "equipe comercial"}.\n\nConversa:\n${story.text}`, 300, { ticketId: ticket.id, kind: "copilot" });
+      // the provider never receives the person's CPF, e-mail, phone or name (the same masks of the copilot)
+      const { maskPii, maskNamedPerson } = await import("../AiServices/ChatExport");
+      const { default: Contact } = await import("../../models/Contact");
+      const who = (await Contact.findByPk(ticket.contactId, { attributes: ["name"] }))?.name || "";
+      const safe = maskPii(maskNamedPerson(story.text, who));
+      const out = await askOnce(agent, apiKey, SUMMARY_SYSTEM, `Repasse para a ${TEAM_LABEL[team] === "tutoria" ? "tutoria" : "equipe comercial"}.\n\nConversa:\n${safe}`, 300, { ticketId: ticket.id, kind: "copilot" });
       const text = String(out.text || "").trim().slice(0, 1500);
       await request.update({ status: text ? "ready" : "failed", text });
       return text;

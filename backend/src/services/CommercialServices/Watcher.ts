@@ -124,7 +124,10 @@ export const watchTicket = async (ticketId: number, opts: { forceAi?: boolean } 
     const apiKey = agent ? await resolveKey(agent).catch(() => "") : "";
     if (agent && apiKey) {
       const msgs = await Message.findAll({ where: { ticketId: ticket.id } as any, order: [["createdAt", "DESC"]], limit: 20, attributes: ["body", "fromMe"] });
-      const transcript = msgs.reverse().map(m => `${m.fromMe ? "Consultor" : "Lead"}: ${String(m.body || "").slice(0, 400)}`).join("\n");
+      // the provider never receives the person's CPF, e-mail, phone or name
+      const { maskPii, maskNamedPerson } = await import("../AiServices/ChatExport");
+      const who = String(lead.name || "");
+      const transcript = msgs.reverse().map(m => `${m.fromMe ? "Consultor" : "Lead"}: ${maskPii(maskNamedPerson(String(m.body || "").slice(0, 400), who))}`).join("\n");
       try {
         await countAiUse();
         const out = await askOnce(agent, apiKey, SITUATION_SYSTEM, transcript, 250, { ticketId: ticket.id, kind: "summary" });

@@ -84,7 +84,7 @@ const defaultAmount = async (leadId: number): Promise<{ amount: number; proposal
 export const createEnrollmentCharge = async (
   lead: Lead,
   userId: number,
-  opts: { amount?: number; force?: boolean; method?: "pix" | "bolix"; dueDate?: string | null } = {}
+  opts: { amount?: number; force?: boolean; method?: "pix" | "bolix"; dueDate?: string | null; limited?: boolean } = {}
 ): Promise<Payment> => {
   if (!lead.cpf || !isValidCpf(lead.cpf)) throw new AppError("ERR_LEAD_NEEDS_CPF");
   // The fee is always charged as a Bolix: a boleto with a Pix QR Code. The student pays by Pix or by boleto, the charge has a due
@@ -112,6 +112,18 @@ export const createEnrollmentCharge = async (
   const def = await defaultAmount(lead.id);
   const amount = opts.amount && opts.amount > 0 ? Math.round(opts.amount * 100) / 100 : def.amount;
   if (!(amount > 0)) throw new AppError("ERR_PAYMENT_AMOUNT");
+  // a value typed by a person who is not of the management: up to the ceiling the administrator set in Pagamentos (without one, up to
+  // the fee of the proposal). The fee goes, by the split, to the seller's own account: it is never a value made up on the request.
+  const typed = !!(opts.amount && opts.amount > 0);
+  if (typed && opts.limited) {
+    const cap = Number(await getSetting("efi_max_charge", "0")) || 0;
+    const ceiling = cap > 0 ? cap : def.amount;
+    if (!(ceiling > 0) || amount > ceiling + 0.009) throw new AppError("ERR_PAYMENT_AMOUNT_ABOVE_CAP", 400);
+  }
+  if (typed && Math.abs(amount - (def.amount || 0)) > 0.009) {
+    const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+    await addActivity(lead.id, userId, "system", `Taxa de matrícula cobrada com valor digitado: ${brl(amount)}${def.amount ? ` (a da proposta é ${brl(def.amount)})` : ""}.`).catch(() => undefined);
+  }
 
   if (method === "bolix") return createBolixPayment(lead, userId, amount, def.proposalId, opts.dueDate || null);
 

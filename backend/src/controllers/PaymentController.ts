@@ -7,6 +7,7 @@ import Lead from "../models/Lead";
 import LeadStage from "../models/LeadStage";
 import Payment from "../models/Payment";
 import AppError from "../errors/AppError";
+import { isManagerRole, roleOf } from "../helpers/Roles";
 import { getPublicUrl } from "../helpers/PublicUrl";
 import { getSetting, setSetting } from "../helpers/AppSettings";
 import { getSecretSetting, setSecretSetting } from "../helpers/SecretSettings";
@@ -47,6 +48,8 @@ const settingsView = async () => {
     bolixReady: !!(cfg.clientId && cfg.clientSecret),
     companyPayeeCode: await getSetting("efi_company_payee_code", ""),
     consultantPct: Number(await getSetting("efi_consultant_pct", "100")),
+    // the most a seller may charge as the enrollment fee by typing the value (0 = only the value of the proposal)
+    maxCharge: Number(await getSetting("efi_max_charge", "0")) || 0,
     chargeDaysBefore: chargeDaysBeforeOf(await getSetting("efi_charge_days_before", "3")),
     // every enrollment fee is a Bolix (boleto with a Pix QR Code); `dueDays` is the due date when the consultant does not pick one
     defaultMethod: "bolix",
@@ -73,6 +76,7 @@ export const putSettings = async (req: Request, res: Response): Promise<Response
     await setSetting("efi_move_stage", stage ? String(stage.id) : "0");
   }
   if (typeof b.companyPayeeCode === "string") await setSetting("efi_company_payee_code", b.companyPayeeCode.trim());
+  if (b.maxCharge !== undefined) await setSetting("efi_max_charge", String(Math.max(0, Math.min(100000, Math.round((Number(String(b.maxCharge).replace(",", ".")) || 0) * 100) / 100))));
   if (b.consultantPct !== undefined) await setSetting("efi_consultant_pct", String(Math.min(100, Math.max(1, Math.round(Number(b.consultantPct) || 100)))));
   // empty or invalid stays 3; 0 only when typed on purpose (the boleto is then made on the due day)
   if (b.chargeDaysBefore !== undefined) await setSetting("efi_charge_days_before", String(chargeDaysBeforeOf(b.chargeDaysBefore)));
@@ -141,7 +145,9 @@ export const createForLead = async (req: Request, res: Response): Promise<Respon
     force: !!req.body.force,
     // always a Bolix (boleto with a Pix QR Code); plain Pix only when a caller asks for it by name
     method: req.body.method === "pix" ? "pix" : "bolix",
-    dueDate: req.body.dueDate || null
+    dueDate: req.body.dueDate || null,
+    // the management types any value; the others up to the ceiling of Pagamentos
+    limited: !isManagerRole(roleOf(req.user))
   });
   void onEnrollmentStarted(lead.id);
   return res.status(201).json(present(payment, true));
