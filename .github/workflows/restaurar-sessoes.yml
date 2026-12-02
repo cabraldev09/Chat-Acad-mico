@@ -26,13 +26,16 @@ concurrency:
   group: deploy-vps
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   restaurar:
     runs-on: ubuntu-latest
     env:
       VPS_HOST: 209.145.48.49
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Prepara o SSH e confere a identidade do servidor
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -53,8 +56,11 @@ jobs:
         run: |
           # só nomes simples: nada de caminho nem de caracteres especiais vindos do formulário
           case "$BACKUP" in *[!A-Za-z0-9._-]*|"") echo "::error::nome de backup inválido"; exit 1;; esac
-          for s in $SESSOES; do case "$s" in bd_[0-9]*) ;; *) echo "::error::sessão inválida: $s"; exit 1;; esac; done
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "BACKUP='$BACKUP' SESSOES='$SESSOES' EXECUTAR='$EXECUTAR' bash -s" <<'REMOTE'
+          # only "bd_" and digits (a glob like bd_[0-9]* let anything after the first digit, quotes included, reach the server's shell)
+          for s in $SESSOES; do [[ "$s" =~ ^bd_[0-9]+$ ]] || { echo "::error::sessão inválida"; exit 1; }; done
+          case "$EXECUTAR" in sim|nao) ;; *) echo "::error::executar deve ser sim ou nao"; exit 1;; esac
+          q() { printf '%q' "$1"; }
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "BACKUP=$(q "$BACKUP") SESSOES=$(q "$SESSOES") EXECUTAR=$(q "$EXECUTAR") bash -s" <<'REMOTE'
           set -euo pipefail
           F="/opt/backups/$BACKUP"
           [ -f "$F" ] || { echo "backup não encontrado: $F"; ls -1 /opt/backups; exit 1; }

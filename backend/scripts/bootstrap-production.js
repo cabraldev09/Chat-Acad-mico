@@ -15,7 +15,11 @@ const { v4: uuid } = require("uuid");
 
   try {
     const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-    if (email && process.env.ADMIN_PASSWORD) {
+    // a password of the examples (deploy/vps/.env.example has "troque") or too short never becomes the administrator's
+    const weak = p => String(p).length < 8 || ["troque", "changeme", "admin", "senha123", "12345678", "password", "administrador"].includes(String(p).toLowerCase());
+    if (email && process.env.ADMIN_PASSWORD && weak(process.env.ADMIN_PASSWORD)) {
+      console.log("[início] ADMIN_PASSWORD fraca (menos de 8 caracteres ou valor de exemplo): o administrador não foi criado nem alterado. Escolha outra senha.");
+    } else if (email && process.env.ADMIN_PASSWORD) {
       const found = await User.findOne({ where: { email } });
       if (found && process.env.ADMIN_RESET === "true") {
         await found.update({ profile: "admin", role: "admin", password: process.env.ADMIN_PASSWORD, tokenVersion: (found.tokenVersion || 0) + 1 });
