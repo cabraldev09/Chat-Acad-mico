@@ -1,3 +1,4 @@
+import { cpfLookup, cpfWhere } from "../../helpers/Cpf";
 import { Op } from "sequelize";
 import { lastReplyOf } from "./LastReply";
 import { getSetting } from "../../helpers/AppSettings";
@@ -217,8 +218,9 @@ const commercialAiTurnInner = async (d: TurnDeps): Promise<CommercialTurnResult>
       if (given.fullName) patch.fullName = given.fullName;
       if (given.cpf) patch.cpfGiven = true;
       if (given.cpf && d.lead && !d.sandbox) {
-        const other = await Lead.findOne({ where: { cpf: given.cpf, id: { [Op.ne]: d.lead.id } } as any, attributes: ["id"] });
-        if (!other) await Lead.update({ cpf: given.cpf }, { where: { id: d.lead.id } }).catch(() => undefined);
+        const other = await Lead.findOne({ where: { [Op.and]: [cpfWhere(given.cpf), { id: { [Op.ne]: d.lead.id } }] } as any, attributes: ["id"] });
+        // through the instance, so the CPF is sealed and its hash kept (models/Lead)
+        if (!other) await Lead.findByPk(d.lead.id).then(l => l && l.update({ cpf: given.cpf })).catch(() => undefined);
       }
       const after = { ...state.slots, ...patch };
       const missing = { name: !after.fullName, cpf: !after.cpfGiven };

@@ -2551,7 +2551,7 @@ CREATE TABLE public."Leads" (
     "contactId" integer,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    cpf character varying(11),
+    cpf text,
     "admissionType" character varying(255),
     "entrySemester" integer DEFAULT 1 NOT NULL,
     "decisionTimeline" character varying(255),
@@ -2592,7 +2592,8 @@ CREATE TABLE public."Leads" (
     "adSourceUrl" character varying(1000),
     "adSourceType" character varying(40),
     "ctwaClid" character varying(255),
-    "adAt" timestamp with time zone
+    "adAt" timestamp with time zone,
+    "cpfHash" character varying(64)
 );
 
 
@@ -3272,10 +3273,11 @@ CREATE TABLE public."Proposals" (
     "affiliateId" integer,
     "validUntil" date,
     "recipientName" character varying(120),
-    "recipientCpf" character varying(11),
+    "recipientCpf" text,
     "recipientPhone" character varying(20),
     "recipientOwnerId" integer,
-    "recipientContactId" integer
+    "recipientContactId" integer,
+    "recipientCpfHash" character varying(64)
 );
 
 
@@ -6483,10 +6485,10 @@ CREATE INDEX leads_contact_idx ON public."Leads" USING btree ("contactId");
 
 
 --
--- Name: leads_cpf; Type: INDEX; Schema: public; Owner: -
+-- Name: leads_cpf_hash; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX leads_cpf ON public."Leads" USING btree (cpf);
+CREATE INDEX leads_cpf_hash ON public."Leads" USING btree ("cpfHash");
 
 
 --
@@ -6820,6 +6822,13 @@ CREATE UNIQUE INDEX proposal_template_institutions_template_id_institution_id ON
 --
 
 CREATE INDEX proposals_affiliate_id ON public."Proposals" USING btree ("affiliateId");
+
+
+--
+-- Name: proposals_recipient_cpf_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX proposals_recipient_cpf_hash ON public."Proposals" USING btree ("recipientCpfHash");
 
 
 --
@@ -8609,6 +8618,8 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270201000002-campaign-reply-agent-
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000001-remove-recovery-lists.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000009-close-recovery-tasks.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270203000001-cost-per-enrollment.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000002-seal-cpf.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000003-legacy-api-token-off.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

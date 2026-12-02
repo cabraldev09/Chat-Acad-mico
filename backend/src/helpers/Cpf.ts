@@ -1,3 +1,6 @@
+import { Op } from "sequelize";
+import { lookupHash } from "./Secrets";
+
 export const normalizeCpf = (raw?: string | null): string | null => {
   if (!raw) return null;
   const d = String(raw).replace(/\D/g, "");
@@ -20,4 +23,18 @@ export const isValidCpf = (raw?: string | null): boolean => {
 export const maskCpf = (raw?: string | null): string | null => {
   const d = normalizeCpf(raw);
   return d ? `***.***.${d.slice(6, 9)}-${d.slice(9)}` : null;
+};
+
+// the hash that finds a CPF again (Leads.cpfHash, Proposals.recipientCpfHash): the digits of a valid-looking CPF, else nothing
+export const cpfLookup = (raw?: string | null): string | null => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return digits.length === 11 ? lookupHash(digits) : null;
+};
+
+// the where of a CPF: by its hash (the sealed rows) or, for a row written before the seal, by the digits themselves
+export const cpfWhere = (raw?: string | null, column = "cpf", hashColumn = "cpfHash"): any => {
+  const digits = String(raw || "").replace(/\D/g, "");
+  const hash = cpfLookup(digits);
+  if (!hash) return { [column]: "-" };
+  return { [Op.or]: [{ [hashColumn]: hash }, { [column]: digits }] };
 };

@@ -1250,11 +1250,14 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await api(plain, "get", "/api/v1/leads")).status === 200 && (await api(plain, "get", "/api/v1/connections")).status === 200, "the legacy token lost its access");
       assert((await http.get("/api-tokens", auth())).data.some(t => t.name === "integração antiga" && t.legacy === true), "the screen does not mark the legacy token");
 
-      // the old single token of Configurações: on by default, the administrator turns it off (and only the administrator)
+      // the old single token of Configurações (full access, no validity): OFF unless an integration used it in the last 30 days (a new
+      // installation has none); the administrator turns it on and off (and only the administrator)
       const settingsToken = sql(`SELECT value FROM Settings WHERE key = 'userApiToken'`);
       assert(settingsToken, "no token in Configurações");
-      assert((await http.get("/api-tokens/legacy", auth())).data.enabled === true, "the old token is not on by default");
-      assert((await api(settingsToken, "get", "/api/v1/connections")).status === 200, "the old token of Configurações stopped");
+      assert((await http.get("/api-tokens/legacy", auth())).data.enabled === false, "the old token is on by default");
+      assert((await api(settingsToken, "get", "/api/v1/connections")).status === 401, "the old token works while off by default");
+      assert((await http.put("/api-tokens/legacy", { enabled: true }, auth())).data.enabled === true, "the old token was not turned on");
+      assert((await api(settingsToken, "get", "/api/v1/connections")).status === 200, "the old token of Configurações does not work when on");
       assert((await http.put("/api-tokens/legacy", { enabled: "não" }, auth())).status === 400, "an invalid value was saved");
       assert((await http.put("/api-tokens/legacy", { enabled: false }, auth())).data.enabled === false, "the old token was not turned off");
       assert((await api(settingsToken, "get", "/api/v1/connections")).status === 401, "the old token works while off");
@@ -1565,7 +1568,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(pic.status === 200 && Buffer.from(pic.data).equals(PNG) && /image\/png/.test(pic.headers["content-type"]), "the team could not read the picture");
       const done = await http.post(`/ficha-publica/${token}/submit`);
       assert(done.status === 200 && done.data.submittedAt, `submit ${done.status} ${JSON.stringify(done.data).slice(0, 160)}`);
-      assert(sql(`SELECT cpf FROM Leads WHERE id=${leadId}`) === "74682489070" && sql(`SELECT email FROM Leads WHERE id=${leadId}`) === "ana.ficha@exemplo.com" && sql(`SELECT name FROM Leads WHERE id=${leadId}`) === "Ana Ficha da Silva", "the lead's record did not take the form");
+      // the CPF is sealed at rest (LGPD): the database never holds the digits, the detail of the lead opens them
+      assert(/^enc:v1:/.test(sql(`SELECT cpf FROM Leads WHERE id=${leadId}`)) && sql(`SELECT cpfHash FROM Leads WHERE id=${leadId}`).length === 64, "the CPF of the lead is not sealed");
+      assert((await http.get(`/leads/${leadId}`, auth())).data.cpf === "74682489070" && sql(`SELECT email FROM Leads WHERE id=${leadId}`) === "ana.ficha@exemplo.com" && sql(`SELECT name FROM Leads WHERE id=${leadId}`) === "Ana Ficha da Silva", "the lead's record did not take the form");
       assert(sql(`SELECT status FROM LeadDocuments WHERE leadId=${leadId} AND name='RG ou CNH'`) === "received", "the ID did not count as delivered");
       const staff = (await http.get(`/leads/${leadId}/enrollment-form`, auth())).data;
       assert(staff.progress === 100 && staff.data.cpf === "74682489070" && staff.consentAt && staff.submittedAt, `staff view ${JSON.stringify(staff).slice(0, 200)}`);
@@ -2175,11 +2180,13 @@ const postMeta = (id, payload, secret, badSig) => {
       // without contact, as before
       const plain = await http.post("/proposals", { recipientName: "Sem Contato Ninguem", courseId: propCourse.id, params }, asUser(tok));
       assert(plain.status === 201 && !plain.data.recipientCpf && !plain.data.recipientPhone, "a proposal without contact got one");
-      // found again by a piece of the name, by the CPF (any piece, with or without dots) and by the phone; the list never shows the whole CPF
+      // found again by a piece of the name, by the WHOLE CPF (with or without dots: it is sealed at rest, found by its keyed hash) and by the
+      // phone; the list never shows the whole CPF
       const find = async (q, t = tok) => (await http.get("/proposals", { params: { standalone: 1, q }, ...asUser(t) })).data;
       const byName = await find("bia cont");
       assert(byName.some(p => p.id === made.data.id) && !byName.some(p => p.id === plain.data.id), "search by name");
-      const byCpf = await find("714.602");
+      assert(!(await find("714.602")).some(p => p.id === made.data.id), "a piece of a sealed CPF found the proposal");
+      const byCpf = await find("714.602.380-01");
       assert(byCpf.length && byCpf.every(p => p.id !== plain.data.id) && byCpf.some(p => p.id === made.data.id), "search by CPF");
       const row = byCpf.find(p => p.id === made.data.id);
       assert(row.recipientCpf === undefined && row.recipientCpfMasked === "***.***.380-01", `the list shows the CPF: ${JSON.stringify([row.recipientCpf, row.recipientCpfMasked])}`);
@@ -2211,7 +2218,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(shared.crm && shared.crm.created && shared.crm.leadId, `no lead from the link ${JSON.stringify(shared.crm)}`);
       const leadId = shared.crm.leadId;
       const row = sql(`SELECT l.ownerId || '|' || l.cpf || '|' || COALESCE(l.source,'') || '|' || s.name FROM Leads l JOIN LeadStages s ON s.id = l.stageId WHERE l.id=${leadId}`).split("|");
-      assert(Number(row[0]) === colleague && row[1] === "15350946056" && row[2] === "Proposta avulsa" && /proposta/i.test(row[3]), `the lead ${JSON.stringify(row)}`);
+      assert(Number(row[0]) === colleague && /^enc:v1:/.test(row[1]) && (await http.get(`/leads/${leadId}`, auth())).data.cpf === "15350946056" && row[2] === "Proposta avulsa" && /proposta/i.test(row[3]), `the lead ${JSON.stringify(row)}`);
       assert(sql(`SELECT leadId FROM Proposals WHERE id=${made.id}`) === String(leadId), "the proposal is not in the lead");
       assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Proposta avulsa #${made.id} gerada%'`)) === 1, "no history line");
       // who made it still finds and opens it; the list says who has it in the CRM
@@ -2501,7 +2508,7 @@ const postMeta = (id, payload, secret, badSig) => {
       const r = await http.post(`/proposals/${made.id}/enrollment-charge`, { cpf: cpfFor(523456780) }, asUser(tok));
       assert(r.status === 201 && r.data.leadId === shared.crm.leadId && r.data.payment.method === "bolix" && r.data.payment.status, `the charge ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
       assert(Number(r.data.payment.amount) === Number(params.enrollmentFee), `the fee of the proposal ${r.data.payment.amount} vs ${params.enrollmentFee}`);
-      assert(sql(`SELECT cpf FROM Leads WHERE id=${shared.crm.leadId}`) === cpfFor(523456780), "the CPF did not go to the lead");
+      assert((await http.get(`/leads/${shared.crm.leadId}`, auth())).data.cpf === cpfFor(523456780), "the CPF did not go to the lead");
     });
     await test("a far due date schedules the charge: created later, with a task for the consultant", async () => {
       const l = await mkLead("Aluno Agendado", "5511955551003", { ownerId: bolixConsultantId });
@@ -6036,7 +6043,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticketOf(R)} AND body LIKE '%consultor%' AND (body LIKE '%Perfeito%' OR body LIKE '%simular as bolsas%')`)) >= 1, "the handover message (warm, saying the consultant takes it from here) was not sent");
       // the full name and the CPF were asked for the scholarship, read from the answer, kept in the lead and never left in the conversation state
       assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticketOf(R)} AND fromMe=true AND (body LIKE '%nome completo e CPF%' OR body LIKE '%Anotei os seus dados%')`)) >= 1, "the system neither asked for the full name and the CPF nor took them when they came");
-      assert(sql(`SELECT cpf FROM Leads WHERE id=${leadId(R)}`) === "86288366757", "the CPF was not saved in the lead");
+      assert((await http.get(`/leads/${leadId(R)}`, auth())).data.cpf === "86288366757", "the CPF was not saved in the lead");
       assert(!/86288366757|862\.883\.667/.test(sql(`SELECT slots FROM LeadCommercials WHERE leadId=${leadId(R)}`)), "the CPF leaked into the state of the conversation");
       assert(JSON.parse(sql(`SELECT slots FROM LeadCommercials WHERE leadId=${leadId(R)}`)).fullName === "Paulo Souza Lima", "the full name was not kept");
       assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticketOf(R)} AND fromMe=true AND (body LIKE '%simular a bolsa%' OR body LIKE '%simular as bolsas%')`)) >= 1, "the handover did not say the consultant will simulate the scholarship");
@@ -8737,7 +8744,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(Array.isArray(adminNps.series) && adminNps.series.length >= 1 && adminNps.series[0].week && typeof adminNps.commentsTotal === "number", "series by week");
       adminNps.byKind.forEach(k => assert(Object.prototype.hasOwnProperty.call(k, "nps"), "byKind without nps"));
     });
-    await test("contatos: baixar a lista em planilha (gestão e consultor), com a busca da tela e sem fórmulas", async () => {
+    await test("contatos: baixar a lista em planilha (só a gestão), com a busca da tela e sem fórmulas", async () => {
       const cons = (await http.post("/auth/login", { email: "consultor@polo.test", password: "senha123" })).data.token;
       const tut = (await http.post("/auth/login", { email: "tutor@polo.test", password: "senha123" })).data.token;
       sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('=HYPERLINK("http://x.test")', '5511977779991', '', false, 'person', 'whatsapp', NOW(), NOW())`);
@@ -8758,7 +8765,37 @@ const postMeta = (id, payload, secret, badSig) => {
       // the search of the screen narrows the file
       const one = String((await http.get("/contacts/export.csv", { params: { searchParam: "5511977779991" }, ...auth() })).data).trim().split("\r\n");
       assert(one.length === 2 && one[1].includes("5511977779991"), `search gave ${one.length} lines`);
-      assert((await http.get("/contacts/export.csv", { params: { searchParam: "5511977779991" }, ...asUser(cons) })).status === 200, "a consultant cannot download");
+      // the spreadsheet of the contacts is the management's: a consultant does not take it home
+      const refused = await http.get("/contacts/export.csv", { params: { searchParam: "5511977779991" }, ...asUser(cons) });
+      assert(refused.status === 403 && refused.data.error === "ERR_CONTACTS_EXPORT_MANAGERS", `a consultant downloaded the contacts: ${refused.status}`);
+    });
+    await test("LGPD (art. 18): o administrador exporta e apaga os dados de uma pessoa a pedido dela; ninguém mais", async () => {
+      const cons = (await http.post("/auth/login", { email: "consultor@polo.test", password: "senha123" })).data.token;
+      const lead = (await http.post("/leads", { name: "Titular Teste Lgpd", phone: "5511966661234", email: "titular.lgpd@exemplo.com", cpf: "52998224725", source: "Site", notes: "anotação pessoal" }, auth())).data.lead;
+      let contactId = Number(sql(`SELECT COALESCE(contactId, 0) FROM Leads WHERE id=${lead.id}`));
+      if (!contactId) {
+        contactId = Number(sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Titular Teste Lgpd', '5511966661234', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        sql(`UPDATE Leads SET contactId=${contactId} WHERE id=${lead.id}`);
+      }
+      const ticket = Number(sql(`INSERT INTO Tickets (status, contactId, isGroup, createdAt, updatedAt) VALUES ('closed', ${contactId}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('lgpd-msg-1', ${ticket}, ${contactId}, 'meu cpf é 52998224725', false, true, 'chat', 1, NOW(), NOW())`);
+      // only the administrator
+      assert((await http.get(`/contacts/${contactId}/data-export`, asUser(cons))).status === 403, "a consultant exported a person's data");
+      assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, asUser(cons))).status === 403, "a consultant erased a person's data");
+      // the export: everything the system keeps about the person
+      const out = await http.get(`/contacts/${contactId}/data-export`, auth());
+      assert(out.status === 200 && /attachment/.test(out.headers["content-disposition"]), `export ${out.status}`);
+      assert(out.data.leads.some(l => l.cpf === "52998224725" && l.email === "titular.lgpd@exemplo.com") && out.data.mensagens.some(m => /meu cpf/.test(m.texto)), `the export misses data: ${JSON.stringify(out.data).slice(0, 300)}`);
+      // the erase asks for the typed confirmation
+      assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "sim" }, auth())).status === 400, "erased without the typed confirmation");
+      const erased = await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, auth());
+      assert(erased.status === 200 && erased.data.leads >= 1 && erased.data.messages >= 1, `erase ${erased.status} ${JSON.stringify(erased.data)}`);
+      const row = sql(`SELECT name || '|' || COALESCE(phone,'') || '|' || COALESCE(email,'') || '|' || COALESCE(cpf,'') || '|' || COALESCE(cpfHash,'') || '|' || COALESCE(notes,'') FROM Leads WHERE id=${lead.id}`);
+      assert(row === "Titular removido|||||", `the lead still tells who the person is: ${row}`);
+      assert(sql(`SELECT body FROM Messages WHERE id='lgpd-msg-1'`) === "[apagado a pedido do titular]", "the message was not erased");
+      const contact = sql(`SELECT name || '|' || number || '|' || CAST(optOut AS INTEGER) FROM Contacts WHERE id=${contactId}`);
+      assert(contact === `Titular removido|apagado-${contactId}|1`, `the contact still tells who the person is: ${contact}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND body LIKE '%anotação pessoal%'`)) === 0, "the history kept the person's data");
     });
     await test("Painel do CRM: quem não é da gestão (tutora) vê só os próprios leads, nunca os da equipe", async () => {
       await http.post("/users", { name: "Tutora Sem Leads", email: "tutora-sem-leads@x.com", password: "senha123", role: "tutor" }, auth());

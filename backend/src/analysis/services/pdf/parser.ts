@@ -278,3 +278,23 @@ export async function countPdfPages(bytes: Buffer): Promise<number> {
     await task.destroy().catch(() => undefined);
   }
 }
+
+/** The plain text of a PDF (the knowledge base of the AI agents), page by page, at most `maxPages` pages. */
+export async function pdfText(bytes: Buffer, maxPages = 200): Promise<string> {
+  const pdfjs = await loadPdfJs();
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0, ...fontOptions() });
+  const doc = await task.promise;
+  try {
+    const pages: string[] = [];
+    for (let n = 1; n <= Math.min(doc.numPages, maxPages); n += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const page = await doc.getPage(n);
+      // eslint-disable-next-line no-await-in-loop
+      const content = await page.getTextContent();
+      pages.push(content.items.map((it: any) => ("str" in it ? it.str + (it.hasEOL ? "\n" : " ") : "")).join("").trim());
+    }
+    return pages.join("\n\n");
+  } finally {
+    await task.destroy().catch(() => undefined);
+  }
+}

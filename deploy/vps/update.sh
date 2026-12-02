@@ -49,11 +49,15 @@ fi
 # version in production is the checkout (LOCAL), which goes back to it whenever an update fails, so it is passed as PUBLISHED_SHA (publication lock).
 CHECK=$(git show "$REMOTE:deploy/vps/check-ci.js")
 set +e
-printf '%s\n' "$CHECK" | timeout 120 docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env exec -T -e GH_TOKEN="${GH_TOKEN:-}" api node - "$REMOTE"
+# The GitHub token never enters the API container (the one exposed to the internet): the check runs in a throwaway container of the same image,
+# and the token goes by name (-e GH_TOKEN, taken from this environment), never written on a command line. Only when that container cannot
+# run (no image yet) the API container is used, as before.
+export GH_TOKEN="${GH_TOKEN:-}"
+printf '%s\n' "$CHECK" | timeout 120 docker run --rm -i -e GH_TOKEN -e PUBLISHED_SHA="${LOCAL:0:7}" --entrypoint node chat-academico-api:vps - "$REMOTE"
 rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-  log "a conferência não rodou dentro da API (código $rc): rodando num contêiner novo da mesma imagem"
-  printf '%s\n' "$CHECK" | timeout 120 docker run --rm -i -e GH_TOKEN="${GH_TOKEN:-}" -e PUBLISHED_SHA="${LOCAL:0:7}" --entrypoint node chat-academico-api:vps - "$REMOTE"
+  log "a conferência não rodou num contêiner novo (código $rc): rodando dentro da API"
+  printf '%s\n' "$CHECK" | timeout 120 docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env exec -T -e GH_TOKEN api node - "$REMOTE"
   rc=$?
 fi
 set -e
