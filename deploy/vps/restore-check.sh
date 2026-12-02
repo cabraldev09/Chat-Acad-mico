@@ -10,7 +10,8 @@ cd /opt/chat-academico/deploy/vps 2>/dev/null || true
 env_of() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
 PASSPHRASE=$(env_of BACKUP_PASSPHRASE)
 IMAGE=$(env_of PG_DUMP_IMAGE); IMAGE=${IMAGE:-postgres:17-alpine}
-PING=$(env_of HEALTHCHECK_URL)
+# its own monitor (HEALTHCHECK_URL_RESTORE): a test of the restore must never mark the nightly backup as good
+PING=$(env_of HEALTHCHECK_URL_RESTORE)
 ping_monitor() { [ -n "$PING" ] && curl -fsS -m 10 --retry 2 "$PING$1" >/dev/null 2>&1 || true; }
 
 FILE=${1:-$(ls -1t /opt/backups/banco-*.dump* 2>/dev/null | head -1)}
