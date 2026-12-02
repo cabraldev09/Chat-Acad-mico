@@ -36,6 +36,7 @@ import LeadCommercial from "../models/LeadCommercial";
 import AutomationTrigger from "../models/AutomationTrigger";
 import ClientError from "../models/ClientError";
 import PasswordReset from "../models/PasswordReset";
+import RefreshSession from "../models/RefreshSession";
 import Student from "../models/Student";
 import StudentToken from "../models/StudentToken";
 import CurricularAnalysis from "../models/CurricularAnalysis";
@@ -151,6 +152,7 @@ const models = [
   AutomationTrigger,
   ClientError,
   PasswordReset,
+  RefreshSession,
   Student,
   StudentToken,
   CurricularAnalysis,

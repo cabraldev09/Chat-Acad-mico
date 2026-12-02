@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import iconMap from "./src/icons/map.js";
 
 // Every `lucide-react` import (named, or one icon file) is served by the Phosphor duotone shim (src/icons/phosphor-shim.js): one place changes all the icons.
@@ -78,6 +79,22 @@ const versionFile = () => ({
   },
 });
 
+const previewHeaders = () => {
+  try {
+    const vercel = JSON.parse(readFileSync(new URL("./vercel.json", import.meta.url), "utf8"));
+    const all = (vercel.headers.find((h) => h.source === "/(.*)") || { headers: [] }).headers;
+    const csp = all.find((h) => h.key === "Content-Security-Policy");
+    if (!csp) return {};
+    const api = new URL(process.env.VITE_BACKEND_URL || "http://localhost:8080/");
+    const value = csp.value
+      .replace(/https:\/\/187-53-126-152\.sslip\.io/g, api.origin)
+      .replace(/wss:\/\/187-53-126-152\.sslip\.io/g, `${api.protocol === "https:" ? "wss" : "ws"}://${api.host}`);
+    return { "Content-Security-Policy": value };
+  } catch (e) {
+    return {};
+  }
+};
+
 export default defineConfig({
   plugins: [
     phosphorForLucide(),
@@ -93,6 +110,9 @@ export default defineConfig({
     port: 3000,
     open: true,
   },
+  // the preview serves the same Content-Security-Policy as production (vercel.json), with the API of the test in place of the server's: the
+  // sweep of the screens (scripts/smoke-pages.js, the "telas" check) then fails on anything the policy would block on the site
+  preview: { headers: previewHeaders() },
   build: {
     outDir: "build",
     sourcemap: false,  // the maps would publish the source of the whole screen (about 17 MB)

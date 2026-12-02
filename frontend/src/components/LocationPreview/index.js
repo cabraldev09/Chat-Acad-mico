@@ -19,7 +19,10 @@ const useStyles = makeStyles((theme) => {
   };
 });
 
-const LocationPreview = ({ image, link, description, overlay, meta }) => {
+// only a map address opens: the parts of the message come from the contact's phone, and anything else (another site, javascript:) is not a map
+const MAP_LINK = /^https:\/\/(maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\//i;
+const LocationPreview = ({ image, link: rawLink, description, overlay, meta }) => {
+  const link = MAP_LINK.test(String(rawLink || "")) ? rawLink : null;
   const classes = useStyles();
   const [broken, setBroken] = useState(false);
   const open = () => {

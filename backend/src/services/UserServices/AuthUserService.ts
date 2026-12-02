@@ -54,7 +54,7 @@ const AuthUserService = async ({
   }
 
   const token = createAccessToken(user);
-  const refreshToken = createRefreshToken(user);
+  const refreshToken = await createRefreshToken(user);
 
   const serializedUser = SerializeUser(user);
 

@@ -225,7 +225,8 @@ const getMessageBody = (content: MessageContent): string => {
     const { degreesLatitude, degreesLongitude, name } = content.locationMessage;
     const gmapsUrl = `https://maps.google.com/maps?q=${degreesLatitude}%2C${degreesLongitude}&z=17&hl=pt-BR`;
 
-    return `${gmapsUrl}|${name || `${degreesLatitude}, ${degreesLongitude}`}`;
+    // the same three parts as the other providers (image|map|name): the name the contact typed never takes the place of the map link
+    return `|${gmapsUrl}|${String(name || `${degreesLatitude}, ${degreesLongitude}`).replace(/\|/g, " ")}`;
   }
 
   if (content.contactMessage) return content.contactMessage.vcard || "";
