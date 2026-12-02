@@ -58,6 +58,7 @@ import {
   loadLead,
   rescore,
   resolveLeadTarget,
+  findDuplicate,
   upsertLead
 } from "../services/CrmServices/LeadCore";
 import dispatchWebhook from "../services/WebhookServices/DispatchWebhook";
@@ -191,6 +192,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   if (!isManagerRole(reqRole(req)) && b.ownerId !== undefined && b.ownerId !== null && Number(b.ownerId) !== uid(req)) {
     throw new AppError("ERR_NO_PERMISSION", 403);
   }
+  if (await twinOutOfScope(req, { phone: b.phone, email: b.email, cpf: b.cpf, institutionId: b.institutionId })) throw new AppError("ERR_LEAD_OTHER_OWNER", 409);
   const { lead, created } = await upsertLead(
     {
       ...allowed,
@@ -534,6 +536,8 @@ export const fromContact = async (req: Request, res: Response): Promise<Response
   const whatsapp = req.body.whatsappId ? await Whatsapp.findByPk(req.body.whatsappId) : null;
   const channel = whatsapp?.channel || contact.channel || "whatsapp";
   const isPhone = ["whatsapp", "whatsapp_cloud"].includes(channel);
+  // the lead of this contact already exists and belongs to someone this person cannot see: said before anything is written on it
+  if (await twinOutOfScope(req, { phone: isPhone ? contact.number : null, email: contact.email, contactId: contact.id })) throw new AppError("ERR_LEAD_OTHER_OWNER", 409);
   const { lead, created } = await upsertLead(
     {
       name: contact.name,
@@ -547,7 +551,7 @@ export const fromContact = async (req: Request, res: Response): Promise<Response
     uid(req)
   );
   if (lead.isHistorical && !lead.enrolledAt) await lead.update({ isHistorical: false } as any);
-  // the lead of this contact already exists and belongs to someone this person cannot see: said, instead of an empty screen
+  // (kept as a last guard: the queue may have moved the lead meanwhile)
   if (!created && !(await Lead.count({ where: await withLeadReadScope(req, { id: lead.id }) }))) throw new AppError("ERR_LEAD_OTHER_OWNER", 409);
   return res.status(created ? 201 : 200).json(lead);
 };
@@ -586,6 +590,22 @@ export const openTicket = async (req: Request, res: Response): Promise<Response>
 };
 
 // ------------------------------------------------------------------ import
+// THE SAME PERSON ALREADY IN THE CRM, IN SOMEONE ELSE'S WALLET. upsertLead enriches the lead that already exists (same phone, e-mail,
+// CPF or contact) and answers it whole: before it runs for a person, the existing lead has to be one this person can read. Otherwise
+// nothing is written on it (no field, no activity) and nothing of it is answered (a phone or a CPF would tell whose lead it is).
+const twinOutOfScope = async (req: Request, it: { phone?: any; email?: any; cpf?: any; contactId?: number | null; institutionId?: number | null }): Promise<boolean> => {
+  if (reqRole(req) === "admin") return false;
+  const phone = normalizePhone(it.phone);
+  let contactId = it.contactId || null;
+  if (!contactId && phone) {
+    const contact = await Contact.findOne({ where: { number: { [Op.in]: brPhoneVariants(phone) } }, attributes: ["id"], order: [["id", "ASC"]] });
+    if (contact) contactId = contact.id;
+  }
+  const twin = await findDuplicate(phone, normalizeEmail(it.email), contactId, normalizeCpf(it.cpf), it.institutionId || null);
+  if (!twin) return false;
+  return !(await Lead.count({ where: await withLeadReadScope(req, { id: twin.id }) }));
+};
+
 export const importLeads = async (req: Request, res: Response): Promise<Response> => {
   // a non-manager imports leads only in their own name, never assigning the batch to someone else
   if (!isManagerRole(reqRole(req)) && req.body.ownerId && Number(req.body.ownerId) !== uid(req)) {
@@ -602,6 +622,12 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
     if (!normalizePhone(it.phone) && !normalizeEmail(it.email)) {
       skipped += 1;
       errors.push(`Linha ${i + 1}: sem telefone/e-mail válido`);
+      continue;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    if (await twinOutOfScope(req, { phone: it.phone, email: it.email })) {
+      skipped += 1;
+      errors.push(`Linha ${i + 1}: já está na carteira de outra pessoa`);
       continue;
     }
     try {
