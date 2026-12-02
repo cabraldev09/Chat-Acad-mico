@@ -1,7 +1,9 @@
 import { verify } from "jsonwebtoken";
 import { Response as Res } from "express";
 
+import { Op } from "sequelize";
 import User from "../../models/User";
+import RefreshSession from "../../models/RefreshSession";
 import AppError from "../../errors/AppError";
 import ShowUserService from "../UserServices/ShowUserService";
 import authConfig from "../../config/auth";
@@ -15,7 +17,13 @@ import {
 interface RefreshTokenPayload {
   id: string;
   tokenVersion: number;
+  jti?: string;
+  fam?: string;
 }
+
+// a refresh token used again within this margin is a race of the same person (two tabs, a renewal and a request at the same moment); after it,
+// it is a copy in someone else's hands
+const reuseGraceMs = (): number => Math.max(0, Number(process.env.REFRESH_REUSE_GRACE_MS) || 60000);
 
 interface Response {
   user: User;
@@ -54,8 +62,28 @@ export const RefreshTokenService = async (
 
   if (user.tokenVersion !== decoded.tokenVersion) return refuse(res, "versão do token mudou (saída em outro aparelho ou aba)");
 
+  // EACH REFRESH TOKEN IS USED ONCE. A token of before this rule (no jti) is accepted one last time and starts a chain.
+  let family: string | undefined;
+  if (decoded.jti) {
+    const row = await RefreshSession.findByPk(decoded.jti);
+    if (!row || row.revokedAt || Number(row.userId) !== Number(user.id)) return refuse(res, "renovação de uma sessão encerrada");
+    family = row.family;
+    if (!row.usedAt) {
+      // taken in one step: two renewals at the same moment do not both "first use" it
+      const [taken] = await RefreshSession.update({ usedAt: new Date() }, { where: { id: row.id, usedAt: null } as any });
+      if (!taken) await row.reload();
+    }
+    if (row.usedAt && Date.now() - new Date(row.usedAt).getTime() > reuseGraceMs()) {
+      // used again long after: the cookie was copied. The whole chain of this login ends (the person signs in again; other devices stay)
+      await RefreshSession.update({ revokedAt: new Date() }, { where: { family: row.family, revokedAt: null } as any });
+      return refuse(res, "token de renovação usado de novo: a sessão foi encerrada por segurança");
+    }
+  }
+  // the old links of every chain are cleared now and then
+  if (Math.random() < 0.02) RefreshSession.destroy({ where: { expiresAt: { [Op.lt]: new Date() } } as any }).catch(() => undefined);
+
   const newToken = createAccessToken(user);
-  const refreshToken = createRefreshToken(user);
+  const refreshToken = await createRefreshToken(user, family);
 
   return { user, newToken, refreshToken };
 };
