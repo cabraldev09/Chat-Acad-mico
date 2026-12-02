@@ -255,6 +255,14 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                 <div className={classes.name}>{lead.name}</div>
                 <div className={classes.meta}>
                   <SourceIcon source={lead.source} /> {lead.source}
+                  {(lead.adHeadline || lead.adSourceId) && (
+                    <span style={{ minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      · Anúncio:{" "}
+                      {/^https?:\/\//i.test(lead.adSourceUrl || "")
+                        ? <a href={lead.adSourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: "#0b4279", fontWeight: 600 }}>{lead.adHeadline || "ver anúncio"}</a>
+                        : <b>{lead.adHeadline || "sem título"}</b>}
+                    </span>
+                  )}
                   {lead.affiliate && <span style={{ color: "#0b4279", fontWeight: 600 }}>· indicado por {lead.affiliate.name}</span>}
                   {lead.course && <span>· {lead.course.name}</span>}
                   {lead.payments && lead.payments.length > 0 && <span style={{ color: "#15803d", fontWeight: 600 }}>· taxa de matrícula paga</span>}

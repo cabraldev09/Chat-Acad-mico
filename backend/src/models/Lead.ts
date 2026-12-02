@@ -128,6 +128,25 @@ class Lead extends Model<Lead> {
   @Column
   utmCampaign: string;
 
+  // the ad that brought the person (Click-to-WhatsApp, Instagram or Messenger ad); the first one wins
+  @Column
+  adSourceId: string;
+
+  @Column
+  adHeadline: string;
+
+  @Column
+  adSourceUrl: string;
+
+  @Column
+  adSourceType: string;
+
+  @Column
+  ctwaClid: string;
+
+  @Column
+  adAt: Date;
+
   @Default(0)
   @Column
   score: number;

@@ -50,6 +50,7 @@ import Lead from "../models/Lead";
 import LeadActivity from "../models/LeadActivity";
 import LeadTask from "../models/LeadTask";
 import LeadEnrollment from "../models/LeadEnrollment";
+import MarketingSpend from "../models/MarketingSpend";
 import RetentionContact from "../models/RetentionContact";
 import LeadTag from "../models/LeadTag";
 import Institution from "../models/Institution";
@@ -162,6 +163,7 @@ const models = [
   LeadActivity,
   LeadTask,
   LeadEnrollment,
+  MarketingSpend,
   RetentionContact,
   LeadTag,
   Institution,

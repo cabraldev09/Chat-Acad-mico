@@ -14,6 +14,7 @@ import toastError from "../../errors/toastError";
 import { downloadFile } from "../../utils/saveBlob";
 import { useCrmOptions, SourceIcon, ago } from "./shared";
 import NotALead from "./NotALead";
+import CostPerEnrollment from "./CostPerEnrollment";
 import "../../styles/dash.css";
 import StatsHubBar from "../../components/StatsHub";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
@@ -428,6 +429,9 @@ const Panel = ({ mode = "now" }) => {
                   {courseRows.length ? <GlowRank rows={courseRows} /> : <EmptyNote>Nenhum lead com curso no período.</EmptyNote>}
                 </GlowPanel>
               </div>
+
+              {/* the cost per enrollment: the management only (the server refuses everybody else) */}
+              {isManager && <CostPerEnrollment from={from} to={to} />}
             </>
           )}
          </div>

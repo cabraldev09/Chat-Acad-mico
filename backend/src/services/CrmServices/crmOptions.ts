@@ -1,6 +1,8 @@
 export const CRM_OPTIONS = {
   sources: [
     "WhatsApp",
+    // a Click-to-WhatsApp ad of the Meta (the message came with the ad: channels/meta.ts)
+    "Anúncio no WhatsApp",
     "Instagram",
     "Facebook",
     "Telegram",
