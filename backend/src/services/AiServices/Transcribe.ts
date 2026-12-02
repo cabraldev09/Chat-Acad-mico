@@ -39,6 +39,13 @@ export const transcribeAudio = async (mediaUrl: string, agentId?: number | null,
     if (!fs.existsSync(full)) return null;
     const size = fs.statSync(full).size;
     if (size > MAX_BYTES) return null;
+    // the daily caps of the AI count the voice notes too (about 2 KB a second; US$ 0,006 a minute)
+    const { globalRoom } = await import("./Budget");
+    const secs = Math.max(1, Math.round(size / 2000));
+    if (!(await globalRoom(secs, (secs / 60) * 0.006))) {
+      logger.info("Audio transcription skipped: the daily AI cap was reached");
+      return null;
+    }
     const form = new FormData();
     form.append("file", fs.createReadStream(full));
     form.append("model", transcribeModel());

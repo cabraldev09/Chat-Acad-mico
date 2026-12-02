@@ -163,7 +163,7 @@ const SellerWallets = () => {
 
 // Pagamentos (Efí): what connects the account first (environment, Client_Id and Client_Secret, one button that saves and tests);
 // how the boleto is charged and how the seller gets their part stay folded below. One save for the whole section.
-const EFI_KEYS = ["env", "clientId", "dueDays", "chargeDaysBefore", "moveStageId", "consultantPct", "feeMode", "companyPayeeCode"];
+const EFI_KEYS = ["env", "clientId", "dueDays", "chargeDaysBefore", "moveStageId", "consultantPct", "maxCharge", "feeMode", "companyPayeeCode"];
 export const EfiSettings = ({ stages }) => {
   const classes = useStyles();
   const [saved, setSaved] = useState(null);
@@ -228,6 +228,8 @@ export const EfiSettings = ({ stages }) => {
             </TextField>
             <Gap />
             <TextField size="small" variant="outlined" label="Parte da taxa que vai ao vendedor (%)" type="number" value={v.consultantPct ?? ""} onChange={set("consultantPct")} inputProps={{ min: 1, max: 100 }} InputLabelProps={{ shrink: true }} />
+            <TextField size="small" variant="outlined" label="Teto da taxa digitada pelo vendedor (R$)" type="number" value={v.maxCharge ?? ""} onChange={set("maxCharge")} inputProps={{ min: 0, step: "0.01" }} InputLabelProps={{ shrink: true }}
+              helperText="Acima disso, só a gestão cobra. Em branco ou 0: o vendedor cobra só o valor da proposta." />
             <TextField select size="small" variant="outlined" label="Quem paga a tarifa da Efí" value={v.feeMode || "proportional"} onChange={set("feeMode")}>
               <MenuItem value="proportional">O vendedor paga a tarifa da parte dele</MenuItem>
               <MenuItem value="company">Só a empresa paga a tarifa</MenuItem>

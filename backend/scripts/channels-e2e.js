@@ -2515,6 +2515,27 @@ const postMeta = (id, payload, secret, badSig) => {
       // the charge is issued first and the task right after it: wait for the task instead of reading it in the same instant
       await waitFor(() => sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${l.id} AND userId=${bolixConsultantId} AND title LIKE 'Enviar o boleto%'`) === "1", 8000, "no reminder task for the consultant");
     });
+    await test("the fee typed by a seller stays under the ceiling of Pagamentos (the split sends it to the seller's own account); the management types any value", async () => {
+      const due = ymdPlus(2);
+      const me = asUser(bolixConsultantToken);
+      const l = await mkLead("Aluno Teto Taxa", "5511955579101", { ownerId: bolixConsultantId });
+      await http.put(`/leads/${l.id}`, { cpf: cpfFor(223456790) }, auth());
+      // no ceiling set: a typed value above the fee of the proposal is refused
+      await http.put("/payments/efi/settings", { maxCharge: 0 }, auth());
+      const high = await http.post(`/leads/${l.id}/payments`, { dueDate: due, amount: "5000" }, me);
+      assert(high.status === 400 && high.data.error === "ERR_PAYMENT_AMOUNT_ABOVE_CAP", `a seller charged R$ 5.000: ${high.status} ${JSON.stringify(high.data).slice(0, 120)}`);
+      // the administrator sets the ceiling in Pagamentos
+      assert((await http.put("/payments/efi/settings", { maxCharge: "200" }, auth())).data.maxCharge === 200, "the ceiling was not saved");
+      assert((await http.post(`/leads/${l.id}/payments`, { dueDate: due, amount: "250" }, me)).status === 400, "a seller charged above the ceiling");
+      const ok = await http.post(`/leads/${l.id}/payments`, { dueDate: due, amount: "150" }, me);
+      assert(ok.status === 201, `a seller could not charge under the ceiling: ${ok.status} ${JSON.stringify(ok.data).slice(0, 120)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${l.id} AND body LIKE 'Taxa de matrícula cobrada com valor digitado%'`)) >= 1, "the typed value was not noted on the lead");
+      // the management charges any value
+      const m = await mkLead("Aluno Teto Gestao", "5511955579102", { ownerId: bolixConsultantId });
+      await http.put(`/leads/${m.id}`, { cpf: cpfFor(223456791) }, auth());
+      assert((await http.post(`/leads/${m.id}/payments`, { dueDate: due, amount: "900" }, auth())).status === 201, "the management could not charge a typed value");
+      await http.put("/payments/efi/settings", { maxCharge: 0 }, auth());
+    });
     await test("a seller with a Wallet ID gets the Bolix with the split by itself; who pays the fee is the manager's choice; a refused Wallet ID does not stop the charge", async () => {
       const due = ymdPlus(2);
       const callsOf = () => billet.calls.filter(c => c.method === "POST" && !c.refused);

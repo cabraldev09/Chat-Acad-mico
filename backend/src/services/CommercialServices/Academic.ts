@@ -531,6 +531,12 @@ const startAnalysis = async (ctx: AcademicCtx): Promise<any> => {
     remember(ctx, { hasTranscript: true, ...analysisSlots(existing) });
     return { iniciada: false, jaExiste: true, status: existing.status === "COMPLETED" ? "concluida" : "em_andamento" };
   }
+  // at most 3 analyses a day for the same lead, the failed ones included: a lead who sends a broken PDF again and again does not make the
+  // AI read it without end (each reading of a PDF by its images costs)
+  if (lead && (await CurricularAnalysis.count({ where: { leadId: lead.id, createdAt: { [Op.gte]: new Date(Date.now() - 86400000) } } as any })) >= 3) {
+    remember(ctx, { hasTranscript: true, analysisStatus: "requested" });
+    return { iniciada: false, motivo: "limite", aviso: "Diga que a equipe vai analisar o histórico e retorna." };
+  }
   try {
     const bytes = fs.readFileSync(path.join(PUBLIC_DIR, file.file));
     const row = await createCurricular(await systemUserId(lead), bytes, file.name, { leadId: lead?.id || null, contactId: ctx.ticket.contactId, candidateName: lead?.name || null });

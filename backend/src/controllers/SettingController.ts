@@ -40,6 +40,8 @@ export const update = async (
   if (key.startsWith("retention_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the account of the charges (Efí) is set only on its own screen, by the administrator (Configurações, Pagamentos)
   if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone
+  if (key.startsWith("ai_price_") && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the coordination writes only the settings of its screens (an allow list): the rest of the table (the e-mail server, the readings,
   // the old API token, Meta...) is the administrator's. A list of what is forbidden let the coordination point the e-mail server to
   // its own and receive the administrator's password reset link.

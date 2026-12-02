@@ -153,7 +153,7 @@ export default function Operations({ part = "acompanhamento" }) {
           </SetCard>
         )}
         {admin && day.length > 0 && (
-          <SetCard title="Limites por dia" sub="Ao chegar no limite, o sistema para de gastar até o dia seguinte. 0 deixa sem limite.">
+          <SetCard title="Limites por dia" sub={`Só a administração define. Ao chegar no limite, o sistema para de gastar até o dia seguinte. 0 deixa sem limite.${!(Number(settings.ai_daily_usd_cap) > 0) && !(Number(settings.ai_daily_token_cap) > 0) ? " Hoje a IA está sem teto: ela pode gastar sem limite." : ""}`}>
             {numbers(DAY_FIELDS)}
             {bar(day)}
           </SetCard>

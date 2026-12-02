@@ -96,6 +96,13 @@ const renderPages = async (bytes: Buffer): Promise<Buffer[] | null> => {
 
 // one call to the provider the company has a key for (Anthropic first); gives back what the tool received
 const askModel = async (bytes: Buffer, pages: Buffer[] | null, anthropicKey: string, openaiKey: string, hint: string): Promise<any> => {
+  // the daily caps of the AI count these readings too: a page is about 1.600 tokens in, the answer up to 16.000 out
+  const { globalRoom } = await import("../../../services/AiServices/Budget");
+  const { priceOf } = await import("../../../services/AiServices/Usage");
+  const inTokens = (pages ? pages.length : Math.ceil(bytes.length / 3000)) * 1600 + 2000;
+  const price = await priceOf(anthropicKey ? MODEL : OPENAI_MODEL);
+  const usd = price ? (inTokens * price.in + 16000 * price.out) / 1e6 : 0;
+  if (!(await globalRoom(inTokens + 16000, usd))) throw new VisionFailure("o limite diário de gasto com IA foi atingido (Configurações, Limites e orçamento)");
   const instruction = `Leia o documento e registre todas as disciplinas das duas listas.${hint ? ` ${hint}` : ""}`;
   if (anthropicKey) {
     const parts: any[] = pages

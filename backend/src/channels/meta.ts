@@ -311,8 +311,16 @@ export const whatsappCloud: ChannelAdapter = {
 // Webhook payload processing
 // ---------------------------------------------------------------------------
 
+// a file of the Meta: the address must be public (never this server's network) and, when it carries the access token, of the Meta itself;
+// the answer has a time limit and a size limit (a slow or endless file never holds the server's memory)
+const META_HOSTS = /(^|\.)(fbsbx\.com|fbcdn\.net|facebook\.com|whatsapp\.net|cdninstagram\.com|instagram\.com)$/i;
 const download = async (url: string, headers?: Record<string, string>) => {
-  const res = await axios.get(url, { responseType: "arraybuffer", headers });
+  const { isUrlSafe } = await import("../helpers/SafeUrl");
+  if (!(await isUrlSafe(url))) throw new Error("Unsafe media address");
+  const host = new URL(url).hostname;
+  const graphHost = (() => { try { return new URL(GRAPH).hostname; } catch (_) { return ""; } })();
+  if (headers && headers.Authorization && !META_HOSTS.test(host) && host !== graphHost) throw new Error("Media address outside the Meta");
+  const res = await axios.get(url, { responseType: "arraybuffer", headers, timeout: 30000, maxContentLength: 100 * 1024 * 1024, maxBodyLength: 100 * 1024 * 1024 });
   return {
     data: Buffer.from(res.data),
     mimetype: (res.headers["content-type"] || "application/octet-stream") as string

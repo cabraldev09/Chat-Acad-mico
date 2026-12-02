@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { Typography, LinearProgress, TextField, Button, makeStyles } from "@material-ui/core";
 import { toast } from "react-toastify";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles((theme) => ({
   grid: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", marginBottom: theme.spacing(2) },
@@ -23,6 +25,9 @@ const UsageTab = ({ agentId, model }) => {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [price, setPrice] = useState({ in: "", out: "" });
+  // the price of a model enters the daily cap in dollars: only the administrator sets it (like the caps)
+  const { user } = useContext(AuthContext);
+  const admin = isStrictAdmin(user);
   const load = () => { setU(null); setFailed(false); return api.get(`/ai-agents/${agentId}/usage`, { params: { days: 7 } }).then(({ data }) => setU(data)).catch((err) => { setFailed(true); toastError(err); }); };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [agentId, attempt]);
   const savePrice = async () => {
@@ -70,11 +75,11 @@ const UsageTab = ({ agentId, model }) => {
 
       </Typography>
       <Typography variant="body2" color="textSecondary" style={{ marginTop: 8 }}>Testes: {nf((u.test?.input || 0) + (u.test?.output || 0))} tokens em {nf(u.test?.calls)} chamadas. São cobrados pelo provedor, mesmo fora do limite diário de atendimento.</Typography>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+      {admin && <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
         <TextField size="small" variant="outlined" label="Preço de entrada (US$ por milhão de tokens)" value={price.in} onChange={(e) => setPrice({ ...price, in: e.target.value })} style={{ minWidth: 260 }} />
         <TextField size="small" variant="outlined" label="Preço de saída (US$ por milhão de tokens)" value={price.out} onChange={(e) => setPrice({ ...price, out: e.target.value })} style={{ minWidth: 260 }} />
         <Button variant="outlined" disabled={!price.in || !price.out} onClick={savePrice}>Salvar preço de {model}</Button>
-      </div>
+      </div>}
     </div>
   );
 };
