@@ -1,8 +1,8 @@
 # Monitor de queda: a cada 10 minutos o GitHub abre o endereço /health da API (de fora do servidor). Duas falhas seguidas, com 1 minuto
 # entre elas, abrem um aviso (issue "API fora do ar", rótulo monitor), e o GitHub avisa por e-mail quem acompanha o repositório. Quando a
 # API volta, o aviso é fechado com a hora da volta. Só imprime o código HTTP e a hora (nada do servidor nem de pessoas).
-# O endereço vem da variável do repositório API_URL (Settings > Secrets and variables > Actions > Variables), por exemplo
-# https://api.cruzeirodosulvirtual.xyz. Sem ela, usa esse mesmo endereço.
+# O endereço vem da variável do repositório API_URL (Settings > Secrets and variables > Actions > Variables). Sem ela, usa o endereço
+# que o site publicado usa hoje (o provisório do servidor, pelo IP). Ao trocar a API para um domínio próprio, crie a variável API_URL.
 name: Monitor da API
 
 on:
@@ -28,7 +28,7 @@ jobs:
         env:
           API_URL: ${{ vars.API_URL }}
         run: |
-          base="${API_URL:-https://api.cruzeirodosulvirtual.xyz}"
+          base="${API_URL:-https://187-53-126-152.sslip.io}"
           url="${base%/}/health"
           code=""
           for try in 1 2; do
