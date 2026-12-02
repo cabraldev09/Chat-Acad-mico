@@ -158,6 +158,12 @@ export default function Operations({ part = "acompanhamento" }) {
             {bar(day)}
           </SetCard>
         )}
+        {admin && has(settings, "qr_auto_daily_cap") && (
+          <SetCard title="WhatsApp por QR Code: mensagens automáticas por dia" sub={`Vale para cada número por QR Code: respostas da IA, fluxos, retornos, cadências e lembretes. Aos 80% a gestão é avisada; no limite, o automático para naquele número até o dia seguinte e as conversas vão para a equipe. As mensagens das pessoas nunca contam, e as campanhas têm limite próprio. 0 deixa sem limite.${Number(settings.qr_auto_daily_cap) > 0 ? "" : " Hoje os números por QR Code estão sem limite de automáticas."}`}>
+            {numbers([["qr_auto_daily_cap", "Mensagens automáticas por número no dia"]])}
+            {bar(["qr_auto_daily_cap"])}
+          </SetCard>
+        )}
         {admin && month.length > 0 && (
           <SetCard title="Teto do mês" sub={`Campanha que passaria do teto não começa, e os envios pagos param até o mês seguinte. A gestão é avisada aos 80%. 0 deixa sem teto.${Number(settings.outbound_monthly_usd) > 0 ? (brl ? ` O teto do WhatsApp equivale a cerca de ${brl}.` : "") : " Hoje o WhatsApp oficial está sem teto."}`}>
             {numbers(MONTH_FIELDS)}

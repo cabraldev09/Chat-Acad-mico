@@ -2865,7 +2865,8 @@ CREATE TABLE public."OutboundDeliveries" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     category character varying(20),
-    "userId" integer
+    "userId" integer,
+    automated boolean DEFAULT false NOT NULL
 );
 
 
@@ -6725,6 +6726,13 @@ CREATE INDEX outbound_daily_usage ON public."OutboundDeliveries" USING btree ("c
 
 
 --
+-- Name: outbound_deliveries_number_automated_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX outbound_deliveries_number_automated_day ON public."OutboundDeliveries" USING btree ("whatsappId", automated, "createdAt");
+
+
+--
 -- Name: outbound_deliveries_number_category_month; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8609,6 +8617,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270201000002-campaign-reply-agent-
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000001-remove-recovery-lists.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000009-close-recovery-tasks.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270203000001-cost-per-enrollment.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

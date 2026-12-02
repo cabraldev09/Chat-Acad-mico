@@ -16,6 +16,8 @@ import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
 import { inMessagingWindow, validateTemplate } from "./Policy";
 import { lastInboundAt } from "./LastInbound";
 import { currentActorId } from "../../helpers/Actor";
+import { automatedSentToday, autoCapState, onAutoCapReached, qrAutoDailyCap, warnAutoCap } from "../SafetyServices/SendGuard";
+import { logger } from "../../utils/logger";
 
 const context = new AsyncLocalStorage<number>();
 // Only errors that prove the provider did not accept the message are safe to retry.
@@ -24,6 +26,8 @@ const REFUSALS = ["ERR_REPLY_WINDOW_CLOSED", "ERR_RATE_LIMITED", "ERR_WAPP_NOT_I
 export interface SendPolicy {
   key?: string;
   automated?: boolean;
+  // a message of a campaign: held by the campaign's own daily ceiling (SendGuard warm-up), outside the cap of automatic messages
+  campaign?: boolean;
   optOutNotice?: boolean;
   outsideHoursNotice?: boolean;
   template?: { name: string; language: string; params: string[] } | null;
@@ -69,6 +73,11 @@ export const deliver = async <T extends { id: any }>(ticket: Ticket, options: Se
     ? await OutboundDelivery.count({ where: { whatsappId: whatsapp.id, category: "SERVICE", status: counted, createdAt: { [Op.gte]: monthStart } } as any })
     : 0;
   const rate = meta && category ? estimateSendUsd({ channel, category, serviceUsedThisMonth, templateUsd, serviceUsd }) : null;
+  // the daily cap of automatic sends of a QR Code number (SendGuard): AI, flows, follow-ups, cadences and reminders. A person's send
+  // never counts and is never stopped; the notice that confirms an opt-out always goes; a campaign has its own ceiling.
+  const autoCounted = !!options.automated && !options.campaign;
+  const cap = autoCounted && !options.optOutNotice && channel === "whatsapp" ? await qrAutoDailyCap() : 0;
+  let autoSent = 0;
   const row = await sequelize.transaction(async transaction => {
     if (sequelize.getDialect() === "postgres") await sequelize.query("SELECT pg_advisory_xact_lock(918272)", { transaction });
     const concurrent = await OutboundDelivery.findOne({ where: { key }, transaction });
@@ -85,8 +94,17 @@ export const deliver = async <T extends { id: any }>(ticket: Ticket, options: Se
       const spent = Number(await OutboundDelivery.sum("estimatedUsd", { where: { createdAt: { [Op.gte]: monthStart }, status: counted }, transaction }) || 0);
       if (spent + rate > Number(monthlyUsd)) throw new AppError("ERR_OUTBOUND_MONTH_BUDGET", 409);
     }
-    return OutboundDelivery.create({ key, ticketId: ticket.id, contactId: contact.id, whatsappId: whatsapp.id, channel, category, status: "sending", estimatedUsd: rate, userId: options.userId ?? currentActorId() } as any, { transaction });
+    if (cap > 0) {
+      autoSent = await automatedSentToday(whatsapp.id, transaction);
+      if (autoCapState(autoSent, cap) === "block") throw new AppError("ERR_QR_AUTO_DAILY_CAP", 409);
+    }
+    return OutboundDelivery.create({ key, ticketId: ticket.id, contactId: contact.id, whatsappId: whatsapp.id, channel, category, status: "sending", estimatedUsd: rate, userId: options.userId ?? currentActorId(), automated: autoCounted } as any, { transaction });
+  }).catch(async err => {
+    // the robot that tried does not fail in silence: the conversation goes to the team and the managers are told
+    if (err instanceof AppError && err.message === "ERR_QR_AUTO_DAILY_CAP") await onAutoCapReached(ticket.id, whatsapp, cap).catch(e => logger.warn(`Auto cap handoff of ticket ${ticket.id} failed: ${e}`));
+    throw err;
   });
+  if (cap > 0 && autoCapState(autoSent, cap) === "warn") void warnAutoCap(whatsapp, autoSent + 1, cap).catch(e => logger.warn(`Auto cap warning failed: ${e}`));
   try {
     const result = await context.run(ticket.id, send);
     await row.update({ status: "sent", externalId: String(result.id), error: null });
