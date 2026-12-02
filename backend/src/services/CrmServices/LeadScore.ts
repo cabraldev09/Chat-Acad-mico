@@ -8,6 +8,7 @@ const SOURCE_WEIGHT: Record<string, number> = {
   "Site / formulário": 6,
   Google: 6,
   WhatsApp: 6,
+  "Anúncio no WhatsApp": 6,
   Instagram: 4,
   Facebook: 4
 };

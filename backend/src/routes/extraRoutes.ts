@@ -55,6 +55,7 @@ import * as Aff from "../controllers/AffiliateController";
 import * as Commission from "../controllers/CommissionController";
 import * as Goal from "../controllers/GoalController";
 import * as Enrollment from "../controllers/EnrollmentController";
+import * as Marketing from "../controllers/MarketingController";
 import * as Flow from "../controllers/FlowController";
 import * as Trigger from "../controllers/TriggerController";
 import * as DashboardMgmt from "../controllers/DashboardManagementController";
@@ -363,6 +364,13 @@ r.put("/polos/:id/members", isAuth, isManager, PoloCtl.setMembers);
 r.post("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.addMember);
 r.delete("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.removeMember);
 r.delete("/polos/:id", isAuth, isManager, PoloCtl.remove);
+
+// ------------------------------------------------------------------- cost per enrollment (Estatísticas > Captação): administration and coordination
+r.get("/marketing/spend", isAuth, isManager, Marketing.listSpend);
+r.post("/marketing/spend", isAuth, isManager, Marketing.createSpend);
+r.put("/marketing/spend/:id", isAuth, isManager, Marketing.updateSpend);
+r.delete("/marketing/spend/:id", isAuth, isManager, Marketing.removeSpend);
+r.get("/marketing/cost-per-enrollment", isAuth, isManager, Marketing.costPerEnrollment);
 
 // ------------------------------------------------------------------- CRM
 r.get("/crm/options", isAuth, cached(), Lead.options);

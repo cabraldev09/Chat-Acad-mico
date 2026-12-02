@@ -1783,6 +1783,78 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(after.totals.peopleContacted - before.totals.peopleContacted === 1, `team people ${after.totals.peopleContacted - before.totals.peopleContacted}`);
       assert(after.totals.messagesSent - before.totals.messagesSent === 2, `team messages ${after.totals.messagesSent - before.totals.messagesSent}`);
     });
+    await test("cost per enrollment: only the management; spend without a polo split by the new leads of each polo; only confirmed enrollments count", async () => {
+      // a consultant never reads nor writes the spend
+      for (const [method, url] of [["get", "/marketing/spend"], ["post", "/marketing/spend"], ["put", "/marketing/spend/1"], ["delete", "/marketing/spend/1"], ["get", "/marketing/cost-per-enrollment"]]) {
+        const r = method === "get" || method === "delete" ? await http[method](url, as(joao)) : await http[method](url, { month: "2026-01", source: "Google Ads", amount: 10 }, as(joao));
+        assert(r.status === 403, `consultant ${method} ${url} ${r.status}`);
+      }
+      // a month of its own, eight months ago (nothing else of this suite is there)
+      const d = new Date();
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() - 8);
+      const month = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+      const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      const from = `${month}-01`;
+      const to = `${month}-${String(last).padStart(2, "0")}`;
+      const polA = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('CPA', 'Polo Custo A', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const polB = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('CPB', 'Polo Custo B', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`).split("\n")[0];
+      const won = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`).split("\n")[0];
+      const mkLead = (name, polo, source, enrolled) => sql(`INSERT INTO Leads (name, phone, source, stageId, poloId, isHistorical, firstMessageAt, firstContactAt, wonAt, enrolledAt, createdAt, updatedAt)
+        VALUES ('${name}', '55690${Math.floor(Math.random() * 9000000 + 1000000)}', '${source}', ${enrolled ? won : open}, ${polo}, false, '${month}-10T15:00:00Z', '${month}-10T15:05:00Z',
+        ${enrolled ? `'${month}-20T15:00:00Z'` : "NULL"}, ${enrolled ? `'${month}-20T15:00:00Z'` : "NULL"}, '${month}-10T15:00:00Z', NOW()) RETURNING id`).split("\n")[0];
+      // polo A: 3 leads of the Meta, 1 enrolled; polo B: 2 leads of the Meta, 1 enrolled and 1 not confirmed (the reading said "matriculado")
+      const a1 = mkLead("Custo A1", polA, "Instagram", true);
+      mkLead("Custo A2", polA, "Instagram", false);
+      mkLead("Custo A3", polA, "Anúncio no WhatsApp", false);
+      mkLead("Custo B1", polB, "Facebook", true);
+      const b2 = mkLead("Custo B2", polB, "Instagram", false);
+      sql(`INSERT INTO LeadActivities (leadId, type, body, createdAt, updatedAt) VALUES (${b2}, 'system', 'Matrícula a confirmar (leitura)', '${month}-21T15:00:00Z', NOW())`);
+      // the AI spent US$ 1 with the lead A1 (R$ 5,40 at the default rate)
+      sql(`INSERT INTO AiUsage (model, kind, leadId, estimatedUsd, createdAt, updatedAt) VALUES ('teste', 'reply', ${a1}, 1, '${month}-12T15:00:00Z', NOW())`);
+
+      // invalid values are refused with a clear code
+      assert((await http.post("/marketing/spend", { month: "2026-13", source: "Google Ads", amount: 10 }, as(admin))).data.error === "ERR_MARKETING_MONTH", "invalid month accepted");
+      assert((await http.post("/marketing/spend", { month, source: "Google Ads", amount: 0 }, as(admin))).data.error === "ERR_MARKETING_AMOUNT", "zero accepted");
+      const all = await http.post("/marketing/spend", { month, source: "Meta Ads (Instagram e Facebook)", amount: "1000,00" }, as(admin));
+      assert(all.status === 201, `spend ${all.status} ${JSON.stringify(all.data)}`);
+      const forB = await http.post("/marketing/spend", { month, source: "Meta Ads (Instagram e Facebook)", amount: 300, poloId: Number(polB), campaign: "Polo B" }, as(admin));
+      assert(forB.status === 201 && forB.data.poloId === Number(polB), `spend of B ${forB.status}`);
+      // repeat for 2 months: one entry in each
+      const rep = await http.post("/marketing/spend", { month, source: "Rádio e TV", amount: 50, repeat: 2 }, as(admin));
+      assert(rep.status === 201 && rep.data.created === 2, `repeat ${JSON.stringify(rep.data)}`);
+      const list = await http.get(`/marketing/spend?from=${from}&to=${to}`, as(admin));
+      assert(list.status === 200 && list.data.length === 3, `spend list ${JSON.stringify(list.data)}`);
+
+      const r = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(admin));
+      assert(r.status === 200, `cost ${r.status} ${JSON.stringify(r.data)}`);
+      const A = r.data.byPolo.find(p => p.key === String(polA));
+      const B = r.data.byPolo.find(p => p.key === String(polB));
+      const none = r.data.byPolo.find(p => p.key === "none");
+      // R$ 1.000 by the Meta leads: A 3/5 = 600, B 2/5 = 400 (+ 300 of its own = 700); the radio has no lead: Sem polo
+      assert(A && A.leads === 3 && A.enrollments === 1 && A.adSpend === 600 && A.costPerEnrollment === 600, `polo A ${JSON.stringify(A)}`);
+      assert(A.systemCost === 5.4 && A.totalCostPerEnrollment === 605.4, `system cost of A ${JSON.stringify(A)}`);
+      assert(B && B.leads === 2 && B.enrollments === 1 && B.adSpend === 700 && B.costPerEnrollment === 700, `polo B ${JSON.stringify(B)}`);
+      assert(none && none.adSpend === 50, `sem polo ${JSON.stringify(none)}`);
+      assert(r.data.total.enrollments === 2 && r.data.total.adSpend === 1350 && r.data.total.costPerEnrollment === 675, `total ${JSON.stringify(r.data.total)}`);
+      const meta = r.data.byChannel.find(c => c.key === "Meta Ads (Instagram e Facebook)");
+      assert(meta && meta.leads === 5 && meta.enrollments === 2 && meta.adSpend === 1300 && meta.costPerEnrollment === 650, `meta ${JSON.stringify(meta)}`);
+      const camp = r.data.byCampaign.find(c => c.key === "Polo B");
+      assert(camp && camp.adSpend === 300 && camp.enrollments === 0 && camp.costPerEnrollment === null, `campaign ${JSON.stringify(camp)}`);
+
+      // edit and delete
+      const ed = await http.put(`/marketing/spend/${forB.data.id}`, { amount: 400 }, as(admin));
+      assert(ed.status === 200 && ed.data.amount === 400 && ed.data.poloId === Number(polB), `edit ${JSON.stringify(ed.data)}`);
+      assert((await http.delete(`/marketing/spend/${rep.data.id}`, as(admin))).status === 200, "delete");
+      const r2 = (await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(admin))).data;
+      assert(r2.byPolo.find(p => p.key === String(polB)).adSpend === 800 && !r2.byPolo.find(p => p.key === "none"), `after edit ${JSON.stringify(r2.byPolo)}`);
+
+      // the coordination reads it too (only its polos)
+      const c = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(coord));
+      assert(c.status === 200 && !c.data.byPolo.some(p => p.key === "none"), `coordination ${c.status} ${JSON.stringify(c.data.byPolo)}`);
+      sql(`DELETE FROM MarketingSpends`);
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);
