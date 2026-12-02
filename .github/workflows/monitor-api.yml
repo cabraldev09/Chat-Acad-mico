@@ -1,0 +1,76 @@
+# Monitor de queda: a cada 10 minutos o GitHub abre o endereço /health da API (de fora do servidor). Duas falhas seguidas, com 1 minuto
+# entre elas, abrem um aviso (issue "API fora do ar", rótulo monitor), e o GitHub avisa por e-mail quem acompanha o repositório. Quando a
+# API volta, o aviso é fechado com a hora da volta. Só imprime o código HTTP e a hora (nada do servidor nem de pessoas).
+# O endereço vem da variável do repositório API_URL (Settings > Secrets and variables > Actions > Variables), por exemplo
+# https://api.cruzeirodosulvirtual.xyz. Sem ela, usa esse mesmo endereço.
+name: Monitor da API
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor-api
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confere a API
+        id: check
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          base="${API_URL:-https://api.cruzeirodosulvirtual.xyz}"
+          url="${base%/}/health"
+          code=""
+          for try in 1 2; do
+            code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$url" || true)
+            [ "$code" = "200" ] && break
+            [ "$try" = "1" ] && sleep 60
+          done
+          echo "Resposta do /health: ${code:-sem resposta} às $(TZ=America/Porto_Velho date '+%d/%m %H:%M') (Porto Velho)"
+          echo "code=${code:-000}" >> "$GITHUB_OUTPUT"
+          if [ "$code" = "200" ]; then echo "up=true" >> "$GITHUB_OUTPUT"; else echo "up=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Abre ou fecha o aviso
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          UP: ${{ steps.check.outputs.up }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: |
+          title="API fora do ar"
+          when=$(TZ=America/Porto_Velho date '+%d/%m/%Y %H:%M')
+          footer=$'\n\n---\n_Aviso automático do workflow "Monitor da API"._'
+          issue=$(gh api "repos/$REPO/issues?state=open&labels=monitor&per_page=10" --jq "[.[] | select(.title == \"$title\")][0] | if . then \"\(.number) \(.updated_at)\" else \"\" end")
+          number=${issue%% *}
+          if [ "$UP" = "true" ]; then
+            if [ -n "$issue" ]; then
+              gh api "repos/$REPO/issues/$number/comments" -f body="A API voltou a responder às $when (Porto Velho).$footer" >/dev/null
+              gh api -X PATCH "repos/$REPO/issues/$number" -f state=closed >/dev/null
+              echo "Aviso fechado: a API voltou."
+            fi
+            exit 0
+          fi
+          if [ -n "$issue" ]; then
+            # one comment per hour at most while it stays down (the e-mail of each comment is enough)
+            updated=$(date -d "${issue#* }" +%s)
+            if [ $(( $(date +%s) - updated )) -gt 3300 ]; then
+              gh api "repos/$REPO/issues/$number/comments" -f body="Ainda fora do ar às $when (código $CODE).$footer" >/dev/null
+            fi
+          else
+            body="O endereço /health da API não respondeu (código $CODE) em duas tentativas seguidas, às $when (Porto Velho)."
+            body="$body"$'\n\nO que fazer:\n- Rode o workflow "Diagnóstico da VPS (somente leitura)" para ver o estado do servidor.\n- Se a API estiver parada, rode "Reiniciar a API".\n- Este aviso fecha sozinho quando a API voltar.'"$footer"
+            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" -f "labels[]=monitor" >/dev/null
+            echo "Aviso aberto."
+          fi
+          echo "::error::A API não respondeu (código $CODE)."
+          exit 1

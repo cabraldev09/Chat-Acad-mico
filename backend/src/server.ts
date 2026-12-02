@@ -1,4 +1,6 @@
 import { startBudgetAlerts } from "./workers/BudgetAlerts";
+import { startOperationAlerts } from "./workers/OperationAlerts";
+import * as Sentry from "@sentry/node";
 import { startCommercialFollowUp } from "./workers/CommercialFollowUp";
 import { createServer } from "http";
 import { startWebhookQueue } from "./services/WebhookServices/DispatchWebhook";
@@ -66,6 +68,7 @@ whenLeader(() => {
   startCrmReminders();
   startCommercialFollowUp();
   startBudgetAlerts();
+  startOperationAlerts();
   startLeadSlaAlert();
   startHandoffSla();
   startStaleRuns();
@@ -128,7 +131,12 @@ gracefulShutdown(server, {
 });
 
 // Exit after an uncaught exception: continuing could serve partially corrupted state.
-process.on("uncaughtException", err => { logger.fatal({ err }, "Uncaught exception"); process.exit(1); });
+// with SENTRY_DSN set (app.ts), the error also goes to Sentry, which warns by e-mail; it is flushed before the process exits
+process.on("uncaughtException", err => {
+  logger.fatal({ err }, "Uncaught exception");
+  Sentry.captureException(err);
+  Sentry.flush(2000).catch(() => undefined).finally(() => process.exit(1));
+});
 // a promise nobody waited for that failed must not take every WhatsApp session down (they take minutes to come back): it is logged
 // loudly and the process keeps running
-process.on("unhandledRejection", err => { logger.error({ err }, "Unhandled rejection"); });
+process.on("unhandledRejection", err => { logger.error({ err }, "Unhandled rejection"); Sentry.captureException(err); });

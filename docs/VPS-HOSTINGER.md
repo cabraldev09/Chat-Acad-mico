@@ -80,6 +80,23 @@ O workflow "Atualizar a VPS" só publica o commit da `main` que veio de um PR **
 - **Limite conhecido:** o rótulo é só um filtro do workflow; quem tem escrita no repositório pode aplicá-lo ou criar outro workflow. A proteção real de branch não existe no plano atual para repositório privado.
 - **Reverter:** reverta o commit da trava; o deploy volta a publicar todo merge.
 
+## Monitor e alertas
+
+O que avisa quando algo dá errado, e onde o aviso chega.
+
+| O quê | Como avisa | O que configurar |
+|---|---|---|
+| **API fora do ar** (servidor parado, sem internet, travado) | O workflow **"Monitor da API"** abre `/health` a cada 10 minutos, de fora do servidor. Com duas falhas seguidas, abre o aviso "API fora do ar" (issue com o rótulo `monitor`) e o GitHub manda e-mail a quem acompanha o repositório. Fecha sozinho quando a API volta. | Nada, se a API for `https://api.cruzeirodosulvirtual.xyz`. Outro endereço: GitHub › Settings › Secrets and variables › Actions › **Variables** › `API_URL`. Para receber o e-mail: no repositório, **Watch** › All Activity (ou Custom › Issues). |
+| **Erros do servidor** (falha não tratada, erro de uma tarefa de fundo) | E-mail do **Sentry** para cada erro novo. | Crie uma conta em sentry.io (o plano gratuito basta), um projeto **Node.js**, copie o **DSN** e ponha `SENTRY_DSN=...` no `.env` do servidor (`/opt/chat-academico/deploy/vps/.env`). Depois rode "Reiniciar a API". |
+| **Envios sem confirmação** do WhatsApp e **mensagens da Meta** que falharam de vez | Aviso no **sino** da gestão, uma vez por dia para cada tipo, com a quantidade e o link para Configurações › Entregas e arquivos. | Nada: já vem ligado. |
+| **Backup** da noite, de hora em hora e o teste de restauração | Cada um avisa o **próprio** monitor de "ping" (início, sucesso e falha). Antes, o de hora em hora usava o mesmo da noite e escondia a falha dela. | Crie 3 checks no healthchecks.io (gratuito), com e-mail ou WhatsApp, e ponha no `.env`: `HEALTHCHECK_URL` (noite, diário), `HEALTHCHECK_URL_DB` (a cada hora) e `HEALTHCHECK_URL_RESTORE` (semanal). |
+| **Número do WhatsApp fora do ar**, token vencendo, orçamento a 80% e 100%, envios pausados pela proteção | Aviso no sino da gestão (e e-mail para número fora do ar). | Nada: já vem ligado. Para o orçamento, defina os tetos em Configurações › Limites e orçamento. |
+
+A **Prontidão do sistema** (Configurações) mostra se o teto de gasto da IA e o aviso de erros (Sentry) estão ligados.
+
+Observação: o GitHub desliga workflows agendados de repositórios sem nenhuma atividade por 60 dias. Se isso acontecer, ele avisa por
+e-mail; reative em Actions › "Monitor da API" › Enable workflow.
+
 ## Custos de referência (nov/2026)
 | Opção | Preço |
 |---|---|

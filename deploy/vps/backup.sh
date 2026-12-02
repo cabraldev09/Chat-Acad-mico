@@ -5,7 +5,9 @@
 # Optional in .env:
 #   BACKUP_PASSPHRASE   encrypts both files (openssl aes-256, the file gets the ".enc" suffix)
 #   BACKUP_RCLONE_REMOTE  e.g. "r2:meu-bucket/chat-academico": copies the files out of the server (rclone must be installed and configured)
-#   HEALTHCHECK_URL     e.g. https://hc-ping.com/<uuid>: pinged at the start, on success and on failure
+#   HEALTHCHECK_URL     e.g. https://hc-ping.com/<uuid>: the nightly full backup, pinged at the start, on success and on failure
+#   HEALTHCHECK_URL_DB  the same for the hourly copy of the database (BACKUP_ONLY=db). Its own monitor: before, the hourly copy pinged
+#                       HEALTHCHECK_URL and a "/fail" of the night became "ok" seventeen minutes later
 #   PG_DUMP_IMAGE       image with a pg_dump at least as new as the database server (default postgres:17-alpine)
 set -uo pipefail
 umask 077
@@ -15,7 +17,7 @@ mkdir -p /opt/backups
 env_of() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
 PASSPHRASE=$(env_of BACKUP_PASSPHRASE)
 REMOTE=$(env_of BACKUP_RCLONE_REMOTE)
-PING=$(env_of HEALTHCHECK_URL)
+if [ "${BACKUP_ONLY:-}" = "db" ]; then PING=$(env_of HEALTHCHECK_URL_DB); else PING=$(env_of HEALTHCHECK_URL); fi
 IMAGE=$(env_of PG_DUMP_IMAGE); IMAGE=${IMAGE:-postgres:17-alpine}
 KEEP_DAYS=${KEEP_DAYS:-14}
 
