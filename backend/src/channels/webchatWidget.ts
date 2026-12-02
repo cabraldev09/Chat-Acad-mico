@@ -13,7 +13,10 @@ const widgetSource = `(function () {
   var visitor;
   try { visitor = localStorage.getItem(storeKey); } catch (e) {}
   if (!visitor) {
-    visitor = 'v' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    // the visitor's id is the only key of their conversation: 128 random bits from the browser's crypto (never Math.random)
+    var bytes = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(bytes);
+    visitor = 'v' + Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
     try { localStorage.setItem(storeKey, visitor); } catch (e) {}
   }
   var after = '';

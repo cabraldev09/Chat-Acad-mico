@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { clearDeviceData } from "../../utils/drafts";
 
 const useAuth = () => {
   const history = useHistory();
@@ -66,7 +67,7 @@ const useAuth = () => {
     setLoading(true);
     try { await api.delete("/auth/logout"); }
     catch (err) { toastError(err); }
-    finally { clear(); setLoading(false); history.push("/login"); }
+    finally { clear(); clearDeviceData(); setLoading(false); history.push("/login"); }
   };
   return { isAuth, user, loading, handleLogin, handleLogout };
 };

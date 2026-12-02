@@ -3371,6 +3371,22 @@ ALTER SEQUENCE public."QuickAnswers_id_seq" OWNED BY public."QuickAnswers".id;
 
 
 --
+-- Name: RefreshSessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."RefreshSessions" (
+    id character varying(36) NOT NULL,
+    "userId" integer NOT NULL,
+    family character varying(36) NOT NULL,
+    "usedAt" timestamp with time zone,
+    "revokedAt" timestamp with time zone,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: RegulatoryNorms; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5571,6 +5587,14 @@ ALTER TABLE ONLY public."QuickAnswers"
 
 
 --
+-- Name: RefreshSessions RefreshSessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."RefreshSessions"
+    ADD CONSTRAINT "RefreshSessions_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: RegulatoryNorms RegulatoryNorms_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6823,6 +6847,27 @@ CREATE INDEX proposals_affiliate_id ON public."Proposals" USING btree ("affiliat
 
 
 --
+-- Name: refresh_sessions_expires_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX refresh_sessions_expires_at ON public."RefreshSessions" USING btree ("expiresAt");
+
+
+--
+-- Name: refresh_sessions_family; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX refresh_sessions_family ON public."RefreshSessions" USING btree (family);
+
+
+--
+-- Name: refresh_sessions_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX refresh_sessions_user_id ON public."RefreshSessions" USING btree ("userId");
+
+
+--
 -- Name: retention_contacts_lead_id_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7915,6 +7960,14 @@ ALTER TABLE ONLY public."Queues"
 
 
 --
+-- Name: RefreshSessions RefreshSessions_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."RefreshSessions"
+    ADD CONSTRAINT "RefreshSessions_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: RetentionContacts RetentionContacts_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8609,6 +8662,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270201000002-campaign-reply-agent-
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000001-remove-recovery-lists.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000009-close-recovery-tasks.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270203000001-cost-per-enrollment.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000001-refresh-sessions.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
