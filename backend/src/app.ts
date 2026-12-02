@@ -62,7 +62,6 @@ app.get("/health", async (_req: Request, res: Response) => {
 app.use("/auth", cors({ credentials: true, origin: corsOrigin(), exposedHeaders: ["X-Total-Count"] }));
 const loginPerAccount = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(process.env.LOGIN_RATE_MAX) || 10, failuresOnly: true, key: req => `${req.ip}|${String(req.body?.email || "").trim().toLowerCase()}` });
 const loginPerNetwork = rateLimit({ windowMs: 15 * 60 * 1000, max: (Number(process.env.LOGIN_RATE_MAX) || 10) * 6, failuresOnly: true });
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(process.env.LOGIN_RATE_MAX) || 20 });
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
 app.use("/auth/login", express.json({ limit: "20kb" }), loginPerNetwork, loginPerAccount);

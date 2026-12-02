@@ -155,6 +155,14 @@ export const canAccessOnboarding = async (req: Request, _res: Response, next: Ne
   next();
 };
 
+// the people of my polos (me included): the coordination sees the loose proposals (no lead) of its own team
+export const poloTeamIds = async (req: Request): Promise<number[]> => {
+  const me = Number(req.user.id);
+  const mine = await poloIdsOf(me);
+  const team = mine.length ? (await PoloMember.findAll({ where: { poloId: { [Op.in]: mine } }, attributes: ["userId"] })).map(m => m.userId) : [];
+  return Array.from(new Set([me, ...team]));
+};
+
 export const canAccessProposal = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
   if (seesEveryPolo(req)) return next();
   const p = await Proposal.findByPk(req.params.id, { attributes: ["id", "leadId", "createdBy"] });
@@ -164,6 +172,7 @@ export const canAccessProposal = async (req: Request, _res: Response, next: Next
   if (p.createdBy === Number(req.user.id)) return next();
   if (p.leadId) await assertLead(req, p.leadId);
   else if (!isAdminReq(req)) throw new AppError("ERR_NO_PERMISSION", 403);
+  else if (!(await poloTeamIds(req)).includes(Number(p.createdBy))) throw new AppError("ERR_NO_PERMISSION", 403);
   return next();
 };
 

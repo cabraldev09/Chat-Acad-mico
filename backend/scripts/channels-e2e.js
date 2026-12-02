@@ -3894,6 +3894,43 @@ const postMeta = (id, payload, secret, badSig) => {
       const cons = (await http.post("/auth/login", { email: "do-coord@x.com", password: "senha123" })).data.token;
       assert((await http.post("/users", { name: "X", email: "x-x@x.com", password: "senha123", role: "consultor" }, asUser(cons))).status === 403, "consultant created a user");
       assert((await http.get("/commissions", as)).data.scope === "all", "coordinator does not see everyone's commissions");
+      // the e-mail server, the readings and the old API token are the administrator's: pointing the SMTP to one's own server would
+      // deliver the administrator's password reset link to the coordination (an allow list of the settings of its screens)
+      const added = [];
+      for (const key of ["mail_host", "readings_enabled", "api_legacy_token_enabled"]) {
+        if (!Number(sql(`SELECT COUNT(*) FROM Settings WHERE key='${key}'`))) { sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('${key}', 'x', now(), now())`); added.push(key); }
+        const before = sql(`SELECT value FROM Settings WHERE key='${key}'`);
+        assert((await http.put(`/settings/${key}`, { value: "smtp.atacante.com" }, as)).status === 403, `the coordination wrote ${key}`);
+        assert(sql(`SELECT value FROM Settings WHERE key='${key}'`) === before, `${key} changed`);
+        // the administrator still writes it (the same value: nothing changes for the rest of the run)
+        assert((await http.put(`/settings/${key}`, { value: before }, auth())).status === 200, `the administrator lost ${key}`);
+      }
+      added.forEach(key => sql(`DELETE FROM Settings WHERE key='${key}'`));
+      // a person of another polo is the administrator's: the coordination neither changes their password nor brings them into its polo
+      const farPolo = (await http.post("/polos", { name: "Polo Distante", city: "Ariquemes" }, auth())).data;
+      const far = (await http.post("/users", { name: "Consultor Distante", email: "distante@x.com", password: "senha123", role: "consultor" }, auth())).data;
+      assert((await http.put(`/polos/${farPolo.id}/members`, { members: [{ userId: far.id, role: "comercial" }] }, auth())).status === 200, "members of the far polo");
+      assert((await http.put(`/users/${far.id}`, { password: "tomada123" }, as)).status === 403, "the coordination changed the password of someone of another polo");
+      assert((await http.post("/auth/login", { email: "distante@x.com", password: "senha123" })).status === 200, "the password of the far consultant changed");
+      assert((await http.delete(`/users/${far.id}`, as)).status === 403, "the coordination removed someone of another polo");
+      assert((await http.post(`/polos/${coordPolo.data.id}/members/${far.id}`, { role: "comercial" }, as)).status === 403, "the coordination brought someone of another polo into its polo");
+      assert((await http.put(`/polos/${coordPolo.data.id}/members`, { members: [{ userId: made.data.id, role: "coordenacao" }, { userId: far.id, role: "comercial" }] }, as)).status === 403, "the coordination took someone of another polo by the list");
+      // ...but someone with no polo yet (just created) it places in its polo
+      assert((await http.post(`/polos/${coordPolo.data.id}/members/${team.data.id}`, { role: "comercial" }, as)).status === 200, "the coordination cannot place a new person in its polo");
+      assert((await http.put(`/users/${team.data.id}`, { name: "Consultor do Polo" }, as)).status === 200, "the coordination cannot edit its own team");
+      // one's own password changes only with the current one
+      const noCurrent = await http.put(`/users/${made.data.id}`, { password: "outraSenha123" }, as);
+      assert(noCurrent.status === 400 && noCurrent.data.error === "ERR_CURRENT_PASSWORD", `own password changed without the current one: ${noCurrent.status}`);
+      assert((await http.put(`/users/${made.data.id}`, { password: "outraSenha123", currentPassword: "errada" }, as)).status === 400, "own password changed with a wrong current one");
+      assert((await http.post("/auth/login", { email: "coord-c@x.com", password: "senha123" })).status === 200, "the password changed without the current one");
+      const withCurrent = await http.put(`/users/${made.data.id}`, { password: "outraSenha123", currentPassword: "senha123" }, as);
+      assert(withCurrent.status === 200, `own password with the current one: ${withCurrent.status}`);
+      const back = (await http.post("/auth/login", { email: "coord-c@x.com", password: "outraSenha123" })).data.token;
+      assert((await http.put(`/users/${made.data.id}`, { password: "senha123", currentPassword: "outraSenha123" }, asUser(back))).status === 200, "the password did not go back");
+      // what this test placed is taken back: a seller in a polo gives the polo a sales queue, and the conversations of the next tests
+      // (the visual flows, the menus) would go to these people instead of the flows
+      assert([200, 204].includes((await http.delete(`/polos/${coordPolo.data.id}/members/${team.data.id}`, auth())).status), "the seller of the coordination's polo was not taken back");
+      assert([200, 204].includes((await http.delete(`/polos/${farPolo.id}`, auth())).status), "the far polo was not removed");
     });
     await test("a non-manager role reaches only what is theirs: no staff contact details, no hand-off of leads, no other number's state", async () => {
       const owner = (await http.post("/users", { name: "Dona Lead", email: "dona-lead@x.com", password: "senha123", role: "consultor" }, auth())).data;
@@ -3911,6 +3948,17 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.put(`/leads/${mine.id}`, { notes: "nota minha" }, me)).status === 200, "consultant cannot edit own lead");
       assert((await http.put(`/leads/${mine.id}`, { ownerId: other.id }, me)).status === 403, "consultant handed a lead to someone else");
       assert((await http.post("/leads", { name: "Para Outro", phone: "5569977710002", source: "Site", ownerId: other.id }, me)).status === 403, "consultant created a lead in another's name");
+      // the same person already in a colleague's wallet: nothing of that lead is answered or written (a phone or a CPF would tell whose it is)
+      const theirs = (await http.post("/leads", { name: "Lead do Colega", phone: "5569977710003", email: "colega.lead@x.com", source: "Site", ownerId: other.id }, auth())).data.lead;
+      const acts = () => Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${theirs.id}`));
+      const actsBefore = acts();
+      const peek = await http.post("/leads", { name: "Curioso", phone: "5569977710003", notes: "texto do intruso", city: "Cidade Nova" }, me);
+      assert(peek.status === 409 && peek.data.error === "ERR_LEAD_OTHER_OWNER" && !peek.data.lead, `a colleague's lead was answered: ${peek.status} ${JSON.stringify(peek.data).slice(0, 160)}`);
+      const byMail = await http.post("/leads", { name: "Curioso", email: "colega.lead@x.com" }, me);
+      assert(byMail.status === 409 && !byMail.data.lead, "a colleague's lead was answered by the e-mail");
+      assert(acts() === actsBefore && sql(`SELECT COALESCE(city,'') FROM Leads WHERE id=${theirs.id}`) === "", "a colleague's lead was written");
+      const imported = (await http.post("/leads/import", { items: [{ name: "Curioso", phone: "5569977710003" }] }, me)).data;
+      assert(imported.updated === 0 && imported.skipped === 1 && acts() === actsBefore, `the import touched a colleague's lead: ${JSON.stringify(imported)}`);
       assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${mine.id}`)) === owner.id, "the lead changed hands");
       // the management may reassign
       assert((await http.put(`/leads/${mine.id}`, { ownerId: other.id }, auth())).status === 200, "management cannot reassign a lead");

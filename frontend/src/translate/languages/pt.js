@@ -831,6 +831,7 @@ const messages = {
         ERR_MAIL_INBOUND_SECRET_INVALID: "O segredo do webhook do Resend começa com whsec_. Copie o segredo inteiro.",
         ERR_INVALID_RESET_TOKEN: "Este link não vale mais. Peça um novo link para criar a senha.",
         ERR_PASSWORD_TOO_SHORT: "A senha precisa ter pelo menos 8 caracteres.",
+        ERR_CURRENT_PASSWORD: "A senha atual não confere.",
         ERR_TOO_MANY_REQUESTS:
           "Muitas tentativas em pouco tempo. Aguarde um instante e tente de novo.",
         ERR_INVALID_TICKET_STATUS: "Status de atendimento inválido.",

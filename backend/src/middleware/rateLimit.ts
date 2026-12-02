@@ -27,16 +27,18 @@ const rateLimit = ({ windowMs, max, key, failuresOnly }: Options) => {
     const entry = hits.get(id);
 
     if (failuresOnly) {
-      if (entry && entry.resetAt > now && entry.count >= max) {
-        res.setHeader("Retry-After", Math.ceil((entry.resetAt - now) / 1000));
+      // the try takes its place BEFORE the answer (a login waits for bcrypt: counting only at the end let a burst of tries sent together
+      // pass whole); a right answer gives the place back, so the person who gets the password right is never blocked by the others
+      const current = entry && entry.resetAt > now ? entry : { count: 0, resetAt: now + windowMs };
+      if (current.count >= max) {
+        res.setHeader("Retry-After", Math.ceil((current.resetAt - now) / 1000));
         throw new AppError("ERR_TOO_MANY_REQUESTS", 429);
       }
+      current.count += 1;
+      hits.set(id, current);
       res.on("finish", () => {
-        if (res.statusCode < 400 || res.statusCode === 429) return;
-        const at = Date.now();
-        const current = hits.get(id);
-        if (!current || current.resetAt <= at) hits.set(id, { count: 1, resetAt: at + windowMs });
-        else current.count += 1;
+        if (res.statusCode >= 400) return;
+        current.count = Math.max(0, current.count - 1);
       });
       return next();
     }
