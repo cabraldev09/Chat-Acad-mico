@@ -3,9 +3,9 @@ export const OPERATION_DEFAULTS: Record<string, string> = {
   crm_followup_enabled: "true", crm_proposal_unopened_minutes: "120", crm_proposal_viewed_minutes: "60", crm_payment_followup_minutes: "120",
   ai_daily_token_cap: "0", ai_daily_usd_cap: "0", ai_monthly_budget_usd: "0", outbound_daily_messages: "0", outbound_daily_usd: "0",
   outbound_allow_templates: "false", outbound_meta_service_usd: "", outbound_meta_template_usd: "",
-  // the cap of the month for the Meta (about R$ 800 at the rate below), the rate used to show the values in reais, and whether a
-  // campaign may use a Marketing template (about 9 times the price of a Utility one)
-  outbound_monthly_usd: "148", outbound_usd_brl: "5.40", outbound_allow_marketing: "false",
+  // the cap of the month for the Meta ("0" = no cap, the same the send applies: before, the screen showed US$ 148 that no send respected),
+  // the rate used to show the values in reais, and whether a campaign may use a Marketing template (about 9 times the price of a Utility one)
+  outbound_monthly_usd: "0", outbound_usd_brl: "5.40", outbound_allow_marketing: "false",
   // the quota of sends of each person in the month (campaigns and notices of the tutoring; 0 = no limit). The management has none.
   send_quota_monthly: "200"
 };

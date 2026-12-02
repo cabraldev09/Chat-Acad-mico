@@ -6,6 +6,7 @@ import path from "path";
 import AppError from "../../errors/AppError";
 import { PUBLIC_DIR } from "../../config/paths";
 import { getSetting } from "../../helpers/AppSettings";
+import { getSecretSetting } from "../../helpers/SecretSettings";
 import { logger } from "../../utils/logger";
 
 // Efí Bank (ex-Gerencianet) Pix API. Auth is OAuth2 client credentials over
@@ -23,7 +24,7 @@ export interface EfiConfig {
 export const loadConfig = async (): Promise<EfiConfig> => ({
   env: (await getSetting("efi_env", "sandbox")) === "production" ? "production" : "sandbox",
   clientId: await getSetting("efi_client_id", ""),
-  clientSecret: await getSetting("efi_client_secret", ""),
+  clientSecret: await getSecretSetting("efi_client_secret", ""),
   pixKey: await getSetting("efi_pix_key", "")
 });
 
