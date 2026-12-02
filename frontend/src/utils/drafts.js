@@ -18,3 +18,18 @@ export const setDraft = (id, text) => {
   }
   window.dispatchEvent(new CustomEvent("chatDraft", { detail: { ticketId: Number(id) } }));
 };
+
+// leaving the system (Sair) on a shared computer: the unsent texts of the conversations (and the test number of the campaigns) do not stay
+// for the next person. A login that only expired keeps them (the same person signs in again and finds the text).
+export const clearDeviceData = () => {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("draft:") || k === "campaignTestNumber")) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch (e) {
+    /* storage blocked: nothing was kept */
+  }
+};
