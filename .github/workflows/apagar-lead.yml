@@ -12,6 +12,9 @@ on:
         description: "Começo do nome do lead (ex.: Oziana)"
         required: true
 
+permissions:
+  contents: read
+
 jobs:
   apagar:
     runs-on: ubuntu-latest
@@ -19,7 +22,7 @@ jobs:
       # the server's address is the first column of deploy/vps/known_hosts (changing server = changing that one line)
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Prepara o SSH e confere a identidade do servidor
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}

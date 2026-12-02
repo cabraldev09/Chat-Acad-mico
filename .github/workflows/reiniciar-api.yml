@@ -20,13 +20,16 @@ concurrency:
   group: deploy-vps
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   reiniciar:
     runs-on: ubuntu-latest
     env:
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Prepara o SSH e confere a identidade do servidor
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
