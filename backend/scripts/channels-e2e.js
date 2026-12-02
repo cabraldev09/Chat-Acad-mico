@@ -6485,6 +6485,50 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.delete(`/automation-triggers/${trig.data.id}`, auth())).status === 200, "delete trigger");
       assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).status === 200, "unpublish");
     });
+    await test("triggers: 'campo do lead mudou' runs the flow once when the stage changes to the chosen one, never twice in 24 h", async () => {
+      const cat = (await http.get("/automation-events", auth())).data;
+      assert(cat.some(e => e.key === "field.changed" && e.available) && cat.some(e => e.key === "datetime" && e.available), "the new events are still 'em breve'");
+      const open = (await http.get("/lead-stages", auth())).data.filter(s => s.type === "open");
+      assert(open.length >= 3, `open stages ${open.length}`);
+      const flow = (await http.post("/flows", { name: "Campo mudou", entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text: "Campo do lead mudou: etapa nova!" } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish");
+      const target = open[2];
+      const trig = await http.post("/automation-triggers", { name: "Etapa mudou", event: "field.changed", config: { field: "stage", toStageId: target.id, tagId: 99 }, flowId: flow.id }, auth());
+      assert(trig.status === 201 && trig.data.config.field === "stage" && trig.data.config.toStageId === target.id && trig.data.config.tagId === undefined, `create ${trig.status} ${JSON.stringify(trig.data.config)}`);
+      // "Data e hora" needs who receives it
+      assert((await http.post("/automation-triggers", { name: "Sem público", event: "datetime", config: { mode: "once", date: "2027-01-10", time: "09:00" }, flowId: flow.id }, auth())).status === 400, "datetime without audience accepted");
+      const sched = await http.post("/automation-triggers", { name: "Toda segunda", event: "datetime", config: { mode: "weekly", weekdays: [1, "3", 9], time: "08:30", stageId: target.id, date: "2027-01-10" }, flowId: flow.id }, auth());
+      assert(sched.status === 201 && JSON.stringify(sched.data.config.weekdays) === "[1,3]" && sched.data.config.date === undefined, `datetime config ${JSON.stringify(sched.data.config)}`);
+      await http.delete(`/automation-triggers/${sched.data.id}`, auth());
+      // a number no other scenario uses (a later one expects 5511910000041 to be a brand-new contact)
+      const from = "5511910000391";
+      await inboundCloud(from, "wamid.field-1", "oi, quero saber dos cursos");
+      await waitFor(() => ticketOf(from), 8000, "ticket");
+      const tk = ticketOf(from);
+      sql(`UPDATE Tickets SET chatbotNodeId=-1 WHERE id=${tk}`);
+      const leadId = await waitFor(() => sql(`SELECT id FROM Leads WHERE contactId=(SELECT contactId FROM Tickets WHERE id=${tk})`), 8000, "lead");
+      const other = open.find(s => s.id !== target.id && String(s.id) !== sql(`SELECT stageId FROM Leads WHERE id=${leadId}`));
+      let before = graph.sent.length;
+      // another stage: the filter holds
+      assert((await http.put(`/leads/${leadId}/stage`, { stageId: other.id }, auth())).status === 200, "stage");
+      await new Promise(r => setTimeout(r, 1200));
+      assert(!sentTexts(before).some(t => t.includes("Campo do lead mudou")), "the stage filter did not hold");
+      // the chosen stage: once
+      assert((await http.put(`/leads/${leadId}/stage`, { stageId: target.id }, auth())).status === 200, "stage target");
+      await waitFor(() => sentTexts(before).some(t => t.includes("Campo do lead mudou")), 12000, "field.changed message");
+      await waitFor(async () => (await http.get("/automation-triggers", auth())).data.find(t => t.id === trig.data.id).runCount === 1, 5000, "run counted");
+      assert(sql(`SELECT COUNT(*) FROM LeadReminderLogs WHERE leadId=${leadId} AND key='trigger:${trig.data.id}'`) === "1", "the 24 h mark was not written");
+      // back and forth again: not in 24 h
+      before = graph.sent.length;
+      await http.put(`/leads/${leadId}/stage`, { stageId: other.id }, auth());
+      await http.put(`/leads/${leadId}/stage`, { stageId: target.id }, auth());
+      await new Promise(r => setTimeout(r, 1500));
+      assert(sentTexts(before).filter(t => t.includes("Campo do lead mudou")).length === 0, "fired twice in 24 h");
+      assert((await http.delete(`/automation-triggers/${trig.data.id}`, auth())).status === 200, "delete trigger");
+      assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).status === 200, "unpublish");
+    });
     await test("communities: a group marked as community leaves the Grupos list and has its own view", async () => {
       const mkGroup = (name, number) => {
         const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', true, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];

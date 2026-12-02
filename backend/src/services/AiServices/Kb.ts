@@ -5,6 +5,8 @@ import AiAgent from "../../models/AiAgent";
 import KbDocument from "../../models/KbDocument";
 import KbChunk from "../../models/KbChunk";
 import { isPg } from "../../helpers/sqlDialect";
+import { embedDocumentLater, searchByMeaning } from "./Embeddings";
+import { rankHybrid } from "./EmbeddingRank";
 
 // lowercase, no accents: what the index stores and what a question is turned into
 export const norm = (s: string): string =>
@@ -74,6 +76,8 @@ export const indexDocument = async (doc: KbDocument): Promise<number> => {
   await KbChunk.bulkCreate(
     pieces.map((content, position) => ({ documentId: doc.id, position, content, contentNorm: norm(content) }))
   );
+  // the meaning of the new passages is read in the background (search by meaning; without the OpenAI key nothing happens)
+  embedDocumentLater(doc.id);
   return pieces.length;
 };
 
@@ -108,6 +112,7 @@ const tokens = (text: string): string[] =>
   [...new Set(norm(text).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(t => t.length > 2 && !STOP.has(t)))].slice(0, 12);
 
 export interface Hit {
+  chunkId?: number;
   documentId: number;
   title: string;
   content: string;
@@ -167,7 +172,16 @@ export const searchChunks = async (agentId: number, question: string, limit = 4,
     const strict = words.length >= 3 ? 2 : words.length ? 1 : 0;
     let rows: any[] = await run(strict, limit);
     if (!rows.length && strict > 1) rows = await run(1, Math.min(limit, 2));
-    return rows.map(r => ({ documentId: r.documentId, title: r.title, content: r.content, score: Number(r.score) }));
+    const byWords = rows.map(r => ({ chunkId: Number(r.id), documentId: r.documentId, title: r.title, content: r.content, score: Number(r.score) }));
+    if (!words.length) return byWords;
+    // and by meaning (OpenAI embeddings): a question with other words for the same thing still finds the passage. Without the key, the
+    // embeddings or room in the caps, the answer is the search by words as it was
+    const scopeReplacements: Record<string, any> = { topics: replacements.topics, courseId: replacements.courseId };
+    topics.forEach((t, i) => { scopeReplacements[`tp${i}`] = `${t}/%`; });
+    const byMeaning = await searchByMeaning(agentId, question, { sql: topicSql, replacements: scopeReplacements }, limit * 3);
+    if (!byMeaning) return byWords;
+    // the order of the words search is its own (how many words matched, then the rank): it enters the mix by position
+    return rankHybrid(byWords.map((h, i) => ({ ...h, score: byWords.length - i })), byMeaning, limit);
   }
 
   // other databases: count how many words each chunk contains
