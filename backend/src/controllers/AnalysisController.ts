@@ -8,6 +8,7 @@ import { getPublicUrl } from "../helpers/PublicUrl";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { academicWhereOf, curricularWhereOf, polosOfCoordination, studentWhereOf } from "../helpers/PoloAccess";
 import { assertLead } from "../middleware/scope";
+import { hasContactAccessOrFree } from "../middleware/canAccessContact";
 import AcademicAnalysis from "../models/AcademicAnalysis";
 import CurricularAnalysis from "../models/CurricularAnalysis";
 import Polo from "../models/Polo";
@@ -118,6 +119,16 @@ const mustAnswerFollowUps = async (req: Request): Promise<void> => {
 export const rulesShow = async (_req: Request, res: Response): Promise<Response> => res.json(await getRules());
 export const rulesSave = async (req: Request, res: Response): Promise<Response> => res.json(await saveRules(req.body));
 
+// The lead (and the contact) an analysis is attached to must be one this person works on: attaching writes in the lead's history and
+// puts the analysis in its record. Before, only the coordination was checked, and only when creating an academic analysis: a consultant
+// could attach one to a colleague's lead. A link that does not change (the screen sends it back on every save) is not checked again.
+const assertLinks = async (req: Request, leadId: unknown, contactId: unknown, current?: { leadId?: number | null; contactId?: number | null }): Promise<void> => {
+  const lead = num(leadId);
+  if (lead && lead !== Number(current?.leadId || 0)) await assertLead(req, lead);
+  const contact = num(contactId);
+  if (contact && contact !== Number(current?.contactId || 0) && !(await hasContactAccessOrFree(req, contact))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+
 // ------------------------------------------------------------------ curricular analysis
 
 // who made it and the management change it; the tutor (or the consultant who owns the lead) of the person it is about may read it
@@ -176,6 +187,7 @@ export const curricularStore = async (req: Request, res: Response): Promise<Resp
   // the coordination makes analyses only for the polos it is in
   const myPolos = await polosOfCoordination(req);
   if (myPolos && !myPolos.includes(polo.id)) throw new AppError("ERR_NO_PERMISSION", 403);
+  await assertLinks(req, b.leadId, b.contactId);
   const row = await createCurricular(me(req), bytes, name, {
     poloId: polo.id,
     entryPeriod: num(b.entryPeriod),
@@ -199,6 +211,7 @@ export const curricularUpdate = async (req: Request, res: Response): Promise<Res
   const movedTo = b.poloId === undefined ? null : num(b.poloId);
   const myPolos = await polosOfCoordination(req);
   if (myPolos && movedTo && !myPolos.includes(movedTo)) throw new AppError("ERR_NO_PERMISSION", 403);
+  await assertLinks(req, b.leadId, b.contactId, row);
   const out = await updateCurricular(row, {
     entryPeriod: b.entryPeriod === undefined ? undefined : num(b.entryPeriod),
     startTerm: b.startTerm === undefined ? undefined : String(b.startTerm).trim(),
@@ -371,8 +384,8 @@ export const academicStore = async (req: Request, res: Response): Promise<Respon
     if (!isManager(req) && student.responsibleUserId !== me(req)) throw new AppError("ERR_NO_PERMISSION", 403);
     await assertStudentInPolos(req, student);
   }
-  // the coordination attaches an analysis only to a lead of its polos
-  if (num(b.leadId) && (await polosOfCoordination(req))) await assertLead(req, num(b.leadId) as number);
+  // an analysis is attached only to a lead (and a contact) this person works on: the coordination's polos, the consultant's own leads
+  await assertLinks(req, b.leadId, b.contactId);
   const { analysis, reused } = await createAcademic(me(req), bytes, name, { student, origin: "STAFF_UPLOAD", leadId: num(b.leadId) || student?.leadId || undefined, contactId: num(b.contactId) });
   if (!reused) {
     if (isManager(req) && (student || num(b.leadId)) && b.tutorId !== undefined && b.tutorId !== "") await assignTutor(me(req), { leadId: num(b.leadId) || student?.leadId || null, studentId: student?.id || null, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null });
@@ -395,6 +408,7 @@ const notifyAnalysis = (student: Student | null, course: string | null): void =>
 export const academicUpdate = async (req: Request, res: Response): Promise<Response> => {
   const row = await loadAcademic(req);
   const b = req.body || {};
+  await assertLinks(req, b.leadId, b.contactId, row);
   const out = await correctAcademic(row, me(req), {
     currentPeriod: b.currentPeriod === undefined ? undefined : num(b.currentPeriod),
     enrollment: b.enrollmentSituation === undefined ? undefined : String(b.enrollmentSituation || "") || null,
@@ -457,6 +471,7 @@ export const studentStore = async (req: Request, res: Response): Promise<Respons
   const b = req.body || {};
   // a tutor follows the students they create; the management chooses who follows
   const responsible = isManager(req) ? num(b.responsibleUserId) || me(req) : me(req);
+  await assertLinks(req, b.leadId, undefined);
   // the coordination creates students only in the polos it is in (the polo of the lead when none is given, or its only polo)
   let poloId = num(b.poloId);
   const myPolos = await polosOfCoordination(req);

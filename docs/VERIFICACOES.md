@@ -13,7 +13,8 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Bloqueio de publicação (conferência dos testes e do rótulo `publicar`) | `node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js` | raiz |
 | Textos em português e códigos de erro traduzidos | `node scripts/i18n-check.js` | `backend` |
 | Esquema do banco (depois de criar uma migração) | `node scripts/build-schema.js` | `backend` |
-| Auditoria de rotas por perfil | `node scripts/audit-routes.js` | `backend` |
+| Auditoria de rotas por perfil: falha quando aparece rota que altera dados só com login fora de `scripts/audit-routes-allow.json` (cada item com o motivo) ou quando um item da lista não existe mais | `node scripts/audit-routes.js` | `backend` |
+| Migrações novas só acrescentam colunas e tabelas: falha com `removeColumn`, `dropTable`, `renameColumn` ou `changeColumn` no `up` sem o marcador `// migracao-destrutiva-aprovada` (`docs/BANCO-DE-DADOS.md`) | `node scripts/check-migrations.js` | `backend` |
 | **Leitura tardia de evento (erro "reading 'value'")** | `node scripts/check-lazy-events.js` | `frontend` |
 | Menu lateral sem ícone repetido | `node scripts/check-menu-icons.js` | `frontend` |
 | Sem caixas do navegador (`confirm`, `alert`, `prompt`): use `components/ConfirmDialog` | `node scripts/check-native-dialogs.js` | `frontend` |
