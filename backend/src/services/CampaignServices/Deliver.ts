@@ -44,7 +44,8 @@ export const deliverStep = async (opts: {
     body: sentText,
     mediaUrl: viaTemplate ? undefined : step.mediaUrl,
     template,
-    choices: tapped.choices
+    choices: tapped.choices,
+    campaign: true
   });
   return sentText;
 };

@@ -492,6 +492,7 @@ const messages = {
         ERR_MESSAGING_WINDOW_CLOSED: "A janela de atendimento deste canal encerrou. No WhatsApp Cloud, use um template aprovado e autorizado pelo administrador.",
         ERR_OUTSIDE_BUSINESS_HOURS: "O envio automático está fora do horário de atendimento da conexão.",
         ERR_OUTBOUND_BUDGET: "O limite diário de envios ou do orçamento estimado foi atingido.",
+        ERR_QR_AUTO_DAILY_CAP: "Este número por QR Code chegou ao limite diário de mensagens automáticas. A conversa foi para a equipe e o automático volta amanhã.",
         ERR_OUTBOUND_MONTH_BUDGET: "O teto do mês do WhatsApp oficial seria passado. Ajuste o teto em Operação e custos ou espere o próximo mês.",
         ERR_CAMPAIGN_MARKETING_BLOCKED: "O modelo é de Marketing, que custa cerca de 9 vezes mais. Use um modelo de Utilidade ou libere Marketing em Operação e custos.",
         ERR_NOTICE_KIND: "Escolha o tipo do aviso.",

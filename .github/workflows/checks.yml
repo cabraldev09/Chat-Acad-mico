@@ -44,6 +44,9 @@ jobs:
       - name: Rotas por perfil (auditoria)
         working-directory: backend
         run: node scripts/audit-routes.js
+      - name: Migrações novas só acrescentam (sem remover coluna ou tabela)
+        working-directory: backend
+        run: node scripts/check-migrations.js
       - name: Testes de unidade (motor de análise, proposta, e-mails)
         working-directory: backend
         run: npx vitest run
