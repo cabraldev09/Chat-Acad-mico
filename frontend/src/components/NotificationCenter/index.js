@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useHistory } from "react-router-dom";
-import { AlertTriangle, BellRing, CheckCheck, Clock3, FileText, GraduationCap, Info, ListTodo, Users, Wallet, WifiOff } from "lucide-react";
+import { AlertTriangle, BellRing, CheckCheck, Clock3, FileText, GraduationCap, Info, ListTodo, TrendingUp, Users, Wallet, WifiOff } from "lucide-react";
 
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
@@ -17,11 +17,11 @@ const LEVEL = {
 // the icon says what it is about at a glance; the color says how urgent it is
 const KIND_ICON = {
   task_assigned: ListTodo, task_soon: Clock3, proposal_viewed: FileText, payment_paid: Wallet, budget: Wallet, safety_paused: WifiOff,
-  whatsapp: WifiOff, sla_soon: Clock3, unassigned: Users, training: GraduationCap, operation: AlertTriangle,
+  whatsapp: WifiOff, sla_soon: Clock3, unassigned: Users, training: GraduationCap, operation: AlertTriangle, weekly_coaching: TrendingUp,
 };
 // the kinds that already have their own pop-up elsewhere (no second pop-up for the same thing: the late lead had two cards, "Atenção"
-// and "Algo deu errado"), and the ones that only go to the bell (the daily line of forgotten conversations)
-const HAS_TOAST = new Set(["task_assigned", "ai_handoff", "budget", "onboarding_late", "sla_breached", "sla_escalated", "sla_forgotten"]);
+// and "Algo deu errado"), and the ones that only go to the bell (the daily line of forgotten conversations, the weekly training)
+const HAS_TOAST = new Set(["task_assigned", "ai_handoff", "budget", "onboarding_late", "sla_breached", "sla_escalated", "sla_forgotten", "weekly_coaching"]);
 
 const when = (iso) => {
   const d = new Date(iso);
