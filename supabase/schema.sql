@@ -2735,7 +2735,7 @@ CREATE TABLE public."Notifications" (
     kind character varying(40) NOT NULL,
     level character varying(10) DEFAULT 'info'::character varying NOT NULL,
     title character varying(160) NOT NULL,
-    body character varying(400),
+    body character varying(1000),
     link character varying(200),
     "dedupeKey" character varying(160),
     "readAt" timestamp with time zone,
@@ -8672,6 +8672,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000009-close-recovery-tasks.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270203000001-cost-per-enrollment.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000001-refresh-sessions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-longer.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
