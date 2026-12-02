@@ -1739,6 +1739,37 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);
       }
     });
+    await test("the Efí secrets are sealed: the coordination never reads them in Configurações nor writes them there, and the payment webhook still answers with its secret", async () => {
+      const put = await http.put("/payments/efi/settings", { clientId: "cid-e2e", clientSecret: "SEGREDO-EFI-NOVO" }, as(admin));
+      assert(put.status === 200, `efi settings ${put.status} ${JSON.stringify(put.data)}`);
+      try {
+        // stored sealed, never in plain text
+        const raw = sql(`SELECT value FROM Settings WHERE key = 'efi_client_secret'`);
+        assert(raw.startsWith("enc:v1:") && !raw.includes("SEGREDO"), "the Efí secret was stored in plain text");
+        // the generic list of settings: the coordination sees that it is set, never the value
+        const list = await http.get("/settings", as(coord));
+        assert(list.status === 200 && !JSON.stringify(list.data).includes("SEGREDO-EFI-NOVO"), "the coordination read the Efí secret");
+        // and cannot write any Efí setting through the generic route (they have their own screen, administrator only)
+        for (const key of ["efi_client_secret", "efi_webhook_secret", "efi_pix_key"]) {
+          assert((await http.put(`/settings/${key}`, { value: "x" }, as(coord))).status === 403, `the coordination wrote ${key}`);
+        }
+        // the administrator's screen shows it masked and the account still counts as configured (the client reads the sealed value)
+        const view = await http.get("/payments/efi/settings", as(admin));
+        assert(view.status === 200 && view.data.clientSecret && view.data.clientSecret !== "SEGREDO-EFI-NOVO" && view.data.bolixReady === true, `efi view ${JSON.stringify(view.data)}`);
+        // the secret of the webhook address is sealed too, and the Efí still reaches the webhook with it
+        const hook = String(view.data.webhookUrl).split("/").pop();
+        assert(hook && sql(`SELECT value FROM Settings WHERE key = 'efi_webhook_secret'`).startsWith("enc:v1:"), "the webhook secret was stored in plain text");
+        assert((await http.post("/webhooks/efi/segredo-errado", {})).status === 404, "a wrong webhook secret was accepted");
+        assert((await http.post(`/webhooks/efi/${hook}`, {})).status === 200, "the webhook refused its own secret");
+      } finally {
+        sql(`DELETE FROM Settings WHERE key IN ('efi_client_secret', 'efi_client_id')`);
+      }
+    });
+    await test("the cap of the month of the official WhatsApp shown in Configurações is the one the sends apply: not saved means no cap (it showed US$ 148 that no send respected)", async () => {
+      sql(`DELETE FROM Settings WHERE key = 'outbound_monthly_usd'`);
+      const cfg = await http.get("/operations/config", as(admin));
+      assert(cfg.status === 200 && cfg.data.outbound_monthly_usd === "0", `default cap shown ${JSON.stringify(cfg.data.outbound_monthly_usd)}`);
+    });
     await test("the team counted as one: a conversation two consultants answered is one attendance and one person for the team (the sum of each one counted it twice)", async () => {
       const total = async () => (await A(admin, "/analytics/team?range=today")).data;
       const before = await total();

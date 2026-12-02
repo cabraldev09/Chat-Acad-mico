@@ -9,6 +9,7 @@ import Payment from "../models/Payment";
 import AppError from "../errors/AppError";
 import { getPublicUrl } from "../helpers/PublicUrl";
 import { getSetting, setSetting } from "../helpers/AppSettings";
+import { getSecretSetting, setSecretSetting } from "../helpers/SecretSettings";
 import { isMasked, maskSecret } from "../helpers/Secrets";
 import { logger } from "../utils/logger";
 import * as Efi from "../services/PaymentServices/EfiClient";
@@ -64,7 +65,7 @@ export const putSettings = async (req: Request, res: Response): Promise<Response
   const b = req.body;
   if (b.env) await setSetting("efi_env", b.env === "production" ? "production" : "sandbox");
   if (typeof b.clientId === "string") await setSetting("efi_client_id", b.clientId.trim());
-  if (typeof b.clientSecret === "string" && !isMasked(b.clientSecret)) await setSetting("efi_client_secret", b.clientSecret.trim());
+  if (typeof b.clientSecret === "string" && !isMasked(b.clientSecret)) await setSecretSetting("efi_client_secret", b.clientSecret.trim());
   if (typeof b.pixKey === "string") await setSetting("efi_pix_key", b.pixKey.trim());
   if (b.expiryMinutes !== undefined) await setSetting("efi_expiry_min", String(Math.max(5, Math.min(10080, Number(b.expiryMinutes) || 1440))));
   if (b.moveStageId !== undefined) {
@@ -168,7 +169,7 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
 
 // ------------------------------------------------------------------- webhook
 export const efiWebhook = async (req: Request, res: Response): Promise<Response> => {
-  if (!safeEqual(req.params.secret, await getSetting("efi_webhook_secret", ""))) return res.sendStatus(404);
+  if (!safeEqual(req.params.secret, await getSecretSetting("efi_webhook_secret", ""))) return res.sendStatus(404);
   res.sendStatus(200); // Efí retries on slow answers; process after acknowledging
 
   const items: any[] = Array.isArray(req.body?.pix) ? req.body.pix : [];
@@ -190,7 +191,7 @@ export const efiWebhook = async (req: Request, res: Response): Promise<Response>
 // Efí Cobranças (boleto/Bolix) posts `notification=<token>`; the token only says "something changed":
 // the charges it names are re-read from Efí before anything is marked as paid
 export const efiBilletWebhook = async (req: Request, res: Response): Promise<Response> => {
-  if (!safeEqual(req.params.secret, await getSetting("efi_webhook_secret", ""))) return res.sendStatus(404);
+  if (!safeEqual(req.params.secret, await getSecretSetting("efi_webhook_secret", ""))) return res.sendStatus(404);
   res.sendStatus(200);
   try {
     const token = String(req.body?.notification || "");

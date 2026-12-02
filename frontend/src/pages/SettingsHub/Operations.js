@@ -159,7 +159,7 @@ export default function Operations({ part = "acompanhamento" }) {
           </SetCard>
         )}
         {admin && month.length > 0 && (
-          <SetCard title="Teto do mês" sub={`Campanha que passaria do teto não começa, e os envios pagos param até o mês seguinte. A gestão é avisada aos 80%.${brl ? ` O teto do WhatsApp equivale a cerca de ${brl}.` : ""}`}>
+          <SetCard title="Teto do mês" sub={`Campanha que passaria do teto não começa, e os envios pagos param até o mês seguinte. A gestão é avisada aos 80%. 0 deixa sem teto.${Number(settings.outbound_monthly_usd) > 0 ? (brl ? ` O teto do WhatsApp equivale a cerca de ${brl}.` : "") : " Hoje o WhatsApp oficial está sem teto."}`}>
             {numbers(MONTH_FIELDS)}
             <FormControlLabel style={{ margin: 0 }} control={<Switch color="primary" checked={settings.outbound_allow_marketing === "true"} onChange={(e) => { const v = String(e.target.checked); setSettings((cur) => ({ ...cur, outbound_allow_marketing: v })); }} />}
               label="Permitir modelos de Marketing em campanhas (cerca de 9 vezes o preço de Utilidade)" />

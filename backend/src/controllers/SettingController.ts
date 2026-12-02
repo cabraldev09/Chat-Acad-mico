@@ -38,6 +38,8 @@ export const update = async (
   if (key === "userApiToken" && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the retention of conversations and voice notes deletes content: only through its own route (administrator, validated days)
   if (key.startsWith("retention_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the account of the charges (Efí) is set only on its own screen, by the administrator (Configurações, Pagamentos)
+  if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
   const { value } = req.body;
 
   const setting = await UpdateSettingService({

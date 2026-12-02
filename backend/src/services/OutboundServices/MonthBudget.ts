@@ -17,7 +17,7 @@ export const monthBudget = async (): Promise<MonthBudget> => {
   const since = monthStartApp();
   const where = { createdAt: { [Op.gte]: since }, status: { [Op.in]: ["sending", "sent", "uncertain"] }, channel: "whatsapp_cloud" } as any;
   const [capRaw, rateRaw, cats, nums, answers] = await Promise.all([
-    getSetting("outbound_monthly_usd", "148"), getSetting("outbound_usd_brl", "5.40"),
+    getSetting("outbound_monthly_usd", "0"), getSetting("outbound_usd_brl", "5.40"),
     OutboundDelivery.findAll({ where, attributes: ["category", [fn("COUNT", col("id")), "messages"], [fn("SUM", col("estimatedUsd")), "usd"]], group: ["category"], raw: true }) as any,
     OutboundDelivery.findAll({ where, attributes: ["whatsappId", [fn("COUNT", col("id")), "messages"], [fn("SUM", col("estimatedUsd")), "usd"]], group: ["whatsappId"], raw: true }) as any,
     OutboundDelivery.findAll({ where: { ...where, category: "SERVICE" }, attributes: ["whatsappId", [fn("COUNT", col("id")), "messages"]], group: ["whatsappId"], raw: true }) as any
