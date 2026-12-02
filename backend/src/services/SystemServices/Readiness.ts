@@ -65,6 +65,15 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   const mail = await mailConfigured().catch(() => false);
   add("mail", "E-mail de envio", !!mail, "recommended", mail ? "Configurado." : "Sem e-mail, alertas e acessos não chegam por e-mail.", "Configurações → E-mail");
 
+  // a cap of the AI spending: without one, a loop or a flood of messages is only noticed on the bill
+  const [aiDay, aiMonth] = await Promise.all([getSetting("ai_daily_usd_cap", "0"), getSetting("ai_monthly_budget_usd", "0")]);
+  const aiCapped = Number(aiDay) > 0 || Number(aiMonth) > 0;
+  add("ai_cap", "Teto de gasto da IA", aiCapped, "recommended", aiCapped ? "Definido: a gestão é avisada aos 80% e a IA para ao chegar no teto." : "Sem teto, um excesso de mensagens só aparece na fatura.", "Configurações → Limites e orçamento");
+
+  // errors of the server reported to Sentry (an e-mail when something breaks), besides the log of the server
+  const sentry = !!process.env.SENTRY_DSN;
+  add("errors", "Aviso de erros do servidor", sentry, "recommended", sentry ? "Ligado: os erros do servidor chegam por e-mail (Sentry)." : "Sem o Sentry, um erro do servidor só fica no registro do servidor. Veja docs/VPS-HOSTINGER.md, \"Monitor e alertas\".", "Servidor → .env (SENTRY_DSN)");
+
   const hours = await getSetting("business_hours", "");
   let hoursOn = false;
   try { hoursOn = !!JSON.parse(hours || "{}").enabled; } catch { hoursOn = false; }

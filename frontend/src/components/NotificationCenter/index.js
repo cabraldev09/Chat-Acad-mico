@@ -17,7 +17,7 @@ const LEVEL = {
 // the icon says what it is about at a glance; the color says how urgent it is
 const KIND_ICON = {
   task_assigned: ListTodo, task_soon: Clock3, proposal_viewed: FileText, payment_paid: Wallet, budget: Wallet, safety_paused: WifiOff,
-  whatsapp: WifiOff, sla_soon: Clock3, unassigned: Users, training: GraduationCap,
+  whatsapp: WifiOff, sla_soon: Clock3, unassigned: Users, training: GraduationCap, operation: AlertTriangle,
 };
 // the kinds that already have their own pop-up elsewhere (no second pop-up for the same thing: the late lead had two cards, "Atenção"
 // and "Algo deu errado"), and the ones that only go to the bell (the daily line of forgotten conversations)
