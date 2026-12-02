@@ -4,6 +4,7 @@ import { Op } from "sequelize";
 import AppError from "../errors/AppError";
 import { dayBounds } from "../helpers/AppTime";
 import Lead from "../models/Lead";
+import LeadStage from "../models/LeadStage";
 import { crmPolosOf } from "../middleware/scope";
 import { readingSettings, readingsSummary, saveReadingSettings } from "../services/ReadingServices/Queue";
 import { outcomeSummary } from "../services/ReadingServices/Outcome";
@@ -39,8 +40,26 @@ export const runNow = async (_req: Request, res: Response): Promise<Response> =>
   const imported = await enqueueImported();
   const outcomes = await enqueueOutcomes();
   const run = await runLocalReadings();
-  // the same daily check of the worker: who is unanswered for 7 days goes to "Parados"
-  const { markStalled } = await import("../services/ReadingServices/Stalled");
-  const stalled = await markStalled();
-  return res.json({ queued: { imported, outcomes }, ...run, stalled, summary: await readingsSummary() });
+  return res.json({ queued: { imported, outcomes }, ...run, summary: await readingsSummary() });
+};
+
+// "Não é matrícula" (Tarefas): the enrollment the reading of a conversation suggested did not happen. The lead goes back to the funnel
+// (follow-up, else the first open column), what the reading left on it is undone and the task to confirm closes with it.
+const CONFIRM_STAGE = "Matrícula a confirmar";
+export const notEnrollment = async (req: Request, res: Response): Promise<Response> => {
+  const lead = await Lead.findByPk(Number(req.params.id));
+  if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
+  const { addActivity, changeStage } = await import("../services/CrmServices/LeadCore");
+  const me = Number(req.user.id);
+  const stage = await LeadStage.findByPk(lead.stageId);
+  if (!stage || stage.type !== "open" || stage.name === CONFIRM_STAGE) {
+    const { resolveStage } = await import("../services/CommercialServices/Pipeline");
+    const target = (await resolveStage("follow_up")) || (await resolveStage("in_service"));
+    const first = target ? await LeadStage.findByPk(target) : await LeadStage.findOne({ where: { type: "open" }, order: [["position", "ASC"]] });
+    if (first) await changeStage(lead.id, first.id, me);
+  }
+  const { undoReadingTraces } = await import("../services/ReadingServices/ImportedLeads");
+  await undoReadingTraces(lead);
+  await addActivity(lead.id, me, "system", "A matrícula que a leitura da conversa sugeriu não se confirmou: o lead voltou ao funil.");
+  return res.json({ ok: true });
 };

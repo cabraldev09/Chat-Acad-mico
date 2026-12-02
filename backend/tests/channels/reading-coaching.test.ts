@@ -133,7 +133,7 @@ describe("leitura das conversas: o resumo por consultor", () => {
     expect(c.sentGrade).toEqual({ pct: null, yes: 0, n: 0 });
   });
 
-  it("no máximo 3 leads de exemplo por ponto; o motivo segue o da Recuperação", () => {
+  it("no máximo 3 leads de exemplo por ponto; o motivo segue o agrupamento dos motivos de perda", () => {
     const rows = [1, 2, 3, 4, 5].map(id => readRowOf(1, id, kept("desistiu", ev({ melhorar: ["ortografia"] }), { objection: "concorrente" }), false)) as any[];
     const c = coachingOf(1, "Caio", rows);
     expect(c.improve[0]).toMatchObject({ code: "ortografia", n: 5, leadIds: [1, 2, 3] });

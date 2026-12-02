@@ -19,11 +19,9 @@ export const IMPORT_SOURCE = "WhatsApp do consultor";
 const LOOKBACK_DAYS = Number(process.env.READING_IMPORT_LOOKBACK_DAYS || 30);
 // a conversation that goes on (not a copy of the phone) is read once, after this time with no new message: it has settled
 const SETTLED_HOURS = Number(process.env.READING_SETTLED_HOURS || 24);
-// a lead still deciding whose last message was the consultant's, with no answer for these days, goes to Recuperação as stalled
-export const STALLED_DAYS = Number(process.env.READING_STALLED_DAYS || 7);
+// a lead still deciding whose last message was the consultant's, with no answer for these days, is counted as one to follow up
+const STALLED_DAYS = Number(process.env.READING_STALLED_DAYS || 7);
 const CONFIRM_STAGE = "Matrícula a confirmar";
-// the reason of "Parados" in Recuperação: the person stopped answering
-export const STALLED_REASON = "Parou de responder";
 
 const rows = async (sql: string, replacements: Record<string, any>): Promise<any[]> =>
   (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
@@ -82,7 +80,7 @@ export const enqueueImported = async (whatsappId?: number | null): Promise<numbe
   return added;
 };
 
-// "Ler de novo" (CRM, Recuperação) and the workflow "Reler as conversas de um número": the readings of the copied conversations of a number
+// The workflow "Reler as conversas de um número": the readings of the copied conversations of a number
 // are reset and put back in the queue, to be read with the current rules (the worker reads them in its next round). What a new reading
 // finds replaces what the old one left. Returns how many went to the queue.
 export const rereadNumber = async (whatsappId: number): Promise<number> => {
@@ -159,7 +157,7 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
           : answer.contactType === "equipe" || answer.contactType === "parceiro"
           ? "A leitura do WhatsApp indicou que esta conversa é com alguém da equipe ou parceiro (fala de outra pessoa): saiu do funil."
           : "A leitura do WhatsApp indicou que esta conversa não é de alguém interessado em estudar: saiu do funil.", ticketId);
-      // what an earlier reading made for it goes away: the enrollment to confirm, its task, the place in Recuperação
+      // what an earlier reading made for it goes away: the enrollment to confirm and its task
       await undoReadingTraces(lead);
     }
     return { action: "nao_lead", leadId: lead ? lead.id : null };
@@ -216,11 +214,11 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     // conversation shows still deciding goes back to the journey
     const inSituation = ["no_response", "follow_up"].includes(String(keyOfStage(map, current?.id)));
     if (to && (!current || current.type !== "open" || inSituation || to.position > current.position)) await changeStage(lead.id, to.id, null).catch(err => logger.warn(`Leitura: etapa do lead ${lead!.id}: ${err}`));
-    // still deciding, but the last word was the consultant's and nobody answered for days: it goes to Recuperação as stalled
+    // still deciding, but the last word was the consultant's and nobody answered for days: counted as one to follow up (the result of the
+    // reading; nothing else is written on the lead)
     const [last] = await rows(`SELECT m.fromMe, m.createdAt FROM Messages m WHERE m.ticketId = :ticketId ORDER BY m.createdAt DESC, m.id DESC LIMIT 1`, { ticketId });
     const quietDays = last ? (Date.now() - new Date(last.createdAt).getTime()) / 864e5 : 0;
-    if (last && (last.fromMe === true || last.fromMe === 1 || last.fromMe === "1" || last.fromMe === "t") && quietDays >= STALLED_DAYS && !lead.recoveryState) {
-      await lead.update({ recoveryState: "aberta", recoveryAt: new Date(), recoveryReason: STALLED_REASON, recoveryObjection: answer.objection || null } as any);
+    if (last && (last.fromMe === true || last.fromMe === 1 || last.fromMe === "1" || last.fromMe === "t") && quietDays >= STALLED_DAYS) {
       return { action: "recuperar", leadId: lead.id };
     }
     return { action: "andamento", leadId: lead.id };
@@ -259,7 +257,7 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     return { action: "confirmar", leadId: lead.id };
   }
 
-  // stopped answering, or gave up: the column of the funnel, and the lead goes to "Recuperação" with the reason
+  // stopped answering, or gave up: the column of the funnel (and the reason of the loss)
   const reason = lostReasonFor(answer.objection, answer.situation);
   if (answer.situation === "sem_resposta") {
     const target = await resolveStage("no_response");
@@ -268,19 +266,11 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     const target = await resolveStage("no_interest");
     if (target && (!current || current.id !== target)) await changeStage(lead.id, target, null, { lostReason: reason, lostNote: answer.reason || undefined }).catch(() => undefined);
   }
-  // who stopped answering is in "Parados" (the reason the model wrote goes with what was left pending); who gave up keeps the reason
-  const stalled = answer.situation === "sem_resposta";
-  await lead.update({
-    recoveryState: "aberta", recoveryAt: new Date(),
-    recoveryReason: stalled ? STALLED_REASON : (answer.reason || reason).slice(0, 160),
-    ...(stalled && answer.reason ? { recoveryPending: [answer.reason, lead.recoveryPending].filter(Boolean).join(" ").slice(0, 400) } : {}),
-    recoveryObjection: answer.objection || null
-  } as any);
   return { action: "recuperar", leadId: lead.id };
 };
 
-// what a reading left on a lead that turned out not to be one (or not enrolled): the suggested enrollment, the task to confirm it, the place
-// in "Recuperação" and the column "Matrícula a confirmar" (back to the first open column)
+// what a reading left on a lead that turned out not to be one (or not enrolled): the suggested enrollment, the task to confirm it, an old
+// mark of the former Recuperação screen and the column "Matrícula a confirmar" (back to the first open column)
 export const undoReadingTraces = async (lead: Lead): Promise<void> => {
   // the lead may have moved already (Não é matrícula moves it first): read what it is now
   await lead.reload();

@@ -1,6 +1,6 @@
-# Rotas da API (634)
+# Rotas da API (629)
 
-Públicas: 40 · logado (qualquer perfil): 345 · gestão: 185 · admin: 52
+Públicas: 40 · logado (qualquer perfil): 342 · gestão: 184 · admin: 51
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -230,8 +230,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
-- POST /crm/recovery/reread → salesStaff
-- POST /leads/:id/recovery → canAccessLead
+- POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
 - POST /retention/run → loadCrmPolos, isRetentionOperator
 - POST /retention/contact/:leadId → loadCrmPolos

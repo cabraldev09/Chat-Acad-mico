@@ -49,7 +49,6 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
 import SendReleaseDialog, { QuotaLine } from "../../components/SendRelease";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import OfferEditor, { emptyOffer, offerIn, offerOut } from "./OfferEditor";
 
 const useStyles = makeStyles((theme) => ({
   body: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 },
@@ -627,7 +626,6 @@ const Campaigns = () => {
             wizard={[
               { title: "Público", hint: "Dê um nome, diga para que serve o disparo e escolha quem recebe. Dá para criar a lista aqui mesmo.", fields: ["name", "objective", "contactListId"] },
               { title: "Mensagem", hint: "Na API oficial, quem nunca respondeu só recebe por um modelo aprovado pela Meta.", fields: ["whatsappId", "template", "steps"] },
-              // the "Oferta" step (recovery campaigns) left the form with Recuperação; a campaign that already has an offer keeps it when edited
               { title: "Envio", hint: "O ritmo protege o número. Sem data, a campanha espera você clicar em Iniciar. Escolha quem atende quem responder: a equipe, um bot ou um agente de IA.", fields: ["pace", "responder", "replyWhatsappId", "scheduledAt"] },
               { title: "Revisar", fields: [], review: (payload) => <DraftReview payload={payload} lists={lists} connections={connections} bots={bots} agents={agents || []} /> },
             ]}
@@ -636,7 +634,6 @@ const Campaigns = () => {
             mapIn={(row) => ({
               ...row,
               pace: paceOf(row),
-              offer: offerIn(row),
               responder: replyIn(row),
               replyWhatsappId: row.replyWhatsappId || "",
               template: { name: row.templateName || "", language: row.templateLanguage || "pt_BR", body: row.templateBody || "", params: (() => { try { return JSON.parse(row.templateParams || "[]"); } catch (e) { return []; } })() },
@@ -646,7 +643,7 @@ const Campaigns = () => {
             })}
             mapOut={(payload) => {
               const steps = (payload.steps || []).map(({ mediaName, ...st }) => st);
-              const { pace, template, offer, responder, flowId, ...rest } = payload;
+              const { pace, template, responder, flowId, ...rest } = payload;
               const p = pace || PACES.normal;
               const t = template || {};
               return {
@@ -654,7 +651,6 @@ const Campaigns = () => {
                 ...replyOut(responder), replyWhatsappId: tutor ? undefined : rest.replyWhatsappId || null,
                 intervalMin: p.intervalMin, intervalMax: p.intervalMax, batchSize: p.batchSize, batchPause: p.batchPause,
                 templateName: t.name || null, templateLanguage: t.language || "pt_BR", templateBody: t.body || null, templateParams: JSON.stringify(t.params || []),
-                ...offerOut(offer, isManager(user)),
               };
             }}
             emptyText="Nenhuma campanha ainda. Clique em Nova campanha: você pode criar a lista de contatos dentro do formulário."
@@ -701,7 +697,6 @@ const Campaigns = () => {
                   />
                 ),
               },
-              { name: "offer", type: "custom", label: "Oferta", default: emptyOffer(), render: (value, setValue, values) => <OfferEditor value={value} setValue={setValue} contactListId={values.contactListId} /> },
               {
                 name: "responder",
                 type: "custom",

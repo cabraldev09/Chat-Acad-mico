@@ -538,7 +538,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const reacted = mkTicket({ owner: ids.joao }); lastFrom(reacted, "", "3 hours", "reaction");
       // "ok, e o valor?" still waits (a question after the ok)
       const okq = mkTicket({ owner: ids.joao }); lastFrom(okq, "ok, e o valor?", "30 minutes");
-      // a lost lead who writes again after the loss (came back, answered a recovery) waits; a lost lead who wrote before the loss does not
+      // a lost lead who writes again after the loss (came back, wrote again) waits; a lost lead who wrote before the loss does not
       const lost = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`).split("\n")[0];
       const back = mkTicket({ owner: ids.joao }); lastFrom(back, "Mudei de ideia, ainda dá tempo?", "20 minutes");
       sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, contactId, isHistorical, lostAt, createdAt, updatedAt) VALUES ('Lead ER volta', '55698${back.ticketId}', 'WhatsApp', ${lost}, ${ids.joao}, ${back.contactId}, false, NOW() - INTERVAL '2 days', NOW(), NOW())`);

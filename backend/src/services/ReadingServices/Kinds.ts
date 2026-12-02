@@ -317,7 +317,7 @@ export const hasSalesSignal = (texts: string[], courseNames: string[] = []): boo
 };
 
 // ------------------------------------------------------------------------------------------------ as quatro situações
-// What the consultant does with each lead the reading found (the notice after the copy and the filter of Recuperação):
+// What the consultant does with each lead the reading found (the notice after the copy):
 //  - perdido: gave up;
 //  - esquecido: the client spoke last and nobody answered;
 //  - qualificado: in progress, at "qualified" or further;

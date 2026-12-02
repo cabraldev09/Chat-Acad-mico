@@ -29,7 +29,6 @@ const q = async (title, sql) => {
   await q("números QR (dono, cópia)", `SELECT id, status, ("ownerId" IS NOT NULL) AS tem_dono, "historyImportedAt" IS NOT NULL AS copiado, to_char("historyImportedAt", 'DD/MM HH24:MI') AS quando, "historyReport" FROM "Whatsapps" WHERE channel = 'whatsapp' ORDER BY id`);
   await q("conversas copiadas por número", `SELECT t."whatsappId" AS wa, COUNT(*) AS conversas, COUNT(*) FILTER (WHERE t."lastMessageAt" > now() - interval '90 days') AS ultimos_90, COUNT(*) FILTER (WHERE t."isGroup") AS grupos FROM "Tickets" t WHERE t."isHistorical" = true GROUP BY 1 ORDER BY 1`);
   await q("configurações da leitura", `SELECT key, value FROM "Settings" WHERE key LIKE 'readings_%' OR key IN ('whatsapp_copy_enabled')`);
-  await q("leads na recuperação", `SELECT "recoveryState", ("poloId" IS NULL) AS sem_polo, COUNT(*) AS n FROM "Leads" WHERE "recoveryState" IS NOT NULL GROUP BY 1,2`);
   await q("agentes de IA", `SELECT id, provider, active, ("apiKey" IS NOT NULL AND "apiKey" <> '') AS chave_propria FROM "AiAgents" ORDER BY id`);
   try {
     const { auditorAccess } = require("/app/backend/dist/services/TutoriaServices/Issues");

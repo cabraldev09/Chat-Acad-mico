@@ -138,7 +138,7 @@ class Lead extends Model<Lead> {
   @Column(DataType.TEXT)
   lostNote: string;
 
-  // "Recuperação": a lead to try again (aberta), one that went back to the funnel (voltou) or one the team gave up on (descartada)
+  // legacy of the former "Recuperação" screen (removed 01/12/2026): kept only so the columns stay mapped; nothing writes them any more
   @Column
   recoveryState: string;
 

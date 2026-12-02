@@ -1,13 +1,13 @@
 # Continuar o plano (passagem de trabalho entre sessões do Claude)
 
-Atualizado em 23/11/2026. Este arquivo existe para que outra sessão ou conta do Claude continue de onde a anterior parou, sem depender do histórico do chat.
+Atualizado em 02/12/2026. Este arquivo existe para que outra sessão ou conta do Claude continue de onde a anterior parou, sem depender do histórico do chat.
 
 ## 1. Onde está o código
 
 | O quê | Onde |
 |---|---|
-| Já no `main` e no servidor | Até o #138 (velocidade, universidades, estatísticas numa tela principal) |
-| Painéis remodelados (Estatísticas, Meu desempenho, Painel do CRM, Captação) | Branch `claude/lucid-hopper-jiqt51`: kit `frontend/src/components/peak`, posição do consultor na equipe, estados de carregando e erro em Metas e Matrículas, correções de estabilidade. Detalhes em `docs/ANALYTICS.md` |
+| Já no `main` e no servidor | Até o #285 (limpeza para a equipe, copiloto, campanhas com IA e outro número, metas por mês, tarefas, segredo da Efí protegido). A lista de cada PR está no histórico do GitHub |
+| Guias | `docs/IMPLANTACAO.md` (colocar a equipe no sistema) e `docs/MIGRACAO.md` (trocar de servidor ou de banco) |
 
 ## 2. O que já foi feito e o que falta
 
@@ -18,19 +18,16 @@ Falta, em ordem:
 - **Universidades:** as próximas etapas de `docs/UNIVERSIDADES.md` (configurações próprias por universidade, polos que servem
   várias universidades, logo nos e-mails e portais, filtro em Metas, Campanhas e Custos).
 - **Fluxos:** os gatilhos `datetime` e `field.changed` (`backend/src/services/FlowServices/Events.ts`), hoje "Em breve".
-- **Painéis:** levar o kit `components/peak` para Atendimento (`pages/Reports`), Tutoria e Polos e metas, que ainda usam os
-  cartões antigos.
+- **Painéis:** levar o kit `components/peak` para Polos e metas (`pages/PoloGoals`, `pages/Goals`); Atendimento e Tutoria já usam.
 - **Servidor (precisa do aval do usuário):** pool do banco com 4 conexões (`DATABASE_URL_POOL`), limite de processamento
   simultâneo dos webhooks da Meta, migração separada do início da API no deploy, cópia externa obrigatória do backup, versão fixa
   do Chromium na imagem.
 - **Do usuário:** trocar a chave de serviço do Supabase que foi exposta; cancelar a VPS antiga.
 
 ## 3. Decisões do usuário (21/11)
-- **OpenBot (openbot.run):** investigado e não usado.
-  - É um aplicativo de computador que roda o Codex/Claude com o login da assinatura.
-  - Não tem uma API que devolva a resposta ao servidor.
-  - A licença é PolyForm Noncommercial e o WhatsApp dele é não oficial.
-  - O processo comercial usa a chave de API da OpenAI (agente com provider `openai`).
+- **OpenBot:** em 21/11 foi investigado e não usado como agente. Em 26/11 o dono decidiu que ele **lê as conversas pela API**
+  (`GET /api/v1/leituras`, texto pseudonimizado; veja `docs/API-V1.md` e o `AGENTS.md`). O processo comercial continua com a chave de API
+  da OpenAI (agente com provider `openai`).
 - **A IA pode ler as conversas dos consultores** uma vez por dia, sem CPF, telefone e nomes, com teto de gasto.
 - **Estatísticas:** um painel novo no lugar, com as telas repetidas virando abas.
 

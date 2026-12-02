@@ -178,7 +178,7 @@ As leituras são de três tipos:
 - O texto não é guardado no sistema.
 
 **Responder:** `POST /api/v1/leituras/:id` com `{"resposta": {...}, "modelo": "nome do modelo"}`, onde a resposta é o JSON que `instrucoes` pede.
-- A resposta passa pela mesma validação e faz o mesmo que a resposta da IA do sistema: lead no funil com o resumo, matrícula com o RGM, "Matrícula a confirmar", Recuperação.
+- A resposta passa pela mesma validação e faz o mesmo que a resposta da IA do sistema: lead no funil com o resumo, "Matrícula a confirmar" com o RGM sugerido (a leitura nunca matricula), etapa e motivo de perda.
 - Respostas de erro:
   - `422 ERR_READING_BAD_ANSWER`: a resposta está fora do formato; a leitura volta para a fila e, depois de 3 tentativas, é descartada;
   - `409 ERR_READING_NOT_CLAIMED`: a reserva venceu ou é de outro token;

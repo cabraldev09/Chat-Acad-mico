@@ -72,7 +72,7 @@ Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em 
 - **Progresso:** o topo de Conversas e a tela Conexões mostram "Trazendo as conversas do WhatsApp: 120 de 340".
 - **De novo:** o botão "Copiar conversas" de Conexões refaz a cópia. O que já está aqui não se repete.
 
-## Depois da cópia: a leitura das conversas e a Recuperação
+## Depois da cópia: a leitura das conversas
 A cópia ao conectar traz só os **últimos 90 dias** (configuração `whatsapp_copy_days`; 0 = tudo): conversas sem mensagem nesse prazo
 ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da cópia diz quantas
 ficaram de fora por serem antigas.
@@ -131,31 +131,26 @@ O que vira no CRM:
   - o lead fica com o dono do número, na etapa que a conversa mostra (só para frente), com o resumo e o próximo passo;
   - a leitura não muda as datas que o lead já tem (criação, matrícula, perda); só preenche o que está vazio;
   - não entra em "Novos para conferir";
-  - se a última mensagem foi do consultor há 7 dias ou mais, sem resposta, vai para Recuperação, aba **Parados**.
-- **Parados sem nova leitura:** uma vez por dia (e também em "Ler agora"), todo lead em andamento cuja última mensagem foi da equipe
-  há 7 dias ou mais (até 90) vai para Parados; quando a pessoa escreve qualquer coisa depois, sai sozinho (`services/ReadingServices/Stalled.ts`).
-  - Ficam de fora: colegas (`isStaff`), contatos pessoais, canais, listas de transmissão (`noReply`), "Matrícula a confirmar", matriculados e históricos.
-  - Quem saiu ("voltou") não volta a Parados sozinho, nem que pare de novo.
-  - Uma campanha enviada a leads em andamento conta como a última palavra da equipe: quem não responder em 7 dias vai para Parados.
+  - se a última mensagem foi do consultor há 7 dias ou mais, sem resposta, conta como **pronto para follow-up** no resultado da leitura.
 - **Matriculado:** a leitura **nunca matricula** ninguém, porque qualquer pessoa pode escrever "RGM 123" na conversa.
   - O lead vai para a coluna "Matrícula a confirmar", com a tarefa "Confirmar a matrícula" para o dono.
   - Se a conversa tiver um RGM (lido no código, nunca pela IA), ele aparece só como sugestão (`rgmSuggested`), com a data da mensagem que
     cita a matrícula (`enrolledAtSuggested`) e o polo citado, se o lead não tiver um.
-  - Em Recuperação, aba **Matrículas a confirmar**: "Confirmar matrícula" abre a tela de matrícula já com o RGM; "Não é matrícula" devolve ao funil.
+  - Em **Tarefas**, a tarefa "Confirmar a matrícula" tem dois botões: "Confirmar matrícula" abre a tela de matrícula já com o RGM;
+    "Não é matrícula" (`POST /leads/:id/not-enrollment`) devolve o lead ao funil, apaga a sugestão e fecha a tarefa.
   - Uma pessoa confirma pela tela de matrícula, com o comprovante. Até lá, nada conta em Matrículas nem em Metas.
-- **Parou de responder ou desistiu:** vai para "Sem resposta" ou "Sem interesse", com o motivo, e para **CRM, Recuperação**.
-  - Em Recuperação, o consultor vê os dele e a gestão vê os do seu polo (e os sem polo dos consultores do seu polo), com o motivo, a
-    objeção, o resumo, **onde parou**, **o que ficou pendente** e **o que melhorar no atendimento** (frases curtas da leitura, sem dados pessoais).
-  - Os botões são "Retomar" / "Voltar ao funil" e "Não recuperar".
-- **Situação da leitura:** a gestão vê no topo da Recuperação quantas foram lidas, quantas estão na fila e, se parou, por quê (sem chave
-  de IA, desligada) e quantos números não têm dono. Sem chave de IA, a gestão recebe um aviso por dia no sino.
+- **Parou de responder ou desistiu:** vai para "Sem resposta" ou "Sem interesse", com o motivo de perda. O resumo e o próximo passo ficam no
+  histórico do lead.
+- **Situação da leitura:** Integrações, "Leituras das conversas", mostra quantas foram lidas e quantas estão na fila. Sem chave de IA, a
+  leitura para; o aviso no sino só existe com os avisos da leitura ligados (veja abaixo).
 - **Situações** (`categoryOf`, guardada no resultado de cada leitura): **esquecido** (o cliente falou por último e ninguém respondeu),
-  **qualificado** (em andamento, qualificado ou com proposta), **pronto para follow-up** (o consultor falou por último; parado há 7 dias vai
-  para Parados) e **perdido** (desistiu).
-  - Recuperação ganha as abas **Esquecidos** e **Qualificados**, com leads ainda abertos no funil (sem campanha nem "Voltar ao funil": o
-    consultor abre o lead e responde). Mesmo escopo das outras abas: o consultor vê os dele, a coordenação os dos seus polos.
-- **Um aviso só** ao dono do número e à gestão do polo, quando a leitura termina: "Leitura do WhatsApp: 40 leads (8 qualificados,
-  12 prontos para follow-up, 5 esquecidos, 9 perdidos, 6 matrículas a confirmar)". Se nenhuma conversa era de venda, não há aviso.
+  **qualificado** (em andamento, qualificado ou com proposta), **pronto para follow-up** (o consultor falou por último) e **perdido** (desistiu).
+- **Avisos no sino: desligados por padrão** (decisão do dono, 01/12; configuração `readings_notices`). Ligados, há um aviso só ao dono do
+  número e à gestão do polo quando a leitura termina ("Leitura do WhatsApp: 40 leads (8 qualificados, 12 prontos para follow-up,
+  5 esquecidos, 9 perdidos, 6 matrículas a confirmar)") e um aviso por dia se faltar a chave de IA.
+
+A antiga tela **Recuperação** (abas Parados, Esquecidos, Qualificados e Matrículas a confirmar, "Ler de novo", campanha com oferta) saiu do
+sistema em 01/12. As matrículas a confirmar ficam na coluna do funil e em Tarefas; reler um número é pelo workflow acima.
 
 ### A avaliação do consultor (na mesma leitura)
 A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consultor atendeu. Não há uma segunda chamada à IA. Vale só para leads; colega, amigo e conversa curta não são avaliados.
@@ -175,14 +170,13 @@ A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consulto
 
 Onde aparece (`GET /analytics/reading-coaching?from&to&userId`, padrão: últimos 90 dias pela última mensagem da conversa; `services/ReadingServices/Coaching.ts`):
 - **Meu desempenho**, bloco "Como você atende (leitura das conversas)": as notas em barras, as porcentagens, os 3 pontos a melhorar com o que
-  fazer e os leads de exemplo, e os motivos de não ter convertido (agrupados como na Recuperação). O consultor só recebe os próprios números,
+  fazer e os leads de exemplo, e os motivos de não ter convertido (agrupados pelos motivos de perda). O consultor só recebe os próprios números,
   seja qual for o `userId` pedido.
 - **Estatísticas › Treinamento**, "Como cada consultor atende": uma linha por consultor, com ordenação por coluna (no celular, um cartão por
   consultor); um clique abre os detalhes. A administração vê todos; a coordenação, só os consultores dos seus polos (a mesma regra de
   Estatísticas). Consultor fora dos polos da coordenação dá 403.
-- **Recuperação:** os pontos a melhorar da última leitura do lead aparecem como etiquetas ao lado de "Melhorar no atendimento".
-- **Conversas lidas antes da avaliação** contam como lidas, não como avaliadas. A tela diz "X de Y conversas já avaliadas" e indica o "Ler de
-  novo" da Recuperação. Nada é lido de novo sozinho (custo).
+- **Conversas lidas antes da avaliação** contam como lidas, não como avaliadas. A tela diz "X de Y conversas já avaliadas". Para avaliar as
+  antigas, releia o número pelo workflow "Reler as conversas de um número". Nada é lido de novo sozinho (custo).
 - **Custo:** a instrução da leitura ficou cerca de 600 tokens maior e a resposta cerca de 150 a 200 tokens maior (o limite da resposta subiu de
   600 para 900 tokens). Com o modelo mais barato (gpt-4o-mini, US$ 0,15 por milhão de entrada e 0,60 de saída), são uns US$ 0,0002 a mais
   por conversa, e a leitura inteira fica em torno de US$ 0,0008 por conversa (mil conversas: menos de US$ 1). Com o OpenBot lendo, o
@@ -305,8 +299,8 @@ Para ligar: conectar o número oficial da Tutoria (Função do número = Tutoria
 Modelos da Meta e autorizar o envio com modelos.
 
 ## Fora do escopo por enquanto
+Os modelos da Meta já são listados, criados e apagados pelo sistema (Configurações > Modelos da Meta, `CampaignServices/Templates.ts`).
 - **Coexistência:** o consultor usar o app WhatsApp Business no mesmo número oficial. Só faz sentido se cada consultor tiver um número oficial próprio.
-- **Sincronização automática dos modelos da Meta:** hoje o nome do modelo é digitado à mão.
 
 ## Dois números: Atendimento (consultores) e Tutoria (tutores)
 - Cada número oficial tem uma **Função**, marcada em Conexões → editar o número → "Função do número":

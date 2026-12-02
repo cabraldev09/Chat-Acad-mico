@@ -48,7 +48,7 @@ const rate = (values: Array<boolean | null | undefined>): Rate => {
 };
 const pushId = (list: number[], id: number | null) => { if (id && list.length < EXAMPLES && !list.includes(id)) list.push(id); };
 
-// the reason a sale did not happen, in the words of the lost reasons of the CRM (the same grouping as Recuperação); still deciding is its own group
+// the reason a sale did not happen, in the words of the lost reasons of the CRM (the grouping of the lost reasons); still deciding is its own group
 export const whyGroupOf = (r: { situation: string; objection: string | null }): string =>
   r.situation === "em_andamento" ? (r.objection ? lostReasonFor(r.objection, "desistiu") : "Ainda em negociação") : lostReasonFor(r.objection, r.situation);
 
@@ -144,19 +144,3 @@ export const readingCoaching = async (users: Array<{ id: number; name: string }>
   };
 };
 
-// the points to improve the last reading found in each lead (the small labels of Recuperação), by lead
-export const improveLabelsOf = async (leadIds: number[]): Promise<Map<number, string[]>> => {
-  const out = new Map<number, string[]>();
-  if (!leadIds.length) return out;
-  const { rows } = await import("../AnalyticsServices/AnalyticsService");
-  const found = await rows(`SELECT r.leadId, r.result FROM ConversationReadings r
-    WHERE r.kind = 'importacao' AND r.status = 'feita' AND r.leadId IN (:ids) ORDER BY r.id ASC`, { ids: leadIds });
-  found.forEach(f => {
-    try {
-      const codes = JSON.parse(f.result || "{}")?.evaluation?.improve;
-      // the last reading of the lead wins
-      if (Array.isArray(codes)) out.set(Number(f.leadId), codes.filter((c: string) => IMPROVE[c]).map((c: string) => IMPROVE[c].label));
-    } catch { /* an old or broken result has no labels */ }
-  });
-  return out;
-};
