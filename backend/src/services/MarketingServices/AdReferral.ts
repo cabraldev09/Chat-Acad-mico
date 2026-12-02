@@ -88,6 +88,11 @@ export const recordAdReferral = async (contactId: number | null | undefined, cha
     lead.set(patch as any);
     await lead.update(patch as any);
     await addActivity(lead.id, null, "system", `Chegou pelo anúncio: ${ad.headline || ad.sourceId || "sem título"}`);
+    // a person from a Click-to-WhatsApp ad: the Meta receives the "Lead" event (switched off by default)
+    if (patch.ctwaClid) {
+      const { queueConversion } = await import("./MetaConversions");
+      await queueConversion("Lead", lead.id);
+    }
   } catch (err) {
     logger.warn(`Ad of the contact ${contactId} not stored: ${err}`);
   }

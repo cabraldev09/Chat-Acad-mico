@@ -1,4 +1,6 @@
 import WebhookDelivery from "../models/WebhookDelivery";
+import MetaConversionEvent from "../models/MetaConversionEvent";
+import LeadMagnetSubmission from "../models/LeadMagnetSubmission";
 import { transactionContext } from "../helpers/TransactionContext";
 import { Sequelize } from "sequelize-typescript";
 import User from "../models/User";
@@ -117,6 +119,8 @@ import DataPurgeRun from "../models/DataPurgeRun";
 const models = [
   CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
   WebhookDelivery,
+  MetaConversionEvent,
+  LeadMagnetSubmission,
   User,
   Contact,
   Ticket,
