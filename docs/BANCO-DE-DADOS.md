@@ -43,6 +43,19 @@ Por que a API não pode ficar no Supabase: as Edge Functions do Supabase são fu
   - **Cópias de segurança**: o backup do servidor guarda cópias do banco e dos arquivos pelo prazo dele. O conteúdo apagado só some de vez quando as cópias antigas vencem.
 - **Índices** das consultas por período e por dono (`20261207000007-hot-path-indexes`): criados sem travar a tabela (`CONCURRENTLY`).
 
+## Regra das migrações: só acrescentar
+
+- Uma migração nova **só acrescenta** colunas, tabelas e índices. Durante a publicação a versão antiga da API continua no ar por
+  alguns segundos e lê as colunas de antes; remover ou mudar uma coluna quebra essa versão e apaga dados sem volta.
+- Remover ou mudar (`removeColumn`, `dropTable`, `renameColumn`, `changeColumn`) só em **duas etapas**:
+  1. numa versão, o código para de usar a coluna ou a tabela (e passa a gravar na nova, se houver);
+  2. numa versão seguinte, já publicada a primeira, a migração remove ou muda, com o comentário `// migracao-destrutiva-aprovada`
+     no arquivo e o motivo escrito ao lado.
+- O `node scripts/check-migrations.js` (pasta `backend`, também no CI em "verificar") recusa as migrações depois de
+  `20270203000001` que fazem isso no `up` sem o marcador. O `down` pode remover o que o `up` criou.
+- As migrações rodam pela `DATABASE_URL` (conexão de sessão) e sem limite de tempo por consulta; o limite de 30 s
+  (`DB_STATEMENT_TIMEOUT_MS`) vale só para as consultas da API.
+
 ## Segurança do banco
 
 - O Supabase publica as tabelas do schema `public` por uma API REST (chave `anon`). Aqui **todas as tabelas ficam com Row Level Security ligado e sem política**, e as funções `anon`/`authenticated` perdem os privilégios: só o backend (conexão direta com a senha do banco) lê e grava. O backend reaplica isso a cada inicialização, inclusive para tabelas futuras.

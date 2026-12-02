@@ -16,6 +16,9 @@ export default class OutboundDelivery extends Model<OutboundDelivery> {
   @Column(DataType.DECIMAL(14, 8)) estimatedUsd: number;
   // who caused the send (empty: automation)
   @Column userId: number;
+  // an automatic send (AI, flows, follow-ups, cadences, reminders; not campaigns, which have their own ceiling): counted against the
+  // daily cap of a QR Code number
+  @Column automated: boolean;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

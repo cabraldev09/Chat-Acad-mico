@@ -40,6 +40,9 @@ interface Input {
   ticketId?: number | null;
   // a send a person asked for right now (the confirmation of an enrollment): not held by the business hours like the robot's
   byPerson?: boolean;
+  // a message of a campaign: it has its own daily ceiling (the warm-up of SafetyServices/SendGuard), so it does not count against
+  // nor stop at the daily cap of automatic messages of a QR Code number
+  campaign?: boolean;
 }
 
 // Sends an outbound (agent/system initiated) message to a contact through any
@@ -57,7 +60,8 @@ const SendToContact = async ({
   idempotencyKey,
   choices,
   ticketId,
-  byPerson
+  byPerson,
+  campaign
 
 }: Input): Promise<void> => {
   const found = ticketId ? { id: ticketId } : await FindOrCreateTicketService(contact, whatsapp.id, 0);
@@ -68,7 +72,8 @@ const SendToContact = async ({
   } catch (err) {
     // nothing was sent and the conversation was opened only for this: it goes away, so the failure leaves no trace
     // (an empty conversation "assigned to me" in the list, for a contact that was not even written to)
-    if (!ticketId && !hadMessages && Date.now() - new Date(ticket.createdAt).getTime() < 120000) {
+    // (not when the daily cap of automatic messages stopped it: the conversation was handed to the team, who writes to the person)
+    if (!ticketId && !hadMessages && Date.now() - new Date(ticket.createdAt).getTime() < 120000 && (err as any)?.message !== "ERR_QR_AUTO_DAILY_CAP") {
       try {
         if ((await Message.count({ where: { ticketId: ticket.id } })) === 0) {
           await Ticket.destroy({ where: { id: ticket.id } });
@@ -83,7 +88,7 @@ const SendToContact = async ({
 
   async function sendNow(): Promise<void> {
 
-  await deliver(ticket, { key: idempotencyKey, automated: !keepOpen && !byPerson, template }, async () => {
+  await deliver(ticket, { key: idempotencyKey, automated: !keepOpen && !byPerson, campaign, template }, async () => {
   let externalId = "";
   if (template && whatsapp.channel === "whatsapp_cloud") {
     const adapter = getAdapter("whatsapp_cloud");

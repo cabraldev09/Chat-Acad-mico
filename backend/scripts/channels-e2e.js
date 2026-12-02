@@ -3021,6 +3021,15 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await send({ candidateName: "" })).status === 400, "an analysis without the name of the student was accepted");
       assert((await send({ poloId: "" })).status === 400 && (await send({ poloId: 99999 })).status === 400, "an analysis without a valid polo was accepted");
       assert(made.data.poloId === polo.id && made.data.poloName, `polo of the analysis ${JSON.stringify([made.data.poloId, made.data.poloName])}`);
+      // a consultant attaches an analysis only to a lead of their own (attaching writes in the lead's history): a colleague's lead is refused
+      const foreign = (await http.post("/leads", { name: "Lead de outra carteira", phone: "5569911112222", ownerId: 1 }, auth())).data.lead;
+      assert(foreign && foreign.id, "lead of another owner not created");
+      const intruder = await send({ leadId: foreign.id }, "analise.pdf", sample, agentToken);
+      assert(intruder.status === 403, `a consultant attached an analysis to a colleague's lead: ${intruder.status}`);
+      const own = await send({}, "analise.pdf", sample, agentToken);
+      assert(own.status === 201, `the consultant's own analysis ${own.status} ${JSON.stringify(own.data).slice(0, 200)}`);
+      const relinked = await http.put(`/analysis/curricular/${own.data.id}`, { leadId: foreign.id }, asUser(agentToken));
+      assert(relinked.status === 403 && !sql(`SELECT COALESCE(leadId::text,'') FROM CurricularAnalyses WHERE id=${own.data.id}`), `a consultant moved an analysis to a colleague's lead: ${relinked.status}`);
       const a = made.data;
       assert(a.subjects.length > 5 && a.entryPeriod === 2 && a.entryPeriodSource === "USER" && a.status === "COMPLETED", `fields ${JSON.stringify([a.subjects.length, a.entryPeriod, a.entryPeriodSource, a.status])}`);
       assert(a.result.totals.total === a.subjects.length && a.result.totals.exempted + a.result.totals.pending + a.result.totals.review === a.result.totals.total, "totals do not add up");
@@ -9387,6 +9396,32 @@ const postMeta = (id, payload, secret, badSig) => {
         const ticket=await Ticket.findByPk(${tgTicket});const c=await Contact.findByPk(ticket.contactId);const old=c.optOut;let calls=0;
         try{await c.update({optOut:true});await assert.rejects(deliver(ticket,{},async()=>{calls++;return{id:"x"}}),{message:"ERR_CONTACT_OPTED_OUT"});}finally{await c.update({optOut:old});}
         await setSetting("outbound_daily_messages","1");try{await assert.rejects(deliver(ticket,{},async()=>{calls++;return{id:"x"}}),{message:"ERR_OUTBOUND_BUDGET"});assert.equal(calls,0);}finally{await setSetting("outbound_daily_messages","0");}`);
+    });
+    await test("QR number: automatic sends stop at the daily cap and the conversation goes to the team; a person's send is never capped", async () => {
+      inDb(`const W=require("./dist/models/Whatsapp").default,C=require("./dist/models/Contact").default,T=require("./dist/models/Ticket").default,E=require("./dist/models/TicketEvent").default,N=require("./dist/models/Notification").default,O=require("./dist/models/OutboundDelivery").default;
+        const {deliver}=require("./dist/services/OutboundServices/Deliver"),{setSetting}=require("./dist/helpers/AppSettings"),{withReactiveReply}=require("./dist/helpers/ReactiveReply");
+        const w=await W.create({name:"QR teto e2e",channel:"whatsapp",status:"DISCONNECTED",isDefault:false});
+        const c=await C.create({name:"Pessoa teto e2e",number:"5569900001234"});
+        let t=await T.create({contactId:c.id,whatsappId:w.id,status:"pending",aiActive:true,isGroup:false,unreadMessages:0,segment:"sales"});
+        let calls=0;const send=async()=>{calls++;return{id:"qr-cap-"+calls}};
+        await setSetting("qr_auto_daily_cap","2");
+        try{
+          await withReactiveReply(async()=>{
+            await deliver(t,{automated:true},send);await deliver(t,{automated:true},send);
+            await assert.rejects(deliver(t,{automated:true},send),{message:"ERR_QR_AUTO_DAILY_CAP"});
+          });
+          assert.equal(calls,2,"an automatic send went out beyond the cap");
+          assert.equal(await O.count({where:{whatsappId:w.id,automated:true}}),2);
+          await deliver(t,{},send);assert.equal(calls,3,"a person's send was capped");
+          await withReactiveReply(()=>deliver(t,{automated:true,campaign:true},send));assert.equal(calls,4,"a campaign (with its own warm-up ceiling) was stopped by the cap of automatic messages");
+          t=await T.findByPk(t.id);
+          assert.equal(t.aiActive,false,"the AI kept the conversation after the cap");
+          assert.equal(await E.count({where:{ticketId:t.id,type:"handoff"}}),1,"the handoff to the team was not written down once");
+          assert.equal(t.handoffReason,"send_cap","the conversation was not routed to the team");
+          await new Promise(r=>setTimeout(r,500));
+          assert.ok(await N.count({where:{dedupeKey:{[require("sequelize").Op.like]:"qr-auto-cap:80:"+w.id+":%"}}})>=1,"no 80% notice to the managers");
+          assert.ok(await N.count({where:{dedupeKey:{[require("sequelize").Op.like]:"qr-auto-cap:100:"+w.id+":%"}}})>=1,"no notice to the managers at the cap");
+        }finally{await setSetting("qr_auto_daily_cap","300");await w.update({status:"DISCONNECTED"});}`);
     });
     await test("new inbound after first contact raises an SLA escalation once", async () => {
       inDb(`const Ticket=require("./dist/models/Ticket").default,Message=require("./dist/models/Message").default,Lead=require("./dist/models/Lead").default,Event=require("./dist/models/TicketEvent").default;

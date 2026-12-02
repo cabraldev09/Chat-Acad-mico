@@ -165,6 +165,93 @@ export const checkCampaignSend = async (
   return null;
 };
 
+// ------------------------------------------- daily cap of automatic sends
+
+// Every automatic send of a QR Code number (AI replies, flows, follow-ups, cadences, reminders) counts against a daily cap
+// (setting qr_auto_daily_cap, 0 = no cap). Human sends never count and are never stopped.
+// Default 300: the most the warm-up above lets a mature number (30+ days) send in campaigns to people who already talked to
+// it (150 x 2). More automatic messages than that in one day is the bot-like volume that gets QR numbers banned; a number
+// that really needs more should move to the official API (Cloud), where this cap does not apply.
+export const QR_AUTO_DAILY_CAP_DEFAULT = 300;
+export const QR_AUTO_WARN_RATIO = 0.8;
+
+// sent = automatic sends of this number today BEFORE this one. "warn": this send reaches 80% of the cap; "block": the cap is reached.
+export type AutoCapState = "ok" | "warn" | "block";
+export const autoCapState = (sent: number, cap: number): AutoCapState => {
+  if (!(cap > 0)) return "ok";
+  if (sent >= cap) return "block";
+  return sent + 1 >= Math.ceil(cap * QR_AUTO_WARN_RATIO) ? "warn" : "ok";
+};
+
+export const parseAutoCap = (raw: unknown): number => {
+  if (raw === null || raw === undefined || String(raw).trim() === "") return QR_AUTO_DAILY_CAP_DEFAULT;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : QR_AUTO_DAILY_CAP_DEFAULT;
+};
+
+export const qrAutoDailyCap = async (): Promise<number> => {
+  const { getSetting } = await import("../../helpers/AppSettings");
+  return parseAutoCap(await getSetting("qr_auto_daily_cap", String(QR_AUTO_DAILY_CAP_DEFAULT)));
+};
+
+const dayKey = (): string => startOfToday().toISOString().slice(0, 10);
+
+// counted in the database (not in memory): the same on every server and after a restart
+export const automatedSentToday = async (whatsappId: number, transaction?: any): Promise<number> => {
+  const OutboundDelivery = (await import("../../models/OutboundDelivery")).default;
+  return OutboundDelivery.count({
+    where: { whatsappId, automated: true, status: { [Op.in]: ["sending", "sent", "uncertain"] }, createdAt: { [Op.gte]: startOfToday() } } as any,
+    transaction
+  });
+};
+
+// 80%: the managers are warned once per day and number
+export const warnAutoCap = async (whatsapp: Whatsapp, sent: number, cap: number): Promise<void> => {
+  const { notifyManagers } = await import("../NotificationServices/Notify");
+  await notifyManagers({
+    kind: "qr_auto_cap", level: "warning", link: "/connections",
+    title: `Número ${whatsapp.name}: ${Math.round((sent / cap) * 100)}% dos envios automáticos do dia`,
+    body: `${sent} de ${cap} mensagens automáticas hoje. Ao chegar no limite, a IA, os fluxos e os lembretes param neste número até amanhã e as conversas vão para a equipe.`,
+    dedupeKey: `qr-auto-cap:80:${whatsapp.id}:${dayKey()}`
+  });
+};
+
+export const AUTO_CAP_NOTE = "Limite diário de envios automáticos do número atingido";
+const handingOff = new Set<number>();
+
+// 100%: the automatic send was refused. The conversation goes to the team (once per conversation and day) instead of the robot
+// failing in silence, and the managers are told once per day and number.
+export const onAutoCapReached = async (ticketId: number, whatsapp: Whatsapp, cap: number): Promise<void> => {
+  logger.warn(`Automatic send refused: connection ${whatsapp.id} reached its daily cap of ${cap} automatic messages (ticket ${ticketId})`);
+  const { notifyManagers } = await import("../NotificationServices/Notify");
+  void notifyManagers({
+    kind: "qr_auto_cap", level: "urgent", link: "/connections",
+    title: `Número ${whatsapp.name}: limite de envios automáticos atingido`,
+    body: `As ${cap} mensagens automáticas de hoje acabaram. A IA, os fluxos e os lembretes param neste número até amanhã e as conversas vão para a equipe. O limite fica em Configurações, Limites e orçamento.`,
+    dedupeKey: `qr-auto-cap:100:${whatsapp.id}:${dayKey()}`
+  });
+  if (handingOff.has(ticketId)) return;
+  handingOff.add(ticketId);
+  try {
+    const TicketEvent = (await import("../../models/TicketEvent")).default;
+    const already = await TicketEvent.count({ where: { ticketId, type: "handoff", note: { [Op.like]: `${AUTO_CAP_NOTE}%` }, createdAt: { [Op.gte]: startOfToday() } } as any });
+    if (already) return;
+    const ticket = await Ticket.findByPk(ticketId);
+    if (!ticket) return;
+    await TicketEvent.create({ ticketId, type: "handoff", actorId: null, note: `${AUTO_CAP_NOTE} (${cap} por dia). O atendimento automático parou nesta conversa; uma pessoa continua.` } as any);
+    if (ticket.aiActive) await ticket.update({ aiActive: false });
+    // a person already has the conversation: the note is enough. Otherwise the same router the AI uses picks who takes it.
+    if (ticket.userId) return;
+    const { sideOfSegment } = await import("../ChannelServices/ConnectionTeam");
+    const side = sideOfSegment(ticket.segment);
+    if (side === "relationship") return;
+    const { routeToCommercial } = await import("../CommercialServices/Router");
+    await routeToCommercial(ticket, { why: "send_cap", team: side === "tutoria" ? "tutoria" : "comercial" });
+  } finally {
+    handingOff.delete(ticketId);
+  }
+};
+
 export const getSafetyStatus = async (whatsapp: Whatsapp) => {
   const unofficial = isUnofficial(whatsapp);
   const limit = dailyColdLimit(whatsapp);

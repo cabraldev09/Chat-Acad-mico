@@ -7,9 +7,13 @@ export const OPERATION_DEFAULTS: Record<string, string> = {
   // the rate used to show the values in reais, and whether a campaign may use a Marketing template (about 9 times the price of a Utility one)
   outbound_monthly_usd: "0", outbound_usd_brl: "5.40", outbound_allow_marketing: "false",
   // the quota of sends of each person in the month (campaigns and notices of the tutoring; 0 = no limit). The management has none.
-  send_quota_monthly: "200"
+  send_quota_monthly: "200",
+  // automatic messages (AI, flows, follow-ups, cadences, reminders) of each QR Code number per day; 0 = no cap. The same default as
+  // QR_AUTO_DAILY_CAP_DEFAULT in SafetyServices/SendGuard.ts, where the reason for 300 is written.
+  qr_auto_daily_cap: "300"
 };
-export const FINANCIAL_KEYS = Object.keys(OPERATION_DEFAULTS).filter(k => k.startsWith("ai_") || k.startsWith("outbound_"));
+// only the administration reads and changes these (money and the limits that protect the numbers)
+export const FINANCIAL_KEYS = Object.keys(OPERATION_DEFAULTS).filter(k => k.startsWith("ai_") || k.startsWith("outbound_") || k === "qr_auto_daily_cap");
 export const validateOperationSetting = (key: string, value: unknown): string => {
   if (!Object.hasOwnProperty.call(OPERATION_DEFAULTS, key)) throw new Error("ERR_OPERATION_SETTING");
   if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") throw new Error("ERR_OPERATION_SETTING");

@@ -3,21 +3,59 @@
 const fs = require("fs");
 const path = require("path");
 
+// The routes of one file's text: method, path, who may call it and the checks of scope before the controller.
+// A guard is a middleware name before the controller (`canAccessLead`, or `TutoringIssue.academicManagement` from a controller).
+const routesOf = (text, file = "") => {
+  const out = [];
+  const flat = text.replace(/\n\s+/g, " ");
+  const re = /\b(?:r|\w*Routes?|router)\.(get|post|put|patch|delete)\(\s*(["'`])([^"'`]+)\2\s*,([^;]*)\);/g;
+  let m;
+  while ((m = re.exec(flat))) {
+    const args = m[4].split(",").map(s => s.trim()).filter(Boolean);
+    const guards = args.slice(0, -1).filter(a => /^[a-zA-Z]+(\.[a-zA-Z]+)?$/.test(a));
+    const who = guards.includes("isAuthApi") ? "token da API" : guards.includes("isSystemAdmin") ? "admin" : guards.includes("isAdmin") ? "admin" : guards.includes("isManager") ? "gestão" : guards.includes("isAuth") ? "logado" : "público";
+    const scoped = guards.filter(g => !["isAuth", "isAdmin", "isSystemAdmin", "isManager", "cached"].includes(g) && !g.startsWith("upload") && !g.startsWith("rateLimit"));
+    out.push({ file, method: m[1].toUpperCase(), path: m[3], who, scoped: scoped.join(", ") });
+  }
+  return out;
+};
+
+const mut = r => r.method !== "GET";
+// the routes to review: they change data (POST, PUT, PATCH, DELETE) and ask only for the login, with no check of profile or scope
+const reviewOf = rows => rows.filter(r => r.who === "logado" && mut(r) && !r.scoped);
+const keyOf = r => `${String(r.method).toUpperCase()} ${r.path}`;
+
+// missing: routes to review that are not in the approved list (a new hole until someone checks it);
+// stale: entries of the list that are no longer a route to review (removed, renamed or now protected by a middleware)
+const checkAllowList = (review, allow) => {
+  const approved = new Set(allow.map(keyOf));
+  const current = new Set(review.map(keyOf));
+  return {
+    missing: review.filter(r => !approved.has(keyOf(r))),
+    stale: allow.filter(a => !current.has(keyOf(a)))
+  };
+};
+
+// each entry: { method, path, reason }. The reason says why only the login is enough (a check inside the controller, the person's own data...)
+const readAllowList = (file = path.join(__dirname, "audit-routes-allow.json")) => {
+  const list = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!Array.isArray(list)) throw new Error("audit-routes-allow.json: esperava uma lista");
+  list.forEach(a => {
+    if (!a || !a.method || !a.path || !String(a.reason || "").trim()) throw new Error(`audit-routes-allow.json: cada item precisa de method, path e reason (${JSON.stringify(a)})`);
+  });
+  return list;
+};
+
+module.exports = { routesOf, reviewOf, checkAllowList, readAllowList, keyOf };
+
+function main() {
 const dir = path.join(__dirname, "../src/routes");
 const rows = [];
 fs.readdirSync(dir).filter(f => f.endsWith(".ts")).forEach(file => {
-  const text = fs.readFileSync(path.join(dir, file), "utf8").replace(/\n\s+/g, " ");
-  const re = /\b(?:r|\w*Routes?|router)\.(get|post|put|patch|delete)\(\s*(["'`])([^"'`]+)\2\s*,([^;]*)\);/g;
-  let m;
-  while ((m = re.exec(text))) {
-    const args = m[4].split(",").map(s => s.trim()).filter(Boolean);
-    const guards = args.slice(0, -1).filter(a => /^[a-zA-Z]+$/.test(a));
-    const who = guards.includes("isAuthApi") ? "token da API" : guards.includes("isSystemAdmin") ? "admin" : guards.includes("isAdmin") ? "admin" : guards.includes("isManager") ? "gestão" : guards.includes("isAuth") ? "logado" : "público";
-    const scoped = guards.filter(g => !["isAuth", "isAdmin", "isSystemAdmin", "isManager", "cached"].includes(g) && !g.startsWith("upload") && !g.startsWith("rateLimit"));
-    rows.push({ file, method: m[1].toUpperCase(), path: m[3], who, scoped: scoped.join(", ") });
-  }
+  rows.push(...routesOf(fs.readFileSync(path.join(dir, file), "utf8"), file));
 });
-const mut = r => r.method !== "GET";
+const review = reviewOf(rows);
+const allow = readAllowList();
 const count = k => rows.filter(r => r.who === k).length;
 console.log(`# Rotas da API (${rows.length})\n`);
 console.log(`Públicas: ${count("público")} · logado (qualquer perfil): ${count("logado")} · gestão: ${count("gestão")} · admin: ${count("admin")}\n`);
@@ -106,9 +144,22 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 `);
 console.log("## Públicas (sem login)\n");
 rows.filter(r => r.who === "público").forEach(r => console.log(`- ${r.method} ${r.path} (${r.file})`));
-console.log("\n## Para revisar: alteram dados e só pedem login, sem checagem de escopo\n");
-rows.filter(r => r.who === "logado" && mut(r) && !r.scoped).forEach(r => console.log(`- ${r.method} ${r.path} (${r.file})`));
+console.log("\n## Alteram dados e só pedem login: conferidas uma a uma (scripts/audit-routes-allow.json)\n");
+const reasons = new Map(allow.map(a => [keyOf(a), a.reason]));
+review.forEach(r => console.log(`- ${r.method} ${r.path} (${r.file}): ${reasons.get(keyOf(r)) || "SEM MOTIVO, falta conferir"}`));
 console.log("\n## Alteram dados com checagem de escopo\n");
 rows.filter(r => r.who === "logado" && mut(r) && r.scoped).forEach(r => console.log(`- ${r.method} ${r.path} → ${r.scoped}`));
 console.log("\n## Painel da gestão (admin e coordenação)\n");
 rows.filter(r => r.who === "gestão" && r.path.startsWith("/dashboard/")).forEach(r => console.log(`- ${r.method} ${r.path} (${r.file})`));
+
+// The CI fails (exit 1) on a new route that changes data with only the login, and on an entry of the list that no longer exists.
+// The messages go to stderr: `node scripts/audit-routes.js > ../docs/ROTAS.md` keeps only the document.
+const { missing, stale } = checkAllowList(review, allow);
+if (missing.length || stale.length) {
+  missing.forEach(r => console.error(`ERRO: ${r.method} ${r.path} (${r.file}) altera dados e só pede login. Proteja a rota (isManager, isAdmin, canAccess...) ou, se a checagem está no controller, ponha-a em scripts/audit-routes-allow.json com o motivo.`));
+  stale.forEach(a => console.error(`ERRO: ${a.method} ${a.path} está em scripts/audit-routes-allow.json mas não é mais uma rota só com login. Tire-a da lista.`));
+  process.exitCode = 1;
+}
+}
+
+if (require.main === module) main();

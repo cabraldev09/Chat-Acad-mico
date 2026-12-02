@@ -95,7 +95,9 @@ const dbConfig = require("../config/database");
 // import dbConfig from "../config/database";
 
 Sequelize.useCLS(transactionContext as any);
-const sequelize = new Sequelize(dbConfig);
+// the API's connection: the pooler when DATABASE_URL_POOL is set, and the statement timeout (config/database.ts, `api`)
+const { api: apiConnection, lock: _lock, ...baseConfig } = dbConfig;
+const sequelize = new Sequelize({ ...baseConfig, ...apiConnection });
 
 import OutboundDelivery from "../models/OutboundDelivery";
 import MetaWebhookEvent from "../models/MetaWebhookEvent";
