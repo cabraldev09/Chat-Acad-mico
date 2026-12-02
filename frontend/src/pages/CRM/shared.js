@@ -31,6 +31,7 @@ export const useCrmOptions = () => {
 
 const SOURCE_ICONS = {
   WhatsApp: WhatsAppBrand,
+  "Anúncio no WhatsApp": WhatsAppBrand,
   Instagram: InstagramBrand,
   Facebook: FacebookBrand,
   Telegram: TelegramBrand,
@@ -45,7 +46,7 @@ const SOURCE_ICONS = {
 
 export const SourceIcon = ({ source, size = 14 }) => {
   const Icon = SOURCE_ICONS[source] || Target;
-  const brand = ["WhatsApp", "Instagram", "Facebook", "Telegram"].includes(source);
+  const brand = ["WhatsApp", "Anúncio no WhatsApp", "Instagram", "Facebook", "Telegram"].includes(source);
   return brand ? <Icon size={size} /> : <Icon size={size} strokeWidth={2} />;
 };
 

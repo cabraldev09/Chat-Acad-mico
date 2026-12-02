@@ -2586,7 +2586,13 @@ CREATE TABLE public."Leads" (
     "rgmSuggested" character varying(40),
     "enrolledAtSuggested" timestamp with time zone,
     "firstMessageAt" timestamp with time zone,
-    origin character varying(20) DEFAULT 'novo'::character varying NOT NULL
+    origin character varying(20) DEFAULT 'novo'::character varying NOT NULL,
+    "adSourceId" character varying(120),
+    "adHeadline" character varying(255),
+    "adSourceUrl" character varying(1000),
+    "adSourceType" character varying(40),
+    "ctwaClid" character varying(255),
+    "adAt" timestamp with time zone
 );
 
 
@@ -2623,7 +2629,9 @@ CREATE TABLE public."MarketingSpends" (
     note text,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "poloId" integer,
+    "institutionId" integer
 );
 
 
@@ -7651,6 +7659,14 @@ ALTER TABLE ONLY public."Leads"
 
 
 --
+-- Name: MarketingSpends MarketingSpends_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MarketingSpends"
+    ADD CONSTRAINT "MarketingSpends_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Messages Messages_contactId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8592,6 +8608,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270130000001-lead-first-message-or
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270201000002-campaign-reply-agent-number.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000001-remove-recovery-lists.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270202000009-close-recovery-tasks.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270203000001-cost-per-enrollment.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

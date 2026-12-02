@@ -10,6 +10,7 @@ import { getPublicUrl } from "../helpers/PublicUrl";
 import { buildInteractive } from "../helpers/Interactive";
 import { setChannelStatus } from "../services/ChannelServices/ChannelStatus";
 import HandleChannelMessage from "../services/InboundServices/HandleChannelMessage";
+import { adOfCloudReferral, adOfSocialReferral, recordAdReferral } from "../services/MarketingServices/AdReferral";
 import { handleAckByExternalId, handleSendFailure } from "../services/InboundServices/HandleAck";
 import { applyReaction } from "../services/MessageServices/MessageActions";
 import {
@@ -374,7 +375,7 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
     }
     if (!body && !media) continue;
 
-    await HandleChannelMessage({
+    const stored = await HandleChannelMessage({
       whatsapp,
       contactNumber: `${prefix}${senderId}`,
       contactName: name,
@@ -383,6 +384,9 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
       body,
       media
     });
+    // an Instagram or Messenger ad: the lead keeps which ad brought the person
+    const referral = msg.referral || event.referral;
+    if (referral && stored) await recordAdReferral(stored.ticket.contactId, type, adOfSocialReferral(referral));
   }
 };
 
@@ -488,7 +492,7 @@ const processCloud = async (received: Whatsapp, entry: any) => {
         body = "⚠️ Mensagem que o WhatsApp oficial não entrega (enquete, mensagem temporária ou de visualização única). Peça para o cliente enviar de novo, em texto ou foto.";
       } else body = `[${m.type}]`;
 
-      await HandleChannelMessage({
+      const stored = await HandleChannelMessage({
         whatsapp,
         contactNumber: m.from,
         contactName: profileName || m.from,
@@ -500,6 +504,8 @@ const processCloud = async (received: Whatsapp, entry: any) => {
         quotedMsgId: m.context?.id ? messageIdOf(String(m.context.id)) : undefined,
         sentAt: m.timestamp ? new Date(Number(m.timestamp) * 1000) : undefined
       });
+      // a Click-to-WhatsApp ad: the lead keeps which ad brought the person (only stored here; nothing is sent to the Meta)
+      if (m.referral && stored) await recordAdReferral(stored.ticket.contactId, "whatsapp_cloud", adOfCloudReferral(m.referral));
     }
   }
 };

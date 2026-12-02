@@ -7731,6 +7731,25 @@ const postMeta = (id, payload, secret, badSig) => {
       const bad = await postMeta(cid, cloudEvent([{ from: "5511955557001", id: "wamid.durable-bad", type: "text", text: { body: "x" } }]), "wrong-secret");
       assert(bad.status === 401 && sql(`SELECT COUNT(*) FROM MetaWebhookEvents WHERE body LIKE '%wamid.durable-bad%'`) === "0", "an unsigned webhook was stored");
     });
+    await test("a Click-to-WhatsApp ad: the lead keeps the ad, the origin and the campaign; a second ad never replaces the first", async () => {
+      const from = "5511955557101";
+      const referral = { source_url: "https://fb.me/anuncio-vestibular", source_id: "120200000001", source_type: "ad", headline: "Vestibular 2027 com bolsa", body: "Inscreva-se", ctwa_clid: "CLID-E2E-1" };
+      const first = await postMeta(cid, cloudEvent([{ from, id: "wamid.ad-1", type: "text", text: { body: "Quero saber do vestibular" }, referral }]), cloudCfg.appSecret);
+      assert(first.status === 200, `webhook ${first.status}`);
+      const leadOf = () => sql(`SELECT l.source || '|' || COALESCE(l.adHeadline, '') || '|' || COALESCE(l.adSourceId, '') || '|' || COALESCE(l.adSourceUrl, '') || '|' || COALESCE(l.ctwaClid, '') || '|' || COALESCE(l.utmSource, '') || '|' || COALESCE(l.utmMedium, '') || '|' || COALESCE(l.utmCampaign, '')
+        FROM Leads l JOIN Contacts c ON c.id = l.contactId WHERE c.number = '${from}'`);
+      const expected = "Anúncio no WhatsApp|Vestibular 2027 com bolsa|120200000001|https://fb.me/anuncio-vestibular|CLID-E2E-1|meta|anuncio_whatsapp|Vestibular 2027 com bolsa";
+      await waitFor(() => leadOf() === expected, 10000, `the lead with the ad (${leadOf()})`);
+      const leadId = sql(`SELECT l.id FROM Leads l JOIN Contacts c ON c.id = l.contactId WHERE c.number = '${from}'`);
+      assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId = ${leadId} AND body = 'Chegou pelo anúncio: Vestibular 2027 com bolsa'`) === "1", "no activity of the ad");
+      // another ad later: the message arrives, the first ad stays
+      const second = await postMeta(cid, cloudEvent([{ from, id: "wamid.ad-2", type: "text", text: { body: "Vi outro anúncio" }, referral: { ...referral, source_id: "999", headline: "Pós-graduação", ctwa_clid: "CLID-E2E-2" } }]), cloudCfg.appSecret);
+      assert(second.status === 200, `second webhook ${second.status}`);
+      await waitFor(() => sql(`SELECT COUNT(*) FROM Messages WHERE id = 'wamid.ad-2'`) === "1", 10000, "the second message");
+      await sleep(800);
+      assert(leadOf() === expected, `the second ad replaced the first: ${leadOf()}`);
+      assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId = ${leadId} AND body LIKE 'Chegou pelo anúncio%'`) === "1", "the second ad was logged");
+    });
     await test("the team's week: a new person and the company start Monday to Thursday 08-18 and Friday 08-17; the number must exist", async () => {
       const crm = (await http.get("/crm/settings", auth())).data;
       assert(crm.standardWeek && crm.standardWeek["5"][0].end === "17:00" && crm.standardWeek["4"][0].end === "18:00" && !crm.standardWeek["6"].length, `standard week ${JSON.stringify(crm.standardWeek)}`);
