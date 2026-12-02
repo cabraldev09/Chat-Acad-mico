@@ -29,7 +29,7 @@ export const notify = async (userIds: Array<number | null | undefined>, notice: 
       kind: clip(notice.kind, 40),
       level: notice.level || "info",
       title: clip(notice.title, 160),
-      body: clip(notice.body, 400),
+      body: clip(notice.body, 1000),
       link: clip(notice.link, 200),
       dedupeKey: clip(notice.dedupeKey, 160)
     }));

@@ -26,6 +26,7 @@ import { startWhatsappWatchdog } from "./workers/WhatsappWatchdog";
 import { startChannelTokenRefresh } from "./workers/ChannelTokenRefresh";
 import { startCloudHealth } from "./workers/CloudHealth";
 import { startPendingDigest } from "./workers/PendingDigest";
+import { startWeeklyCoaching } from "./workers/WeeklyCoaching";
 import { startDataRetention } from "./workers/DataRetention";
 import { startHumanTranscription } from "./workers/HumanTranscription";
 import { startFollowUpAlert } from "./workers/FollowUpAlert";
@@ -78,6 +79,7 @@ whenLeader(() => {
   startChannelTokenRefresh();
   startCloudHealth();
   startPendingDigest();
+  startWeeklyCoaching();
   startConsultantReview();
   startTutoringAudit();
   startConversationReading();
