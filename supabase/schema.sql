@@ -4258,6 +4258,43 @@ ALTER SEQUENCE public."Webhooks_id_seq" OWNED BY public."Webhooks".id;
 
 
 --
+-- Name: WhatsappHistoryChoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."WhatsappHistoryChoices" (
+    id integer NOT NULL,
+    "whatsappId" integer NOT NULL,
+    "userId" integer,
+    mode character varying(10) NOT NULL,
+    days integer,
+    "aiReading" boolean DEFAULT false NOT NULL,
+    origin character varying(20) NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: WhatsappHistoryChoices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."WhatsappHistoryChoices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: WhatsappHistoryChoices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."WhatsappHistoryChoices_id_seq" OWNED BY public."WhatsappHistoryChoices".id;
+
+
+--
 -- Name: WhatsappQueues; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4303,7 +4340,12 @@ CREATE TABLE public."Whatsapps" (
     "statusNote" text,
     team character varying(20),
     "institutionId" integer,
-    "historyReport" text
+    "historyReport" text,
+    "historyMode" character varying(10),
+    "historyDays" integer,
+    "historyAiReading" boolean DEFAULT false NOT NULL,
+    "historyChoiceBy" integer,
+    "historyChoiceAt" timestamp with time zone
 );
 
 
@@ -5025,6 +5067,13 @@ ALTER TABLE ONLY public."WebhookDeliveries" ALTER COLUMN id SET DEFAULT nextval(
 --
 
 ALTER TABLE ONLY public."Webhooks" ALTER COLUMN id SET DEFAULT nextval('public."Webhooks_id_seq"'::regclass);
+
+
+--
+-- Name: WhatsappHistoryChoices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."WhatsappHistoryChoices" ALTER COLUMN id SET DEFAULT nextval('public."WhatsappHistoryChoices_id_seq"'::regclass);
 
 
 --
@@ -6063,6 +6112,14 @@ ALTER TABLE ONLY public."WebhookDeliveries"
 
 ALTER TABLE ONLY public."Webhooks"
     ADD CONSTRAINT "Webhooks_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: WhatsappHistoryChoices WhatsappHistoryChoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."WhatsappHistoryChoices"
+    ADD CONSTRAINT "WhatsappHistoryChoices_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7405,6 +7462,13 @@ CREATE INDEX webhook_deliveries_created_at ON public."WebhookDeliveries" USING b
 --
 
 CREATE INDEX webhook_deliveries_status_next_attempt_at ON public."WebhookDeliveries" USING btree (status, "nextAttemptAt");
+
+
+--
+-- Name: whatsapp_history_choices_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX whatsapp_history_choices_number ON public."WhatsappHistoryChoices" USING btree ("whatsappId", "createdAt");
 
 
 --
@@ -9057,7 +9121,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000002-seal-cpf.js') ON CONF
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000003-legacy-api-token-off.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-longer.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-company-profile.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000401-reseller-billing.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;

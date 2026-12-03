@@ -17,6 +17,7 @@ import { brDecimal, copyPng, downloadPng, renderPng } from "../../utils/shareIma
 import api from "../../services/api";
 import { ErrorState, SkeletonCards } from "../../components/ui";
 import toastError from "../../errors/toastError";
+import { appTz } from "../../utils/appTime";
 
 const SHARE_WIDTH = 640;
 const WORK_DAYS = [[5, "Segunda a sexta"], [6, "Segunda a sábado"], [7, "Todos os dias"]];
@@ -35,7 +36,7 @@ const monthTip = (m, now) => {
   const done = plural(m.done || 0, "feita", "feitas");
   return m.month < now ? `${name}: ${done} de ${m.target} da meta do mês` : `${name}: ${done} de ${m.target} previstas`;
 };
-const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Porto_Velho" }).format(new Date()).slice(0, 7);
+const thisMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: appTz() }).format(new Date()).slice(0, 7);
 // the colour of a polo says how far it is from the target
 const TONE = {
   great: { bg: "#15803d", soft: "rgba(21,128,61,.14)", label: "Meta batida", dot: "🟢" },

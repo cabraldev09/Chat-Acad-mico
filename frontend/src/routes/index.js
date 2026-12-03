@@ -8,6 +8,7 @@ import Login from "../pages/Login/";
 import ForgotPassword from "../pages/ForgotPassword/";
 import ResetPassword from "../pages/ResetPassword/";
 import { AuthProvider } from "../context/Auth/AuthContext";
+import { CompanyProvider } from "../context/Company/CompanyContext";
 import { WhatsAppsProvider } from "../context/WhatsApp/WhatsAppsContext";
 import { ThemeProvider } from "../context/DarkMode";
 import BackdropLoading from "../components/BackdropLoading";
@@ -120,6 +121,7 @@ const Routes = () => {
   useEffect(() => { warmUp(); }, []);
   return (
     <BrowserRouter>
+      <CompanyProvider>
       <AuthProvider>
         <ThemeProvider>
           <Switch>
@@ -210,6 +212,7 @@ const Routes = () => {
           <ToastContainer position="top-right" autoClose={4500} hideProgressBar newestOnTop pauseOnHover={false} pauseOnFocusLoss={false} draggable closeOnClick limit={4} />
         </ThemeProvider>
       </AuthProvider>
+      </CompanyProvider>
     </BrowserRouter>
   );
 };

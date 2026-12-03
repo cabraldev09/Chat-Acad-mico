@@ -1,7 +1,7 @@
 import { dayBounds, fmtTime, getAppTz } from "../../helpers/AppTime";
 import type { BusinessConfig } from "../../helpers/BusinessTime";
 
-// When the team works and when it answers next, in the company timezone (America/Porto_Velho by default).
+// When the team works and when it answers next, in the company timezone (Configurações → Empresa).
 const localDay = (d: Date): { ymd: string; weekday: number } => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: getAppTz(), year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }).formatToParts(d);
   const get = (t: string) => parts.find(p => p.type === t)?.value || "";

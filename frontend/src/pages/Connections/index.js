@@ -1,5 +1,5 @@
 import { AuthContext } from "../../context/Auth/AuthContext";
-import React, { useState, useCallback, useContext, useEffect } from "react";
+import React, { useState, useCallback, useContext, useEffect, useRef } from "react";
 import openSocket from "../../services/socket-io";
 import ChannelIcon from "../../components/ChannelIcon";
 import { toast } from "react-toastify";
@@ -40,6 +40,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import api from "../../services/api";
 import WhatsAppModal from "../../components/WhatsAppModal";
 import MyNumberDialog from "./MyNumberDialog";
+import HistoryChoiceDialog, { historyChoiceText } from "../../components/HistoryChoiceDialog";
 import InstagramDialog from "./InstagramDialog";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import { confirmDialog } from "../../components/ConfirmDialog";
@@ -219,15 +220,35 @@ const Connections = () => {
 			toastError(err);
 		}
 	};
-	const handleCopyHistory = async id => {
+	// ESP-016: what each QR number brings from the phone is chosen for that number (only new messages, or 7/30/90 days; the AI reads it or not).
+	// The management (and the owner, for the first choice) chooses in the dialog; the owner of a number already chosen copies again with the same choice.
+	const [histDialog, setHistDialog] = useState({ open: false, whatsApp: null });
+	const handleCopyHistory = async whatsApp => {
+		if (isAdmin || !whatsApp.historyMode) {
+			setHistDialog({ open: true, whatsApp });
+			return;
+		}
+		if (whatsApp.historyMode !== "days") {
+			toast.info("Este número traz só mensagens novas. Para trazer o histórico, peça à gestão para mudar a escolha.");
+			return;
+		}
 		try {
-			await api.post(`/whatsapp/${id}/import-history`, {});
-			setCopying(prev => ({ ...prev, [id]: { done: 0, total: 0 } }));
+			await api.post(`/whatsapp/${whatsApp.id}/import-history`, {});
+			setCopying(prev => ({ ...prev, [whatsApp.id]: { done: 0, total: 0 } }));
 			toast.info("Copiando as conversas do WhatsApp. Pode continuar usando o sistema, aviso quando terminar.");
 		} catch (err) {
 			toastError(err);
 		}
 	};
+	// a QR number that connected with no choice yet: the question comes by itself, once per page (nothing old is copied until it is answered)
+	const asked = useRef(new Set());
+	useEffect(() => {
+		if (histDialog.open) return;
+		const pending = (whatsApps || []).find(w => (!w.channel || w.channel === "whatsapp") && w.status === "CONNECTED" && !w.historyMode && canManage(w) && !asked.current.has(w.id));
+		if (!pending) return;
+		asked.current.add(pending.id);
+		setHistDialog({ open: true, whatsApp: pending });
+	}, [whatsApps, histDialog.open]); // eslint-disable-line react-hooks/exhaustive-deps
 	const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
 	const [qrModalOpen, setQrModalOpen] = useState(false);
 	const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
@@ -378,16 +399,21 @@ const Connections = () => {
 							variant="outlined"
 							color="primary"
 							disabled={!!copying[whatsApp.id]}
-							onClick={() => handleCopyHistory(whatsApp.id)}
-							title="Traz para o sistema as conversas, os grupos e os fixados que já existem neste WhatsApp, como histórico"
+							onClick={() => handleCopyHistory(whatsApp)}
+							title="Escolhe o que este número traz do celular (só mensagens novas ou o histórico de 7, 30 ou 90 dias) e traz as conversas, como histórico"
 						>
 							{copying[whatsApp.id]
 								? copying[whatsApp.id].total
 									? `Copiando ${copying[whatsApp.id].done}/${copying[whatsApp.id].total}`
 									: "Copiando…"
-								: "Copiar conversas"}
+								: "Trazer histórico"}
 						</Button>{" "}
 					</>
+				)}
+				{(!whatsApp.channel || whatsApp.channel === "whatsapp") && (
+					<Typography variant="caption" display="block" style={{ margin: "2px 0 2px", color: whatsApp.historyMode ? undefined : "#b45309" }}>
+						Histórico: {historyChoiceText(whatsApp)}
+					</Typography>
 				)}
 				{(!whatsApp.channel || whatsApp.channel === "whatsapp") && copyReportOf(whatsApp) && !copying[whatsApp.id] && (
 					<Typography variant="caption" display="block" style={{ margin: "2px 0 6px", color: copyReportOf(whatsApp).all ? undefined : "#b45309" }}
@@ -509,6 +535,12 @@ const Connections = () => {
 				open={qrModalOpen}
 				onClose={handleCloseQrModal}
 				whatsAppId={!whatsAppModalOpen && selectedWhatsApp?.id}
+			/>
+			<HistoryChoiceDialog
+				open={histDialog.open}
+				whatsapp={histDialog.whatsApp}
+				onClose={() => setHistDialog({ open: false, whatsApp: null })}
+				onSaved={(w, data) => { if (data && data.started) setCopying(prev => ({ ...prev, [w.id]: { done: 0, total: 0 } })); }}
 			/>
 			<MyNumberDialog
 				open={myDialog.open}

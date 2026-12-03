@@ -67,7 +67,9 @@ const SEND_ERRORS: Record<string, string> = {
   ERR_RATE_LIMITED: "Envio em ritmo alto demais para proteger o número. Tente de novo em alguns minutos.",
   ERR_SENDING_WAPP_MSG: "Não foi possível confirmar o envio. Confira a conversa antes de tentar novamente.",
   ERR_NO_DEF_WAPP_FOUND: "Não há conexão de WhatsApp disponível.",
-  ERR_WAPP_NOT_INITIALIZED: "A conexão do WhatsApp não está pronta."
+  ERR_WAPP_NOT_INITIALIZED: "A conexão do WhatsApp não está pronta.",
+  ERR_WHATSAPP_UNAVAILABLE: "A conexão do WhatsApp não está respondendo agora.",
+  ERR_WHATSAPP_TIMEOUT: "Não foi possível confirmar o envio. Confira a conversa antes de tentar novamente."
 };
 export const sendErrorText = (message: string): string => {
   const code = String(message || "").match(/ERR_[A-Z0-9_]+/)?.[0];

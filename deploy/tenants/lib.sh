@@ -71,6 +71,12 @@ load_config() {
   # ESP-018: the fee of the platform on every enrollment fee of the clients (only the reseller sets it) and the reseller's Efí Wallet ID
   PLATFORM_FEE_PCT=${PLATFORM_FEE_PCT:-5}
   PLATFORM_PAYEE_CODE=${PLATFORM_PAYEE_CODE:-}
+  ALERTA_PCT=${ALERTA_PCT:-80}
+}
+
+# how much of the server's memory is in use, in % (MemTotal - MemAvailable); 0 when it cannot tell (not Linux). MEMINFO_FILE: for the tests
+server_mem_pct() {
+  awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
 }
 
 secret() { openssl rand -hex "${1:-32}"; }

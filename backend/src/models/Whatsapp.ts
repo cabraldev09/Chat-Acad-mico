@@ -67,7 +67,14 @@ class Whatsapp extends Model<Whatsapp> {
 
   @BeforeUpdate
   static trackState(instance: Whatsapp): void {
-    if (instance.changed("status")) instance.statusSince = new Date();
+    if (instance.changed("status")) {
+      instance.statusSince = new Date();
+      // a QR Code number that drops right after the server started: a hint to check the WhatsApp Web version (once a day per number)
+      if (instance.status === "DISCONNECTED") {
+        const previous = instance.previous("status") as string | undefined;
+        import("../services/SystemServices/QrVersionAlert").then(m => m.onQrDisconnected(instance, previous)).catch(() => undefined);
+      }
+    }
   }
 
   @Column
@@ -136,6 +143,25 @@ class Whatsapp extends Model<Whatsapp> {
   // JSON of the last full copy (services/WbotServices/ImportHistoryService HistoryReport): phoneTotal, chats, empty, failed...
   @Column(DataType.TEXT)
   historyReport: string;
+
+  // ESP-016: what this number brings from the phone (services/WbotServices/HistoryChoice): null = nobody chose yet (nothing old is copied),
+  // "none" = only the new messages, "days" = the conversations of the last `historyDays` days (0 = everything the phone gives)
+  @Column(DataType.STRING(10))
+  historyMode: string;
+
+  @Column
+  historyDays: number;
+
+  // whether the AI reads the conversations copied from this phone (the administrator's switch of the readings still decides above it)
+  @Default(false)
+  @Column
+  historyAiReading: boolean;
+
+  @Column
+  historyChoiceBy: number;
+
+  @Column
+  historyChoiceAt: Date;
 
   @BelongsTo(() => User, "ownerId")
   owner: User;

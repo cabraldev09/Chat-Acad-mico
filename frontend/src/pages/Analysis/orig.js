@@ -4,6 +4,7 @@ import { ArrowLeft, GraduationCap } from "lucide-react";
 import { useHistory } from "react-router-dom";
 
 import "../../styles/orig.css";
+import { appTz } from "../../utils/appTime";
 
 // The interface of the original analysis system, ported as it is (same classes, same structure): Card, Badge, Button,
 // the dashboard cards, the period journey, the path to graduation and the message for the student. The styles are in
@@ -51,7 +52,7 @@ export const pluralize = (count, one, many) => `${count} ${count === 1 ? one : m
 
 export const formatDay = (value) => {
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR", { timeZone: appTz(), day: "2-digit", month: "short", year: "numeric" });
 };
 
 // "2027.1" or "2027.1 a 2027.2"

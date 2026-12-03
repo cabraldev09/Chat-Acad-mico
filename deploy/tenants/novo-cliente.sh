@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
 # Creates the environment of a new client (ESP-017), on the same server as the current operation, without touching it.
-#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo] [--qr N] [--dry-run]
+#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo] [--qr N] [--dry-run] [--forcar]
 # Creates: its database and database user (in the clients' database container), its secrets (<cliente>/.env, 600, never printed), its API
 # container (the same image as the operation, its own /data volume, memory and CPU limits), its subdomain <cliente>.<BASE_DOMAIN> in Caddy
 # (reloaded without dropping the operation), runs the migrations, creates the first administrator by invitation (ADMIN_INVITE: the link goes by
 # e-mail, never to the log) and registers the client in the reseller panel. Running it again on an existing client only completes what is missing.
 # --dry-run: says everything it would do and changes nothing.
+# A NEW client is refused while the server's memory is at ALERTA_PCT (80%) or more (the same measure as capacidade.sh); --forcar creates it anyway.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""
+SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""; FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --forcar) FORCE=1 ;;
     --email) EMAIL=${2:-}; shift ;;
     --nome) NAME=${2:-}; shift ;;
     --plano) PLAN=${2:-}; shift ;;
@@ -36,6 +38,11 @@ EXISTS=0; tenant_exists "$SLUG" && EXISTS=1
 if [ "$EXISTS" = "0" ]; then
   [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "informe --email do administrador do cliente"
   [[ "$NAME" != *$'\n'* && ${#NAME} -le 80 ]] || die "nome do administrador inválido"
+  MEM_PCT=$(server_mem_pct)
+  if [ "$MEM_PCT" -ge "$ALERTA_PCT" ]; then
+    [ "$FORCE" = "1" ] || die "a memória do servidor está em ${MEM_PCT}% (limite ${ALERTA_PCT}%): um cliente novo pode derrubar os outros. Veja capacidade.sh; para criar assim mesmo, use --forcar"
+    log "AVISO: memória do servidor em ${MEM_PCT}% (limite ${ALERTA_PCT}%); criando por causa de --forcar"
+  fi
 fi
 [ "$(tenant_state "$SLUG")" = "suspenso" ] && die "o cliente $SLUG está suspenso: use reativar-cliente.sh"
 # the first administrator comes by invitation (ESP-015): an image without that would print a random password in the log
@@ -112,6 +119,7 @@ END \$\$;
 SELECT 'CREATE DATABASE "$DBN" OWNER "$DBN"' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$DBN')\gexec
 REVOKE CONNECT ON DATABASE "$DBN" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$DBN" TO "$DBN";
+REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
 SQL
   unset PASS
 fi

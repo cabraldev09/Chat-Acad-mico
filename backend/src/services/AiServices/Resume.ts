@@ -1,3 +1,4 @@
+import { getAppTz } from "../../helpers/AppTime";
 // What a good conversation keeps between two moments: a return after hours or days is marked in the history (so an "oi" is read as a new
 // moment of the same conversation), and an answer that hands the person over never ends in a question nobody will answer.
 
@@ -12,7 +13,7 @@ export const sinceText = (ms: number): string => {
 };
 
 // "23/11 às 00:03", in the time of the company
-export const whenText = (at: number, tz = process.env.APP_TZ || "America/Porto_Velho"): string => {
+export const whenText = (at: number, tz = getAppTz()): string => {
   const d = new Date(at);
   const day = d.toLocaleDateString("pt-BR", { timeZone: tz, day: "2-digit", month: "2-digit" });
   const hour = d.toLocaleTimeString("pt-BR", { timeZone: tz, hour: "2-digit", minute: "2-digit" });

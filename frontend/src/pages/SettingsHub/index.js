@@ -22,6 +22,7 @@ import Title from "../../components/Title";
 import TimezoneSelect from "../../components/TimezoneSelect";
 import { Capture, Distribution, EfiSettings, EnrollmentRules, HoursAndAlerts } from "../CRM/Settings";
 import { SetCard, Fields, Fold, SaveBar, Gap } from "./ui";
+import CompanyForm from "./Company";
 import CoursePages from "../CRM/CoursePages";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
@@ -33,6 +34,7 @@ import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { ErrorState } from "../../components/ui";
 import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { appTz } from "../../utils/appTime";
 
 // Configurações: where the rules of the system are set. Each group holds the real controls (saved as soon as they change);
 // "Cadastros" shows the lists that are not in the side menu (people, polos, queues...), never a second way to what the menu already has.
@@ -40,6 +42,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 // not only the name of the group)
 const GROUPS = [
   { id: "prontidao", section: "Começar", label: "Prontidão do sistema", icon: ListChecks, hint: "O que falta para o time usar", keywords: "pendências falta configurar checklist" },
+  { id: "empresa", section: "Começar", label: "Empresa e marca", icon: Building2, hint: "Nome, CNPJ, logo, cores, fuso e contatos", admin: true, system: true, keywords: "empresa nome cnpj razão social logo marca cor cores fuso horário suporte telefone e-mail rodapé" },
   { id: "cadastros", section: "Equipe", label: "Equipe e cadastros", icon: ListTree, hint: "Usuários, polos, filas, etiquetas e funil", keywords: "usuários pessoas polos filas etiquetas funil etapas cursos propostas" },
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
   { id: "horario", section: "Atendimento", label: "Horário e prazos", icon: Clock, hint: "Expediente e prazos de resposta", keywords: "horário expediente comercial dias semana prazo sla lead sem resposta alerta escalar gestão responder em até meta tempo de resposta" },
@@ -149,7 +152,7 @@ const Geral = ({ values, save }) => (
     <Fields>
       <TextField variant="outlined" size="small" label="Nome da instituição" defaultValue={values.institution_name || "Cruzeiro do Sul Virtual"}
         inputProps={{ maxLength: 80 }} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== (values.institution_name || "Cruzeiro do Sul Virtual")) save("institution_name", v); }} />
-      <TimezoneSelect value={values.appTimezone || "America/Porto_Velho"} onChange={(v) => save("appTimezone", v)} />
+      <TimezoneSelect value={values.appTimezone || appTz()} onChange={(v) => save("appTimezone", v)} />
     </Fields>
   </SetCard>
 );
@@ -470,7 +473,7 @@ const EmailModels = () => {
 const errWhen = (v) => {
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return "-";
-  const at = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(d).replace(",", " às");
+  const at = new Intl.DateTimeFormat("pt-BR", { timeZone: appTz(), day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(d).replace(",", " às");
   const min = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
   const ago = min < 1 ? "agora" : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${Math.floor(min / 1440)} d`;
   return `${at} (${ago})`;
@@ -668,6 +671,7 @@ const SettingsHub = () => {
                 {current.id === "limites" && <Operations part="limites" />}
                 {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
 
+                {current.id === "empresa" && <CompanyForm />}
                 {current.id === "geral" && <Geral values={values} save={save} />}
                 {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}
                 {current.id === "atendimento" && <Atendimento values={values} save={save} crm={crm} />}

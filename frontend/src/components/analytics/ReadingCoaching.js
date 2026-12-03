@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 
 import { num, useAnalytics } from "./kit";
 import { EmptyNote, GlowPanel, Person, SectionTitle, Switch } from "../peak";
+import { appTz } from "../../utils/appTime";
 
 // "Como você atende (leitura das conversas)": what the reading of the conversations copied from the consultant's WhatsApp said about each
 // attendance (notes from 0 to 10, grade, proposal, follow-up, transfers, what to improve and why it did not convert), added up by the
@@ -29,7 +30,7 @@ const TRANSFER_RATES = [
 const dec = (v) => (v === null || v === undefined ? "-" : String(v).replace(".", ","));
 const pctText = (r) => (!r || r.pct === null || r.pct === undefined ? "-" : `${dec(r.pct)}%`);
 const noteColor = (v) => (v === null || v === undefined ? "var(--pk-line, #dfe3ea)" : v >= 7 ? "var(--pk-good, #15803d)" : v >= 5 ? "var(--pk-warn, #b45309)" : "var(--pk-bad, #dc2626)");
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: appTz() });
 
 // the window of the block: the last 90 days (what the copy of the phone brings) or the period chosen on the screen
 const WINDOWS = [["90", "Últimos 90 dias"], ["tela", "Período da tela"]];

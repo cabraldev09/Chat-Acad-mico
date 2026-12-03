@@ -4,10 +4,12 @@ import { ThemeProvider as MUIThemeProvider } from "@material-ui/core/styles";
 import { CssBaseline } from "@material-ui/core";
 
 import createAppTheme from "../../theme";
+import { useCompany } from "../Company/CompanyContext";
 
 const ThemeContext = createContext();
 
 export const ThemeProvider = ({ children }) => {
+  const { company } = useCompany();
   // like the Apple apps: "Automático" follows the computer or the phone (dark at night when it is set so), or the person fixes light or dark;
   // the button goes Automático → Claro → Escuro and the choice is remembered
   const saved = () => { try { const v = window.localStorage.getItem("theme"); return v === "dark" || v === "light" ? v : null; } catch (e) { return null; } };
@@ -28,8 +30,8 @@ export const ThemeProvider = ({ children }) => {
     // native controls (scrollbars, selects, date pickers) and the browser bar follow the theme
     document.documentElement.style.colorScheme = darkMode ? "dark" : "light";
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", darkMode ? "#161717" : "#0B4279");
-  }, [darkMode]);
+    if (meta) meta.setAttribute("content", darkMode ? "#161717" : company.color || "#0B4279");
+  }, [darkMode, company.color]);
 
   const toggleTheme = () => {
     const next = mode === "auto" ? "light" : mode === "light" ? "dark" : "auto";
@@ -39,8 +41,8 @@ export const ThemeProvider = ({ children }) => {
   };
 
   const theme = useMemo(
-    () => createAppTheme(darkMode ? "dark" : "light"),
-    [darkMode]
+    () => createAppTheme(darkMode ? "dark" : "light", { color: company.color, colorAccent: company.colorAccent }),
+    [darkMode, company.color, company.colorAccent]
   );
 
   const contextValue = useMemo(() => ({ darkMode, mode, toggleTheme }), [darkMode, mode]); // eslint-disable-line react-hooks/exhaustive-deps

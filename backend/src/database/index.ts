@@ -63,6 +63,7 @@ import Payment from "../models/Payment";
 import TicketEvent from "../models/TicketEvent";
 import ResellerBilling from "../models/ResellerBilling";
 import ResellerInvoice from "../models/ResellerInvoice";
+import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
 import KbDocument from "../models/KbDocument";
@@ -184,6 +185,7 @@ const models = [
   TicketEvent,
   ResellerBilling,
   ResellerInvoice,
+  WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,
   KbDocument,

@@ -157,7 +157,8 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the daily round of the dropout risk tasks: any hour, every 1.5 s; it starts off (below) and the scenario turns it on
       RISK_TASKS_MS: "1500", RISK_TASKS_FROM_HOUR: "0"
     };
-    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    // the suite checks the current operation: its company profile (brand, time zone, texts) as the installation that existed before keeps it
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env: { ...env, COMPANY_PROFILE: process.env.COMPANY_PROFILE || "atual" }, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
     sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('risk_auto_task_threshold', '0', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
     await startTelegramMock();
