@@ -23,6 +23,8 @@ import { csvAsText, csvDay, sendCsv } from "../helpers/Csv";
 import { OUTCOMES, registerContact, todayList } from "../services/CrmServices/RetentionToday";
 import { relationshipConnection, relationshipWhatsappId, setRelationshipWhatsappId } from "../services/RelationshipServices/Relationship";
 import { withButtons } from "../helpers/QuickButtons";
+import { createRiskTask, readAutoTaskThreshold, riskScores } from "../services/RetentionServices/Risk";
+import { addActivity } from "../services/CrmServices/LeadCore";
 
 const uid = (req: Request): number => Number(req.user.id);
 
@@ -109,6 +111,25 @@ export const riskMessage = async (req: Request, res: Response): Promise<Response
   // the message may be edited before sending; without text the retention message of the settings goes
   await sendRetentionMessage(lead, uid(req), req.body && typeof req.body.message === "string" ? req.body.message : undefined);
   return res.json({ ok: true });
+};
+
+// ------------------------------------------------------------------ the dropout risk score (RetentionServices/Risk)
+export const riskScore = async (req: Request, res: Response): Promise<Response> => {
+  const scope = scopeOf(req);
+  const q = req.query as any;
+  const out = await riskScores(scope, { poloId: Number(q.poloId) || null, tutorId: Number(q.tutorId) || null, min: Number(q.min) || 1, limit: Number(q.limit) || 300 });
+  return res.json({ ...out, autoTaskThreshold: await readAutoTaskThreshold() });
+};
+
+// "Criar tarefa para o tutor": one open task at a time for the tutor of the student (an open one is kept, never duplicated)
+export const riskTask = async (req: Request, res: Response): Promise<Response> => {
+  const lead = await leadOf(req);
+  if (!lead.enrolledAt) throw new AppError("ERR_LEAD_NOT_ENROLLED", 400);
+  const { students } = await riskScores(scopeOf(req), { min: 0, limit: 1000, poloId: lead.poloId || null, tutorId: lead.onboardingTutorId || null });
+  const me = students.find(s => s.id === lead.id);
+  const out = await createRiskTask(lead, me ? me.score : 0, me && me.reasons[0] ? me.reasons[0].text : null);
+  if (out.created) await addActivity(lead.id, uid(req), "system", "Tarefa de retenção criada para o tutor pela lista de alunos em risco.");
+  return res.status(out.created ? 201 : 200).json(out);
 };
 
 // ------------------------------------------------------------------ who to contact today
@@ -313,11 +334,12 @@ export const operations = async (req: Request, res: Response): Promise<Response>
 
 // ------------------------------------------------------------------ settings (management)
 const configView = async () => {
-  const [n, r, relId, rel] = await Promise.all([readNpsConfig(), readRetentionConfig(), relationshipWhatsappId(), relationshipConnection()]);
+  const [n, r, relId, rel, threshold] = await Promise.all([readNpsConfig(), readRetentionConfig(), relationshipWhatsappId(), relationshipConnection(), readAutoTaskThreshold()]);
   return {
     nps: n,
     npsKinds: NPS_KINDS,
-    risk: { days: r.riskDays, message: r.riskMessage },
+    // autoTaskThreshold: from this score the daily round gives the tutor a task (0 = off)
+    risk: { days: r.riskDays, message: r.riskMessage, autoTaskThreshold: threshold },
     rematricula: r.rematricula,
     // the institution's number for after-sales (null: none chosen, the messages follow the student's last conversation)
     relationship: {
@@ -356,6 +378,11 @@ export const putConfig = async (req: Request, res: Response): Promise<Response> 
   if (b.risk) {
     if (b.risk.days !== undefined) await setSetting("retention_risk_days", String(Math.min(365, Math.max(7, Math.round(Number(b.risk.days) || 30)))));
     if (typeof b.risk.message === "string") await setSetting("retention_risk_message", b.risk.message.trim().slice(0, 500));
+    if (b.risk.autoTaskThreshold !== undefined) {
+      const t = Number(b.risk.autoTaskThreshold);
+      if (!Number.isFinite(t) || t < 0 || t > 100) throw new AppError("ERR_INVALID_PARAMETER", 400);
+      await setSetting("risk_auto_task_threshold", String(Math.round(t)));
+    }
   }
   if (b.rematricula) {
     const cur = (await readRetentionConfig()).rematricula;

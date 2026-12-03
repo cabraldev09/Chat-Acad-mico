@@ -1,6 +1,6 @@
-# Rotas da API (645)
+# Rotas da API (649)
 
-Públicas: 41 · logado (qualquer perfil): 345 · gestão: 189 · admin: 58
+Públicas: 41 · logado (qualquer perfil): 347 · gestão: 191 · admin: 58
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -233,6 +233,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /retention/send → loadCrmPolos
 - POST /retention/nps/send/:leadId → loadCrmPolos
 - POST /retention/risk/:leadId/message → loadCrmPolos
+- POST /retention/risk-score/:leadId/task → loadCrmPolos, isRetentionOperator
 - POST /retention/rematricula/:leadId → loadCrmPolos
 - PUT /leads/:id/documents/:docId → canAccessLead
 - POST /leads/:id/documents/remind → canAccessLead

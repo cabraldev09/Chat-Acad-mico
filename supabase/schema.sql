@@ -3113,6 +3113,41 @@ ALTER SEQUENCE public."Payments_id_seq" OWNED BY public."Payments".id;
 
 
 --
+-- Name: PoloCourseOffers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloCourseOffers" (
+    id integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "courseId" integer NOT NULL,
+    modality character varying(20) NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    CONSTRAINT polo_course_offers_modality CHECK (((modality)::text = ANY ((ARRAY['ead'::character varying, 'semipresencial'::character varying])::text[])))
+);
+
+
+--
+-- Name: PoloCourseOffers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloCourseOffers_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloCourseOffers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloCourseOffers_id_seq" OWNED BY public."PoloCourseOffers".id;
+
+
+--
 -- Name: PoloCoverages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4767,6 +4802,13 @@ ALTER TABLE ONLY public."Payments" ALTER COLUMN id SET DEFAULT nextval('public."
 
 
 --
+-- Name: PoloCourseOffers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers" ALTER COLUMN id SET DEFAULT nextval('public."PoloCourseOffers_id_seq"'::regclass);
+
+
+--
 -- Name: PoloCoverages id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5643,6 +5685,14 @@ ALTER TABLE ONLY public."Payments"
 
 ALTER TABLE ONLY public."Payments"
     ADD CONSTRAINT "Payments_txid_key" UNIQUE (txid);
+
+
+--
+-- Name: PoloCourseOffers PoloCourseOffers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7032,6 +7082,20 @@ CREATE INDEX payments_status ON public."Payments" USING btree (status);
 
 
 --
+-- Name: polo_course_offers_course; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_course_offers_course ON public."PoloCourseOffers" USING btree ("courseId");
+
+
+--
+-- Name: polo_course_offers_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX polo_course_offers_unique ON public."PoloCourseOffers" USING btree ("poloId", "courseId", modality);
+
+
+--
 -- Name: polo_members_polo_id_user_id_role; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8052,6 +8116,22 @@ ALTER TABLE ONLY public."Payments"
 
 
 --
+-- Name: PoloCourseOffers PoloCourseOffers_courseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES public."Courses"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: PoloCourseOffers PoloCourseOffers_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: PoloCoverages PoloCoverages_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8906,6 +8986,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-lon
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

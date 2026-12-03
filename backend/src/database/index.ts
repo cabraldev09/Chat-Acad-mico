@@ -74,6 +74,7 @@ import AiAgentRevision from "../models/AiAgentRevision";
 import Polo from "../models/Polo";
 import PoloMember from "../models/PoloMember";
 import PoloCoverage from "../models/PoloCoverage";
+import PoloCourseOffer from "../models/PoloCourseOffer";
 import Goal from "../models/Goal";
 import GoalMember from "../models/GoalMember";
 import GoalPolo from "../models/GoalPolo";
@@ -193,6 +194,7 @@ const models = [
   Polo,
   PoloMember,
   PoloCoverage,
+  PoloCourseOffer,
   Goal,
   GoalMember,
   GoalPolo,

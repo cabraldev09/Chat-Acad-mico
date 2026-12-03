@@ -36,6 +36,8 @@ import makeCrud from "./crudFactory";
 import { markMilestone } from "../services/CommercialServices/Milestones";
 import { dueDatesOf, EntryTurma, getEntryCalendar, startOf, turmaFor } from "../services/CrmServices/EntryCalendar";
 import { todayInAppTz } from "../helpers/AppTime";
+import Polo from "../models/Polo";
+import { assertOffered, checkPoloOffer, offerWarningText } from "../services/PoloServices/Offers";
 
 
 const uid = (req: Request) => Number(req.user.id);
@@ -344,6 +346,17 @@ const compose = async (lead: Lead, params: ProposalParams, snapshot: Snapshot, g
 
 const link = (p: Proposal) => `${getPublicUrl()}/p/${p.token}`;
 
+// What the polo of the lead may sell (PoloServices/Offers, opt-in): the warning the studio shows before sending; null = nothing to warn.
+// An "avulsa" has no lead, so no polo to check.
+const offerWarningOf = async (lead: Lead, course: Course | null): Promise<{ allowed: false; text: string } | null> => {
+  if (!lead.id || !lead.poloId || !course) return null;
+  const modality = course.modality || lead.modality;
+  const decision = await checkPoloOffer(lead.poloId, course.id, modality);
+  if (decision.allowed) return null;
+  const polo = await Polo.findByPk(lead.poloId, { attributes: ["id", "name"] });
+  return { allowed: false, text: offerWarningText(course.name, polo ? polo.name : null, modality) };
+};
+
 // A proposal without a lead ("avulsa"): made for a colleague to send to a lead of theirs, or for someone who is not in the CRM.
 // It is computed like any other, from the course and the model, with only the name of the person; nothing in the CRM changes.
 const standaloneLead = (name: string): Lead => ({
@@ -436,7 +449,8 @@ export const preview = async (req: Request, res: Response): Promise<Response> =>
     ...(snapRaw && typeof snapRaw === "object" ? { texts: { ...d.snapshot.texts, ...(snapRaw.texts || {}) }, institutionId: snapRaw.institutionId ?? d.snapshot.institutionId } : {})
   };
   const { result, html, messages } = await compose(lead, params, snapshot);
-  return res.json({ result, html, messages, gross: params.gross, grossUnlocked: !!params.grossUnlocked, missing: missingOf({ courseId: d.course ? d.course.id : null }, params) });
+  const offer = await offerWarningOf(lead, d.course || null);
+  return res.json({ result, html, messages, gross: params.gross, grossUnlocked: !!params.grossUnlocked, missing: missingOf({ courseId: d.course ? d.course.id : null }, params), offer });
 };
 
 const save = async (req: Request, existing?: Proposal) => {
@@ -448,6 +462,8 @@ const save = async (req: Request, existing?: Proposal) => {
     courseId !== undefined ? courseId : existing ? existing.courseId : null,
     templateId !== undefined ? templateId : existing ? existing.templateId : null
   );
+  // a new proposal for a course (or format) the polo of the lead does not offer is refused (opt-in by polo; sending checks again)
+  if (!existing && lead.id && lead.poloId && d.course) await assertOffered(lead.poloId, d.course.id, d.course.modality || lead.modality);
   const stored = existing ? JSON.parse(existing.params || "{}") : {};
   // a value the management unlocked holds for the same course; another course brings its own price
   const sameCourse = !!existing && existing.courseId === (d.course ? d.course.id : null);
@@ -628,6 +644,9 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   // a proposal "avulsa" goes in the conversation open on screen (it has no lead to find the person by)
   if (!p.leadId) return sendStandalone(req, res, p);
   const lead = (await Lead.findByPk(p.leadId)) as Lead;
+  // the polo of the lead may have restricted its offer after the draft was made: nothing goes for a course or format it does not sell
+  const offered = p.courseId && lead.poloId ? await Course.findByPk(p.courseId) : null;
+  if (offered) await assertOffered(lead.poloId, offered.id, offered.modality || lead.modality);
   const { html, messages } = await rebuild(p);
   const buf = await renderPdf(html);
 
