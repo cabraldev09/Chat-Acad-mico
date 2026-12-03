@@ -70,6 +70,15 @@ describe("nota de risco de evasão: regras transparentes", () => {
     expect(suggestionFor(null, "")).not.toMatch(/\{\{|, !/);
   });
 
+  it("a cobrança vencida conta dias de calendário do fuso da empresa, não horas desde o meio-dia UTC (de madrugada em Porto Velho não perde um dia)", () => {
+    const row = { tutorId: null, enrolledAt: null, onboardingStatus: "done", portalAt: null, lastInAt: null, lastOutAt: null, tutorAt: null, overdueSince: "2026-11-25", npsScore: null };
+    // 01:00 and 15:00 in Porto Velho on 2026-12-01: both are 6 days after 2026-11-25
+    expect(signalsOf(row, Date.UTC(2026, 11, 1, 5)).overdueDays).toBe(6);
+    expect(signalsOf(row, Date.UTC(2026, 11, 1, 19)).overdueDays).toBe(6);
+    // 23:30 on 2026-12-01 in Porto Velho is still 6 days (02:30 UTC of the next day)
+    expect(signalsOf(row, Date.UTC(2026, 11, 2, 3, 30)).overdueDays).toBe(6);
+  });
+
   it("os sinais vêm das datas: a última palavra do aluno sem resposta, a ambientação parada e o tutor sem contato", () => {
     const now = Date.UTC(2026, 11, 2, 15);
     const enrolledAt = new Date(now - 40 * DAY);
