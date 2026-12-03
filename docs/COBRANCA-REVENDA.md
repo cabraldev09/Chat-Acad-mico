@@ -43,7 +43,15 @@ Configurações → Clientes da revenda → **Cobrança dos clientes** (só o ad
   - só com `RESELLER_BILLING=on`; gera a do mês anterior sozinha (a cada 6 h) ou pelo botão;
   - nunca duas vezes: total zero vira "sem valor".
 - **Atraso:**
-  - **15 dias:** aviso ao dono (sino);
+  - **15 dias:** aviso ao dono no sino e por e-mail (`RESELLER_OWNER_EMAILS`), uma vez por fatura. Decisão do dono: o cliente
+    também recebe um e-mail, mas esse envio fica **desligado** até `RESELLER_LATE_MAIL_CLIENT=on`. O texto é um modelo editável em
+    Clientes da revenda → Cobrança → **Aviso de atraso ao cliente**. Os campos são `{{empresa}}`, `{{responsavel}}`, `{{mes}}`,
+    `{{valor}}`, `{{vencimento}}`, `{{link}}` e `{{suporte}}`; um campo desconhecido é recusado. O e-mail vai para o "E-mail de cobrança"
+    do cliente, com o "Responsável" na saudação (sem ele, a razão social). Ele sai pela conta de e-mail da operação, sem a marca dela.
+    O e-mail do dono diz se o cliente foi avisado. O texto sugerido (rascunho da coordenação, o dono aprova antes de ligar):
+    "Mensalidade em aberto - {{empresa}}" / "Olá, {{responsavel}}. A mensalidade de {{mes}} do sistema da {{empresa}}, no valor de
+    {{valor}}, venceu em {{vencimento}} e ainda consta em aberto. Para evitar a suspensão do acesso após 30 dias de atraso, pague pelo
+    link: {{link}}. Se já pagou, desconsidere esta mensagem. Dúvidas: {{suporte}}.";
   - **30 dias:** o painel pede a confirmação; a suspensão só acontece quando o dono clica em **Suspender** (vira o pedido de
     `suspender-cliente.sh`);
   - **paga:** o cliente suspenso por isso é reativado sozinho.
@@ -52,4 +60,5 @@ Configurações → Clientes da revenda → **Cobrança dos clientes** (só o ad
 1. Wallet ID da Efí do dono em `PLATFORM_PAYEE_CODE` do `config.env` dos clientes (os clientes novos já nascem com ele; nos existentes,
    no `.env` de cada um e reiniciar).
 2. Credenciais da Efí na operação (Configurações → Pagamentos) e `RESELLER_BILLING=on` no `deploy/vps/.env`.
-3. Mensalidade de cada cliente no painel.
+3. Mensalidade de cada cliente no painel (com o e-mail de cobrança e o responsável).
+4. Só depois de o dono aprovar o texto do aviso: `RESELLER_LATE_MAIL_CLIENT=on` no `deploy/vps/.env` e reiniciar a API.

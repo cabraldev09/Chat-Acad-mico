@@ -13,6 +13,8 @@ class ResellerBilling extends Model<ResellerBilling> {
   @Column(DataType.STRING(160)) pagadorNome: string;
   @Column(DataType.STRING(20)) pagadorDocumento: string;
   @Column(DataType.STRING(160)) pagadorEmail: string;
+  // who reads the late notice ({{responsavel}} of the template); empty: the payer's name
+  @Column(DataType.STRING(160)) responsavelNome: string;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

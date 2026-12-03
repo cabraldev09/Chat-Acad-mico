@@ -21,7 +21,7 @@ const PGUSER = process.env.PGUSER || os.userInfo().username;
 const psql = (db, q) => execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", db, "-At", "-c", q]).toString().trim();
 const tag = `${process.pid}_${crypto.randomBytes(3).toString("hex")}`;
 const DB_T = `chat_bill_t_${tag}`, DB_R = `chat_bill_r_${tag}`;
-const [PT, PR, BILLET_PORT] = require("./e2e-ports").freePorts(3);
+const [PT, PR, BILLET_PORT, SMTP_PORT] = require("./e2e-ports").freePorts(4);
 const PANEL = fs.mkdtempSync(path.join(os.tmpdir(), "painel-"));
 fs.mkdirSync(path.join(PANEL, "clientes")); fs.mkdirSync(path.join(PANEL, "pedidos"));
 const TOKEN = crypto.randomBytes(32).toString("hex");
@@ -51,6 +51,33 @@ const startBilletMock = () => {
   return new Promise(r => { const s = app.listen(BILLET_PORT, () => r(s)); });
 };
 
+// ---- a tiny SMTP server that keeps what it receives (the late notices of the reseller)
+const inbox = [];
+const startSmtpMock = () => {
+  const net = require("net");
+  const srv = net.createServer(sock => {
+    let mode = "cmd", buf = "", to = [];
+    sock.write("220 mock ESMTP\r\n");
+    sock.on("data", chunk => {
+      buf += chunk.toString();
+      if (mode === "data") {
+        if (buf.endsWith("\r\n.\r\n")) { inbox.push({ to, raw: buf.replace(/=\r?\n/g, "") }); to = []; buf = ""; mode = "cmd"; sock.write("250 queued\r\n"); }
+        return;
+      }
+      const lines = buf.split("\r\n"); buf = lines.pop();
+      for (const line of lines) {
+        if (/^EHLO|^HELO/i.test(line)) sock.write("250-mock\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n");
+        else if (/^AUTH PLAIN/i.test(line)) sock.write("235 ok\r\n");
+        else if (/^RCPT TO/i.test(line)) { to.push(line.replace(/^RCPT TO:\s*<?([^>]*)>?.*$/i, "$1").toLowerCase()); sock.write("250 ok\r\n"); }
+        else if (/^DATA/i.test(line)) { mode = "data"; sock.write("354 go\r\n"); }
+        else if (/^QUIT/i.test(line)) { sock.write("221 bye\r\n"); sock.end(); }
+        else sock.write("250 ok\r\n");
+      }
+    });
+    sock.on("error", () => {});
+  });
+  return new Promise(r => srv.listen(SMTP_PORT, "127.0.0.1", () => r(srv)));
+};
 const cpfFor = n => { const d = String(n).padStart(9, "0").split("").map(Number); const dv = (a, w) => { const t = a.reduce((s, x, i) => s + x * (w - i), 0) % 11; return t < 2 ? 0 : 11 - t; }; const d1 = dv(d, 10); return [...d, d1, dv([...d, d1], 11)].join(""); };
 const cnpjFor = base => { const d = String(base).padStart(12, "0").split("").map(Number); const calc = (a, w) => { const t = a.reduce((s, x, i) => s + x * w[i], 0) % 11; return t < 2 ? 0 : 11 - t; }; const d1 = calc(d, [5,4,3,2,9,8,7,6,5,4,3,2]); const d2 = calc([...d, d1], [6,5,4,3,2,9,8,7,6,5,4,3,2]); return [...d, d1, d2].join(""); };
 
@@ -80,7 +107,11 @@ const boot = async (db, port, extra) => {
     await startBilletMock();
     // the environment of a client (the platform fee on) and the reseller's installation (the panel and the billing on)
     const T = await boot(DB_T, PT, { PLATFORM_FEE_PCT: "5", PLATFORM_PAYEE_CODE: OWNER_WALLET, RESELLER_METRICS_TOKEN: TOKEN });
-    const R = await boot(DB_R, PR, { RESELLER_PANEL_DIR: PANEL, RESELLER_BILLING: "on" });
+    // the reseller's installation: the panel only for its owner (RESELLER_OWNER_EMAILS) and the late notice to the client turned on
+    const R = await boot(DB_R, PR, { RESELLER_PANEL_DIR: PANEL, RESELLER_BILLING: "on", RESELLER_OWNER_EMAILS: "admin@whaticket.com", RESELLER_LATE_MAIL_CLIENT: "on" });
+    const smtp = await startSmtpMock();
+    procs.push({ kill: () => smtp.close() });
+    assert((await R.http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "revenda@x.test", fromName: "Revenda", pass: "abcd efgh ijkl mnop" }, R.as())).status === 200, "mail settings");
     fs.writeFileSync(path.join(PANEL, "clientes", "escola-a.json"), JSON.stringify({ slug: "escola-a", dominio: "escola-a.clientes.test", plano: "basico", estado: "ativo", criadoEm: new Date().toISOString(), url: `http://localhost:${PT}`, tokenMetricas: TOKEN }));
     for (const S of [T, R]) assert((await S.http.put("/payments/efi/settings", { clientId: "id", clientSecret: "secret", consultantPct: 50 }, S.as())).status === 200, "efi settings");
     const consultant = async S => {
@@ -154,7 +185,7 @@ const boot = async (db, port, extra) => {
     let inv;
     await test("mensalidade por polo, apuração do mês e CSV, sem dados de alunos", async () => {
       const cnpj = cnpjFor(112223330001);
-      const save = await R.http.put("/revenda/clientes/escola-a/cobranca", { plano: "basico", valorPorPolo: 100, minimoPolos: 2, diaVencimento: 10, pagadorNome: "Escola A Ltda", pagadorDocumento: cnpj }, R.as());
+      const save = await R.http.put("/revenda/clientes/escola-a/cobranca", { plano: "basico", valorPorPolo: 100, minimoPolos: 2, diaVencimento: 10, pagadorNome: "Escola A Ltda", pagadorDocumento: cnpj, pagadorEmail: "financeiro@escola-a.test", responsavelNome: "Maria Souza" }, R.as());
       assert(save.status === 200, `billing ${save.status} ${JSON.stringify(save.data)}`);
       assert((await R.http.put("/revenda/clientes/nao-existe/cobranca", { valorPorPolo: 1, minimoPolos: 1, diaVencimento: 10 }, R.as())).status === 404, "unknown client");
       assert((await R.http.put("/revenda/clientes/escola-a/cobranca", { valorPorPolo: 1, minimoPolos: 1, diaVencimento: 31 }, R.as())).status === 400, "due day 31");
@@ -183,11 +214,25 @@ const boot = async (db, port, extra) => {
       const pedidos = () => fs.readdirSync(path.join(PANEL, "pedidos")).filter(f => f.endsWith(".json")).map(f => JSON.parse(fs.readFileSync(path.join(PANEL, "pedidos", f), "utf8")).acao);
       assert((await R.http.post(`/revenda/faturas/${inv.id}/suspender`, {}, R.as())).status === 409, "suspended before being late");
       q(DB_R, `UPDATE "ResellerInvoices" SET "dueDate" = (CURRENT_DATE - INTERVAL '16 days')::date WHERE id=${inv.id}`);
+      // the owner edits the text of the notice (an unknown field is refused); the e-mail goes to the owner and to the client's billing address
+      assert((await R.http.put("/revenda/aviso-atraso", { assunto: "Mensalidade em aberto - {{empresa}}", corpo: "venceu em {{vencimneto}}" }, R.as())).status === 400, "an unknown field was accepted");
+      const tpl = (await R.http.get("/revenda/aviso-atraso", R.as())).data;
+      assert(tpl.ligado === true && tpl.assunto === "Mensalidade em aberto - {{empresa}}" && /Olá, Maria Souza/.test(tpl.exemplo.corpo), `template ${JSON.stringify(tpl).slice(0, 300)}`);
+      const saved = await R.http.put("/revenda/aviso-atraso", { assunto: tpl.assunto, corpo: tpl.corpo, suporte: "suporte@revenda.test" }, R.as());
+      assert(saved.status === 200 && saved.data.suporte === "suporte@revenda.test", `save ${saved.status}`);
+      assert((await R.http.put("/settings/reseller_late_mail_body", { value: "x" }, R.as())).status === 403, "the template was written by the generic settings");
       let v = (await R.http.post("/revenda/faturas/verificar", {}, R.as())).data;
-      assert(v.avisos === 1 && v.suspensoesSugeridas === 0, JSON.stringify(v));
+      assert(v.avisos === 1 && v.avisosAoCliente === 1 && v.suspensoesSugeridas === 0, JSON.stringify(v));
+      await waitFor(() => inbox.length >= 2, 15000, "the two late e-mails");
+      const toClient = inbox.find(m => m.to.includes("financeiro@escola-a.test"));
+      const toOwner = inbox.find(m => m.to.includes("admin@whaticket.com"));
+      assert(toClient && /Mensalidade em aberto - Escola A Ltda/.test(toClient.raw) && /Maria Souza/.test(toClient.raw) && /suporte@revenda\.test/.test(toClient.raw) && /boleto\.example/.test(toClient.raw), `client mail ${toClient ? toClient.raw.slice(0, 400) : "none"}`);
+      assert(toOwner && /atrasada 1[56] dias/.test(toOwner.raw) && /recebeu o aviso/.test(toOwner.raw), `owner mail ${toOwner ? toOwner.raw.slice(0, 300) : "none"}`);
+      assert(inbox.length === 2, `e-mails: ${inbox.length}`);
       q(DB_R, `UPDATE "ResellerInvoices" SET "dueDate" = (CURRENT_DATE - INTERVAL '31 days')::date WHERE id=${inv.id}`);
       v = (await R.http.post("/revenda/faturas/verificar", {}, R.as())).data;
       assert(v.avisos === 0 && v.suspensoesSugeridas === 1, JSON.stringify(v));
+      assert(inbox.length === 2, "the notice of 15 days went out again");
       assert(pedidos().length === 0, "a suspension without the confirmation");
       assert(Number(q(DB_R, `SELECT COUNT(*) FROM "Notifications" WHERE kind IN ('reseller_late','reseller_suspend')`)) === 2, "the reseller was not told");
       assert((await R.http.post(`/revenda/faturas/${inv.id}/suspender`, {}, R.as())).status === 202, "confirm");
@@ -197,11 +242,16 @@ const boot = async (db, port, extra) => {
       assert(v.pagas === 1 && v.reativacoes === 1, JSON.stringify(v));
       assert(pedidos().sort().join() === "reativar,suspender", JSON.stringify(pedidos()));
     });
-    await test("só o administrador do revendedor vê a cobrança dos clientes", async () => {
+    await test("só o dono da revenda vê a cobrança dos clientes e o aviso de atraso (um consultor e outro administrador: 403)", async () => {
       const cR = await consultant(R);
-      for (const [m, u] of [["get", `/revenda/apuracao?mes=${mes}`], ["post", "/revenda/faturas/gerar"], ["put", "/revenda/clientes/escola-a/cobranca"]]) {
-        const r = m === "get" ? await R.http.get(u, R.as(cR.token)) : await R.http[m](u, {}, R.as(cR.token));
-        assert(r.status === 403, `${m} ${u}: ${r.status}`);
+      const email = `outro-admin-${crypto.randomBytes(3).toString("hex")}@x.test`;
+      assert((await R.http.post("/users", { name: "Outro Admin", email, password: "senha123", role: "admin" }, R.as())).status === 200, "other admin");
+      const other = (await R.http.post("/auth/login", { email, password: "senha123" })).data.token;
+      for (const tk of [cR.token, other]) {
+        for (const [m, u] of [["get", `/revenda/apuracao?mes=${mes}`], ["post", "/revenda/faturas/gerar"], ["put", "/revenda/clientes/escola-a/cobranca"], ["get", "/revenda/aviso-atraso"], ["put", "/revenda/aviso-atraso"], ["get", "/revenda/clientes"]]) {
+          const r = m === "get" ? await R.http.get(u, R.as(tk)) : await R.http[m](u, {}, R.as(tk));
+          assert(r.status === 403, `${m} ${u}: ${r.status}`);
+        }
       }
     });
     await test("a operação do dono (taxa desligada): a cobrança sai como hoje, sem a plataforma", async () => {

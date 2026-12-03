@@ -84,3 +84,20 @@ export const invoiceSuspend = async (req: Request, res: Response): Promise<Respo
   const inv = await (await B()).confirmSuspension(Number(req.params.id), Number((req.user as any).id));
   return res.status(202).json({ fatura: inv.id, aviso: "Suspensão pedida: o servidor executa em até um minuto." });
 };
+
+// GET | PUT /revenda/aviso-atraso (only the owner): the template of the e-mail to a client 15 days late, whether it is on, and a preview with
+// example values (no real client)
+export const lateMailShow = async (_req: Request, res: Response): Promise<Response> => {
+  const L = await import("../services/ResellerServices/LateMail");
+  const t = await L.readLateTemplate();
+  const example = L.lateVars({ slug: "escola-exemplo", mes: "2026-11", total: 1250, dueDate: "2026-12-10", billetLink: "https://boleto.exemplo/123" },
+    { pagadorNome: "Escola Exemplo Ltda", responsavelNome: "Maria Souza" }, t.suporte || "(contato de suporte)");
+  const preview = L.clientLateMail(t, example);
+  return res.json({ ...t, ligado: L.clientLateMailOn(), campos: L.LATE_MAIL_FIELDS, padrao: L.LATE_MAIL_DEFAULT, exemplo: { assunto: preview.subject, corpo: preview.text } });
+};
+export const lateMailSave = async (req: Request, res: Response): Promise<Response> => {
+  const L = await import("../services/ResellerServices/LateMail");
+  await L.saveLateTemplate(req.body);
+  return lateMailShow(req, res);
+};
+

@@ -40,6 +40,8 @@ export const update = async (
   if (key.startsWith("retention_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the account of the charges (Efí) is set only on its own screen, by the administrator (Configurações, Pagamentos)
   if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the reseller's late notice to a client (ESP-018) is edited only by the owner of the resale, on its own route (Clientes da revenda)
+  if (key.startsWith("reseller_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // Captação: the Meta Conversions API and the public page of the analysis are switched on only on their own screen (administrator)
   if (key.startsWith("meta_capi_") || key.startsWith("aproveitamento_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone

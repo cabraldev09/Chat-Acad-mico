@@ -9,7 +9,7 @@ import { ErrorState } from "../../components/ui";
 import { downloadFile } from "../../utils/saveBlob";
 import { SetCard } from "./ui";
 
-// Configurações > Clientes da revenda > Cobrança (ESP-018, só o administrador): mensalidade de cada cliente (valor por polo, mínimo de polos,
+// Configurações > Clientes da revenda > Cobrança (ESP-018, só o dono da revenda): mensalidade de cada cliente (valor por polo, mínimo de polos,
 // vencimento, pagador), a apuração do mês (taxas, 5% por split e a faturar, estornos, mensalidade, total, situação; CSV) e as faturas
 // cobradas na conta Efí do dono. Com 30 dias de atraso a suspensão só acontece depois da confirmação aqui.
 const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -19,7 +19,7 @@ const BillingForm = ({ cliente, onSaved }) => {
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api.get(`/revenda/clientes/${cliente}/cobranca`).then(({ data }) => setF(data || { plano: "basico", valorPorPolo: "", minimoPolos: 1, diaVencimento: 10, pagadorNome: "", pagadorDocumento: "", pagadorEmail: "" })).catch(toastError);
+    api.get(`/revenda/clientes/${cliente}/cobranca`).then(({ data }) => setF(data || { plano: "basico", valorPorPolo: "", minimoPolos: 1, diaVencimento: 10, pagadorNome: "", pagadorDocumento: "", pagadorEmail: "", responsavelNome: "" })).catch(toastError);
   }, [cliente]);
   if (!f) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
   const set = (k) => (e) => { const v = e.target.value; setF((x) => ({ ...x, [k]: v })); };
@@ -39,8 +39,51 @@ const BillingForm = ({ cliente, onSaved }) => {
       <TextField size="small" variant="outlined" label="Pagador (razão social)" value={f.pagadorNome || ""} onChange={set("pagadorNome")} />
       <TextField size="small" variant="outlined" label="CNPJ ou CPF do pagador" value={f.pagadorDocumento || ""} onChange={set("pagadorDocumento")} />
       <TextField size="small" variant="outlined" label="E-mail de cobrança" value={f.pagadorEmail || ""} onChange={set("pagadorEmail")} />
+      <TextField size="small" variant="outlined" label="Responsável (nome no aviso)" value={f.responsavelNome || ""} onChange={set("responsavelNome")} />
       <Button variant="contained" color="primary" onClick={save} disabled={busy} style={{ height: 40 }}>{busy ? "Salvando…" : "Salvar"}</Button>
     </div>
+  );
+};
+
+// the e-mail to a client 15 days late (decision of the owner): off unless RESELLER_LATE_MAIL_CLIENT=on; the owner edits the text and sees an
+// example before turning it on. The owner gets his own e-mail whenever the billing is on.
+const LateNotice = () => {
+  const [t, setT] = useState(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setError(false);
+    api.get("/revenda/aviso-atraso").then(({ data }) => setT(data)).catch(() => setError(true));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (error) return <ErrorState onRetry={load} />;
+  if (!t) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
+  const set = (k) => (e) => { const v = e.target.value; setT((x) => ({ ...x, [k]: v })); };
+  const save = async () => {
+    setBusy(true);
+    try { const { data } = await api.put("/revenda/aviso-atraso", { assunto: t.assunto, corpo: t.corpo, suporte: t.suporte }); setT(data); toast.success("Aviso de atraso salvo."); } catch (err) { toastError(err); }
+    setBusy(false);
+  };
+  return (
+    <SetCard title="Aviso de atraso ao cliente (e-mail)" sub="Sai com 15 dias de atraso para o e-mail de cobrança do cliente. Você recebe o seu aviso por e-mail e no sino.">
+      <Typography variant="body2" style={{ marginBottom: 8, color: t.ligado ? "#15803d" : "#b45309" }}>
+        {t.ligado ? "Ligado: o cliente recebe este e-mail." : "Desligado: o cliente não recebe nada. Para ligar, aprove o texto e defina RESELLER_LATE_MAIL_CLIENT=on no servidor."}
+      </Typography>
+      <div style={{ display: "grid", gap: 8 }}>
+        <TextField size="small" variant="outlined" label="Assunto" value={t.assunto} onChange={set("assunto")} inputProps={{ maxLength: 150 }} />
+        <TextField size="small" variant="outlined" label="Texto" value={t.corpo} onChange={set("corpo")} multiline minRows={4} inputProps={{ maxLength: 3000 }} />
+        <TextField size="small" variant="outlined" label="Contato de suporte ({{suporte}})" value={t.suporte} onChange={set("suporte")} inputProps={{ maxLength: 160 }} />
+        <Typography variant="caption" color="textSecondary">Campos: {t.campos.map((c) => `{{${c}}}`).join(", ")}.</Typography>
+        <div>
+          <Button variant="contained" color="primary" onClick={save} disabled={busy} style={{ height: 40 }}>{busy ? "Salvando…" : "Salvar"}</Button>
+          <Button onClick={() => setT((x) => ({ ...x, assunto: x.padrao.assunto, corpo: x.padrao.corpo }))} style={{ marginLeft: 8, height: 40 }}>Voltar ao texto sugerido</Button>
+        </div>
+        <Typography variant="caption" color="textSecondary">Exemplo (depois de salvar, com dados fictícios):</Typography>
+        <div style={{ border: "1px solid rgba(128,128,128,.3)", borderRadius: 8, padding: 10, fontSize: 13.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          <b>{t.exemplo.assunto}</b>{"\n\n"}{t.exemplo.corpo}
+        </div>
+      </div>
+    </SetCard>
   );
 };
 
@@ -76,6 +119,7 @@ const ResellerBilling = () => {
 
   if (error) return <ErrorState onRetry={load} />;
   return (
+    <>
     <SetCard title="Cobrança dos clientes" sub="Mensalidade por polo + 5% das taxas de matrícula que não vieram pelo repasse da Efí − estornos. Só contagens e valores, nenhum aluno.">
       {data && !data.cobrancaLigada && (
         <Typography variant="body2" style={{ marginBottom: 8, color: "#b45309" }}>A geração de faturas está desligada neste servidor (RESELLER_BILLING). A apuração aparece mesmo assim.</Typography>
@@ -122,6 +166,8 @@ const ResellerBilling = () => {
         </div>
       )}
     </SetCard>
+    <LateNotice />
+    </>
   );
 };
 

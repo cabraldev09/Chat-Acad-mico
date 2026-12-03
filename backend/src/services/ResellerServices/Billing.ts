@@ -9,11 +9,13 @@ import * as Billet from "../PaymentServices/EfiBilletClient";
 import { logger } from "../../utils/logger";
 import { PanelEntry, probe, readEntries, tenantBase, writeRequest } from "./Panel";
 import { Statement, monthBounds } from "./Statement";
+import { clientLateMail, clientLateMailOn, lateVars, ownerEmails, ownerLateMail, readLateTemplate } from "./LateMail";
 
 // ESP-018 — THE MONTHLY INVOICE OF EACH CLIENT OF THE RESELLER (installation of the reseller only).
 // total = monthly fee (price per polo × max(polos, minimum)) + platform fees "a faturar" of the month − credits (refunds) of the month, charged as a
 // boleto with Pix in the reseller's OWN Efí account (the operation's settings), with the client (a company) as the payer.
-// OFF unless RESELLER_BILLING=on: nothing is charged by default. Late: 15 days → notice to the reseller; 30 days → the panel asks the reseller
+// OFF unless RESELLER_BILLING=on: nothing is charged by default. Late: 15 days → notice to the reseller (bell and e-mail) and, only with
+// RESELLER_LATE_MAIL_CLIENT=on, an e-mail to the client with the owner's template (LateMail.ts); 30 days → the panel asks the reseller
 // to confirm the suspension (never automatic); paid → a client suspended for it is reactivated.
 export const billingOn = (): boolean => process.env.RESELLER_BILLING === "on" && !!process.env.RESELLER_PANEL_DIR;
 const money = (n: unknown): number => Math.round(Number(n || 0) * 100) / 100;
@@ -51,7 +53,8 @@ export const saveBilling = async (slug: string, b: any): Promise<ResellerBilling
     slug, plano: b.plano || null, valorPorPolo, minimoPolos, diaVencimento,
     pagadorNome: String(b.pagadorNome || "").trim().slice(0, 160) || null,
     pagadorDocumento: doc || null,
-    pagadorEmail: String(b.pagadorEmail || "").trim().slice(0, 160) || null
+    pagadorEmail: String(b.pagadorEmail || "").trim().slice(0, 160) || null,
+    responsavelNome: String(b.responsavelNome || "").trim().slice(0, 160) || null
   };
   const found = await ResellerBilling.findOne({ where: { slug } });
   return found ? found.update(values as any) : ResellerBilling.create(values as any);
@@ -158,9 +161,27 @@ export const generateInvoices = async (mes: string, fetcher: typeof fetch = fetc
 const adminIds = async (): Promise<number[]> =>
   (await User.findAll({ where: { [Op.or]: [{ profile: "admin" }, { role: "admin" }] } as any, attributes: ["id"] })).map(u => u.id);
 
+// the e-mails of an invoice 15 days late: the owner always (RESELLER_OWNER_EMAILS); the client only with RESELLER_LATE_MAIL_CLIENT=on and an
+// e-mail of billing (a courtesy: a mail problem only reaches the log, the notice in the bell and the panel stay)
+export const sendLateMails = async (inv: ResellerInvoice, late: number): Promise<"enviado" | "desligado" | "sem e-mail"> => {
+  const { notify: mail } = await import("../MailServices/Notify");
+  const { isEmail } = await import("../../helpers/Email");
+  const billing = await ResellerBilling.findOne({ where: { slug: inv.slug } });
+  let client: "enviado" | "desligado" | "sem e-mail" = "desligado";
+  if (clientLateMailOn()) {
+    if (billing && isEmail(billing.pagadorEmail)) {
+      const t = await readLateTemplate();
+      mail(billing.pagadorEmail, clientLateMail(t, lateVars(inv as any, billing as any, t.suporte)), "reseller late (client)");
+      client = "enviado";
+    } else client = "sem e-mail";
+  }
+  for (const to of ownerEmails()) mail(to, ownerLateMail(inv as any, late, client), "reseller late (owner)");
+  return client;
+};
+
 // ---- every day: paid? late 15 days (notice)? late 30 days (ask the reseller to confirm the suspension)? paid after a suspension: reactivate
-export const checkInvoices = async (now = new Date()): Promise<{ pagas: number; avisos: number; suspensoesSugeridas: number; reativacoes: number }> => {
-  const out = { pagas: 0, avisos: 0, suspensoesSugeridas: 0, reativacoes: 0 };
+export const checkInvoices = async (now = new Date()): Promise<{ pagas: number; avisos: number; avisosAoCliente: number; suspensoesSugeridas: number; reativacoes: number }> => {
+  const out = { pagas: 0, avisos: 0, avisosAoCliente: 0, suspensoesSugeridas: 0, reativacoes: 0 };
   if (!billingOn()) return out;
   const cfg = await Efi.loadConfig();
   const { notify } = await import("../NotificationServices/Notify");
@@ -191,6 +212,8 @@ export const checkInvoices = async (now = new Date()): Promise<{ pagas: number; 
       await inv.update({ warnedAt: now });
       // eslint-disable-next-line no-await-in-loop
       await notify(admins, { kind: "reseller_late", level: "warning", title: `Fatura de ${inv.slug} (${inv.mes}) atrasada ${late} dias`, body: "Confira a cobrança em Configurações > Clientes da revenda.", link: "/configuracoes?secao=revenda", dedupeKey: `reseller-late:${inv.id}` });
+      // eslint-disable-next-line no-await-in-loop
+      if ((await sendLateMails(inv, late)) === "enviado") out.avisosAoCliente += 1;
       out.avisos += 1;
     }
     if (late >= 30 && !inv.suspendSuggestedAt) {

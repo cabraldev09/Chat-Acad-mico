@@ -22,4 +22,6 @@ r.get("/revenda/apuracao", isAuth, isSystemAdmin, isResellerOwner, Reseller.stat
 r.post("/revenda/faturas/gerar", isAuth, isSystemAdmin, isResellerOwner, Reseller.invoicesGenerate);
 r.post("/revenda/faturas/verificar", isAuth, isSystemAdmin, isResellerOwner, Reseller.invoicesCheck);
 r.post("/revenda/faturas/:id/suspender", isAuth, isSystemAdmin, isResellerOwner, Reseller.invoiceSuspend);
+r.get("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailShow);
+r.put("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailSave);
 export default r;

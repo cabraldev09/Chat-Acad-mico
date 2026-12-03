@@ -22,6 +22,7 @@ module.exports = {
       pagadorNome: { type: DataTypes.STRING(160), allowNull: true },
       pagadorDocumento: { type: DataTypes.STRING(20), allowNull: true },
       pagadorEmail: { type: DataTypes.STRING(160), allowNull: true },
+      responsavelNome: { type: DataTypes.STRING(160), allowNull: true },
       createdAt: { type: DataTypes.DATE, allowNull: false },
       updatedAt: { type: DataTypes.DATE, allowNull: false }
     });

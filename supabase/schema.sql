@@ -3566,6 +3566,7 @@ CREATE TABLE public."ResellerBillings" (
     "pagadorNome" character varying(160),
     "pagadorDocumento" character varying(20),
     "pagadorEmail" character varying(160),
+    "responsavelNome" character varying(160),
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL
 );
