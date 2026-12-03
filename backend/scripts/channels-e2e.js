@@ -6779,7 +6779,8 @@ const postMeta = (id, payload, secret, badSig) => {
       await inboundCloud(beto.from, "wamid.nps-b1", "3");
       await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${beto.leadId} AND status='answered'`) === "3", 8000, "the score of Beto");
       await waitFor(() => /Detrator NPS/.test(labelsOf(beto.leadId)), 8000, "the detractor label");
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${beto.leadId} AND userId=${tutorR.id} AND title LIKE '%nota 3%'`)) === 1, "no task for the tutor about the detractor");
+      // the label comes first and the task right after it (Nps.ts): waiting for the label alone left the task a few milliseconds away
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${beto.leadId} AND userId=${tutorR.id} AND title LIKE '%nota 3%'`)) === 1, 8000, "no task for the tutor about the detractor");
       // a second bare number does not change the answer
       await inboundCloud(beto.from, "wamid.nps-b2", "10");
       await new Promise(r => setTimeout(r, 1500));
