@@ -20,6 +20,7 @@ import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import { WhatsAppBrand } from "../../icons/brands";
 import LeadFields from "./LeadFields";
+import { customFieldsPayload } from "./CustomFields";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import ProposalStudio from "./ProposalStudio";
 import PaymentTab from "./PaymentTab";
@@ -168,6 +169,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
         entryTerm: d.entryTerm, educationLevel: d.educationLevel, cpf: d.cpf || null, admissionType: d.admissionType,
         entrySemester: d.entrySemester || 1, extraSemesters: d.extraSemesters || 0, decisionTimeline: d.decisionTimeline, motivation: d.motivation,
         enemScore: d.admissionType === "ENEM" ? d.enemScore : null, source: d.source, notes: d.notes, ownerId: d.ownerId, tagIds: d.tagIds,
+        ...((options.leadFields || []).length ? { customFields: customFieldsPayload(options.leadFields, d.customFields) } : {}),
       });
       toast.success("Lead atualizado");
       setDraft(null);

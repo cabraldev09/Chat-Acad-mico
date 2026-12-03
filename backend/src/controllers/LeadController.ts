@@ -225,6 +225,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (patch.phone !== undefined) patch.phone = normalizePhone(patch.phone);
   if (patch.email !== undefined) patch.email = normalizeEmail(patch.email);
   if (patch.name === null) throw new AppError("ERR_FIELD_REQUIRED_name");
+  if (req.body.customFields !== undefined) {
+    const { activeDefs, mergeCustomFields } = await import("../services/CrmServices/CustomFields");
+    patch.customFields = mergeCustomFields(lead.customFields, req.body.customFields, await activeDefs());
+  }
 
   // only the management reassigns a lead to someone else; a non-manager may keep it with themselves, not hand it off
   if (patch.ownerId !== undefined && !isManagerRole(reqRole(req)) && Number(patch.ownerId) !== uid(req)) {
@@ -320,6 +324,18 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
       throw new AppError("ERR_ENROLL_REQUIRED", 409);
     }
   }
+  // a field the management made required for this stage: the move is refused with the fields that are missing (the screen asks for them)
+  {
+    const { activeDefs, missingForStage } = await import("../services/CrmServices/CustomFields");
+    const defs = await activeDefs();
+    if (defs.some(d => (d.requiredStageIds || []).length)) {
+      const current = await Lead.findByPk(req.params.id, { attributes: ["id", "stageId", "customFields"] });
+      if (current && Number(current.stageId) !== Number(stageId)) {
+        const missing = missingForStage(current.customFields, Number(stageId), defs);
+        if (missing.length) throw new AppError("ERR_LEAD_FIELD_REQUIRED", 400, { fields: missing, stageId: Number(stageId) });
+      }
+    }
+  }
   // an enrolled student taken back to an open column: the enrollment is undone (asked first; it used to leave the lead in the open funnel
   // still saying "Matrícula confirmada", with no way to confirm it again)
   if (target && target.type === "open") {
@@ -334,6 +350,7 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
     const lead = await changeStage(req.params.id, Number(stageId), uid(req), { lostReason, lostNote });
     return res.json(lead);
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw new AppError(err.message || "ERR_STAGE_CHANGE");
   }
 };
@@ -859,7 +876,10 @@ export const options = async (_req: Request, res: Response): Promise<Response> =
   const { goalTerm } = await import("../helpers/EntryTerm");
   const goals = await Goal.findAll({ where: { kind: "polo", status: "active" }, attributes: ["entryTerm", "title"] });
   const goalTerms = [...new Set(goals.map(g => goalTerm(g)).filter(Boolean) as string[])].sort();
-  return res.json({ ...CRM_OPTIONS, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
+  const { listValues, activeDefs } = await import("../services/CrmServices/CustomFields");
+  const [lostReasons, sources, defs] = await Promise.all([listValues("lostReasons"), listValues("sources"), activeDefs()]);
+  const leadFields = defs.map(d => ({ id: d.id, code: d.code, name: d.name, type: d.type, options: d.options, group: d.group, requiredStageIds: d.requiredStageIds }));
+  return res.json({ ...CRM_OPTIONS, lostReasons, sources, leadFields, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
 };
 
 export const getSettings = async (_req: Request, res: Response): Promise<Response> =>

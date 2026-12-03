@@ -19,6 +19,7 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -377,6 +378,15 @@ r.get("/marketing/cost-per-enrollment", isAuth, isManager, Marketing.costPerEnro
 
 // ------------------------------------------------------------------- CRM
 r.get("/crm/options", isAuth, cached(), Lead.options);
+// the fields of the lead and the lists (reasons of loss, sources): everyone reads, the management changes
+r.get("/crm/lead-fields", isAuth, LeadField.index);
+r.post("/crm/lead-fields", isAuth, isManager, LeadField.store);
+r.put("/crm/lead-fields/:id", isAuth, isManager, LeadField.update);
+r.delete("/crm/lead-fields/:id", isAuth, isManager, LeadField.remove);
+r.get("/crm/lists", isAuth, LeadField.lists);
+r.post("/crm/lists/:list", isAuth, isManager, LeadField.addItem);
+r.put("/crm/list-items/:id", isAuth, isManager, LeadField.updateItem);
+r.delete("/crm/list-items/:id", isAuth, isManager, LeadField.removeItem);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);

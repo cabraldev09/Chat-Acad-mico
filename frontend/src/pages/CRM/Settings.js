@@ -22,6 +22,7 @@ import toastError from "../../errors/toastError";
 import { dayDefault } from "../../utils/workWeek";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import FieldsAndLists from "./FieldsAndLists";
 
 const useStyles = makeStyles((theme) => ({
   formHead: { fontSize: 12.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: theme.palette.text.secondary, marginTop: theme.spacing(1.5), paddingTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}` },
@@ -543,8 +544,8 @@ const CrmSettings = () => {
     <MainContainer>
       <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
       <Paper variant="outlined" style={{ marginBottom: 8 }}>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)}>
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" />
+        <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Campos e listas" />
         </Tabs>
       </Paper>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -679,6 +680,7 @@ const CrmSettings = () => {
               { header: "Ativa", render: (r) => <ActiveToggle key={r.id} row={r} endpoint="/institutions" /> },
             ]} />
         )}
+        {tab === 4 && <FieldsAndLists />}
         {tab === 3 && (
           <CrudPage embedded title="Modelos de proposta" endpoint="/proposal-templates" addLabel="Novo modelo" socketEvent="proposalTemplate" dialogWidth="md"
             emptyText="Nenhum modelo." reloadKey={reload}

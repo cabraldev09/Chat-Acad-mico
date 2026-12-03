@@ -8,8 +8,8 @@
 --
 
 
--- Dumped from database version 16.15 (Homebrew)
--- Dumped by pg_dump version 16.15 (Homebrew)
+-- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -1749,6 +1749,42 @@ ALTER SEQUENCE public."Courses_id_seq" OWNED BY public."Courses".id;
 
 
 --
+-- Name: CrmListItems; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."CrmListItems" (
+    id integer NOT NULL,
+    list character varying(20) NOT NULL,
+    value character varying(80) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    system boolean DEFAULT false NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."CrmListItems_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."CrmListItems_id_seq" OWNED BY public."CrmListItems".id;
+
+
+--
 -- Name: CurricularAnalyses; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2389,6 +2425,45 @@ ALTER SEQUENCE public."LeadEnrollments_id_seq" OWNED BY public."LeadEnrollments"
 
 
 --
+-- Name: LeadFieldDefs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadFieldDefs" (
+    id integer NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(80) NOT NULL,
+    type character varying(16) DEFAULT 'text'::character varying NOT NULL,
+    options jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "group" character varying(60),
+    "position" integer DEFAULT 0 NOT NULL,
+    "requiredStageIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadFieldDefs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadFieldDefs_id_seq" OWNED BY public."LeadFieldDefs".id;
+
+
+--
 -- Name: LeadMagnetSubmissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2631,7 +2706,8 @@ CREATE TABLE public."Leads" (
     "adSourceType" character varying(40),
     "ctwaClid" character varying(255),
     "adAt" timestamp with time zone,
-    "cpfHash" character varying(64)
+    "cpfHash" character varying(64),
+    "customFields" jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 
@@ -4592,6 +4668,13 @@ ALTER TABLE ONLY public."Courses" ALTER COLUMN id SET DEFAULT nextval('public."C
 
 
 --
+-- Name: CrmListItems id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems" ALTER COLUMN id SET DEFAULT nextval('public."CrmListItems_id_seq"'::regclass);
+
+
+--
 -- Name: CurricularAnalyses id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4694,6 +4777,13 @@ ALTER TABLE ONLY public."LeadDocuments" ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public."LeadEnrollments" ALTER COLUMN id SET DEFAULT nextval('public."LeadEnrollments_id_seq"'::regclass);
+
+
+--
+-- Name: LeadFieldDefs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs" ALTER COLUMN id SET DEFAULT nextval('public."LeadFieldDefs_id_seq"'::regclass);
 
 
 --
@@ -5384,6 +5474,14 @@ ALTER TABLE ONLY public."Courses"
 
 
 --
+-- Name: CrmListItems CrmListItems_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems"
+    ADD CONSTRAINT "CrmListItems_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: CurricularAnalyses CurricularAnalyses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5525,6 +5623,22 @@ ALTER TABLE ONLY public."LeadDocuments"
 
 ALTER TABLE ONLY public."LeadEnrollments"
     ADD CONSTRAINT "LeadEnrollments_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_code_key" UNIQUE (code);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6480,6 +6594,13 @@ CREATE INDEX course_materials_course_id_created_at ON public."CourseMaterials" U
 --
 
 CREATE INDEX course_regulations_course_id_intake_term ON public."CourseRegulations" USING btree ("courseId", "intakeTerm");
+
+
+--
+-- Name: crm_list_items_list_value; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_list_items_list_value ON public."CrmListItems" USING btree (list, value);
 
 
 --
@@ -8988,6 +9109,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-lead-fields-and-lists.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

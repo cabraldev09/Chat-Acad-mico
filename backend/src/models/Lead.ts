@@ -236,6 +236,11 @@ class Lead extends Model<Lead> {
   @Column(DataType.TEXT)
   notes: string;
 
+  // the values of the fields the management added (LeadFieldDefs), by their code
+  @Default({})
+  @Column(DataType.JSONB)
+  customFields: Record<string, any>;
+
   @ForeignKey(() => Course)
   @Column
   courseId: number;

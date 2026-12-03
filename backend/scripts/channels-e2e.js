@@ -2276,6 +2276,58 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(o.entryTerms.join() === "2027/1,2027/2" && o.defaultEntryTerm === "2027/2", "options");
       assert(o.admissionTypes.includes("Transferência externa") && !o.shifts.includes("Tarde-x"), "admission types");
     });
+    await test("the management adds lead fields and edits the reasons of loss and the sources; a required field holds the stage until it is filled", async () => {
+      const cons = (await http.post("/users", { name: "Campos Consultor", email: "campos@k4.test", password: "senha1234", role: "consultor" }, auth())).data;
+      const tc = (await http.post("/auth/login", { email: "campos@k4.test", password: "senha1234" })).data.token;
+      // the lists come from the table with the same texts as before
+      let o = (await http.get("/crm/options", auth())).data;
+      assert(o.lostReasons.includes("Preço / mensalidade") && o.sources.includes("WhatsApp") && Array.isArray(o.leadFields), `options ${JSON.stringify(o.lostReasons)}`);
+      // only the management changes fields and lists
+      assert((await http.post("/crm/lead-fields", { name: "Turno preferido", type: "text" }, asUser(tc))).status === 403, "a consultant created a field");
+      assert((await http.post("/crm/lists/sources", { value: "Panfleto" }, asUser(tc))).status === 403, "a consultant changed a list");
+      assert((await http.get("/crm/lead-fields", asUser(tc))).status === 200, "a consultant could not read the fields");
+      // a list needs two options; the code comes from the name
+      assert((await http.post("/crm/lead-fields", { name: "Forma de ingresso", type: "select", options: ["ENEM"] }, auth())).status === 400, "a list with one option was accepted");
+      const stages = (await http.get("/lead-stages", auth())).data;
+      const open = stages.filter(x => x.type === "open");
+      const target = open[open.length - 1];
+      const graduated = (await http.post("/crm/lead-fields", { name: "Já tem graduação?", type: "bool", requiredStageIds: [target.id, 999999] }, auth())).data;
+      assert(graduated.code === "ja_tem_graduacao" && JSON.stringify(graduated.requiredStageIds) === JSON.stringify([target.id]), `field ${JSON.stringify(graduated)}`);
+      const shift = (await http.post("/crm/lead-fields", { name: "Turno do trabalho", type: "select", options: ["Manhã", "Tarde", "Noite"] }, auth())).data;
+      // values are checked by type; an unknown code is ignored
+      const lead = await mkLead("Lead Campos", "11 94444-0071", { ownerId: cons.id });
+      assert((await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "Madrugada" } }, asUser(tc))).status === 400, "an option outside the list was accepted");
+      const saved = await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "Noite", inventado: "x" } }, asUser(tc));
+      assert(saved.status === 200 && saved.data.customFields.turno_do_trabalho === "Noite" && saved.data.customFields.inventado === undefined, `custom fields ${JSON.stringify(saved.data.customFields)}`);
+      // the required field holds the move and says which one is missing
+      const held = await http.put(`/leads/${lead.id}/stage`, { stageId: target.id }, asUser(tc));
+      assert(held.status === 400 && held.data.error === "ERR_LEAD_FIELD_REQUIRED" && held.data.data.fields[0].code === "ja_tem_graduacao", `stage not held ${held.status} ${JSON.stringify(held.data)}`);
+      assert(Number(sql(`SELECT stageId FROM Leads WHERE id=${lead.id}`)) !== target.id, "the lead moved anyway");
+      await http.put(`/leads/${lead.id}`, { customFields: { ja_tem_graduacao: false } }, asUser(tc));
+      const moved = await http.put(`/leads/${lead.id}/stage`, { stageId: target.id }, asUser(tc));
+      assert(moved.status === 200 && Number(moved.data.stageId) === target.id, `stage after filling ${moved.status} ${JSON.stringify(moved.data).slice(0, 120)}`);
+      // an empty value removes the field (false is a value)
+      const cleared = await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "" } }, asUser(tc));
+      assert(cleared.data.customFields.turno_do_trabalho === undefined && cleared.data.customFields.ja_tem_graduacao === false, `cleared ${JSON.stringify(cleared.data.customFields)}`);
+      // the lists: add, hide a system item, never remove one
+      const added = await http.post("/crm/lists/sources", { value: "Panfleto" }, auth());
+      assert(added.status === 201, `item not added ${added.status}`);
+      assert((await http.post("/crm/lists/sources", { value: "panfleto" }, auth())).status === 400, "a repeated item was accepted");
+      const all = (await http.get("/crm/lists", auth())).data;
+      const fair = all.sources.find(i => i.value === "Evento / feira");
+      assert(fair && fair.system, "the system items are not marked");
+      assert((await http.delete(`/crm/list-items/${fair.id}`, auth())).status === 400, "a system item was removed");
+      assert((await http.put(`/crm/list-items/${fair.id}`, { active: false }, auth())).status === 200, "a system item could not be hidden");
+      o = (await http.get("/crm/options", auth())).data;
+      assert(o.sources.includes("Panfleto") && !o.sources.includes("Evento / feira"), `sources after the change ${JSON.stringify(o.sources)}`);
+      assert(o.leadFields.some(f => f.code === "turno_do_trabalho" && f.options.length === 3), "the fields are not in the options");
+      assert((await http.delete(`/crm/list-items/${added.data.id}`, auth())).status === 200, "an added item could not be removed");
+      await http.put(`/crm/list-items/${fair.id}`, { active: true }, auth());
+      // a removed field leaves the screens and no longer holds the stage
+      await http.delete(`/crm/lead-fields/${graduated.id}`, auth());
+      await http.delete(`/crm/lead-fields/${shift.id}`, auth());
+      assert(!(await http.get("/crm/options", auth())).data.leadFields.length, "a removed field is still offered");
+    });
     await test("catalog import understands Brazilian prices and updates by name", async () => {
       const r = await http.post("/courses/import", { items: [
         { name: "Direito", category: "Graduação - Teste", modality: "Semipresencial", monthlyFee: "1.290,50", semesters: "10" },
