@@ -1,3 +1,4 @@
+import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
 import { Op } from "sequelize";
@@ -610,7 +611,8 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
   };
   const fx: Effects = {
     async listPolos() {
-      return (sample.polos && sample.polos.length ? sample.polos : [{ id: 1, name: "Polo Porto Velho", city: "Porto Velho" }, { id: 2, name: "Polo Ji-Paraná", city: "Ji-Paraná" }, { id: 3, name: "Polo Vilhena", city: "Vilhena" }]).map(p => ({ id: p.id, name: p.name, city: p.city || "" }));
+      // the example polos of the simulator: the ones of the current operation where its content is on, else neutral names
+      return (sample.polos && sample.polos.length ? sample.polos : (mecRulesOn() ? [{ id: 1, name: "Polo Porto Velho", city: "Porto Velho" }, { id: 2, name: "Polo Ji-Paraná", city: "Ji-Paraná" }, { id: 3, name: "Polo Vilhena", city: "Vilhena" }] : [{ id: 1, name: "Polo Centro", city: "Centro" }, { id: 2, name: "Polo Norte", city: "Norte" }, { id: 3, name: "Polo Sul", city: "Sul" }])).map(p => ({ id: p.id, name: p.name, city: p.city || "" }));
     },
     async setPolo(poloId) {
       const chosen = (await fx.listPolos()).find(p => p.id === poloId);

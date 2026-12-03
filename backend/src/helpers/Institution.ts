@@ -2,24 +2,27 @@ import { AsyncLocalStorage } from "async_hooks";
 import { Op } from "sequelize";
 
 import { getSetting } from "./AppSettings";
+import { companyNow } from "./Company";
 
 // The universities of the group. One is the default (isDefault): everything that does not say another one belongs to it. A conversation
 // takes the university of the number it came through; a lead, the one of its conversation (or of the form / affiliate link). The texts,
 // the brand and the settings follow the university of the conversation, falling back to the default one and to the global settings.
 
 // The name the assistant speaks for when nothing says otherwise (Configurações → Geral): kept in memory (loaded at start, refreshed on save)
-export const DEFAULT_INSTITUTION = "Cruzeiro do Sul Virtual";
-let cached = DEFAULT_INSTITUTION;
+// Without a name chosen: the name of the company of the installation (helpers/Company), else a neutral phrase that fits the texts
+// ("assistente virtual da nossa instituição"). The installation that existed before has its name saved as a setting.
+export const DEFAULT_INSTITUTION = "nossa instituição";
+let cached = "";
 // inside the work of one conversation (withInstitutionOf), the name is the one of the university of that conversation: every text and
 // prompt that says institutionName() follows it with no change of its own
 const scope = new AsyncLocalStorage<{ id: number | null; name: string }>();
-export const institutionName = (): string => scope.getStore()?.name || cached;
+export const institutionName = (): string => scope.getStore()?.name || cached || companyNow().name || DEFAULT_INSTITUTION;
 // the university of the conversation being worked on (null outside one, or with one university only)
 export const currentInstitutionId = (): number | null => scope.getStore()?.id || null;
 export const setInstitution = (value: string | null | undefined): void => {
-  cached = String(value || "").replace(/\s+/g, " ").trim().slice(0, 80) || DEFAULT_INSTITUTION;
+  cached = String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
 };
-export const loadInstitution = async (): Promise<void> => setInstitution(await getSetting("institution_name", DEFAULT_INSTITUTION));
+export const loadInstitution = async (): Promise<void> => setInstitution(await getSetting("institution_name", ""));
 
 // ------------------------------------------------------------------ the universities in memory (a few seconds; cleared on every change)
 const TTL = 30000;

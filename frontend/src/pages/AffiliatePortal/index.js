@@ -7,7 +7,8 @@ import {
 } from "lucide-react";
 
 import { getBackendUrl } from "../../config";
-import logo from "../../assets/logo-cruzeiro-color.svg";
+import BrandLogo from "../../components/BrandLogo";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import BrandStar from "../../components/BrandStar";
 import { CopyButton } from "./shared";
 import PromoPanel, { Messages } from "./PromoPanel";
@@ -177,6 +178,7 @@ const readHash = () => {
 };
 
 const AffiliatePortal = ({ match }) => {
+  const { company } = useCompany();
   const token = match.params.token;
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
@@ -576,8 +578,8 @@ const AffiliatePortal = ({ match }) => {
     <div className="ca-root">
       <header className="ca-top">
         <div className="ca-wrap">
-          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label="Cruzeiro do Sul Virtual, início">
-            <img src={logo} alt="Cruzeiro do Sul Virtual" draggable={false} />
+          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label={`${brandName(company)}, início`}>
+            <BrandLogo height={30} />
             <small>{String(data.title || "Central do Afiliado").toUpperCase()}</small>
           </button>
           <nav className="ca-nav" aria-label="Menu principal">

@@ -80,7 +80,7 @@ const PoloForm = ({ open, polo, polos, onClose, onSaved }) => {
       <DialogTitle>{polo ? "Editar polo" : "Novo polo"}</DialogTitle>
       <DialogContent>
         <TextField fullWidth variant="outlined" margin="dense" label="Código do polo" value={v.code} onChange={(e) => setV({ ...v, code: e.target.value })} helperText="Ex.: 2085 (opcional)" />
-        <TextField fullWidth autoFocus variant="outlined" margin="dense" required label="Nome do polo" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} helperText="Ex.: Porto Velho - Centro" />
+        <TextField fullWidth autoFocus variant="outlined" margin="dense" required label="Nome do polo" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} helperText="Ex.: Centro" />
         <div style={{ display: "flex", gap: 8 }}>
           <TextField fullWidth variant="outlined" margin="dense" label="Cidade" value={v.city} onChange={(e) => setV({ ...v, city: e.target.value })} />
           <TextField select variant="outlined" margin="dense" label="UF" style={{ width: 110 }} value={v.state} onChange={(e) => setV({ ...v, state: e.target.value })}>
@@ -196,7 +196,7 @@ const TeamDialog = ({ open, polo, users, onClose, onSaved }) => {
 
 const POLO_COLUMNS = [
   { key: "code", label: "Código", aliases: ["codigo", "cod"], hint: "Código do polo (opcional). Ex.: 2085" },
-  { key: "name", label: "Polo", required: true, aliases: ["nome", "nome do polo"], hint: "Nome do polo. Ex.: Porto Velho - Centro" },
+  { key: "name", label: "Polo", required: true, aliases: ["nome", "nome do polo"], hint: "Nome do polo. Ex.: Centro" },
   { key: "city", label: "Cidade", hint: "Cidade do polo (opcional)" },
   { key: "state", label: "UF", aliases: ["estado"], hint: "Sigla do estado com 2 letras. Ex.: RO" },
 ];

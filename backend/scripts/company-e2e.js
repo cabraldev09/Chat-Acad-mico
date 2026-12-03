@@ -68,6 +68,10 @@ let backend;
       assert(s("company_name") === "Cruzeiro do Sul Virtual" && s("company_logo") === "builtin" && s("company_footer") === "Educação a distância", `company of the current operation: ${s("company_name")}|${s("company_logo")}|${s("company_footer")}`);
       assert(s("appTimezone") === "America/Manaus", `the time zone chosen on the screen changed: ${s("appTimezone")}`);
       assert(s("mec_rules_enabled") === "true", "the rules of the MEC were not kept on");
+      assert(s("company_article") === "o" && s("company_profile") === "atual", "the article of the name or the profile of the current operation was not kept");
+      // its data are not renamed (that is only for an empty database)
+      assert(psql(DB_OLD, `SELECT COUNT(*) FROM "QuickAnswers" WHERE message LIKE '%Cruzeiro do Sul Virtual%'`) === "2", "the quick replies of the current operation changed");
+      assert(psql(DB_OLD, `SELECT COUNT(*) FROM "Institutions" WHERE name = 'Cruzeiro do Sul Virtual'`) === "1", "the university of the current operation was renamed");
       assert(s("institution_name") === "Nome escolhido na tela", `the name chosen on the screen changed: ${s("institution_name")}`);
     });
 
@@ -77,6 +81,14 @@ let backend;
     const env = baseEnv(DB);
     execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
+    // the start of a real container: the first administrator comes from the variables of the environment (no public sign-up), and the
+    // catalogue of the current operation is not loaded
+    await test("the first administrator comes from the environment; the sign-up stays closed; no catalogue of another client", async () => {
+      execFileSync("node", ["scripts/bootstrap-production.js"], { cwd: ROOT, env: { ...env, ADMIN_EMAIL: "dono@rede-teste.com", ADMIN_PASSWORD: "Senha-forte-123", ADMIN_NAME: "Dono da Rede" }, stdio: "ignore" });
+      assert(psql(DB, `SELECT CONCAT(profile, '|', role) FROM "Users" WHERE email = 'dono@rede-teste.com'`) === "admin|admin", "the administrator of the environment was not created");
+      assert(psql(DB, `SELECT value FROM "Settings" WHERE key = 'userCreation'`) === "disabled", "the public sign-up is open");
+      assert(psql(DB, `SELECT COUNT(*) FROM "Courses"`) === "0", "the catalogue of the current operation was loaded on a new installation");
+    });
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     backend.stdout.on("data", d => (log += d));
@@ -103,12 +115,52 @@ let backend;
       assert((await http.get("/company/logo")).status === 404, "a logo is served on a new installation");
     });
 
+    // the criterion of ESP-015: a new installation shows no name, place or brand of the current operation on its screens, e-mails and pages
+    const MENTION = /cruzeiro|sested|porto[ _]velho|rond[oô]nia|vilhena|ter estrela/i;
+    const noMention = (what, value) => { const s = typeof value === "string" ? value : JSON.stringify(value); const m = s.match(MENTION); assert(!m, `${what} mentions the current operation: "...${m ? s.slice(Math.max(0, m.index - 60), m.index + 40) : ""}..."`); };
+    await test("a new installation: no mention of the current operation in its data, e-mails, ready flows and agents, or public page", async () => {
+      noMention("institutions", (await http.get("/institutions", as(admin))).data);
+      noMention("proposal models", (await http.get("/proposal-templates", as(admin))).data);
+      const quick = (await http.get("/quickAnswers", as(admin))).data;
+      noMention("quick replies", quick);
+      assert(JSON.stringify(quick).includes("{{empresa}}"), "the quick replies lost the name of the company");
+      noMention("settings", (await http.get("/settings", as(admin))).data);
+      const flows = (await http.get("/flow-templates", as(admin))).data;
+      assert(flows.length > 0 && !flows.some(f => f.key === "sested-qualificacao"), "the bot of another client is offered");
+      noMention("ready flows", flows);
+      // (the key of a template is an internal name the screens never show)
+      noMention("ready agents", (await http.get("/ai-agent-templates", as(admin))).data.map(({ key, ...shown }) => shown));
+      // an agent made from the ready commercial template: its prompt and its knowledge carry no name nor rule of the current operation
+      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro", name: "Comercial", createFunnel: false }, as(admin));
+      assert(made.status === 200 || made.status === 201, `agent from the template: ${made.status} ${JSON.stringify(made.data)}`);
+      noMention("agent prompt", psql(DB, `SELECT COALESCE("systemPrompt", '') FROM "AiAgents" WHERE id = ${Number(made.data.agentId)}`));
+      noMention("agent knowledge", psql(DB, `SELECT COALESCE(string_agg(title || ' ' || content, ' '), '') FROM "KbDocuments" WHERE "agentId" = ${Number(made.data.agentId)}`));
+      assert(psql(DB, `SELECT COUNT(*) FROM "KbDocuments" WHERE "agentId" = ${Number(made.data.agentId)} AND topic LIKE 'institutional/mec%'`) === "0", "the rules of the MEC went to a new installation");
+      // the default catalogue of the current operation is not offered
+      const catalog = await http.post("/courses/load-default", {}, as(admin));
+      assert(catalog.status === 409 && catalog.data.error === "ERR_CATALOG_NOT_AVAILABLE", `the catalogue of the current operation: ${catalog.status}`);
+      // every e-mail the system sends
+      const mails = (await http.get("/mail/templates", as(admin))).data;
+      assert(mails.length >= 5, `e-mails: ${mails.length}`);
+      for (const m of mails) {
+        const p = await http.get(`/mail/templates/${m.key}/preview`, as(admin));
+        assert(p.status === 200, `preview ${m.key}: ${p.status}`);
+        noMention(`e-mail ${m.key}`, `${p.data.subject} ${p.data.html} ${p.data.text}`);
+      }
+      // the public form of leads
+      psql(DB, `INSERT INTO "Settings" (key, value, "createdAt", "updatedAt") VALUES ('crm_form_token', 'formteste123', NOW(), NOW()) ON CONFLICT (key) DO UPDATE SET value = 'formteste123'`);
+      const page = await http.get("/leadform/formteste123");
+      assert(page.status === 200, `lead form ${page.status}`);
+      noMention("lead form", page.data);
+    });
+
     await test("only the administrator reads and changes the company; anyone reads the public part", async () => {
       assert((await http.get("/company")).status === 401 && (await http.put("/company", { name: "X" })).status === 401, "without login");
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
       assert((await http.get("/company", as(consultor))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(consultor))).status === 403, "a consultant changed the company");
       const pub = await http.get("/company/public");
-      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["cnpj", "color", "colorAccent", "configured", "footer", "legalName", "logo", "name", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "name", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(pub.data.legacy === false && pub.data.mecRules === false, "a new installation is marked as the current operation, or with its educational content on");
     });
 
     await test("the administrator fills the company: wrong data is refused with a clear code, right data shows at once", async () => {
@@ -126,6 +178,17 @@ let backend;
       assert(pub.configured === true && pub.name === "Rede Teste de Polos" && pub.timezone === "America/Manaus" && pub.footer === "Cursos a distância", `public after saving: ${JSON.stringify(pub)}`);
       // a field that did not come stays as it was
       assert((await http.put("/company", { footer: "Outra frase" }, as(admin))).data.name === "Rede Teste de Polos", "a partial change erased the name");
+    });
+
+    await test("the e-mails and the public form carry the name, the footer and the color of the company just saved", async () => {
+      await http.put("/company", { article: "a" }, as(admin));
+      const p = await http.get("/mail/templates/staff-welcome/preview", as(admin));
+      const any = p.status === 200 ? p : await http.get(`/mail/templates/${(await http.get("/mail/templates", as(admin))).data[0].key}/preview`, as(admin));
+      assert(any.data.html.includes("Rede Teste de Polos") && any.data.html.includes("#123abc"), "the e-mail does not carry the name and the color of the company");
+      assert(any.data.html.includes("Outra frase"), "the e-mail does not carry the footer of the company");
+      const page = (await http.get("/leadform/formteste123")).data;
+      assert(page.includes("Rede Teste de Polos") && page.includes("Outra frase"), "the lead form does not carry the company");
+      assert((await http.put("/company", { article: "x" }, as(admin))).data.error === "ERR_COMPANY_ARTICLE", "a wrong article was accepted");
     });
 
     await test("the time zone of the company decides the days of the system at once (no restart)", async () => {

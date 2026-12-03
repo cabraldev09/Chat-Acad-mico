@@ -2,7 +2,7 @@ import React from "react";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, cleanup, screen } from "@testing-library/react";
 
-vi.mock("../services/api", () => ({ default: { get: vi.fn(() => new Promise(() => {})), defaults: { baseURL: "http://api.test/" } } }));
+vi.mock("../config", () => ({ getBackendUrl: () => "http://api.test/" }));
 
 import { CompanyContext } from "../context/Company/CompanyContext";
 import BrandLogo from "../components/BrandLogo";

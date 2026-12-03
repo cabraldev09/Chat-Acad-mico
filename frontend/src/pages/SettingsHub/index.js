@@ -21,6 +21,7 @@ import TimezoneSelect from "../../components/TimezoneSelect";
 import { Capture, Distribution, EfiSettings, EnrollmentRules, HoursAndAlerts } from "../CRM/Settings";
 import { SetCard, Fields, Fold, SaveBar, Gap } from "./ui";
 import CompanyForm from "./Company";
+import { useCompany } from "../../context/Company/CompanyContext";
 import CoursePages from "../CRM/CoursePages";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
@@ -144,15 +145,20 @@ const useCrm = (enabled) => {
   return { s, setS, save, users, failed, retry: () => setAttempt((n) => n + 1) };
 };
 
-const Geral = ({ values, save }) => (
+const Geral = ({ values, save }) => {
+  // without a name chosen: the name of the company of the installation (Configurações → Empresa e marca)
+  const { company } = useCompany();
+  const fallback = company.name || "";
+  return (
   <SetCard title="Instituição" sub="O nome que o assistente de IA usa para se apresentar e nas mensagens prontas. Todos os horários e o “hoje” dos relatórios seguem o fuso.">
     <Fields>
-      <TextField variant="outlined" size="small" label="Nome da instituição" defaultValue={values.institution_name || "Cruzeiro do Sul Virtual"}
-        inputProps={{ maxLength: 80 }} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== (values.institution_name || "Cruzeiro do Sul Virtual")) save("institution_name", v); }} />
+      <TextField variant="outlined" size="small" label="Nome da instituição" defaultValue={values.institution_name || fallback}
+        inputProps={{ maxLength: 80 }} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== (values.institution_name || fallback)) save("institution_name", v); }} />
       <TimezoneSelect value={values.appTimezone || appTz()} onChange={(v) => save("appTimezone", v)} />
     </Fields>
   </SetCard>
-);
+  );
+};
 
 const Horario = ({ values, save, crm }) => (
   <>
@@ -376,13 +382,13 @@ const Email = () => {
       {resend ? (
         <>
           <div className={classes.hint}>
-            Use uma chave do Resend com Full access (a Sending access só envia: não lê os e-mails recebidos, e eles deixam de ser encaminhados) e um remetente do domínio verificado, por exemplo nao-responda@mail.cruzeirodosulvirtual.app.br.
+            Use uma chave do Resend com Full access (a Sending access só envia: não lê os e-mails recebidos, e eles deixam de ser encaminhados) e um remetente do domínio verificado, por exemplo nao-responda@mail.suaempresa.com.br.
           </div>
           {secret(f.hasResendKey ? "Chave do Resend (já salva; cole só para trocar)" : "Chave do Resend", key, (e) => { const value = e.target.value; setKey(value); }, f.hasResendKey ? "••••••••" : "re_...")}
           <TextField size="small" variant="outlined" label="E-mail que envia (domínio verificado)" value={f.fromEmail || ""} onChange={set("fromEmail")} fullWidth InputLabelProps={{ shrink: true }} />
           <div className={classes.cardTitle} style={{ marginTop: 8 }}>E-mails recebidos</div>
           <div className={classes.hint}>
-            Cada pessoa da equipe tem um endereço com o próprio nome (ex.: joao.silva@mail.cruzeirodosulvirtual.app.br). O que chega nele é encaminhado, com anexos, para o e-mail cadastrado dela no Chat. Endereços sem dono (ou nomes repetidos) vão para o e-mail abaixo; sem ele, para os administradores. No Resend, o webhook “email.received” aponta para o endereço da API terminado em /webhooks/resend.
+            Cada pessoa da equipe tem um endereço com o próprio nome (ex.: joao.silva@mail.suaempresa.com.br). O que chega nele é encaminhado, com anexos, para o e-mail cadastrado dela no Chat. Endereços sem dono (ou nomes repetidos) vão para o e-mail abaixo; sem ele, para os administradores. No Resend, o webhook “email.received” aponta para o endereço da API terminado em /webhooks/resend.
           </div>
           <TextField size="small" variant="outlined" label="Endereço sem dono vai para" value={f.forwardTo || ""} onChange={set("forwardTo")} fullWidth placeholder="gerencia@exemplo.com" InputLabelProps={{ shrink: true }} />
           {(f.aliases || []).length > 0 && (
@@ -410,7 +416,7 @@ const Email = () => {
         </>
       )}
       <TextField size="small" variant="outlined" label="Nome que aparece como remetente" value={f.fromName || ""} onChange={set("fromName")} fullWidth InputLabelProps={{ shrink: true }} />
-      <TextField size="small" variant="outlined" label="Respostas vão para (opcional)" value={f.replyTo || ""} onChange={set("replyTo")} fullWidth placeholder="atendimento@mail.cruzeirodosulvirtual.app.br" InputLabelProps={{ shrink: true }} />
+      <TextField size="small" variant="outlined" label="Respostas vão para (opcional)" value={f.replyTo || ""} onChange={set("replyTo")} fullWidth placeholder="atendimento@mail.suaempresa.com.br" InputLabelProps={{ shrink: true }} />
       <SaveBar dirty={dirty} busy={busy} onSave={save} onDiscard={() => { setF(savedF); setPass(""); setKey(""); setInbound(""); }}
         note={ready ? (resend ? "Chave e remetente salvos." : "Senha salva.") : resend ? "Falta a chave ou o remetente." : "Falta a senha de app."}>
         <Button variant="outlined" onClick={test} disabled={busy || !ready || dirty}>Enviar e-mail de teste para mim</Button>
