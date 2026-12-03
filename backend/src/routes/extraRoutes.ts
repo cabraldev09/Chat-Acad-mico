@@ -474,6 +474,8 @@ r.put("/notifications/:id/read", isAuth, Notifications.read);
 r.get("/lead-tasks", isAuth, Lead.tasksIndex);
 // the numbers of the tabs and of the menu badge (the same filters as the list)
 r.get("/lead-tasks/counts", isAuth, Lead.tasksCounts);
+// several tasks at once: conclude, postpone, hand over (hand over only for the management, checked inside)
+r.post("/lead-tasks/bulk", isAuth, Lead.tasksBulk);
 r.post("/lead-tasks/release-unreachable", isAuth, isManager, Lead.releaseUnreachable);
 r.get("/onboarding", isAuth, Lead.onboardingList);
 r.get("/onboarding/rules", isAuth, Lead.onboardingRules);
