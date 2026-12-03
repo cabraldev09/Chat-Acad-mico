@@ -23,6 +23,7 @@ import {
   markPaid,
   present,
   refreshPayment,
+  markRefunded,
   sendPaymentToLead,
   chargeDaysBeforeOf,
   efiWebhookSecret
@@ -165,6 +166,10 @@ export const show = async (req: Request, res: Response): Promise<Response> =>
 export const refresh = async (req: Request, res: Response): Promise<Response> =>
   res.json(present(await refreshPayment(await loadPayment(req.params.id)), true));
 
+// ESP-018: the administration records that a paid fee was refunded (the platform fee becomes a credit of the client)
+export const refunded = async (req: Request, res: Response): Promise<Response> =>
+  res.json(present(await markRefunded(await loadPayment(req.params.id), Number(req.user.id))));
+
 export const cancel = async (req: Request, res: Response): Promise<Response> =>
   res.json(present(await cancelPayment(await loadPayment(req.params.id), uid(req))));
 
@@ -208,7 +213,8 @@ export const efiBilletWebhook = async (req: Request, res: Response): Promise<Res
       // eslint-disable-next-line no-await-in-loop
       const payment = await Payment.findOne({ where: { chargeId } });
       // eslint-disable-next-line no-await-in-loop
-      if (payment && payment.status === "pending") await refreshPayment(payment);
+      // pending: was it paid? paid: was it refunded? (ESP-018)
+      if (payment && ["pending", "paid"].includes(payment.status)) await refreshPayment(payment);
     }
   } catch (err) {
     logger.warn(`Efí billet webhook failed: ${err.message}`);

@@ -96,14 +96,25 @@ export const createBolix = async (
     description: string;
     notificationUrl?: string;
     repass?: { payeeCode: string; percentage: number; feeMode?: 1 | 2 } | null;
+    // ESP-018: more than one receiver (the consultant and the platform); the shares never pass 10000 together
+    repasses?: Array<{ payeeCode: string; percentage: number }>;
+    feeMode?: 1 | 2;
+    // a company paying (the monthly invoice of a client of the reseller): name and CNPJ instead of a person's CPF
+    cnpj?: string | null;
   }
 ): Promise<BilletCharge> => {
   const item: any = { name: p.description.slice(0, 255), value: p.amountCents, amount: 1 };
-  if (p.repass) {
-    item.marketplace = {
-      mode: p.repass.feeMode === 1 ? 1 : 2,
-      repasses: [{ payee_code: p.repass.payeeCode, percentage: Math.min(10000, Math.max(1, Math.round(p.repass.percentage))) }]
-    };
+  const list = p.repasses && p.repasses.length
+    ? p.repasses
+    : p.repass ? [{ payeeCode: p.repass.payeeCode, percentage: p.repass.percentage }] : [];
+  if (list.length) {
+    let left = 10000;
+    const repasses = list.map(r => {
+      const pct = Math.min(left, Math.max(1, Math.round(r.percentage)));
+      left -= pct;
+      return { payee_code: r.payeeCode, percentage: pct };
+    }).filter(r => r.percentage > 0);
+    item.marketplace = { mode: (p.feeMode || p.repass?.feeMode) === 1 ? 1 : 2, repasses };
   }
   const data = await request(cfg, {
     method: "POST",
@@ -115,11 +126,13 @@ export const createBolix = async (
         banking_billet: {
           expire_at: p.dueDate,
           message: p.description.slice(0, 80),
-          customer: {
-            name: p.name.slice(0, 255),
-            cpf: p.cpf,
-            ...(p.phone && p.phone.length >= 10 ? { phone_number: p.phone.slice(-11) } : {})
-          }
+          customer: p.cnpj
+            ? { juridical_person: { corporate_name: p.name.slice(0, 255), cnpj: p.cnpj } }
+            : {
+                name: p.name.slice(0, 255),
+                cpf: p.cpf,
+                ...(p.phone && p.phone.length >= 10 ? { phone_number: p.phone.slice(-11) } : {})
+              }
         }
       }
     }

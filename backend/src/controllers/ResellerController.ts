@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import AppError from "../errors/AppError";
 
 import { assertMetricsToken, environmentMetrics, probe, readEntries, readRequests, writeRequest, RequestAction } from "../services/ResellerServices/Panel";
 
@@ -6,6 +7,15 @@ import { assertMetricsToken, environmentMetrics, probe, readEntries, readRequest
 export const metrics = async (req: Request, res: Response): Promise<Response> => {
   assertMetricsToken(req.headers.authorization);
   return res.json(await environmentMetrics());
+};
+
+// GET /revenda/cobranca?mes=YYYY-MM (every environment; the read-only token of the panel): what the environment owes the reseller in the month
+export const statement = async (req: Request, res: Response): Promise<Response> => {
+  assertMetricsToken(req.headers.authorization);
+  const { buildStatement, currentMonth } = await import("../services/ResellerServices/Statement");
+  const mes = String(req.query.mes || currentMonth());
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: "ERR_INVALID_MONTH" });
+  return res.json(await buildStatement(mes));
 };
 
 // GET /revenda/clientes (only the administrator of the operation): the clients, their health and numbers, and the latest requests
@@ -34,3 +44,43 @@ const ask = (acao: RequestAction) => async (req: Request, res: Response): Promis
 export const create = ask("criar");
 export const suspend = ask("suspender");
 export const reactivate = ask("reativar");
+
+// ---- ESP-018: billing of the clients (only the administrator of the installation of the reseller)
+const B = () => import("../services/ResellerServices/Billing");
+const monthOf = (v: unknown): string => {
+  const m = String(v || "");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new AppError("ERR_INVALID_MONTH", 400);
+  return m;
+};
+export const billingShow = async (req: Request, res: Response): Promise<Response> => {
+  const ResellerBilling = (await import("../models/ResellerBilling")).default;
+  const row = await ResellerBilling.findOne({ where: { slug: String(req.params.cliente) } });
+  return res.json(row || null);
+};
+export const billingSave = async (req: Request, res: Response): Promise<Response> => {
+  const { validSlug, readEntries } = await import("../services/ResellerServices/Panel");
+  const slug = String(req.params.cliente);
+  if (!validSlug(slug) || !(await readEntries()).some(e => e.slug === slug)) throw new AppError("ERR_RESELLER_NOT_FOUND", 404);
+  return res.json(await (await B()).saveBilling(slug, req.body || {}));
+};
+// GET /revenda/apuracao?mes=YYYY-MM[&formato=csv]: by client, the fees charged and paid, the platform's 5% by split and "a faturar", refunds,
+// the monthly fee, the total and the situation. Only counts and values (never a student).
+export const statementReport = async (req: Request, res: Response): Promise<Response> => {
+  const mes = monthOf(req.query.mes);
+  const rows = await (await B()).statementRows(mes);
+  if (req.query.formato === "csv") {
+    const { sendCsv } = await import("../helpers/Csv");
+    const brl = (n: number) => n.toFixed(2).replace(".", ",");
+    return sendCsv(res, `apuracao-revenda-${mes}.csv`,
+      ["Cliente", "Plano", "Polos", "Taxas cobradas", "Taxas pagas", "Valor das taxas pagas", "Plataforma por split", "Plataforma a faturar", "Estornos (crédito)", "Mensalidade", "Total da fatura", "Situação"],
+      rows.map(r => [r.cliente, r.plano || "", r.polos ?? "", r.taxasCobradas, r.taxasPagas, brl(r.valorTaxasPagas), brl(r.viaSplit), brl(r.aFaturar), brl(r.estornos), brl(r.mensalidade), brl(r.total), r.situacao]));
+  }
+  const { billingOn } = await B();
+  return res.json({ mes, cobrancaLigada: billingOn(), clientes: rows.map(r => ({ ...r, fatura: r.fatura ? { id: r.fatura.id, status: r.fatura.status, dueDate: r.fatura.dueDate, billetLink: r.fatura.billetLink, paidAt: r.fatura.paidAt, warnedAt: r.fatura.warnedAt, suspendSuggestedAt: r.fatura.suspendSuggestedAt, suspendedAt: r.fatura.suspendedAt, lastError: r.fatura.lastError } : null })) });
+};
+export const invoicesGenerate = async (req: Request, res: Response): Promise<Response> => res.json(await (await B()).generateInvoices(monthOf(req.body?.mes)));
+export const invoicesCheck = async (_req: Request, res: Response): Promise<Response> => res.json(await (await B()).checkInvoices());
+export const invoiceSuspend = async (req: Request, res: Response): Promise<Response> => {
+  const inv = await (await B()).confirmSuspension(Number(req.params.id), Number((req.user as any).id));
+  return res.status(202).json({ fatura: inv.id, aviso: "Suspensão pedida: o servidor executa em até um minuto." });
+};

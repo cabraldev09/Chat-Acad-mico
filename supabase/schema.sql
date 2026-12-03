@@ -8,8 +8,8 @@
 --
 
 
--- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
--- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped from database version 16.15 (Homebrew)
+-- Dumped by pg_dump version 16.15 (Homebrew)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -3007,7 +3007,11 @@ CREATE TABLE public."Payments" (
     "reminderTaskId" integer,
     "commissionSettledAt" timestamp with time zone,
     "commissionSettledBy" integer,
-    "commissionNote" text
+    "commissionNote" text,
+    "platformFeePct" numeric(5,2),
+    "platformFeeAmount" numeric(10,2),
+    "platformFeeMode" character varying(10),
+    "refundedAt" timestamp with time zone
 );
 
 
@@ -3430,6 +3434,94 @@ CREATE SEQUENCE public."RegulatoryNorms_id_seq"
 --
 
 ALTER SEQUENCE public."RegulatoryNorms_id_seq" OWNED BY public."RegulatoryNorms".id;
+
+
+--
+-- Name: ResellerBillings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerBillings" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    plano character varying(20),
+    "valorPorPolo" numeric(10,2) DEFAULT 0 NOT NULL,
+    "minimoPolos" integer DEFAULT 1 NOT NULL,
+    "diaVencimento" integer DEFAULT 10 NOT NULL,
+    "pagadorNome" character varying(160),
+    "pagadorDocumento" character varying(20),
+    "pagadorEmail" character varying(160),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerBillings_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerBillings_id_seq" OWNED BY public."ResellerBillings".id;
+
+
+--
+-- Name: ResellerInvoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerInvoices" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    mes character varying(7) NOT NULL,
+    polos integer DEFAULT 0 NOT NULL,
+    mensalidade numeric(10,2) DEFAULT 0 NOT NULL,
+    "aFaturar" numeric(10,2) DEFAULT 0 NOT NULL,
+    creditos numeric(10,2) DEFAULT 0 NOT NULL,
+    total numeric(10,2) DEFAULT 0 NOT NULL,
+    status character varying(12) DEFAULT 'pendente'::character varying NOT NULL,
+    "dueDate" date,
+    "chargeId" character varying(40),
+    "billetLink" text,
+    barcode character varying(80),
+    "pixCopiaECola" text,
+    "paidAt" timestamp with time zone,
+    "warnedAt" timestamp with time zone,
+    "suspendSuggestedAt" timestamp with time zone,
+    "suspendedAt" timestamp with time zone,
+    "lastError" text,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerInvoices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerInvoices_id_seq" OWNED BY public."ResellerInvoices".id;
 
 
 --
@@ -4693,6 +4785,20 @@ ALTER TABLE ONLY public."RegulatoryNorms" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: ResellerBillings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings" ALTER COLUMN id SET DEFAULT nextval('public."ResellerBillings_id_seq"'::regclass);
+
+
+--
+-- Name: ResellerInvoices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices" ALTER COLUMN id SET DEFAULT nextval('public."ResellerInvoices_id_seq"'::regclass);
+
+
+--
 -- Name: RetentionContacts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5611,6 +5717,30 @@ ALTER TABLE ONLY public."RegulatoryNorms"
 
 ALTER TABLE ONLY public."RegulatoryNorms"
     ADD CONSTRAINT "RegulatoryNorms_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerBillings ResellerBillings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerBillings ResellerBillings_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_slug_key" UNIQUE (slug);
+
+
+--
+-- Name: ResellerInvoices ResellerInvoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices"
+    ADD CONSTRAINT "ResellerInvoices_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6882,6 +7012,13 @@ CREATE INDEX refresh_sessions_family ON public."RefreshSessions" USING btree (fa
 --
 
 CREATE INDEX refresh_sessions_user_id ON public."RefreshSessions" USING btree ("userId");
+
+
+--
+-- Name: reseller_invoices_slug_mes; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reseller_invoices_slug_mes ON public."ResellerInvoices" USING btree (slug, mes);
 
 
 --
@@ -8684,6 +8821,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000002-seal-cpf.js') ON CONF
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000003-legacy-api-token-off.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-longer.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000401-reseller-billing.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

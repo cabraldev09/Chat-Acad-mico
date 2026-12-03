@@ -68,6 +68,8 @@ whenLeader(() => {
   startCampaignRunner();
   startCrmReminders();
   startCommercialFollowUp();
+  // ESP-018: the monthly invoices of the reseller's clients (off unless RESELLER_BILLING=on)
+  import("./services/ResellerServices/Billing").then(m => m.startResellerBilling()).catch(() => undefined);
   startBudgetAlerts();
   startOperationAlerts();
   startLeadSlaAlert();

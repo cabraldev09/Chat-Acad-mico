@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
+import ResellerBilling from "./ResellerBilling";
 
 // Configurações > Clientes da revenda (só o administrador, ESP-017): um ambiente por cliente no mesmo servidor. A lista vem do que os scripts do
 // servidor registraram; os números vêm de cada ambiente (só contagens). Criar, suspender e reativar viram pedidos que o servidor executa em até
@@ -114,6 +115,7 @@ const Reseller = () => {
           <Button variant="contained" color="primary" disabled={!valid || busy} onClick={create} style={{ height: 40 }}>{busy ? "Enviando…" : "Criar cliente"}</Button>
         </div>
       </SetCard>
+      <ResellerBilling />
       {data.pedidos.length > 0 && (
         <SetCard title="Pedidos recentes" sub="O servidor executa os pedidos em até um minuto.">
           {data.pedidos.map((p) => (

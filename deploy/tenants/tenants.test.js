@@ -45,7 +45,7 @@ const setup = () => {
   fs.writeFileSync(path.join(chat, "backend/scripts/bootstrap-production.js"), "// ADMIN_INVITE\n");
   fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   fs.mkdirSync(tenants);
-  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
+  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\nPLATFORM_PAYEE_CODE=DONOWALLET01\n");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
   const sh = (script, args = [], extra = {}) => spawnSync("bash", [path.join(HERE, script), ...args], { env: { ...env, ...extra }, encoding: "utf8" });
   const dockerLog = () => (fs.existsSync(env.FAKE_LOG) ? fs.readFileSync(env.FAKE_LOG, "utf8") : "");
@@ -83,7 +83,7 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   assert.strictEqual(mode(envFile), "600");
   assert.strictEqual(mode(path.join(t.tenants, ".db.env")), "600");
   const env = fs.readFileSync(envFile, "utf8");
-  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo"]) {
+  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo", "PLATFORM_FEE_PCT=5", "PLATFORM_PAYEE_CODE=DONOWALLET01"]) {
     assert.ok(env.includes(`${line}\n`), `faltou ${line}`);
   }
   assert.ok(!/ADMIN_PASSWORD/.test(env), "o administrador não veio por convite");

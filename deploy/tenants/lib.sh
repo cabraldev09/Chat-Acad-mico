@@ -68,6 +68,9 @@ load_config() {
   TENANT_TLS=${TENANT_TLS:-}
   TENANT_TIMEZONE=${TENANT_TIMEZONE:-America/Sao_Paulo}
   TENANT_IMAGE=${TENANT_IMAGE:-chat-academico-api:vps}
+  # ESP-018: the fee of the platform on every enrollment fee of the clients (only the reseller sets it) and the reseller's Efí Wallet ID
+  PLATFORM_FEE_PCT=${PLATFORM_FEE_PCT:-5}
+  PLATFORM_PAYEE_CODE=${PLATFORM_PAYEE_CODE:-}
 }
 
 secret() { openssl rand -hex "${1:-32}"; }

@@ -82,7 +82,7 @@ jobs:
           --rule 'react/jsx-uses-react:error' src
 
   # a API inteira (WhatsApp/Telegram/Efí simulados) num banco descartável
-  # four independent suites, run side by side (each in its own job and database), so the wait is the longest one, not the sum
+  # independent suites, run side by side (each in its own job and database), so the wait is the longest one, not the sum
   api-ponta-a-ponta:
     name: api-ponta-a-ponta (${{ matrix.nome }})
     runs-on: ubuntu-latest
@@ -99,6 +99,8 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: cobrança da revenda
+            script: billing-e2e.js
     services:
       postgres:
         image: postgres:16

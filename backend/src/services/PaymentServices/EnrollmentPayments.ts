@@ -1,4 +1,5 @@
 import sequelize from "../../database";
+import { feeAmount, platformFeeOf, splitWays } from "../../helpers/PlatformFee";
 import { fire } from "../../helpers/Fire";
 import fs from "fs";
 import { PUBLIC_DIR } from "../../config/paths";
@@ -53,6 +54,12 @@ const requireBilletConfig = async (): Promise<Efi.EfiConfig> => {
 };
 
 const ymd = (d: Date): string => d.toISOString().slice(0, 10);
+
+// ESP-018: the platform fee of a charge that cannot carry it in a split ("a faturar")
+const platformFields = (amount: number): Record<string, any> => {
+  const fee = platformFeeOf();
+  return fee ? { platformFeePct: fee.pct, platformFeeAmount: feeAmount(amount, fee.pct), platformFeeMode: "fatura" } : {};
+};
 
 // Who receives the money: the lead's consultant when they registered their Efí account,
 // otherwise the company account (the one that owns the credentials)
@@ -161,7 +168,9 @@ export const createEnrollmentCharge = async (
     qrImage: image,
     locationUrl: charge.loc?.location,
     expiresAt: new Date(Date.now() + minutes * 60000),
-    createdBy: userId
+    createdBy: userId,
+    // ESP-018: a plain Pix has no split: the platform fee goes with the monthly invoice
+    ...platformFields(amount)
   } as any);
 
   await addActivity(lead.id, userId, "system", `Cobrança PIX da taxa de matrícula gerada (${brl(amount)})`);
@@ -233,7 +242,7 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
   const secret = await efiWebhookSecret();
   // who pays the Efí fee when the charge is split: 2 = each account in proportion (the default of Efí), 1 = only the company
   const feeMode: 1 | 2 = (await getSetting("efi_fee_mode", "2")) === "1" ? 1 : 2;
-  const params = (repass: { payeeCode: string; percentage: number; feeMode: 1 | 2 } | null) => ({
+  const params = (repasses: Array<{ payeeCode: string; percentage: number }>) => ({
     customId: payment.txid,
     name: lead.name,
     cpf: normalizeCpf(lead.cpf) as string,
@@ -242,22 +251,44 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
     dueDate: payment.dueDate as string,
     description: payment.description || "Taxa de matrícula",
     notificationUrl: secret && getPublicUrl().startsWith("https://") ? `${getPublicUrl()}/webhooks/efi/${secret}/billet` : undefined,
-    repass
+    repasses,
+    feeMode
   });
-  const split = payment.recipientCode ? { payeeCode: payment.recipientCode, percentage: Number(payment.splitPct || 100) * 100, feeMode } : null;
-  let charge: Awaited<ReturnType<typeof Billet.createBolix>>;
-  try {
-    charge = await Billet.createBolix(cfg, params(split));
-  } catch (err) {
-    // Efí refused the data (4xx): when the seller's Wallet ID is the problem (not an Efí account, or the company's own), the
-    // student must still receive the charge. It is issued in the company account and the commission is paid back by hand.
-    // A failure of the network (no status) is not retried: the charge may exist at Efí.
-    const status = Number((err as any)?.data?.efiStatus || 0);
-    if (!split || !(status >= 400 && status < 500)) throw err;
-    logger.warn(`Efí refused the split of payment ${payment.id}, issuing without it: ${(err as Error).message}`);
-    charge = await Billet.createBolix(cfg, params(null));
+  // ESP-018: the platform fee (the reseller's) goes in the same split as the consultant's share; the ways are tried in order when Efí refuses one
+  // (4xx): both → the consultant only (the platform fee becomes "a faturar") → nobody (the commission is paid by hand, as before)
+  const fee = platformFeeOf();
+  const ways = splitWays(payment.recipientCode ? { code: payment.recipientCode, pct: Number(payment.splitPct || 100) } : null, fee);
+  let charge: Awaited<ReturnType<typeof Billet.createBolix>> | null = null;
+  let used = ways[ways.length - 1];
+  let refusal: Error | null = null;
+  for (const way of ways) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      charge = await Billet.createBolix(cfg, params(way.repasses));
+      used = way;
+      break;
+    } catch (err) {
+      // a failure of the network (no status) is not retried: the charge may exist at Efí
+      const status = Number((err as any)?.data?.efiStatus || 0);
+      if (!way.repasses.length || !(status >= 400 && status < 500)) throw err;
+      refusal = err as Error;
+      logger.warn(`Efí refused the split of payment ${payment.id} (${way.repasses.length} recebedor(es)), trying the next way: ${(err as Error).message}`);
+    }
+  }
+  if (!charge) throw refusal || new Error("ERR_EFI_CHARGE");
+  if (payment.recipientCode && !used.consultantInSplit) {
+    // the seller's Wallet ID was the problem (not an Efí account, or the company's own): the student still receives the charge, in the company
+    // account, and the commission is paid back by hand
     await payment.update({ recipientCode: null, splitPct: 0 });
-    await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID do consultor (${String((err as Error).message).slice(0, 160)}). A cobrança foi gerada na conta da empresa e a comissão fica para repasse manual; confira o Wallet ID em Comissões.`);
+    await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID do consultor (${String(refusal?.message || "").slice(0, 160)}). A cobrança foi gerada na conta da empresa e a comissão fica para repasse manual; confira o Wallet ID em Comissões.`);
+  }
+  if (fee) {
+    const share = used.repasses.find(r => r.payeeCode === fee.payeeCode);
+    await payment.update({
+      platformFeePct: fee.pct,
+      platformFeeAmount: feeAmount(Number(payment.amount), share ? share.percentage / 100 : fee.pct),
+      platformFeeMode: used.platformInSplit ? "split" : "fatura"
+    } as any);
   }
   await payment.update({
     status: "pending",
@@ -372,6 +403,12 @@ export const markPaid = async (payment: Payment, info: { valor?: string | number
 
 // Asks Efí for the truth about a charge and applies it
 export const refreshPayment = async (payment: Payment): Promise<Payment> => {
+  // ESP-018: a paid bolix refunded at Efí (the notification of the charge): the fee is not due, and neither is the platform's share of it
+  if (payment.status === "paid" && payment.method === "bolix" && payment.chargeId) {
+    const paid = await Billet.getBilletCharge(await requireBilletConfig(), payment.chargeId);
+    if (paid.status === "refunded") await markRefunded(payment, null);
+    return payment.reload();
+  }
   if (payment.status !== "pending") return payment;
 
   if (payment.method === "bolix") {
@@ -398,6 +435,16 @@ export const refreshPayment = async (payment: Payment): Promise<Payment> => {
     getIO().emit("lead", { action: "update", lead: await loadLead(payment.leadId) });
   }
   return payment.reload();
+};
+
+// A paid enrollment fee that was given back to the student (at Efí, or by hand by the administration): the platform fee of it becomes a credit
+// of the client in the next invoice of the reseller (ESP-018). Only the record changes here: the money itself is returned at Efí.
+export const markRefunded = async (payment: Payment, userId: number | null): Promise<Payment> => {
+  if (payment.status !== "paid") throw new AppError("ERR_PAYMENT_NOT_PAID", 409);
+  await payment.update({ status: "refunded", refundedAt: new Date() } as any);
+  await addActivity(payment.leadId, userId, "system", `Taxa de matrícula estornada (${brl(Number(payment.amount))})`);
+  getIO().emit("lead", { action: "update", lead: await loadLead(payment.leadId) });
+  return payment;
 };
 
 export const cancelPayment = async (payment: Payment, userId: number): Promise<Payment> => {
