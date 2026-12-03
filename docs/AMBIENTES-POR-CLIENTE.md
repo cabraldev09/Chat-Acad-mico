@@ -55,8 +55,18 @@ Configurações → **Clientes da revenda** (só o administrador da operação):
 de cada cliente vem de `APP_URL_TEMPLATE` (o mesmo padrão), para o CORS e os links dos e-mails.
 
 ## Capacidade
-Medida no CI (job "ambientes por cliente", `deploy/tenants/e2e.sh`), ver o resumo do job e o PR. Regra de bolso: some a memória de cada
-cliente parado + a de cada número por QR conectado e deixe 20% do servidor livre; `capacidade.sh` avisa acima de 80%.
+Medida no CI (job "ambientes por cliente", `deploy/tenants/e2e.sh`, 03/12/2026; máquina de 4 CPUs e 16 GB), depois das migrações, ociosa:
+
+| Ambiente | Memória | CPU |
+|---|---|---|
+| API de um cliente, sem número por QR | ~142 MiB | ~0,2% |
+| API de um cliente **com 1 número por QR esperando a leitura** (Chromium aberto) | ~518 MiB | ~26% no primeiro minuto |
+| Banco dos clientes (um para todos) | ~100 MiB | — |
+| API da operação (vazia, para comparar) | ~149 MiB | — |
+
+Regra de bolso: cada cliente gasta ~150 MiB + ~370 MiB por número por QR conectado (mais o que as conversas ocupam com o uso; o limite de
+cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). Some isso à operação atual e deixe 20% do servidor livre:
+`capacidade.sh` mede de verdade e avisa acima de 80%. Antes de vender, meça a VPS com `capacidade.sh` (o uso real da operação manda).
 
 ## Testes
 - `node --test deploy/tenants/tenants.test.js`: os scripts com um `docker` falso (nomes, permissões, segredos nunca impressos, `--dry-run`
