@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import SiteShell, { useMeta } from "./Shell";
 import { SITE, contactHref } from "./config";
+import { useCompany } from "../../context/Company/CompanyContext";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../icons/brands";
 import inbox from "../../assets/site/inbox.webp";
 import crm from "../../assets/site/crm.webp";
@@ -342,6 +343,8 @@ const Faq = () => {
 };
 
 const Landing = () => {
+  // the sample conversation names the city of the current operation only there (a new installation shows no city of another client)
+  const { company } = useCompany();
   useMeta("Chat Acadêmico — atendimento e CRM para instituições de ensino", "Reúna WhatsApp, Instagram, Messenger e Telegram em uma caixa de entrada, organize o funil de matrículas e atenda 24 horas com uma assistente virtual que passa para a equipe certa.");
   useReveal();
   const items = [...CHIPS, ...CHIPS];
@@ -386,7 +389,7 @@ const Landing = () => {
                 <div className="sl-stage sl-glass"><div className="sl-msgs">
                   <div className="sl-m r" style={{ animationDelay: "0s" }}>Oi</div>
                   <div className="sl-m l" style={{ animationDelay: "1.1s" }}>Olá! Sou a Estela, assistente virtual. Essa seria a sua primeira graduação?</div>
-                  <div className="sl-m r" style={{ animationDelay: "2.4s" }}>Quero Pedagogia, moro em Porto Velho</div>
+                  <div className="sl-m r" style={{ animationDelay: "2.4s" }}>{company.legacy ? "Quero Pedagogia, moro em Porto Velho" : "Quero Pedagogia, moro aqui perto"}</div>
                   <div className="sl-m l" style={{ animationDelay: "3.6s" }}>Ótimo! Posso te mostrar a grade e como funciona o curso?</div>
                 </div></div>
               </article>

@@ -57,7 +57,17 @@ const cleanup = () => {
 
 // ------------------------------------------------------------------ the browser helpers
 const textOf = page => page.evaluate(() => document.body.innerText);
-const look = async (page, where) => { const t = await textOf(page); scan(where, t); scan(`${where} (título)`, await page.title()); return t; };
+// the text, the title and every picture of the screen (an <img> or a CSS background: the file name of a picture with the brand, QA-R03)
+const picturesOf = page => page.evaluate(() => [...document.images].map(i => i.currentSrc || i.src)
+  .concat([...document.querySelectorAll("*")].map(e => getComputedStyle(e).backgroundImage).filter(b => b && b !== "none"))
+  .filter(u => !/^(url\(")?data:/.test(u)).join(" "));
+const look = async (page, where) => {
+  const t = await textOf(page);
+  scan(where, t);
+  scan(`${where} (título)`, await page.title());
+  scan(`${where} (imagens)`, await picturesOf(page));
+  return t;
+};
 const click = async (page, label, within = "") => {
   const ok = await page.evaluate((label, within) => {
     const root = within ? document.querySelector(within) : document;
@@ -137,6 +147,10 @@ const createPassword = async (page, link, password) => {
     // the public pages of the new installation
     let page = await newPage();
     for (const p of ["/login", "/aproveitamento", "/esqueci-a-senha"]) { await page.goto(`${WEB}${p}`, { waitUntil: "networkidle0" }); await look(page, `página pública ${p}`); }
+    // the public site of the product (QA-R04: its sample conversation named the city of the current operation)
+    await page.goto(`${WEB}/site`, { waitUntil: "networkidle0" }); await sleep(1500);
+    const site = await look(page, "página pública /site");
+    check(!new RegExp(MENTION.source, "i").test(site) && /Quero Pedagogia/.test(site), "R04: o /site não cita a cidade nem a marca da operação atual");
 
     console.log("\nAdministrador: senha pelo convite, entrada e assistente");
     check(await createPassword(page, link, PASS.owner), "a dona cria a senha pelo link do convite");
@@ -209,10 +223,28 @@ const createPassword = async (page, link, password) => {
     const menu = await page.$$eval(".MuiDrawer-paper a[href], nav a[href]", as => [...new Set(as.map(a => a.getAttribute("href")).filter(h => h && h.startsWith("/")))]);
     for (const href of menu) { await page.goto(`${WEB}${href}`, { waitUntil: "networkidle0" }).catch(() => {}); await sleep(800); await look(page, `menu ${href}`); }
     check(menu.length >= 10, `varredura do menu do administrador (${menu.length} telas)`);
+    check(menu.includes("/analise-curricular"), "a Análise curricular está na varredura");
+    check(!mentions.some(m => m.includes("(imagens)")), "R03: nenhuma imagem com a marca da operação atual (telas públicas, assistente e menu)", mentions.filter(m => m.includes("(imagens)")).join("\n      "));
     // the e-mails the system sends, in the preview of each one
     const token = (await axios.post(`${API}/auth/login`, { email: "dona@rede-nova.test", password: PASS.owner })).data.token;
     const auth = { headers: { Authorization: `Bearer ${token}` } };
     for (const m of (await axios.get(`${API}/mail/templates`, auth)).data) { const p = (await axios.get(`${API}/mail/templates/${m.key}/preview`, auth)).data; scan(`e-mail ${m.key}`, `${p.subject} ${p.html}`); }
+
+    console.log("\nCentral do Afiliado (pública, pelo link do afiliado)");
+    const aff = (await axios.post(`${API}/affiliates`, { name: "Afiliada Jornada", phone: "5511988880001", email: "afiliada@rede-nova.test", city: "Campinas" }, auth)).data;
+    check(aff && aff.portalToken, "afiliado de teste cadastrado");
+    page = await newPage();
+    for (const tab of ["home", "materials", "campaigns", "learn", "referrals"]) { await page.goto(`${WEB}/afiliado/${aff.portalToken}#${tab}`, { waitUntil: "networkidle0" }); await sleep(900); await look(page, `Central do Afiliado #${tab}`); }
+    // every ready message, the caption of Instagram among them (QA-R05: its hashtag was the one of the current operation)
+    await page.goto(`${WEB}/afiliado/${aff.portalToken}#home`, { waitUntil: "networkidle0" }); await sleep(1200);
+    const captions = [];
+    for (const title of await page.$$eval('[aria-label="Situação"] .ca-chip', b => b.map(x => x.innerText.trim()))) {
+      await page.evaluate(t => [...document.querySelectorAll('[aria-label="Situação"] .ca-chip')].find(x => x.innerText.trim() === t).click(), title); await sleep(300);
+      captions.push(await textOf(page));
+    }
+    const all = captions.join("\n");
+    scan("textos prontos do afiliado", all);
+    check(captions.length >= 3 && /#redeescolanova/.test(all) && !/cruzeiro/i.test(all), "R05: a legenda do afiliado usa a hashtag da empresa (#redeescolanova), sem a da operação atual", `${captions.length} textos`);
 
     console.log("\nEquipe: os convidados criam a senha e entram");
     for (const [email, invite] of [["consultora@rede-nova.test", links.find(l => l) && links[0]], ["coord@rede-nova.test", links[1]]]) {
