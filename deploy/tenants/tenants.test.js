@@ -1,0 +1,170 @@
+// The scripts of the clients' environments (ESP-017) without Docker: a fake `docker` records what would run and answers like the real one, so these
+// tests check what the scripts decide (names, files, permissions, secrets never printed, --dry-run changes nothing, one failure stops the update).
+// The real run, with Docker, two clients and the operation, is the CI job "ambientes por cliente" (deploy/tenants/e2e.sh).
+const { test } = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawnSync } = require("child_process");
+
+const HERE = __dirname;
+const FAKE_DOCKER = `#!/usr/bin/env bash
+# fake docker: logs every call (one line) and the stdin of "exec -i" (where the SQL with the password goes)
+echo "docker $*" >> "$FAKE_LOG"
+case "$1" in
+  network) exit 0 ;;
+  inspect)
+    fmt="$3"; name="$4"
+    case "$fmt" in
+      *State.Running*) echo true ;;
+      *State.Health.Status*) if [ -f "$FAKE_DIR/unhealthy-$name" ]; then echo unhealthy; else echo healthy; fi ;;
+      *.Image*) echo "sha256:abc" ;;
+    esac
+    exit 0 ;;
+  exec) cat > "$FAKE_DIR/last-stdin"; exit 0 ;;
+  compose)
+    envfile=""; for a in "$@"; do [ -n "$prev" ] && [ "$prev" = "--env-file" ] && envfile="$a"; prev="$a"; done
+    slug=$(sed -n 's/^TENANT_SLUG=//p' "$envfile" 2>/dev/null)
+    if [ -n "$slug" ] && grep -q "quebrada" "$envfile" 2>/dev/null; then touch "$FAKE_DIR/unhealthy-cliente-$slug-api"; else rm -f "$FAKE_DIR/unhealthy-cliente-$slug-api"; fi
+    exit 0 ;;
+  *) exit 0 ;;
+esac
+`;
+
+const setup = () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clientes-"));
+  const bin = path.join(root, "bin");
+  const fake = path.join(root, "fake");
+  const chat = path.join(root, "chat");
+  const tenants = path.join(root, "clientes");
+  fs.mkdirSync(bin); fs.mkdirSync(fake); fs.mkdirSync(path.join(chat, "backend/scripts"), { recursive: true });
+  fs.mkdirSync(path.join(chat, "deploy"), { recursive: true });
+  fs.symlinkSync(HERE, path.join(chat, "deploy/tenants"));
+  // a version of the system that creates the first administrator by invitation (ESP-015)
+  fs.writeFileSync(path.join(chat, "backend/scripts/bootstrap-production.js"), "// ADMIN_INVITE\n");
+  fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
+  fs.mkdirSync(tenants);
+  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
+  const sh = (script, args = [], extra = {}) => spawnSync("bash", [path.join(HERE, script), ...args], { env: { ...env, ...extra }, encoding: "utf8" });
+  const dockerLog = () => (fs.existsSync(env.FAKE_LOG) ? fs.readFileSync(env.FAKE_LOG, "utf8") : "");
+  return { root, tenants, fake, sh, dockerLog };
+};
+const mode = f => (fs.statSync(f).mode & 0o777).toString(8);
+const secretsOf = envFile => fs.readFileSync(envFile, "utf8").split("\n").filter(l => /^(DB_PASS|JWT_SECRET|JWT_REFRESH_SECRET|API_PSEUDONYM_SECRET|RESELLER_METRICS_TOKEN)=/.test(l)).map(l => l.split("=")[1]);
+
+test("nome de cliente inválido ou reservado é recusado antes de qualquer coisa", () => {
+  const t = setup();
+  for (const bad of ["ab", "Escola", "1escola", "escola_norte", "api", "painel", "escola-", "a".repeat(31)]) {
+    const r = t.sh("novo-cliente.sh", [bad, "--email", "a@b.com"]);
+    assert.notStrictEqual(r.status, 0, `aceitou ${bad}`);
+  }
+  assert.strictEqual(t.dockerLog(), "", "o docker foi chamado para um nome inválido");
+});
+
+test("--dry-run mostra tudo o que faria e não cria nem muda nada", () => {
+  const t = setup();
+  const r = t.sh("novo-cliente.sh", ["escola-norte", "--email", "diretora@escola.com", "--dry-run"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  for (const s of ["banco cli_escola_norte", "contêiner cliente-escola-norte-api", "Caddy", "painel", "Nada será alterado", "Fim da simulação"]) assert.match(r.stdout, new RegExp(s), `faltou "${s}"`);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-norte")), "criou a pasta do cliente");
+  assert.ok(!fs.existsSync(path.join(t.tenants, ".db.env")), "criou a senha do banco");
+  assert.ok(!/docker (compose|exec|run|network create)/.test(t.dockerLog()), `mudou algo no Docker: ${t.dockerLog()}`);
+  assert.ok(!r.stdout.includes("diretora@escola.com"), "o e-mail apareceu inteiro");
+});
+
+test("criar: segredos próprios com permissão 600, nunca impressos; banco só do cliente; subdomínio e painel; rodar de novo não troca nada", () => {
+  const t = setup();
+  const r = t.sh("novo-cliente.sh", ["escola-norte", "--email", "diretora@escola.com", "--nome", "Diretora", "--plano", "completo"]);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const dir = path.join(t.tenants, "escola-norte");
+  const envFile = path.join(dir, ".env");
+  assert.strictEqual(mode(envFile), "600");
+  assert.strictEqual(mode(path.join(t.tenants, ".db.env")), "600");
+  const env = fs.readFileSync(envFile, "utf8");
+  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo"]) {
+    assert.ok(env.includes(`${line}\n`), `faltou ${line}`);
+  }
+  assert.ok(!/ADMIN_PASSWORD/.test(env), "o administrador não veio por convite");
+  const secrets = secretsOf(envFile);
+  assert.strictEqual(secrets.length, 5);
+  secrets.forEach(s => assert.ok(/^[0-9a-f]{48,64}$/.test(s), "segredo fraco"));
+  const printed = r.stdout + r.stderr + t.dockerLog();
+  secrets.forEach(s => assert.ok(!printed.includes(s), "um segredo apareceu na saída ou num comando"));
+  // the SQL with the password went by stdin, and nobody else may connect to the database
+  const sql = fs.readFileSync(path.join(t.fake, "last-stdin"), "utf8");
+  assert.match(sql, /REVOKE CONNECT ON DATABASE "cli_escola_norte" FROM PUBLIC/);
+  assert.ok(sql.includes(secrets[0]), "a senha do banco não foi para o SQL");
+  // the container and its limits
+  const compose = fs.readFileSync(path.join(dir, "compose.env"), "utf8");
+  assert.match(compose, /TENANT_SLUG=escola-norte/); assert.match(compose, /TENANT_MEM=900m/);
+  assert.match(t.dockerLog(), /compose -p cliente-escola-norte .* up -d --no-build/);
+  // the subdomain and the panel
+  const caddy = fs.readFileSync(path.join(t.tenants, "caddy/escola-norte.caddy"), "utf8");
+  assert.match(caddy, /^escola-norte\.clientes\.teste\.local \{/); assert.match(caddy, /reverse_proxy cliente-escola-norte-api:8080/);
+  const panelFile = path.join(t.tenants, "painel/clientes/escola-norte.json");
+  assert.strictEqual(mode(panelFile), "600");
+  const panel = JSON.parse(fs.readFileSync(panelFile, "utf8"));
+  assert.deepStrictEqual([panel.slug, panel.plano, panel.estado, panel.url], ["escola-norte", "completo", "ativo", "http://cliente-escola-norte-api:8080"]);
+  assert.strictEqual(panel.tokenMetricas, secrets[4]);
+  assert.match(r.stdout, /d\*\*\*@escola\.com/);
+  // again: nothing changes (the same secrets)
+  const before = fs.readFileSync(envFile, "utf8");
+  const again = t.sh("novo-cliente.sh", ["escola-norte"]);
+  assert.strictEqual(again.status, 0, again.stderr);
+  assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "rodar de novo trocou os segredos");
+});
+
+test("sem o administrador por convite na versão do sistema, o script recusa (a senha aleatória iria para o log)", () => {
+  const t = setup();
+  fs.writeFileSync(path.join(t.root, "chat/backend/scripts/bootstrap-production.js"), "// versão antiga\n");
+  const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /convite/);
+});
+
+test("suspender mantém os dados e põe o aviso no endereço; reativar volta; o painel acompanha", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@escola.com"]).status, 0);
+  const s = t.sh("suspender-cliente.sh", ["escola-norte"]);
+  assert.strictEqual(s.status, 0, s.stderr);
+  assert.match(fs.readFileSync(path.join(t.tenants, "caddy/escola-norte.caddy"), "utf8"), /respond "Ambiente suspenso.*" 503/);
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-norte/estado"), "utf8").trim(), "suspenso");
+  assert.match(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-norte.json"), "utf8"), /"estado":"suspenso"/);
+  assert.match(t.dockerLog(), /compose -p cliente-escola-norte .* stop/);
+  assert.ok(!/ down|volume rm|rm -f/.test(t.dockerLog()), "suspender apagou algo");
+  assert.ok(fs.existsSync(path.join(t.tenants, "escola-norte/.env")), "os segredos sumiram");
+  assert.notStrictEqual(t.sh("novo-cliente.sh", ["escola-norte"]).status, 0, "criar por cima de um suspenso");
+  const a = t.sh("reativar-cliente.sh", ["escola-norte"]);
+  assert.strictEqual(a.status, 0, a.stderr);
+  assert.match(fs.readFileSync(path.join(t.tenants, "caddy/escola-norte.caddy"), "utf8"), /reverse_proxy/);
+  assert.match(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-norte.json"), "utf8"), /"estado":"ativo"/);
+});
+
+test("atualizar os clientes: um por vez; o que falha volta ao que rodava e para a rodada; os seguintes ficam como estavam", () => {
+  const t = setup();
+  for (const c of ["aaa-um", "bbb-dois", "ccc-tres"]) assert.strictEqual(t.sh("novo-cliente.sh", [c, "--email", "a@b.com"]).status, 0);
+  assert.strictEqual(t.sh("suspender-cliente.sh", ["ccc-tres"]).status, 0);
+  const ok = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v2" });
+  assert.strictEqual(ok.status, 0, ok.stderr + ok.stdout);
+  for (const c of ["aaa-um", "bbb-dois"]) assert.match(fs.readFileSync(path.join(t.tenants, c, "compose.env"), "utf8"), /GIT_SHA=v2/);
+  assert.match(ok.stdout, /ccc-tres: suspenso/);
+  // a broken image: the first client fails, goes back, and the second is not touched
+  const bad = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v3", NEW_IMAGE: "chat-academico-api:quebrada" });
+  assert.strictEqual(bad.status, 1, bad.stdout);
+  const a = fs.readFileSync(path.join(t.tenants, "aaa-um/compose.env"), "utf8");
+  assert.ok(!/quebrada/.test(a) && !/GIT_SHA=v3/.test(a), `o cliente que falhou não voltou: ${a}`);
+  assert.match(fs.readFileSync(path.join(t.tenants, "bbb-dois/compose.env"), "utf8"), /GIT_SHA=v2/);
+  assert.match(bad.stdout, /parando a atualização dos clientes/);
+});
+
+test("o simulador da atualização não muda nada", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["aaa-um", "--email", "a@b.com"]).status, 0);
+  const before = fs.readFileSync(path.join(t.tenants, "aaa-um/compose.env"), "utf8");
+  const r = t.sh("atualizar-clientes.sh", ["--dry-run"], { GIT_SHA: "v9" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\[simulação\] aaa-um/);
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "aaa-um/compose.env"), "utf8"), before);
+});

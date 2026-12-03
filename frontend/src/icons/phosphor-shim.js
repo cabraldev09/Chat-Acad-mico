@@ -27,6 +27,7 @@ import {
   Briefcase as PhBriefcase,
   Bug as PhBug,
   Buildings as PhBuildings,
+  Storefront as PhStorefront,
   Calculator as PhCalculator,
   Calendar as PhCalendar,
   CalendarBlank as PhCalendarBlank,
@@ -250,6 +251,7 @@ export const Bot = /*#__PURE__*/ make(PhRobot, "Bot", "duotone");
 export const Briefcase = /*#__PURE__*/ make(PhBriefcase, "Briefcase", "duotone");
 export const Bug = /*#__PURE__*/ make(PhBug, "Bug", "duotone");
 export const Building2 = /*#__PURE__*/ make(PhBuildings, "Building2", "duotone");
+export const Store = /*#__PURE__*/ make(PhStorefront, "Store", "duotone");
 export const Calculator = /*#__PURE__*/ make(PhCalculator, "Calculator", "duotone");
 export const Calendar = /*#__PURE__*/ make(PhCalendar, "Calendar", "duotone");
 export const CalendarCheck2 = /*#__PURE__*/ make(PhCalendarCheck, "CalendarCheck2", "duotone");
