@@ -43,8 +43,31 @@
   atualização e quantos processos há; com `executar = sim` encerra as atualizações presas e reinicia só o contêiner da API
   (1 a 2 minutos fora). Depois, rode "Atualizar a VPS".
 
-## Número QR: as conversas do celular vêm sozinhas, sem avisar
-Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
+## Número QR: escolha do histórico por número (ESP-016)
+Cada número por QR Code tem a sua escolha do que traz do celular (`services/WbotServices/HistoryChoice.ts`, colunas `historyMode`,
+`historyDays`, `historyAiReading`, `historyChoiceBy`, `historyChoiceAt` em `Whatsapps`):
+- **Só mensagens novas** (`historyMode = none`): nada do que já está no celular entra; nem a cópia ao conectar, nem o botão, nem
+  "mensagens mais antigas" ao rolar, nem o "+" de um contato. As mensagens novas entram como sempre.
+- **Histórico de 7, 30 ou 90 dias** (`historyMode = days`): só as conversas com mensagem nesse prazo, e só esses dias de cada uma.
+  Grupos ficam de fora.
+- **A IA lê o histórico?** (`historyAiReading`): sem leitura, as conversas copiadas ficam só para consulta e não vão para a fila de
+  leituras (`GET /api/v1/leituras`) nem para a leitura interna. As conversas novas seguem a regra de sempre.
+- **Sem escolha, nada antigo é copiado.** Ao conectar um número sem escolha, a tela Conexões pergunta sozinha: "O que este número
+  traz para o sistema?", com a quantidade de conversas do período no celular, a estimativa de tokens da leitura (pela média das
+  leituras já feitas) e o aviso de dados pessoais (LGPD). A escolha pode ser feita antes de conectar (o assistente de implantação usa
+  a mesma tela, `components/HistoryChoiceDialog`): a cópia roda sozinha quando o número conectar.
+- **Quem escolhe:** a primeira escolha é do dono do número ou da gestão. Mudar depois: só a administração ou a coordenação do polo do
+  dono (número sem dono: só a administração). Cada escolha fica registrada em `WhatsappHistoryChoices` (quem, quando, o quê), e a
+  tela Conexões mostra "Histórico: Últimos 30 dias, sem leitura da IA".
+- **Rotas:** `PUT /whatsapp/:id/history-choice` (`{ mode, days, aiReading, startCopy }`), `GET /whatsapp/:id/history-preview?days=30`,
+  `GET /whatsapp/:id/history-choices`. O botão **"Trazer histórico"** (`POST /whatsapp/:id/import-history`) usa a escolha do número
+  (ou uma escolha nova no corpo, registrada antes da cópia).
+- **Números que já existiam:** a migração deu a cada um o que ele fazia: `days` com o valor de `whatsapp_copy_days` (90 por padrão)
+  e a IA lendo (o interruptor das leituras do administrador continua decidindo acima disso). Nada mudou para eles.
+- **Interruptor geral:** `whatsapp_copy_enabled` desligado continua parando toda cópia.
+
+## Número QR: como a cópia funciona
+Com o histórico escolhido, ao ler o QR Code o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
 `services/WbotServices/ImportHistoryService.ts`).
 - **Espera o celular:** logo depois da leitura, o WhatsApp Web ainda está recebendo as conversas. A lista é lida a cada 20 s até
   ficar do mesmo tamanho três vezes, por no máximo 6 minutos (`settledChats`, em `Implementations/chatSync.ts`). Se falhar ou vier
@@ -70,12 +93,12 @@ Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em 
   (`ChatHistoryFromPhone.ts`, até 3000 por conversa, `WHATSAPP_HISTORY_MAX_PER_CHAT`).
 - **Contato aberto pelo "+":** a conversa já vem com as últimas mensagens do celular.
 - **Progresso:** o topo de Conversas e a tela Conexões mostram "Trazendo as conversas do WhatsApp: 120 de 340".
-- **De novo:** o botão "Copiar conversas" de Conexões refaz a cópia. O que já está aqui não se repete.
+- **De novo:** o botão "Trazer histórico" de Conexões refaz a cópia com a escolha do número. O que já está aqui não se repete.
 
 ## Depois da cópia: a leitura das conversas
-A cópia ao conectar traz só os **últimos 90 dias** (configuração `whatsapp_copy_days`; 0 = tudo): conversas sem mensagem nesse prazo
-ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da cópia diz quantas
-ficaram de fora por serem antigas.
+A cópia traz só os **dias escolhidos para o número** (7, 30 ou 90; os números de antes ficaram com `whatsapp_copy_days`): conversas sem
+mensagem nesse prazo ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da
+cópia diz quantas ficaram de fora por serem antigas. A leitura das conversas copiadas só acontece quando a escolha do número diz que a IA lê.
 
 A IA lê **uma vez cada conversa dos consultores dos últimos 30 dias** (`READING_IMPORT_LOOKBACK_DAYS`), em ordem, da mais antiga para a
 mais nova (`services/ReadingServices`):

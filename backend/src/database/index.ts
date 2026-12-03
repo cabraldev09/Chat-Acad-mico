@@ -59,6 +59,7 @@ import ProposalTemplate from "../models/ProposalTemplate";
 import Proposal from "../models/Proposal";
 import Payment from "../models/Payment";
 import TicketEvent from "../models/TicketEvent";
+import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
 import KbDocument from "../models/KbDocument";
@@ -175,6 +176,7 @@ const models = [
   Proposal,
   Payment,
   TicketEvent,
+  WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,
   KbDocument,

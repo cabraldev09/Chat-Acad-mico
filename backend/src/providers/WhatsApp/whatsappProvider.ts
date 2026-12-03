@@ -61,6 +61,8 @@ export interface WhatsappProvider {
   sendRecording?(sessionId: number, chatId: string): Promise<void>;
   // groups this connection belongs to (used to pick which ones become conversations)
   listGroups?(sessionId: number): Promise<{ id: string; name: string; participants: number }[]>;
+  // how many private conversations of the phone had activity since `sinceSec` (seconds; 0 = all): the preview of the choice of the history
+  countChatsSince?(sessionId: number, sinceSec: number): Promise<number>;
   // walks over the existing conversations of the phone (most recent first), calling `onChat` for each one
   importChats?(
     sessionId: number,

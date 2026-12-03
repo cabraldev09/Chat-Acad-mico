@@ -4563,6 +4563,8 @@ const postMeta = (id, payload, secret, badSig) => {
         };
         (async () => {
           const conn = await Whatsapp.findByPk(${qr.id});
+          // the number chose to bring its history (ESP-016: with no choice nothing old is copied)
+          await conn.update({ historyMode: "days", historyDays: 90 });
           const report = await importHistory(conn, {});
           // the guard of the triggers too: even a "Novo contato" fired for the copied person does not run on the copied conversation
           const copied = await Contact.findOne({ where: { number: "5511933330101" } });
