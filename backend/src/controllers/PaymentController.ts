@@ -23,7 +23,7 @@ import {
   markPaid,
   present,
   refreshPayment,
-  markRefunded,
+  markRefundedByHand,
   sendPaymentToLead,
   chargeDaysBeforeOf,
   efiWebhookSecret
@@ -62,6 +62,11 @@ const settingsView = async () => {
   };
 };
 
+const verifyWalletQuietly = async () => {
+  const { verifyPlatformWallet } = await import("../services/ResellerServices/PlatformWallet");
+  return verifyPlatformWallet().catch(() => null);
+};
+
 export const getSettings = async (_req: Request, res: Response): Promise<Response> =>
   res.json(await settingsView());
 
@@ -85,6 +90,8 @@ export const putSettings = async (req: Request, res: Response): Promise<Response
   if (b.feeMode) await setSetting("efi_fee_mode", b.feeMode === "company" ? "1" : "2");
   Efi.clearTokens();
   Billet.clearBilletTokens();
+  // Segurança S-C3: with the platform fee on, the reseller's Wallet ID is checked at Efí with the credentials just saved
+  await verifyWalletQuietly();
   return res.json(await settingsView());
 };
 
@@ -117,7 +124,8 @@ export const testConnection = async (_req: Request, res: Response): Promise<Resp
     out.bolix = String(err.message || err);
   }
   if (out.pix !== "ok" && out.bolix !== "ok") throw new AppError(out.bolix || out.pix || "ERR_EFI_NOT_CONFIGURED");
-  return res.json({ ok: true, ...out });
+  const wallet = out.bolix === "ok" ? await verifyWalletQuietly() : null;
+  return res.json({ ok: true, ...out, ...(wallet ? { walletPlataforma: wallet.situacao } : {}) });
 };
 
 export const registerWebhook = async (_req: Request, res: Response): Promise<Response> => {
@@ -166,9 +174,9 @@ export const show = async (req: Request, res: Response): Promise<Response> =>
 export const refresh = async (req: Request, res: Response): Promise<Response> =>
   res.json(present(await refreshPayment(await loadPayment(req.params.id)), true));
 
-// ESP-018: the administration records that a paid fee was refunded (the platform fee becomes a credit of the client)
+// ESP-018: the administration records that a paid fee was refunded (a credit of the client only when Efí confirms it: S-C1)
 export const refunded = async (req: Request, res: Response): Promise<Response> =>
-  res.json(present(await markRefunded(await loadPayment(req.params.id), Number(req.user.id))));
+  res.json(present(await markRefundedByHand(await loadPayment(req.params.id), Number(req.user.id))));
 
 export const cancel = async (req: Request, res: Response): Promise<Response> =>
   res.json(present(await cancelPayment(await loadPayment(req.params.id), uid(req))));

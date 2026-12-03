@@ -5,7 +5,7 @@ vi.mock("../../src/models/ResellerBilling", () => ({ default: {} }));
 vi.mock("../../src/models/ResellerInvoice", () => ({ default: {} }));
 vi.mock("../../src/models/User", () => ({ default: {} }));
 
-import { billingOn, daysLate, dueDateOf, invoiceTotal, monthlyFee, previousMonth } from "../../src/services/ResellerServices/Billing";
+import { billingOn, daysLate, dueDateOf, invoiceTotal, monthlyFee, ownersAmong, previousMonth, saneStatement } from "../../src/services/ResellerServices/Billing";
 import { monthBounds } from "../../src/services/ResellerServices/Statement";
 
 describe("fatura mensal dos clientes da revenda (ESP-018)", () => {
@@ -40,5 +40,23 @@ describe("fatura mensal dos clientes da revenda (ESP-018)", () => {
     process.env.RESELLER_PANEL_DIR = "/tmp/x";
     expect(billingOn()).toBe(true);
     process.env = old;
+  });
+
+  it("S-C2: a statement with a negative, absurd or missing number is not used (the client is skipped as 'ambiente não respondeu')", () => {
+    const ok = { mes: "2026-12", aFaturar: 17.5, viaSplit: 7.5, estornos: { quantidade: 1, credito: 7.5 }, taxasPagas: { quantidade: 2, valor: 300 } };
+    expect(saneStatement(ok as any)).toBe(true);
+    expect(saneStatement({ ...ok, aFaturar: -500 } as any)).toBe(false);
+    expect(saneStatement({ ...ok, estornos: { quantidade: 1, credito: 1e9 } } as any)).toBe(false);
+    expect(saneStatement({ ...ok, aFaturar: "10" } as any)).toBe(false);
+    expect(saneStatement({ ...ok, estornos: null } as any)).toBe(false);
+    expect(saneStatement(null as any)).toBe(false);
+  });
+  it("S-C4: the notices of late invoices go only to the owner of the resale (RESELLER_OWNER_EMAILS), not to every admin", () => {
+    const old = process.env.RESELLER_OWNER_EMAILS;
+    process.env.RESELLER_OWNER_EMAILS = "Dono@Operacao.test";
+    expect(ownersAmong([{ id: 1, email: "dono@operacao.test" }, { id: 2, email: "polo@operacao.test" }])).toEqual([1]);
+    process.env.RESELLER_OWNER_EMAILS = "";
+    expect(ownersAmong([{ id: 1, email: "dono@operacao.test" }])).toEqual([]);
+    process.env.RESELLER_OWNER_EMAILS = old;
   });
 });

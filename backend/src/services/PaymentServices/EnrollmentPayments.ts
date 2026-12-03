@@ -406,7 +406,7 @@ export const refreshPayment = async (payment: Payment): Promise<Payment> => {
   // ESP-018: a paid bolix refunded at Efí (the notification of the charge): the fee is not due, and neither is the platform's share of it
   if (payment.status === "paid" && payment.method === "bolix" && payment.chargeId) {
     const paid = await Billet.getBilletCharge(await requireBilletConfig(), payment.chargeId);
-    if (paid.status === "refunded") await markRefunded(payment, null);
+    if (paid.status === "refunded") await markRefunded(payment, null, "efi");
     return payment.reload();
   }
   if (payment.status !== "pending") return payment;
@@ -437,14 +437,29 @@ export const refreshPayment = async (payment: Payment): Promise<Payment> => {
   return payment.reload();
 };
 
-// A paid enrollment fee that was given back to the student (at Efí, or by hand by the administration): the platform fee of it becomes a credit
-// of the client in the next invoice of the reseller (ESP-018). Only the record changes here: the money itself is returned at Efí.
-export const markRefunded = async (payment: Payment, userId: number | null): Promise<Payment> => {
+// A paid enrollment fee that was given back to the student (at Efí, or by hand by the administration). Only the record changes here: the money
+// itself is returned at Efí. The platform fee of it becomes a credit of the client in the next invoice of the reseller (ESP-018) only when Efí
+// confirms the refund (source "efi"): the administrator of the client is the one who pays the reseller, so a refund they only mark (source
+// "manual") reaches the reseller as "a conferir", never as a credit (Segurança S-C1).
+export const markRefunded = async (payment: Payment, userId: number | null, source: "efi" | "manual"): Promise<Payment> => {
   if (payment.status !== "paid") throw new AppError("ERR_PAYMENT_NOT_PAID", 409);
-  await payment.update({ status: "refunded", refundedAt: new Date() } as any);
+  await payment.update({ status: "refunded", refundedAt: new Date(), refundSource: source } as any);
   await addActivity(payment.leadId, userId, "system", `Taxa de matrícula estornada (${brl(Number(payment.amount))})`);
   getIO().emit("lead", { action: "update", lead: await loadLead(payment.leadId) });
   return payment;
+};
+
+// the administration marks a refund: Efí is asked first (a bolix refunded there is "efi"); anything else stays "manual"
+export const markRefundedByHand = async (payment: Payment, userId: number): Promise<Payment> => {
+  if (payment.status !== "paid") throw new AppError("ERR_PAYMENT_NOT_PAID", 409);
+  let source: "efi" | "manual" = "manual";
+  if (payment.method === "bolix" && payment.chargeId) {
+    try {
+      const c = await Billet.getBilletCharge(await requireBilletConfig(), payment.chargeId);
+      if (c.status === "refunded") source = "efi";
+    } catch { source = "manual"; }
+  }
+  return markRefunded(payment, userId, source);
 };
 
 export const cancelPayment = async (payment: Payment, userId: number): Promise<Payment> => {

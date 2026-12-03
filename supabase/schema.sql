@@ -3092,7 +3092,8 @@ CREATE TABLE public."Payments" (
     "platformFeePct" numeric(5,2),
     "platformFeeAmount" numeric(10,2),
     "platformFeeMode" character varying(10),
-    "refundedAt" timestamp with time zone
+    "refundedAt" timestamp with time zone,
+    "refundSource" character varying(10)
 );
 
 

@@ -143,12 +143,12 @@ const ResellerBilling = () => {
               {data.clientes.map((c) => (
                 <React.Fragment key={c.cliente}>
                   <tr style={{ borderTop: "1px solid rgba(128,128,128,.2)" }}>
-                    <td style={{ padding: "6px 8px" }}><b>{c.cliente}</b>{!c.ambienteRespondeu && <Typography variant="caption" display="block" style={{ color: "#dc2626" }}>ambiente não respondeu</Typography>}</td>
+                    <td style={{ padding: "6px 8px" }}><b>{c.cliente}</b>{!c.ambienteRespondeu && <Typography variant="caption" display="block" style={{ color: "#dc2626" }}>ambiente não respondeu</Typography>}{c.wallet && <WalletLine wallet={c.wallet} />}</td>
                     <td style={{ padding: "6px 8px" }}>{c.polos ?? "—"}</td>
                     <td style={{ padding: "6px 8px" }}>{c.taxasPagas} ({brl(c.valorTaxasPagas)})</td>
                     <td style={{ padding: "6px 8px" }}>{brl(c.viaSplit)}</td>
                     <td style={{ padding: "6px 8px" }}>{brl(c.aFaturar)}</td>
-                    <td style={{ padding: "6px 8px" }}>{c.estornos ? `− ${brl(c.estornos)}` : "—"}</td>
+                    <td style={{ padding: "6px 8px" }}>{c.estornos ? `− ${brl(c.estornos)}` : "—"}{c.estornosAConferir && c.estornosAConferir.quantidade > 0 && <Typography variant="caption" display="block" style={{ color: "#b45309" }}>{c.estornosAConferir.quantidade} a conferir ({brl(c.estornosAConferir.taxa)}), sem crédito: marcado pelo cliente, não confirmado pela Efí</Typography>}</td>
                     <td style={{ padding: "6px 8px" }}>{c.configurado ? brl(c.mensalidade) : <i>configurar</i>}</td>
                     <td style={{ padding: "6px 8px", fontWeight: 700 }}>{brl(c.total)}</td>
                     <td style={{ padding: "6px 8px" }}>{c.situacao}{c.fatura && c.fatura.lastError ? <Typography variant="caption" display="block" style={{ color: "#dc2626" }}>{c.fatura.lastError}</Typography> : null}</td>
@@ -170,5 +170,13 @@ const ResellerBilling = () => {
     </>
   );
 };
+
+// Segurança S-C3: the Wallet ID the client's environment uses for the 5% (only its end) and whether Efí accepted it
+const WALLET_TEXT = { conferido: "aceito pela Efí", recusado: "recusado pela Efí", nao_conferido: "ainda não conferido na Efí", sem_wallet: "sem Wallet ID: os 5% vão para a fatura" };
+const WalletLine = ({ wallet }) => (
+  <Typography variant="caption" display="block" style={{ color: wallet.situacao === "conferido" ? undefined : "#dc2626" }}>
+    {wallet.final ? `Wallet …${wallet.final}: ` : ""}{WALLET_TEXT[wallet.situacao] || wallet.situacao}
+  </Typography>
+);
 
 export default ResellerBilling;

@@ -2,7 +2,7 @@ import { QueryInterface, DataTypes } from "sequelize";
 
 // ESP-018 — the billing of the reseller:
 //  * Payments: the platform fee of each enrollment fee (percentage, value, how it is collected: "split" by Efí or "fatura" with the monthly invoice)
-//    and the moment a paid fee was refunded (then the fee is a credit of the client). All nullable: the operation of the owner (fee off) keeps nulls.
+//    and the moment a paid fee was refunded, and by whom (only a refund confirmed by Efí is a credit of the client). All nullable: the operation of the owner (fee off) keeps nulls.
 //  * ResellerBillings: what each client pays per month (price per polo, minimum of polos, due day, who pays), only in the installation of the reseller.
 //  * ResellerInvoices: the monthly invoice of each client (one per client and month), charged in the reseller's own Efí account.
 module.exports = {
@@ -11,6 +11,8 @@ module.exports = {
     await q.addColumn("Payments", "platformFeeAmount", { type: DataTypes.DECIMAL(10, 2), allowNull: true });
     await q.addColumn("Payments", "platformFeeMode", { type: DataTypes.STRING(10), allowNull: true });
     await q.addColumn("Payments", "refundedAt", { type: DataTypes.DATE, allowNull: true });
+    // who said it was refunded: "efi" (the charge at Efí says so) or "manual" (someone of the client marked it). Only "efi" is a credit (S-C1)
+    await q.addColumn("Payments", "refundSource", { type: DataTypes.STRING(10), allowNull: true });
     await q.createTable("ResellerBillings", {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true, allowNull: false },
       slug: { type: DataTypes.STRING(30), allowNull: false, unique: true },
@@ -56,7 +58,7 @@ module.exports = {
   down: async (q: QueryInterface) => {
     await q.dropTable("ResellerInvoices");
     await q.dropTable("ResellerBillings");
-    for (const c of ["refundedAt", "platformFeeMode", "platformFeeAmount", "platformFeePct"]) {
+    for (const c of ["refundSource", "refundedAt", "platformFeeMode", "platformFeeAmount", "platformFeePct"]) {
       // eslint-disable-next-line no-await-in-loop
       await q.removeColumn("Payments", c);
     }

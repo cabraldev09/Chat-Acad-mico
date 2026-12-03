@@ -60,6 +60,13 @@ export const saveBilling = async (slug: string, b: any): Promise<ResellerBilling
   return found ? found.update(values as any) : ResellerBilling.create(values as any);
 };
 
+// what an environment answers is used only with finite numbers, 0 or more, under a ceiling no client reaches in a month
+const LIMIT = 1_000_000;
+const okNumber = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= LIMIT;
+export const saneStatement = (st: Statement | null | undefined): boolean =>
+  !!st && okNumber(st.aFaturar) && okNumber(st.viaSplit) && !!st.estornos && okNumber(st.estornos.credito) && okNumber(st.estornos.quantidade) &&
+  !!st.taxasPagas && okNumber(st.taxasPagas.quantidade) && okNumber(st.taxasPagas.valor);
+
 // ---- what an environment says it owes (GET /revenda/cobranca of the client, with its read-only token)
 export const fetchStatement = async (entry: PanelEntry, mes: string, fetcher: typeof fetch = fetch, timeoutMs = 6000): Promise<Statement | null> => {
   const base = tenantBase(entry);
@@ -68,13 +75,18 @@ export const fetchStatement = async (entry: PanelEntry, mes: string, fetcher: ty
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetcher(`${base}/revenda/cobranca?mes=${mes}`, { signal: ctl.signal, headers: { Authorization: `Bearer ${entry.tokenMetricas}` } });
-    return r.ok ? ((await r.json()) as Statement) : null;
+    if (!r.ok) return null;
+    const st = (await r.json()) as Statement;
+    // Segurança S-C2: the environment (or whoever has its token) could answer a negative "a faturar" or a huge credit and zero the invoice
+    if (!saneStatement(st)) { logger.warn(`Revenda: apuração de ${entry.slug} recusada (valores fora do esperado)`); return null; }
+    return st;
   } catch { return null; } finally { clearTimeout(timer); }
 };
 
 export interface StatementRow {
   cliente: string; plano: string | null; estado: string; polos: number | null;
   taxasCobradas: number; taxasPagas: number; valorTaxasPagas: number; viaSplit: number; aFaturar: number; estornos: number;
+  estornosAConferir: { quantidade: number; taxa: number }; wallet: { final: string; situacao: string; em: string | null } | null;
   mensalidade: number; total: number; situacao: string; fatura: ResellerInvoice | null; configurado: boolean; ambienteRespondeu: boolean;
 }
 const situationOf = (inv: ResellerInvoice | null, now = new Date()): string => {
@@ -101,6 +113,8 @@ export const statementRows = async (mes: string, fetcher: typeof fetch = fetch, 
       cliente: e.slug, plano: billing?.plano || e.plano || null, estado: e.estado, polos,
       taxasCobradas: st ? st.taxasCobradas.quantidade : 0, taxasPagas: st ? st.taxasPagas.quantidade : 0, valorTaxasPagas: st ? st.taxasPagas.valor : 0,
       viaSplit: st ? st.viaSplit : 0, aFaturar, estornos: creditos,
+      estornosAConferir: st && st.estornosAConferir ? { quantidade: Number(st.estornosAConferir.quantidade) || 0, taxa: Number(st.estornosAConferir.taxa) || 0 } : { quantidade: 0, taxa: 0 },
+      wallet: st && st.walletPlataforma ? { final: String(st.walletPlataforma.final || "").slice(-4), situacao: String(st.walletPlataforma.situacao || ""), em: st.walletPlataforma.em || null } : null,
       mensalidade, total: inv ? Number(inv.total) : invoiceTotal(mensalidade, aFaturar, creditos),
       situacao: situationOf(inv, now), fatura: inv, configurado: !!billing, ambienteRespondeu: !!st
     };
@@ -158,8 +172,14 @@ export const generateInvoices = async (mes: string, fetcher: typeof fetch = fetc
   return out;
 };
 
+// Segurança S-C4: the notices of the bell go to the owner of the resale (RESELLER_OWNER_EMAILS), like the e-mail; the other administrators of
+// the operation (the polos' team) do not see which clients owe, nor get a link to a screen that refuses them
+export const ownersAmong = (users: Array<{ id: number; email?: string | null }>): number[] => {
+  const owners = ownerEmails();
+  return users.filter(u => owners.includes(String(u.email || "").trim().toLowerCase())).map(u => u.id);
+};
 const adminIds = async (): Promise<number[]> =>
-  (await User.findAll({ where: { [Op.or]: [{ profile: "admin" }, { role: "admin" }] } as any, attributes: ["id"] })).map(u => u.id);
+  ownersAmong((await User.findAll({ where: { [Op.or]: [{ profile: "admin" }, { role: "admin" }] } as any, attributes: ["id", "email"] })) as any);
 
 // the e-mails of an invoice 15 days late: the owner always (RESELLER_OWNER_EMAILS); the client only with RESELLER_LATE_MAIL_CLIENT=on and an
 // e-mail of billing (a courtesy: a mail problem only reaches the log, the notice in the bell and the panel stay)

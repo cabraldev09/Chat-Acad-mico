@@ -140,6 +140,19 @@ export const createBolix = async (
   return data.data || data;
 };
 
+// Segurança S-C3: Efí has no lookup of a Wallet ID (payee_code); it only accepts or refuses one in a charge. So the check creates a charge in
+// the two-step flow (POST /v1/charge: items only, no payment method, so no boleto is issued and nobody is charged) with a repass of 1% to the
+// code, and cancels it at once. A refusal comes as the usual error (efiStatus 4xx).
+export const checkPayeeCode = async (cfg: EfiConfig, payeeCode: string): Promise<void> => {
+  const data = await request(cfg, {
+    method: "POST",
+    url: "/v1/charge",
+    data: { items: [{ name: "Conferência do repasse da plataforma", value: 500, amount: 1, marketplace: { mode: 2, repasses: [{ payee_code: payeeCode, percentage: 100 }] } }] }
+  });
+  const id = (data?.data || data)?.charge_id;
+  if (id) await request(cfg, { method: "PUT", url: `/v1/charge/${id}/cancel` }).catch(err => logger.warn(`Efí: a cobrança de conferência ${id} não foi cancelada: ${err.message}`));
+};
+
 export const getBilletCharge = async (cfg: EfiConfig, chargeId: string): Promise<BilletCharge> => {
   const data = await request(cfg, { method: "GET", url: `/v1/charge/${chargeId}` });
   return data.data || data;

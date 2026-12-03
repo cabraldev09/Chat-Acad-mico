@@ -35,7 +35,7 @@ const test = async (name, fn) => { try { await fn(); results.push([true, name]);
 const q = (db, sql) => { const out = psql(db, sql); return out === "t" ? "1" : out === "f" ? "0" : out; };
 
 // ---- the Efí (Cobranças) simulated: records every charge; a payee code in `refuse` is refused like Efí does (400)
-const billet = { n: 0, calls: [], charges: {}, refuse: new Set() };
+const billet = { n: 0, calls: [], charges: {}, refuse: new Set(), checks: [] };
 const startBilletMock = () => {
   const app = express(); app.use(express.json());
   app.post("/v1/authorize", (req, res) => res.json({ access_token: "bt-1", expires_in: 600 }));
@@ -46,6 +46,20 @@ const startBilletMock = () => {
     billet.calls.push({ body: req.body, id });
     billet.charges[id] = { status: "waiting", body: req.body };
     res.json({ code: 200, data: { charge_id: id, status: "waiting", total: req.body.items[0].value, barcode: `0000 ${id}`, billet_link: `https://boleto.example/${id}`, pix: { qrcode: `PIX${id}` } } });
+  });
+  // the two-step charge (no payment method, no boleto) the Wallet ID check uses, and its cancellation (Segurança S-C3)
+  app.post("/v1/charge", (req, res) => {
+    const repasses = (req.body.items[0].marketplace || {}).repasses || [];
+    if (req.body.payment) return res.status(400).json({ error: "two-step charge with a payment method" });
+    if (repasses.some(r => billet.refuse.has(r.payee_code))) { billet.checks.push({ body: req.body, refused: true }); return res.status(400).json({ code: 3500034, error: "validation_error", error_description: "payee_code inválido" }); }
+    const id = 9000 + billet.checks.length;
+    billet.checks.push({ body: req.body, id, status: "new" });
+    res.json({ code: 200, data: { charge_id: id, status: "new", total: req.body.items[0].value } });
+  });
+  app.put("/v1/charge/:id/cancel", (req, res) => {
+    const c = billet.checks.find(x => String(x.id) === req.params.id);
+    if (c) c.status = "canceled";
+    res.json({ code: 200 });
   });
   app.get("/v1/charge/:id", (req, res) => { const c = billet.charges[req.params.id]; if (!c) return res.status(404).json({}); res.json({ code: 200, data: { charge_id: Number(req.params.id), status: c.status, total: c.body.items[0].value } }); });
   return new Promise(r => { const s = app.listen(BILLET_PORT, () => r(s)); });
@@ -161,6 +175,13 @@ const boot = async (db, port, extra) => {
       assert((await T.http.post(`/payments/${p1.id}/refresh`, {}, T.as())).status === 200, "refresh refund");
       assert(q(DB_T, `SELECT CONCAT(status,'|',CASE WHEN "refundedAt" IS NULL THEN 0 ELSE 1 END) FROM "Payments" WHERE id=${p1.id}`) === "refunded|1", "the refund was not recorded");
       assert((await T.http.post(`/payments/${p1.id}/refunded`, {}, T.as())).status === 409, "a refunded charge refunded again");
+      assert(q(DB_T, `SELECT "refundSource" FROM "Payments" WHERE id=${p1.id}`) === "efi", "the refund of Efí is not 'efi'");
+    });
+    await test("S-C1: o admin do cliente marca um estorno que a Efí não confirma: fica 'manual', a conferir, sem crédito", async () => {
+      // Efí still says p2 is paid
+      assert((await T.http.post(`/payments/${p2.id}/refunded`, {}, T.as())).status === 200, "manual refund");
+      const r = q(DB_T, `SELECT CONCAT(status,'|',"refundSource") FROM "Payments" WHERE id=${p2.id}`);
+      assert(r === "refunded|manual", r);
     });
     await test("taxa paga fora do sistema: a matrícula sem cobrança conta pelo valor da proposta, a faturar", async () => {
       const stage = q(DB_T, `SELECT id FROM "LeadStages" ORDER BY position LIMIT 1`);
@@ -177,7 +198,23 @@ const boot = async (db, port, extra) => {
       st = r.data;
       assert(st.taxaPlataformaPct === 5 && st.taxasCobradas.quantidade === 2 && st.taxasPagas.quantidade === 2 && st.taxasPagas.valor === 300, JSON.stringify(st));
       assert(st.viaSplit === 7.5 && st.aFaturar === 17.5 && st.pagasForaDoSistema.quantidade === 1 && st.pagasForaDoSistema.taxa === 10, JSON.stringify(st));
-      assert(st.estornos.quantidade === 1 && st.estornos.credito === 7.5, JSON.stringify(st));
+      assert(st.estornos.quantidade === 1 && st.estornos.credito === 7.5, `only the refund of Efí is a credit: ${JSON.stringify(st.estornos)}`);
+      assert(st.estornosAConferir.quantidade === 1 && st.estornosAConferir.taxa === 7.5, JSON.stringify(st.estornosAConferir));
+      // S-C3: the Wallet ID was checked at Efí when the payments were saved (a charge with no boleto, cancelled at once); the panel sees only its end
+      assert(JSON.stringify(st.walletPlataforma && { final: st.walletPlataforma.final, situacao: st.walletPlataforma.situacao }) === JSON.stringify({ final: OWNER_WALLET.slice(-4), situacao: "conferido" }), JSON.stringify(st.walletPlataforma));
+      assert(!JSON.stringify(st).includes(OWNER_WALLET), "the whole Wallet ID left the environment");
+      assert(billet.checks.length >= 1 && billet.checks.every(c => c.refused || c.status === "canceled"), `a check charge was left open: ${JSON.stringify(billet.checks.map(c => c.status))}`);
+    });
+    await test("S-C3: um Wallet ID que a Efí recusa aparece como recusado no teste dos Pagamentos e na apuração", async () => {
+      billet.refuse.add(OWNER_WALLET);
+      const t1 = await T.http.post("/payments/efi/test", {}, T.as());
+      billet.refuse.delete(OWNER_WALLET);
+      assert(t1.status === 200 && t1.data.walletPlataforma === "recusado", JSON.stringify(t1.data));
+      const s1 = (await T.http.get(`/revenda/cobranca?mes=${mes}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).data;
+      assert(s1.walletPlataforma.situacao === "recusado" && /payee_code/.test(s1.walletPlataforma.erro || ""), JSON.stringify(s1.walletPlataforma));
+      assert((await T.http.put(`/settings/reseller_platform_wallet_check`, { value: "{}" }, T.as())).status === 403, "the client's admin rewrote the check");
+      const t2 = await T.http.post("/payments/efi/test", {}, T.as());
+      assert(t2.data.walletPlataforma === "conferido", JSON.stringify(t2.data));
       assert(!/Aluno|Matriculado/.test(JSON.stringify(st)), "a student in the statement");
     });
 

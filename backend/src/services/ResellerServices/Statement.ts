@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 
 import sequelize from "../../database";
 import { feeAmount, platformFeeOf } from "../../helpers/PlatformFee";
+import { WalletCheck, walletView } from "./PlatformWallet";
 
 // ESP-018 — what one environment owes the reseller in a month, from its own data (asked by the panel with the read-only token of the environment).
 // Only counts and values: never a student. A month is YYYY-MM in UTC.
@@ -14,6 +15,10 @@ export interface Statement {
   aFaturar: number;
   pagasForaDoSistema: { quantidade: number; valor: number; taxa: number };
   estornos: { quantidade: number; credito: number };
+  // refunds marked by the client and not confirmed by Efí: never a credit; the reseller checks them (Segurança S-C1)
+  estornosAConferir: { quantidade: number; taxa: number };
+  // the Wallet ID of the platform in this environment: last 4 characters and whether Efí accepted it (Segurança S-C3)
+  walletPlataforma: WalletCheck | null;
 }
 
 export const monthBounds = (mes: string): { from: Date; to: Date } => {
@@ -39,8 +44,12 @@ export const buildStatement = async (mes: string): Promise<Statement> => {
       COALESCE(SUM(CASE WHEN "platformFeeMode" = 'split' THEN "platformFeeAmount" END), 0) AS split,
       COALESCE(SUM(CASE WHEN "platformFeeMode" = 'fatura' THEN "platformFeeAmount" END), 0) AS fatura
     FROM "Payments" WHERE kind = 'matricula' AND "paidAt" >= :from AND "paidAt" < :to AND status IN ('paid', 'refunded')`, r);
-  const [refunded] = await rows(`SELECT COUNT(*) AS n, COALESCE(SUM("platformFeeAmount"), 0) AS c FROM "Payments"
-    WHERE kind = 'matricula' AND "refundedAt" >= :from AND "refundedAt" < :to AND "platformFeeAmount" IS NOT NULL`, r);
+  // only a refund confirmed by Efí is a credit: the client's administrator, who pays the reseller, could otherwise mark paid fees as refunded
+  const [refunded] = await rows(`SELECT COUNT(*) FILTER (WHERE "refundSource" = 'efi') AS n,
+      COALESCE(SUM("platformFeeAmount") FILTER (WHERE "refundSource" = 'efi'), 0) AS c,
+      COUNT(*) FILTER (WHERE COALESCE("refundSource", '') <> 'efi') AS hn,
+      COALESCE(SUM("platformFeeAmount") FILTER (WHERE COALESCE("refundSource", '') <> 'efi'), 0) AS hc
+    FROM "Payments" WHERE kind = 'matricula' AND "refundedAt" >= :from AND "refundedAt" < :to AND "platformFeeAmount" IS NOT NULL`, r);
   // enrolled in the month with no fee charged in the system: the fee of the sent proposal counts, "a faturar" (only when the fee is on)
   const outside = fee
     ? await rows(`SELECT (SELECT p.params FROM "Proposals" p WHERE p."leadId" = l.id AND p.status = 'sent' ORDER BY p."sentAt" DESC NULLS LAST, p.id DESC LIMIT 1) AS params
@@ -58,6 +67,8 @@ export const buildStatement = async (mes: string): Promise<Statement> => {
     viaSplit: money(paid.split),
     aFaturar: money(Number(paid.fatura) + outsideFee),
     pagasForaDoSistema: { quantidade: outsideFees.length, valor: outsideValue, taxa: outsideFee },
-    estornos: { quantidade: Number(refunded.n) || 0, credito: money(refunded.c) }
+    estornos: { quantidade: Number(refunded.n) || 0, credito: money(refunded.c) },
+    estornosAConferir: { quantidade: Number(refunded.hn) || 0, taxa: money(refunded.hc) },
+    walletPlataforma: await walletView()
   };
 };
