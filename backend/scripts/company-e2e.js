@@ -13,7 +13,7 @@ const PGUSER = process.env.PGUSER || require("os").userInfo().username;
 const psql = (db, q) => execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", db, "-At", "-c", q]).toString().trim();
 const DB = `chat_company_${process.pid}_${crypto.randomBytes(4).toString("hex")}`;
 const DB_OLD = `${DB}_old`;
-const [PORT] = require("./e2e-ports").freePorts(1);
+const [PORT, SMTP_PORT] = require("./e2e-ports").freePorts(2);
 const API = `http://localhost:${PORT}`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const waitFor = async (fn, ms = 12000, label = "condition") => {
@@ -34,6 +34,36 @@ const CNPJ = "11.222.333/0001-81";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 const form = (buf, name, type) => { const FormData = require("form-data"); const f = new FormData(); f.append("file", buf, { filename: name, contentType: type }); return f; };
 
+// a tiny SMTP server that keeps what it receives (the invites of the coordination go only by e-mail)
+const inbox = [];
+let smtp;
+const startSmtp = () => new Promise(resolve => {
+  const net = require("net");
+  smtp = net.createServer(sock => {
+    let mode = "cmd", buf = "";
+    sock.write("220 mock ESMTP\r\n");
+    sock.on("data", chunk => {
+      buf += chunk.toString();
+      if (mode === "data") {
+        if (buf.endsWith("\r\n.\r\n")) { inbox.push(buf.replace(/=\r?\n/g, "").replace(/=3D/g, "=")); buf = ""; mode = "cmd"; sock.write("250 queued\r\n"); }
+        return;
+      }
+      const lines = buf.split("\r\n"); buf = lines.pop();
+      for (const line of lines) {
+        if (/^EHLO|^HELO/i.test(line)) sock.write("250-mock\r\n250-AUTH PLAIN LOGIN\r\n250 8BITMIME\r\n");
+        else if (/^AUTH PLAIN/i.test(line)) sock.write("235 ok\r\n");
+        else if (/^DATA/i.test(line)) { mode = "data"; sock.write("354 go\r\n"); }
+        else if (/^QUIT/i.test(line)) { sock.write("221 bye\r\n"); sock.end(); }
+        else sock.write("250 ok\r\n");
+      }
+    });
+    sock.on("error", () => {});
+  });
+  smtp.listen(SMTP_PORT, "127.0.0.1", resolve);
+});
+// the links of invite e-mails sent to one address, oldest first
+const mailedLinks = to => inbox.filter(m => new RegExp(`^To: .*${to.replace(".", "\\.")}`, "mi").test(m)).map(m => (m.match(/redefinir-senha\/([a-f0-9]{64})/) || [])[1]).filter(Boolean);
+
 const baseEnv = db => {
   const env = {
     ...process.env, DATABASE_URL: "", DATABASE_URL_POOL: "", DB_SSL: "false", NODE_ENV: "test", DB_NAME: db, DB_HOST: "localhost", DB_USER: PGUSER, DB_PASS: process.env.PGPASSWORD || "", DB_PORT: "5432", DB_DIALECT: "postgres",
@@ -50,6 +80,7 @@ let backend;
 (async () => {
   const cleanup = () => {
     if (backend) backend.kill();
+    if (smtp) smtp.close();
     for (const db of [DB, DB_OLD]) { try { psql("postgres", `DROP DATABASE IF EXISTS ${db} WITH (FORCE)`); } catch (e) {} }
   };
   try {
@@ -249,8 +280,19 @@ let backend;
 
     await test("the invite respects the cut by polo: the coordination invites only into its polos and never the management", async () => {
       const inv = (tok, body) => http.post("/invites", body, as(tok));
+      // the link of an invite of the coordination goes only by e-mail: with no e-mail set up, refused, and nobody is created
+      const noMail = await inv(coord, { name: "Sem E-mail", email: "semmail@x.com", role: "consultor", poloId: poloA });
+      assert(noMail.status === 400 && noMail.data.error === "ERR_MAIL_NOT_CONFIGURED" && !noMail.data.link, `the coordination invited with no e-mail: ${noMail.status} ${JSON.stringify(noMail.data)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Users" WHERE email = 'semmail@x.com'`) === "0", "a refused invite created someone");
+      await startSmtp();
+      const mail = await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@exemplo.com", fromName: "Rede Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+      assert(mail.status === 200, `mail settings ${mail.status} ${JSON.stringify(mail.data)}`);
       const ok = await inv(coord, { name: "Consultor do Centro", email: "c2@x.com", role: "consultor", poloId: poloA });
-      assert(ok.status === 201, `the coordination into its polo: ${ok.status} ${JSON.stringify(ok.data)}`);
+      assert(ok.status === 201 && ok.data.mailed === true && !ok.data.link, `the coordination into its polo (by e-mail, no link on the screen): ${ok.status} ${JSON.stringify(ok.data)}`);
+      await waitFor(() => mailedLinks("c2@x.com").length === 1, 12000, "the invite e-mail");
+      // the administrator still gets the link on the screen (to send it another way)
+      const byAdmin = await inv(admin, { name: "Consultor Admin", email: "c8@x.com", role: "consultor", poloId: poloA });
+      assert(byAdmin.status === 201 && /\/redefinir-senha\/[a-f0-9]{64}$/.test(byAdmin.data.link), `the administrator lost the link: ${byAdmin.status}`);
       assert((await inv(coord, { name: "Consultor do Norte", email: "c3@x.com", role: "consultor", poloId: poloB })).status === 403, "the coordination invited into another polo");
       assert((await inv(coord, { name: "Sem Polo", email: "c4@x.com", role: "consultor" })).data.error === "ERR_INVITE_POLO_REQUIRED", "the coordination invited with no polo");
       assert((await inv(coord, { name: "Outro Admin", email: "c5@x.com", role: "admin", poloId: poloA })).status === 403, "the coordination invited an administrator");
@@ -284,17 +326,33 @@ let backend;
       psql(DB, `UPDATE "PasswordResets" SET "usedAt" = NOW() WHERE "userId" = ${asked.data.userId} AND "usedAt" IS NULL`);
       psql(DB, `INSERT INTO "PasswordResets" ("userId", "tokenHash", "expiresAt", purpose, "createdAt", "updatedAt") VALUES (${asked.data.userId}, 'x', NOW() + INTERVAL '1 hour', 'reset', NOW(), NOW())`);
       assert((await resend(admin, "acad@x.com")).status === 409, "a new invite link after a reset link");
-      // still pending (never used, even if it expired): the coordination of the polo and the administrator get a new one
+      // still pending (never used, even if it expired): the coordination of the polo (by e-mail) and the administrator get a new one
       const open = await http.post("/invites", { name: "Consultora Pendente", email: "pendente@x.com", role: "consultor", poloId: poloA }, as(coord));
-      assert(open.status === 201, `invite ${open.status}`);
+      assert(open.status === 201 && !open.data.link, `invite ${open.status}`);
+      await waitFor(() => mailedLinks("pendente@x.com").length === 1, 12000, "the invite e-mail");
       psql(DB, `UPDATE "PasswordResets" SET "expiresAt" = NOW() - INTERVAL '1 minute' WHERE "userId" = ${open.data.userId} AND "usedAt" IS NULL`);
       const byCoord = await resend(coord, "pendente@x.com");
-      assert(byCoord.status === 200 && byCoord.data.link && byCoord.data.link !== open.data.link, `the coordination resending a pending invite of its polo: ${byCoord.status}`);
+      assert(byCoord.status === 200 && byCoord.data.mailed === true && !byCoord.data.link, `the coordination resending a pending invite of its polo: ${byCoord.status} ${JSON.stringify(byCoord.data)}`);
+      await waitFor(() => mailedLinks("pendente@x.com").length === 2, 12000, "the new invite e-mail");
+      const [first, second] = mailedLinks("pendente@x.com");
+      assert(first !== second && (await http.get(`/auth/reset/${first}`)).data.valid === false && (await http.get(`/auth/reset/${second}`)).data.valid === true, "the new link by e-mail did not replace the old one");
       const byAdmin = await resend(admin, "pendente@x.com");
-      assert(byAdmin.status === 200 && byAdmin.data.link !== byCoord.data.link, `the administrator resending a pending invite: ${byAdmin.status}`);
+      assert(byAdmin.status === 200 && byAdmin.data.link && !byAdmin.data.link.endsWith(second), `the administrator resending a pending invite: ${byAdmin.status}`);
       // once the password is created, no more links
       await accept(byAdmin.data.link);
       assert((await resend(admin, "pendente@x.com")).status === 409, "a new invite link after the password was created");
+    });
+
+    await test("the resend looks at every polo of the person, not only the first: the coordination resends to someone also in its polo", async () => {
+      // invited into polo B (not of the coordination), then also placed in polo A: polo B stays the first one listed
+      const two = await http.post("/invites", { name: "Tutor Dois Polos", email: "doispolos@x.com", role: "tutor", poloId: poloB }, as(admin));
+      assert(two.status === 201, `invite ${two.status}`);
+      psql(DB, `INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloA}, ${two.data.userId}, 'tutoria', NOW(), NOW())`);
+      const r = await http.post(`/invites/${two.data.userId}/resend`, {}, as(coord));
+      assert(r.status === 200 && !r.data.link, `the coordination of polo A resending to a person of polos B and A: ${r.status} ${JSON.stringify(r.data)}`);
+      // only in polo B: refused
+      const other = await http.post("/invites", { name: "Tutor do Norte", email: "norte@x.com", role: "tutor", poloId: poloB }, as(admin));
+      assert((await http.post(`/invites/${other.data.userId}/resend`, {}, as(coord))).status === 403, "the coordination resent to a person of another polo");
     });
 
     await test("only the administrator reads and changes the company; anyone reads the public part", async () => {
