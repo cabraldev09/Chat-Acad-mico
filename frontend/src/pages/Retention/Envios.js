@@ -12,6 +12,7 @@ import toastError from "../../errors/toastError";
 import { downloadFile } from "../../utils/saveBlob";
 import WhatsPreview from "./Preview";
 import QuickButtonsField, { buttonsPreview } from "../../components/QuickButtonsField";
+import { appTz } from "../../utils/appTime";
 
 const useStyles = makeStyles((theme) => {
   const line = theme.palette.type === "dark" ? "rgba(255,255,255,.09)" : "#e3e9f1";
@@ -37,7 +38,7 @@ const KIND_STYLE = {
 const when = (iso) => { const d = new Date(iso); return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`; };
 const RANGES = [["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"], ["365", "Último ano"]];
 const periodOf = (range) => {
-  const day = (t) => t.toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+  const day = (t) => t.toLocaleDateString("en-CA", { timeZone: appTz() });
   const to = new Date();
   return { from: day(new Date(to.getTime() - (Number(range) - 1) * 86400000)), to: day(to) };
 };

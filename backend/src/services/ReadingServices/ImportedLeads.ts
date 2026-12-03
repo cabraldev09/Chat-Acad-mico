@@ -35,8 +35,10 @@ const WRITER = (): string => `(SELECT hm.authorUserId FROM Messages hm JOIN User
     GROUP BY hm.authorUserId ORDER BY COUNT(*) DESC, hm.authorUserId ASC LIMIT 1)`;
 const NUMBER_OWNER = (): string => `(SELECT u.id FROM Users u WHERE u.id = w.ownerId AND w.channel = 'whatsapp' AND ${consultantWhere()})`;
 // a copy of the phone: a copied ticket, or messages older than the moment the number was connected here
-const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt))))`;
+export const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt))))`;
 
+// (ESP-016: a conversation copied from a phone is read only when the choice of that number says the AI reads its history; the conversations
+// that go on follow the rule below)
 // The private conversations of the consultants of the last 30 days, not read yet, one reading each: the WhatsApp of each consultant (QR Code,
 // copied or going on) and the official number when a consultant answered there. A copy is read at once; a conversation going on, when it has
 // been quiet for a day.
@@ -51,6 +53,7 @@ export const importCandidates = async (whatsappId?: number | null, limit = 500):
       AND t.lastMessageAt > :since
       AND EXISTS (SELECT 1 FROM Messages m WHERE m.ticketId = t.id AND m.fromMe = false)
       AND (${COPIED} OR t.lastMessageAt < :settled)
+      AND (NOT ${COPIED} OR w.historyAiReading = true)
       AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'importacao' AND r.ticketId = t.id)) x
     WHERE x.userId IS NOT NULL ORDER BY x.lastMessageAt ASC LIMIT :limit`,
   { whatsappId: whatsappId || 0, since: new Date(Date.now() - LOOKBACK_DAYS * 864e5), settled: new Date(Date.now() - SETTLED_HOURS * 3600000), limit });

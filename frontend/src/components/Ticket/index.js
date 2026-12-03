@@ -25,6 +25,7 @@ import TeamBar from "../TeamBar";
 import ProtocolBar from "../TutorProtocols";
 import Copilot from "../Copilot";
 import { setTyping, clearTyping, useTyping } from "../../utils/typingStore";
+import { appTz } from "../../utils/appTime";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -132,7 +133,7 @@ const AiBanner = ({ ticket }) => {
       {why && (
         <div style={{ flexBasis: "100%", maxHeight: "30vh", overflowY: "auto", background: "var(--surface, #fff)", border: "1px solid var(--line, #e2e8f0)", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>
           {why.lines.length ? why.lines.map((l, i) => (
-            <div key={i}>{new Date(l.at).toLocaleTimeString("pt-BR", { timeZone: "America/Porto_Velho" })} · {l.text}</div>
+            <div key={i}>{new Date(l.at).toLocaleTimeString("pt-BR", { timeZone: appTz() })} · {l.text}</div>
           )) : <div>O servidor ainda não registrou nada para esta conversa (isso acontece logo depois de ele reiniciar). Mande outra mensagem e abra de novo.</div>}
         </div>
       )}

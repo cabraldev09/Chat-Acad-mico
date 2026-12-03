@@ -1,3 +1,4 @@
+import { getAppTz } from "../helpers/AppTime";
 import { Request, Response } from "express";
 import { Op, QueryTypes } from "sequelize";
 import sequelize from "../database";
@@ -130,7 +131,7 @@ export const aiCosts = async (req: Request, res: Response): Promise<Response> =>
             COUNT(*)::int AS calls, COALESCE(SUM("inputTokens"), 0)::bigint AS input, COALESCE(SUM("outputTokens"), 0)::bigint AS output,
             COALESCE(SUM("estimatedUsd"), 0)::float AS usd, SUM(CASE WHEN "estimatedUsd" IS NULL THEN 1 ELSE 0 END)::int AS unpriced
        FROM "AiUsage" WHERE "createdAt" >= :since GROUP BY 1, 2, 3`,
-    { replacements: { since, tz: await getSetting("appTimezone", "America/Porto_Velho") }, type: QueryTypes.SELECT }
+    { replacements: { since, tz: getAppTz() }, type: QueryTypes.SELECT }
   )) as Array<{ day: string; model: string; kind: string; calls: number; input: string | number; output: string | number; usd: number; unpriced: number }>;
   const add = (map: Map<string, any>, key: string, label: string, r: typeof rows[number]) => {
     const cur = map.get(key) || { key, label, calls: 0, tokens: 0, usd: 0, unpriced: 0 };

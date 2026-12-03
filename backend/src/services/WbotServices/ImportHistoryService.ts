@@ -9,6 +9,7 @@ import { whatsappProvider } from "../../providers/WhatsApp";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
 import { logger } from "../../utils/logger";
 import { getIO } from "../../libs/socket";
+import { copyWindowOf } from "./HistoryChoice";
 
 export interface HistoryReport {
   pinned: number;
@@ -47,7 +48,10 @@ const MEDIA_KIND: Record<string, string> = {
   document: "document"
 };
 
-export const isHistoryRunning = (whatsappId: number): boolean => running.has(whatsappId);
+// a copy that runs in the other container (APP_ROLE=whatsapp reads the phone for the api container): the watchdog of that process must know too
+const external = new Set<number>();
+export const markExternalHistory = (whatsappId: number, on: boolean): void => { if (on) external.add(whatsappId); else external.delete(whatsappId); };
+export const isHistoryRunning = (whatsappId: number): boolean => running.has(whatsappId) || external.has(whatsappId);
 
 // THE SWITCH OF THE COPY (Conexões, administration): off, no copy runs (automatic on connecting, the button, the older messages on scroll,
 // the conversation of a contact opened by hand). On by default.
@@ -61,8 +65,8 @@ export const copyEnabled = async (): Promise<boolean> => {
 // CRM, response times), whatever list it shows in.
 export const RECENT_DAYS = Number(process.env.WHATSAPP_IMPORT_RECENT_DAYS || 30);
 
-// How far back the copy goes (Conexões: whatsapp_copy_days, 90 by default; 0 = everything the phone gives): only the chats with a message in
-// those days, and only those days of each chat, so the copy stays light and the reading sees the recent sales
+// The days of the copy of the numbers that existed before the choice by number (ESP-016): the migration gave each of them this value; a
+// number now copies the days of its own choice (HistoryChoice.copyWindowOf)
 export const copyDays = async (): Promise<number> => {
   const { getSetting } = await import("../../helpers/AppSettings");
   const n = Number(await getSetting("whatsapp_copy_days", "90"));
@@ -96,10 +100,14 @@ export const importHistory = async (
 ): Promise<HistoryReport> => {
   if (!whatsappProvider.importChats) throw new AppError("ERR_WAPP_NOT_INITIALIZED");
   if (!(await copyEnabled())) throw new AppError("ERR_HISTORY_COPY_OFF", 409);
+  // ESP-016: nothing old comes from a number whose history was not chosen, or that chose "only new messages"
+  const window = copyWindowOf(connection);
+  if (window === null) throw new AppError("ERR_HISTORY_NOT_CHOSEN", 409);
   if (running.has(connection.id)) throw new AppError("ERR_HISTORY_RUNNING", 409);
   running.add(connection.id);
 
-  const days = options.onlyChatIds ? 0 : await copyDays();
+  // one chat asked by name (scrolling to its start, a contact opened by hand) goes as far back as the phone gives, as before
+  const days = options.onlyChatIds ? 0 : window;
   const report: HistoryReport = { pinned: 0, chats: 0, newConversations: 0, messages: 0, old: 0, days };
 
   // the chats pinned on the phone are pinned here too, for the person who owns the number (the administrators
@@ -268,8 +276,9 @@ export const startHistoryImport = (
   return importHistory(connection, options, (done, total) => io.emit("historyImport", { ...base, finished: false, done, total }))
     .then(report => {
       io.emit("historyImport", { ...base, finished: true, ok: true, ...report, text: reportText(report) });
-      // the conversations copied are read next (who is a lead, who enrolled, who stopped and why), silently
-      if (report.chats > 0) import("../../workers/ConversationReading").then(m => m.readAfterCopy(connection.id)).catch(() => undefined);
+      // the conversations copied are read next (who is a lead, who enrolled, who stopped and why), silently; only when the choice of the number
+      // says the AI reads its history (ESP-016)
+      if (report.chats > 0 && connection.historyAiReading) import("../../workers/ConversationReading").then(m => m.readAfterCopy(connection.id)).catch(() => undefined);
       return report;
     })
     .catch(err => {
@@ -287,6 +296,8 @@ export const autoImportHistory = async (connection: Whatsapp, waits: number[] = 
     // eslint-disable-next-line no-await-in-loop
     const fresh = await Whatsapp.findByPk(connection.id);
     if (!fresh || fresh.historyImportedAt || fresh.status !== "CONNECTED") return null;
+    // ESP-016: no choice yet, or "only new messages": nothing old is copied (the screen asks; the copy starts when somebody chooses)
+    if (copyWindowOf(fresh) === null) return null;
     if (running.has(fresh.id)) return null;
     // eslint-disable-next-line no-await-in-loop
     // the copy on connecting brings the private conversations only: groups are not leads and are the bulk of a phone

@@ -21,6 +21,7 @@ import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { ErrorState } from "../../components/ui";
 import StatsHubBar from "../../components/StatsHub";
 import { DonutChart, GlowPanel, GlowRank, GlowStat, RangePicker, rangeDates, useCycle } from "../../components/peak";
+import { appTz } from "../../utils/appTime";
 
 // Atendimento. Every figure appears once:
 //   Visão geral  what is happening now and what happened in the period (volume, matrículas, resolução, atendimentos). The management
@@ -117,7 +118,7 @@ export const duration = (sec) => {
   if (h < 24) return `${h}h ${m % 60}min`;
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 };
-const iso = (d) => d.toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+const iso = (d) => d.toLocaleDateString("en-CA", { timeZone: appTz() });
 const clock = (v) => new Date(v).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const STATUS = {
   open: ["Em atendimento", "rgba(6,147,227,.14)", "#0b6bb5", "info"],

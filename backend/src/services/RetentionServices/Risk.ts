@@ -2,7 +2,7 @@ import { Op, QueryTypes } from "sequelize";
 
 import sequelize from "../../database";
 import AppError from "../../errors/AppError";
-import { todayInAppTz } from "../../helpers/AppTime";
+import { getAppTz, todayInAppTz } from "../../helpers/AppTime";
 import { getSetting } from "../../helpers/AppSettings";
 import { poloSql } from "../../helpers/PoloScope";
 import Lead from "../../models/Lead";
@@ -105,6 +105,13 @@ export const suggestionFor = (main: RiskKey | null, name: string): string => {
 const DAY = 86400000;
 const daysSince = (at: Date | string | null, now: number): number | null => (at ? Math.max(0, Math.floor((now - new Date(at).getTime()) / DAY)) : null);
 
+// a due date has no time of day: count calendar days from it to today in the company timezone (counting hours from noon UTC lost a day
+// between 00:00 and 08:00 in Porto Velho)
+const calendarDaysSince = (ymd: string, now: number): number => {
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: getAppTz() });
+  return Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${ymd}T00:00:00Z`)) / DAY));
+};
+
 interface Row {
   id: number;
   name: string;
@@ -130,7 +137,7 @@ export const signalsOf = (r: Pick<Row, "tutorId" | "enrolledAt" | "onboardingSta
   return {
     portalDays: daysSince(r.portalAt, now),
     unansweredHours: lastIn && lastIn > lastOut ? Math.floor((now - lastIn) / 3600000) : null,
-    overdueDays: r.overdueSince ? daysSince(`${String(r.overdueSince).slice(0, 10)}T12:00:00Z`, now) : null,
+    overdueDays: r.overdueSince ? calendarDaysSince(String(r.overdueSince).slice(0, 10), now) : null,
     npsScore: r.npsScore === null || r.npsScore === undefined ? null : Number(r.npsScore),
     onboardingDays: ["pending", "started"].includes(String(r.onboardingStatus || "")) ? daysSince(r.enrolledAt, now) : null,
     tutorDays: r.tutorId ? daysSince(r.tutorAt || r.enrolledAt, now) : null

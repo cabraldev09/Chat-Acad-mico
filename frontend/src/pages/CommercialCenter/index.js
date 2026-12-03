@@ -14,10 +14,11 @@ import toastError from "../../errors/toastError";
 import NumberTicker from "../../components/NumberTicker";
 import { BRAND, BlockTitle, CompareBars, HistoryChart, Kpi, PRESENCE, Progress, num, useAnalytics, useKit } from "../../components/analytics/kit";
 import { ManagementFeedback } from "../Reports/Management";
+import { appTz } from "../../utils/appTime";
 
 const DAYS = [["1", "Seg"], ["2", "Ter"], ["3", "Qua"], ["4", "Qui"], ["5", "Sex"], ["6", "Sáb"], ["0", "Dom"]];
 const LEVEL = { high: "#dc2626", medium: "#d97706", low: "#0693E3" };
-const dateInPoloTime = (date) => date.toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+const dateInPoloTime = (date) => date.toLocaleDateString("en-CA", { timeZone: appTz() });
 
 const supervisorPeriod = (period) => {
   const today = dateInPoloTime(new Date());
@@ -512,7 +513,7 @@ const OpenbotInsights = ({ items, onDismiss, onDismissAll, onOpen }) => {
   // "Dispensar todos" asks once more in the same place (no browser dialog): a second click confirms
   const [confirming, setConfirming] = useState(false);
   if (!items || items.length === 0) return null;
-  const day = (iso) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit" });
+  const day = (iso) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: appTz(), day: "2-digit", month: "2-digit" });
   return (
     <div className={c.panel} data-testid="openbot-insights">
       <div className="mx-head">

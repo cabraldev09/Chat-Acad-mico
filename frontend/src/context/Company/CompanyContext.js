@@ -1,0 +1,60 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+
+import api from "../../services/api";
+import { setAppTz } from "../../utils/appTime";
+
+// The company of this installation (backend helpers/Company): name, brand, contacts and time zone. Read once when the app opens, with no
+// login (the login page shows the brand too), and kept in this browser so the next opening shows the brand at once. An installation that
+// was never configured has no brand of anybody: the screens show neutral texts and the setup assistant.
+const STORAGE_KEY = "company";
+const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", timezone: "", logo: "" };
+
+const fromStorage = () => {
+  try { const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null"); return v && typeof v === "object" ? { ...EMPTY, ...v } : null; } catch (e) { return null; }
+};
+
+export const CompanyContext = createContext({ company: EMPTY, loaded: false, reload: () => Promise.resolve() });
+
+// the color of the brand on the parts of the screens drawn with CSS variables (the MUI theme reads company.color itself)
+const applyColor = (color) => {
+  const root = document.documentElement;
+  if (color) root.style.setProperty("--company-brand", color);
+  else root.style.removeProperty("--company-brand");
+};
+
+export const CompanyProvider = ({ children }) => {
+  const [company, setCompany] = useState(() => {
+    const saved = fromStorage();
+    if (saved && saved.timezone) setAppTz(saved.timezone);
+    return saved || EMPTY;
+  });
+  const [loaded, setLoaded] = useState(false);
+
+  const reload = useCallback(async () => {
+    try {
+      const { data } = await api.get("/company/public");
+      const next = { ...EMPTY, ...(data || {}) };
+      setAppTz(next.timezone);
+      setCompany(next);
+      try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (e) { /* private window */ }
+    } catch (e) {
+      // the server could not be reached: the brand saved in this browser stays
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { applyColor(company.color); }, [company.color]);
+
+  const value = useMemo(() => ({ company, loaded, reload }), [company, loaded, reload]);
+  return <CompanyContext.Provider value={value}>{children}</CompanyContext.Provider>;
+};
+
+export const useCompany = () => useContext(CompanyContext);
+
+// the address of the uploaded logo (GET /company/logo); a version in the address makes the browser read a new one after a change
+export const companyLogoUrl = (company) => {
+  const base = String(api.defaults.baseURL || "").replace(/\/$/, "");
+  return `${base}/company/logo?v=${encodeURIComponent(`${company.logo}-${company.name}`)}`;
+};

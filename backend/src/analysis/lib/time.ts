@@ -1,9 +1,10 @@
+import { getAppTz } from "../../helpers/AppTime";
+
 /**
  * Datas do sistema são armazenadas em timestamptz (instante absoluto) e sempre
- * EXIBIDAS no fuso de Rondônia. Sem isso, Server Components na Vercel (UTC)
- * mostravam 01:58 quando eram 21:58 em Porto Velho.
+ * EXIBIDAS no fuso da empresa (Configurações → Empresa). Sem isso, um servidor em
+ * UTC mostrava 01:58 quando eram 21:58 no fuso da empresa.
  */
-export const APP_TIME_ZONE = "America/Porto_Velho";
 
 type DateInput = Date | string | null | undefined;
 
@@ -12,7 +13,7 @@ export function formatDateTime(d: DateInput): string {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
     timeStyle: "short",
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
   }).format(new Date(d));
 }
 
@@ -20,7 +21,7 @@ export function formatDate(d: DateInput): string {
   if (!d) return "—";
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
   }).format(new Date(d));
 }
 
@@ -31,7 +32,7 @@ export function zonedDateParts(now: Date = new Date()): {
   day: number;
 } {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
     year: "numeric",
     month: "numeric",
     day: "numeric",
@@ -54,7 +55,7 @@ export function notificationPeriod(
   now: Date = new Date(),
 ): "morning" | "afternoon" {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
     hourCycle: "h23",
     hour: "numeric",
   }).formatToParts(now);
@@ -80,7 +81,7 @@ export function isBusinessHours(
   endHour = 18,
 ): boolean {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
     weekday: "short",
     hourCycle: "h23",
     hour: "numeric",
@@ -118,7 +119,7 @@ export function businessDaysSince(
 /** Deslocamento do fuso da aplicação em minutos para um instante (Porto Velho = -240, sem horário de verão). */
 function zoneOffsetMinutes(at: Date): number {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: APP_TIME_ZONE,
+    timeZone: getAppTz(),
     hourCycle: "h23",
     year: "numeric",
     month: "numeric",

@@ -13,8 +13,17 @@ const borderRadius = {
 const FONT =
   '"Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
-const createAppTheme = (type) => {
-  const colors = palette[type];
+// brand: the colors of the company (Configurações → Empresa). They replace the primary and the accent of the light theme; the dark theme keeps its
+// own lighter colors, made to be read on a dark background. No brand: the colors of the system.
+const createAppTheme = (type, brand = {}) => {
+  const base0 = palette[type];
+  const colors = type === "light" && (brand.color || brand.colorAccent)
+    ? {
+        ...base0,
+        primary: brand.color ? { ...base0.primary, main: brand.color, dark: brand.color, light: brand.colorAccent || base0.primary.light } : base0.primary,
+        accent: brand.colorAccent ? { ...base0.accent, main: brand.colorAccent } : base0.accent,
+      }
+    : base0;
   const isDark = type === "dark";
   const base = createTheme({ palette: { type, ...colors } });
 

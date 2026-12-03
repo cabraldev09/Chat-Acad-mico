@@ -641,6 +641,13 @@ const messages = {
         ERR_NO_QUICK_ANSWERS_FOUND: "Resposta rápida não encontrada.",
         ERR_RATE_LIMITED: "Envio em ritmo alto demais para proteger o número. Aguarde alguns segundos.",
         ERR_INVALID_TIMEZONE: "Fuso horário inválido. Escolha um da lista.",
+        ERR_COMPANY_NAME: "Informe o nome da empresa (pelo menos 2 letras).",
+        ERR_COMPANY_CNPJ: "Este CNPJ não é válido. Confira os 14 números.",
+        ERR_COMPANY_COLOR: "Use uma cor no formato #RRGGBB, por exemplo #0B4279.",
+        ERR_COMPANY_EMAIL: "Este e-mail de suporte não é válido.",
+        ERR_COMPANY_PHONE: "Informe o telefone de suporte com DDD (10 a 13 números).",
+        ERR_COMPANY_LOGO: "Envie o logo em PNG, JPG ou WebP.",
+        ERR_COMPANY_LOGO_SIZE: "O logo pode ter no máximo 1 MB.",
         ERR_INVALID_SETTING: "Valor inválido para esta configuração.",
         ERR_INVALID_ROLE: "Função inválida para este usuário.",
         ERR_TICKET_NO_WHATSAPP: "Esta conversa não tem conexão ativa. Escolha uma conexão e tente de novo.",
@@ -747,6 +754,10 @@ const messages = {
         ERR_LEAD_CLAIM_FIRST: "Assuma este lead da fila antes de atendê-lo: clique em Assumir.",
         ERR_LEAD_ALREADY_ASSIGNED: "Outro consultor já assumiu este lead.",
         ERR_LEAD_NOT_CLAIMABLE: "Este lead não está mais na fila comum (já tem dono, foi matriculado, perdido ou é aluno da tutoria).",
+        ERR_HISTORY_NOT_CHOSEN: "Escolha primeiro o que este número traz do celular (só mensagens novas ou o histórico de 7, 30 ou 90 dias).",
+        ERR_HISTORY_ONLY_NEW: "Este número traz só mensagens novas. Para trazer o histórico, a gestão precisa mudar a escolha.",
+        ERR_HISTORY_CHOICE_INVALID: "Escolha uma opção válida: só mensagens novas, ou o histórico de 7, 30 ou 90 dias.",
+        ERR_HISTORY_CHOICE_NOT_ALLOWED: "Só a administração ou a coordenação do polo do dono do número muda essa escolha.",
         ERR_HISTORY_COPY_OFF: "A cópia das conversas do celular está desligada em Conexões.",
         ERR_LEAD_NO_PHONE: "Este lead não tem telefone para iniciar a conversa.",
         ERR_LEAD_NEEDS_PHONE_OR_EMAIL: "Informe um telefone ou e-mail válido.",
@@ -810,6 +821,12 @@ const messages = {
           "Nenhum WhatsApp conectado. Conecte um número em Conexões para importar os contatos.",
         ERR_WAPP_NOT_INITIALIZED:
           "Esta sessão do WhatsApp não foi inicializada. Verifique a página de conexões.",
+        ERR_WHATSAPP_UNAVAILABLE:
+          "O serviço do WhatsApp por QR Code não está respondendo agora. Nada foi enviado. Tente de novo em instantes; se continuar, avise a administração.",
+        ERR_WHATSAPP_TIMEOUT:
+          "O serviço do WhatsApp por QR Code demorou a responder. Confira a conversa antes de tentar novamente: a mensagem pode ter saído.",
+        ERR_WHATSAPP_NOT_LEADER: "Este serviço do WhatsApp ainda não assumiu as sessões dos números. Tente de novo em instantes.",
+        ERR_INTERNAL_UNAUTHORIZED: "Acesso interno recusado.",
         ERR_WAPP_CHECK_CONTACT:
           "Não foi possível verificar o contato do WhatsApp. Verifique a página de conexões",
         ERR_WAPP_INVALID_CONTACT: "Este não é um número de Whatsapp válido.",

@@ -36,8 +36,13 @@ jobs:
         run: |
           npm run test:ai
           npm run test:security
+          npm run test:separation
       - name: Bloqueio de publicação
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
+      - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
+        run: |
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          bash deploy/vps/pull-image.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js
@@ -99,6 +104,8 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: instalação nova e empresa
+            script: company-e2e.js
     services:
       postgres:
         image: postgres:16
@@ -149,6 +156,11 @@ jobs:
           # não repete deixa evidência. O repositório é público e artefatos podem ser baixados por qualquer conta do GitHub; ficam 3 dias.
           E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: node scripts/${{ matrix.script }}
+      # dois processos de verdade (APP_ROLE=api e APP_ROLE=whatsapp) no mesmo banco, com o provedor de teste: roda junto da suíte mais curta
+      - name: Separação dos contêineres api e whatsapp (dois processos)
+        if: matrix.script == 'queue-e2e.js'
+        working-directory: backend
+        run: node scripts/separate-e2e.js
       - name: Guarda o log da API quando falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -222,7 +234,8 @@ jobs:
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
           psql -h localhost -U postgres -c "CREATE DATABASE telas"
-          npx sequelize db:migrate
+          # the screens of the current operation (its company profile); a new, empty installation has its own suite
+          COMPANY_PROFILE=atual npx sequelize db:migrate
           # the known administrator of the tests is only created when NODE_ENV is "test" (a real installation never gets it)
           NODE_ENV=test npx sequelize db:seed:all
           ALLOW_SWEEP=1 nohup node dist/server.js > /tmp/api.log 2>&1 &

@@ -276,7 +276,28 @@ export const initIO = (server: Server): SocketIO => {
   return io;
 };
 
+// Container "whatsapp" (APP_ROLE=whatsapp): there is no socket.io here. Everything that would be emitted goes to this function instead, which sends it
+// to the api container (internal/RemoteEmitter.ts); the api emits it on its own socket (emitFromInternal). In the other roles nothing changes.
+type RemoteSend = (event: string, data: unknown, rooms: string[]) => void;
+let remoteSend: RemoteSend | null = null;
+export const useRemoteEmitter = (fn: RemoteSend | null): void => { remoteSend = fn; };
+
+const remoteEmitter = (rooms: string[] = []): Emitter => ({
+  emit(event, data) {
+    afterCommit(() => { try { remoteSend?.(event, data, rooms); } catch (err) { logger.error({ err }, "Realtime delivery to the api failed"); } });
+    return true;
+  },
+  to(room) { return remoteEmitter([...rooms, String(room)]); }
+});
+
+// the api container receives an event of the whatsapp container (POST /internal/events) and delivers it as if it had emitted it
+export const emitFromInternal = async (event: string, data: unknown, rooms: string[] = []): Promise<void> => {
+  if (!io) return;
+  await send(event, data, rooms);
+};
+
 export const getIO = (): Emitter => {
+  if (remoteSend) return remoteEmitter();
   if (!io) throw new AppError("Socket IO not initialized");
   return emitter();
 };

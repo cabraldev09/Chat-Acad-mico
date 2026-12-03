@@ -1,3 +1,4 @@
+import { getAppTz } from "../../../helpers/AppTime";
 import { simulateCurriculum } from "../curricular-analysis/simulation/simulate";
 import type { SubjectRow } from "../curricular-analysis/types";
 import type { AcademicRules } from "../curricular-analysis/rules/types";
@@ -283,7 +284,7 @@ function calendarTermCode(term: string): string {
 
 function currentInstitutionDate(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Porto_Velho",
+    timeZone: getAppTz(),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
