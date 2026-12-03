@@ -249,6 +249,9 @@ async function seed(auth, userIds) {
   const courses = await http.get("/courses", auth).catch(() => null);
   const list = courses && Array.isArray(courses.data) ? courses.data : (courses && courses.data && (courses.data.courses || courses.data.rows)) || [];
   const course = list.find((c) => c.active !== false);
+  // the public page of the analysis (/aproveitamento) is off by default: on for the sweep, so its form is opened
+  const magnet = await http.put("/capture/aproveitamento", { enabled: true }, auth).catch(() => null);
+  if (!magnet || magnet.status !== 200) setupIssues.push({ role: "setup", route: "/aproveitamento", kind: "setup", text: `could not turn the page on: ${magnet ? magnet.status : "no answer"}` });
   return { token: aff && aff.data && aff.data.portalToken ? aff.data.portalToken : null, courseId: course ? course.id : null, detailRoutesByRole, publicPages, studentToken };
 }
 
@@ -344,6 +347,18 @@ async function sweepPortal(browser, token, courseId) {
       if (!/Quero saber mais/.test(text) || !(await page.$("form input[type=checkbox]"))) note("ERROR PAGE", "the course page did not open with its form");
       if (/R\$\s*\d|mensalidade/i.test(text)) note("script", "the public course page shows a price");
     }
+    // the public page "Descubra quantas matérias você aproveita": the form with the PDF field and the consent, on a computer and a phone
+    current = "/aproveitamento";
+    await page.goto(`${BASE}/aproveitamento?utm_source=varredura`, { waitUntil: "networkidle2", timeout: 40000 });
+    await sleep(900);
+    const magnetText = await page.evaluate(() => document.body.innerText || "");
+    if (!/Descubra quantas matérias você aproveita/.test(magnetText) || !(await page.$("form input[type=file]")) || !(await page.$("form input[type=checkbox]"))) note("ERROR PAGE", "the aproveitamento page did not open with its form");
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await page.goto(`${BASE}/aproveitamento`, { waitUntil: "networkidle2", timeout: 40000 });
+    await sleep(700);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+    if (wide > 392) note("mobile", `the aproveitamento page is wider than the phone (${wide}px)`);
+    await page.setViewport({ width: 1280, height: 900 });
   } catch (e) { note("timeout", e.message); }
   await ctx.close();
   return issues;
@@ -653,6 +668,8 @@ async function sweepRole(browser, name, def, detailRoutes = []) {
   await browser.close();
   // erases what the sweep created (users last: they may own the rest)
   for (const url of [...created].reverse()) { await http.delete(url, auth).catch(() => null); }
+  // the public page of the analysis goes back to off (its default)
+  await http.put("/capture/aproveitamento", { enabled: false }, auth).catch(() => null);
   all.push(...setupIssues);
   const lines = all.map((i) => `${i.role.padEnd(11)} ${i.route.padEnd(36)} ${i.kind.padEnd(11)} ${i.text}`);
   fs.writeFileSync(process.env.REPORT || "/tmp/smoke-report.txt", lines.join("\n") + "\n");

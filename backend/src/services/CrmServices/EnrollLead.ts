@@ -398,6 +398,12 @@ const enrollLead = async (lead: Lead, actorId: number, input: EnrollInput) => {
       await createEnrollmentCharge(result.lead, actorId, { method: "bolix", dueDate: input.fee === "later" ? input.feeDueDate || null : null });
     } catch (err) { result.warnings.push(`A cobrança da taxa não foi gerada (${err.message}). Gere pela aba Matrícula.`); }
   }
+  // the Meta learns that the person of the ad enrolled (after the commit, with the fee known; switched off by default; never fails the
+  // enrollment; the event_id keeps it to one per lead)
+  if (!result.repeated) {
+    const { queueConversion } = await import("../MarketingServices/MetaConversions");
+    await queueConversion("Purchase", result.lead.id);
+  }
   return result;
 };
 export default enrollLead;

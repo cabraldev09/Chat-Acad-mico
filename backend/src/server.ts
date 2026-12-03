@@ -34,6 +34,7 @@ import { startProfilePicSync } from "./workers/ProfilePicSync";
 import { startPhoneNamesSync } from "./workers/PhoneNamesSync";
 import { startAckReconciler } from "./workers/AckReconciler";
 import { startPaymentPoller } from "./workers/PaymentPoller";
+import { startMetaConversions } from "./workers/MetaConversions";
 import { startOnboardingSla } from "./workers/OnboardingSla";
 import { startTaskSweep } from "./workers/TaskSweep";
 import { startChatbotReminder } from "./workers/ChatbotReminder";
@@ -93,6 +94,7 @@ whenLeader(() => {
   startAckReconciler();
   startUnreadReconciler();
   startPaymentPoller();
+  startMetaConversions();
   startOnboardingSla();
   startTaskSweep();
   startChatbotReminder();
