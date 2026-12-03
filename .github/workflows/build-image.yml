@@ -1,0 +1,58 @@
+name: Montar a imagem da API
+
+# A cada commit da main, o GitHub monta a imagem da API (a mesma do Dockerfile da raiz, com o mesmo contexto que o servidor usa) e guarda em
+# ghcr.io/<dono>/<repositório>-api:<commit completo>. A VPS só baixa essa imagem (deploy/vps/pull-image.sh); se não conseguir, monta como sempre.
+# Este workflow NÃO publica nada em produção: a trava de publicação (rótulo "publicar", "Atualizar a VPS") continua sendo a única que atualiza o servidor.
+# Não usa segredos próprios: só o token temporário desta execução (GITHUB_TOKEN). Só imprime identificadores públicos.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# sem permissões por padrão; o job abaixo pede só o que precisa
+permissions:
+  contents: read
+
+concurrency:
+  # um por commit: nunca cancela a montagem de um commit por causa de outro (cada commit tem a sua imagem)
+  group: build-image-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Nome da imagem
+        run: |
+          # o GHCR só aceita letras minúsculas
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-api" >> "$GITHUB_ENV"
+      - name: Monta e guarda a imagem
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          # a VPS confere este rótulo antes de usar a imagem (precisa ser o commit que ela quer)
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:main
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Resumo
+        run: |
+          echo "Imagem montada: ${IMAGE}:${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Nada foi publicado em produção: a publicação segue a trava (rótulo publicar)." >> "$GITHUB_STEP_SUMMARY"
