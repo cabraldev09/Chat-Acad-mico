@@ -117,9 +117,16 @@ check "a API do cliente não está na rede da operação" bash -c "! docker insp
 step "4. painel do revendedor"
 # only the owner of the resale (RESELLER_OWNER_EMAILS) uses the panel: another administrator of the operation gets 403 on the list and the buttons
 OTHER_PASS="Aa1-$(openssl rand -hex 12)"
-curl_ operacao.localhost -X POST https://operacao.localhost/users -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' -d "{\"name\":\"Outro Admin\",\"email\":\"outro-admin@operacao.test\",\"password\":\"$OTHER_PASS\",\"role\":\"admin\"}" >/dev/null
+OTHER_ID=$(curl_ operacao.localhost -X POST https://operacao.localhost/users -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' -d "{\"name\":\"Outro Admin\",\"email\":\"outro-admin@operacao.test\",\"password\":\"$OTHER_PASS\",\"role\":\"admin\"}" | jsonf 'o.id')
 OTHER_TOKEN=$(login operacao.localhost outro-admin@operacao.test "$OTHER_PASS")
 check "outro administrador da operação entra no sistema" test -n "$OTHER_TOKEN"
+# Segurança S-R3: nor does that administrator take the owner's account (password or e-mail) or put the owner's e-mail on their own
+OWNER_ID=$(curl_ operacao.localhost https://operacao.localhost/users -H "Authorization: Bearer $OPS_TOKEN" | jsonf 'o.users.find(u=>u.email==="dono@operacao.test").id')
+put_user() { curl -sk -o /dev/null -w '%{http_code}' --resolve operacao.localhost:443:127.0.0.1 -X PUT "https://operacao.localhost/users/$1" -H "Authorization: Bearer $OTHER_TOKEN" -H 'Content-Type: application/json' -d "$2"; }
+check "outro administrador não troca a senha do dono (403)" test "$(put_user "$OWNER_ID" "{\"password\":\"Bb2-$(openssl rand -hex 12)\"}")" = 403
+check "outro administrador não troca o e-mail do dono (403)" test "$(put_user "$OWNER_ID" '{"email":"tomado@operacao.test"}')" = 403
+check "outro administrador não põe o e-mail do dono na própria conta (403)" test "$(put_user "$OTHER_ID" '{"email":"dono@operacao.test"}')" = 403
+check "a senha do dono continua a mesma" test -n "$(login operacao.localhost dono@operacao.test "$OPS_PASS")"
 check "outro administrador não usa o painel nem os botões (403)" bash -c "[ \"\$(curl -sk -o /dev/null -w '%{http_code}' --resolve operacao.localhost:443:127.0.0.1 https://operacao.localhost/revenda/clientes -H 'Authorization: Bearer $OTHER_TOKEN')\" = 403 ] && [ \"\$(curl -sk -o /dev/null -w '%{http_code}' --resolve operacao.localhost:443:127.0.0.1 -X POST https://operacao.localhost/revenda/clientes/escola-b/suspender -H 'Authorization: Bearer $OTHER_TOKEN')\" = 403 ]"
 PANEL=$(curl_ operacao.localhost https://operacao.localhost/revenda/clientes -H "Authorization: Bearer $OPS_TOKEN")
 check "o painel lista os dois clientes, no ar, com os números" bash -c "echo '$PANEL' | node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const o=JSON.parse(d);const c=o.clientes;process.exit(c.length===2&&c.every(x=>x.saude==='ok'&&x.metricas&&x.metricas.usuarios>=1&&x.metricas.versao)?0:1)})\""

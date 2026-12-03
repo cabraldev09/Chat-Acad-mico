@@ -13,7 +13,9 @@
 #                     <slug>/compose.env    what docker compose needs (no secret)
 #                     <slug>/estado         ativo | suspenso
 #                     caddy/<slug>.caddy    the subdomain (imported by the Caddyfile of the operation)
-#                     painel/clientes/<slug>.json   the line of the reseller panel (with the read-only metrics token)
+#                     <slug>/painel.json    root's copy of its panel line
+#                     painel/clientes/<slug>.json   the line of the reseller panel (with the read-only metrics token; painel/ is the API's)
+#                     .painel-root/         where root makes the files it hands to painel/ (700)
 # Every command that changes something goes through `run`: with --dry-run it is only described (never with a secret in it).
 set -euo pipefail
 umask 077
@@ -28,6 +30,35 @@ DB_NET=chat-clientes-db
 DB_CONTAINER=chat-clientes-db
 # the uid of the user "node" of the image: the panel files are read by the API of the operation, which runs as that user
 NODE_UID=${NODE_UID:-1000}
+
+# painel/ belongs to the API of the operation (uid 1000, exposed to the internet): whoever runs code there can put a link in place of any name in
+# it. Root never writes, chowns or chmods a path inside it (Segurança S-R1/S-R2): it makes the file in a folder of its own ($PANEL_STAGE) and
+# enters painel/ only by rename(2), from inside the real folder (cd -P and its physical path checked), so a link with the same name is replaced,
+# never followed. The authoritative copy of each panel line stays in the client's folder (root's), never read back from painel/.
+PANEL_STAGE="$TENANTS_ROOT/.painel-root"
+if mv --version >/dev/null 2>&1; then MV_NOFOLLOW=-T; else MV_NOFOLLOW=-h; fi
+# in_panel <clientes|pedidos> <command...>: runs the command inside the real painel/<sub>; refuses when that name is not the real folder
+in_panel() {
+  local sub=$1; shift
+  local real; real="$(cd -P "$TENANTS_ROOT" 2>/dev/null && pwd)/painel/$sub"
+  ( cd -P "$TENANTS_ROOT/painel/$sub" 2>/dev/null && [ "$(pwd -P)" = "$real" ] && "$@" )
+}
+panel_tmp() { mkdir -p "$PANEL_STAGE" && chmod 700 "$PANEL_STAGE" && mktemp "$PANEL_STAGE/XXXXXX"; }
+# panel_put <file made by root in $PANEL_STAGE> <clientes|pedidos> <name>: hands it to the API (owner uid 1000, 600)
+panel_put() {
+  local src=$1 sub=$2 name=$3
+  chown "$NODE_UID:$NODE_UID" "$src" 2>/dev/null || true
+  chmod 600 "$src"
+  in_panel "$sub" mv -f "$MV_NOFOLLOW" "$src" "./$name" && return 0
+  rm -f "$src"; echo "AVISO: painel/$sub/$name não foi gravado (a pasta do painel foi trocada por um link?)" >&2; return 1
+}
+# the folders of the panel, made again where a link took their place (no chmod on painel/clientes and painel/pedidos: painel/ is 700, and a
+# chmod by name would follow a link put there between the check and the call)
+panel_dirs() {
+  local root=$1 p
+  for p in "$root/painel/clientes" "$root/painel/pedidos"; do if [ -L "$p" ]; then rm -f "$p"; fi; done
+  mkdir -p "$root/painel/clientes" "$root/painel/pedidos"
+}
 
 log() { echo "$(date '+%F %T') $*"; }
 die() { echo "ERRO: $*" >&2; exit 1; }
@@ -112,12 +143,13 @@ caddy_reload() {
 
 # the networks and folders every client needs (idempotent)
 ensure_base() {
-  run "pastas dos clientes em $TENANTS_ROOT" mkdir -p "$TENANTS_ROOT/caddy" "$TENANTS_ROOT/painel/clientes" "$TENANTS_ROOT/painel/pedidos"
+  run "pastas dos clientes em $TENANTS_ROOT" mkdir -p "$TENANTS_ROOT/caddy" "$TENANTS_ROOT/painel"
   if [ "$DRY_RUN" != "1" ]; then
+    panel_dirs "$TENANTS_ROOT"
     chmod 755 "$TENANTS_ROOT" "$TENANTS_ROOT/caddy"
-    # the panel of the operation reads (and asks through) these folders; nobody else
+    # the panel of the operation reads (and asks through) these folders; nobody else (chown -R does not follow links)
     chown -R "$NODE_UID:$NODE_UID" "$TENANTS_ROOT/painel" 2>/dev/null || true
-    chmod 700 "$TENANTS_ROOT/painel" "$TENANTS_ROOT/painel/clientes" "$TENANTS_ROOT/painel/pedidos"
+    chmod 700 "$TENANTS_ROOT/painel"
     # Caddy imports every file of the folder; one with only a comment keeps the import valid with no client
     [ -f "$TENANTS_ROOT/caddy/_vazio.caddy" ] || echo "# clientes (deploy/tenants): um arquivo por cliente" > "$TENANTS_ROOT/caddy/_vazio.caddy"
     chmod 644 "$TENANTS_ROOT/caddy/_vazio.caddy"
@@ -144,19 +176,26 @@ ensure_db() {
 # one line of the panel (a JSON file per client: what the panel of the operation lists; the metrics token reads only counts)
 write_panel_entry() {
   local slug=$1 plan=$2 state=$3 created=$4 token=$5
-  local f="$TENANTS_ROOT/painel/clientes/$slug.json"
+  local own="$TENANTS_ROOT/$slug/painel.json"
   [ "$DRY_RUN" = "1" ] && { echo "[simulação] cliente $slug registrado no painel do revendedor ($state)"; return 0; }
   printf '{"slug":"%s","dominio":"%s","plano":"%s","estado":"%s","criadoEm":"%s","url":"http://cliente-%s-api:8080","tokenMetricas":"%s"}\n' \
-    "$slug" "$slug.$BASE_DOMAIN" "$plan" "$state" "$created" "$slug" "$token" > "$f.tmp"
-  mv "$f.tmp" "$f"
-  chown "$NODE_UID:$NODE_UID" "$f" 2>/dev/null || true
-  chmod 600 "$f"
+    "$slug" "$slug.$BASE_DOMAIN" "$plan" "$state" "$created" "$slug" "$token" > "$own"
+  chmod 600 "$own"
+  publish_panel_entry "$slug"
+}
+# the copy of root (in the client's folder) goes to painel/clientes/<slug>.json; a failure there never stops the action itself
+publish_panel_entry() {
+  local slug=$1 tmp
+  tmp=$(panel_tmp) || return 0
+  cat "$TENANTS_ROOT/$slug/painel.json" > "$tmp"
+  panel_put "$tmp" clientes "$slug.json" || true
 }
 set_panel_state() {
-  local slug=$1 state=$2 f="$TENANTS_ROOT/painel/clientes/$1.json"
+  local slug=$1 state=$2 own="$TENANTS_ROOT/$1/painel.json"
   [ "$DRY_RUN" = "1" ] && { echo "[simulação] painel: $slug -> $state"; return 0; }
-  [ -f "$f" ] || return 0
-  sed -i.bak -E "s/\"estado\":\"[a-z]+\"/\"estado\":\"$state\"/" "$f" && rm -f "$f.bak"
+  [ -f "$own" ] || return 0
+  sed -i.bak -E "s/\"estado\":\"[a-z]+\"/\"estado\":\"$state\"/" "$own" && rm -f "$own.bak"
+  publish_panel_entry "$slug"
 }
 
 # every client, in name order (only the folders with a .env)

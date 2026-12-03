@@ -740,6 +740,7 @@ const messages = {
         ERR_INSTITUTION_IN_USE: "Há registros ou configurações ligados a esta universidade. Desative-a para preservar o histórico.",
         ERR_RESELLER_LATE_TEMPLATE: "Confira o aviso de atraso: assunto de até 150 caracteres em uma linha, texto de até 3.000 e só os campos da lista entre {{ }}.",
         ERR_RESELLER_OWNER_ONLY: "Este painel é só do dono da revenda.",
+        ERR_RESELLER_OWNER_ACCOUNT: "A conta do dono da revenda só é alterada por ele, e o e-mail dele não pode ir para outra conta.",
         ERR_RESELLER_PANEL_OFF: "O painel dos clientes ainda não está ligado neste servidor.",
         ERR_RESELLER_SLUG: "Nome curto inválido: use de 3 a 30 letras minúsculas, números e hífen, começando por letra.",
         ERR_RESELLER_EXISTS: "Já existe um cliente com esse nome curto.",
