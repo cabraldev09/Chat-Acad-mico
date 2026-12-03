@@ -64,6 +64,7 @@ import TicketEvent from "../models/TicketEvent";
 import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
+import TicketNote from "../models/TicketNote";
 import KbDocument from "../models/KbDocument";
 import KbChunk from "../models/KbChunk";
 import AiUsage from "../models/AiUsage";
@@ -184,6 +185,7 @@ const models = [
   WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,
+  TicketNote,
   KbDocument,
   KbChunk,
   AiUsage,

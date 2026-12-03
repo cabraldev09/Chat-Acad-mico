@@ -5036,6 +5036,60 @@ const postMeta = (id, payload, secret, badSig) => {
       const opened = await http.post("/tickets", { contactId: fresh.id, status: "open", userId: 1 }, asUser(t1));
       assert(opened.status === 200 && Number(opened.data.userId) === u1.id, `the ticket was opened for somebody else ${opened.status} ${JSON.stringify(opened.data).slice(0, 160)}`);
     });
+    await test("internal notes: never sent to the client, a teammate is called only if they can read the conversation, pin and delete follow the author", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha1234", role }, auth())).data;
+      const a = await mkU("Nota Autora", "nota-a@notas.test", "consultor");
+      const b = await mkU("Nota Outro", "nota-b@notas.test", "consultor");
+      const ta = (await http.post("/auth/login", { email: "nota-a@notas.test", password: "senha1234" })).data.token;
+      const tb = (await http.post("/auth/login", { email: "nota-b@notas.test", password: "senha1234" })).data.token;
+      const adminId = Number(sql(`SELECT id FROM Users WHERE profile='admin' ORDER BY id LIMIT 1`));
+      const contactId = Number(sql(`INSERT INTO Contacts (name, number, isGroup, kind, createdAt, updatedAt) VALUES ('Contato Nota Interna','5511977776701',false,'person',NOW(),NOW()) RETURNING id`).split("\n")[0]);
+      const ticket = (await http.post("/tickets", { contactId, status: "open" }, asUser(ta))).data;
+      assert(ticket && ticket.id && Number(ticket.userId) === a.id, `ticket not opened ${JSON.stringify(ticket).slice(0, 120)}`);
+      const lead = await mkLead("Lead Nota Interna", "5511977776701", { ownerId: a.id });
+      sql(`UPDATE Leads SET contactId=${contactId} WHERE id=${lead.id}`);
+      const msgsBefore = Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticket.id}`));
+      const sentBefore = graph.sent.length;
+      // empty and too long are refused
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "   " }, asUser(ta))).status === 400, "an empty note was accepted");
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "x".repeat(2001) }, asUser(ta))).status === 400, "a note of 2001 characters was accepted");
+      // who can be called: the administrator reads it, the other consultant does not
+      const people = (await http.get(`/tickets/${ticket.id}/notes/mentionable`, asUser(ta))).data;
+      assert(people.some(p => p.id === adminId) && !people.some(p => p.id === b.id) && !people.some(p => p.id === a.id), `mentionable list wrong ${JSON.stringify(people.map(p => p.id))}`);
+      const created = await http.post(`/tickets/${ticket.id}/notes`, { body: "Aluno pediu retorno sexta. @Admin confere a bolsa?", mentions: [adminId, b.id] }, asUser(ta));
+      assert(created.status === 201 && created.data.id, `note not created ${created.status} ${JSON.stringify(created.data).slice(0, 120)}`);
+      const note = created.data;
+      assert(JSON.stringify(note.mentions) === JSON.stringify([adminId]), `a person who cannot read the conversation was called ${JSON.stringify(note.mentions)}`);
+      assert(Number(note.leadId) === lead.id, "the note is not tied to the lead of the contact");
+      // never goes to the channel: no message row, nothing sent
+      await new Promise(r => setTimeout(r, 800));
+      assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticket.id}`)) === msgsBefore, "the note became a message of the conversation");
+      assert(graph.sent.length === sentBefore, "the note was sent to the client");
+      assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE body LIKE '%confere a bolsa%'`)) === 0, "the text of the note is in the messages");
+      // the notice goes to the administrator only
+      assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${adminId} AND kind='note_mention'`)) >= 1, "the administrator was not told");
+      assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${b.id} AND kind='note_mention'`)) === 0, "a person who cannot read the conversation was told");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND type='note' AND body LIKE 'Nota interna:%'`)) === 1, "the note is not in the history of the lead");
+      // who cannot read the conversation does not see, write, pin or delete
+      assert((await http.get(`/tickets/${ticket.id}/notes`, asUser(tb))).status === 403, "another consultant read the notes");
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "intrusa" }, asUser(tb))).status === 403, "another consultant wrote a note");
+      assert((await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { pinned: true }, asUser(tb))).status === 403, "another consultant pinned the note");
+      assert((await http.delete(`/tickets/${ticket.id}/notes/${note.id}`, asUser(tb))).status === 403, "another consultant deleted the note");
+      // pin; only the author changes the text
+      const pinned = await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { pinned: true }, asUser(ta));
+      assert(pinned.status === 200 && pinned.data.pinnedAt, "the note was not pinned");
+      assert((await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { body: "trocada" }, auth())).status === 403, "somebody else changed the text of the note");
+      const list = (await http.get(`/tickets/${ticket.id}/notes`, auth())).data;
+      assert(list.length === 1 && list[0].pinnedAt && list[0].user && list[0].user.name === "Nota Autora", `list wrong ${JSON.stringify(list).slice(0, 160)}`);
+      // the quick task finds the lead of the conversation
+      const ctx = (await http.get(`/tickets/${ticket.id}/notes/context`, asUser(ta))).data;
+      assert(Number(ctx.leadId) === lead.id, `context without the lead ${JSON.stringify(ctx)}`);
+      const quick = await http.post(`/leads/${lead.id}/tasks`, { title: "Mandar a proposta", type: "whatsapp", dueAt: new Date(Date.now() + 86400000).toISOString(), ticketId: ticket.id }, asUser(ta));
+      assert(quick.status === 200 || quick.status === 201, `quick task ${quick.status}`);
+      // the management deletes a note of somebody else
+      assert((await http.delete(`/tickets/${ticket.id}/notes/${note.id}`, auth())).status === 200, "the administrator could not delete the note");
+      assert(Number(sql(`SELECT COUNT(*) FROM TicketNotes WHERE ticketId=${ticket.id}`)) === 0, "the note is still there");
+    });
     await test("the agent never answers groups, communities, the team's chats or personal contacts, whatever reaches the automation", async () => {
       const run = body => {
         const script = `

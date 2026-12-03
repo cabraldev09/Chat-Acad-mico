@@ -49,7 +49,7 @@ export const eventAllowed = async (user: User, event: string, data: any, rooms: 
   const req = requestOf(user);
   const manager = isManagerRole(user.role);
   try {
-    if (event === "ticket" || event === "appMessage" || event === "typing") {
+    if (event === "ticket" || event === "appMessage" || event === "typing" || event === "ticketNote") {
       const id = data.ticketId || data.ticket?.id || data.message?.ticketId || rooms.find(r => /^\d+$/.test(r));
       if (!id) return false;
       await assertTicketAccess(req, id, "read");

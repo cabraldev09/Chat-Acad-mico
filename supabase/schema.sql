@@ -8,8 +8,8 @@
 --
 
 
--- Dumped from database version 16.15 (Homebrew)
--- Dumped by pg_dump version 16.15 (Homebrew)
+-- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -3887,6 +3887,43 @@ ALTER SEQUENCE public."TicketEvents_id_seq" OWNED BY public."TicketEvents".id;
 
 
 --
+-- Name: TicketNotes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TicketNotes" (
+    id integer NOT NULL,
+    "ticketId" integer NOT NULL,
+    "leadId" integer,
+    "userId" integer,
+    body text NOT NULL,
+    mentions text,
+    "pinnedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TicketNotes_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TicketNotes_id_seq" OWNED BY public."TicketNotes".id;
+
+
+--
 -- Name: TicketPins; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4928,6 +4965,13 @@ ALTER TABLE ONLY public."TicketEvents" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: TicketNotes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes" ALTER COLUMN id SET DEFAULT nextval('public."TicketNotes_id_seq"'::regclass);
+
+
+--
 -- Name: Tickets id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5909,6 +5953,14 @@ ALTER TABLE ONLY public."Tags"
 
 ALTER TABLE ONLY public."TicketEvents"
     ADD CONSTRAINT "TicketEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: TicketNotes TicketNotes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7222,6 +7274,20 @@ CREATE INDEX ticket_events_ticket_created_idx ON public."TicketEvents" USING btr
 
 
 --
+-- Name: ticket_notes_lead; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_lead ON public."TicketNotes" USING btree ("leadId");
+
+
+--
+-- Name: ticket_notes_ticket; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_ticket ON public."TicketNotes" USING btree ("ticketId", "createdAt");
+
+
+--
 -- Name: tickets_contact_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8364,6 +8430,30 @@ ALTER TABLE ONLY public."TicketEvents"
 
 
 --
+-- Name: TicketNotes TicketNotes_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: TicketNotes TicketNotes_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: TicketNotes TicketNotes_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: TicketPins TicketPins_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8988,6 +9078,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270215000001-ticket-notes.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
