@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
 import { getBackendUrl } from "../../config";
-import logo from "../../assets/logo-cruzeiro-color.svg";
+import BrandLogo from "../../components/BrandLogo";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const API = String(getBackendUrl() || "").replace(/\/+$/, "");
 const http = axios.create({ baseURL: API });
@@ -73,8 +74,12 @@ const Aproveitamento = () => {
     }
   }, []);
 
+  // the brand of the company of this installation (a new installation shows no brand of another client)
+  const { company } = useCompany();
   useEffect(() => {
-    document.title = "Descubra quantas matérias você aproveita · Cruzeiro do Sul Virtual";
+    document.title = `Descubra quantas matérias você aproveita · ${brandName(company)}`;
+  }, [company]);
+  useEffect(() => {
     load();
   }, [load]);
 
@@ -131,7 +136,7 @@ const Aproveitamento = () => {
   return (
     <div className="ap-root"><style>{css}</style>
       <div className="ap-wrap" style={embed ? { paddingTop: 12 } : undefined}>
-        {!embed && <div className="ap-top"><img src={logo} alt="Cruzeiro do Sul Virtual" draggable={false} /></div>}
+        {!embed && <div className="ap-top"><BrandLogo height={32} /></div>}
         <div className="ap-grid">
           <div>
             <span className="ap-chip">Segunda graduação e transferência</span>
