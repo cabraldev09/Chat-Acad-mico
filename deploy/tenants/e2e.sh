@@ -83,7 +83,9 @@ curl_ operacao.localhost -X POST https://operacao.localhost/leads -H "Authorizat
 
 step "2. dois clientes"
 printf 'BASE_DOMAIN=clientes.localhost\nAPP_URL_TEMPLATE=https://{cliente}.app.localhost\nTENANT_TLS=internal\nTENANT_MEM=1536m\nTENANT_CPUS=1.0\n' > "$TENANTS_ROOT/config.env"
-DRY=$(sh_ "$REPO/deploy/tenants/novo-cliente.sh" escola-c --email c@escola-c.test --dry-run)
+# (this branch may not have the first administrator by invitation of ESP-015 yet: the test password stands in for it, never printed)
+DRY=$(NOVO_CLIENTE_SENHA_TESTE=$CLI_PASS sh_ "$REPO/deploy/tenants/novo-cliente.sh" escola-c --email c@escola-c.test --dry-run)
+echo "$DRY"
 check "--dry-run descreve e não cria nada" bash -c "echo \"\$0\" | grep -q 'Fim da simulação' && [ ! -d '$TENANTS_ROOT/escola-c' ] && ! docker ps -a --format '{{.Names}}' | grep -q cliente-escola-c" "$DRY"
 T0=$(date +%s)
 for c in escola-a escola-b; do
