@@ -29,6 +29,8 @@ Os trechos fixos com o nome da operação atual passaram a vir da configuração
 - **Nome da empresa** (`helpers/Company`: `brandName()`, `brandFooter()`, `ofBrand()`): cabeçalho e rodapé dos e-mails, remetente padrão,
   formulário público de leads, login, portal do aluno, página de curso, Central do Afiliado (textos de divulgação usam `{{instituicao}}`),
   relatório acadêmico, site público (razão social, CNPJ e contato vêm da empresa; variáveis `VITE_SITE_*` continuam valendo primeiro).
+- **Agente comercial pronto:** a chave do modelo é `graduacao_comercial` (a antiga, com o nome da operação, continua aceita e cria o
+  mesmo agente; nada gravado muda).
 - **Nome da instituição que a IA usa** (`institutionName()`, Configurações → Geral): sem nome escolhido, o nome da empresa, senão
   "nossa instituição". Agente comercial pronto, fluxos prontos, gerador de fluxos, pesquisa NPS e textos do MEC.
 - **Logo dos e-mails e do formulário:** o logo da empresa (PNG ou JPG); sem logo, o nome em texto.
@@ -79,6 +81,12 @@ antigo deixa de valer) só para convite **pendente**: quem já criou a senha, en
 (`ERR_INVITE_NOT_PENDING`), sem link. A coordenação reenvia para quem está em qualquer um dos seus polos (a pessoa pode estar em mais de um).
 A pessoa convidada já entra no time do polo escolhido.
 
+**Tela Usuários** (administração e coordenação): o botão **Convidar** abre o mesmo convite, com o que cada um pode escolher vindo de
+`GET /invites` (a coordenação vê só os perfis fora da gestão e só os seus polos, e o polo é obrigatório; sem e-mail configurado, o convite
+fica bloqueado com o aviso para pedir ao administrador). Quem ainda não criou a senha aparece com **Convite pendente** (ou **Convite
+vencido**, depois dos 7 dias) e o botão **Reenviar convite**, só nessas linhas: o administrador vê o link novo na tela, a coordenação recebe
+"Novo convite enviado por e-mail". `GET /invites` traz à coordenação só os convites pendentes dos seus polos, sem a gestão.
+
 ## Primeiro administrador
 
 Não há cadastro público (`userCreation = disabled`). O primeiro administrador nasce das variáveis do ambiente na criação da instalação:
@@ -111,7 +119,9 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
   jeito real (banco vazio, migrações, administrador por convite, API em modo de produção sem as chaves de teste, build de produção das telas):
   senha pelo convite, assistente nos 5 passos, número QR com a escolha do histórico (ESP-016), convidados entrando, Prontidão igual ao
   assistente, varredura do menu do administrador, do `/site` e da Central do Afiliado (textos, títulos e **imagens**, inclusive a hashtag das
-  legendas), prévia dos e-mails e dados do banco sem nenhuma menção à operação atual. Tudo descartável.
+  legendas), prévia dos e-mails, modelos de agente de IA (com as chaves) e dados do banco sem nenhuma menção à operação atual; na tela Usuários, o
+  administrador reenvia um convite pendente e vê o link novo (o antigo deixa de valer), a coordenação convida no seu polo sem ver o link (o
+  convite chega por e-mail, num servidor de e-mail de teste), reenvia, e com todos dentro não sobra nenhum "Reenviar convite". Tudo descartável.
 - `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
   e é cancelado por um novo, ninguém entra antes de criar a senha, recorte por polo (coordenação só nos seus polos, nunca a gestão),
   e-mail repetido, perfil desconhecido; o primeiro administrador vem das variáveis do ambiente.

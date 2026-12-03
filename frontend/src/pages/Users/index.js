@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useReducer, useContext } from "react";
+import React, { useState, useEffect, useReducer, useContext, useCallback } from "react";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
 import { roleLabel } from "../../utils/access";
@@ -30,6 +30,7 @@ import { i18n } from "../../translate/i18n";
 import TableRowSkeleton from "../../components/TableRowSkeleton";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import UserModal from "../../components/UserModal";
+import InviteStaffDialog from "../../components/InviteStaffDialog";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import toastError from "../../errors/toastError";
 
@@ -101,11 +102,31 @@ const Users = () => {
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [searchParam, setSearchParam] = useState("");
   const [users, dispatch] = useReducer(reducer, []);
+  // invites (PM-01, PM-02): what this person may invite into and who still has an open invite (GET /invites, cut by who asks)
+  const [invites, setInvites] = useState(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [resent, setResent] = useState(null);
+  const [resending, setResending] = useState(null);
+  // the invite sends no live update: the list is read again, so the new person shows up at once
+  const [reload, setReload] = useState(0);
+  const loadInvites = useCallback(() => api.get("/invites").then(({ data }) => setInvites(data)).catch(() => setInvites(null)), []);
+  useEffect(() => { loadInvites(); }, [loadInvites]);
+  const pendingOf = (id) => invites && invites.pending.find((p) => p.userId === id);
+  const resend = async (row) => {
+    setResending(row.id);
+    try {
+      const { data } = await api.post(`/invites/${row.id}/resend`, {});
+      // the link comes back only to the administrator; the coordination's new invite went by e-mail
+      if (data.link) setResent(data);
+      else toast.success(`Novo convite enviado por e-mail para ${data.email}.`);
+      loadInvites();
+    } catch (err) { toastError(err); } finally { setResending(null); }
+  };
 
   useEffect(() => {
     dispatch({ type: "RESET" });
     setPageNumber(1);
-  }, [searchParam]);
+  }, [searchParam, reload]);
 
   useEffect(() => {
     setLoading(true);
@@ -126,7 +147,7 @@ const Users = () => {
       fetchUsers();
     }, 500);
     return () => clearTimeout(delayDebounceFn);
-  }, [searchParam, pageNumber]);
+  }, [searchParam, pageNumber, reload]);
 
   useEffect(() => {
     const socket = openSocket();
@@ -210,6 +231,8 @@ const Users = () => {
         aria-labelledby="form-dialog-title"
         userId={selectedUser && selectedUser.id}
       />
+      <InviteStaffDialog open={inviteOpen} onClose={() => setInviteOpen(false)} options={invites} onInvited={() => { loadInvites(); setReload((n) => n + 1); }} />
+      <InviteStaffDialog open={!!resent} onClose={() => setResent(null)} result={resent} />
       <MainHeader>
         <Title>{i18n.t("users.title")}</Title>
         <MainHeaderButtonsWrapper>
@@ -226,6 +249,11 @@ const Users = () => {
               ),
             }}
           />
+          {invites && (
+            <Button variant="outlined" color="primary" onClick={() => setInviteOpen(true)}>
+              Convidar
+            </Button>
+          )}
           <Button
             variant="contained"
             color="primary"
@@ -262,7 +290,14 @@ const Users = () => {
             <>
               {users.map((user) => (
                 <TableRow key={user.id}>
-                  <TableCell align="center">{user.name}</TableCell>
+                  <TableCell align="center">
+                    {user.name}
+                    {pendingOf(user.id) && (
+                      <span style={{ display: "block", fontSize: 12, color: pendingOf(user.id).expired ? "#b91c1c" : "#b45309" }}>
+                        {pendingOf(user.id).expired ? "Convite vencido" : "Convite pendente"}
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell
                     align="center"
                     data-label={i18n.t("users.table.email")}
@@ -282,6 +317,11 @@ const Users = () => {
                     {user.whatsapp?.name}
                   </TableCell>
                   <TableCell align="center">
+                    {pendingOf(user.id) && (
+                      <Button size="small" variant="outlined" disabled={resending === user.id} onClick={() => resend(user)} style={{ marginRight: 4 }}>
+                        Reenviar convite
+                      </Button>
+                    )}
                     {canChange(user) && (
                       <>
                         <IconButton aria-label="Editar"

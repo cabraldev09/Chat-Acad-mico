@@ -25,7 +25,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Avisos (toasts) somem sozinhos: a barra que conta o tempo não pode ser escondida com `display: none` nem parada | `node scripts/check-toast-timer.js` | `frontend` |
 | Build do frontend | `npx vite build` | `frontend` |
 | Varredura de todas as rotas GET da API como administrador, consultor e tutor: falha em erro 500 ou rota da gestão aberta para quem não é da gestão | `API=http://localhost:8080 PGDATABASE=telas node scripts/route-sweep.js` (API em 8080) | `backend` |
-| Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites, escolha do histórico, Prontidão e nenhuma menção à operação atual; sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
+| Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites (também pela tela Usuários: convidar pela coordenação, reenviar o pendente), escolha do histórico, Prontidão e nenhuma menção à operação atual; sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
 | Varredura de todas as telas, 4 perfis + a Central do Afiliado pública (abas, QR Code e arte em Story e Feed), digitando nos formulários | `node scripts/smoke-pages.js portal admin coordenacao consultor tutor` (API em 8080 e `vite preview` em 3000) | `frontend` |
 
 ## Como subir a pilha local do zero (pré-requisitos)

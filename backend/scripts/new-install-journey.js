@@ -21,7 +21,9 @@ const FRONT = path.resolve(ROOT, "../frontend");
 const PGBIN = process.env.PG_BIN || path.dirname(execFileSync("which", ["psql"]).toString().trim());
 const PGUSER = process.env.PGUSER || os.userInfo().username;
 const DB = `chat_journey_${process.pid}_${crypto.randomBytes(3).toString("hex")}`;
-const [API_PORT, WEB_PORT] = require("./e2e-ports").freePorts(2);
+const [API_PORT, WEB_PORT, SMTP_PORT] = require("./e2e-ports").freePorts(3);
+// the e-mail of the installation, once the owner sets it up (the invites of the coordination go only by e-mail)
+const smtp = require("./e2e-smtp")(SMTP_PORT);
 const API = `http://localhost:${API_PORT}`;
 const WEB = `http://localhost:${WEB_PORT}`;
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "journey-"));
@@ -49,6 +51,7 @@ for (const k of ["COMPANY_PROFILE", "APP_TIMEZONE", "SKIP_DEFAULT_DATA", "ADMIN_
 let api, web, browser;
 const cleanup = () => {
   if (browser) browser.close().catch(() => {});
+  smtp.close();
   if (KEEP) { console.log(`\nKEEP=1: database ${DB}, API ${API}, screens ${WEB} (stop them yourself)`); return; }
   for (const p of [api, web]) { try { process.kill(-p.pid); } catch (e) { try { p.kill(); } catch (x) {} } }
   try { execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", "postgres", "-c", `DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`], { stdio: "ignore" }); } catch (e) {}
@@ -108,6 +111,13 @@ const login = async (page, email, password) => {
   await page.waitForFunction(() => !location.pathname.startsWith("/login"), { timeout: 15000 });
   await sleep(1500);
 };
+// the screen Usuários: the row of one person, and a button in it
+const rowText = (page, email) => page.evaluate(e => { const r = [...document.querySelectorAll("tr")].find(x => x.innerText.includes(e)); return r ? r.innerText : ""; }, email);
+const clickInRow = async (page, email, label) => {
+  if (!(await page.evaluate((e, l) => { const r = [...document.querySelectorAll("tr")].find(x => x.innerText.includes(e)); const b = r && [...r.querySelectorAll("button")].find(x => x.innerText.trim() === l); if (b) b.click(); return !!b; }, email, label))) throw new Error(`no "${label}" in the row of ${email}`);
+};
+const resendButtons = page => page.$$eval("button", bs => bs.filter(b => b.offsetParent !== null && b.innerText.trim() === "Reenviar convite").length);
+const waitFor = async (fn, ms, label) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(300); } throw new Error(`timeout: ${label}`); };
 const createPassword = async (page, link, password) => {
   await page.goto(link, { waitUntil: "networkidle0" });
   const t = await look(page, "link de convite");
@@ -130,6 +140,7 @@ const createPassword = async (page, link, password) => {
     check(/\/redefinir-senha\/[a-f0-9]{64}$/.test(link), "o comando manual gera o link do administrador");
     check(psql(`SELECT COUNT(*) FROM "Polos"`) === "0" && psql(`SELECT COUNT(*) FROM "Courses"`) === "0", "nenhum polo nem curso de outro cliente");
 
+    await smtp.start();
     api = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let apiLog = ""; api.stdout.on("data", d => (apiLog += d)); api.stderr.on("data", d => (apiLog += d));
     const up = async (url, ms) => { const end = Date.now() + ms; while (Date.now() < end) { try { if ((await axios.get(url, { validateStatus: () => true })).status === 200) return true; } catch (e) {} await sleep(500); } return false; };
@@ -229,6 +240,23 @@ const createPassword = async (page, link, password) => {
     const token = (await axios.post(`${API}/auth/login`, { email: "dona@rede-nova.test", password: PASS.owner })).data.token;
     const auth = { headers: { Authorization: `Bearer ${token}` } };
     for (const m of (await axios.get(`${API}/mail/templates`, auth)).data) { const p = (await axios.get(`${API}/mail/templates/${m.key}/preview`, auth)).data; scan(`e-mail ${m.key}`, `${p.subject} ${p.html}`); }
+    // the ready AI agents, with their keys (PM-04: the key of the commercial one named the current operation)
+    scan("agentes de IA prontos (com as chaves)", JSON.stringify((await axios.get(`${API}/ai-agent-templates`, auth)).data));
+
+    console.log("\nUsuários: convites pendentes (PM-02)");
+    const owner = page;
+    await owner.goto(`${WEB}/users`, { waitUntil: "networkidle0" }); await sleep(1500);
+    await look(owner, "Usuários (administrador)");
+    check(/Convite pendente/.test(await rowText(owner, "consultora@rede-nova.test")) && (await resendButtons(owner)) === 2, "os dois convidados aparecem com \"Convite pendente\" e \"Reenviar convite\"; a dona, que já entrou, sem botão");
+    await clickInRow(owner, "consultora@rede-nova.test", "Reenviar convite"); await sleep(1500);
+    const again = await owner.evaluate(() => { const c = document.querySelector("[role=dialog] code"); return c ? c.innerText.trim() : ""; });
+    check(/\/redefinir-senha\/[a-f0-9]{64}$/.test(again) && again !== links[0], "o administrador reenvia e vê o link novo na tela");
+    await click(owner, "Fechar", "[role=dialog]"); await sleep(400);
+    const old = await newPage(); await old.goto(links[0], { waitUntil: "networkidle0" }); await sleep(800);
+    check((await textOf(old)).includes("não vale mais"), "o link antigo deixa de valer quando sai um novo");
+    links[0] = again;
+    // the owner sets up the e-mail of the installation (the test mail server): from now on the coordination can invite
+    await axios.put(`${API}/mail/settings`, { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@rede-nova.test", fromName: "Rede Escola Nova", pass: "abcd efgh ijkl mnop" }, auth);
 
     console.log("\nCentral do Afiliado (pública, pelo link do afiliado)");
     const aff = (await axios.post(`${API}/affiliates`, { name: "Afiliada Jornada", phone: "5511988880001", email: "afiliada@rede-nova.test", city: "Campinas" }, auth)).data;
@@ -256,6 +284,41 @@ const createPassword = async (page, link, password) => {
       await page.goto(invite, { waitUntil: "networkidle0" }); await sleep(800);
       check((await textOf(page)).includes("não vale mais"), `${email.split("@")[0]}: o mesmo link não vale uma segunda vez`);
     }
+
+    console.log("\nCoordenação: convite pela tela Usuários (PM-01)");
+    const coord = await newPage();
+    await login(coord, "coord@rede-nova.test", PASS.team);
+    await coord.goto(`${WEB}/users`, { waitUntil: "networkidle0" }); await sleep(1500);
+    await look(coord, "Usuários (coordenação)");
+    await click(coord, "Convidar"); await sleep(600);
+    await coord.evaluate(() => document.querySelector('[data-testid="campo-Perfil"] [role=button]').dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    await coord.waitForSelector("[role=listbox] li", { timeout: 5000 });
+    const roles = await coord.$$eval("[role=listbox] li", l => l.map(x => x.innerText.trim()));
+    await coord.keyboard.press("Escape"); await sleep(300);
+    check(roles.length > 0 && !roles.some(r => /Administra|Coordena/.test(r)), "a coordenação não convida para a gestão (sem Administrador e Coordenação)", roles.join(", "));
+    await fill(coord, "#convidar-nome", "Tutora Centro"); await fill(coord, "#convidar-email", "tutora@rede-nova.test");
+    await choose(coord, "Perfil", "Consultor"); await choose(coord, "Polo *", "Polo Centro");
+    await click(coord, "Convidar", "[role=dialog]"); await sleep(1800);
+    const sent = await coord.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? { text: d.innerText, code: !!d.querySelector("code") } : { text: "", code: false }; });
+    check(sent.text.includes("Convite enviado por e-mail para tutora@rede-nova.test") && !sent.code, "a coordenação convida no seu polo e não vê o link (só vai por e-mail)", sent.text);
+    await waitFor(() => smtp.mailedLinks("tutora@rede-nova.test").length === 1, 15000, "the invite e-mail");
+    check(smtp.mailedLinks("tutora@rede-nova.test").length === 1, "o convite chega por e-mail");
+    await click(coord, "Fechar", "[role=dialog]"); await sleep(1500);
+    check(/Convite pendente/.test(await rowText(coord, "tutora@rede-nova.test")) && (await resendButtons(coord)) === 1, "na tela da coordenação, só o convite pendente tem \"Reenviar convite\"");
+    await clickInRow(coord, "tutora@rede-nova.test", "Reenviar convite"); await sleep(1500);
+    await waitFor(() => smtp.mailedLinks("tutora@rede-nova.test").length === 2, 15000, "the new invite e-mail");
+    check(!(await coord.$("[role=dialog] code")) && (await textOf(coord)).includes("Novo convite enviado por e-mail"), "o reenvio da coordenação vai por e-mail, sem link na tela");
+    const [firstMail, newMail] = smtp.mailedLinks("tutora@rede-nova.test").map(tk => `${WEB}/redefinir-senha/${tk}`);
+    const tutor = await newPage();
+    await tutor.goto(firstMail, { waitUntil: "networkidle0" }); await sleep(800);
+    check((await textOf(tutor)).includes("não vale mais"), "o primeiro e-mail deixa de valer depois do reenvio");
+    check(await createPassword(tutor, newMail, PASS.team), "a pessoa convidada pela coordenação cria a senha pelo e-mail novo");
+    await login(tutor, "tutora@rede-nova.test", PASS.team);
+    check(tutor.url().endsWith("/tickets"), "e entra", tutor.url());
+
+    // everyone created a password: no invite is pending, no resend button is left
+    await owner.goto(`${WEB}/users`, { waitUntil: "networkidle0" }); await sleep(1500);
+    check((await resendButtons(owner)) === 0 && !/Convite pendente|Convite vencido/.test(await textOf(owner)), "com todos dentro, nenhum \"Reenviar convite\" sobra na tela do administrador");
 
     check(!mentions.length, "nenhuma menção à operação atual (telas, títulos, e-mails, dados, agente)", mentions.join("\n      "));
   } catch (e) {

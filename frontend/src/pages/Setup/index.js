@@ -217,7 +217,7 @@ const Ai = ({ status, reload }) => {
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
-    try { await api.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro", name: "Comercial", assistantName: f.assistantName.trim() || undefined, tone: TONES[f.tone] || undefined }); await reload(); toast.success("Agente comercial criado. Revise o texto e a base de conhecimento em Agentes de IA."); } catch (err) { toastError(err); } finally { setBusy(false); }
+    try { await api.post("/ai-agents/from-template", { template: "graduacao_comercial", name: "Comercial", assistantName: f.assistantName.trim() || undefined, tone: TONES[f.tone] || undefined }); await reload(); toast.success("Agente comercial criado. Revise o texto e a base de conhecimento em Agentes de IA."); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
   const toggle = async (a) => {
     try { await api.put(`/ai-agents/${a.id}`, { active: !a.active }); await reload(); } catch (err) { toastError(err); }

@@ -5284,9 +5284,9 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.put(`/ai-agents/${aiId}`, { active: false }, auth());
       // 1) the template: agent turned off, answers by subject in the knowledge base, the funnel mapped and completed, a valid draft
       const list = (await http.get("/ai-agent-templates", auth())).data;
-      const tpl = list.find(t => t.key === "graduacao_comercial_cruzeiro");
+      const tpl = list.find(t => t.key === "graduacao_comercial");
       assert(tpl && tpl.name === "Comercial" && tpl.commercial === true, `template listed ${JSON.stringify(tpl)}`);
-      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro" }, auth());
+      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial" }, auth());
       assert(made.status === 201 && made.data.funnel && Array.isArray(made.data.funnel.created), `made ${made.status} ${JSON.stringify(made.data)}`);
       const agentId = made.data.agentId, flowId = made.data.flowId;
       assert(sql(`SELECT active FROM AiAgents WHERE id=${agentId}`) === "0", "the commercial agent started turned on");
