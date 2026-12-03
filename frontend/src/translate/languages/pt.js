@@ -807,6 +807,12 @@ const messages = {
           "Nenhum WhatsApp conectado. Conecte um número em Conexões para importar os contatos.",
         ERR_WAPP_NOT_INITIALIZED:
           "Esta sessão do WhatsApp não foi inicializada. Verifique a página de conexões.",
+        ERR_WHATSAPP_UNAVAILABLE:
+          "O serviço do WhatsApp por QR Code não está respondendo agora. Nada foi enviado. Tente de novo em instantes; se continuar, avise a administração.",
+        ERR_WHATSAPP_TIMEOUT:
+          "O serviço do WhatsApp por QR Code demorou a responder. Confira a conversa antes de tentar novamente: a mensagem pode ter saído.",
+        ERR_WHATSAPP_NOT_LEADER: "Este serviço do WhatsApp ainda não assumiu as sessões dos números. Tente de novo em instantes.",
+        ERR_INTERNAL_UNAUTHORIZED: "Acesso interno recusado.",
         ERR_WAPP_CHECK_CONTACT:
           "Não foi possível verificar o contato do WhatsApp. Verifique a página de conexões",
         ERR_WAPP_INVALID_CONTACT: "Este não é um número de Whatsapp válido.",

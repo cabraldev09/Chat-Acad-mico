@@ -72,6 +72,37 @@ A `SEAL_KEY` separa as duas coisas.
   chave no cofre é obrigatória.
 - **Conferência:** ao subir, a API confere por amostra se todo segredo selado abre com alguma chave e, se algum não abrir, escreve um aviso
   no registro (só contagens, nenhum valor) e mostra o item "Segredos protegidos abrem" na Prontidão.
+## Imagem montada no GitHub (atualização rápida)
+
+**Como funciona.** A cada commit da `main`, o workflow **"Montar a imagem da API"** (`build-image.yml`) monta a imagem da API com o mesmo `Dockerfile` e
+o mesmo contexto que o servidor usa e a guarda no GitHub em `ghcr.io/<dono>/<repositório>-api:<commit completo>` (e `:main`). Ele **não publica nada**:
+a publicação continua só pela trava do rótulo `publicar` ("Atualizar a VPS"). Na hora de atualizar, o `update.sh` chama `deploy/vps/pull-image.sh`, que
+tenta baixar a imagem daquele commit, confere o commit (rótulo da imagem) e a arquitetura, e só então usa a imagem (`docker compose up -d --no-build`).
+O "Atualizar a VPS" espera até 10 minutos pela imagem do commit; se ela falhou, não existe ou demorou, segue sem ela.
+
+**Volta segura.** Se baixar a imagem falhar por qualquer motivo (pacote privado sem token, sem rede, imagem ainda não montada, mais de 5 minutos, commit
+ou arquitetura diferentes, ou a imagem baixada não subir), o servidor monta a imagem aqui, exatamente como antes. Nada é derrubado: a etiqueta da
+versão no ar só muda depois que a imagem foi conferida, e a imagem anterior (`chat-academico-api:prev`) continua guardada para o retorno automático.
+
+**Como saber o que foi usado.** No log da atualização (`/var/log/chat-academico-update.log`, ou a saída do "Atualizar a VPS"):
+- `imagem pronta: usando a imagem baixada do GitHub (abc1234)` e `no ar com a imagem baixada do GitHub`: usou a imagem pronta.
+- `imagem pronta: não usada (motivo); montando no servidor`: voltou para o build local; o motivo vem escrito.
+
+**Como desligar.** Ponha `IMAGE_PULL=off` em `/opt/chat-academico/deploy/vps/.imagem.env` (ou na variável de ambiente do `update.sh`). Para voltar, apague a linha.
+
+**O que o dono precisa fazer (um passo, escolha uma opção).** Sem nenhuma das duas, tudo continua funcionando, só que montando no servidor.
+1. **Pacote público (mais simples):** depois do primeiro "Montar a imagem da API" que terminar, abra GitHub › o perfil ou a organização › **Packages** ›
+   o pacote `<repositório>-api` › **Package settings** › **Change visibility** › Public. A imagem tem só o código do sistema, sem senhas (as chaves
+   ficam no `.env` do servidor), mas tornar público também expõe o código-fonte do backend: se o repositório precisa continuar privado, use a opção 2.
+2. **Pacote privado com token de leitura:** crie um token **classic** só com a permissão `read:packages` (Settings › Developer settings › Personal access
+   tokens › Tokens (classic)). No servidor, crie `/opt/chat-academico/deploy/vps/.imagem.env` (`chmod 600`) com as linhas `GHCR_TOKEN=...` e, se o
+   usuário do token não for o dono do repositório, `GHCR_USER=...`. Escreva o token direto no servidor (terminal da Hostinger), **nunca** no chat, em
+   código, em issue ou em log. Este arquivo não é o `.env` da API (esse entra no contêiner exposto à internet) e não vai para o Git. O token entra
+   por entrada padrão no `docker login --password-stdin`, nunca como argumento, e o servidor sai do login logo depois de baixar.
+   Se o pacote foi criado por um workflow, confira em **Package settings › Manage Actions access** que o repositório tem acesso de leitura.
+
+**Primeira vez.** A primeira atualização depois de esta mudança entrar ainda roda o `update.sh` antigo (monta no servidor); a imagem pronta passa a ser usada
+da seguinte em diante, e só se o "Montar a imagem da API" já tiver terminado para o commit.
 
 ## Trava de publicação (rótulo `publicar`)
 
@@ -101,6 +132,105 @@ O workflow "Atualizar a VPS" só publica o commit da `main` que veio de um PR **
 - **Se a API do GitHub não responder:** o job falha (vermelho) e nada é publicado; reexecute depois.
 - **Limite conhecido:** o rótulo é só um filtro do workflow; quem tem escrita no repositório pode aplicá-lo ou criar outro workflow. A proteção real de branch não existe no plano atual para repositório privado.
 - **Reverter:** reverta o commit da trava; o deploy volta a publicar todo merge.
+
+## API separada do WhatsApp por QR Code (desligada por padrão)
+
+**O problema.** Hoje a API (telas, tempo real, tarefas de fundo) e o Chromium de cada número QR rodam no mesmo contêiner. Um número que consome
+memória demais derruba a API inteira, e todos os atendentes ficam sem sistema.
+
+**O que existe.** Um segundo serviço do compose, `whatsapp`, que roda as sessões dos números QR e as tarefas de fundo, e uma API leve que só atende
+as telas. Cada contêiner tem a sua memória (`mem_limit`): se um número QR estourar, cai o `whatsapp`; a API continua de pé, e as telas, os
+números oficiais (API da Meta), o web chat e o Telegram seguem respondendo. É a mesma imagem e o mesmo volume `/data` (sessões e arquivos).
+
+**Por padrão nada muda.** Sem `APP_ROLE` (ou com `APP_ROLE=all`) o servidor é um contêiner só, exatamente como sempre. O serviço `whatsapp` está no
+perfil `separado` do compose e não sobe sozinho.
+
+### Como ligar (passo a passo)
+
+1. Gere o segredo que os dois contêineres usam entre si, no servidor: `openssl rand -hex 32` (64 caracteres; o mínimo aceito é 32). Nunca o cole no
+   chat, em issue ou em log.
+2. No `.env` (`/opt/chat-academico/deploy/vps/.env`) acrescente:
+   ```
+   INTERNAL_API_SECRET=<o valor gerado>
+   APP_ROLE=api
+   COMPOSE_PROFILES=separado
+   ```
+   Opcional, para dar a cada contêiner o seu teto de memória: `WHATSAPP_MEM_LIMIT=6g` e `API_MEM_LIMIT=2g` (padrão 8g nos dois; só reduza a API
+   depois de ver o uso real na Prontidão).
+3. Atualize como sempre (o workflow "Atualizar a VPS" ou `cd /opt/chat-academico/deploy/vps && docker compose up -d --build`). O contêiner `api`
+   é recriado como API apenas e o `whatsapp` sobe depois que a API estiver saudável (ela roda as migrações).
+4. **Os números QR voltam sozinhos**, um a um (15 segundos entre eles), como numa reinicialização de hoje: o volume é o mesmo e eles não pedem QR de
+   novo. Conte alguns minutos de números fora durante a troca.
+5. Confira: Configurações › Prontidão › **Modo do servidor** deve dizer "Separado (api): o contêiner whatsapp responde e está com as sessões";
+   `docker compose ps` mostra `whatsapp` como `healthy`; `docker compose logs --tail 50 whatsapp` mostra "Leader lock acquired". Envie uma
+   mensagem por um número QR e veja o tique.
+
+### Como voltar
+
+1. Pare o contêiner do WhatsApp **primeiro**, para as sessões fecharem com calma e a trava de líder ser liberada:
+   `docker compose --profile separado stop whatsapp`.
+2. No `.env` apague (ou comente) `APP_ROLE` e `COMPOSE_PROFILES`. O `INTERNAL_API_SECRET` pode ficar.
+3. `docker compose up -d`. O contêiner `api` volta ao papel `all` e assume as sessões (até 15 segundos depois de o `whatsapp` ter parado).
+4. Apague o contêiner parado: `docker compose --profile separado rm -f whatsapp`.
+
+Se esquecer a ordem e trocar `APP_ROLE` com o `whatsapp` ainda no ar, nada se duplica (a trava de líder deixa o `api` só atendendo as telas até o
+`whatsapp` parar), mas os números QR ficam sem envio até o passo 1.
+
+### Como a trava impede duas sessões iguais
+
+Duas instâncias abrindo o mesmo número fazem o WhatsApp derrubar o aparelho ("conflict") e marcam o número. Por isso só quem segura a trava de líder
+(`helpers/SingleInstance.ts`, um *advisory lock* do Postgres) abre sessões e roda as tarefas de fundo. **A mesma trava vale para os dois papéis**: um
+`whatsapp` e um `all` (ou dois `whatsapp`) ao mesmo tempo disputam a trava e só um a ganha; o outro avisa "Another instance owns the WhatsApp
+sessions" e espera. Além disso, o `whatsapp` que não é o líder recusa qualquer pedido de sessão ou de envio que a API lhe faça (503). O papel `api`
+nunca pede a trava. Testado com processos de verdade em `backend/scripts/separate-e2e.js`.
+
+### O que roda em cada contêiner
+
+| | `all` (padrão) | `api` | `whatsapp` |
+|---|---|---|---|
+| HTTP público, telas, socket.io, webhooks (Meta, Efí, e-mail) | sim | sim | não |
+| Servidor interno (porta 8081, só rede do compose) | não existe | recebe os avisos de tela | recebe os pedidos da API |
+| Sessões QR (Chromium) e as 40 tarefas de fundo (lista em `backend/src/bootTasks.ts`) | sim | **nenhuma** | todas |
+| Trava de líder | sim | não pede | sim |
+
+As tarefas de fundo ficam todas no `whatsapp`, e nunca nos dois: quase todas terminam num envio por número QR ou numa conversa dele, e uma trava só
+garante um único dono. Tarefas que só mexem no banco poderiam ficar na API, mas pediriam uma segunda trava e mais pontos de falha, sem ganho real de
+memória. Se o `whatsapp` cair, essas tarefas param até ele voltar (a API segue atendendo; mensagens e webhooks que chegam ficam guardados no banco
+e são processados na volta).
+
+### O que muda para o dono
+
+- Um serviço a mais no `docker compose ps`, e `docker compose logs whatsapp` para ver os números QR (a API deixa de logar o Chromium).
+- A Prontidão mostra o **modo do servidor** e, no modo separado, a memória do contêiner `whatsapp` (é nele que estão os navegadores).
+- Com o `whatsapp` fora do ar, mensagens enviadas por número QR ficam na fila ("enviando"), com o erro `ERR_WHATSAPP_UNAVAILABLE` registrado, e são
+  entregues sozinhas quando ele volta (até 3 tentativas; depois a mensagem é marcada como não enviada, com o aviso claro). Nada sai duas vezes.
+  Ações diretas (ver o grupo, checar um número) mostram "O serviço do WhatsApp por QR Code não está respondendo agora".
+- Se o `whatsapp` demora a responder a um envio, o sistema diz que **não consegue confirmar** (a mensagem pode ter saído): confira a conversa, como
+  já é hoje.
+- O `.env` é lido pelos dois contêineres; o `INTERNAL_API_SECRET` precisa ser o mesmo valor (ele é o mesmo arquivo).
+
+### Variáveis
+
+| Variável | Onde | O que faz |
+|---|---|---|
+| `APP_ROLE` | `.env` | `all` (padrão), `api` ou `whatsapp` (o serviço `whatsapp` já traz o seu). Valor inválido vale `all`, com aviso no log. `api` sem segredo válido também vale `all`, com aviso |
+| `INTERNAL_API_SECRET` | `.env` | segredo entre os contêineres, mínimo 32 caracteres, comparado em tempo constante, nunca vai para log nem resposta |
+| `COMPOSE_PROFILES` | `.env` | `separado` para o `docker compose up -d` subir também o `whatsapp` |
+| `WHATSAPP_INTERNAL_URL`, `API_INTERNAL_URL` | opcional | endereços internos (`http://whatsapp:8081` e `http://api:8081`) |
+| `INTERNAL_PORT` | opcional | porta do servidor interno (8081). Nunca publique essa porta no servidor |
+| `INTERNAL_SHARED_DIR` | opcional | pasta que os dois contêineres veem (`/data`): arquivos dentro dela vão por caminho, os de fora vão dentro do pedido |
+| `WHATSAPP_MEM_LIMIT`, `API_MEM_LIMIT`, `WHATSAPP_HEAP_MB` | `.env` | teto de memória de cada contêiner e da heap do `whatsapp` |
+
+### Riscos (leia antes da primeira vez)
+
+- **Nunca foi testado com Chromium e WhatsApp reais nem com dois contêineres Docker de verdade.** Foi testado com dois processos Node no mesmo
+  banco e um provedor de mentira (`docs/WHATSAPP-NUMEROS.md`). Ligue num horário calmo, com alguém para conferir um número QR logo depois.
+- **Segredo diferente** nos dois contêineres: a Prontidão fica vermelha ("segredo interno") e nada sai por QR. Corrija o `.env` e rode
+  `docker compose up -d`.
+- **Estado em memória que não atravessa contêineres** (detalhes em `docs/WHATSAPP-NUMEROS.md`): cache de configurações (até 15 s de atraso entre
+  contêineres), ritmo de envio contado separadamente por contêiner e o "digitando" do web chat.
+- **Atualização** (`update.sh`) recria os dois contêineres: os números QR fecham e abrem como numa atualização de hoje.
+- **Backup**: o volume `/data` continua um só; o backup não muda.
 
 ## Monitor e alertas
 

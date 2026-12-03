@@ -10,6 +10,8 @@ import {
 } from "./types";
 import { WhatsappWebJsProvider } from "./Implementations/wwebjs";
 import { ZapoProvider } from "./Implementations/zapo";
+import { usesRemoteProvider } from "../../config/appRole";
+import { createRemoteProvider } from "./RemoteProvider";
 
 // what a copy of the phone found: every chat of the phone, the ones considered (no status, no channels), and why some did not come
 export interface ImportSummary { phoneTotal: number; considered: number; empty: number; failed: number }
@@ -113,12 +115,39 @@ export interface PersonSeen { id: string; key: string; isLid: boolean; phone: st
 
 const provider = process.env.WHATSAPP_PROVIDER || "wwebjs";
 
+// The operations of each real provider. Only the "api" container (APP_ROLE=api) uses these lists: there the provider is a client of the
+// "whatsapp" container (the implementation modules are loaded, as always, but no browser or session is ever opened). A test keeps them equal to the real objects.
+const ALL_METHODS = [
+  "init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "editMessage", "checkNumber", "getProfilePicUrl", "getChatPicUrl", "getAbout",
+  "getContacts", "getPhoneNames", "sendSeen", "sendTyping", "sendRecording", "listGroups", "importChats", "sendPoll", "getGroupInfo", "getMessageAck",
+  "forwardMessage", "getMessageInfo", "getChatUnreadCount", "downloadMessageMedia", "sendReaction", "fetchChatMessages"
+];
+const BASIC_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "fetchChatMessages"];
+// "fake": a provider that talks to nobody, only for the automated tests (Implementations/fake.ts); it does not exist outside NODE_ENV=test
+const FAKE_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "sendTyping", "importChats", "fetchChatMessages"];
+export const PROVIDER_METHODS: Record<string, string[]> = { wwebjs: ALL_METHODS, zapo: BASIC_METHODS, whaileys: BASIC_METHODS, ...(process.env.NODE_ENV === "test" ? { fake: FAKE_METHODS } : {}) };
+
 const providersMap: Record<string, WhatsappProvider> = {
   wwebjs: WhatsappWebJsProvider,
   zapo: ZapoProvider,
   whaileys: ZapoProvider
 };
+// the fake one is loaded only by the tests (the file is not even read in any other case)
+const loadLocal = (): WhatsappProvider => {
+  if (provider === "fake" && process.env.NODE_ENV === "test") {
+    // eslint-disable-next-line global-require
+    return require("./Implementations/fake").FakeProvider;
+  }
+  return providersMap[provider];
+};
 
-const whatsappProvider = providersMap[provider];
+const whatsappProvider: WhatsappProvider = usesRemoteProvider()
+  ? createRemoteProvider({
+    baseUrl: process.env.WHATSAPP_INTERNAL_URL || "http://whatsapp:8081",
+    secret: () => String(process.env.INTERNAL_API_SECRET || ""),
+    methods: PROVIDER_METHODS[provider] || BASIC_METHODS,
+    sharedDir: process.env.INTERNAL_SHARED_DIR || "/data"
+  })
+  : loadLocal();
 
 export { whatsappProvider };

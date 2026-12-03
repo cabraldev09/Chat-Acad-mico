@@ -1,0 +1,56 @@
+import { AppRole, startsSessionsAndWorkers } from "./config/appRole";
+
+// The sessions and background tasks that only ONE instance may run (the one with the leader lock, see helpers/SingleInstance.ts), in the order they have
+// always been started. server.ts gives the function of each name. In the "api" container (APP_ROLE=api) none of them starts: that container only serves the
+// API and the screens, and the "whatsapp" container runs this whole list. A name is never in both: no task is ever duplicated.
+export const LEADER_TASKS = [
+  "StartAllWhatsAppsSessions",
+  "startScheduler",
+  "startMetaWebhookQueue",
+  "startWebhookQueue",
+  "startCampaignRunner",
+  "startCrmReminders",
+  "startCommercialFollowUp",
+  "startBudgetAlerts",
+  "startOperationAlerts",
+  "startLeadSlaAlert",
+  "startHandoffSla",
+  "startStaleRuns",
+  "startAiReactivation",
+  "startProcessEval",
+  "startWhatsappWatchdog",
+  "startChannelTokenRefresh",
+  "startCloudHealth",
+  "startPendingDigest",
+  "startWeeklyCoaching",
+  "startConsultantReview",
+  "startTutoringAudit",
+  "startRiskTasks",
+  "startConversationReading",
+  "startDataRetention",
+  "startHumanTranscription",
+  "startFollowUpAlert",
+  "startProfilePicSync",
+  "startPhoneNamesSync",
+  "startAckReconciler",
+  "startUnreadReconciler",
+  "startPaymentPoller",
+  "startMetaConversions",
+  "startOnboardingSla",
+  "startTaskSweep",
+  "startChatbotReminder",
+  "startFlowRunner",
+  "startOutboundWorker",
+  "startCadences",
+  "startFlowSchedules",
+  "startKbEmbeddings"
+] as const;
+
+export type LeaderTask = typeof LEADER_TASKS[number];
+
+// starts, in order, what the role runs; returns the names started (the tests compare this list)
+export const runLeaderTasks = (role: AppRole, table: Record<LeaderTask, () => unknown>): LeaderTask[] => {
+  if (!startsSessionsAndWorkers(role)) return [];
+  LEADER_TASKS.forEach(name => { table[name](); });
+  return [...LEADER_TASKS];
+};

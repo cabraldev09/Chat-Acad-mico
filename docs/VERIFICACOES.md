@@ -12,6 +12,9 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Estatísticas e Centro de Gestão Comercial (mesmos números nas duas telas, permissões, tempo real) e o CRM por polo (coordenação e relacionamento só nos seus polos) | `NODE_ENV=test npm run test:analytics` | `backend` |
 | Bloqueio de publicação (conferência dos testes e do rótulo `publicar`) | `node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js` | raiz |
 | Troca da chave de proteção (`SEAL_KEY`) num Postgres de verdade: banco descartável, `--dry-run`, troca, segunda rodada, valor que não abre (rode depois de `npm run build`; apaga o próprio banco) | `PGUSER=postgres PGHOST=localhost node scripts/seal-rotation-e2e.js` | `backend` |
+| Imagem pronta da VPS (baixar do GitHub com volta para o build local, com docker falso) | `bash -n deploy/vps/update.sh deploy/vps/pull-image.sh && bash deploy/vps/pull-image.test.sh` | raiz |
+| Separação dos contêineres (APP_ROLE): lista de operações do provedor, reemissor de avisos de tela (rode depois do build) | `npm run test:separation` | `backend` |
+| Separação com dois processos de verdade (`api` + `whatsapp`, mais um segundo `whatsapp` e um `all`) no mesmo banco, com o provedor de teste: envio, arquivo, QR Code, mensagem recebida, trava de líder, queda e volta, segredo errado (banco descartável, cerca de 2 minutos) | `PGUSER=postgres PGHOST=localhost NODE_ENV=test node scripts/separate-e2e.js` (depois de `npm run build`) | `backend` |
 | Textos em português e códigos de erro traduzidos | `node scripts/i18n-check.js` | `backend` |
 | Esquema do banco (depois de criar uma migração) | `node scripts/build-schema.js` | `backend` |
 | Auditoria de rotas por perfil: falha quando aparece rota que altera dados só com login fora de `scripts/audit-routes-allow.json` (cada item com o motivo) ou quando um item da lista não existe mais | `node scripts/audit-routes.js` | `backend` |

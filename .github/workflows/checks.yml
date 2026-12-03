@@ -36,8 +36,13 @@ jobs:
         run: |
           npm run test:ai
           npm run test:security
+          npm run test:separation
       - name: Bloqueio de publicação
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
+      - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
+        run: |
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          bash deploy/vps/pull-image.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js
@@ -149,6 +154,11 @@ jobs:
           # não repete deixa evidência. O repositório é público e artefatos podem ser baixados por qualquer conta do GitHub; ficam 3 dias.
           E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: node scripts/${{ matrix.script }}
+      # dois processos de verdade (APP_ROLE=api e APP_ROLE=whatsapp) no mesmo banco, com o provedor de teste: roda junto da suíte mais curta
+      - name: Separação dos contêineres api e whatsapp (dois processos)
+        if: matrix.script == 'queue-e2e.js'
+        working-directory: backend
+        run: node scripts/separate-e2e.js
       - name: Guarda o log da API quando falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

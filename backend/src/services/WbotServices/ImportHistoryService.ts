@@ -48,7 +48,10 @@ const MEDIA_KIND: Record<string, string> = {
   document: "document"
 };
 
-export const isHistoryRunning = (whatsappId: number): boolean => running.has(whatsappId);
+// a copy that runs in the other container (APP_ROLE=whatsapp reads the phone for the api container): the watchdog of that process must know too
+const external = new Set<number>();
+export const markExternalHistory = (whatsappId: number, on: boolean): void => { if (on) external.add(whatsappId); else external.delete(whatsappId); };
+export const isHistoryRunning = (whatsappId: number): boolean => running.has(whatsappId) || external.has(whatsappId);
 
 // THE SWITCH OF THE COPY (Conexões, administration): off, no copy runs (automatic on connecting, the button, the older messages on scroll,
 // the conversation of a contact opened by hand). On by default.
