@@ -8,7 +8,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
 
-// Configurações > Clientes da revenda (só o administrador, ESP-017): um ambiente por cliente no mesmo servidor. A lista vem do que os scripts do
+// Configurações > Clientes da revenda (só o dono da revenda, RESELLER_OWNER_EMAILS, ESP-017): um ambiente por cliente no mesmo servidor. A lista vem do que os scripts do
 // servidor registraram; os números vêm de cada ambiente (só contagens). Criar, suspender e reativar viram pedidos que o servidor executa em até
 // um minuto (a API não mexe no servidor).
 const SLUG = /^[a-z][a-z0-9-]{2,29}$/;
@@ -17,11 +17,15 @@ const n = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleStri
 const Reseller = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
+  const [notOwner, setNotOwner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ cliente: "", email: "", nome: "", plano: "basico" });
   const load = useCallback(() => {
     setError(false);
-    api.get("/revenda/clientes").then(({ data: d }) => setData(d)).catch(() => setError(true));
+    api.get("/revenda/clientes").then(({ data: d }) => setData(d)).catch((err) => {
+      // only the owner of the resale (RESELLER_OWNER_EMAILS) uses the panel; another administrator sees why, not an error to retry
+      if (err && err.response && err.response.status === 403) setNotOwner(true); else setError(true);
+    });
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -47,6 +51,13 @@ const Reseller = () => {
     } catch (err) { toastError(err); }
   };
 
+  if (notOwner) {
+    return (
+      <Typography variant="body2" color="textSecondary">
+        Este painel é só do dono da revenda. O acesso é liberado pelo e-mail dele na variável RESELLER_OWNER_EMAILS do servidor (veja docs/AMBIENTES-POR-CLIENTE.md).
+      </Typography>
+    );
+  }
   if (error) return <ErrorState onRetry={load} />;
   if (!data) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
   const valid = SLUG.test(form.cliente) && /\S+@\S+\.\S+/.test(form.email);
