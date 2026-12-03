@@ -98,10 +98,12 @@ const run = (args, extraEnv) => spawnSync("node", ["scripts/rotate-seal-key.js",
     check(psql(DB, `SELECT count(*) FROM "Settings" WHERE key='meta_capi_token' AND value LIKE 'enc:v1:AAAA%'`) === "1", "o valor ilegível continua como estava");
 
     // the check of the server (by sample) sees it too
+    // the models are only started by loading the database module (it used to be loaded by some other import; do not depend on that)
+    const database = require("../dist/database").default;
     const { sealSummary } = require("../dist/services/SystemServices/SealCheck");
     const sum = await sealSummary();
     check(sum.ownKey && sum.unreadable === 1, "a conferência do servidor aponta 1 segredo que não abre");
-    await require("../dist/database").default.close();
+    await database.close();
   } catch (err) {
     failures += 1;
     console.error(`FALHOU: ${(err && err.message) || err}`);
