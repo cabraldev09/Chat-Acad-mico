@@ -24,7 +24,8 @@ export const transcribeModel = (): string => process.env.OPENAI_TRANSCRIBE_MODEL
 export const transcriptionEnabled = async (): Promise<boolean> => (await getSetting("ai_transcribe_audio", "1")) !== "0" && !!(await openaiKey());
 
 // the OpenAI key: the one of Configurações, else the one of the server (OPENAI_API_KEY), else the key of an active OpenAI agent
-const openaiKey = async (): Promise<string> =>
+// (also the key of the embeddings of the knowledge base, AiServices/Embeddings.ts)
+export const openaiKey = async (): Promise<string> =>
   (await getSecretSetting("ai_openai_key")) ||
   String(process.env.OPENAI_API_KEY || "").trim() ||
   (await AiAgent.findOne({ where: { provider: "openai", active: true, apiKey: { [Op.ne]: null } } as any, order: [["id", "ASC"]] }))?.apiKey ||

@@ -18,6 +18,8 @@ export const DEFAULT_PRICES: Record<string, { in: number; out: number }> = {
   "whisper-1": { in: 100, out: 0 },
   "gpt-4o-mini-transcribe": { in: 50, out: 0 },
   "gpt-4o-transcribe": { in: 100, out: 0 },
+  // OpenAI embeddings of the knowledge base (search by meaning): input only
+  "text-embedding-3-small": { in: 0.02, out: 0 },
   // Anthropic
   "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "claude-sonnet-5-5": { in: 2, out: 10 },
