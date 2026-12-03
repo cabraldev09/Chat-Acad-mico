@@ -69,9 +69,12 @@ topo, com o botão para o assistente.
 
 `POST /invites` (administração; coordenação só para os próprios polos e nunca para administrador ou coordenação) cria a pessoa com uma senha
 que ninguém conhece e um link de **uso único**, válido por **7 dias** (o mesmo fluxo de "Esqueci minha senha", `PasswordResets.purpose =
-invite`). A pessoa abre o link, vê "Crie a sua senha" e entra. Com o e-mail configurado o link vai por e-mail; o administrador sempre recebe o
-link na tela para enviar de outro jeito (uma instalação nova ainda não tem e-mail). `POST /invites/:userId/resend` gera um link novo e o
-antigo deixa de valer. A pessoa convidada já entra no time do polo escolhido.
+invite`). A pessoa abre o link, vê "Crie a sua senha" e entra. Com o e-mail configurado o link vai por e-mail; só o **administrador** recebe
+também o link na tela, para enviar de outro jeito (uma instalação nova ainda não tem e-mail). O convite da **coordenação** vai só por e-mail:
+sem e-mail configurado, é recusado (`ERR_MAIL_NOT_CONFIGURED`) e ninguém é criado. `POST /invites/:userId/resend` gera um link novo (o
+antigo deixa de valer) só para convite **pendente**: quem já criou a senha, entrou ou pediu "Esqueci minha senha" recebe 409
+(`ERR_INVITE_NOT_PENDING`), sem link. A coordenação reenvia para quem está em qualquer um dos seus polos (a pessoa pode estar em mais de um).
+A pessoa convidada já entra no time do polo escolhido.
 
 ## Primeiro administrador
 
