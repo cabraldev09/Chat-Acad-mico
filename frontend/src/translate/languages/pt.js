@@ -731,6 +731,7 @@ const messages = {
         ERR_INSTITUTION_DEFAULT: "A universidade padrão precisa estar ativa. Marque uma universidade ativa como padrão antes.",
         ERR_INSTITUTION_NOT_FOUND: "Escolha uma universidade ativa para este agente.",
         ERR_INSTITUTION_IN_USE: "Há registros ou configurações ligados a esta universidade. Desative-a para preservar o histórico.",
+        ERR_RESELLER_OWNER_ONLY: "Este painel é só do dono da revenda.",
         ERR_RESELLER_PANEL_OFF: "O painel dos clientes ainda não está ligado neste servidor.",
         ERR_RESELLER_SLUG: "Nome curto inválido: use de 3 a 30 letras minúsculas, números e hífen, começando por letra.",
         ERR_RESELLER_EXISTS: "Já existe um cliente com esse nome curto.",

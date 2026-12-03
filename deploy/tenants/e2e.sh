@@ -67,6 +67,7 @@ JWT_REFRESH_SECRET=$(openssl rand -hex 32)
 TRUST_PROXY=1
 NODE_ENV=production
 ADMIN_EMAIL=dono@operacao.test
+RESELLER_OWNER_EMAILS=dono@operacao.test
 ADMIN_PASSWORD=$OPS_PASS
 UPLOAD_DIR=/data/public
 WWEBJS_AUTH_PATH=/data/wwebjs
@@ -114,6 +115,12 @@ check "o cliente não alcança o banco da operação (rede própria)" bash -c "!
 check "a API do cliente não está na rede da operação" bash -c "! docker inspect -f '{{json .NetworkSettings.Networks}}' cliente-escola-a-api | grep -q chat-academico_default"
 
 step "4. painel do revendedor"
+# only the owner of the resale (RESELLER_OWNER_EMAILS) uses the panel: another administrator of the operation gets 403 on the list and the buttons
+OTHER_PASS="Aa1-$(openssl rand -hex 12)"
+curl_ operacao.localhost -X POST https://operacao.localhost/users -H "Authorization: Bearer $OPS_TOKEN" -H 'Content-Type: application/json' -d "{\"name\":\"Outro Admin\",\"email\":\"outro-admin@operacao.test\",\"password\":\"$OTHER_PASS\",\"role\":\"admin\"}" >/dev/null
+OTHER_TOKEN=$(login operacao.localhost outro-admin@operacao.test "$OTHER_PASS")
+check "outro administrador da operação entra no sistema" test -n "$OTHER_TOKEN"
+check "outro administrador não usa o painel nem os botões (403)" bash -c "[ \"\$(curl -sk -o /dev/null -w '%{http_code}' --resolve operacao.localhost:443:127.0.0.1 https://operacao.localhost/revenda/clientes -H 'Authorization: Bearer $OTHER_TOKEN')\" = 403 ] && [ \"\$(curl -sk -o /dev/null -w '%{http_code}' --resolve operacao.localhost:443:127.0.0.1 -X POST https://operacao.localhost/revenda/clientes/escola-b/suspender -H 'Authorization: Bearer $OTHER_TOKEN')\" = 403 ]"
 PANEL=$(curl_ operacao.localhost https://operacao.localhost/revenda/clientes -H "Authorization: Bearer $OPS_TOKEN")
 check "o painel lista os dois clientes, no ar, com os números" bash -c "echo '$PANEL' | node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const o=JSON.parse(d);const c=o.clientes;process.exit(c.length===2&&c.every(x=>x.saude==='ok'&&x.metricas&&x.metricas.usuarios>=1&&x.metricas.versao)?0:1)})\""
 check "as métricas não saem sem o token do cliente" test "$(curl_ escola-a.clientes.localhost -o /dev/null -w '%{http_code}' https://escola-a.clientes.localhost/revenda/metricas)" = "401"

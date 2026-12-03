@@ -45,7 +45,10 @@ prepare_clients() {
   [ -f "$root/caddy/_vazio.caddy" ] || echo "# clientes (deploy/tenants): um arquivo por cliente" > "$root/caddy/_vazio.caddy"
   chmod 755 "$root" "$root/caddy"; chmod 644 "$root/caddy/_vazio.caddy"
   chown -R 1000:1000 "$root/painel"; chmod 700 "$root/painel" "$root/painel/clientes" "$root/painel/pedidos"
-  local cron=/etc/cron.d/chat-academico-clientes
+  # the cron of the clients (backups, capacity and the panel's requests, as root) is turned on by the owner, never by a publication: it is
+  # installed only once $TENANTS_ROOT/config.env exists (created by hand before the first client, docs/AMBIENTES-POR-CLIENTE.md)
+  local cron=${CLIENTS_CRON:-/etc/cron.d/chat-academico-clientes}
+  if [ ! -f "$root/config.env" ]; then log "clientes da revenda: desligado (sem $root/config.env); o cron dos clientes não é instalado"; return 0; fi
   local lines='20 3 * * * root /opt/chat-academico/deploy/tenants/backup-cliente.sh --todos >> /var/log/chat-academico-clientes.log 2>&1
 47 * * * * root /opt/chat-academico/deploy/tenants/backup-cliente.sh --todos --so-banco >> /var/log/chat-academico-clientes.log 2>&1
 */10 * * * * root /opt/chat-academico/deploy/tenants/capacidade.sh > /dev/null 2>> /var/log/chat-academico-capacidade.log
@@ -113,7 +116,7 @@ for i in $(seq 1 180); do
     rm -f /opt/chat-academico/.failed-commit
     log "pronto (${GIT_SHA})"
     # then the clients (ESP-017), one at a time, with the same image; one that fails goes back to its version and stops the round, the operation stays
-    if [ -x /opt/chat-academico/deploy/tenants/atualizar-clientes.sh ]; then
+    if [ -x /opt/chat-academico/deploy/tenants/atualizar-clientes.sh ] && [ -f "${TENANTS_ROOT:-/opt/chat-academico-clientes}/config.env" ]; then
       MIGRACAO=$(git -C /opt/chat-academico diff --name-only "$LOCAL" "$REMOTE" | grep -q 'backend/src/database/migrations/' && echo 1 || echo 0)
       MIGRACAO=$MIGRACAO GIT_SHA=$GIT_SHA /opt/chat-academico/deploy/tenants/atualizar-clientes.sh || log "AVISO: a atualização de um cliente falhou e parou a dos clientes (a operação está atualizada): veja o log acima"
     fi
