@@ -175,3 +175,22 @@ test("o simulador da atualização não muda nada", () => {
   assert.match(r.stdout, /\[simulação\] aaa-um/);
   assert.strictEqual(fs.readFileSync(path.join(t.tenants, "aaa-um/compose.env"), "utf8"), before);
 });
+
+test("o cron dos clientes só entra quando o dono cria o config.env (publicar o sistema não liga nada como root)", () => {
+  // prepare_clients of deploy/vps/update.sh, alone: the folders the compose mounts always exist; the cron waits for the owner
+  const update = fs.readFileSync(path.join(HERE, "../vps/update.sh"), "utf8");
+  const fn = update.match(/^prepare_clients\(\) \{[\s\S]*?^\}/m);
+  assert.ok(fn, "prepare_clients não encontrado no update.sh");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clientes-cron-"));
+  const tenants = path.join(root, "clientes");
+  const cron = path.join(root, "cron.d-clientes");
+  const run = () => spawnSync("bash", ["-c", `log() { echo "$*"; }\n${fn[0]}\nprepare_clients`], { env: { ...process.env, TENANTS_ROOT: tenants, CLIENTS_CRON: cron }, encoding: "utf8" });
+  const off = run();
+  assert.ok(fs.existsSync(path.join(tenants, "painel/pedidos")), `as pastas do painel não foram criadas: ${off.stderr}`);
+  assert.ok(!fs.existsSync(cron), "o cron foi instalado sem o config.env do dono");
+  assert.match(off.stdout, /config\.env/);
+  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\n");
+  run();
+  assert.ok(fs.existsSync(cron), "com o config.env, o cron não foi instalado");
+  assert.match(fs.readFileSync(cron, "utf8"), /processar-pedidos\.sh/);
+});

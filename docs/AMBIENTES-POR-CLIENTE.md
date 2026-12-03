@@ -18,7 +18,9 @@ nela e na `chat-clientes-db`. Um cliente **não** entra na rede da operação: n
 
 ## Comandos (no servidor, como root)
 Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (sem segredos) e crie o DNS
-curinga `*.BASE_DOMAIN` para o IP do servidor.
+curinga `*.BASE_DOMAIN` para o IP do servidor. **Esse arquivo é o interruptor da revenda:** sem ele, o `update.sh` só cria as pastas vazias que o
+compose monta; não instala o cron dos clientes nem chama `atualizar-clientes.sh`. Publicar o sistema não liga nada como root; quem liga é o dono,
+ao criar o `config.env`. Para desligar o cron depois, apague `/etc/cron.d/chat-academico-clientes` e o `config.env`.
 
 | Comando | O que faz |
 |---|---|
@@ -39,11 +41,13 @@ O script recusa criar cliente numa versão do sistema que ainda não tem o convi
 ## Atualização
 `deploy/vps/update.sh` atualiza a operação como antes; **depois** que ela fica saudável, chama `atualizar-clientes.sh` com a mesma imagem
 (com backup do banco de cada cliente antes, quando a versão traz migração). Uma falha num cliente não volta a operação nem derruba os outros.
-O `update.sh` também mantém o cron dos clientes: backup do banco de hora em hora, backup completo à noite, capacidade a cada 10 minutos e os
-pedidos do painel a cada minuto.
+Com o `config.env` criado, o `update.sh` também mantém o cron dos clientes (`/etc/cron.d/chat-academico-clientes`): backup do banco de hora em
+hora, backup completo à noite, capacidade a cada 10 minutos e os pedidos do painel a cada minuto. Sem o `config.env`, nada disso é instalado.
 
 ## Painel do revendedor
-Configurações → **Clientes da revenda** (só o administrador da operação):
+Configurações → **Clientes da revenda** (só o **dono da revenda**: um administrador da operação cujo e-mail está em `RESELLER_OWNER_EMAILS`,
+no `.env` do servidor, e-mails separados por vírgula; vazio, ninguém entra. Outro administrador recebe 403 na lista e nos botões, porque cada
+botão vira um pedido que o servidor executa como root):
 - lista os clientes, o plano, a situação (no ar, fora do ar, suspenso), polos, usuários, conexões, mensagens e tokens de IA do mês e a versão;
 - os números vêm de cada ambiente por `GET /revenda/metricas`, com um token só de leitura de cada cliente (só contagens, nenhum dado de pessoa);
 - **Criar**, **Suspender** e **Reativar** viram pedidos (`painel/pedidos`) que o servidor executa em até um minuto: a API da operação nunca
