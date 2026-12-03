@@ -31,6 +31,13 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   const out: ReadinessItem[] = [];
   const add = (key: string, label: string, ok: boolean, level: ReadinessItem["level"], detail: string, where: string) => out.push({ key, label, ok, level, detail, where });
 
+  // the setup of a new installation (the setup assistant): the company, a polo, the team and a connection
+  const setup = await (await import("./SetupStatus")).setupStatus();
+  add("company", "Dados da empresa", setup.steps.company, "required", setup.steps.company ? `${setup.company.name}.` : "Sem o nome da empresa, as telas, os e-mails e as páginas não mostram a sua marca.", "Configurações → Empresa e marca (ou o assistente de implantação)");
+  add("polos", "Polos cadastrados", setup.steps.polos, "required", setup.steps.polos ? `${setup.polos} polo(s) ativo(s).` : "Cadastre pelo menos um polo para distribuir os leads e as metas.", "Equipe e cadastros → Polos (ou o assistente)");
+  add("team", "Equipe convidada", setup.steps.team, "required", setup.steps.team ? `${setup.team.total} pessoa(s) na equipe${setup.team.invited ? `, ${setup.team.invited} ainda sem criar a senha` : ""}.` : "Convide pelo menos uma pessoa da equipe (coordenação, consultor ou tutor).", "Assistente de implantação → Funcionários");
+  add("connections", "Conexão de atendimento", setup.steps.whatsapp, "required", setup.steps.whatsapp ? `${setup.connections.length} conexão(ões) cadastrada(s).` : "Conecte pelo menos um número (oficial ou QR) ou outro canal.", "Conexões");
+
   const ai = (await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY;
   add("ai", "Chave de IA", !!ai, "required", ai ? "Configurada." : "Sem chave, o agente e o copiloto não respondem.", "Agentes de IA → Chaves");
 

@@ -1,0 +1,98 @@
+import crypto from "crypto";
+import { col, fn, where } from "sequelize";
+
+import AppError from "../../errors/AppError";
+import { isEmail } from "../../helpers/Email";
+import { roleOf } from "../../helpers/Roles";
+import Polo from "../../models/Polo";
+import PoloMember from "../../models/PoloMember";
+import User from "../../models/User";
+import { poloIdsOf } from "../../middleware/scope";
+import { createLink } from "../AuthServices/PasswordResetService";
+import { mailConfigured, sendMail } from "../MailServices/SendMail";
+import { frontBase } from "../MailServices/Notify";
+import { staffInviteMail } from "../MailServices/Templates";
+import syncPoloQueues from "../PoloServices/SyncPoloQueues";
+import CreateUserService from "./CreateUserService";
+import { logger } from "../../utils/logger";
+
+// The invite of a person of the team (setup assistant, Equipe): the account is created without a password anyone knows, and the person
+// creates it by a single-use link that expires (the flow of "Esqueci minha senha", purpose "invite"). The link goes by e-mail when the
+// e-mail is set up; the administrator always gets it on the screen too, to send it another way (a new installation has no e-mail yet).
+export const INVITE_DAYS = 7;
+export const INVITE_ROLES = ["admin", "coordenacao", "consultor", "tutor", "academico", "relacionamento"] as const;
+export const ROLE_LABEL: Record<string, string> = { admin: "Administrador", coordenacao: "Coordenação", consultor: "Consultor", tutor: "Tutor", academico: "Acadêmico", relacionamento: "Relacionamento" };
+// the function of the person in the team of the polo (PoloMember.role)
+const POLO_FUNCTION: Record<string, string> = { coordenacao: "coordenacao", consultor: "comercial", tutor: "tutoria", academico: "tutoria", relacionamento: "tutoria" };
+
+export interface InviteInput { name?: unknown; email?: unknown; role?: unknown; poloId?: unknown }
+export interface InviteResult { userId: number; name: string; email: string; role: string; poloId: number | null; link: string; expiresAt: Date; mailed: boolean }
+
+const caller = (u: any) => ({ id: Number(u.id), role: roleOf(u || {}) });
+
+// Who may invite whom: the administrator, anyone into any polo (or none); the coordination, only people who are not of the management, and
+// only into one of its own polos (the cut by polo of the team: the coordination never places a person in another polo).
+export const assertMayInvite = async (by: { id: number; role: string }, role: string, poloId: number | null): Promise<void> => {
+  if (by.role === "admin") return;
+  if (by.role !== "coordenacao") throw new AppError("ERR_NO_PERMISSION", 403);
+  if (role === "admin" || role === "coordenacao") throw new AppError("ERR_NO_PERMISSION", 403);
+  if (!poloId) throw new AppError("ERR_INVITE_POLO_REQUIRED", 400);
+  if (!(await poloIdsOf(by.id)).includes(poloId)) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+
+const cleanInput = async (b: InviteInput): Promise<{ name: string; email: string; role: string; poloId: number | null }> => {
+  const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const email = String(b.email ?? "").trim().toLowerCase().slice(0, 120);
+  const role = String(b.role ?? "").trim();
+  if (name.length < 2) throw new AppError("ERR_USER_NAME_SHORT", 400);
+  if (!isEmail(email)) throw new AppError("ERR_INVALID_EMAIL", 400);
+  if (!(INVITE_ROLES as readonly string[]).includes(role)) throw new AppError("ERR_INVALID_ROLE", 400);
+  const poloId = b.poloId === undefined || b.poloId === null || b.poloId === "" ? null : Number(b.poloId);
+  if (poloId !== null && !(Number.isInteger(poloId) && poloId > 0 && (await Polo.count({ where: { id: poloId } })))) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  if (await User.findOne({ where: where(fn("LOWER", col("email")), email), attributes: ["id"] })) throw new AppError("ERR_USER_EMAIL_EXISTS", 409);
+  return { name, email, role, poloId };
+};
+
+const sendInvite = async (user: { id: number; name: string; email: string }, role: string, ip: string): Promise<{ link: string; expiresAt: Date; mailed: boolean }> => {
+  const { token, expiresAt } = await createLink(user.id, "invite", INVITE_DAYS * 24 * 60, ip);
+  const link = `${frontBase()}/redefinir-senha/${token}`;
+  let mailed = false;
+  if (await mailConfigured().catch(() => false)) {
+    mailed = true;
+    sendMail({ to: user.email, ...staffInviteMail(user.name, ROLE_LABEL[role] || "Equipe", link, INVITE_DAYS), idempotencyKey: `staff-invite/${crypto.createHash("sha256").update(token).digest("hex")}` })
+      .catch(err => logger.warn(`invite mail not sent: ${(err as Error).message}`));
+  }
+  return { link, expiresAt, mailed };
+};
+
+export const inviteStaff = async (by: any, body: InviteInput, ip = ""): Promise<InviteResult> => {
+  const input = await cleanInput(body);
+  await assertMayInvite(caller(by), input.role, input.poloId);
+  // nobody knows this password: the person creates the first one by the link
+  const user = await CreateUserService({ name: input.name, email: input.email, password: crypto.randomBytes(24).toString("base64url"), role: input.role, profile: input.role === "admin" ? "admin" : "user" });
+  if (input.poloId && POLO_FUNCTION[input.role]) {
+    await PoloMember.findOrCreate({ where: { poloId: input.poloId, userId: user.id, role: POLO_FUNCTION[input.role] }, defaults: { poloId: input.poloId, userId: user.id, role: POLO_FUNCTION[input.role] } as any });
+    const polo = await Polo.findByPk(input.poloId);
+    if (polo) syncPoloQueues(polo).catch(err => logger.warn(`polo ${polo.id} queues: ${err}`));
+  }
+  const sent = await sendInvite({ id: user.id, name: input.name, email: input.email }, input.role, ip);
+  return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...sent };
+};
+
+// a new link for someone invited who has not created the password yet (the old link stops working)
+export const resendInvite = async (by: any, userId: number, ip = ""): Promise<InviteResult> => {
+  const user = await User.findByPk(userId);
+  if (!user) throw new AppError("ERR_NO_USER_FOUND", 404);
+  const role = roleOf(user);
+  const polos = await poloIdsOf(user.id);
+  await assertMayInvite(caller(by), role, polos[0] || null);
+  const sent = await sendInvite({ id: user.id, name: user.name, email: user.email }, role, ip);
+  return { userId: user.id, name: user.name, email: user.email, role, poloId: polos[0] || null, ...sent };
+};
+
+// who was invited and has not created the password yet (an open invite link exists and was never used)
+export const pendingInvites = async (): Promise<number[]> => {
+  const { default: PasswordReset } = await import("../../models/PasswordReset");
+  const rows = await PasswordReset.findAll({ where: { purpose: "invite", usedAt: null } as any, attributes: ["userId"] });
+  return [...new Set(rows.map(r => r.userId))];
+};

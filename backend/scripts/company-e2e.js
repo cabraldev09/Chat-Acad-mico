@@ -101,8 +101,8 @@ let backend;
       assert(r.status === 200, `create ${name}: ${r.status} ${JSON.stringify(r.data)}`);
       return (await http.post("/auth/login", { email, password: "senha123" })).data.token;
     };
-    const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
-    const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
+    // the coordination and the consultant come from the invites of the setup assistant (below)
+    let coord, consultor;
 
     await test("a new installation has no brand: no name, no logo, not configured, the time zone of Brasília", async () => {
       const r = await http.get("/company/public");
@@ -154,6 +154,93 @@ let backend;
       noMention("lead form", page.data);
     });
 
+    // ------------------------------------------------------------ the setup assistant: from 0 to ready
+    console.log("\nAssistente de implantação");
+    const status = async () => (await http.get("/setup/status", as(admin))).data;
+    const accept = async link => {
+      const token = link.split("/").pop();
+      const check = await http.get(`/auth/reset/${token}`);
+      assert(check.data.valid === true && check.data.purpose === "invite", `the invite link: ${JSON.stringify(check.data)}`);
+      const r = await http.post("/auth/reset", { token, password: "senha-forte-1" });
+      assert(r.status === 200, `create the password: ${r.status} ${JSON.stringify(r.data)}`);
+      return token;
+    };
+    let poloA, poloB, coordInvite;
+    await test("the assistant takes an empty installation to ready: company, a polo, two people invited, a connection", async () => {
+      const s0 = await status();
+      assert(JSON.stringify(s0.steps) === JSON.stringify({ company: false, polos: false, team: false, whatsapp: false, ai: false }) && s0.ready === false, `at the start: ${JSON.stringify(s0.steps)}`);
+      assert((await http.get("/setup/status", as(admin))).status === 200, "status");
+      // 1. the company
+      assert((await http.put("/company", { name: "Rede Assistente", timezone: "America/Sao_Paulo" }, as(admin))).status === 200, "company");
+      // 2. one polo (and another, for the cut by polo below)
+      poloA = (await http.post("/polos", { name: "Polo Centro", city: "Campinas", state: "SP" }, as(admin))).data.id;
+      poloB = (await http.post("/polos", { name: "Polo Norte", city: "Manaus", state: "AM" }, as(admin))).data.id;
+      assert(poloA && poloB, "polos");
+      // 3. two people invited: the coordination of polo A and a consultant of polo A
+      const c1 = await http.post("/invites", { name: "Coordenação Teste", email: "coord@x.com", role: "coordenacao", poloId: poloA }, as(admin));
+      assert(c1.status === 201 && /\/redefinir-senha\/[a-f0-9]{64}$/.test(c1.data.link) && c1.data.mailed === false, `invite 1: ${c1.status} ${JSON.stringify(c1.data)}`);
+      const c2 = await http.post("/invites", { name: "Consultor Teste", email: "consultor@x.com", role: "consultor", poloId: poloA }, as(admin));
+      assert(c2.status === 201, `invite 2: ${c2.status}`);
+      coordInvite = c1.data;
+      const s3 = await status();
+      assert(s3.steps.company && s3.steps.polos && s3.steps.team && !s3.steps.whatsapp && s3.team.total === 2 && s3.team.invited === 2 && !s3.ready, `after the team: ${JSON.stringify(s3)}`);
+      // the invited are in the team of their polo, with their function
+      assert(psql(DB, `SELECT string_agg(role, ',' ORDER BY role) FROM "PoloMembers" WHERE "poloId" = ${poloA}`) === "comercial,coordenacao", "the invited were not placed in the polo");
+      // 4. a connection
+      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número oficial', 'CONNECTED', 'whatsapp_cloud', true, NOW(), NOW())`);
+      const s4 = await status();
+      assert(s4.ready === true && s4.steps.whatsapp && !s4.steps.ai, `ready: ${JSON.stringify(s4.steps)} ${s4.ready}`);
+      // the readiness of the system says the same
+      const items = (await http.get("/system/readiness", as(admin))).data.items;
+      for (const key of ["company", "polos", "team", "connections"]) assert(items.find(i => i.key === key)?.ok === true, `readiness ${key}: ${JSON.stringify(items.find(i => i.key === key))}`);
+      // the invited create their own passwords and enter
+      await accept(c1.data.link);
+      await accept(c2.data.link);
+      coord = (await http.post("/auth/login", { email: "coord@x.com", password: "senha-forte-1" })).data.token;
+      consultor = (await http.post("/auth/login", { email: "consultor@x.com", password: "senha-forte-1" })).data.token;
+      assert(coord && consultor, "the invited could not enter with the password they created");
+      assert((await status()).team.invited === 0, "an invite stays pending after the password was created");
+    });
+
+    await test("the invite: single use, expires, a new one cancels the old; nobody enters before creating the password", async () => {
+      const r = await http.post("/invites", { name: "Tutora Teste", email: "tutora@x.com", role: "tutor", poloId: poloA }, as(admin));
+      assert(r.status === 201, `invite ${r.status}`);
+      // no known password: the login is refused before the person creates one
+      assert((await http.post("/auth/login", { email: "tutora@x.com", password: "" })).status !== 200, "the invited entered with no password");
+      // a new link cancels the old one
+      const again = await http.post(`/invites/${r.data.userId}/resend`, {}, as(admin));
+      assert(again.status === 200 && again.data.link !== r.data.link, `resend ${again.status}`);
+      assert((await http.get(`/auth/reset/${r.data.link.split("/").pop()}`)).data.valid === false, "the old link still works");
+      // expired: refused
+      const token = again.data.link.split("/").pop();
+      psql(DB, `UPDATE "PasswordResets" SET "expiresAt" = NOW() - INTERVAL '1 minute' WHERE "userId" = ${r.data.userId} AND "usedAt" IS NULL`);
+      assert((await http.get(`/auth/reset/${token}`)).data.valid === false, "an expired invite is valid");
+      assert((await http.post("/auth/reset", { token, password: "senha-forte-1" })).data.error === "ERR_INVALID_RESET_TOKEN", "an expired invite set the password");
+      // a fresh one, used once: the second use is refused
+      const fresh = await http.post(`/invites/${r.data.userId}/resend`, {}, as(admin));
+      const t2 = await accept(fresh.data.link);
+      assert((await http.post("/auth/reset", { token: t2, password: "outra-senha-2" })).data.error === "ERR_INVALID_RESET_TOKEN", "an invite was used twice");
+      // a reset link is still a reset (not an invite)
+      assert(psql(DB, `SELECT value FROM "Settings" WHERE key = 'userCreation'`) === "disabled", "the sign-up opened");
+    });
+
+    await test("the invite respects the cut by polo: the coordination invites only into its polos and never the management", async () => {
+      const inv = (tok, body) => http.post("/invites", body, as(tok));
+      const ok = await inv(coord, { name: "Consultor do Centro", email: "c2@x.com", role: "consultor", poloId: poloA });
+      assert(ok.status === 201, `the coordination into its polo: ${ok.status} ${JSON.stringify(ok.data)}`);
+      assert((await inv(coord, { name: "Consultor do Norte", email: "c3@x.com", role: "consultor", poloId: poloB })).status === 403, "the coordination invited into another polo");
+      assert((await inv(coord, { name: "Sem Polo", email: "c4@x.com", role: "consultor" })).data.error === "ERR_INVITE_POLO_REQUIRED", "the coordination invited with no polo");
+      assert((await inv(coord, { name: "Outro Admin", email: "c5@x.com", role: "admin", poloId: poloA })).status === 403, "the coordination invited an administrator");
+      assert((await inv(coord, { name: "Outra Coord", email: "c6@x.com", role: "coordenacao", poloId: poloA })).status === 403, "the coordination invited a coordination");
+      assert((await inv(consultor, { name: "X", email: "c7@x.com", role: "consultor", poloId: poloA })).status === 403, "a consultant invited");
+      assert((await http.get("/setup/status", as(coord))).status === 403, "the coordination read the setup");
+      const dup = await inv(admin, { name: "Repetido", email: "COORD@x.com", role: "consultor", poloId: poloA });
+      assert(dup.status === 409 && dup.data.error === "ERR_USER_EMAIL_EXISTS", `a repeated e-mail: ${dup.status}`);
+      assert((await inv(admin, { name: "R", email: "r@x.com", role: "consultor" })).data.error === "ERR_USER_NAME_SHORT", "a short name");
+      assert((await inv(admin, { name: "Rui", email: "r@x.com", role: "gerente" })).data.error === "ERR_INVALID_ROLE", "an unknown role");
+      assert(psql(DB, `SELECT COUNT(*) FROM "Users" WHERE email IN ('c3@x.com', 'c4@x.com', 'c5@x.com', 'c6@x.com', 'c7@x.com')`) === "0", "a refused invite created someone");
+    });
+
     await test("only the administrator reads and changes the company; anyone reads the public part", async () => {
       assert((await http.get("/company")).status === 401 && (await http.put("/company", { name: "X" })).status === 401, "without login");
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
@@ -171,7 +258,7 @@ let backend;
       await bad({ name: "Rede Teste", supportEmail: "não é e-mail" }, "ERR_COMPANY_EMAIL");
       await bad({ name: "Rede Teste", supportPhone: "123" }, "ERR_COMPANY_PHONE");
       await bad({ name: "Rede Teste", timezone: "Lua/Base" }, "ERR_INVALID_TIMEZONE");
-      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key = 'company_name'`) === "0", "a refused change was saved");
+      assert(psql(DB, `SELECT value FROM "Settings" WHERE key = 'company_name'`) === "Rede Assistente", "a refused change was saved");
       const ok = await http.put("/company", { name: "Rede Teste de Polos", legalName: "Rede Teste Ltda", cnpj: "11222333000181", color: "#123ABC", colorAccent: "#00AA55", footer: "Cursos a distância", supportEmail: "Suporte@Exemplo.com", supportPhone: "(11) 3333-4444", timezone: "America/Manaus" }, as(admin));
       assert(ok.status === 200 && ok.data.cnpj === CNPJ && ok.data.color === "#123abc" && ok.data.supportEmail === "suporte@exemplo.com" && ok.data.supportPhone === "1133334444", `saved: ${ok.status} ${JSON.stringify(ok.data)}`);
       const pub = (await http.get("/company/public")).data;

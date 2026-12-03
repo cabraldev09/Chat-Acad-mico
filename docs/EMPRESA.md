@@ -51,6 +51,35 @@ padrão pode ser carregado e as grades que acompanham o sistema são importadas.
 Únicas mudanças visíveis na instalação atual: exemplos de campos (endereços de e-mail de exemplo, "Ex.: Centro", "Polo Centro") e o texto
 alternativo de uma foto; a variável nova `{{empresa}}` aparece na lista de variáveis das respostas rápidas.
 
+## Assistente de implantação
+
+`/implantacao` (só o administrador; a página inicial leva até ele enquanto a empresa não tem nome). Cinco passos, cada um "feito" quando os
+dados existem (`GET /setup/status`), então dá para sair e voltar:
+
+1. **Empresa:** nome, CNPJ, razão social, rodapé, suporte, artigo, fuso, e as instituições vendidas (renomear a principal e incluir outras).
+2. **Polos:** nome, cidade e UF; as metas ficam em Metas dos polos (link no passo).
+3. **Funcionários:** convite um a um ou por planilha colada (`Nome;E-mail;Perfil;Polo`), com perfil e polo de cada pessoa.
+4. **WhatsApp:** leva a Conexões, onde se conecta o número oficial e os números QR (a escolha do histórico de cada QR é da ESP-016, na mesma tela).
+5. **IA (opcional):** cria o agente comercial pelo modelo, com o nome e o tom escolhidos; liga e desliga cada agente.
+
+"Pronta" = empresa, pelo menos um polo, uma pessoa da equipe e uma conexão. Configurações → Prontidão do sistema mostra os mesmos itens no
+topo, com o botão para o assistente.
+
+## Convite de funcionário
+
+`POST /invites` (administração; coordenação só para os próprios polos e nunca para administrador ou coordenação) cria a pessoa com uma senha
+que ninguém conhece e um link de **uso único**, válido por **7 dias** (o mesmo fluxo de "Esqueci minha senha", `PasswordResets.purpose =
+invite`). A pessoa abre o link, vê "Crie a sua senha" e entra. Com o e-mail configurado o link vai por e-mail; o administrador sempre recebe o
+link na tela para enviar de outro jeito (uma instalação nova ainda não tem e-mail). `POST /invites/:userId/resend` gera um link novo e o
+antigo deixa de valer. A pessoa convidada já entra no time do polo escolhido.
+
+## Primeiro administrador
+
+Não há cadastro público (`userCreation = disabled`). O primeiro administrador nasce das variáveis do ambiente na criação da instalação:
+`ADMIN_EMAIL`, `ADMIN_PASSWORD` (8+ caracteres) e `ADMIN_NAME`, lidas por `scripts/bootstrap-production.js` a cada início do contêiner
+(cria só se não existir). Sem elas, um administrador com senha aleatória é criado e a senha aparece uma única vez no log. A ESP-017 (criação
+automática de ambiente) passa essas variáveis.
+
 ## Instalação nova x instalação que já existia
 
 - **Instalação nova** (banco vazio + migrações): nenhuma marca, nome, fuso ou texto de outro cliente. O fuso é o `APP_TIMEZONE` do servidor,
@@ -67,6 +96,10 @@ alternativo de uma foto; a variável nova `{{empresa}}` aparece na lista de vari
 - `backend/scripts/company-e2e.js` (`npm run test:company`, CI "instalação nova e empresa"): migração na instalação que já existia (sem
   trocar o que foi escolhido), instalação nova sem marca, permissões, validação, fuso, logo (tipos, tamanho, troca e remoção).
 - `frontend/src/__tests__/company-brand.test.js`: logo do sistema, logo enviado, nome sem logo, fuso.
+- `frontend/src/__tests__/setup-assistant.test.js`: planilha da equipe, passos do assistente, convite com o link.
+- `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
+  e é cancelado por um novo, ninguém entra antes de criar a senha, recorte por polo (coordenação só nos seus polos, nunca a gestão),
+  e-mail repetido, perfil desconhecido; o primeiro administrador vem das variáveis do ambiente.
 - `backend/tests/channels/company-texts.test.ts`: e-mails da instalação atual iguais; nenhum e-mail de uma instalação nova cita a operação
   atual; nome, artigo, rodapé e cor da empresa; feriados de Rondônia só no fuso de Rondônia.
 - `company-e2e.js` também confere, numa instalação nova: universidades, modelos de proposta, respostas rápidas, configurações, fluxos e
