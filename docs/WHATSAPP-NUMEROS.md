@@ -77,6 +77,44 @@ O máximo de números QR sugerido é `(memória total - 1 GB de reserva) / 400 M
 `services/SystemServices/ServerMemory.ts`). A Prontidão avisa quando o `WHATSAPP_MAX_QR` configurado passa do sugerido. É só informação: o limite
 que a API aplica ao criar números continua sendo o `WHATSAPP_MAX_QR` (padrão 8) e não é alterado pela sugestão.
 
+## Contêiner próprio para os números QR (`APP_ROLE`, desligado por padrão)
+
+O passo a passo para o dono (ligar, voltar, riscos) está em `docs/VPS-HOSTINGER.md`, "API separada do WhatsApp por QR Code". Aqui, como funciona.
+
+- **Papéis** (`config/appRole.ts`, o único lugar que lê `APP_ROLE`): `all` (padrão, igual a sempre), `api` (HTTP, telas, socket.io; não abre
+  sessão nem roda tarefa) e `whatsapp` (sessões QR e as tarefas, sem HTTP público). `server.ts` decide o que inicia por esse papel; a lista das
+  sessões e tarefas sob a trava de líder está em `bootTasks.ts`, na ordem de sempre, e um teste (`tests/channels/app-role-boot.test.ts`) compara essa
+  lista com a de antes da separação, papel por papel.
+- **Provedor no papel `api`** (`providers/WhatsApp/RemoteProvider.ts`): um cliente HTTP fino com as mesmas operações do provedor real
+  (`PROVIDER_METHODS` em `whatsappProvider.ts`, igualadas ao objeto real por `scripts/separation.test.js`; por isso `if (whatsappProvider.sendPoll)`
+  responde como antes). Cada operação vira `POST /internal/provider/<operação>` no contêiner `whatsapp`, que executa no provedor real e devolve o
+  resultado ou o mesmo erro (`AppError` com código, situação e dados). Arquivo dentro do volume (`INTERNAL_SHARED_DIR`) vai por caminho, fora dele
+  vai dentro do pedido em base64. A cópia do histórico (`importChats`) vem em linhas, uma conversa por vez, e a API as grava à medida que chegam.
+- **Erros** (traduzidos em `pt.js`): `ERR_WHATSAPP_UNAVAILABLE` (503) quando o pedido nem chegou ou foi recusado (contêiner fora, ainda subindo,
+  não é o líder, segredo diferente): nada saiu, e o envio conta como recusa segura (`Deliver`, `SendWhatsAppMessage`, `SendWhatsAppMedia`), então
+  a fila tenta de novo. `ERR_WHATSAPP_TIMEOUT` (504) quando o pedido foi e a resposta não veio: o envio pode ter saído, fica "incerto" e nunca é
+  repetido sozinho.
+- **Avisos de tela**: no `whatsapp` não há socket.io; `getIO()` entrega ao reemissor (`internal/RemoteEmitter.ts`), que faz `POST /internal/events` na
+  API (um por vez e em ordem, com 2 novas tentativas), e a API emite no seu socket com as **mesmas regras de visão de hoje** (`emitFromInternal`
+  passa por `eventAllowed`; o QR Code só vai ao administrador e ao dono do número). O dado é gravado antes de sair (o `toJSON` dos modelos esconde
+  CPF e credenciais). As mensagens recebidas são gravadas no banco pelo `whatsapp` com o código de sempre.
+- **Segurança do servidor interno**: porta própria (`INTERNAL_PORT`, 8081), fora do `app.ts` público e do Caddy, nunca em `ports` do compose. Toda
+  rota exige o `INTERNAL_API_SECRET` (mínimo 32 caracteres, comparação em tempo constante, antes de ler o corpo), sem login de usuário. As rotas
+  estão em `routes/internalRoutes.ts` e cada uma tem o motivo em `docs/ROTAS.md` (seção "Internas").
+- **Pequenos avisos entre contêineres** (`internal/Bridge.ts`): quem enviou uma mensagem (para a autoria da mensagem que o celular repete), "um
+  atendente assumiu" (cancela os temporizadores do robô, que moram no `whatsapp`) e iniciar ou parar o Telegram (o `whatsapp` é quem consulta o bot;
+  dois consultando dão conflito).
+- **O que não atravessa os contêineres** (limites conhecidos): o cache de configurações (15 s); o ritmo de envio (`SendGuard`) é contado em cada
+  contêiner (o envio de uma pessoa pela API e o automático pelo `whatsapp` não somam o mesmo contador); um tique que chega antes de a mensagem
+  ser gravada pela API é corrigido pela reconciliação de tiques (`AckReconciler`) e não pelo registro em memória; a prioridade da foto de perfil
+  de quem escreve por canal da API (`pictureSoon`) vira a varredura normal; o "digitando" do web chat quando a resposta sai de uma tarefa de
+  fundo. Nenhum perde mensagem.
+- **O que foi testado**: unidades (papel, segredo, cliente contra servidor falso em HTTP real: sucesso, erro, tempo esgotado, porta fechada, segredo
+  errado, não líder, arquivos, cópia em linhas, reemissor); `scripts/separate-e2e.js` (dois processos `api` + `whatsapp`, mais um segundo `whatsapp` e
+  um `all`, no mesmo banco, com o provedor de teste `WHATSAPP_PROVIDER=fake`): envio e arquivo saem pelo `whatsapp`, QR Code, estado e mensagem
+  recebida chegam ao socket da API, a cópia do histórico grava, a trava de líder impede um segundo dono, o `whatsapp` cai e volta sem a API
+  cair, segredo errado. **Não foi testado** com Chromium e WhatsApp reais nem com dois contêineres Docker.
+
 ## Número QR: as conversas do celular vêm sozinhas, sem avisar
 Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
 `services/WbotServices/ImportHistoryService.ts`).

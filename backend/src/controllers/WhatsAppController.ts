@@ -12,7 +12,7 @@ import UpdateWhatsAppService from "../services/WhatsappService/UpdateWhatsAppSer
 import Institution from "../models/Institution";
 import { forgetInstitutions } from "../helpers/Institution";
 import { whatsappProvider } from "../providers/WhatsApp";
-import { getAdapter } from "../channels";
+import { stopChannel } from "../internal/Bridge";
 import AppError from "../errors/AppError";
 import User from "../models/User";
 import Whatsapp from "../models/Whatsapp";
@@ -311,7 +311,7 @@ export const remove = async (
   if (!(await coordinationReachesConnection(req, existing.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   await DeleteWhatsAppService(whatsappId);
   if (existing.channel !== "whatsapp") {
-    await getAdapter(existing.channel).stop(existing);
+    await stopChannel(existing);
   } else {
     whatsappProvider.removeSession(+whatsappId);
   }

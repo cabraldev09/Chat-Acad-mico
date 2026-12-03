@@ -1,6 +1,6 @@
-# Rotas da API (646)
+# Rotas da API (654)
 
-Públicas: 41 · logado (qualquer perfil): 344 · gestão: 191 · admin: 58
+Públicas: 41 · logado (qualquer perfil): 344 · gestão: 191 · admin: 58 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -127,6 +127,17 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - GET /:token/messages (webchatRoutes.ts)
 - POST /:token/typing (webchatRoutes.ts)
 - GET /:token/demo (webchatRoutes.ts)
+
+## Internas (só com o segredo interno, em porta que não é publicada)
+
+- POST /internal/provider/:method (internalRoutes.ts): contêiner whatsapp: a API pede uma operação das sessões QR Code (enviar, estado, contatos...). Só nomes que o provedor real tem; só o contêiner líder responde
+- POST /internal/hook/:name (internalRoutes.ts): contêiner whatsapp: a API avisa quem enviou uma mensagem e que um atendente assumiu a conversa (estado que fica na memória deste contêiner)
+- POST /internal/channel/:action (internalRoutes.ts): contêiner whatsapp: iniciar ou parar o canal que funciona por consulta (Telegram), que só um processo pode consultar
+- GET /internal/health (internalRoutes.ts): os dois contêineres (cada um no seu servidor interno): papel e saúde; no whatsapp também se é o líder das sessões e a memória, que a Prontidão da API mostra
+- POST /internal/health (internalRoutes.ts): os dois contêineres: o mesmo que GET /health, para o cliente interno
+- POST /internal/events (internalRoutes.ts): contêiner api: recebe um aviso de tela do contêiner whatsapp (QR Code novo, estado, mensagem, tique) e o entrega pelo socket.io com as mesmas regras de visão de hoje
+- GET /internal/health (internalRoutes.ts): os dois contêineres (cada um no seu servidor interno): papel e saúde; no whatsapp também se é o líder das sessões e a memória, que a Prontidão da API mostra
+- POST /internal/health (internalRoutes.ts): os dois contêineres: o mesmo que GET /health, para o cliente interno
 
 ## Alteram dados e só pedem login: conferidas uma a uma (scripts/audit-routes-allow.json)
 
