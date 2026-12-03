@@ -14,7 +14,9 @@ banco, arquivos, senhas e endereço próprios. Nada aqui é multiempresa: dois c
 | Limites | 8 GB | `TENANT_MEM` (padrão 1536m) e `TENANT_CPUS` (padrão 1) |
 
 Redes: o Caddy e a API da operação entram na rede `chat-clientes-proxy` (criada pelo próprio compose da operação); as APIs dos clientes entram
-nela e na `chat-clientes-db`. Um cliente **não** entra na rede da operação: não alcança a API interna nem o banco dela.
+nela e na `chat-clientes-db`. Um cliente **não** entra na rede padrão da operação, então não alcança o banco dela. Mas, como a API da operação
+também está em `chat-clientes-proxy`, um contêiner de cliente alcança `api:8080` e `api:8081` da operação por essa rede (`expose` não é
+firewall). A 8081 exige `INTERNAL_API_SECRET`; o que sobra é alcance de rede (Segurança S-R4, ver "Limites conhecidos").
 
 ## Comandos (no servidor, como root)
 Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (sem segredos) e crie o DNS
@@ -70,11 +72,37 @@ restauração falhar. Este procedimento não roda no CI (o CI testa a restauraç
   API só aceita os próprios logins, e cada usuário de banco só conecta no próprio banco (`REVOKE CONNECT ... FROM PUBLIC`, também no banco
   `postgres`). Nenhum cliente entra na rede da operação.
 - Os backups dos clientes usam a mesma `BACKUP_PASSPHRASE` da operação: quem tem a senha abre os backups de todos.
+- Também por `chat-clientes-proxy`, um cliente alcança a API da operação (8080 e 8081). Correção pendente (S-R4): tirar a API da operação
+  dessa rede e buscar as métricas pelo endereço público de cada cliente, ou uma rede por cliente só com o Caddy.
+
+### A pasta do painel é da API (Segurança S-R1/S-R2)
+`painel/` pertence ao usuário da API da operação (uid 1000), que fica exposta à internet: quem rodar código ali pode trocar qualquer nome da
+pasta por um link simbólico. Por isso o root (o `update.sh`, os scripts desta pasta e o cron dos pedidos) **nunca** escreve, muda dono ou
+permissão de um caminho dentro de `painel/`:
+- monta o arquivo em `/opt/chat-academico-clientes/.painel-root/` (só do root) e o coloca no painel só por renomeação, de dentro da pasta
+  real (`cd -P` com o caminho físico conferido): um link com o mesmo nome é substituído, nunca seguido;
+- a cópia que vale da linha do painel fica em `<cliente>/painel.json` (do root); o painel recebe uma cópia e nada é lido de volta dele;
+- o cron dos pedidos lê cada pedido só depois de movê-lo para a pasta do root, ignora o que for link e devolve o pedido ao painel em seguida;
+- o `update.sh` e o `novo-cliente.sh` refazem `painel/clientes` e `painel/pedidos` quando viram link e só aplicam `chmod` em `painel/`, que
+  só o root cria.
+
+### Fica para depois (análise da Segurança de 03/12, `Shared/seguranca/revenda_303_305.md`)
+| Achado | O que falta | Quando |
+|---|---|---|
+| S-R4 | tirar a API da operação da rede `chat-clientes-proxy` | decisão do dono; antes de clientes que não sejam de confiança |
+| S-R5 | backup do banco de cada cliente **sempre** antes de atualizá-lo (hoje só quando a operação tem migração) | antes do 1º cliente pagante |
+| S-R6 | cópia dos backups dos clientes para fora da VPS e senha própria dos clientes | decisão do dono; antes do 1º cliente pagante |
+| S-R7 | procedimento para trocar o token de métricas de um cliente | junto com a S-R5 |
+| `template1` | `REVOKE CONNECT ON DATABASE template1 FROM PUBLIC` (hoje um cliente lista os nomes dos outros bancos) | junto com a S-R5 |
+| `config.env` | é lido pelo bash como código: precisa ser do root, permissão 600 | documentado aqui; conferir na instalação |
+| Dono | verificação em duas etapas na conta do dono da revenda | outra frente |
 
 ## Painel do revendedor
 Configurações → **Clientes da revenda** (só o **dono da revenda**: um administrador da operação cujo e-mail está em `RESELLER_OWNER_EMAILS`,
 no `.env` do servidor, e-mails separados por vírgula; vazio, ninguém entra. Outro administrador recebe 403 na lista e nos botões, porque cada
-botão vira um pedido que o servidor executa como root):
+botão vira um pedido que o servidor executa como root). A conta do dono **só é alterada por ele** (ou por outro e-mail da lista): outro
+administrador recebe 403 ao trocar a senha, o e-mail ou o papel dela, ou ao apagá-la, e nenhuma conta recebe um e-mail da lista se quem
+salva não for o dono (`ERR_RESELLER_OWNER_ACCOUNT`, Segurança S-R3). Ponha na lista o e-mail de uma conta que já existe. O painel:
 - lista os clientes, o plano, a situação (no ar, fora do ar, suspenso), polos, usuários, conexões, mensagens e tokens de IA do mês e a versão;
 - os números vêm de cada ambiente por `GET /revenda/metricas`, com um token só de leitura de cada cliente (só contagens, nenhum dado de pessoa);
 - **Criar**, **Suspender** e **Reativar** viram pedidos (`painel/pedidos`) que o servidor executa em até um minuto: a API da operação nunca
@@ -102,6 +130,8 @@ cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). S
 
 ## Testes
 - `node --test deploy/tenants/tenants.test.js`: os scripts com um `docker` falso (nomes, permissões, segredos nunca impressos, `--dry-run`
-  sem efeito, idempotência, suspender sem apagar, atualização que para no primeiro que falha e volta).
+  sem efeito, idempotência, suspender sem apagar, atualização que para no primeiro que falha e volta; links plantados em `painel/` não são
+  seguidos pelo `update.sh`, pela linha do painel nem pelo cron dos pedidos).
 - `deploy/tenants/e2e.sh` (CI, Docker de verdade): operação + 2 clientes; isolamento de dados, login e banco; painel; pedido de suspensão;
-  atualização nos 3 ambientes e com imagem quebrada; backup com restauração; memória com e sem QR; nenhum segredo nas saídas.
+  atualização nos 3 ambientes e com imagem quebrada; backup com restauração; memória com e sem QR; nenhum segredo nas saídas; outro
+  administrador não usa o painel nem troca a senha ou o e-mail do dono.

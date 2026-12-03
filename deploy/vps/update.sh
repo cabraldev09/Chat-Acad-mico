@@ -42,10 +42,13 @@ log() { echo "$(date '+%F %T') $*"; }
 # With no client, these only exist and change nothing. (The network shared with the clients is created by the compose of the operation itself.)
 prepare_clients() {
   local root=${TENANTS_ROOT:-/opt/chat-academico-clientes}
+  # painel/ is written by the API (exposed to the internet): a link put in place of painel/clientes or painel/pedidos is removed, and no chmod
+  # goes by those names (it would follow a link; painel/ itself is 700 and only root creates it). chown -R does not follow links.
+  local p; for p in "$root/painel/clientes" "$root/painel/pedidos"; do if [ -L "$p" ]; then rm -f "$p"; fi; done
   mkdir -p "$root/caddy" "$root/painel/clientes" "$root/painel/pedidos"
   [ -f "$root/caddy/_vazio.caddy" ] || echo "# clientes (deploy/tenants): um arquivo por cliente" > "$root/caddy/_vazio.caddy"
   chmod 755 "$root" "$root/caddy"; chmod 644 "$root/caddy/_vazio.caddy"
-  chown -R 1000:1000 "$root/painel"; chmod 700 "$root/painel" "$root/painel/clientes" "$root/painel/pedidos"
+  chown -R 1000:1000 "$root/painel"; chmod 700 "$root/painel"
   # the cron of the clients (backups, capacity and the panel's requests, as root) is turned on by the owner, never by a publication: it is
   # installed only once $TENANTS_ROOT/config.env exists (created by hand before the first client, docs/AMBIENTES-POR-CLIENTE.md)
   local cron=${CLIENTS_CRON:-/etc/cron.d/chat-academico-clientes}

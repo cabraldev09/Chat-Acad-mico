@@ -39,3 +39,49 @@ describe("isResellerOwner", () => {
     expect(await run({ id: "1", role: "coordenacao" })).toEqual({ status: 403, code: "ERR_RESELLER_OWNER_ONLY", passed: false });
   });
 });
+
+// Segurança S-R3: the list names e-mails, and an administrator can change another one's password and e-mail. So the owner's account is changed
+// only by the owner (or another owner of the list), and no account gets an e-mail of the list unless an owner gives it.
+import { assertMayChangeAccount } from "../../src/middleware/isResellerOwner";
+
+const change = async (editorId: number, target: any, newEmail?: unknown): Promise<string> => {
+  try { await assertMayChangeAccount(editorId, target, newEmail); return "ok"; } catch (err: any) { return `${err.statusCode} ${err.message}`; }
+};
+
+describe("the owner's account (S-R3)", () => {
+  afterEach(() => { delete process.env.RESELLER_OWNER_EMAILS; delete users[3]; });
+  const owner = { id: 1, email: "Dono@Operacao.test" };
+  const other = { id: 2, email: "outro-admin@operacao.test" };
+
+  it("another administrator cannot change the owner's account (password, e-mail, role) nor remove it", async () => {
+    process.env.RESELLER_OWNER_EMAILS = "dono@operacao.test";
+    expect(await change(2, owner)).toBe("403 ERR_RESELLER_OWNER_ACCOUNT");
+    expect(await change(2, owner, "novo@operacao.test")).toBe("403 ERR_RESELLER_OWNER_ACCOUNT");
+  });
+
+  it("nobody but an owner puts an e-mail of the list on an account (their own, someone else's or a new one)", async () => {
+    process.env.RESELLER_OWNER_EMAILS = "dono@operacao.test, socio@operacao.test";
+    expect(await change(2, other, " SOCIO@operacao.test ")).toBe("403 ERR_RESELLER_OWNER_ACCOUNT");
+    expect(await change(2, null, "socio@operacao.test")).toBe("403 ERR_RESELLER_OWNER_ACCOUNT");
+    expect(await change(1, null, "socio@operacao.test")).toBe("ok");
+  });
+
+  it("the owner changes their own account and the others'; others change the rest as before", async () => {
+    process.env.RESELLER_OWNER_EMAILS = "dono@operacao.test";
+    expect(await change(1, owner, "dono@operacao.test")).toBe("ok");
+    expect(await change(1, owner)).toBe("ok");
+    expect(await change(1, other, "outro-admin@operacao.test")).toBe("ok");
+    expect(await change(2, other, "outro-admin2@operacao.test")).toBe("ok");
+    expect(await change(2, null, "novo@operacao.test")).toBe("ok");
+  });
+
+  it("another owner of the list may change the owner's account", async () => {
+    users[3] = { email: "socio@operacao.test" };
+    process.env.RESELLER_OWNER_EMAILS = "dono@operacao.test,socio@operacao.test";
+    expect(await change(3, owner, "dono@operacao.test")).toBe("ok");
+  });
+
+  it("with the list empty (panel closed) nothing changes", async () => {
+    expect(await change(2, owner, "x@y.z")).toBe("ok");
+  });
+});

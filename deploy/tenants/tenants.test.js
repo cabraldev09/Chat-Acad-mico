@@ -46,6 +46,8 @@ const setup = () => {
   // a version of the system that creates the first administrator by invitation (ESP-015)
   fs.writeFileSync(path.join(chat, "backend/scripts/bootstrap-production.js"), "// ADMIN_INVITE\n");
   fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
+  // the lock of processar-pedidos.sh (util-linux; not on every machine that runs these tests): one run at a time here anyway
+  fs.writeFileSync(path.join(bin, "flock"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
   fs.mkdirSync(tenants);
   fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
   // the server's memory (server_mem_pct): 50% in use unless a test says otherwise; never the real machine's
@@ -214,4 +216,83 @@ test("o cron dos clientes só entra quando o dono cria o config.env (publicar o 
   run();
   assert.ok(fs.existsSync(cron), "com o config.env, o cron não foi instalado");
   assert.match(fs.readFileSync(cron, "utf8"), /processar-pedidos\.sh/);
+});
+
+// S-R1 and S-R2 (Segurança, revenda_303_305.md): painel/ belongs to the API of the operation (uid 1000, exposed to the internet). Whoever runs code
+// there can put a link in place of any name in it; root (update.sh, the scripts of this folder, the cron) must never write, chown or chmod through it.
+const outside = t => {
+  const dir = path.join(t.root, "fora");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  fs.chmodSync(dir, 0o755);
+  const file = path.join(dir, "arquivo-do-sistema");
+  fs.writeFileSync(file, "original\n", { mode: 0o644 });
+  return { dir, file };
+};
+const isLink = p => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+
+test("S-R2: publicar não aplica chmod por um link plantado em painel/ (update.sh e a base dos scripts)", () => {
+  const update = fs.readFileSync(path.join(HERE, "../vps/update.sh"), "utf8");
+  const fn = update.match(/^prepare_clients\(\) \{[\s\S]*?^\}/m)[0];
+  const t = setup();
+  const o = outside(t);
+  fs.mkdirSync(path.join(t.tenants, "painel"), { recursive: true });
+  fs.symlinkSync(o.dir, path.join(t.tenants, "painel/clientes"));
+  fs.symlinkSync(o.dir, path.join(t.tenants, "painel/pedidos"));
+  const r = spawnSync("bash", ["-c", `log() { echo "$*"; }\n${fn}\nprepare_clients`], { env: { ...process.env, TENANTS_ROOT: t.tenants, CLIENTS_CRON: path.join(t.root, "cron") }, encoding: "utf8" });
+  assert.strictEqual(mode(o.dir), "755", `update.sh mudou a permissão da pasta de fora: ${r.stderr}`);
+  for (const sub of ["clientes", "pedidos"]) assert.ok(!isLink(path.join(t.tenants, "painel", sub)) && fs.statSync(path.join(t.tenants, "painel", sub)).isDirectory(), `painel/${sub} continuou um link`);
+  // the same in ensure_base (novo-cliente.sh)
+  fs.rmSync(path.join(t.tenants, "painel/pedidos"), { recursive: true });
+  fs.symlinkSync(o.dir, path.join(t.tenants, "painel/pedidos"));
+  const c = t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]);
+  assert.strictEqual(c.status, 0, c.stderr + c.stdout);
+  assert.strictEqual(mode(o.dir), "755", "novo-cliente.sh mudou a permissão da pasta de fora");
+  assert.ok(!isLink(path.join(t.tenants, "painel/pedidos")), "painel/pedidos continuou um link");
+});
+
+test("S-R1: a linha do painel não é escrita por um link plantado (o .tmp, o próprio arquivo ou a pasta trocada)", () => {
+  const t = setup();
+  const o = outside(t);
+  fs.mkdirSync(path.join(t.tenants, "painel/clientes"), { recursive: true });
+  fs.symlinkSync(o.file, path.join(t.tenants, "painel/clientes/escola-norte.json.tmp"));
+  fs.symlinkSync(o.file, path.join(t.tenants, "painel/clientes/escola-norte.json"));
+  const r = t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.strictEqual(fs.readFileSync(o.file, "utf8"), "original\n", "o root escreveu no arquivo de fora");
+  assert.strictEqual(mode(o.file), "644", "o root mudou a permissão do arquivo de fora");
+  const entry = path.join(t.tenants, "painel/clientes/escola-norte.json");
+  assert.ok(!isLink(entry), "a linha do painel continuou um link");
+  assert.strictEqual(JSON.parse(fs.readFileSync(entry, "utf8")).estado, "ativo");
+  // the whole folder swapped for a link: suspending still works, and nothing is written outside
+  fs.rmSync(path.join(t.tenants, "painel/clientes"), { recursive: true });
+  fs.symlinkSync(o.dir, path.join(t.tenants, "painel/clientes"));
+  const s = t.sh("suspender-cliente.sh", ["escola-norte"]);
+  assert.strictEqual(s.status, 0, s.stderr);
+  assert.deepStrictEqual(fs.readdirSync(o.dir), ["arquivo-do-sistema"], "o root criou um arquivo na pasta de fora");
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-norte/estado"), "utf8").trim(), "suspenso");
+});
+
+test("S-R1: o cron dos pedidos não escreve o resultado por um link nem executa um pedido que é link", () => {
+  const t = setup();
+  const o = outside(t);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]).status, 0);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]).status, 0);
+  const q = path.join(t.tenants, "painel/pedidos");
+  // a real request, with a link where its result goes
+  fs.writeFileSync(path.join(q, "p1.json"), '{"acao":"suspender","cliente":"escola-norte","pedidoEm":"2026-12-03T00:00:00Z"}\n');
+  fs.symlinkSync(path.join(o.dir, "novo"), path.join(q, "p1.resultado"));
+  // a request that is a link to a file of the server that looks like one
+  const fake = path.join(o.dir, "pedido.json");
+  fs.writeFileSync(fake, '{"acao":"suspender","cliente":"escola-sul"}\n');
+  fs.symlinkSync(fake, path.join(q, "p2.json"));
+  const r = t.sh("processar-pedidos.sh");
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.ok(!fs.existsSync(path.join(o.dir, "novo")), "o resultado foi escrito fora do painel");
+  assert.ok(!isLink(path.join(q, "p1.resultado")), "o resultado continuou um link");
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(q, "p1.resultado"), "utf8")).ok, true);
+  assert.strictEqual(mode(path.join(q, "p1.resultado")), "600");
+  assert.match(fs.readFileSync(path.join(q, "p1.json"), "utf8"), /escola-norte/, "o pedido sumiu da lista do painel");
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-norte/estado"), "utf8").trim(), "suspenso");
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-sul/estado"), "utf8").trim(), "ativo", "executou um pedido que era link");
+  assert.ok(fs.existsSync(fake), "apagou o arquivo de fora");
 });
