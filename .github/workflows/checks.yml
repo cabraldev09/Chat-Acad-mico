@@ -38,6 +38,10 @@ jobs:
           npm run test:security
       - name: Bloqueio de publicação
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
+      - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
+        run: |
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          bash deploy/vps/pull-image.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js

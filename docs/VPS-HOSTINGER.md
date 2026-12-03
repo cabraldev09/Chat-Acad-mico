@@ -72,6 +72,37 @@ A `SEAL_KEY` separa as duas coisas.
   chave no cofre é obrigatória.
 - **Conferência:** ao subir, a API confere por amostra se todo segredo selado abre com alguma chave e, se algum não abrir, escreve um aviso
   no registro (só contagens, nenhum valor) e mostra o item "Segredos protegidos abrem" na Prontidão.
+## Imagem montada no GitHub (atualização rápida)
+
+**Como funciona.** A cada commit da `main`, o workflow **"Montar a imagem da API"** (`build-image.yml`) monta a imagem da API com o mesmo `Dockerfile` e
+o mesmo contexto que o servidor usa e a guarda no GitHub em `ghcr.io/<dono>/<repositório>-api:<commit completo>` (e `:main`). Ele **não publica nada**:
+a publicação continua só pela trava do rótulo `publicar` ("Atualizar a VPS"). Na hora de atualizar, o `update.sh` chama `deploy/vps/pull-image.sh`, que
+tenta baixar a imagem daquele commit, confere o commit (rótulo da imagem) e a arquitetura, e só então usa a imagem (`docker compose up -d --no-build`).
+O "Atualizar a VPS" espera até 10 minutos pela imagem do commit; se ela falhou, não existe ou demorou, segue sem ela.
+
+**Volta segura.** Se baixar a imagem falhar por qualquer motivo (pacote privado sem token, sem rede, imagem ainda não montada, mais de 5 minutos, commit
+ou arquitetura diferentes, ou a imagem baixada não subir), o servidor monta a imagem aqui, exatamente como antes. Nada é derrubado: a etiqueta da
+versão no ar só muda depois que a imagem foi conferida, e a imagem anterior (`chat-academico-api:prev`) continua guardada para o retorno automático.
+
+**Como saber o que foi usado.** No log da atualização (`/var/log/chat-academico-update.log`, ou a saída do "Atualizar a VPS"):
+- `imagem pronta: usando a imagem baixada do GitHub (abc1234)` e `no ar com a imagem baixada do GitHub`: usou a imagem pronta.
+- `imagem pronta: não usada (motivo); montando no servidor`: voltou para o build local; o motivo vem escrito.
+
+**Como desligar.** Ponha `IMAGE_PULL=off` em `/opt/chat-academico/deploy/vps/.imagem.env` (ou na variável de ambiente do `update.sh`). Para voltar, apague a linha.
+
+**O que o dono precisa fazer (um passo, escolha uma opção).** Sem nenhuma das duas, tudo continua funcionando, só que montando no servidor.
+1. **Pacote público (mais simples):** depois do primeiro "Montar a imagem da API" que terminar, abra GitHub › o perfil ou a organização › **Packages** ›
+   o pacote `<repositório>-api` › **Package settings** › **Change visibility** › Public. A imagem tem só o código do sistema, sem senhas (as chaves
+   ficam no `.env` do servidor), mas tornar público também expõe o código-fonte do backend: se o repositório precisa continuar privado, use a opção 2.
+2. **Pacote privado com token de leitura:** crie um token **classic** só com a permissão `read:packages` (Settings › Developer settings › Personal access
+   tokens › Tokens (classic)). No servidor, crie `/opt/chat-academico/deploy/vps/.imagem.env` (`chmod 600`) com as linhas `GHCR_TOKEN=...` e, se o
+   usuário do token não for o dono do repositório, `GHCR_USER=...`. Escreva o token direto no servidor (terminal da Hostinger), **nunca** no chat, em
+   código, em issue ou em log. Este arquivo não é o `.env` da API (esse entra no contêiner exposto à internet) e não vai para o Git. O token entra
+   por entrada padrão no `docker login --password-stdin`, nunca como argumento, e o servidor sai do login logo depois de baixar.
+   Se o pacote foi criado por um workflow, confira em **Package settings › Manage Actions access** que o repositório tem acesso de leitura.
+
+**Primeira vez.** A primeira atualização depois de esta mudança entrar ainda roda o `update.sh` antigo (monta no servidor); a imagem pronta passa a ser usada
+da seguinte em diante, e só se o "Montar a imagem da API" já tiver terminado para o commit.
 
 ## Trava de publicação (rótulo `publicar`)
 
