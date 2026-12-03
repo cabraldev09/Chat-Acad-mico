@@ -43,13 +43,35 @@ No fim ele mostra a linha para `deploy/vps/known_hosts`.
 2. **Vercel:** em `VITE_BACKEND_URL`, coloque `https://NOVO-ENDERECO/` (com a barra) e faça **Redeploy**.
 3. **Meta** (developers.facebook.com → WhatsApp → Configuração): na URL de retorno, use `https://NOVO-ENDERECO/webhooks/meta/<id da conexão>`.
 4. **Resend → Webhooks:** o endpoint passa a ser `https://NOVO-ENDERECO/webhooks/resend`.
-5. **Se o `JWT_SECRET` mudou, digite de novo no Chat as chaves salvas.** Elas são cifradas com o `JWT_SECRET` do servidor, então com
-   outro valor as do servidor antigo não abrem (os documentos das fichas também não). Usar o mesmo `JWT_SECRET` evita este passo:
+5. **Se o `JWT_SECRET` mudou (e não havia `SEAL_KEY`), digite de novo no Chat as chaves salvas.** Elas são cifradas com o `JWT_SECRET` do
+   servidor, então com outro valor as do servidor antigo não abrem (os documentos das fichas também não). Usar o mesmo `JWT_SECRET` (e a
+   mesma `SEAL_KEY`, se houver) evita este passo:
    - token, App Secret e Verify Token da conexão API Oficial;
    - chave e segredo do webhook do Resend;
    - chaves de IA;
    - senha de e-mail.
 6. **Contabo:** cancele a VPS antiga e o saldo em aberto.
+
+## Chave de proteção (`SEAL_KEY`)
+
+O que o sistema guarda cifrado no banco (chaves de IA, senha de e-mail, chaves da Efí e da Meta, credenciais das conexões, CPF de leads e
+propostas, dados da ficha de matrícula) e os documentos das fichas (pasta `fichas/` do volume) são protegidos com uma chave. Sem
+`SEAL_KEY`, essa chave sai do `JWT_SECRET`: trocar o `JWT_SECRET` (por exemplo, para derrubar todos os logins) faria tudo isso se perder.
+A `SEAL_KEY` separa as duas coisas.
+
+- **Gerar:** no seu computador, `openssl rand -hex 32` (64 caracteres). Nunca escreva a chave no chat, em issue ou em arquivo do GitHub.
+- **Onde pôr:** uma linha `SEAL_KEY=...` no `.env` do servidor (`/opt/chat-academico/deploy/vps/.env`) e a mesma chave num cofre de senhas,
+  fora do servidor, junto do `JWT_SECRET`. Depois rode "Reiniciar a API".
+- **O que muda sozinho:** com a `SEAL_KEY`, tudo que for gravado dali em diante usa a chave nova. O que já estava gravado continua abrindo
+  (o servidor tenta a `SEAL_KEY` e, se não abrir, a chave do `JWT_SECRET`) e a busca por CPF acha os dois tipos de registro. Nada quebra.
+- **Mover o que já existe para a chave nova (rotação):** passo a passo em `docs/MIGRACAO.md`, "Trocar a chave de proteção". Enquanto isso não
+  é feito, o `JWT_SECRET` ainda protege os dados antigos, e a Prontidão mostra "Chave de proteção própria" como recomendação.
+- **Se perder a chave:** os dados selados com ela **não abrem mais e não há como recuperar** (cifra AES-256-GCM). Valores que ainda estão na
+  chave antiga (`JWT_SECRET`) continuam abrindo. Para o resto: digite de novo as chaves de IA, e-mail, Efí e Meta e as conexões; o CPF dos
+  leads e propostas e os documentos das fichas precisam vir de um backup do banco e do volume que ainda tenham a chave. Por isso a cópia da
+  chave no cofre é obrigatória.
+- **Conferência:** ao subir, a API confere por amostra se todo segredo selado abre com alguma chave e, se algum não abrir, escreve um aviso
+  no registro (só contagens, nenhum valor) e mostra o item "Segredos protegidos abrem" na Prontidão.
 
 ## Trava de publicação (rótulo `publicar`)
 
@@ -90,9 +112,11 @@ O que avisa quando algo dá errado, e onde o aviso chega.
 | **Erros do servidor** (falha não tratada, erro de uma tarefa de fundo) | E-mail do **Sentry** para cada erro novo. | Crie uma conta em sentry.io (o plano gratuito basta), um projeto **Node.js**, copie o **DSN** e ponha `SENTRY_DSN=...` no `.env` do servidor (`/opt/chat-academico/deploy/vps/.env`). Depois rode "Reiniciar a API". |
 | **Envios sem confirmação** do WhatsApp e **mensagens da Meta** que falharam de vez | Aviso no **sino** da gestão, uma vez por dia para cada tipo, com a quantidade e o link para Configurações › Entregas e arquivos. | Nada: já vem ligado. |
 | **Backup** da noite, de hora em hora e o teste de restauração | Cada um avisa o **próprio** monitor de "ping" (início, sucesso e falha). Antes, o de hora em hora usava o mesmo da noite e escondia a falha dela. | Crie 3 checks no healthchecks.io (gratuito), com e-mail ou WhatsApp, e ponha no `.env`: `HEALTHCHECK_URL` (noite, diário), `HEALTHCHECK_URL_DB` (a cada hora) e `HEALTHCHECK_URL_RESTORE` (semanal). |
+| **Número QR que cai logo depois de o servidor subir** (uma atualização do WhatsApp Web pode quebrar a página que os números abrem) | Aviso no sino da gestão, uma vez por dia por número, sugerindo conferir a versão (`WWEBJS_WEB_VERSION`, `docs/WHATSAPP-NUMEROS.md`). | Nada: já vem ligado. |
 | **Número do WhatsApp fora do ar**, token vencendo, orçamento a 80% e 100%, envios pausados pela proteção | Aviso no sino da gestão (e e-mail para número fora do ar). | Nada: já vem ligado. Para o orçamento, defina os tetos em Configurações › Limites e orçamento. |
 
-A **Prontidão do sistema** (Configurações) mostra se o teto de gasto da IA e o aviso de erros (Sentry) estão ligados.
+A **Prontidão do sistema** (Configurações) mostra se o teto de gasto da IA e o aviso de erros (Sentry) estão ligados, se a chave de proteção própria
+(`SEAL_KEY`) está em uso, a memória do servidor e quantos números QR ela comporta (`WHATSAPP_MAX_QR`).
 
 Observação: o GitHub desliga workflows agendados de repositórios sem nenhuma atividade por 60 dias. Se isso acontecer, ele avisa por
 e-mail; reative em Actions › "Monitor da API" › Enable workflow.

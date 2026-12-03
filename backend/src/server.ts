@@ -62,6 +62,10 @@ const boot = async () => {
   persistAutomationTraces(sequelize);
   // keys saved before they were sealed are sealed now (once)
   import("./helpers/SecretSettings").then(m => m.sealStoredKeys()).then(n => { if (n) logger.info(`API keys sealed at rest: ${n}`); }).catch(err => logger.warn(`Sealing the API keys failed: ${err}`));
+  // was the pinned WhatsApp Web version (WWEBJS_WEB_VERSION) changed in this start? (the bell hint of a number that drops soon after)
+  import("./services/SystemServices/QrVersionAlert").then(m => m.recordWebVersion()).catch(() => undefined);
+  // by sample, does every sealed secret still open with a key of this server? (a warning with counts only; the same check is a Prontidão item)
+  import("./services/SystemServices/SealCheck").then(m => m.checkSealAtStart()).catch(() => undefined);
   server.listen(process.env.PORT, () => logger.info(`Server started on port: ${process.env.PORT}`));
 // Only one instance may own the WhatsApp sessions and the background workers
 whenLeader(() => {

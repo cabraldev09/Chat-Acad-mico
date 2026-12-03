@@ -8065,6 +8065,11 @@ const postMeta = (id, payload, secret, badSig) => {
       const keys = (ready.data.items || []).map(i => i.key);
       assert(ready.status === 200 && ["ai", "tutoria", "templates_allowed", "templates", "efi", "polos"].every(k => keys.includes(k)) && ready.data.items.every(i => i.label && i.detail && i.where), `readiness ${JSON.stringify(ready.data).slice(0, 300)}`);
       assert(ready.data.items.find(i => i.key === "templates").ok === false && ready.data.items.find(i => i.key === "efi").ok === false, "the readiness hides what is missing");
+      // the seal key and the memory of the server (R4, R3): the items exist, the sealed secrets open, the memory figures are numbers and nothing sealed leaks
+      assert(["seal_key", "seal_open", "memory", "max_qr"].every(k => keys.includes(k)), `the readiness misses the seal key and memory items: ${keys}`);
+      assert(ready.data.items.find(i => i.key === "seal_open").ok === true && ready.data.items.find(i => i.key === "seal_key").ok === false, "the readiness seal items are wrong without SEAL_KEY");
+      assert(ready.data.memory && ready.data.memory.totalMb > 0 && ready.data.memory.suggestedMaxQr >= 0 && ready.data.memory.configuredMaxQr > 0, `readiness memory ${JSON.stringify(ready.data.memory)}`);
+      assert(!/enc:v1:/.test(JSON.stringify(ready.data)), "the readiness shows a sealed value");
     });
     await test("affiliates: scoped to their consultant, portal without prices, material by audience, bonus once per enrolment", async () => {
       const mkU = async (name, email) => (await http.post("/users", { name, email, password: "senha123", role: "consultor" }, auth())).data;

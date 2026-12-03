@@ -513,7 +513,9 @@ r.get("/meta/costs", isAuth, isManager, MetaCosts.show);
 r.get("/meta/templates", isAuth, isManager, MetaTemplates.index);
 r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
   const { readiness } = await import("../services/SystemServices/Readiness");
-  return res.json({ items: await readiness() });
+  const { serverMemory } = await import("../services/SystemServices/ServerMemory");
+  // memory: the numbers behind the "Memória do servidor" items (null when they could not be read)
+  return res.json({ items: await readiness(), memory: await serverMemory().catch(() => null) });
 });
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {

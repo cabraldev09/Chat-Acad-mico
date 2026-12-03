@@ -67,7 +67,14 @@ class Whatsapp extends Model<Whatsapp> {
 
   @BeforeUpdate
   static trackState(instance: Whatsapp): void {
-    if (instance.changed("status")) instance.statusSince = new Date();
+    if (instance.changed("status")) {
+      instance.statusSince = new Date();
+      // a QR Code number that drops right after the server started: a hint to check the WhatsApp Web version (once a day per number)
+      if (instance.status === "DISCONNECTED") {
+        const previous = instance.previous("status") as string | undefined;
+        import("../services/SystemServices/QrVersionAlert").then(m => m.onQrDisconnected(instance, previous)).catch(() => undefined);
+      }
+    }
   }
 
   @Column
