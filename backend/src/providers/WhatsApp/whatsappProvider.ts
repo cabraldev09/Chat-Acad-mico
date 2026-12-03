@@ -63,6 +63,8 @@ export interface WhatsappProvider {
   sendRecording?(sessionId: number, chatId: string): Promise<void>;
   // groups this connection belongs to (used to pick which ones become conversations)
   listGroups?(sessionId: number): Promise<{ id: string; name: string; participants: number }[]>;
+  // how many private conversations of the phone had activity since `sinceSec` (seconds; 0 = all): the preview of the choice of the history
+  countChatsSince?(sessionId: number, sinceSec: number): Promise<number>;
   // walks over the existing conversations of the phone (most recent first), calling `onChat` for each one
   importChats?(
     sessionId: number,
@@ -118,7 +120,9 @@ const provider = process.env.WHATSAPP_PROVIDER || "wwebjs";
 const ALL_METHODS = [
   "init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "editMessage", "checkNumber", "getProfilePicUrl", "getChatPicUrl", "getAbout",
   "getContacts", "getPhoneNames", "sendSeen", "sendTyping", "sendRecording", "listGroups", "importChats", "sendPoll", "getGroupInfo", "getMessageAck",
-  "forwardMessage", "getMessageInfo", "getChatUnreadCount", "downloadMessageMedia", "sendReaction", "fetchChatMessages"
+  "forwardMessage", "getMessageInfo", "getChatUnreadCount", "downloadMessageMedia", "sendReaction", "fetchChatMessages",
+  // ESP-016: how many chats of the phone have a message since a date (the preview of the choice of the history)
+  "countChatsSince"
 ];
 const BASIC_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "fetchChatMessages"];
 // "fake": a provider that talks to nobody, only for the automated tests (Implementations/fake.ts); it does not exist outside NODE_ENV=test

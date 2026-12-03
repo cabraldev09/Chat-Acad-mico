@@ -185,7 +185,8 @@ const withSecret = { "x-internal-secret": SECRET };
     });
 
     await test("a cópia do histórico (linhas pela rede interna) grava as conversas pela API", async () => {
-      const r = await http.post(`/whatsapp/${waId}/import-history`, { perChat: 10 }, auth);
+      // ESP-016: nothing old is copied without a choice; the choice goes with the copy (saved and audited before it)
+      const r = await http.post(`/whatsapp/${waId}/import-history`, { perChat: 10, mode: "days", days: 7, aiReading: false }, auth);
       assert(r.status === 200 || r.status === 202, `cópia ${r.status} ${JSON.stringify(r.data)}`);
       await waitFor(() => fakeCalls().find(c => c.call === "importChats"), 15000, "importChats in the provider log");
       await waitFor(() => psql(DB, `SELECT count(*) FROM "Messages" WHERE id LIKE 'HIST_%'`) === "2", 20000, "history messages saved");

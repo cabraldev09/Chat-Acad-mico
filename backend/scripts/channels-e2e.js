@@ -4569,6 +4569,8 @@ const postMeta = (id, payload, secret, badSig) => {
         };
         (async () => {
           const conn = await Whatsapp.findByPk(${qr.id});
+          // the number chose to bring its history (ESP-016: with no choice nothing old is copied)
+          await conn.update({ historyMode: "days", historyDays: 90 });
           const report = await importHistory(conn, {});
           // the guard of the triggers too: even a "Novo contato" fired for the copied person does not run on the copied conversation
           const copied = await Contact.findOne({ where: { number: "5511933330101" } });
@@ -6777,7 +6779,8 @@ const postMeta = (id, payload, secret, badSig) => {
       await inboundCloud(beto.from, "wamid.nps-b1", "3");
       await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${beto.leadId} AND status='answered'`) === "3", 8000, "the score of Beto");
       await waitFor(() => /Detrator NPS/.test(labelsOf(beto.leadId)), 8000, "the detractor label");
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${beto.leadId} AND userId=${tutorR.id} AND title LIKE '%nota 3%'`)) === 1, "no task for the tutor about the detractor");
+      // the label comes first and the task right after it (Nps.ts): waiting for the label alone left the task a few milliseconds away
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${beto.leadId} AND userId=${tutorR.id} AND title LIKE '%nota 3%'`)) === 1, 8000, "no task for the tutor about the detractor");
       // a second bare number does not change the answer
       await inboundCloud(beto.from, "wamid.nps-b2", "10");
       await new Promise(r => setTimeout(r, 1500));
@@ -10039,7 +10042,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const u = (await http.post("/users", { name: "Consultora Leitura", email: "leitura@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
       const qr = (await http.post("/whatsapp", { name: "WhatsApp da Leitura", channel: "whatsapp", ownerId: u.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW(), historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const copied = (name, number, lines) => {
         const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
         const t = sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, closedAt, createdAt, updatedAt) VALUES ('closed', ${c}, ${qr.id}, ${u.id}, 0, false, 'sales', true, 'x', NOW() - INTERVAL '3 days', NOW(), NOW() - INTERVAL '10 days', NOW() - INTERVAL '3 days') RETURNING id`).split("\n")[0];
@@ -10204,7 +10208,8 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
       const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Fatos", channel: "whatsapp", ownerId: u.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW(), historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       // a copied conversation: the messages one minute apart, starting `days` ago; [fromMe, body, mediaType]
       const copied = (name, number, days, lines, opts = {}) => {
@@ -10321,7 +10326,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const c1 = await mk("Consultora Trinta", "trinta1@x.com");
       const c2 = await mk("Consultor Oficial", "trinta2@x.com");
       const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Trinta Dias", channel: "whatsapp", ownerId: c1.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() - INTERVAL '40 days' WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() - INTERVAL '40 days', historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const official = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Oficial dos Trinta Dias', 'CONNECTED', 'whatsapp_cloud', false, NOW() - INTERVAL '60 days', NOW()) RETURNING id`).split("\n")[0];
       // a conversation: [fromMe, body, author, media]; the messages one minute apart, starting `hoursAgo` hours ago
       const conv = (name, number, whatsappId, hoursAgo, lines, opts = {}) => {

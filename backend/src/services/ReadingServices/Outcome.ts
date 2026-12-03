@@ -4,6 +4,7 @@ import sequelize from "../../database";
 import { portable } from "../../helpers/sqlDialect";
 import ConversationReading from "../../models/ConversationReading";
 import { OutcomeAnswer, WORKED, outcomeIdeas } from "./Kinds";
+import { COPIED } from "./ImportedLeads";
 
 // WHY IT SOLD AND WHY IT WAS LOST: the conversation of each lead that enrolled or was lost in the last days is read once (cheaply) and leaves
 // only codes (the reason, the objections, what helped, what was missing). The statistics count the codes; the ideas come from the counts.
@@ -13,9 +14,13 @@ const rows = async (sql: string, replacements: Record<string, any>): Promise<any
 const DAYS = Number(process.env.READING_OUTCOME_DAYS || 30);
 
 // the leads that ended (enrolled or lost) in the last days, with their latest private conversation that has a real exchange
+// (ESP-016: a conversation copied from a phone only when the choice of that number says the AI reads its history, as in ImportedLeads;
+// a conversation of no number, such as the web chat, is not a copy)
 export const outcomeCandidates = async (limit = 300): Promise<any[]> =>
-  rows(`SELECT l.id AS leadId, l.ownerId AS userId, l.poloId, (SELECT t.id FROM Tickets t WHERE t.contactId = l.contactId AND t.isGroup = false
-        AND (SELECT COUNT(*) FROM Messages m WHERE m.ticketId = t.id) >= 4 ORDER BY t.lastMessageAt DESC LIMIT 1) AS ticketId
+  rows(`SELECT l.id AS leadId, l.ownerId AS userId, l.poloId, (SELECT t.id FROM Tickets t LEFT JOIN Whatsapps w ON w.id = t.whatsappId
+        WHERE t.contactId = l.contactId AND t.isGroup = false
+        AND (SELECT COUNT(*) FROM Messages m WHERE m.ticketId = t.id) >= 4
+        AND (NOT COALESCE(${COPIED}, false) OR COALESCE(w.historyAiReading, false) = true) ORDER BY t.lastMessageAt DESC LIMIT 1) AS ticketId
       FROM Leads l WHERE l.isHistorical = false AND l.contactId IS NOT NULL
         AND ((l.wonAt IS NOT NULL AND l.wonAt > :since) OR (l.lostAt IS NOT NULL AND l.lostAt > :since))
         AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'resultado' AND r.leadId = l.id)

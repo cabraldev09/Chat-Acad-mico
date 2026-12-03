@@ -1,6 +1,6 @@
-# Rotas da API (654)
+# Rotas da API (657)
 
-Públicas: 41 · logado (qualquer perfil): 344 · gestão: 191 · admin: 58 · internas (porta interna, só com o segredo): 8
+Públicas: 41 · logado (qualquer perfil): 347 · gestão: 191 · admin: 58 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -317,6 +317,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /whatsapp/mine → canConnectOwnQr
 - PUT /whatsapp/:whatsappId → canManageWhatsapp
 - POST /whatsapp/:whatsappId/import-history → canManageWhatsapp
+- PUT /whatsapp/:whatsappId/history-choice → canManageWhatsapp
 - POST /whatsappsession/:whatsappId → canManageWhatsapp
 - PUT /whatsappsession/:whatsappId → canManageWhatsapp
 - DELETE /whatsappsession/:whatsappId → canManageWhatsapp

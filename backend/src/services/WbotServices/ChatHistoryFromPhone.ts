@@ -4,6 +4,7 @@ import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import { logger } from "../../utils/logger";
 import { copyEnabled, importHistory, isHistoryRunning } from "./ImportHistoryService";
+import { copyWindowOf } from "./HistoryChoice";
 
 // One conversation of a QR Code number, copied from the phone on demand (silently, as history; nothing rings):
 //  - "first": a contact opened by hand (the "+" of Conversas) brings its latest messages, so the conversation does not start empty;
@@ -36,8 +37,10 @@ export const mayHaveOlder = async (ticketId: number): Promise<boolean> => {
   const ticket = await Ticket.findByPk(ticketId, { attributes: ["id", "whatsappId"] });
   if (!ticket || !ticket.whatsappId) return false;
   if (!(await copyEnabled())) return false;
-  const connection = await Whatsapp.findByPk(ticket.whatsappId, { attributes: ["id", "channel", "status"] });
+  const connection = await Whatsapp.findByPk(ticket.whatsappId, { attributes: ["id", "channel", "status", "historyMode", "historyDays"] });
   if (!connection || connection.channel !== "whatsapp" || connection.status !== "CONNECTED") return false;
+  // a number that brings only new messages (or chose nothing yet) has nothing older to bring from the phone (ESP-016)
+  if (copyWindowOf(connection) === null) return false;
   return (await Message.count({ where: { ticketId } })) < MAX;
 };
 
@@ -54,6 +57,7 @@ export const copyChatFromPhone = async (ticketId: number, mode: "first" | "older
   const connection = await Whatsapp.findByPk(ticket.whatsappId);
   // only WhatsApp by QR Code keeps the phone's history; the official API has no history to read
   if (!connection || connection.channel !== "whatsapp" || connection.status !== "CONNECTED" || isHistoryRunning(connection.id)) return 0;
+  if (copyWindowOf(connection) === null) return 0;
   const contact = await Contact.findByPk(ticket.contactId, { attributes: ["id", "number", "isGroup"] });
   const chatId = contact ? chatIdOfContact(contact) : null;
   if (!chatId) return 0;

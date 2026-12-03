@@ -1136,6 +1136,16 @@ const fillPictures = async (wbot: Session, chats: any[]): Promise<void> => {
   });
 };
 
+// the preview of the choice of the history (ESP-016): the private chats of the phone with activity in the period, without reading any message
+const countChatsSince = async (sessionId: number, sinceSec: number): Promise<number> => {
+  const chats: any[] = await withTimeout(getWbot(sessionId).getChats(), 60000);
+  return chats.filter(chat => {
+    const id = chat.id._serialized;
+    if (id.includes("@broadcast") || chat.id.server === "newsletter" || chat.isGroup) return false;
+    return !sinceSec || (chat.timestamp || 0) >= sinceSec;
+  }).length;
+};
+
 const importChats = async (
   sessionId: number,
   options: HistoryOptions,
@@ -2159,6 +2169,7 @@ export const WhatsappWebJsProvider: WhatsappProvider = {
   sendRecording,
   listGroups,
   importChats,
+  countChatsSince,
   sendPoll,
   getGroupInfo,
   getMessageAck,

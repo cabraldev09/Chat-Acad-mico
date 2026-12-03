@@ -144,6 +144,25 @@ class Whatsapp extends Model<Whatsapp> {
   @Column(DataType.TEXT)
   historyReport: string;
 
+  // ESP-016: what this number brings from the phone (services/WbotServices/HistoryChoice): null = nobody chose yet (nothing old is copied),
+  // "none" = only the new messages, "days" = the conversations of the last `historyDays` days (0 = everything the phone gives)
+  @Column(DataType.STRING(10))
+  historyMode: string;
+
+  @Column
+  historyDays: number;
+
+  // whether the AI reads the conversations copied from this phone (the administrator's switch of the readings still decides above it)
+  @Default(false)
+  @Column
+  historyAiReading: boolean;
+
+  @Column
+  historyChoiceBy: number;
+
+  @Column
+  historyChoiceAt: Date;
+
   @BelongsTo(() => User, "ownerId")
   owner: User;
 
