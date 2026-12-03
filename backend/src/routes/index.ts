@@ -1,5 +1,6 @@
 import operationsRoutes from "./operationsRoutes";
 import dataRetentionRoutes from "./dataRetentionRoutes";
+import captureRoutes from "./captureRoutes";
 import catalogRoutes from "./catalogRoutes";
 import { Router } from "express";
 
@@ -38,6 +39,7 @@ routes.delete("/client-errors", isAuth, isAdmin, ClientErrors.clear);
 
 routes.use(operationsRoutes);
 routes.use(dataRetentionRoutes);
+routes.use(captureRoutes);
 routes.use(catalogRoutes);
 routes.use(analysisRoutes);
 

@@ -79,3 +79,19 @@ export const globalRoom = async (tokens: number, estimatedUsd: number): Promise<
   }
   return true;
 };
+
+// The same caps with a reservation, for the calls of the system that do not go through an agent and may run many at a time (the embeddings
+// of the knowledge base): the room is checked and held under the same lock as the agents, so two calls at once never pass the cap
+// together. The reservation has no agent (agentId 0: the per-agent caps never count it) and is released when the call ends.
+export const withGlobalReservation = async <T>(tokens: number, estimatedUsd: number, call: () => Promise<T>): Promise<T> => {
+  const reservation = await sequelize.transaction(async transaction => {
+    if (sequelize.getDialect() === "postgres") await sequelize.query("SELECT pg_advisory_xact_lock(918273)", { transaction });
+    if (!(await globalRoom(tokens, estimatedUsd))) throw new Error("ERR_AI_TOKEN_CAP");
+    return Reservation.create({ agentId: 0, tokens, estimatedUsd, expiresAt: dayBounds().end } as any, { transaction });
+  });
+  try {
+    return await call();
+  } finally {
+    await reservation.destroy().catch(() => undefined);
+  }
+};

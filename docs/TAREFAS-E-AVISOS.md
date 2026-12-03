@@ -26,6 +26,36 @@
     ao funil, apaga a sugestão e fecha a tarefa. A leitura nunca matricula ninguém.
   - Quando uma tarefa muda de mãos (a varredura de 5 min ou a gestão), a nova pessoa recebe o aviso e o lembrete volta a valer para ela.
 
+## Retenção: alunos em risco (previsão de evasão)
+
+Na tela **Retenção** (`/crm/retencao`), aba "Risco de evasão", a lista **Alunos em risco** dá a cada aluno matriculado uma nota de 0 a 100
+(`backend/src/services/RetentionServices/Risk.ts`). A nota é feita por regras, sem IA. Os pesos ficam todos na constante `RISK_RULES`:
+
+| Sinal | De onde vem | Conta quando | Pontos |
+|---|---|---|---|
+| Portal do aluno | `Students.lastLoginAt` (a ativação conta como a primeira entrada) | 15 dias ou mais sem entrar | 20 |
+| Mensagem sem resposta | `Messages` das conversas do contato | o aluno escreveu por último e ninguém respondeu em 24 h | 25 |
+| Cobrança vencida | `Payments` pendente ou expirada, vencida e sem pagamento depois | 1 dia ou mais de atraso | 25 |
+| Satisfação | `NpsSurveys` respondida nos últimos 120 dias | nota 6 ou menos | 20 |
+| Ambientação parada | `Leads.onboardingStatus` pendente ou iniciada | 14 dias ou mais depois da matrícula | 15 |
+| Sem contato do tutor | mensagem do tutor ao aluno ou contato registrado em Retenção | 30 dias ou mais (sem contato: desde a matrícula) | 15 |
+
+- A soma para em 100. Nota 70 ou mais é **alta**, 40 a 69 é **atenção**. A lista vem da nota mais alta para a mais baixa, com cada
+  motivo em uma frase curta, e só mostra quem tem algum sinal.
+- **Mensagem pronta:** um texto fixo para cada motivo principal, com o primeiro nome, uma pergunta só, sem emoji e sem prometer valor,
+  prazo ou desconto. Dá para copiar ou enviar pelo WhatsApp (com confirmação; usa o mesmo envio da mensagem de retenção).
+- **Criar tarefa para o tutor:** cria uma tarefa `retention` para o tutor do aluno (`onboardingTutorId`) com `ensureTask` e a chave
+  `risk-score:<lead>:<dia>`. Se já houver uma aberta, nada é criado (`POST /retention/risk-score/:leadId/task` responde `created: false`).
+  Aluno sem tutor: `ERR_RISK_NO_TUTOR`.
+- **Rodada diária** (`workers/RiskTasks.ts`): uma vez por dia, a partir das 7 h no fuso da empresa, cria a tarefa para cada aluno com
+  nota igual ou acima de `risk_auto_task_threshold` (padrão 70; 0 desliga), nunca repetindo uma aberta. A nota é ajustada em Retenção →
+  "Ajustar" da aba de risco. O dia rodado fica em `risk_auto_task_last_run`.
+- **Quem vê:** o mesmo da Retenção: a administração (todos os polos) e a coordenação acadêmica (só os seus polos), com filtros por polo e
+  por tutor (`GET /retention/risk-score?poloId=&tutorId=`). O tutor não abre a tela de Retenção; ele recebe as tarefas.
+- A lista antiga "Alunos sem notícias" (dias sem escrever, etiqueta "Risco de evasão") continua na mesma aba, abaixo.
+- Testes: `backend/tests/channels/retention-risk.test.ts` (a nota e os textos) e o cenário "alunos em risco" em
+  `backend/scripts/analytics-e2e.js` (permissões, escopo por polo, tarefa sem repetir e a rodada diária).
+
 ## Central de avisos (`Notifications`)
 - **Onde aparece:** cada aviso fica para a pessoa até ser lido (o sino, aba "Avisos") e também chega na hora (`notification`, só para a própria pessoa).
 - **Sem repetição:** a `dedupeKey` impede o mesmo aviso duas vezes. A limpeza noturna apaga os lidos depois de 30 dias e qualquer um depois de 90.

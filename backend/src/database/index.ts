@@ -1,4 +1,6 @@
 import WebhookDelivery from "../models/WebhookDelivery";
+import MetaConversionEvent from "../models/MetaConversionEvent";
+import LeadMagnetSubmission from "../models/LeadMagnetSubmission";
 import { transactionContext } from "../helpers/TransactionContext";
 import { Sequelize } from "sequelize-typescript";
 import User from "../models/User";
@@ -71,6 +73,7 @@ import AiAgentRevision from "../models/AiAgentRevision";
 import Polo from "../models/Polo";
 import PoloMember from "../models/PoloMember";
 import PoloCoverage from "../models/PoloCoverage";
+import PoloCourseOffer from "../models/PoloCourseOffer";
 import Goal from "../models/Goal";
 import GoalMember from "../models/GoalMember";
 import GoalPolo from "../models/GoalPolo";
@@ -117,6 +120,8 @@ import DataPurgeRun from "../models/DataPurgeRun";
 const models = [
   CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
   WebhookDelivery,
+  MetaConversionEvent,
+  LeadMagnetSubmission,
   User,
   Contact,
   Ticket,
@@ -187,6 +192,7 @@ const models = [
   Polo,
   PoloMember,
   PoloCoverage,
+  PoloCourseOffer,
   Goal,
   GoalMember,
   GoalPolo,

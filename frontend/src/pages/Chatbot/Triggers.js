@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, MenuItem, Paper, Switch, TextField, Tooltip, Typography, makeStyles } from "@material-ui/core";
+import { Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, MenuItem, Paper, Switch, TextField, Tooltip, Typography, makeStyles } from "@material-ui/core";
 import { Pencil, Plus, Trash2, Zap } from "lucide-react";
 
 import ConfirmationModal from "../../components/ConfirmationModal";
@@ -14,9 +14,23 @@ const useStyles = makeStyles((theme) => ({
   row: { display: "grid", gridTemplateColumns: "70px minmax(140px,1.2fr) minmax(180px,1.4fr) minmax(160px,1.2fr) 90px 80px", gap: 12, alignItems: "center", padding: "12px 16px", borderTop: theme.border.divider, fontSize: 14, [theme.breakpoints.down("sm")]: { gridTemplateColumns: "1fr auto", rowGap: 4 } },
   hint: { fontSize: 12.5, color: theme.palette.text.secondary },
   empty: { textAlign: "center", color: theme.palette.text.secondary, padding: theme.spacing(5, 2) },
+  days: { display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 4px" },
+  fieldLabel: { fontSize: 12.5, color: theme.palette.text.secondary, marginTop: 8 },
 }));
 
+const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+// required parts of a trigger: no "(opcional)" in the label
+const REQUIRED_KINDS = ["choice", "date", "time", "weekdays"];
+
+// "Toda semana (Seg, Qua) às 09:00" / "Em 07/12/2026 às 09:00"
+const scheduleText = (c) => {
+  if (!c || !c.time) return "";
+  if (c.mode === "weekly") return `Toda semana (${(c.weekdays || []).map((d) => WEEKDAYS[d]).join(", ")}) às ${c.time}`;
+  return c.date ? `Em ${c.date.split("-").reverse().join("/")} às ${c.time}` : "";
+};
+
 const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }) => {
+  const classes = useStyles();
   const [f, setF] = useState({ name: "", event: "", flowId: "", config: {} });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -24,6 +38,13 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
     setF(trigger ? { name: trigger.name, event: trigger.event, flowId: trigger.flowId || "", config: trigger.config || {} } : { name: "", event: "", flowId: "", config: {} });
   }, [open, trigger]);
   const event = events.find((e) => e.key === f.event);
+  // a filter that depends on another one ("Dia" only when it runs once) follows its value, or the default of that filter
+  const valueOf = (key) => {
+    const def = event && (event.filters || []).find((x) => x.key === key);
+    const v = f.config[key];
+    return v === undefined || v === null || v === "" ? (def && def.defaultValue) || "" : v;
+  };
+  const visible = (flt) => !flt.showWhen || flt.showWhen.values.includes(String(valueOf(flt.showWhen.key)));
   const save = async () => {
     setBusy(true);
     try {
@@ -52,16 +73,39 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             )),
           ], [])}
         </TextField>
-        {event && (event.filters || []).map((flt) => (
-          flt.kind === "text" ? (
-            <TextField key={flt.key} fullWidth size="small" variant="outlined" margin="dense" label={`${flt.label} (opcional)`} value={f.config[flt.key] || ""} onChange={(e) => setF({ ...f, config: { ...f.config, [flt.key]: e.target.value } })} InputLabelProps={{ shrink: true }} />
-          ) : (
-            <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={`${flt.label} (opcional)`} value={f.config[flt.key] || ""} onChange={(e) => setF({ ...f, config: { ...f.config, [flt.key]: e.target.value } })} InputLabelProps={{ shrink: true }}>
+        {event && event.available && event.note && <div className={classes.fieldLabel}>{event.note}</div>}
+        {event && (event.filters || []).filter(visible).map((flt) => {
+          const label = REQUIRED_KINDS.includes(flt.kind) ? flt.label : `${flt.label} (opcional)`;
+          const set = (value) => setF({ ...f, config: { ...f.config, [flt.key]: value } });
+          if (flt.kind === "text") return <TextField key={flt.key} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
+          if (flt.kind === "date" || flt.kind === "time") return <TextField key={flt.key} type={flt.kind} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
+          if (flt.kind === "choice") {
+            return (
+              <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={valueOf(flt.key)} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
+                {(flt.options || []).map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
+              </TextField>
+            );
+          }
+          if (flt.kind === "weekdays") {
+            const days = Array.isArray(f.config[flt.key]) ? f.config[flt.key] : [];
+            const toggle = (d) => set(days.includes(d) ? days.filter((x) => x !== d) : [...days, d].sort());
+            return (
+              <div key={flt.key}>
+                <div className={classes.fieldLabel}>{label}</div>
+                <div className={classes.days} role="group" aria-label={label}>
+                  {WEEKDAYS.map((name, d) => <Chip key={name} label={name} clickable color={days.includes(d) ? "primary" : "default"} variant={days.includes(d) ? "default" : "outlined"} onClick={() => toggle(d)} aria-pressed={days.includes(d)} />)}
+                </div>
+              </div>
+            );
+          }
+          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos }[flt.kind] || [];
+          return (
+            <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
               <MenuItem value="">Qualquer</MenuItem>
-              {(flt.kind === "stage" ? lists.stages : flt.kind === "tag" ? lists.tags : lists.users).map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
+              {options.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
             </TextField>
-          )
-        ))}
+          );
+        })}
         <TextField select fullWidth size="small" variant="outlined" margin="dense" label="Executar o fluxo" value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
           {flows.map((fl) => <MenuItem key={fl.id} value={fl.id}>{fl.name}{fl.status !== "published" ? " (rascunho: publique para valer)" : ""}</MenuItem>)}
         </TextField>
@@ -79,7 +123,7 @@ const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
   const [events, setEvents] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], users: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [] });
   const [edit, setEdit] = useState(null); // null | {} (new) | trigger
   const [del, setDel] = useState(null);
 
@@ -90,6 +134,8 @@ const Triggers = ({ flows }) => {
     api.get("/lead-stages").then(({ data }) => setLists((l) => ({ ...l, stages: data }))).catch(() => undefined);
     api.get("/tags").then(({ data }) => setLists((l) => ({ ...l, tags: Array.isArray(data) ? data : data.tags || [] }))).catch(() => undefined);
     fetchAllUsersPage().then(({ data }) => setLists((l) => ({ ...l, users: data.users || [] }))).catch(() => undefined);
+    api.get("/courses").then(({ data }) => setLists((l) => ({ ...l, courses: (Array.isArray(data) ? data : []).filter((c) => c.active !== false) }))).catch(() => undefined);
+    api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: (Array.isArray(data) ? data : (data && data.polos) || []).filter((p) => p.active !== false) }))).catch(() => undefined);
   }, [load]);
 
   const toggle = async (t) => { try { await api.put(`/automation-triggers/${t.id}`, { active: !t.active }); load(); } catch (e) { toastError(e); } };
@@ -97,16 +143,17 @@ const Triggers = ({ flows }) => {
 
   return (
     <>
-      <div className={classes.intro}>Um gatilho liga um acontecimento do sistema a um fluxo: quando um novo contato chega, uma etiqueta é colocada, o lead muda de etapa ou a matrícula é confirmada, o fluxo escolhido roda sozinho na conversa da pessoa.</div>
+      <div className={classes.intro}>Um gatilho liga um acontecimento do sistema a um fluxo: quando um novo contato chega, uma etiqueta é colocada, o lead muda de etapa, a matrícula é confirmada ou chega o dia e a hora marcados, o fluxo escolhido roda sozinho na conversa da pessoa.</div>
       <div style={{ marginBottom: 12 }}><Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setEdit({})}>Novo gatilho</Button></div>
       <Paper variant="outlined" style={{ borderRadius: 16, overflow: "hidden" }}>
         <div className={classes.head}><span>Ativo</span><span>Nome</span><span>Quando isso acontece</span><span>Executar o fluxo</span><span>Execuções</span><span /></div>
+        {rows === null && <div className={classes.empty}>Carregando gatilhos...</div>}
         {rows && rows.length === 0 && <div className={classes.empty}><Zap size={32} style={{ opacity: 0.6 }} /><div style={{ fontWeight: 700, margin: "6px 0 2px" }}>Nenhum gatilho ainda</div>Crie o primeiro, por exemplo “Novo contato → Boas-vindas”.</div>}
         {(rows || []).map((t) => (
           <div key={t.id} className={classes.row}>
             <span><Switch size="small" color="primary" checked={t.active} onChange={() => toggle(t)} inputProps={{ "aria-label": "Ativar ou pausar" }} /></span>
             <span style={{ fontWeight: 600 }}>{t.name}</span>
-            <span>{t.eventLabel}</span>
+            <span>{t.eventLabel}{t.event === "datetime" && scheduleText(t.config) && <span className={classes.hint} style={{ display: "block" }}>{scheduleText(t.config)}</span>}</span>
             <span>{t.flowName ? <>{t.flowName}{!t.flowPublished && <Typography component="span" className={classes.hint}> · rascunho</Typography>}</> : <span className={classes.hint}>sem fluxo</span>}</span>
             <span className={classes.hint} title={t.lastRunAt ? `Última vez: ${new Date(t.lastRunAt).toLocaleString("pt-BR")}` : "Ainda não rodou"}>{t.runCount}</span>
             <span style={{ display: "flex" }}>

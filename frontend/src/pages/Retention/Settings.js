@@ -136,7 +136,14 @@ export const RiskBlock = ({ c, setC, save, bare }) => {
       <Typography className={classes.hint} gutterBottom>Aluno matriculado que não escreve há esse tempo entra em risco.</Typography>
       <div className={classes.row}>
         <TextField size="small" variant="outlined" type="number" label="Dias sem notícias" value={c.risk.days} onChange={(e) => setC({ ...c, risk: { ...c.risk, days: e.target.value } })} onBlur={() => save({ risk: { days: c.risk.days } })} style={{ width: 170 }} />
+        {c.risk.autoTaskThreshold !== undefined && (
+          <TextField size="small" variant="outlined" type="number" label="Tarefa automática a partir da nota" inputProps={{ min: 0, max: 100 }}
+            value={c.risk.autoTaskThreshold} onChange={(e) => setC({ ...c, risk: { ...c.risk, autoTaskThreshold: e.target.value } })}
+            onBlur={() => save({ risk: { autoTaskThreshold: c.risk.autoTaskThreshold === "" ? 0 : Number(c.risk.autoTaskThreshold) } })}
+            style={{ width: 260, maxWidth: "100%" }} />
+        )}
       </div>
+      {c.risk.autoTaskThreshold !== undefined && <Typography className={classes.hint} style={{ marginTop: 4 }}>Uma vez por dia, o tutor recebe uma tarefa para cada aluno com essa nota de risco ou mais (lista “Alunos em risco”). 0 desliga.</Typography>}
       <div className={classes.preview} style={{ marginTop: 8 }}>
         <TextField fullWidth multiline rows={3} size="small" variant="outlined" label="Mensagem de retenção (use {{nome}})" value={c.risk.message} onChange={(e) => setC({ ...c, risk: { ...c.risk, message: e.target.value } })} onBlur={() => save({ risk: { message: c.risk.message } })} />
         <div><div className={classes.hint} style={{ marginBottom: 6 }}>Como o aluno recebe</div><WhatsPreview text={c.risk.message} /></div>

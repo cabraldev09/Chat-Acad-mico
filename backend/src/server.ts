@@ -14,6 +14,7 @@ import { startScheduler } from "./workers/Scheduler";
 import { startMetaWebhookQueue } from "./services/ChannelServices/MetaWebhookQueue";
 import { startConsultantReview } from "./workers/ConsultantReview";
 import { startTutoringAudit } from "./workers/TutoringAudit";
+import { startRiskTasks } from "./workers/RiskTasks";
 import { startConversationReading } from "./workers/ConversationReading";
 import { startCampaignRunner } from "./workers/CampaignRunner";
 import { startCrmReminders } from "./workers/CrmReminders";
@@ -34,12 +35,15 @@ import { startProfilePicSync } from "./workers/ProfilePicSync";
 import { startPhoneNamesSync } from "./workers/PhoneNamesSync";
 import { startAckReconciler } from "./workers/AckReconciler";
 import { startPaymentPoller } from "./workers/PaymentPoller";
+import { startMetaConversions } from "./workers/MetaConversions";
 import { startOnboardingSla } from "./workers/OnboardingSla";
 import { startTaskSweep } from "./workers/TaskSweep";
 import { startChatbotReminder } from "./workers/ChatbotReminder";
 import { startOutboundWorker } from "./workers/OutboundWorker";
 import { startFlowRunner } from "./workers/FlowRunner";
 import { startCadences } from "./workers/Cadences";
+import { startFlowSchedules } from "./workers/FlowSchedules";
+import { startKbEmbeddings } from "./workers/KbEmbeddings";
 import { loadAppTz } from "./helpers/AppTime";
 import { loadInstitution } from "./helpers/Institution";
 import { whenLeader } from "./helpers/SingleInstance";
@@ -82,6 +86,7 @@ whenLeader(() => {
   startWeeklyCoaching();
   startConsultantReview();
   startTutoringAudit();
+  startRiskTasks();
   startConversationReading();
   startDataRetention();
   startHumanTranscription();
@@ -91,12 +96,15 @@ whenLeader(() => {
   startAckReconciler();
   startUnreadReconciler();
   startPaymentPoller();
+  startMetaConversions();
   startOnboardingSla();
   startTaskSweep();
   startChatbotReminder();
   startFlowRunner();
   startOutboundWorker();
   startCadences();
+  startFlowSchedules();
+  startKbEmbeddings();
   // the polos and goals of the spreadsheet are loaded once, so the goals screen is never empty
   import("./services/GoalServices/SeedPoloGoals").then(async ({ seedPoloGoals, seedGoal20271 }) => { await seedPoloGoals(); await seedGoal20271(); }).catch(() => undefined)
     // the cities come after the polos exist
