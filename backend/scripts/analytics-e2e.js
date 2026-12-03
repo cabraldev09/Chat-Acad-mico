@@ -1853,7 +1853,96 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the coordination reads it too (only its polos)
       const c = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(coord));
       assert(c.status === 200 && !c.data.byPolo.some(p => p.key === "none"), `coordination ${c.status} ${JSON.stringify(c.data.byPolo)}`);
+
+      // the WhatsApp tab: the Meta sends of the official number in the period by polo (the polo of the lead of the conversation) and by number,
+      // only what was sent (a failed send and a send by QR Code do not count), the free answers of this month and the conversations of an ad
+      const official = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Oficial Custo ${month}', 'CONNECTED', 'whatsapp_cloud', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const contactOf = (leadId, n) => {
+        const contactId = sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('Custo WA ${n}', '55691${Math.floor(Math.random() * 90000000 + 10000000)}', '', false, 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`UPDATE Leads SET contactId=${contactId} WHERE id=${leadId}`);
+        return contactId;
+      };
+      const ca = contactOf(a1, "A1"), cb = contactOf(b2, "B2");
+      const delivery = (key, contactId, usd, { status = "sent", channel = "whatsapp_cloud", category = "MARKETING", when = `'${month}-12T15:00:00Z'` } = {}) =>
+        sql(`INSERT INTO OutboundDeliveries (key, contactId, whatsappId, channel, status, category, estimatedUsd, createdAt, updatedAt)
+          VALUES ('cpe-wa-${key}-${month}', ${contactId}, ${official}, '${channel}', '${status}', '${category}', ${usd}, ${when}, NOW())`);
+      delivery("a1", ca, 0.1);
+      delivery("a2", ca, 0.1);
+      delivery("b1", cb, 0.05, { status: "uncertain" });
+      delivery("failed", ca, 1, { status: "failed" });
+      delivery("qr", ca, 1, { channel: "whatsapp" });
+      // a free answer of this month (out of the period on screen): the number has one less
+      delivery("service-now", ca, 0, { category: "SERVICE", when: "NOW()" });
+      sql(`UPDATE Leads SET adAt='${month}-10T15:00:00Z' WHERE id IN (${a1}, ${b2})`);
+      const r3 = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(admin));
+      const wa = r3.data.whatsapp;
+      assert(r3.status === 200 && wa && wa.messages === 3 && wa.brl === 1.35 && wa.fromAds === 2 && wa.rate === 5.4, `whatsapp total ${JSON.stringify(wa)}`);
+      const waA = wa.byPolo.find(p => p.key === String(polA));
+      const waB = wa.byPolo.find(p => p.key === String(polB));
+      assert(waA && waA.messages === 2 && waA.brl === 1.08 && waA.fromAds === 1, `whatsapp polo A ${JSON.stringify(waA)}`);
+      assert(waB && waB.messages === 1 && waB.brl === 0.27 && waB.fromAds === 1, `whatsapp polo B ${JSON.stringify(waB)}`);
+      const num = wa.byNumber.find(n => n.whatsappId === Number(official));
+      assert(num && num.messages === 3 && num.brl === 1.35 && num.freeAnswersLeft === 999, `whatsapp number ${JSON.stringify(num)}`);
+      // the coordination: only its polos
+      const c2 = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(coord));
+      assert(c2.status === 200 && c2.data.whatsapp && !c2.data.whatsapp.byPolo.some(p => p.key === "none"), `whatsapp coordination ${c2.status} ${JSON.stringify(c2.data.whatsapp)}`);
+      const coordPolos = sql(`SELECT COALESCE(string_agg(poloId::text, ','), '') FROM PoloMembers WHERE userId=${ids.coord}`).split(",").filter(Boolean);
+      assert(c2.data.whatsapp.byPolo.every(p => coordPolos.includes(p.key)), `whatsapp coordination polos ${JSON.stringify(c2.data.whatsapp.byPolo)} of ${coordPolos}`);
       sql(`DELETE FROM MarketingSpends`);
+    });
+    await test("weekly coaching: one notice per consultant (notes, 3 points with how to do, losses), the ranking for the management, nobody without evaluated conversations", async () => {
+      // a Monday whose week has nothing else of this suite
+      const today = "2025-03-10";
+      const week = "2025-W11";
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`).split("\n")[0];
+      let n = 0;
+      const reading = (owner, when, evaluation, situation = "sem_resposta", objection = null) => {
+        n += 1;
+        const t = mkTicket({ owner });
+        sql(`UPDATE Tickets SET lastMessageAt='${when}' WHERE id=${t.ticketId}`);
+        const leadId = sql(`INSERT INTO Leads (name, phone, source, stageId, isHistorical, createdAt, updatedAt) VALUES ('Treino ${n}', '55692${Math.floor(Math.random() * 9000000 + 1000000)}', 'WhatsApp', ${open}, false, '${when}', NOW()) RETURNING id`).split("\n")[0];
+        const result = JSON.stringify({ isLead: true, situation, objection, evaluation: { whyNot: "", ...evaluation } });
+        sql(`INSERT INTO ConversationReadings (kind, ref, ticketId, leadId, userId, status, doneAt, attempts, result, createdAt, updatedAt)
+          VALUES ('importacao', 'treino-${n}', ${t.ticketId}, ${leadId}, ${owner}, 'feita', '${when}', 1, '${result}', NOW(), NOW())`);
+      };
+      const notes = (tecnica, persuasao, negociacao, ortografia, agilidade) => ({ tecnica, persuasao, negociacao, ortografia, agilidade });
+      // João: two conversations this week (better than the one of the week before); Gabrielli: one, with low notes; Laura: nothing
+      reading(ids.joao, "2025-03-05T15:00:00Z", { notes: notes(8, 8, 7, 9, 8), improve: ["followup", "enviar_proposta", "responder_rapido"] }, "desistiu", "preco");
+      reading(ids.joao, "2025-03-06T15:00:00Z", { notes: notes(8, 7, 7, 9, 6), improve: ["followup", "enviar_proposta"] });
+      reading(ids.joao, "2025-02-26T15:00:00Z", { notes: notes(5, 5, 5, 5, 5), improve: ["followup"] });
+      reading(ids.gabrielli, "2025-03-04T15:00:00Z", { notes: notes(4, 4, 4, 4, 4), improve: ["descobrir_necessidade"] });
+      const script = `require("reflect-metadata"); require("./dist/libs/socket").initIO(require("http").createServer());
+        require("./dist/workers/WeeklyCoaching").runWeeklyCoaching(${JSON.stringify(today)}).then(r => { process.stdout.write("\\n" + JSON.stringify(r) + "\\n"); process.exit(0); }, e => { console.error(e); process.exit(1); })`;
+      const run = () => JSON.parse(execFileSync("node", ["-e", script], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 }).toString().trim().split("\n").pop());
+      const out = run();
+      assert(out.week === week && out.consultants === 2 && out.managers >= 1, `run ${JSON.stringify(out)}`);
+      const notice = (userId, key) => {
+        const raw = sql(`SELECT kind || '|' || title || '|' || link || '|' || body FROM Notifications WHERE userId=${userId} AND dedupeKey='${key}'`);
+        if (!raw) return null;
+        const [kind, title, link, ...body] = raw.split("|");
+        return { kind, title, link, body: body.join("|") };
+      };
+      const j = notice(ids.joao, `weekly_coaching:${week}`);
+      assert(j && j.kind === "weekly_coaching" && j.title === "Seu treino da semana" && j.link === "/meu-desempenho", `joão notice ${JSON.stringify(j)}`);
+      for (const piece of ["2 conversas avaliadas de 03/03 a 09/03.", "Nota média 7,7 (mais baixa: negociação, 7,0)", "1) Enviar a proposta (2): Envie a proposta no mesmo dia",
+        "2) Fazer o retorno (2): Se a pessoa parar de responder", "3) Responder mais rápido (1):", "Principais motivos de perda: Preço / mensalidade (1), Sem resposta (1)."]) {
+        assert(j.body.includes(piece), `joão notice without "${piece}": ${j.body}`);
+      }
+      assert(!/\d{11}|Treino \d/.test(j.body), `joão notice with lead data: ${j.body}`);
+      const g = notice(ids.gabrielli, `weekly_coaching:${week}`);
+      assert(g && g.body.includes("1 conversa avaliada") && g.body.includes("Entender a pessoa antes de oferecer"), `gabrielli notice ${JSON.stringify(g)}`);
+      assert(!notice(ids.laura, `weekly_coaching:${week}`), "laura had nothing evaluated and got a notice");
+      const m = notice(ids.admin, `weekly_coaching_team:${week}`);
+      assert(m && m.title === "Treino da equipe na semana" && m.link === "/estatisticas?aba=treinamento", `management notice ${JSON.stringify(m)}`);
+      for (const piece of ["2 consultores com conversas avaliadas de 03/03 a 09/03.", "Ranking: 1. João V. 7,7; 2. Gabrielli 4,0.", "Melhoraram: João V. (5,0 para 7,7).", "Precisam de ajuda: Gabrielli (nota 4,0)."]) {
+        assert(m.body.includes(piece), `management notice without "${piece}": ${m.body}`);
+      }
+      // a consultant never gets the ranking of the team
+      assert(!notice(ids.joao, `weekly_coaching_team:${week}`), "the consultant got the ranking");
+      // the same week again: nothing new
+      const again = run();
+      assert(again.consultants === 0 && again.managers === 0, `second run ${JSON.stringify(again)}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE dedupeKey LIKE 'weekly_coaching%${week}'`)) === out.consultants + out.managers, "duplicated notices");
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);

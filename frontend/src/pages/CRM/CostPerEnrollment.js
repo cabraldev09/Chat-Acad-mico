@@ -20,20 +20,66 @@ const useStyles = makeStyles((theme) => ({
     "& tr:last-child td": { borderBottom: 0 },
   },
   strong: { fontWeight: 700 },
-  head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 },
+  // four groups do not fit side by side on a phone: they go to a second line
+  head: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12, "& .gv-switch": { flexWrap: "wrap", flexShrink: 1, maxWidth: "100%" } },
   spendRow: { display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--line)", flexWrap: "wrap", "&:first-of-type": { borderTop: 0 } },
   spendText: { flex: "1 1 220px", minWidth: 0, fontSize: 13 },
   spendSub: { color: theme.palette.text.secondary, fontSize: 12, overflowWrap: "anywhere" },
   fields: { display: "grid", gap: 14, paddingTop: 4 },
   paper: { width: "100%", maxWidth: 480, margin: theme.spacing(2) },
+  small: { minWidth: 420 },
+  waNote: { color: theme.palette.text.secondary, fontSize: 12.5, margin: "4px 0 12px" },
+  waTitle: { fontSize: 13, fontWeight: 700, margin: "16px 0 6px" },
 }));
+
+// "WhatsApp": what the official numbers cost in the period (Meta sends, in reais at the rate of Configurações), the free answers each number still
+// has this month and the conversations that started from an ad
+const WhatsAppCost = ({ wa, classes }) => {
+  if (!wa) return <EmptyNote>Nada no período.</EmptyNote>;
+  return (
+    <>
+      <div className="pk-grid">
+        <GlowStat id="wa-spent" label="Gasto com a Meta" value={brl(wa.brl)} hint={`Cotação de US$ 1 = ${brl(wa.rate)}`} />
+        <GlowStat id="wa-messages" label="Mensagens cobradas" value={nf(wa.messages)} hint="Enviadas pelos números oficiais" />
+        <GlowStat id="wa-ads" label="Conversas de anúncio" value={nf(wa.fromAds)} hint="Começaram por um anúncio no período" />
+      </div>
+      <p className={classes.waNote}>O gasto é a estimativa da Meta para cada envio. O polo é o do lead da conversa.</p>
+      <div className={classes.waTitle}>Por polo</div>
+      {wa.byPolo.length ? (
+        <div className={classes.scroll}>
+          <table className={`${classes.table} ${classes.small}`}>
+            <thead><tr><th>Polo</th><th>Mensagens</th><th>Gasto com a Meta</th><th>Conversas de anúncio</th></tr></thead>
+            <tbody>
+              {wa.byPolo.map((r) => (
+                <tr key={r.key}><td className={classes.strong}>{r.name}</td><td>{nf(r.messages)}</td><td>{r.brl ? brl(r.brl) : "—"}</td><td>{nf(r.fromAds)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <EmptyNote>Nenhum envio pago nem conversa de anúncio no período.</EmptyNote>}
+      <div className={classes.waTitle}>Por número oficial</div>
+      {wa.byNumber.length ? (
+        <div className={classes.scroll}>
+          <table className={`${classes.table} ${classes.small}`}>
+            <thead><tr><th>Número</th><th>Mensagens</th><th>Gasto com a Meta</th><th>Respostas grátis restantes no mês</th></tr></thead>
+            <tbody>
+              {wa.byNumber.map((r) => (
+                <tr key={r.whatsappId}><td className={classes.strong}>{r.name}</td><td>{nf(r.messages)}</td><td>{r.brl ? brl(r.brl) : "—"}</td><td>{nf(r.freeAnswersLeft)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <EmptyNote>Nenhum número oficial enviou no período.</EmptyNote>}
+    </>
+  );
+};
 
 const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const money = (v) => (v === null || v === undefined ? "—" : brl(v));
 const nf = (v) => Number(v || 0).toLocaleString("pt-BR");
 const pctText = (v) => (v === null || v === undefined ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`);
 const monthText = (m) => { const [y, mm] = String(m || "").split("-"); return y && mm ? `${mm}/${y}` : m; };
-const TABS = [["polo", "Polos"], ["channel", "Canais"], ["campaign", "Campanhas"]];
+const TABS = [["polo", "Polos"], ["channel", "Canais"], ["campaign", "Campanhas"], ["whatsapp", "WhatsApp"]];
 const FIRST_COL = { polo: "Polo", channel: "Canal", campaign: "Campanha" };
 const emptyForm = (month) => ({ id: null, month, source: "", campaign: "", poloId: "", amount: "", repeat: 1 });
 
@@ -96,7 +142,7 @@ const CostPerEnrollment = ({ from, to }) => {
 
   const edit = (s) => setForm({ id: s.id, month: s.month, source: s.source, campaign: s.campaign || "", poloId: s.poloId || "", amount: String(s.amount).replace(".", ","), repeat: 1 });
   const channels = (data && data.channels) || [];
-  const rows = data ? (tab === "polo" ? data.byPolo : tab === "channel" ? data.byChannel : data.byCampaign) || [] : [];
+  const rows = data ? (tab === "polo" ? data.byPolo : tab === "channel" ? data.byChannel : tab === "campaign" ? data.byCampaign : []) || [] : [];
   const total = data && data.total;
 
   return (
@@ -108,24 +154,28 @@ const CostPerEnrollment = ({ from, to }) => {
         <GlowPanel id="cost-error" error onRetry={load} />
       ) : loading && !data ? (
         <GlowPanel id="cost-loading" loading />
-      ) : !spends.length ? (
-        <GlowPanel id="cost-empty">
-          <EmptyNote icon={Wallet}>Lance o gasto do mês para ver o custo por matrícula.</EmptyNote>
-        </GlowPanel>
       ) : (
         <div style={{ opacity: loading ? 0.6 : 1, transition: "opacity .3s" }}>
+          {!spends.length ? (
+            <GlowPanel id="cost-empty">
+              <EmptyNote icon={Wallet}>Lance o gasto do mês para ver o custo por matrícula.</EmptyNote>
+            </GlowPanel>
+          ) : (
           <div className="pk-grid">
             <GlowStat id="cost-spent" label="Gasto em anúncios" value={brl(total.adSpend)} hint={`Meses de ${monthText(data.fromMonth)} a ${monthText(data.toMonth)}`} />
             <GlowStat id="cost-enrollments" label="Matrículas" value={nf(total.enrollments)} hint="Confirmadas no período" />
             <GlowStat id="cost-per" label="Custo por matrícula" value={money(total.costPerEnrollment)} hint="Só o gasto em anúncios" />
             <GlowStat id="cost-total" label="Custo total por matrícula" value={money(total.totalCostPerEnrollment)} hint={`Com mensagens da Meta e IA (${brl(total.systemCost)})`} />
           </div>
+          )}
 
           <GlowPanel id="cost-table" style={{ marginTop: 12 }}>
             <div className={classes.head}>
               <Switch label="Agrupar por" value={tab} onChange={setTab} options={TABS} />
             </div>
-            {rows.length ? (
+            {tab === "whatsapp" ? (
+              <WhatsAppCost wa={data.whatsapp} classes={classes} />
+            ) : rows.length ? (
               <div className={classes.scroll}>
                 <table className={classes.table}>
                   <thead>
@@ -156,7 +206,7 @@ const CostPerEnrollment = ({ from, to }) => {
             )}
           </GlowPanel>
 
-          <GlowPanel id="cost-spends" title="Gastos lançados" sub="Gasto sem polo é dividido entre os polos pelos leads novos do canal no mês." style={{ marginTop: 12 }}>
+          {spends.length > 0 && <GlowPanel id="cost-spends" title="Gastos lançados" sub="Gasto sem polo é dividido entre os polos pelos leads novos do canal no mês." style={{ marginTop: 12 }}>
             {spends.map((s) => (
               <div key={s.id} className={classes.spendRow}>
                 <div className={classes.spendText}>
@@ -167,7 +217,7 @@ const CostPerEnrollment = ({ from, to }) => {
                 <IconButton size="small" aria-label="Apagar o gasto" onClick={() => remove(s)}><Trash2 size={16} /></IconButton>
               </div>
             ))}
-          </GlowPanel>
+          </GlowPanel>}
         </div>
       )}
 

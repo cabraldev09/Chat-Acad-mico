@@ -194,7 +194,7 @@ const SOURCE = "COALESCE(NULLIF(l.source, ''), 'Outro')";
 const CAMPAIGN = "COALESCE(NULLIF(l.utmCampaign, ''), NULLIF(l.adHeadline, ''))";
 
 // reads the rows of the period and computes (the coordination passes its polos)
-export const costPerEnrollment = async (period: CpePeriod, onlyPolos: number[] | null): Promise<CpeResult & { rate: number }> => {
+export const costPerEnrollment = async (period: CpePeriod, onlyPolos: number[] | null): Promise<CpeResult & { rate: number; whatsapp: WaResult }> => {
   const tz = getAppTz();
   const rep = { start: period.start, end: period.end, mstart: period.monthsStart, mend: period.monthsEnd, fm: period.fromMonth, tm: period.toMonth, tz };
   const arrived = arrivedSql();
@@ -240,5 +240,102 @@ export const costPerEnrollment = async (period: CpePeriod, onlyPolos: number[] |
     polos: polos.map(p => ({ id: Number(p.id), name: String(p.name) })),
     onlyPolos
   });
-  return { ...result, rate };
+  return { ...result, rate, whatsapp: await whatsappCost(period, onlyPolos, rate) };
+};
+
+// ------------------------------------------------------------------ WhatsApp (tab "WhatsApp" of the same block)
+// What the official numbers cost in the period: the Meta sends (OutboundDeliveries of whatsapp_cloud, the estimate in US$ times the rate of
+// Configurações) by polo (the polo of the lead of the conversation; none = "Sem polo") and by number, the free service answers each number still
+// has this month (OutboundServices/MonthBudget) and how many conversations started from an ad (Leads.adAt in the period).
+export interface WaDelivery { whatsappId: number | null; poloId: number | null; messages: number; usd: number }
+export interface WaRow { key: string; name: string; messages: number; brl: number; fromAds: number }
+export interface WaNumberRow { whatsappId: number; name: string; messages: number; brl: number; freeAnswersLeft: number }
+export interface WaInput {
+  deliveries: WaDelivery[];
+  ads: Array<{ poloId: number | null; n: number }>;
+  numbers: Array<{ id: number; name: string }>;
+  freeLeft: Map<number, number>;
+  freePerNumber: number;
+  polos: Array<{ id: number; name: string }>;
+  rate: number;
+  onlyPolos?: number[] | null;
+}
+export interface WaResult { rate: number; messages: number; brl: number; fromAds: number; byPolo: WaRow[]; byNumber: WaNumberRow[] }
+
+const brlOf = (usd: number, rate: number): number => Math.round(Number(usd || 0) * rate * 100) / 100;
+
+export const whatsappCostOf = (input: WaInput): WaResult => {
+  const allowed = (poloId: number | null): boolean => !input.onlyPolos || (poloId !== null && input.onlyPolos.includes(poloId));
+  const deliveries = input.deliveries.filter(d => allowed(d.poloId));
+  const ads = input.ads.filter(a => allowed(a.poloId));
+  const poloName = (k: string): string => (k === "none" ? NO_POLO : input.polos.find(p => String(p.id) === k)?.name || `Polo ${k}`);
+  const polo = new Map<string, { messages: number; usd: number; fromAds: number }>();
+  const at = (k: string) => {
+    if (!polo.has(k)) polo.set(k, { messages: 0, usd: 0, fromAds: 0 });
+    return polo.get(k)!;
+  };
+  deliveries.forEach(d => { const p = at(poloKey(d.poloId)); p.messages += d.messages; p.usd += d.usd; });
+  ads.forEach(a => { at(poloKey(a.poloId)).fromAds += a.n; });
+  const byPolo = [...polo.entries()]
+    .map(([k, v]) => ({ key: k, name: poloName(k), messages: v.messages, brl: brlOf(v.usd, input.rate), fromAds: v.fromAds }))
+    .sort((a, b) => b.brl - a.brl || b.messages - a.messages || b.fromAds - a.fromAds || a.name.localeCompare(b.name));
+  const number = new Map<number, { messages: number; usd: number }>();
+  deliveries.forEach(d => {
+    if (!d.whatsappId) return;
+    const n = number.get(d.whatsappId) || { messages: 0, usd: 0 };
+    n.messages += d.messages;
+    n.usd += d.usd;
+    number.set(d.whatsappId, n);
+  });
+  // the administration sees every official number (also the ones that sent nothing); the coordination, the ones that sent for its polos
+  const shown = input.onlyPolos ? input.numbers.filter(w => number.has(w.id)) : input.numbers;
+  const byNumber = shown
+    .map(w => ({
+      whatsappId: w.id,
+      name: w.name,
+      messages: number.get(w.id)?.messages || 0,
+      brl: brlOf(number.get(w.id)?.usd || 0, input.rate),
+      freeAnswersLeft: input.freeLeft.has(w.id) ? (input.freeLeft.get(w.id) as number) : input.freePerNumber
+    }))
+    .sort((a, b) => b.brl - a.brl || b.messages - a.messages || a.name.localeCompare(b.name));
+  const usd = deliveries.reduce((t, d) => t + d.usd, 0);
+  return {
+    rate: input.rate,
+    messages: deliveries.reduce((t, d) => t + d.messages, 0),
+    brl: brlOf(usd, input.rate),
+    fromAds: ads.reduce((t, a) => t + a.n, 0),
+    byPolo,
+    byNumber
+  };
+};
+
+export const whatsappCost = async (period: CpePeriod, onlyPolos: number[] | null, rate: number): Promise<WaResult> => {
+  const rep = { start: period.start, end: period.end };
+  // the polo of the conversation is the polo of its lead (the newest lead of the contact)
+  const deliveries = await select(
+    `SELECT x.whatsappId, x.poloId, COUNT(*) AS messages, SUM(x.usd) AS usd FROM (
+       SELECT o.whatsappId, COALESCE(o.estimatedUsd, 0) AS usd,
+         (SELECT l.poloId FROM Leads l WHERE l.contactId = COALESCE(o.contactId, t.contactId) ORDER BY l.id DESC LIMIT 1) AS poloId
+       FROM OutboundDeliveries o LEFT JOIN Tickets t ON t.id = o.ticketId
+       WHERE o.channel = 'whatsapp_cloud' AND o.status IN ('sending', 'sent', 'uncertain') AND o.createdAt BETWEEN :start AND :end
+     ) x GROUP BY x.whatsappId, x.poloId`,
+    rep
+  );
+  const ads = await select(`SELECT l.poloId, COUNT(*) AS n FROM Leads l WHERE l.adAt BETWEEN :start AND :end AND l.isHistorical = false GROUP BY l.poloId`, rep);
+  const numbers = await select(`SELECT id, name FROM Whatsapps WHERE channel = 'whatsapp_cloud' ORDER BY name`, {});
+  const polos = await select(`SELECT id, name FROM Polos`, {});
+  const { monthBudget } = await import("../OutboundServices/MonthBudget");
+  const { FREE_SERVICE_PER_NUMBER } = await import("../ChannelServices/MetaRates");
+  const budget = await monthBudget();
+  const id = (v: any): number | null => (v === null || v === undefined ? null : Number(v));
+  return whatsappCostOf({
+    deliveries: deliveries.map(d => ({ whatsappId: id(d.whatsappId), poloId: id(d.poloId), messages: Number(d.messages || 0), usd: Number(d.usd || 0) })),
+    ads: ads.map(a => ({ poloId: id(a.poloId), n: Number(a.n || 0) })),
+    numbers: numbers.map(w => ({ id: Number(w.id), name: String(w.name) })),
+    freeLeft: new Map(budget.byNumber.map(b => [b.whatsappId, b.freeAnswersLeft])),
+    freePerNumber: FREE_SERVICE_PER_NUMBER,
+    polos: polos.map(p => ({ id: Number(p.id), name: String(p.name) })),
+    rate,
+    onlyPolos
+  });
 };

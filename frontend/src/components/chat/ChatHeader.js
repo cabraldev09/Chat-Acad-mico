@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList } from "lucide-react";
+import { Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList, FileText } from "lucide-react";
 import { toast } from "react-toastify";
 import { useHistory } from "react-router-dom";
 import { makeStyles } from "@material-ui/core/styles";
@@ -11,6 +11,7 @@ import Menu from "@material-ui/core/Menu";
 import MenuItem from "@material-ui/core/MenuItem";
 import ListSubheader from "@material-ui/core/ListSubheader";
 import Divider from "@material-ui/core/Divider";
+import Popover from "@material-ui/core/Popover";
 import CircularProgress from "@material-ui/core/CircularProgress";
 import ArrowBack from "@material-ui/icons/ArrowBack";
 import Close from "@material-ui/icons/Close";
@@ -100,6 +101,11 @@ const useStyles = makeStyles((theme) => {
     menuHint: { fontSize: 12, color: c.textSecondary, marginTop: 1 },
     danger: { "& $menuLabel, & $menuIcon": { color: theme.palette.error.main } },
     menuDivider: { margin: "6px 0" },
+    summary: { width: 340, maxWidth: "calc(100vw - 24px)", padding: "12px 16px", borderRadius: 14, border: `1px solid ${c.divider}`, fontSize: 13.5, color: c.text, overflowWrap: "anywhere" },
+    summaryHead: { fontSize: 11.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: c.textSecondary, marginBottom: 8 },
+    summaryLine: { margin: "0 0 6px", lineHeight: 1.45 },
+    summaryMuted: { color: c.textSecondary, margin: 0, lineHeight: 1.45 },
+    summaryRetry: { border: 0, background: "transparent", color: c.accent, fontWeight: 600, cursor: "pointer", font: "inherit", padding: 0, marginTop: 6 },
   };
 });
 
@@ -142,6 +148,21 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
     return () => window.removeEventListener("teamHandoffInfo", on);
   }, [ticket.id]);
   const can = (action) => canDo(accessLevel(user), action);
+  // "Resumir": the five lines the agent kept about the lead (GET /tickets/:id/ai-summary), in a small balloon
+  const [summaryEl, setSummaryEl] = useState(null);
+  const [summary, setSummary] = useState(null); // null | "loading" | "error" | { lines, why }
+  useEffect(() => { setSummaryEl(null); setSummary(null); }, [ticket.id]);
+  const loadSummary = async () => {
+    setSummary("loading");
+    try {
+      const { data } = await api.get(`/tickets/${ticket.id}/ai-summary`);
+      setSummary({ lines: Array.isArray(data && data.lines) ? data.lines : [], why: (data && data.why) || null });
+    } catch (err) {
+      setSummary("error");
+    }
+  };
+  // on a narrow panel it is an item of "Mais ações" and the balloon opens under that button
+  const openSummary = (anchor) => { setSummaryEl(anchor); loadSummary(); };
   const menuItem = (icon, label, onClick, hint, danger) => (
     <MenuItem key={label} className={`${classes.menuItem} ${danger ? classes.danger : ""}`} onClick={() => { setMoreEl(null); onClick(); }}>
       <span className={classes.menuIcon}>{icon}</span>
@@ -310,6 +331,8 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
   // whose conversations go straight to the owner (the server refuses it with ERR_AI_PERSONAL_NUMBER)
   const personalLine = !!(ticket.whatsapp && ticket.whatsapp.ownerId && !ticket.whatsapp.aiFirst);
   const canQualify = !tutoring && !ticket.aiActive && !personalLine;
+  // the summary comes from what the agent kept about the lead: no lead in groups, team chats and the tutoring of students
+  const canSummarize = !plain && !tutoring && !ticket.isHistorical;
   const SHORT = { "IA qualificar o lead": "IA qualificar", "Aceitar atendimento": "Aceitar", "Devolver à fila": "Devolver", "Finalizar atendimento": "Finalizar", "Reabrir atendimento": "Reabrir" };
   const button = (label, onClick, primary, icon, hint) => (
     <Tooltip title={hint || ""}>
@@ -375,6 +398,35 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
         )}
         {ticket.status === "closed" && !plain &&
           button("Reabrir atendimento", () => setStatus("open", user?.id), true, <RotateCcw size={16} />, "Traz a conversa de volta para você")}
+        {ticket.id && canSummarize && (
+          <>
+            {!compact && (
+              <Tooltip title="Resumir: o que a IA já sabe deste lead">
+                <IconButton className={classes.icon} aria-label="Resumir a conversa" aria-haspopup="dialog" onClick={(e) => openSummary(e.currentTarget)}>
+                  <FileText size={20} />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Popover open={Boolean(summaryEl)} anchorEl={summaryEl} onClose={() => setSummaryEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} PaperProps={{ className: classes.summary, role: "dialog", "aria-label": "Resumo da conversa" }}>
+              <div className={classes.summaryHead}>Resumo da conversa</div>
+              {summary === "loading" || summary === null ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}><CircularProgress size={16} /> <span className={classes.summaryMuted}>Montando o resumo…</span></div>
+              ) : summary === "error" ? (
+                <>
+                  <p className={classes.summaryMuted}>Não foi possível carregar o resumo.</p>
+                  <button type="button" className={classes.summaryRetry} onClick={loadSummary}>Tentar novamente</button>
+                </>
+              ) : summary.lines.length === 0 ? (
+                <p className={classes.summaryMuted}>Ainda não há resumo: a IA não conversou com este lead.</p>
+              ) : (
+                <>
+                  {summary.lines.map((line) => <p key={line} className={classes.summaryLine}>{line}</p>)}
+                  {summary.why && <p className={classes.summaryMuted}>Passada à equipe: {summary.why}</p>}
+                </>
+              )}
+            </Popover>
+          </>
+        )}
         <Tooltip title="Pesquisar na conversa">
           <IconButton className={classes.icon} aria-label="Buscar na conversa" onClick={onToggleSearch}>
             <Search size={20} />
@@ -397,6 +449,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
             </Tooltip>
             <Menu anchorEl={moreEl} open={Boolean(moreEl)} onClose={() => setMoreEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} PaperProps={{ className: classes.menu }}>
               <ListSubheader disableSticky className={classes.menuHead}>Organizar</ListSubheader>
+              {compact && canSummarize && menuItem(<FileText size={18} />, "Resumir", () => openSummary(moreRef.current), "O que a IA já sabe deste lead")}
               {compact && menuItem(<Tag size={18} />, "Etiquetas", () => setTagsOpen(true), (ticket.tags || []).length ? `${ticket.tags.length} na conversa` : "Marque o assunto da conversa")}
               {menuItem(pinned ? <PinOff size={18} /> : <Pin size={18} />, pinned ? "Desafixar" : "Fixar no topo", togglePin, pinned ? "Volta para a ordem normal da lista" : "Fica sempre no começo da lista")}
               {menuItem(archived ? <ArchiveRestore size={18} /> : <Archive size={18} />, archived ? "Desarquivar" : "Arquivar", toggleArchive, archived ? "Volta para a lista de conversas" : "Sai da lista e volta se o contato escrever")}

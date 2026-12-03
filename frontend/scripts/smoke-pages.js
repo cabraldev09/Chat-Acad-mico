@@ -88,7 +88,8 @@ const ROUTES = [
   "/users", "/polos", "/Queues", "/tags", "/configuracoes", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros"];
+const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros", "backup"];
+const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)
 const created = [];
@@ -125,7 +126,14 @@ async function seed(auth, userIds) {
   await http.post("/affiliates", { name: "Afiliado Sem Dados" }, auth).then((r) => { if (r && r.data && r.data.id) created.push(`/affiliates/${r.data.id}`); }).catch(() => null);
   await tryPost("/tags", { name: "Varredura", color: "#0693E3" });
   await tryPost("/quickAnswers", { shortcut: "varredura", message: "Mensagem de teste" });
-  await tryPost("/leads", { name: "Lead Varredura", phone: "5569977770001", source: "Site" });
+  const sweepLead = await tryPost("/leads", { name: "Lead Varredura", phone: "5569977770001", source: "Site" });
+  let sweepLeadId = sweepLead && sweepLead.data && ((sweepLead.data.lead && sweepLead.data.lead.id) || sweepLead.data.id);
+  if (!sweepLeadId) {
+    // already there from an earlier run (409): find it by the phone
+    const found = await http.get("/leads", { ...auth, params: { search: "5569977770001" } }).catch(() => null);
+    const row = rowsOf(found && found.data, ["leads", "rows"]).find((l) => String(l.phone || "").endsWith("77770001"));
+    sweepLeadId = row ? row.id : null;
+  }
 
   // A ticket detail needs a real connection and contact. Only prepare one when the local API
   // explicitly skips QR sessions; smoke setup must never initialize a real WhatsApp provider.
@@ -156,6 +164,18 @@ async function seed(auth, userIds) {
   if (flowId) ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/chatbot/${flowId}`));
   else setupIssues.push({ role: "setup", route: "/chatbot/:id", kind: "setup", text: "flow fixture was not created" });
 
+  // an AI agent (turned off: it never answers anybody) with its conversation in blocks: the central of the agent and the block editor
+  const agent = await tryPost("/ai-agents", { name: `Agente Varredura ${RUN_ID}`, provider: "openai", model: "gpt-4o-mini", active: false });
+  const agentId = agent && agent.data && agent.data.id;
+  if (agentId) {
+    ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/${agentId}/central`));
+    const blocks = await http.post("/flows", { name: `Blocos Varredura ${RUN_ID}`, kind: "agent", agentId }, auth).catch(() => null);
+    const blocksId = blocks && [200, 201].includes(blocks.status) && blocks.data && blocks.data.id;
+    // erased with the agent (deleting the agent deletes its flows)
+    if (blocksId) ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/blocos/${blocksId}`));
+    else setupIssues.push({ role: "setup", route: "/ai-agents/blocos/:id", kind: "setup", text: `agent blocks fixture was not created: ${blocks ? blocks.status : "no answer"}` });
+  } else setupIssues.push({ role: "setup", route: "/ai-agents/:id/central", kind: "setup", text: "AI agent fixture was not created" });
+
   const poloList = await http.get("/polos", auth).catch(() => null);
   const poloId = polo && polo.data && polo.data.id || rowsOf(poloList && poloList.data, ["rows", "polos"]).find((row) => row.code === "VAR" || row.name === "Polo Varredura")?.id;
   if (poloId) {
@@ -180,9 +200,9 @@ async function seed(auth, userIds) {
   const academicForm = new FormData();
   academicForm.append("file", academicPdf(), { filename: "historico-smoke.pdf", contentType: "application/pdf" });
   // the coordination sees an academic analysis through its student's polo (ESP-011): a student of the sweep polo (there is no route to delete one)
+  let studentId = null;
   if (poloId) {
     // the RGM is the one in the PDF (the analysis checks it); a student from an earlier run is reused and put in the sweep polo
-    let studentId = null;
     const made = await http.post("/students", { name: "Aluno Teste Portal", rgm: "9000001", poloId }, auth).catch(() => null);
     if (made && [200, 201].includes(made.status) && made.data && made.data.id) studentId = made.data.id;
     else if (made && made.status === 409) {
@@ -199,12 +219,37 @@ async function seed(auth, userIds) {
     ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/analise-academica/${academic.data.id}`));
   } else setupIssues.push({ role: "setup", route: "/analise-academica/:id", kind: "setup", text: `could not create a local fixture: ${academic ? academic.status : "no answer"}` });
 
+  // the public pages that open with a link: the enrollment form of the lead and the student portal (the student of the sweep chooses a
+  // password through the invitation, signs in, and a second invitation opens the page of choosing the password)
+  const publicPages = [];
+  let studentToken = null;
+  if (sweepLeadId) {
+    const form = await http.post(`/leads/${sweepLeadId}/enrollment-form`, {}, auth).catch(() => null);
+    const formToken = form && form.status === 200 && form.data && String(form.data.link || "").split("/ficha/")[1];
+    if (formToken) publicPages.push(`/ficha/${formToken}`);
+    else setupIssues.push({ role: "setup", route: "/ficha/:token", kind: "setup", text: `enrollment form fixture was not created: ${form ? form.status : "no answer"}` });
+  } else setupIssues.push({ role: "setup", route: "/ficha/:token", kind: "setup", text: "no lead for the enrollment form fixture" });
+  const inviteToken = async () => {
+    if (!studentId) return null;
+    const invite = await http.post(`/students/${studentId}/invite`, {}, auth).catch(() => null);
+    return invite && invite.status === 200 && invite.data ? String(invite.data.link || "").split("/portal/ativar/")[1] || null : null;
+  };
+  publicPages.push("/portal/login");
+  const first = await inviteToken();
+  const activated = first && await http.post("/portal/activate", { token: first, password: STUDENT_PASS }).catch(() => null);
+  const portalLogin = activated && activated.status === 200 && await http.post("/portal/login", { login: "9000001", password: STUDENT_PASS }).catch(() => null);
+  studentToken = portalLogin && portalLogin.status === 200 && portalLogin.data ? portalLogin.data.token : null;
+  if (!studentToken) setupIssues.push({ role: "setup", route: "/portal", kind: "setup", text: `the student of the sweep could not sign in: ${portalLogin ? portalLogin.status : activated ? activated.status : "no invitation"}` });
+  const second = await inviteToken();
+  if (second) publicPages.push(`/portal/ativar/${second}`);
+  else setupIssues.push({ role: "setup", route: "/portal/ativar/:token", kind: "setup", text: "student invitation fixture was not created" });
+
   void polo;
   // a course to open its public page
   const courses = await http.get("/courses", auth).catch(() => null);
   const list = courses && Array.isArray(courses.data) ? courses.data : (courses && courses.data && (courses.data.courses || courses.data.rows)) || [];
   const course = list.find((c) => c.active !== false);
-  return { token: aff && aff.data && aff.data.portalToken ? aff.data.portalToken : null, courseId: course ? course.id : null, detailRoutesByRole };
+  return { token: aff && aff.data && aff.data.portalToken ? aff.data.portalToken : null, courseId: course ? course.id : null, detailRoutesByRole, publicPages, studentToken };
 }
 
 async function probeCorsLimits() {
@@ -298,6 +343,62 @@ async function sweepPortal(browser, token, courseId) {
       const text = await page.evaluate(() => document.body.innerText || "");
       if (!/Quero saber mais/.test(text) || !(await page.$("form input[type=checkbox]"))) note("ERROR PAGE", "the course page did not open with its form");
       if (/R\$\s*\d|mensalidade/i.test(text)) note("script", "the public course page shows a price");
+    }
+  } catch (e) { note("timeout", e.message); }
+  await ctx.close();
+  return issues;
+}
+
+// The public pages opened by a link (no staff login): the enrollment form, the student portal (login, choosing the password and, signed in
+// as the student of the sweep, its home). The same findings as the private area, on the computer and on the phone.
+async function sweepPublic(browser, pages, studentToken) {
+  const issues = [];
+  let current = "/portal";
+  const note = (kind, text) => issues.push({ role: "publico", route: current, kind, text: String(text).slice(0, 220) });
+  const ctx = await browser.createBrowserContext();
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => note("script", e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|favicon|WebSocket connection/.test(m.text())) note("console", m.text()); });
+  page.on("response", (res) => { if (res.status() >= 500) note("http " + res.status(), res.url().replace(API, "")); });
+  const open = async (route, label) => {
+    current = label || route;
+    await page.goto(`${BASE}${route}`, { waitUntil: "networkidle2", timeout: 40000 });
+    await sleep(1200);
+    const info = await page.evaluate(() => {
+      const text = document.body.innerText || "";
+      return {
+        text,
+        boundary: /Não foi possível abrir esta tela/.test(text),
+        wide: document.documentElement.scrollWidth > window.innerWidth + 2 ? document.documentElement.scrollWidth : 0,
+        toasts: [...document.querySelectorAll(".Toastify__toast--error")].map((n) => n.innerText.replace(/\s+/g, " ").slice(0, 120)),
+      };
+    });
+    if (info.boundary) note("ERROR PAGE", info.text.slice(0, 80));
+    if (info.text.trim().length < 20) note("blank", "empty page");
+    if (info.wide) note("mobile", `page ${info.wide}px`);
+    info.toasts.forEach((t) => note("toast", t));
+    return info.text;
+  };
+  const views = [
+    ["computador", { width: 1280, height: 900 }],
+    ["celular", { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 3 }],
+  ];
+  try {
+    for (const [device, viewport] of views) {
+      await page.setViewport(viewport);
+      for (const route of pages) {
+        const shown = route.replace(/\/(ficha|portal\/ativar)\/[^/?#]+/, "/$1/:token");
+        const text = await open(route, `${shown} (${device})`);
+        if (/^\/(ficha|portal\/ativar)\//.test(route) && /não vale mais|não está disponível|expirou|inválido/i.test(text)) note("setup", "the link of the fixture did not open its page");
+      }
+      if (studentToken) {
+        // signed in as the student: the token goes where the portal keeps it, then the home of the portal
+        await page.goto(`${BASE}/portal/login`, { waitUntil: "networkidle2", timeout: 40000 });
+        await page.evaluate((t) => { try { localStorage.setItem("portalToken", t); } catch (e) { /* private window */ } }, studentToken);
+        await open("/portal", `/portal (aluno, ${device})`);
+        if (!page.url().replace(/[?#].*$/, "").endsWith("/portal")) note("login", `the student was sent to ${page.url().replace(BASE, "")}`);
+        await page.evaluate(() => { try { localStorage.removeItem("portalToken"); } catch (e) { /* private window */ } });
+      }
     }
   } catch (e) { note("timeout", e.message); }
   await ctx.close();
@@ -520,7 +621,7 @@ async function sweepRole(browser, name, def, detailRoutes = []) {
   const login = await http.post("/auth/login", ADMIN);
   if (login.status !== 200) { console.log("cannot sign in as the administrator:", login.status); process.exit(2); }
   const { auth, userIds } = await ensureUsers(login.data.token, login.data.user && login.data.user.id);
-  const { token: portalToken, courseId, detailRoutesByRole } = await seed(auth, userIds);
+  const { token: portalToken, courseId, detailRoutesByRole, publicPages, studentToken } = await seed(auth, userIds);
   const browser = await puppeteer.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
   const all = [];
   // the roles are independent (each one has its own browser context and session): they are swept at the same time, which is most of the
@@ -542,6 +643,12 @@ async function sweepRole(browser, name, def, detailRoutes = []) {
     process.stdout.write("> portal (público)... ");
     if (!portalToken) { console.log("no affiliate to open"); all.push({ role: "portal", route: "/afiliado", kind: "script", text: "could not create the affiliate of the sweep" }); }
     else { const issues = await sweepPortal(browser, portalToken, courseId); console.log(`${issues.length} finding(s)`); all.push(...issues); }
+  }
+  if (!wanted.length || wanted.includes("publico")) {
+    process.stdout.write("> ficha e portal do aluno (público)... ");
+    const issues = await sweepPublic(browser, publicPages, studentToken);
+    console.log(`${issues.length} finding(s)`);
+    all.push(...issues);
   }
   await browser.close();
   // erases what the sweep created (users last: they may own the rest)

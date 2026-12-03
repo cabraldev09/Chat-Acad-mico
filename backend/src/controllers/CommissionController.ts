@@ -10,26 +10,13 @@ import User from "../models/User";
 import { getSetting } from "../helpers/AppSettings";
 import { roleOf } from "../helpers/Roles";
 import { assertLead, crmPolosOf } from "../middleware/scope";
+import { BUCKETS, bucketOf, commissionOf, defaultPctOf, grossOf, pctOf, summarize, userSummary } from "../helpers/CommissionRules";
 
-// Commissions of the enrollment fee. Efí splits the payment to the consultant's wallet at the moment the student pays,
-// so with a wallet registered the commission is "received" as soon as the payment is confirmed. Without a wallet the money
-// stays with the company: the commission is "owed" until someone repays it by hand and marks it as paid here.
-//   received   paid by the student and sent to the wallet (or repaid by hand)
-//   owed       paid by the student, kept by the company, not yet repaid
-//   waiting    the student has not paid yet
-//   cancelled  charge cancelled or expired
-const BUCKETS = ["received", "owed", "waiting", "cancelled"] as const;
-type Bucket = typeof BUCKETS[number];
+// Commissions of the enrollment fee: who sees what, and the screens. The rules (buckets, share, rounding) are in helpers/CommissionRules.ts.
 
 const sees = (req: Request): "all" | "mine" => {
   const role = roleOf(req.user);
   return role === "admin" || role === "coordenacao" ? "all" : "mine";
-};
-
-const bucketOf = (p: Payment): Bucket => {
-  if (p.status === "paid") return p.recipientCode || p.commissionSettledAt ? "received" : "owed";
-  if (p.status === "pending" || p.status === "scheduled") return "waiting";
-  return "cancelled";
 };
 
 const fetchRows = async (req: Request) => {
@@ -40,7 +27,7 @@ const fetchRows = async (req: Request) => {
   const to = req.query.to ? new Date(`${req.query.to}T23:59:59-04:00`) : null;
   if (from || to) where.createdAt = { ...(from ? { [Op.gte]: from } : {}), ...(to ? { [Op.lte]: to } : {}) };
 
-  const defaultPct = Math.min(100, Math.max(1, Number(await getSetting("efi_consultant_pct", "100")) || 100));
+  const defaultPct = defaultPctOf(await getSetting("efi_consultant_pct", "100"));
   // the coordination: the commissions of the leads of its polos only (middleware/scope)
   const polos = sees(req) === "all" ? await crmPolosOf(req) : null;
   const payments = await Payment.findAll({
@@ -57,8 +44,7 @@ const fetchRows = async (req: Request) => {
   const search = String(req.query.search || "").trim().toLowerCase();
 
   let rows = payments.map(p => {
-    const gross = Number(p.paidAmount || p.amount || 0);
-    const pct = p.splitPct && p.recipientCode ? Number(p.splitPct) : defaultPct;
+    const pct = pctOf(p, defaultPct);
     return {
       id: p.id,
       leadId: p.leadId,
@@ -69,7 +55,7 @@ const fetchRows = async (req: Request) => {
       amount: Number(p.amount),
       paidAmount: p.paidAmount === null || p.paidAmount === undefined ? null : Number(p.paidAmount),
       pct,
-      commission: Math.round(gross * pct) / 100,
+      commission: commissionOf(grossOf(p), pct),
       bucket: bucketOf(p),
       viaWallet: !!p.recipientCode,
       status: p.status,
@@ -87,27 +73,14 @@ const fetchRows = async (req: Request) => {
 
 // totals of one person's commissions since a date, for their home screen
 export const summaryForUser = async (userId: number, since: Date) => {
-  const defaultPct = Math.min(100, Math.max(1, Number(await getSetting("efi_consultant_pct", "100")) || 100));
+  const defaultPct = defaultPctOf(await getSetting("efi_consultant_pct", "100"));
   const payments = await Payment.findAll({ where: { recipientUserId: userId, createdAt: { [Op.gte]: since } }, limit: 2000 });
-  const out: Record<string, { count: number; total: number }> = { received: { count: 0, total: 0 }, owed: { count: 0, total: 0 }, waiting: { count: 0, total: 0 } };
-  payments.forEach(p => {
-    const b = bucketOf(p);
-    if (!out[b]) return;
-    const pct = p.splitPct && p.recipientCode ? Number(p.splitPct) : defaultPct;
-    out[b].count += 1;
-    out[b].total = Math.round((out[b].total + (Number(p.paidAmount || p.amount || 0) * pct) / 100) * 100) / 100;
-  });
-  return out;
+  return userSummary(payments, defaultPct);
 };
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { rows, defaultPct } = await fetchRows(req);
-  const summary: Record<string, { count: number; total: number }> = {};
-  BUCKETS.forEach(b => { summary[b] = { count: 0, total: 0 }; });
-  rows.forEach(r => {
-    summary[r.bucket].count += 1;
-    summary[r.bucket].total = Math.round((summary[r.bucket].total + r.commission) * 100) / 100;
-  });
+  const summary = summarize(rows);
   const limit = Math.min(100, Math.max(10, Number(req.query.limit) || 50));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const me = await User.findByPk(Number(req.user.id), { attributes: ["id", "efiPayeeCode"] });

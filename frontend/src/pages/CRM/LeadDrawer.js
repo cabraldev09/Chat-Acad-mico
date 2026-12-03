@@ -30,6 +30,7 @@ import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials } fro
 import { onColor, tint } from "../../utils/color";
 import AiBrief from "../../components/AiBrief";
 import StudentRecord from "./StudentRecord";
+import AffiliatePicker from "./AffiliatePicker";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { putStage } from "./moveStage";
 
@@ -342,6 +343,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               <>
                 {lead.commercial && <div style={{ marginBottom: 16 }}><AiBrief leadId={lead.id} /></div>}
                 <StudentRecord lead={lead} users={users} manager={!!me && isManager(me)} onChanged={changed} />
+                <AffiliatePicker lead={lead} user={me} onChanged={changed} />
                 <LeadFields lead={draft} options={options} courses={courses} users={users} tags={tags}
                   onChange={(d) => setDraft({ ...d, __dirty: true })} />
               </>
