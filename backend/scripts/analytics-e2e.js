@@ -1966,7 +1966,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // S1 (polo A, with tutor): every signal on -> 100
       const s1 = student({ name: "Aluno Risco Um", polo: pA, tutor: ids.tutor, days: 40, status: "started" });
       sql(`INSERT INTO Students (rgm, name, leadId, poloId, activatedAt, lastLoginAt, createdAt, updatedAt) VALUES ('RS1${Date.now() % 1e6}', 'Aluno Risco Um', ${s1.id}, ${pA}, NOW() - INTERVAL '40 days', NOW() - INTERVAL '20 days', NOW(), NOW())`);
-      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s1.id}, 'efi', 'mensalidade', 'RSK${Date.now()}', 300, 'pending', 'Mensalidade', 'bolix', (CURRENT_DATE - 6), NOW() - INTERVAL '20 days', NOW())`);
+      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s1.id}, 'efi', 'mensalidade', 'RSK${Date.now()}', 300, 'pending', 'Mensalidade', 'bolix', ((NOW() AT TIME ZONE 'America/Porto_Velho')::date - 6), NOW() - INTERVAL '20 days', NOW())`);
       sql(`INSERT INTO NpsSurveys (leadId, kind, status, score, awaitingComment, sentAt, answeredAt, createdAt, updatedAt) VALUES (${s1.id}, 'd30', 'answered', 3, false, NOW() - INTERVAL '5 days', NOW() - INTERVAL '5 days', NOW(), NOW())`);
       // S2 (polo A): enrolled 2 days ago, onboarding done, the team answered last -> no risk
       const s2 = student({ name: "Aluno Risco Dois", polo: pA, tutor: ids.tutor, days: 2, status: "done" });
@@ -1975,7 +1975,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const s3 = student({ name: "Aluno Risco Três", polo: pB, tutor: null, days: 20, status: "pending" });
       // S4 (polo B, with tutor): unanswered, overdue, onboarding stopped, no tutor contact -> the daily round creates its task
       const s4 = student({ name: "Aluno Risco Quatro", polo: pB, tutor: ids.tutor, days: 35, status: "started" });
-      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s4.id}, 'efi', 'mensalidade', 'RSK4${Date.now()}', 300, 'expired', 'Mensalidade', 'bolix', (CURRENT_DATE - 10), NOW() - INTERVAL '20 days', NOW())`);
+      sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, status, description, method, dueDate, createdAt, updatedAt) VALUES (${s4.id}, 'efi', 'mensalidade', 'RSK4${Date.now()}', 300, 'expired', 'Mensalidade', 'bolix', ((NOW() AT TIME ZONE 'America/Porto_Velho')::date - 10), NOW() - INTERVAL '20 days', NOW())`);
 
       // who may read it: the administration and the academic coordination; a consultant, a tutor and the commercial coordination are refused
       for (const [label, token] of [["consultor", joao], ["tutor", tutor], ["coordenação comercial", coord]]) {
