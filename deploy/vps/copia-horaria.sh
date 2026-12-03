@@ -43,9 +43,10 @@ ping_monitor "/start"
 command -v rclone >/dev/null 2>&1 || fail_now "o rclone não está instalado"
 
 # one run at a time (the 5-minute one gives way to the hourly one)
-mkdir -p /opt/backups 2>/dev/null
 LOCK=${COPIA_LOCK:-/opt/backups/.copia-horaria.lock}
-exec 8>"$LOCK" 2>/dev/null || exec 8>"$(mktemp)"
+mkdir -p "$(dirname "$LOCK")" 2>/dev/null
+# (the braces keep "2>/dev/null" to this line: a bare "exec ... 2>/dev/null" would silence every error of the script from here on)
+{ exec 8>"$LOCK"; } 2>/dev/null || fail_now "não foi possível abrir o bloqueio $LOCK"
 if [ "$MODE" = sessoes ]; then flock -n 8 || exit 0; else flock -w 1200 8 || fail_now "outra cópia segurou o bloqueio por 20 minutos"; fi
 
 EXCLUDES=(--exclude '**/Cache/**' --exclude '**/Code Cache/**' --exclude '**/GPUCache/**' --exclude '**/Service Worker/CacheStorage/**' --exclude '**/Crashpad/**')

@@ -47,7 +47,7 @@ const setup = (envLines = {}) => {
     return path.join(vols, name);
   };
   const client = slug => { fs.mkdirSync(path.join(tenants, slug), { recursive: true }); fs.writeFileSync(path.join(tenants, slug, ".env"), "PLANO=basico\n"); };
-  const envOf = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(root, "docker.log"), FAKE_VOLUMES: vols, RCLONE_CONFIG: path.join(root, "rclone.conf") };
+  const envOf = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(root, "docker.log"), FAKE_VOLUMES: vols, RCLONE_CONFIG: path.join(root, "rclone.conf"), COPIA_LOCK: path.join(root, "copia.lock") };
   const shAsync = (args = [], extra = {}) => new Promise(resolve => {
     const c = spawn("bash", [path.join(HERE, "copia-horaria.sh"), ...args], { env: { ...envOf, ...extra } });
     let stdout = "", stderr = "";
