@@ -590,6 +590,7 @@ const messages = {
         ERR_POLO_COVERAGE_DUPLICATED: "Essa cidade já está no atendimento de outro polo. Tire-a de lá antes de colocá-la neste.",
         ERR_USER_EMAIL_EXISTS: "Já existe outra pessoa com este e-mail.",
         ERR_INVITE_POLO_REQUIRED: "Escolha o polo da pessoa: a coordenação convida só para os seus polos.",
+        ERR_INVITE_NOT_PENDING: "Esta pessoa já criou a senha. Para trocar, ela usa \"Esqueci minha senha\" na tela de entrada.",
         ERR_LAST_ADMIN: "O sistema precisa de pelo menos um administrador. Promova outra pessoa antes de mudar este acesso.",
         ERR_GOAL_PERIOD: "Informe as datas do período: o início não pode ser depois do fim.",
         ERR_COMMISSION_NOT_PAID: "Só dá para marcar como repassada a comissão de uma taxa já paga.",

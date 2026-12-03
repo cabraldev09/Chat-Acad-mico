@@ -79,6 +79,15 @@ export const inviteStaff = async (by: any, body: InviteInput, ip = ""): Promise<
   return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...sent };
 };
 
+// An invite is still open when the person never created a password: every link the person ever had was an invite, and the latest one
+// was never used (it may have expired). A new link replaces only the old one; it never replaces the password of an active person
+// (the link creates a password with no notice, so it would take the account).
+export const inviteIsPending = async (userId: number): Promise<boolean> => {
+  const { default: PasswordReset } = await import("../../models/PasswordReset");
+  const rows = await PasswordReset.findAll({ where: { userId }, attributes: ["purpose", "usedAt", "id"], order: [["id", "DESC"]] });
+  return rows.length > 0 && rows.every(r => r.purpose === "invite") && !rows[0].usedAt;
+};
+
 // a new link for someone invited who has not created the password yet (the old link stops working)
 export const resendInvite = async (by: any, userId: number, ip = ""): Promise<InviteResult> => {
   const user = await User.findByPk(userId);
@@ -86,6 +95,7 @@ export const resendInvite = async (by: any, userId: number, ip = ""): Promise<In
   const role = roleOf(user);
   const polos = await poloIdsOf(user.id);
   await assertMayInvite(caller(by), role, polos[0] || null);
+  if (user.lastSeenAt || !(await inviteIsPending(user.id))) throw new AppError("ERR_INVITE_NOT_PENDING", 409);
   const sent = await sendInvite({ id: user.id, name: user.name, email: user.email }, role, ip);
   return { userId: user.id, name: user.name, email: user.email, role, poloId: polos[0] || null, ...sent };
 };

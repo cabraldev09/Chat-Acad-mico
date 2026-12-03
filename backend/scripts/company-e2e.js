@@ -264,6 +264,39 @@ let backend;
       assert(psql(DB, `SELECT COUNT(*) FROM "Users" WHERE email IN ('c3@x.com', 'c4@x.com', 'c5@x.com', 'c6@x.com', 'c7@x.com')`) === "0", "a refused invite created someone");
     });
 
+    await test("a new invite link only for an invite still pending: never for a person who already created the password (no account taken)", async () => {
+      const idOf = email => Number(psql(DB, `SELECT id FROM "Users" WHERE email = '${email}'`));
+      const links = () => psql(DB, `SELECT COUNT(*) FROM "PasswordResets"`);
+      const resend = (tok, email) => http.post(`/invites/${idOf(email)}/resend`, {}, as(tok));
+      const before = links();
+      // active people: the consultant of the polo of the coordination, the coordination itself, the administrator
+      for (const [who, tok, email] of [["the coordination", coord, "consultor@x.com"], ["the administrator", admin, "consultor@x.com"], ["the administrator", admin, "coord@x.com"], ["the administrator", admin, "tutora@x.com"]]) {
+        const r = await resend(tok, email);
+        assert(r.status === 409 && r.data.error === "ERR_INVITE_NOT_PENDING" && !r.data.link, `${who} got a new link for the active ${email}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const adminId = Number(psql(DB, `SELECT id FROM "Users" WHERE profile = 'admin' ORDER BY id LIMIT 1`));
+      const self = await http.post(`/invites/${adminId}/resend`, {}, as(admin));
+      assert(self.status === 409 && !self.data.link, `a link for the administrator who was never invited: ${self.status}`);
+      assert(links() === before, "a refused resend created a link");
+      // a person who asked "Esqueci minha senha" after the invite is no longer an open invite
+      const asked = await http.post("/invites", { name: "Acadêmico Teste", email: "acad@x.com", role: "academico", poloId: poloA }, as(admin));
+      assert(asked.status === 201, `invite ${asked.status}`);
+      psql(DB, `UPDATE "PasswordResets" SET "usedAt" = NOW() WHERE "userId" = ${asked.data.userId} AND "usedAt" IS NULL`);
+      psql(DB, `INSERT INTO "PasswordResets" ("userId", "tokenHash", "expiresAt", purpose, "createdAt", "updatedAt") VALUES (${asked.data.userId}, 'x', NOW() + INTERVAL '1 hour', 'reset', NOW(), NOW())`);
+      assert((await resend(admin, "acad@x.com")).status === 409, "a new invite link after a reset link");
+      // still pending (never used, even if it expired): the coordination of the polo and the administrator get a new one
+      const open = await http.post("/invites", { name: "Consultora Pendente", email: "pendente@x.com", role: "consultor", poloId: poloA }, as(coord));
+      assert(open.status === 201, `invite ${open.status}`);
+      psql(DB, `UPDATE "PasswordResets" SET "expiresAt" = NOW() - INTERVAL '1 minute' WHERE "userId" = ${open.data.userId} AND "usedAt" IS NULL`);
+      const byCoord = await resend(coord, "pendente@x.com");
+      assert(byCoord.status === 200 && byCoord.data.link && byCoord.data.link !== open.data.link, `the coordination resending a pending invite of its polo: ${byCoord.status}`);
+      const byAdmin = await resend(admin, "pendente@x.com");
+      assert(byAdmin.status === 200 && byAdmin.data.link !== byCoord.data.link, `the administrator resending a pending invite: ${byAdmin.status}`);
+      // once the password is created, no more links
+      await accept(byAdmin.data.link);
+      assert((await resend(admin, "pendente@x.com")).status === 409, "a new invite link after the password was created");
+    });
+
     await test("only the administrator reads and changes the company; anyone reads the public part", async () => {
       assert((await http.get("/company")).status === 401 && (await http.put("/company", { name: "X" })).status === 401, "without login");
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
