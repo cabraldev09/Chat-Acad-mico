@@ -659,6 +659,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         const { whatsappProvider } = require("./dist/providers/WhatsApp");
         const H = require("./dist/services/WbotServices/ImportHistoryService");
         const { enqueueImported } = require("./dist/services/ReadingServices/ImportedLeads");
+        const { outcomeCandidates } = require("./dist/services/ReadingServices/Outcome");
         const Whatsapp = require("./dist/models/Whatsapp").default;
         const now = Math.floor(Date.now() / 1000);
         const day = 86400;
@@ -731,6 +732,24 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const names = sql(`SELECT string_agg(c.name, ',' ORDER BY c.name) FROM Tickets t JOIN Contacts c ON c.id = t.contactId WHERE t.whatsappId=${qrH}`);
       assert(names === "Pessoa Dez Dias", `conversations in the system: ${names}`);
       assert(out.noAi === 0 && out.withAi === 1, `readings without AI ${out.noAi}, with AI ${out.withAi}`);
+    });
+    await test("why it sold or was lost: a copied conversation of a number without AI is not read; with AI it is", async () => {
+      // the copied conversation of the test above becomes a lead that enrolled, with a real exchange (4 messages)
+      const t = sql(`SELECT CONCAT(t.id,'|',t.contactId) FROM Tickets t WHERE t.whatsappId=${qrH} ORDER BY t.id LIMIT 1`).split("|");
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) SELECT 'res-${qrH}-' || g, ${t[0]}, ${t[1]}, 'resposta antiga', g % 2 = 0, false, 'chat', 0, NOW() - INTERVAL '9 days', NOW() FROM generate_series(1, 3) g`);
+      const stage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY id LIMIT 1`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, contactId, isHistorical, wonAt, createdAt, updatedAt) VALUES ('Lead copiado', '5569944410010', 'WhatsApp', ${stage}, ${ids.joao}, ${t[1]}, false, NOW(), NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const out = runServer(`async () => {
+        const conn = await Whatsapp.findByPk(${qrH});
+        await conn.update({ historyAiReading: false });
+        const noAi = (await outcomeCandidates()).find(c => Number(c.leadId) === ${lead});
+        await conn.update({ historyAiReading: true });
+        const withAi = (await outcomeCandidates()).find(c => Number(c.leadId) === ${lead});
+        return { noAi: noAi ? noAi.ticketId : "no lead", withAi: withAi ? withAi.ticketId : "no lead" };
+      }`);
+      sql(`DELETE FROM Leads WHERE id=${lead}`);
+      sql(`DELETE FROM Messages WHERE id LIKE 'res-${qrH}-%'`);
+      assert(out.noAi === null && Number(out.withAi) === Number(t[0]), `conversation to read: without AI ${out.noAi}, with AI ${out.withAi}`);
     });
     await test("only new messages: the button and the copy of one chat bring nothing old", async () => {
       sql(`UPDATE Whatsapps SET historyImportedAt = NULL WHERE id=${qrH}`);

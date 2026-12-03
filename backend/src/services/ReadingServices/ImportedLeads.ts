@@ -35,7 +35,7 @@ const WRITER = (): string => `(SELECT hm.authorUserId FROM Messages hm JOIN User
     GROUP BY hm.authorUserId ORDER BY COUNT(*) DESC, hm.authorUserId ASC LIMIT 1)`;
 const NUMBER_OWNER = (): string => `(SELECT u.id FROM Users u WHERE u.id = w.ownerId AND w.channel = 'whatsapp' AND ${consultantWhere()})`;
 // a copy of the phone: a copied ticket, or messages older than the moment the number was connected here
-const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt))))`;
+export const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.createdAt < COALESCE(w.historyImportedAt, w.createdAt))))`;
 
 // (ESP-016: a conversation copied from a phone is read only when the choice of that number says the AI reads its history; the conversations
 // that go on follow the rule below)
