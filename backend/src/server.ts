@@ -14,6 +14,7 @@ import { startScheduler } from "./workers/Scheduler";
 import { startMetaWebhookQueue } from "./services/ChannelServices/MetaWebhookQueue";
 import { startConsultantReview } from "./workers/ConsultantReview";
 import { startTutoringAudit } from "./workers/TutoringAudit";
+import { startRiskTasks } from "./workers/RiskTasks";
 import { startConversationReading } from "./workers/ConversationReading";
 import { startCampaignRunner } from "./workers/CampaignRunner";
 import { startCrmReminders } from "./workers/CrmReminders";
@@ -85,6 +86,7 @@ whenLeader(() => {
   startWeeklyCoaching();
   startConsultantReview();
   startTutoringAudit();
+  startRiskTasks();
   startConversationReading();
   startDataRetention();
   startHumanTranscription();

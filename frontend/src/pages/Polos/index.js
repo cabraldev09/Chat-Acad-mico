@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { makeStyles } from "@material-ui/core/styles";
 import {
   Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem, Switch,
-  FormControlLabel, Typography, CircularProgress, Avatar,
+  FormControlLabel, Typography, CircularProgress, Avatar, Checkbox,
 } from "@material-ui/core";
 import { Autocomplete } from "@material-ui/lab";
 import { Upload } from "lucide-react";
@@ -17,6 +17,8 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 
 const FUNCTIONS = [
   { key: "comercial", label: "Comercial", hint: "Consultores que atendem candidatos e geram propostas." },
@@ -194,6 +196,96 @@ const TeamDialog = ({ open, polo, users, onClose, onSaved }) => {
   );
 };
 
+const OFFER_MODALITIES = [{ key: "ead", label: "EAD" }, { key: "semipresencial", label: "Semipresencial" }];
+const plainText = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+// "Cursos que este polo pode oferecer" (marco do EAD): the courses and formats the polo may sell. Nothing ticked = everything, as before.
+const OffersDialog = ({ open, polo, onClose, onSaved }) => {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [picked, setPicked] = useState(new Set());
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    if (!polo) return;
+    setFailed(false);
+    setData(null);
+    api.get(`/polos/${polo.id}/offers`)
+      .then(({ data: d }) => { setData(d); setPicked(new Set(d.offers.map((o) => `${o.courseId}|${o.modality}`))); })
+      .catch((err) => { setFailed(true); toastError(err); });
+  }, [polo]);
+  useEffect(() => { if (open) { setSearch(""); load(); } }, [open, load]);
+  const toggle = (courseId, modality) => setPicked((cur) => {
+    const next = new Set(cur);
+    const k = `${courseId}|${modality}`;
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const offers = [...picked].map((k) => { const [courseId, modality] = k.split("|"); return { courseId: Number(courseId), modality }; });
+      await api.put(`/polos/${polo.id}/offers`, { offers });
+      toast.success(offers.length ? "Cursos do polo salvos." : "Sem restrição: o polo pode oferecer todos os cursos.");
+      onSaved();
+      onClose();
+    } catch (err) {
+      toastError(err);
+    }
+    setBusy(false);
+  };
+  if (!polo) return null;
+  const q = plainText(search.trim());
+  const courses = data ? data.courses.filter((c) => !q || plainText(c.name).includes(q)) : [];
+  const tickedCourses = new Set([...picked].map((k) => k.split("|")[0])).size;
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth scroll="paper">
+      <DialogTitle>Cursos que este polo pode oferecer · {polo.name}</DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="body2" color="textSecondary" gutterBottom>
+          Marque os cursos e os formatos que o polo está autorizado a vender. Sem nada marcado, o polo oferece todos os cursos, como hoje.
+          Com algum curso marcado, a proposta e o agente de IA recusam o que não estiver aqui.
+        </Typography>
+        {!data && !failed && <div style={{ textAlign: "center", padding: 24 }}><CircularProgress size={24} /></div>}
+        {failed && (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "12px 0" }}>
+            <Typography variant="body2">Não foi possível carregar os cursos.</Typography>
+            <Button size="small" variant="outlined" onClick={load}>Tentar de novo</Button>
+          </div>
+        )}
+        {data && data.courses.length === 0 && <Typography variant="body2" style={{ padding: "12px 0" }}>Nenhum curso ativo. Cadastre os cursos em Cursos.</Typography>}
+        {data && data.courses.length > 0 && (
+          <>
+            <TextField fullWidth size="small" variant="outlined" margin="dense" label="Buscar curso" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Typography variant="caption" color="textSecondary" display="block" style={{ margin: "4px 0 8px" }}>
+              {tickedCourses ? `${tickedCourses} ${tickedCourses === 1 ? "curso marcado" : "cursos marcados"}.` : "Nenhum curso marcado: sem restrição."}
+            </Typography>
+            {courses.length === 0 && <Typography variant="body2">Nenhum curso com esse nome.</Typography>}
+            {courses.map((c) => (
+              <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "4px 0", borderTop: "1px solid var(--line, rgba(0,0,0,.08))" }}>
+                <div style={{ flex: 1, minWidth: 160, fontSize: 14, overflowWrap: "anywhere" }}>
+                  {c.name}
+                  {(c.level || c.modality) && <div style={{ fontSize: 12, opacity: 0.7 }}>{[c.level, c.modality].filter(Boolean).join(" · ")}</div>}
+                </div>
+                {OFFER_MODALITIES.map((m) => (
+                  <FormControlLabel key={m.key} style={{ marginRight: 4 }}
+                    control={<Checkbox size="small" color="primary" checked={picked.has(`${c.id}|${m.key}`)} onChange={() => toggle(c.id, m.key)} />}
+                    label={<span style={{ fontSize: 13 }}>{m.label}</span>} />
+                ))}
+              </div>
+            ))}
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        {picked.size > 0 && <Button onClick={() => setPicked(new Set())} disabled={busy} style={{ marginRight: "auto" }}>Desmarcar todos</Button>}
+        <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
+        <Button variant="contained" color="primary" disabled={busy || !data} onClick={save}>{busy ? <CircularProgress size={18} /> : "Salvar"}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 const POLO_COLUMNS = [
   { key: "code", label: "Código", aliases: ["codigo", "cod"], hint: "Código do polo (opcional). Ex.: 2085" },
   { key: "name", label: "Polo", required: true, aliases: ["nome", "nome do polo"], hint: "Nome do polo. Ex.: Porto Velho - Centro" },
@@ -210,6 +302,10 @@ const Polos = () => {
   const [team, setTeam] = useState({ open: false, polo: null });
   const [importOpen, setImportOpen] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [offers, setOffers] = useState({ open: false, polo: null });
+  const { user } = useContext(AuthContext);
+  // what a polo may sell: the administration, or the coordination of that polo (the backend checks it again)
+  const canOffer = (p) => isStrictAdmin(user) || (p.members || []).some((m) => m.userId === user.id);
 
   const load = useCallback(async () => {
     try {
@@ -239,6 +335,7 @@ const Polos = () => {
         As filas do polo também serão excluídas. Polos com leads ou conversas só podem ser desativados.
       </ConfirmationModal>
       <PoloForm open={form.open} polo={form.polo} polos={polos} onClose={() => setForm({ open: false, polo: null })} onSaved={load} />
+      <OffersDialog open={offers.open} polo={offers.polo} onClose={() => setOffers({ open: false, polo: null })} onSaved={load} />
       <TeamDialog open={team.open} polo={team.polo} users={users} onClose={() => setTeam({ open: false, polo: null })} onSaved={load} />
       <ImportWizard
         open={importOpen}
@@ -299,8 +396,12 @@ const Polos = () => {
                   );
                 })}
               </div>
-              <div className={classes.actions}>
+              <div className={classes.meta}>
+                {p.offerCourses > 0 ? `Pode oferecer ${p.offerCourses} ${p.offerCourses === 1 ? "curso" : "cursos"} (marco do EAD)` : "Pode oferecer todos os cursos"}
+              </div>
+              <div className={classes.actions} style={{ flexWrap: "wrap" }}>
                 <Button size="small" variant="contained" color="primary" onClick={() => setTeam({ open: true, polo: p })}>Equipe</Button>
+                {canOffer(p) && <Button size="small" variant="outlined" onClick={() => setOffers({ open: true, polo: p })}>Cursos</Button>}
                 <Button size="small" variant="outlined" onClick={() => setForm({ open: true, polo: p })}>Editar</Button>
                 <Button size="small" variant="outlined" color="secondary" style={{ marginLeft: "auto" }} onClick={() => setRemoving(p)}>Excluir</Button>
               </div>

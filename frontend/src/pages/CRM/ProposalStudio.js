@@ -190,6 +190,8 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
   const [html, setHtml] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  // the polo of the lead does not offer this course or format (Polos e equipes): said before sending, and the sending is refused
+  const [offerWarn, setOfferWarn] = useState("");
   // the values the preview on the screen was made with (the chips read them, never a value still being typed)
   const [shown, setShown] = useState(null);
   const [advanced, setAdvanced] = useState(true);
@@ -289,6 +291,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
         const { data } = await api.post("/proposals/preview", { ...who, proposalId: saved ? saved.id : undefined, courseId, templateId, params: toParams(f), snapshot });
         if (seq !== loadSeq.current) return;
         setHtml(data.html); setResult(data.result); setBlocks(data.messages || []); setError(""); setShown(toParams(f));
+        setOfferWarn(data.offer && data.offer.allowed === false ? data.offer.text : "");
       } catch (err) {
         if (seq !== loadSeq.current) return;
         const code = err.response && err.response.data && err.response.data.error;
@@ -744,6 +747,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
               </div>
             )}
             {error && <div className={classes.err}>{error}</div>}
+            {!locked && offerWarn && <div className={classes.err} role="alert">{offerWarn}</div>}
             <div className={classes.sheetBox} ref={boxRef} style={{ height: 1200 * scale }}>
               <iframe title="Prévia da proposta" className={classes.sheet} srcDoc={html}
                 style={{ opacity: error ? 0.45 : 1, transform: `scale(${scale})` }} />
@@ -760,6 +764,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
               <AlertTriangle size={15} style={{ flex: "none" }} /> Falta para gerar o PDF ou enviar: <u>{missing.join(", ")}</u>.
             </button>
           )}
+          {!locked && offerWarn && <span className={classes.missing}><AlertTriangle size={15} style={{ flex: "none" }} /> Curso não oferecido no polo do lead: não pode ser enviado.</span>}
           {!locked && (dirty
             ? <span className={classes.savedAt}>Alterações não salvas</span>
             : savedAt ? <span className={classes.savedAt}><Check size={14} /> Salvo às {savedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span> : null)}
@@ -771,7 +776,7 @@ const ProposalStudio = ({ lead, proposalId, ctx, onClose, onSaved, ticketId }) =
           const url = URL.createObjectURL(res.data); const a = document.createElement("a"); a.href = url; a.download = `Proposta - ${lead.name}.pdf`; a.click(); URL.revokeObjectURL(url);
         }) : download}>{busy === "pdf" ? "Gerando…" : "Baixar PDF"}</Button>
         {!locked && standalone && <Button variant="outlined" color="primary" disabled={blocked || missing.length > 0 || busy === "share"} onClick={share}>{busy === "share" ? "Gerando..." : "Gerar link"}</Button>}
-        {!locked && (!standalone || ticketId) && <Button variant="contained" color="primary" startIcon={<SendHorizonal size={16} />} disabled={blocked || missing.length > 0} onClick={() => setSendOpen(true)}>Enviar ao candidato</Button>}
+        {!locked && (!standalone || ticketId) && <Button variant="contained" color="primary" startIcon={<SendHorizonal size={16} />} disabled={blocked || missing.length > 0 || !!offerWarn} onClick={() => setSendOpen(true)}>Enviar ao candidato</Button>}
       </div>
 
       <Dialog open={leaveOpen} onClose={() => setLeaveOpen(false)} maxWidth="sm">
