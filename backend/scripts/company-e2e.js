@@ -89,6 +89,21 @@ let backend;
       assert(psql(DB, `SELECT value FROM "Settings" WHERE key = 'userCreation'`) === "disabled", "the public sign-up is open");
       assert(psql(DB, `SELECT COUNT(*) FROM "Courses"`) === "0", "the catalogue of the current operation was loaded on a new installation");
     });
+    await test("ADMIN_INVITE=true: the administrator is created with no known password, the link never goes to the log, the manual command makes one", async () => {
+      const out = execFileSync("node", ["scripts/bootstrap-production.js"], { cwd: ROOT, env: { ...env, ADMIN_EMAIL: "convite@rede-teste.com", ADMIN_NAME: "Dona da Rede", ADMIN_INVITE: "true", ADMIN_PASSWORD: "" } }).toString();
+      assert(psql(DB, `SELECT CONCAT(profile, '|', role) FROM "Users" WHERE email = 'convite@rede-teste.com'`) === "admin|admin", "the invited administrator was not created");
+      assert(/Convite não enviado: configure o e-mail ou gere o link com `node scripts\/admin-invite-link\.js <email>`/.test(out), `the log does not say how to get the link: ${out}`);
+      assert(!/redefinir-senha|[a-f0-9]{64}|SENHA INICIAL/.test(out), `a link or a password went to the log: ${out}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "PasswordResets" r JOIN "Users" u ON u.id = r."userId" WHERE u.email = 'convite@rede-teste.com' AND r.purpose = 'invite' AND r."usedAt" IS NULL`) === "1", "no open invite for the administrator");
+      // idempotent: a second start changes nothing
+      execFileSync("node", ["scripts/bootstrap-production.js"], { cwd: ROOT, env: { ...env, ADMIN_EMAIL: "convite@rede-teste.com", ADMIN_INVITE: "true", ADMIN_PASSWORD: "" }, stdio: "ignore" });
+      assert(psql(DB, `SELECT COUNT(*) FROM "Users" WHERE email = 'convite@rede-teste.com'`) === "1", "the administrator was created twice");
+      // the manual command prints a new link (the old one stops working)
+      const link = execFileSync("node", ["scripts/admin-invite-link.js", "convite@rede-teste.com"], { cwd: ROOT, env }).toString().trim();
+      assert(/\/redefinir-senha\/[a-f0-9]{64}$/.test(link), `manual link: ${link}`);
+      global.__adminInviteLink = link;
+      assert(psql(DB, `SELECT COUNT(*) FROM "PasswordResets" r JOIN "Users" u ON u.id = r."userId" WHERE u.email = 'convite@rede-teste.com' AND r."usedAt" IS NULL`) === "1", "the old link still works");
+    });
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     backend.stdout.on("data", d => (log += d));
@@ -96,6 +111,14 @@ let backend;
     global.__backendLog = () => log;
     await waitFor(async () => (await axios.post(`${API}/auth/login`, { email: "admin@whaticket.com", password: "admin" }, { validateStatus: () => true })).status === 200, 30000, "backend up");
     const admin = (await http.post("/auth/login", { email: "admin@whaticket.com", password: "admin" })).data.token;
+    await test("the administrator invited by the environment creates the password by the link and enters", async () => {
+      const token = String(global.__adminInviteLink || "").split("/").pop();
+      const check = await http.get(`/auth/reset/${token}`);
+      assert(check.data.valid === true && check.data.purpose === "invite", `the link: ${JSON.stringify(check.data)}`);
+      assert((await http.post("/auth/reset", { token, password: "senha-da-dona-1" })).status === 200, "create the password");
+      const login = await http.post("/auth/login", { email: "convite@rede-teste.com", password: "senha-da-dona-1" });
+      assert(login.status === 200 && login.data.user.profile === "admin", `login ${login.status}`);
+    });
     const mkUser = async (name, email, role) => {
       const r = await http.post("/users", { name, email, password: "senha123", role, profile: "user" }, as(admin));
       assert(r.status === 200, `create ${name}: ${r.status} ${JSON.stringify(r.data)}`);

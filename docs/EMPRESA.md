@@ -77,8 +77,12 @@ antigo deixa de valer. A pessoa convidada já entra no time do polo escolhido.
 
 Não há cadastro público (`userCreation = disabled`). O primeiro administrador nasce das variáveis do ambiente na criação da instalação:
 `ADMIN_EMAIL`, `ADMIN_PASSWORD` (8+ caracteres) e `ADMIN_NAME`, lidas por `scripts/bootstrap-production.js` a cada início do contêiner
-(cria só se não existir). Sem elas, um administrador com senha aleatória é criado e a senha aparece uma única vez no log. A ESP-017 (criação
-automática de ambiente) passa essas variáveis.
+(cria só se não existir). Sem elas, um administrador com senha aleatória é criado e a senha aparece uma única vez no log.
+
+**Instalação de cliente (ESP-017):** `ADMIN_EMAIL`, `ADMIN_NAME` e `ADMIN_INVITE=true`, **sem senha**. O administrador nasce com uma senha
+que ninguém conhece e recebe o convite (o mesmo link de uso único, 7 dias) por e-mail. O link **nunca** vai para o log: sem e-mail
+configurado, o log diz "Convite não enviado: configure o e-mail ou gere o link com `node scripts/admin-invite-link.js <email>`", e esse
+comando manual imprime um link novo (o anterior deixa de valer). Idempotente: com o administrador já criado, nada muda.
 
 ## Instalação nova x instalação que já existia
 
