@@ -22,6 +22,7 @@ import { downloadFile } from "../../utils/saveBlob";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { matchesSearch } from "../../utils/search";
+import { appTz } from "../../utils/appTime";
 
 const useStyles = makeStyles((theme) => {
   const line = "var(--line)";
@@ -158,7 +159,7 @@ const Nps = ({ manager }) => {
   const ct = useChartTheme();
   const [range, setRange] = useState("90");
   const period = useMemo(() => {
-    const day = (t) => t.toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+    const day = (t) => t.toLocaleDateString("en-CA", { timeZone: appTz() });
     const to = new Date();
     return { from: day(new Date(to.getTime() - (Number(range) - 1) * 86400000)), to: day(to) };
   }, [range]);

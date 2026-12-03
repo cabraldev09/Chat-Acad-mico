@@ -28,6 +28,7 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { dayDefault, standardDays } from "../../utils/workWeek";
 import { isManager } from "../../utils/access";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import { appTz } from "../../utils/appTime";
 
 const WEBHOOK_OUTCOME = {
 	recebido: "chegou ao sistema",
@@ -40,7 +41,7 @@ const WEBHOOK_OUTCOME = {
 // the last time the Meta called this connection and what became of it, in words
 const webhookLine = w => {
 	if (!w) return "Nenhuma mensagem chegou da Meta desde que o servidor ligou. Se você já mandou uma mensagem, a Meta não está enviando: confira o campo messages do webhook e se o app está publicado.";
-	const when = new Date(w.at).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho" });
+	const when = new Date(w.at).toLocaleString("pt-BR", { timeZone: appTz() });
 	return `${when}: ${WEBHOOK_OUTCOME[w.outcome] || w.outcome}${w.detail ? ` (${w.detail})` : ""}.`;
 };
 
@@ -66,7 +67,7 @@ const DAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sáb
 
 const defaultHours = () => ({
 	enabled: false,
-	timezone: "America/Porto_Velho",
+	timezone: appTz(),
 	days: standardDays(),
 });
 
@@ -660,7 +661,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated }) => {
 					{hours.enabled && (
 						<>
 							<TimezoneSelect
-								value={hours.timezone || "America/Porto_Velho"}
+								value={hours.timezone || appTz()}
 								onChange={tz => setHours({ ...hours, timezone: tz })}
 								helperText="Define em que horário o atendimento abre e fecha."
 							/>

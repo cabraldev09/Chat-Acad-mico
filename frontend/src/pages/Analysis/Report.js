@@ -3,6 +3,7 @@ import ReactDOM from "react-dom";
 
 import logoWhite from "../../assets/logo-cruzeiro.svg";
 import { cn, completionOf, pluralize, statusOutcome } from "./orig";
+import { appTz } from "../../utils/appTime";
 
 // the handwritten font of the report's slogan is loaded with the analysis screens (this module), not on every screen of the system
 const loadSloganFont = () => {
@@ -26,7 +27,7 @@ const SOURCE_TEXT = {
 
 const longDate = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: "America/Porto_Velho" }).format(d);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: appTz() }).format(d);
 };
 
 const reportStatusTitle = (status) => ({

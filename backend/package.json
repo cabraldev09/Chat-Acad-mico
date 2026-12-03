@@ -17,6 +17,7 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test:assign": "npm run build && node scripts/assign-e2e.js",
     "test:queue": "npm run build && node scripts/queue-e2e.js",
+    "test:company": "npm run build && node scripts/company-e2e.js",
     "test:analytics": "npm run build && node scripts/analytics-e2e.js",
     "test:seal": "npm run build && node scripts/seal-rotation-e2e.js",
     "test:security": "npm run build && node --test scripts/security-regression.test.js",

@@ -16,6 +16,7 @@ import { Team, Alerts, OpenbotInsights, Detail, ConfigPanel, PoloBoard, supervis
 import { Leads, mins } from "../CommercialCenter/ProcessTab";
 import Sends from "./Sends";
 import { TeamReadingCoaching } from "../../components/analytics/ReadingCoaching";
+import { appTz } from "../../utils/appTime";
 
 // Estatísticas: one panel with the real numbers of the system, in tabs. The management sees the whole team; a consultant sees only their
 // own numbers (the server decides, whatever is asked); a tutor sees the tutoring. Every block handles loading, empty and error.
@@ -306,7 +307,7 @@ const Consultants = ({ params }) => {
 
 // what the screen of the conversations understands as the period: a number of days ending on a day (today when empty)
 const conversationRange = (period) => {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: appTz() });
   if (period.range === "today") return { days: 1, date: "" };
   // the week, the month, the cycle or the dates chosen: the days of the range, ending on its last day (at most 31)
   const d = rangeDates(period);

@@ -10,6 +10,7 @@ import { BoardHead, CompareStat, CountStat, EmptyNote, Funnel, GlowPanel, GlowSt
 import { PaceRing } from "../../components/analytics/PoloProgress";
 import { MyReadingCoaching } from "../../components/analytics/ReadingCoaching";
 import "../../styles/dash.css";
+import { appTz } from "../../utils/appTime";
 
 // Meu desempenho: the consultant's own place. Only their numbers (the server reads who is logged in, never a choice of the screen):
 // the results of the period with the line over the days, the goal, the place among the consultants, what to do now, the leads and
@@ -103,7 +104,7 @@ const MyPerformance = () => {
   const series = data.series || [];
   const badge = rangeText(period);
   // what was done today is the last day of the series, when the period reaches today
-  const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+  const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: appTz() });
   const today = series.find((d) => d.day === todayKey);
   const goals = data.goals || [];
   const main = goals[0];

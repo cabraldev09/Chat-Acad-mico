@@ -5,8 +5,9 @@ import { Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, D
 import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { appTz } from "../../utils/appTime";
 
-const when = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const when = (iso) => new Date(iso).toLocaleString("pt-BR", { timeZone: appTz(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 // Every save of the agent is kept: what changed, who did it and when. A bad edit is undone by putting an earlier version back.
 const HistoryDialog = ({ open, agentId, onClose, onRestored }) => {

@@ -1,3 +1,4 @@
+import { getAppTz } from "../../helpers/AppTime";
 import AiAgent from "../../models/AiAgent";
 import AiAgentRevision from "../../models/AiAgentRevision";
 import AppError from "../../errors/AppError";
@@ -56,6 +57,6 @@ export const restoreRevision = async (agent: AiAgent, revisionId: number, userId
   const patch: Record<string, any> = {};
   KEYS.forEach(k => { if (k in snap) patch[k] = snap[k]; });
   await agent.update(patch);
-  await recordRevision(agent.id, before, snapshotOf(agent), userId, `Restaurado da versão de ${new Date(rev.createdAt).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho" })}`);
+  await recordRevision(agent.id, before, snapshotOf(agent), userId, `Restaurado da versão de ${new Date(rev.createdAt).toLocaleString("pt-BR", { timeZone: getAppTz() })}`);
   return agent;
 };

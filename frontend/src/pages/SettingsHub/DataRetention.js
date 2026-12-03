@@ -6,11 +6,12 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { appTz } from "../../utils/appTime";
 
 // Configurações > Retenção de dados (só o administrador). As duas regras começam desligadas: apagar não tem volta.
 // A simulação mostra o que seria apagado, por polo e por tipo, sem apagar nada.
 const TYPE = { text: "Textos", audio: "Áudios", image: "Imagens", video: "Vídeos", document: "Documentos" };
-const when = (v) => (v ? new Date(v).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", dateStyle: "short", timeStyle: "short" }) : "-");
+const when = (v) => (v ? new Date(v).toLocaleString("pt-BR", { timeZone: appTz(), dateStyle: "short", timeStyle: "short" }) : "-");
 const n = (v) => Number(v || 0).toLocaleString("pt-BR");
 
 const card = { padding: 16, display: "grid", gap: 12, borderRadius: 16 };
