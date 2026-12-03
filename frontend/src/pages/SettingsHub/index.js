@@ -5,6 +5,7 @@ import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
 import Reseller from "./Reseller";
+import Captacao from "./Captacao";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -46,7 +47,7 @@ const GROUPS = [
   { id: "tutoria", section: "Atendimento", label: "Tutoria", icon: BellRing, hint: "Boas-vindas, número e prazo do 1º contato", keywords: "tutor boas-vindas ambientação número prazo primeiro contato" },
   { id: "copiloto", section: "Atendimento", label: "Copiloto", icon: Workflow, hint: "Processo de vendas e sugestões da IA", keywords: "processo etapas sugestão ia consultor limite acompanhamento automático conexões" },
   { id: "calendario", section: "Matrícula", label: "Calendário e documentos", icon: CalendarDays, hint: "Períodos, turmas, prazos e documentos", keywords: "período ingresso padrão calendário turma entrada prazo matrícula boleto documentos exigidos cobrar" },
-  { id: "captacao", section: "Matrícula", label: "Captação", icon: FileInput, hint: "Formulário público e páginas por curso", keywords: "formulário site página curso lead captação utm" },
+  { id: "captacao", section: "Matrícula", label: "Captação", icon: FileInput, hint: "Formulários, páginas públicas e anúncios", keywords: "formulário site página curso lead captação utm aproveitamento histórico disciplinas meta conversões anúncio pixel conjunto de dados evento" },
   { id: "pagamentos", section: "Matrícula", label: "Pagamentos", icon: CreditCard, hint: "Conta da Efí para a taxa de matrícula", admin: true, system: true, keywords: "efí boleto bolix pix taxa pagamento client id secret wallet repasse comissão vendedor vencimento tarifa" },
   { id: "regras", section: "Matrícula", label: "Regras acadêmicas", icon: Calculator, hint: "Vagas extras e semestres nas previsões", admin: true, keywords: "vagas semestres previsão análise curricular regras disciplinas extras" },
   { id: "modelos", section: "WhatsApp e custos", label: "Modelos da Meta", icon: FileText, hint: "Modelos e onde cada um é usado", keywords: "template modelo meta aprovado utilidade marketing abertura autorizar envio categoria" },
@@ -674,6 +675,7 @@ const SettingsHub = () => {
                 {current.id === "tutoria" && <Tutoria values={values} save={save} />}
                 {current.id === "captacao" && (
                   <>
+                    {system && <Captacao />}
                     <Capture s={crm.s} setS={crm.setS} save={crm.save} />
                     <CoursePages />
                   </>

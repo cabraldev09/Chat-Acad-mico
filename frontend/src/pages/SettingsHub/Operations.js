@@ -32,6 +32,11 @@ const PRICE_FIELDS = [
   ["outbound_meta_service_usd", "Preço da resposta acima das 1.000 grátis (US$)"],
 ];
 
+const AUTOMATION_FIELDS = [
+  ["ai_vision_max_pages", "IA: páginas lidas de um PDF sem texto"],
+  ["flow_datetime_max_leads", "Gatilho Data e hora: leads por vez"],
+];
+
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);
 
 export default function Operations({ part = "acompanhamento" }) {
@@ -162,6 +167,12 @@ export default function Operations({ part = "acompanhamento" }) {
           <SetCard title="WhatsApp por QR Code: mensagens automáticas por dia" sub={`Vale para cada número por QR Code: respostas da IA, fluxos, retornos, cadências e lembretes. Aos 80% a gestão é avisada; no limite, o automático para naquele número até o dia seguinte e as conversas vão para a equipe. As mensagens das pessoas nunca contam, e as campanhas têm limite próprio. 0 deixa sem limite.${Number(settings.qr_auto_daily_cap) > 0 ? "" : " Hoje os números por QR Code estão sem limite de automáticas."}`}>
             {numbers([["qr_auto_daily_cap", "Mensagens automáticas por número no dia"]])}
             {bar(["qr_auto_daily_cap"])}
+          </SetCard>
+        )}
+        {keysOf(AUTOMATION_FIELDS).length > 0 && (
+          <SetCard title="Leituras e gatilhos" sub="Quantas páginas de um PDF escaneado a IA lê como imagem (base de conhecimento e análise curricular) e quantos leads um gatilho de data e hora alcança por vez. 0 volta ao padrão (6 páginas e 200 leads).">
+            {numbers(AUTOMATION_FIELDS)}
+            {bar(keysOf(AUTOMATION_FIELDS))}
           </SetCard>
         )}
         {admin && month.length > 0 && (

@@ -7,6 +7,8 @@ export const CRM_OPTIONS = {
     "Facebook",
     "Telegram",
     "Site / formulário",
+    // the public page "/aproveitamento": the person sent the transcript to know what is used (MarketingServices/LeadMagnet)
+    "Análise de aproveitamento",
     "Google",
     "Indicação",
     "Evento / feira",

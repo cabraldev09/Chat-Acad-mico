@@ -4,7 +4,7 @@ import { toast } from "react-toastify";
 import { Button, Checkbox, FormControlLabel, LinearProgress, MenuItem, Switch, Tab, Tabs, TextField, Typography, makeStyles } from "@material-ui/core";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useChartTheme } from "../../components/charts";
-import { Download, MessageSquare, Play, RefreshCw, Send, User } from "lucide-react";
+import { ClipboardList, Copy, Download, MessageSquare, Play, RefreshCw, Send, User } from "lucide-react";
 
 import ConfirmationModal from "../../components/ConfirmationModal";
 import openSocket from "../../services/socket-io";
@@ -246,6 +246,100 @@ const Nps = ({ manager }) => {
   );
 };
 
+const LEVEL_STYLE = {
+  high: { background: "rgba(220,38,38,.14)", color: RED },
+  attention: { background: "rgba(234,88,12,.15)", color: "#c2410c" },
+  low: { background: "rgba(100,116,139,.18)", color: "#475569" },
+};
+
+// "Alunos em risco": the score of each student (0 a 100), the reasons, a ready message by the main reason and a task for the tutor
+const RiskScores = ({ manager, onChanged }) => {
+  const classes = useStyles();
+  const { data: d, setData, failed, load } = useLoad("/retention/risk-score");
+  const f = useStudentFilters(d && d.students);
+  const [open, setOpen] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [ask, setAsk] = useState(null);
+  const patch = (id, change) => setData((cur) => ({ ...cur, students: cur.students.map((x) => (x.id === id ? { ...x, ...change } : x)) }));
+  const task = async (s) => {
+    setBusy(`task-${s.id}`);
+    try {
+      const { data: out } = await api.post(`/retention/risk-score/${s.id}/task`);
+      toast.success(out.created ? `Tarefa criada para o tutor de ${s.name}.` : `${s.name} já tem uma tarefa de retenção aberta.`);
+      patch(s.id, { taskOpen: true });
+    } catch (e) { toastError(e); }
+    setBusy("");
+  };
+  const copy = async (s) => {
+    try {
+      await navigator.clipboard.writeText(s.suggestion);
+      toast.success("Mensagem copiada.");
+    } catch (e) {
+      toast.error("Não foi possível copiar. Selecione o texto e copie.");
+    }
+  };
+  const send = async (s) => {
+    setBusy(`send-${s.id}`);
+    try {
+      await api.post(`/retention/risk/${s.id}/message`, { message: s.suggestion });
+      toast.success(`Mensagem enviada para ${s.name}.`);
+      onChanged();
+    } catch (e) { toastError(e); }
+    setBusy("");
+  };
+  if (!d) return <Loading failed={failed} retry={load} />;
+  return (
+    <div className={classes.card}>
+      <div className={classes.toolbar} style={{ marginBottom: 4 }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <Typography style={{ fontWeight: 600 }}>Alunos em risco</Typography>
+          <Typography className={classes.hint}>
+            Nota de 0 a 100 por aluno matriculado: dias sem entrar no portal, mensagem sem resposta, cobrança vencida, nota baixa na pesquisa, ambientação parada e dias sem contato do tutor.
+            {d.autoTaskThreshold > 0 ? ` A partir de ${d.autoTaskThreshold}, o tutor recebe uma tarefa por dia, sem repetir.` : " A tarefa automática está desligada."}
+          </Typography>
+        </div>
+        <Button size="small" variant="outlined" startIcon={<RefreshCw size={14} />} onClick={load}>Atualizar</Button>
+      </div>
+      {d.students.length > 0 && <Filters f={f} showTutor={manager} />}
+      {d.total > d.students.length && <Typography className={classes.hint} style={{ marginTop: 8 }}>Mostrando os {d.students.length} de nota mais alta, de {d.total}.</Typography>}
+      {d.students.length === 0 && <Typography className={classes.hint} style={{ marginTop: 10 }}>Nenhum aluno com sinal de risco agora.</Typography>}
+      {d.students.length > 0 && f.filtered.length === 0 && <Typography className={classes.hint} style={{ marginTop: 10 }}>Nenhum aluno com esses filtros.</Typography>}
+      {f.filtered.map((s) => (
+        <div key={s.id} className={classes.item} style={{ alignItems: "flex-start" }}>
+          <span className={classes.chip} style={{ ...LEVEL_STYLE[s.level], minWidth: 44, textAlign: "center", marginTop: 2 }} title="Nota de risco (0 a 100)">{s.score}</span>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontWeight: 600 }}>{s.name}</div>
+            <div className={classes.hint}>{[s.polo, s.tutor ? `tutor: ${s.tutor}` : "sem tutor"].filter(Boolean).join(" · ")}</div>
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 13 }}>
+              {s.reasons.map((r) => <li key={r.key}>{r.text}</li>)}
+            </ul>
+            {open === s.id && (
+              <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 8, background: "var(--surface-2, rgba(100,116,139,.08))", fontSize: 13.5, overflowWrap: "anywhere" }}>
+                {s.suggestion}
+                <div className={classes.row} style={{ marginTop: 8 }}>
+                  <Button size="small" variant="outlined" startIcon={<Copy size={14} />} onClick={() => copy(s)}>Copiar</Button>
+                  <Button size="small" variant="outlined" startIcon={<Send size={14} />} disabled={busy === `send-${s.id}`} onClick={() => setAsk(s)}>Enviar pelo WhatsApp</Button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className={classes.row} style={{ gap: 6 }}>
+            <Button size="small" startIcon={<MessageSquare size={14} />} aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? 0 : s.id)}>{open === s.id ? "Fechar mensagem" : "Mensagem pronta"}</Button>
+            <OpenLinks s={s} canLead={manager} />
+            <Button size="small" variant="outlined" startIcon={<ClipboardList size={14} />} disabled={!s.tutorId || s.taskOpen || busy === `task-${s.id}`} onClick={() => task(s)}
+              title={!s.tutorId ? "Defina o tutor do aluno na ambientação" : undefined}>
+              {s.taskOpen ? "Tarefa aberta" : "Criar tarefa para o tutor"}
+            </Button>
+          </div>
+        </div>
+      ))}
+      <ConfirmationModal title="Enviar a mensagem pronta?" open={!!ask} onClose={() => setAsk(null)} onConfirm={() => ask && send(ask)}>
+        {ask ? `Esta mensagem será enviada agora, pelo WhatsApp, para ${ask.name}: “${ask.suggestion}”` : ""}
+      </ConfirmationModal>
+    </div>
+  );
+};
+
 const Risk = ({ manager, onChanged }) => {
   const classes = useStyles();
   const { data: d, setData, failed, load } = useLoad("/retention/risk");
@@ -265,7 +359,8 @@ const Risk = ({ manager, onChanged }) => {
   if (!d) return <Loading failed={failed} retry={load} />;
   return (
     <>
-    <TabAdjust manager={manager} Block={RiskBlock} title="Ajustar a mensagem e os dias sem notícias" hint="Quantos dias sem escrever viram risco e o texto enviado ao aluno" />
+    <TabAdjust manager={manager} Block={RiskBlock} title="Ajustar a mensagem, os dias sem notícias e a tarefa automática" hint="Quantos dias sem escrever viram risco, o texto enviado ao aluno e a nota que gera tarefa para o tutor" />
+    <RiskScores manager={manager} onChanged={onChanged} />
     <div className={classes.card}>
       <div className={classes.toolbar} style={{ marginBottom: 4 }}>
         <div style={{ flex: 1, minWidth: 240 }}>
