@@ -7,6 +7,7 @@ import { fire } from "../../helpers/Fire";
 import { touchAnalytics } from "../AnalyticsServices/Realtime";
 import { logger } from "../../utils/logger";
 import { getIO } from "../../libs/socket";
+import { tellWhatsapp } from "../../internal/Bridge";
 import ChatFlowRun from "../../models/ChatFlowRun";
 import Ticket from "../../models/Ticket";
 import TicketEvent from "../../models/TicketEvent";
@@ -46,6 +47,8 @@ const silenceRobot = async (ticketId: number): Promise<void> => {
   const { cancelDebounce } = await import("../FlowServices/Debounce");
   cancelAiTimer(ticketId);
   cancelDebounce(String(ticketId));
+  // APP_ROLE=api: the timers of a WhatsApp by QR Code conversation live in the whatsapp container (no effect in the other roles)
+  tellWhatsapp("silence", { ticketId });
 };
 
 // Tells the lists, the open chat and the integrations, after the new state is committed.

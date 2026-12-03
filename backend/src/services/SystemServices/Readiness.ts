@@ -18,6 +18,7 @@ import { normalizePhone } from "../../helpers/Phone";
 import { brPhoneVariants } from "../../helpers/PhoneVariants";
 import { memoryItems, serverMemory } from "./ServerMemory";
 import { sealSummary, unreadableText } from "./SealCheck";
+import { memoryOfSessions, roleReport } from "../../internal/Health";
 
 // Configurações → Prontidão do sistema: what still has to be set before the team works on the system, each item with what is missing and
 // where to fix it. Read-only: nothing here changes a setting.
@@ -86,8 +87,12 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
     seal.unreadable ? `Alguns segredos não abrem com nenhuma chave deste servidor: ${unreadableText(seal)}. O JWT_SECRET ou a SEAL_KEY mudou? Digite de novo as chaves ou ponha a chave certa no .env (docs/MIGRACAO.md).` : "Os segredos conferidos por amostra abrem normalmente.",
     "Servidor → .env (SEAL_KEY e JWT_SECRET)");
 
+  // how the server is run: one container (all) or the API apart from the WhatsApp sessions (api + whatsapp), and in the second case whether the other one answers
+  const mode = await roleReport();
+  add("app_role", "Modo do servidor", mode.ok, mode.level, mode.detail, "Servidor → .env (APP_ROLE)");
+
   // the memory of the server and the number of QR numbers it holds (only informs; the limit in force is not changed)
-  const mem = await serverMemory().catch(() => null);
+  const mem = await memoryOfSessions(serverMemory).catch(() => null);
   if (mem) memoryItems(mem).forEach(i => out.push(i));
 
   const hours = await getSetting("business_hours", "");
