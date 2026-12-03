@@ -397,9 +397,9 @@ export const kbRemove = async (req: Request, res: Response): Promise<Response> =
 const textOfFile = async (file: Express.Multer.File): Promise<string> => {
   const name = file.originalname.toLowerCase();
   if (name.endsWith(".pdf")) {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const pdf = require("pdf-parse/lib/pdf-parse.js");
-    return (await pdf(file.buffer)).text;
+    // the same PDF reader of the analyses (pdfjs, kept up to date), never the old pdf-parse with its old pdf.js
+    const { pdfText } = await import("../analysis/services/pdf/parser");
+    return pdfText(file.buffer);
   }
   if (name.endsWith(".docx")) {
     // eslint-disable-next-line @typescript-eslint/no-var-requires

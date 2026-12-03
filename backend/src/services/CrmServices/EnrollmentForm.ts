@@ -5,7 +5,7 @@ import path from "path";
 
 import AppError from "../../errors/AppError";
 import { PUBLIC_DIR } from "../../config/paths";
-import { isValidCpf } from "../../helpers/Cpf";
+import { isValidCpf, cpfLookup, cpfWhere } from "../../helpers/Cpf";
 import { openBytes, openSecret, sealBytes, sealSecret } from "../../helpers/Secrets";
 import { getIO } from "../../libs/socket";
 import Contact from "../../models/Contact";
@@ -377,7 +377,7 @@ export const submitForm = async (form: EnrollmentForm, lead: Lead) => {
 
   const patch: Record<string, unknown> = { name: data.nome, email: data.email };
   // one CPF belongs to one lead: the same person with two leads keeps the CPF on the first, and the consultant is told
-  const twin = await Lead.findOne({ where: { cpf: data.cpf, id: { [Op.ne]: lead.id } } as any, attributes: ["id", "name"] });
+  const twin = await Lead.findOne({ where: { [Op.and]: [cpfWhere(data.cpf), { id: { [Op.ne]: lead.id } }] } as any, attributes: ["id", "name"] });
   if (twin) await addActivity(lead.id, null, "system", `O CPF da ficha já está no lead nº ${twin.id} (${twin.name}). Confira se é a mesma pessoa.`);
   else patch.cpf = data.cpf;
   if (data.cidade) patch.city = data.cidade;

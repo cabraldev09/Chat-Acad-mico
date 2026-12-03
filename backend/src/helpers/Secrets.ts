@@ -135,3 +135,12 @@ export const openConfig = (config: Record<string, any>): Record<string, any> => 
   });
   return out;
 };
+
+// A FIELD SEALED AT REST THAT IS STILL LOOKED UP (the CPF): the stored value is sealed (sealSecret), and a keyed hash of the digits, kept in a
+// column of its own, finds the same CPF again (duplicates, the search by CPF) without opening anything. The key comes from the same secret
+// as the seal: changing it means recomputing these hashes (see the migration of the CPF).
+const lookupKey = (): Buffer => crypto.createHash("sha256").update(`lookup:${authConfig.secret}`).digest();
+export const lookupHash = (value?: string | null): string | null => {
+  const v = String(value || "").trim();
+  return v ? crypto.createHmac("sha256", lookupKey()).update(v).digest("hex") : null;
+};

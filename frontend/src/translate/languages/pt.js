@@ -653,6 +653,8 @@ const messages = {
         ERR_ENROLL_UNDO_CONFIRM: "Este lead está matriculado. Para tirá-lo de Matriculado, confirme que a matrícula deve ser desfeita.",
         ERR_ONBOARDING_NO_CONVERSATION: "Este aluno ainda não tem conversa no WhatsApp. Abra uma conversa com ele primeiro e envie o acesso de novo.",
         ERR_PAYMENT_AMOUNT: "Informe o valor da taxa de matrícula.",
+        ERR_ERASE_CONFIRM: "Para apagar os dados da pessoa, digite APAGAR.",
+        ERR_CONTACTS_EXPORT_MANAGERS: "Só a gestão exporta a planilha de contatos.",
         ERR_PAYMENT_AMOUNT_ABOVE_CAP: "Esse valor passa do teto da taxa definido em Pagamentos. Peça à gestão para cobrar.",
         ERR_PROPOSAL_NO_GROSS: "Informe a mensalidade bruta do curso.",
         ERR_PROPOSAL_FIRST_MONTHLY: "A mensalidade com bolsa precisa ser maior que zero e não pode passar da mensalidade bruta.",
