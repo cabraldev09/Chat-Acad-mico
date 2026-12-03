@@ -2161,7 +2161,8 @@ CREATE TABLE public."KbChunks" (
     "contentNorm" text NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    tsv tsvector GENERATED ALWAYS AS (to_tsvector('portuguese'::regconfig, "contentNorm")) STORED
+    tsv tsvector GENERATED ALWAYS AS (to_tsvector('portuguese'::regconfig, "contentNorm")) STORED,
+    embedding text
 );
 
 
@@ -2385,6 +2386,43 @@ CREATE SEQUENCE public."LeadEnrollments_id_seq"
 --
 
 ALTER SEQUENCE public."LeadEnrollments_id_seq" OWNED BY public."LeadEnrollments".id;
+
+
+--
+-- Name: LeadMagnetSubmissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadMagnetSubmissions" (
+    id integer NOT NULL,
+    "leadId" integer,
+    "phoneHash" character varying(64) NOT NULL,
+    "courseId" integer,
+    "analysisId" integer,
+    status character varying(20) NOT NULL,
+    confirmation character varying(20),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadMagnetSubmissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadMagnetSubmissions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadMagnetSubmissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadMagnetSubmissions_id_seq" OWNED BY public."LeadMagnetSubmissions".id;
 
 
 --
@@ -2685,6 +2723,49 @@ CREATE TABLE public."Messages" (
     "isForwarded" boolean DEFAULT false NOT NULL,
     "authorUserId" integer
 );
+
+
+--
+-- Name: MetaConversionEvents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."MetaConversionEvents" (
+    id integer NOT NULL,
+    "eventId" character varying(80) NOT NULL,
+    "eventName" character varying(40) NOT NULL,
+    "leadId" integer,
+    payload text NOT NULL,
+    value numeric(10,2),
+    test boolean DEFAULT false NOT NULL,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "claimedAt" timestamp with time zone,
+    "sentAt" timestamp with time zone,
+    "lastError" character varying(500),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: MetaConversionEvents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."MetaConversionEvents_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: MetaConversionEvents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."MetaConversionEvents_id_seq" OWNED BY public."MetaConversionEvents".id;
 
 
 --
@@ -4581,6 +4662,13 @@ ALTER TABLE ONLY public."LeadEnrollments" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: LeadMagnetSubmissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions" ALTER COLUMN id SET DEFAULT nextval('public."LeadMagnetSubmissions_id_seq"'::regclass);
+
+
+--
 -- Name: LeadReminderLogs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4613,6 +4701,13 @@ ALTER TABLE ONLY public."Leads" ALTER COLUMN id SET DEFAULT nextval('public."Lea
 --
 
 ALTER TABLE ONLY public."MarketingSpends" ALTER COLUMN id SET DEFAULT nextval('public."MarketingSpends_id_seq"'::regclass);
+
+
+--
+-- Name: MetaConversionEvents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents" ALTER COLUMN id SET DEFAULT nextval('public."MetaConversionEvents_id_seq"'::regclass);
 
 
 --
@@ -5391,6 +5486,14 @@ ALTER TABLE ONLY public."LeadEnrollments"
 
 
 --
+-- Name: LeadMagnetSubmissions LeadMagnetSubmissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions"
+    ADD CONSTRAINT "LeadMagnetSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5444,6 +5547,14 @@ ALTER TABLE ONLY public."MarketingSpends"
 
 ALTER TABLE ONLY public."Messages"
     ADD CONSTRAINT "Messages_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: MetaConversionEvents MetaConversionEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents"
+    ADD CONSTRAINT "MetaConversionEvents_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6504,6 +6615,20 @@ CREATE INDEX lead_enrollments_polo_id_enrolled_at ON public."LeadEnrollments" US
 
 
 --
+-- Name: lead_magnet_submissions_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_magnet_submissions_day ON public."LeadMagnetSubmissions" USING btree ("createdAt");
+
+
+--
+-- Name: lead_magnet_submissions_phone; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USING btree ("phoneHash", "createdAt");
+
+
+--
 -- Name: lead_reminder_logs_lead_id_key_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6743,6 +6868,20 @@ CREATE INDEX messages_ticket_unread_idx ON public."Messages" USING btree ("ticke
 --
 
 CREATE INDEX messages_unconfirmed_ack ON public."Messages" USING btree ("createdAt") WHERE (("fromMe" = true) AND (ack < 3));
+
+
+--
+-- Name: meta_conversion_events_once; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX meta_conversion_events_once ON public."MetaConversionEvents" USING btree ("eventId");
+
+
+--
+-- Name: meta_conversion_events_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX meta_conversion_events_queue ON public."MetaConversionEvents" USING btree (status, "nextAttemptAt");
 
 
 --
@@ -7665,6 +7804,14 @@ ALTER TABLE ONLY public."LeadEnrollments"
 
 
 --
+-- Name: LeadMagnetSubmissions LeadMagnetSubmissions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions"
+    ADD CONSTRAINT "LeadMagnetSubmissions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7814,6 +7961,14 @@ ALTER TABLE ONLY public."Messages"
 
 ALTER TABLE ONLY public."Messages"
     ADD CONSTRAINT "Messages_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: MetaConversionEvents MetaConversionEvents_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents"
+    ADD CONSTRAINT "MetaConversionEvents_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -8748,7 +8903,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000002-seal-cpf.js') ON CONF
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000003-legacy-api-token-off.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-longer.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

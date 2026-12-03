@@ -19,6 +19,7 @@ import metaWebhookRoutes from "./routes/metaWebhookRoutes";
 import * as ChannelOAuth from "./controllers/ChannelOAuthController";
 import leadFormRoutes, { referralRouter } from "./routes/leadFormRoutes";
 import courseLandingRoutes from "./routes/courseLandingRoutes";
+import aproveitamentoRoutes from "./routes/aproveitamentoRoutes";
 import affiliatePortalRoutes from "./routes/affiliatePortalRoutes";
 import proposalPublicRoutes from "./routes/proposalPublicRoutes";
 import efiWebhookRoutes from "./routes/efiWebhookRoutes";
@@ -81,6 +82,8 @@ app.use("/webchat", cors({ origin: true }), publicLimiter, express.json(), webch
 app.use("/leadform", cors({ origin: true }), publicLimiter, leadFormRoutes);
 app.use("/r", cors({ origin: true }), publicLimiter, referralRouter);
 app.use("/public/courses", cors({ origin: true }), publicLimiter, courseLandingRoutes);
+// the page "Descubra quantas matérias você aproveita" (off by default: 404 until the administrator turns it on)
+app.use("/public/aproveitamento", cors({ origin: true }), publicLimiter, aproveitamentoRoutes);
 app.use("/affiliate-portal", cors({ origin: true }), publicLimiter, affiliatePortalRoutes);
 app.use("/p", publicLimiter, proposalPublicRoutes);
 // the enrollment form of the lead's personal link (the page is in the site; only its origins call it)

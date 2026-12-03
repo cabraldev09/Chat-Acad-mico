@@ -98,7 +98,7 @@ const waitFor = async (fn, ms = 12000, label = "condition") => {
 
 // ----------------------------------------------------------------- mocks
 const tg = { updates: [], sent: [], offset: 0, n: 100 };
-const graph = { sent: [], media: [], n: 0, hooks: [], igRevoked: false, igRefreshes: 0, templates: [] };
+const graph = { sent: [], media: [], n: 0, hooks: [], igRevoked: false, igRefreshes: 0, templates: [], capi: [], capiFail: 0 };
 const efi = { charges: {}, calls: [], webhook: null, authOk: 0 };
 const anthropic = { requests: [] };
 const billet = { charges: {}, calls: [], notifications: {}, n: 500 };
@@ -406,6 +406,12 @@ const startGraphMock = () => {
     graph.n += 1;
     graph.sent.push({ path: `/${req.params.id}/messages`, body: req.body, auth: req.headers.authorization });
     res.json({ messaging_product: "whatsapp", messages: [{ id: `wamid.mock${graph.n}` }] });
+  });
+  // the Meta Conversions API (MarketingServices/MetaConversions): the events of a dataset; capiFail answers the next ones with an error
+  app.post("/:id/events", (req, res) => {
+    graph.capi.push({ dataset: req.params.id, body: req.body, token: req.query.access_token });
+    if (graph.capiFail > 0) { graph.capiFail -= 1; return res.status(400).json({ error: { message: "Invalid parameter", code: 100 } }); }
+    return res.json({ events_received: (req.body.data || []).length, fbtrace_id: "TRACE" });
   });
   app.post("/:id/media", upload.any(), (req, res) => {
     graph.media.push({ id: req.params.id, type: req.body.type, files: (req.files || []).length });
@@ -6487,6 +6493,50 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.delete(`/automation-triggers/${trig.data.id}`, auth())).status === 200, "delete trigger");
       assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).status === 200, "unpublish");
     });
+    await test("triggers: 'campo do lead mudou' runs the flow once when the stage changes to the chosen one, never twice in 24 h", async () => {
+      const cat = (await http.get("/automation-events", auth())).data;
+      assert(cat.some(e => e.key === "field.changed" && e.available) && cat.some(e => e.key === "datetime" && e.available), "the new events are still 'em breve'");
+      const open = (await http.get("/lead-stages", auth())).data.filter(s => s.type === "open");
+      assert(open.length >= 3, `open stages ${open.length}`);
+      const flow = (await http.post("/flows", { name: "Campo mudou", entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text: "Campo do lead mudou: etapa nova!" } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish");
+      const target = open[2];
+      const trig = await http.post("/automation-triggers", { name: "Etapa mudou", event: "field.changed", config: { field: "stage", toStageId: target.id, tagId: 99 }, flowId: flow.id }, auth());
+      assert(trig.status === 201 && trig.data.config.field === "stage" && trig.data.config.toStageId === target.id && trig.data.config.tagId === undefined, `create ${trig.status} ${JSON.stringify(trig.data.config)}`);
+      // "Data e hora" needs who receives it
+      assert((await http.post("/automation-triggers", { name: "Sem público", event: "datetime", config: { mode: "once", date: "2027-01-10", time: "09:00" }, flowId: flow.id }, auth())).status === 400, "datetime without audience accepted");
+      const sched = await http.post("/automation-triggers", { name: "Toda segunda", event: "datetime", config: { mode: "weekly", weekdays: [1, "3", 9], time: "08:30", stageId: target.id, date: "2027-01-10" }, flowId: flow.id }, auth());
+      assert(sched.status === 201 && JSON.stringify(sched.data.config.weekdays) === "[1,3]" && sched.data.config.date === undefined, `datetime config ${JSON.stringify(sched.data.config)}`);
+      await http.delete(`/automation-triggers/${sched.data.id}`, auth());
+      // a number no other scenario uses (a later one expects 5511910000041 to be a brand-new contact)
+      const from = "5511910000391";
+      await inboundCloud(from, "wamid.field-1", "oi, quero saber dos cursos");
+      await waitFor(() => ticketOf(from), 8000, "ticket");
+      const tk = ticketOf(from);
+      sql(`UPDATE Tickets SET chatbotNodeId=-1 WHERE id=${tk}`);
+      const leadId = await waitFor(() => sql(`SELECT id FROM Leads WHERE contactId=(SELECT contactId FROM Tickets WHERE id=${tk})`), 8000, "lead");
+      const other = open.find(s => s.id !== target.id && String(s.id) !== sql(`SELECT stageId FROM Leads WHERE id=${leadId}`));
+      let before = graph.sent.length;
+      // another stage: the filter holds
+      assert((await http.put(`/leads/${leadId}/stage`, { stageId: other.id }, auth())).status === 200, "stage");
+      await new Promise(r => setTimeout(r, 1200));
+      assert(!sentTexts(before).some(t => t.includes("Campo do lead mudou")), "the stage filter did not hold");
+      // the chosen stage: once
+      assert((await http.put(`/leads/${leadId}/stage`, { stageId: target.id }, auth())).status === 200, "stage target");
+      await waitFor(() => sentTexts(before).some(t => t.includes("Campo do lead mudou")), 12000, "field.changed message");
+      await waitFor(async () => (await http.get("/automation-triggers", auth())).data.find(t => t.id === trig.data.id).runCount === 1, 5000, "run counted");
+      assert(sql(`SELECT COUNT(*) FROM LeadReminderLogs WHERE leadId=${leadId} AND key='trigger:${trig.data.id}'`) === "1", "the 24 h mark was not written");
+      // back and forth again: not in 24 h
+      before = graph.sent.length;
+      await http.put(`/leads/${leadId}/stage`, { stageId: other.id }, auth());
+      await http.put(`/leads/${leadId}/stage`, { stageId: target.id }, auth());
+      await new Promise(r => setTimeout(r, 1500));
+      assert(sentTexts(before).filter(t => t.includes("Campo do lead mudou")).length === 0, "fired twice in 24 h");
+      assert((await http.delete(`/automation-triggers/${trig.data.id}`, auth())).status === 200, "delete trigger");
+      assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).status === 200, "unpublish");
+    });
     await test("communities: a group marked as community leaves the Grupos list and has its own view", async () => {
       const mkGroup = (name, number) => {
         const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', true, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
@@ -7836,6 +7886,135 @@ const postMeta = (id, payload, secret, badSig) => {
       await sleep(800);
       assert(leadOf() === expected, `the second ad replaced the first: ${leadOf()}`);
       assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId = ${leadId} AND body LIKE 'Chegou pelo anúncio%'`) === "1", "the second ad was logged");
+    });
+    await test("Meta Conversions API: off sends nothing; on, the enrollment of an ad lead sends one Purchase with ctwa_clid and no raw phone", async () => {
+      // the ad of the test above arrived with the switch off: nothing was queued
+      assert(sql(`SELECT COUNT(*) FROM MetaConversionEvents`) === "0", "an event was queued with the switch off");
+      const mkUser = async (name, email, role) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      const tutorC = await mkUser("Tutor Capi", "tutor@capi.test", "tutor");
+      const consC = await mkUser("Consultor Capi", "consultor@capi.test", "consultor");
+      const consTok = (await http.post("/auth/login", { email: "consultor@capi.test", password: "senha123" })).data.token;
+      assert((await http.get("/capture/meta-capi", asUser(consTok))).status === 403, "a consultant read the Conversions API settings");
+      const poloC = (await http.post("/polos", { name: "Polo Capi", code: "CAPI1", state: "RO" }, auth())).data;
+      await http.put(`/polos/${poloC.id}/members`, { members: [{ userId: tutorC.id, role: "tutoria" }, { userId: consC.id, role: "comercial" }] }, auth());
+      const adLead = async (name, phone, clid) => {
+        const lead = (await http.post("/leads", { name, phone, email: `pessoa.capi.${phone.slice(-3)}@exemplo.com`, source: "WhatsApp", ownerId: consC.id, consent: true }, auth())).data.lead;
+        sql(`UPDATE Leads SET ctwaClid='${clid}', adAt=NOW(), consentAt=NOW() WHERE id=${lead.id}`);
+        const opened = await http.post(`/leads/${lead.id}/open-ticket`, { whatsappId: cid }, auth());
+        assert(opened.status === 200 || opened.status === 201, `open-ticket ${opened.status}`);
+        return lead;
+      };
+      // off: an enrollment of an ad lead sends nothing
+      const before = graph.capi.length;
+      const off = await adLead("Aluno Capi Desligado", "5511955558301", "CLID-CAPI-OFF");
+      const r0 = await http.post(`/leads/${off.id}/enroll`, { rgm: nextRgm(), poloId: poloC.id, tutorId: "auto", fee: "exempt", whatsappId: cid }, asUser(consTok));
+      assert(r0.status === 200, `enroll while off ${r0.status} ${JSON.stringify(r0.data).slice(0, 160)}`);
+      // switched on without the token: still nothing (the screen says it is not ready)
+      const half = await http.put("/capture/meta-capi", { enabled: true, datasetId: "1234567890" }, auth());
+      assert(half.status === 200 && half.data.enabled === true && half.data.ready === false && half.data.hasToken === false, `half config ${JSON.stringify(half.data)}`);
+      assert((await http.put("/capture/meta-capi", { token: "curto" }, auth())).status === 400, "a short token was accepted");
+      const half2 = await adLead("Aluno Capi Sem Token", "5511955558302", "CLID-CAPI-HALF");
+      assert((await http.post(`/leads/${half2.id}/enroll`, { rgm: nextRgm(), poloId: poloC.id, tutorId: "auto", fee: "exempt", whatsappId: cid }, asUser(consTok))).status === 200, "enroll without token");
+      await sleep(600);
+      assert(graph.capi.length === before && sql(`SELECT COUNT(*) FROM MetaConversionEvents`) === "0", `sent or queued while not ready: ${graph.capi.length - before}`);
+      // the token is saved sealed and never comes back
+      const TOKEN = "EAAB-token-e2e-capi-0123456789";
+      const on = await http.put("/capture/meta-capi", { token: TOKEN }, auth());
+      assert(on.status === 200 && on.data.ready === true && on.data.hasToken === true && !JSON.stringify(on.data).includes(TOKEN), `on ${JSON.stringify(on.data).slice(0, 200)}`);
+      assert(/^enc:v1:/.test(sql(`SELECT value FROM Settings WHERE key='meta_capi_token'`)), "the token was stored in plain text");
+      assert(!JSON.stringify((await http.get("/settings", auth())).data).includes(TOKEN), "the generic list of settings showed the token");
+      assert((await http.put("/settings/meta_capi_enabled", { value: "false" }, auth())).status === 403, "the switch changed through the generic settings");
+      // on: one Purchase with the click id, the fee and the hashed phone (consent given), never the raw phone or e-mail
+      const lead = await adLead("Aluno Capi Ligado", "5511955558303", "CLID-CAPI-ON");
+      sql(`INSERT INTO Payments (provider, kind, txid, amount, status, paidAt, paidAmount, leadId, method, createdAt, updatedAt) VALUES ('manual', 'matricula', 'capi-e2e-1', 150.00, 'paid', NOW(), 150.00, ${lead.id}, 'pix', NOW(), NOW())`);
+      const r = await http.post(`/leads/${lead.id}/enroll`, { rgm: nextRgm(), poloId: poloC.id, tutorId: "auto", fee: "paid", whatsappId: cid }, asUser(consTok));
+      assert(r.status === 200, `enroll ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+      await waitFor(() => graph.capi.length > before, 10000, "the Purchase event");
+      await sleep(500);
+      const mine = graph.capi.slice(before);
+      assert(mine.length === 1, `events sent: ${mine.length}`);
+      const call = mine[0];
+      const ev = call.body.data[0];
+      assert(call.dataset === "1234567890" && call.token === TOKEN, `dataset/token ${call.dataset}`);
+      assert(ev.event_name === "Purchase" && ev.event_id === `enroll-${lead.id}` && ev.action_source === "business_messaging" && ev.messaging_channel === "whatsapp", `event ${JSON.stringify(ev)}`);
+      assert(ev.user_data.ctwa_clid === "CLID-CAPI-ON" && ev.custom_data.currency === "BRL" && ev.custom_data.value === 150, `user/custom data ${JSON.stringify(ev)}`);
+      assert(Array.isArray(ev.user_data.ph) && /^[a-f0-9]{64}$/.test(ev.user_data.ph[0]), "the phone did not go hashed");
+      assert(!/5511955558303|955558303|pessoa\.capi|exemplo\.com|Aluno Capi/i.test(JSON.stringify(call.body)), "raw personal data went to the Meta");
+      assert(sql(`SELECT status FROM MetaConversionEvents WHERE eventId='enroll-${lead.id}'`) === "sent", "the event is not marked as sent");
+      // the worker passing again does not send it a second time
+      await sleep(1500);
+      assert(graph.capi.length === before + 1 && sql(`SELECT COUNT(*) FROM MetaConversionEvents WHERE eventId='enroll-${lead.id}'`) === "1", "the event was duplicated");
+      // a failure stays visible with the reason and is retried later
+      graph.capiFail = 1;
+      const failing = await adLead("Aluno Capi Falha", "5511955558304", "CLID-CAPI-FAIL");
+      assert((await http.post(`/leads/${failing.id}/enroll`, { rgm: nextRgm(), poloId: poloC.id, tutorId: "auto", fee: "exempt", whatsappId: cid }, asUser(consTok))).status === 200, "enroll of the failing one");
+      await waitFor(() => sql(`SELECT attempts FROM MetaConversionEvents WHERE eventId='enroll-${failing.id}'`) === "1", 10000, "the failed attempt");
+      const view = (await http.get("/capture/meta-capi", auth())).data;
+      const failed = view.events.find(e => e.eventId === `enroll-${failing.id}`);
+      assert(failed && failed.status === "pending" && /Invalid parameter/.test(failed.lastError || ""), `failure on the screen ${JSON.stringify(failed)}`);
+      // the test event goes with the code of the Events Manager
+      const t = await http.post("/capture/meta-capi/test", { testEventCode: "TEST12345" }, auth());
+      assert(t.status === 200 && t.data.test === true && t.data.status === "sent", `test event ${t.status} ${JSON.stringify(t.data)}`);
+      assert(graph.capi[graph.capi.length - 1].body.test_event_code === "TEST12345", "the test code did not go");
+      assert((await http.post("/capture/meta-capi/test", { testEventCode: "x" }, auth())).status === 400, "a bad test code was accepted");
+      // switched off again: nothing more is queued
+      await http.put("/capture/meta-capi", { enabled: false }, auth());
+      const count = sql(`SELECT COUNT(*) FROM MetaConversionEvents`);
+      const later = await adLead("Aluno Capi Desligado 2", "5511955558305", "CLID-CAPI-OFF2");
+      assert((await http.post(`/leads/${later.id}/enroll`, { rgm: nextRgm(), poloId: poloC.id, tutorId: "auto", fee: "exempt", whatsappId: cid }, asUser(consTok))).status === 200, "enroll after off");
+      assert(sql(`SELECT COUNT(*) FROM MetaConversionEvents`) === count, "queued after switching off");
+    });
+    await test("aproveitamento page: off is 404; on, a PDF becomes a lead, an analysis and a task; a non-PDF and the limits are refused", async () => {
+      const sample = fs.readFileSync(path.join(__dirname, "fixtures", "sample-analise.pdf"));
+      const course = sql(`INSERT INTO Courses (name, active, semesters, singlePayment, createdAt, updatedAt) VALUES ('Pedagogia Aproveitamento', true, 8, false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const send = (fields, bytes = sample, name = "historico.pdf") => {
+        const f = new FormData();
+        Object.entries(fields).forEach(([k, v]) => f.append(k, String(v)));
+        if (bytes) f.append("file", bytes, { filename: name, contentType: "application/pdf" });
+        return http.post("/public/aproveitamento?utm_source=x", f, { headers: f.getHeaders() });
+      };
+      const base = { name: "Pessoa Aproveitamento", phone: "(69) 99555-7401", courseId: course, institution: "Faculdade Anterior", consent: "true", utm_source: "instagram", utm_campaign: "aproveitamento" };
+      // off by default: the page and the submission do not exist
+      assert((await http.get("/public/aproveitamento")).status === 404, "the page answered while off");
+      assert((await send(base)).status === 404, "a submission was accepted while off");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE source='Análise de aproveitamento'`) === "0", "a lead was created while off");
+      const consTok = (await http.post("/auth/login", { email: "consultor@capi.test", password: "senha123" })).data.token;
+      assert((await http.put("/capture/aproveitamento", { enabled: true }, asUser(consTok))).status === 403, "a consultant turned the page on");
+      const on = await http.put("/capture/aproveitamento", { enabled: true, dailyCap: 20 }, auth());
+      assert(on.status === 200 && on.data.enabled === true && on.data.dailyCap === 20, `on ${JSON.stringify(on.data)}`);
+      const page = await http.get("/public/aproveitamento");
+      assert(page.status === 200 && page.data.courses.some(c => String(c.id) === String(course)) && /LGPD/.test(page.data.consent), `page ${page.status}`);
+      // a valid PDF: the lead (origin, consent, UTM), the analysis of the lead and the task of the consultant
+      const ok = await send(base);
+      assert(ok.status === 200 && /Recebemos/.test(ok.data.message), `submit ${ok.status} ${JSON.stringify(ok.data)}`);
+      const leadId = sql(`SELECT id FROM Leads WHERE phone='5569995557401' AND source='Análise de aproveitamento'`);
+      assert(leadId, "no lead");
+      assert(sql(`SELECT (consentAt IS NOT NULL)::text || '|' || COALESCE(utmSource, '') || '|' || COALESCE(utmCampaign, '') || '|' || courseId FROM Leads WHERE id=${leadId}`) === `true|instagram|aproveitamento|${course}`, "consent, UTM or course missing");
+      const analysis = sql(`SELECT id FROM CurricularAnalyses WHERE leadId=${leadId}`);
+      assert(analysis, "no curricular analysis for the lead");
+      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL AND title LIKE 'Conferir e enviar o resultado da análise de aproveitamento #${analysis}%'`) === "1", "no task for the consultant");
+      assert(sql(`SELECT COUNT(*) FROM LeadMagnetSubmissions WHERE leadId=${leadId} AND status='analyzed' AND confirmation='skipped'`) === "1", "the submission was not recorded");
+      assert(sql(`SELECT COUNT(*) FROM LeadMagnetSubmissions WHERE phoneHash LIKE '%99555%'`) === "0", "the phone was stored in clear");
+      // not a PDF (whatever the name says): refused, nothing created
+      const zip = await send({ ...base, phone: "(69) 99555-7402" }, Buffer.from("PK\x03\x04 nao e pdf"), "historico.pdf");
+      assert(zip.status === 400 && /PDF/.test(zip.data.error), `non-PDF ${zip.status} ${JSON.stringify(zip.data)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE phone='5569995557402'`) === "0", "a lead was created from a non-PDF");
+      // a PDF that is not a transcript: the lead stays and the consultant is asked to request it again
+      const unreadable = await send(base, selectablePdfJs([[40, 700, "Receita de bolo"]]));
+      assert(unreadable.status === 200, `unreadable ${unreadable.status} ${JSON.stringify(unreadable.data)}`);
+      assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND title LIKE 'Pedir o histórico de novo%'`) === "1", "no task for the unreadable PDF");
+      // the same phone a third time in the day: refused
+      const third = await send(base);
+      assert(third.status === 429 && /WhatsApp/.test(third.data.error), `phone cap ${third.status} ${JSON.stringify(third.data)}`);
+      // per IP: after a few attempts in the hour, refused before reading the file
+      const fifth = await send({ ...base, phone: "(69) 99555-7403" });
+      assert(fifth.status === 200, `fifth ${fifth.status} ${JSON.stringify(fifth.data)}`);
+      const sixth = await send({ ...base, phone: "(69) 99555-7404" });
+      assert(sixth.status === 429 && /tentativas/.test(sixth.data.error), `IP limit ${sixth.status} ${JSON.stringify(sixth.data)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE phone='5569995557404'`) === "0", "a lead was created past the IP limit");
+      // off again: 404
+      await http.put("/capture/aproveitamento", { enabled: false }, auth());
+      assert((await http.get("/public/aproveitamento")).status === 404, "the page answered after being switched off");
     });
     await test("the team's week: a new person and the company start Monday to Thursday 08-18 and Friday 08-17; the number must exist", async () => {
       const crm = (await http.get("/crm/settings", auth())).data;
