@@ -16,6 +16,9 @@ import Lead from "../../models/Lead";
 import Payment from "../../models/Payment";
 import { normalizePhone } from "../../helpers/Phone";
 import { brPhoneVariants } from "../../helpers/PhoneVariants";
+import { memoryItems, serverMemory } from "./ServerMemory";
+import { sealSummary, unreadableText } from "./SealCheck";
+import { memoryOfSessions, roleReport } from "../../internal/Health";
 
 // Configurações → Prontidão do sistema: what still has to be set before the team works on the system, each item with what is missing and
 // where to fix it. Read-only: nothing here changes a setting.
@@ -80,6 +83,24 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   // errors of the server reported to Sentry (an e-mail when something breaks), besides the log of the server
   const sentry = !!process.env.SENTRY_DSN;
   add("errors", "Aviso de erros do servidor", sentry, "recommended", sentry ? "Ligado: os erros do servidor chegam por e-mail (Sentry)." : "Sem o Sentry, um erro do servidor só fica no registro do servidor. Veja docs/VPS-HOSTINGER.md, \"Monitor e alertas\".", "Servidor → .env (SENTRY_DSN)");
+
+  // the key that seals the saved secrets: an own one (SEAL_KEY), and by sample every sealed secret still opens with a key of this server
+  const seal = await sealSummary();
+  add("seal_key", "Chave de proteção própria (SEAL_KEY)", seal.ownKey && !seal.oldKey, "recommended",
+    !seal.ownKey ? "Sem SEAL_KEY, as chaves salvas e o CPF são protegidos com o JWT_SECRET: trocar o JWT_SECRET faria tudo isso se perder. Veja docs/VPS-HOSTINGER.md, \"Chave de proteção\"."
+      : seal.oldKey ? "A SEAL_KEY está definida, mas parte dos segredos ainda está na chave antiga. Rode scripts/rotate-seal-key.js (docs/MIGRACAO.md)." : "Definida: os segredos novos usam a SEAL_KEY.",
+    "Servidor → .env (SEAL_KEY)");
+  add("seal_open", "Segredos protegidos abrem", !seal.unreadable, "required",
+    seal.unreadable ? `Alguns segredos não abrem com nenhuma chave deste servidor: ${unreadableText(seal)}. O JWT_SECRET ou a SEAL_KEY mudou? Digite de novo as chaves ou ponha a chave certa no .env (docs/MIGRACAO.md).` : "Os segredos conferidos por amostra abrem normalmente.",
+    "Servidor → .env (SEAL_KEY e JWT_SECRET)");
+
+  // how the server is run: one container (all) or the API apart from the WhatsApp sessions (api + whatsapp), and in the second case whether the other one answers
+  const mode = await roleReport();
+  add("app_role", "Modo do servidor", mode.ok, mode.level, mode.detail, "Servidor → .env (APP_ROLE)");
+
+  // the memory of the server and the number of QR numbers it holds (only informs; the limit in force is not changed)
+  const mem = await memoryOfSessions(serverMemory).catch(() => null);
+  if (mem) memoryItems(mem).forEach(i => out.push(i));
 
   const hours = await getSetting("business_hours", "");
   let hoursOn = false;

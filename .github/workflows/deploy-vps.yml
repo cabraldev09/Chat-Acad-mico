@@ -94,6 +94,29 @@ jobs:
           seen=$(ssh-keyscan -T 15 -t ed25519 "$VPS_HOST" 2>/dev/null | awk '$2=="ssh-ed25519"{print $3}')
           echo "chave guardada: ${want:0:30}…  chave vista agora: ${seen:0:30}…"
           [ -n "$seen" ] && [ "$seen" = "$want" ] || { echo "::error::A chave do servidor não confere com deploy/vps/known_hosts. Chave vista agora: $seen"; exit 1; }
+      - name: Espera a imagem pronta deste commit (no máximo 10 minutos)
+        if: steps.gate.outputs.go == 'true'
+        # só ajuda: a imagem é montada pelo workflow "Montar a imagem da API". Se ele falhou, não existe ou demorou, segue sem ela
+        # e a VPS monta a imagem como sempre. Nunca falha o deploy (continue-on-error + exit 0) e não muda a trava de publicação.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          seen=0
+          for i in $(seq 1 40); do
+            row=$(gh api "repos/$REPO/actions/workflows/build-image.yml/runs?head_sha=$SHA&per_page=1" --jq '.workflow_runs[0] | "\(.status) \(.conclusion // "-")"' 2>/dev/null || true)
+            case "$row" in
+              "completed success") echo "Imagem do commit ${SHA:0:7} pronta no GitHub."; exit 0;;
+              completed*) echo "::notice::A montagem da imagem terminou sem sucesso (${row#* }): a VPS monta a imagem sozinha."; exit 0;;
+              "") [ "$seen" = "1" ] || { [ "$i" -lt 5 ] || { echo "::notice::Nenhuma montagem de imagem encontrada para ${SHA:0:7}: a VPS monta a imagem sozinha."; exit 0; }; };;
+              *) seen=1;;
+            esac
+            sleep 15
+          done
+          echo "::notice::A imagem não ficou pronta em 10 minutos: a VPS monta a imagem sozinha."
+          exit 0
       - name: Atualiza a VPS
         if: steps.gate.outputs.go == 'true'
         env:

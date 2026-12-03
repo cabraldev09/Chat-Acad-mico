@@ -30,6 +30,7 @@ import { TUTORING_PITCH } from "./GradeChoice";
 import { studentFacts } from "./StudentFacts";
 import { mirror } from "./Slots";
 import { pendingSteps } from "../FlowServices/StepLock";
+import { checkPoloOffer, notOfferedAtPoloText } from "../PoloServices/Offers";
 
 // One turn of the commercial agent, the same in the real conversation and in the simulator (only the ports and the history change):
 //   1. what is obvious (a request for a person, a price) is answered by the system, without the model;
@@ -117,6 +118,24 @@ export interface CommercialTurnResult extends StageTurn {
   };
 }
 
+// The polo of the person restricts what it sells (Polos e equipes, PoloServices/Offers) and the course, or its format, is not there: the
+// agent says so plainly and the consultant takes over. Never a promise; nothing changes for a polo with no course ticked.
+const poloOfferStop = async (d: TurnDeps, slots: Record<string, any>): Promise<string | null> => {
+  if (slots.enrolledStudent) return null;
+  const poloId = Number(slots.poloId) || Number(d.lead?.poloId) || 0;
+  const courseId = Number(slots.courseId) || 0;
+  if (!poloId || !courseId) return null;
+  try {
+    const decision = await checkPoloOffer(poloId, courseId, slots.courseModality);
+    if (decision.allowed) return null;
+    const polo = await Polo.findByPk(poloId, { attributes: ["id", "name"] });
+    return notOfferedAtPoloText(String(slots.courseName || ""), polo ? polo.name : slots.poloName || null, slots.courseModality);
+  } catch (err) {
+    // without the check the conversation goes on as before; the proposal still refuses the course
+    return null;
+  }
+};
+
 // the slots that changed, as flat text for the variables of the flow ({{courseName}}, a condition on var:entryType)
 const flat = (changed: Record<string, [any, any]>): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -200,6 +219,12 @@ const commercialAiTurnInner = async (d: TurnDeps): Promise<CommercialTurnResult>
     const patch = person ? { preferredConsultantId: person.id, preferredConsultantName: person.name } : { preferredConsultantName: `${mention.name} (não encontrado entre os consultores)` };
     const text = `Entendi! Vou encaminhar seu atendimento para a equipe do seu polo${person ? `, priorizando ${person.name.split(" ")[0]}` : ""}. Um momento, por favor.`;
     return answered(text, "human", "human", { fast: "human", patch }, "human_request");
+  }
+
+  // the course already chosen is not offered at the polo of the person: no model, the consultant takes over
+  if (d.input !== null) {
+    const stop = await poloOfferStop(d, state.slots);
+    if (stop) return answered(stop, "human", "human", { fast: "human" }, "polo_offer");
   }
 
   // "Já sou aluno": the person is not a prospect; the system asks which team they need (tutoring or secretary) instead of selling
@@ -747,6 +772,15 @@ const commercialAiTurnInner = async (d: TurnDeps): Promise<CommercialTurnResult>
     if (d.ticket && !d.sandbox && d.agent.learnFromTeam !== false) await captureUnknown(d.agent, d.ticket, unknownQuestion || lastText, d.contactName || undefined).catch(() => undefined);
   }
   if (guard.unsafe) await d.ports.event("agent_guard", { kind: guard.kind, token: guard.token || null }, false);
+  // the course (or the polo) found in this turn is not offered there: said plainly, whatever the model wrote, and the consultant takes over
+  if (d.input !== null && (!hook.exit || hook.exit === "done" || hook.why === "qualified")) {
+    const stop = await poloOfferStop(d, state.slots);
+    if (stop) {
+      text = stop;
+      hook.exit = "human";
+      hook.why = "polo_offer";
+    }
+  }
   // no reason from the rules to leave: the stage ends by itself when what it asks for is known, or by the exit the model chose
   if (!hook.exit) {
     if (result.exit) hook.exit = result.exit;

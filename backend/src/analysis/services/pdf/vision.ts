@@ -78,7 +78,7 @@ const reasonOf = (err: any): string => {
 const sh = promisify(execFile);
 
 // The pages as pictures (poppler): the model reads them like a person would, much more reliably than a file with no text
-const renderPages = async (bytes: Buffer): Promise<Buffer[] | null> => {
+export const renderPages = async (bytes: Buffer): Promise<Buffer[] | null> => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "analise-"));
   try {
     await fs.writeFile(path.join(dir, "in.pdf"), bytes);
@@ -143,7 +143,16 @@ const askModel = async (bytes: Buffer, pages: Buffer[] | null, anthropicKey: str
   return args ? JSON.parse(args) : null;
 };
 
+// at most this many pages are read as pictures (each page is a paid call): Configurações, ai_vision_max_pages (6 by default). The same cap
+// holds for the analysis and for the knowledge base (AiServices/ScannedPdf.ts)
+export const visionMaxPages = async (): Promise<number> => {
+  const { getSetting } = await import("../../../helpers/AppSettings");
+  return Math.max(1, Math.min(30, Number(await getSetting("ai_vision_max_pages", "6")) || 6));
+};
+
 export const readWithVision = async (bytes: Buffer, pageCount: number): Promise<LocalExtraction | null> => {
+  const maxPages = await visionMaxPages();
+  if (pageCount > maxPages) throw new VisionFailure(`o PDF tem ${pageCount} páginas e a leitura por imagem vai até ${maxPages} (Configurações, Limites e orçamento)`);
   const anthropicKey = (await anthropicAccess()).apiKey;
   const openaiKey = anthropicKey ? "" : (await openaiAccess()).apiKey;
   if (!anthropicKey && !openaiKey) {

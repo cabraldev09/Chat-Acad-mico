@@ -3,9 +3,11 @@ import { Op } from "sequelize";
 import AutomationTrigger from "../../models/AutomationTrigger";
 import ChatFlow from "../../models/ChatFlow";
 import Lead from "../../models/Lead";
+import LeadReminderLog from "../../models/LeadReminderLog";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
 import { startFlowForTicket } from "./Runner";
+import { chainAllows, debounced, withTrigger } from "./TriggerSchedule";
 
 // What the system can tell the triggers about. A trigger picks one event, optionally narrows it with a filter and runs a
 // published flow on the conversation of the person.
@@ -15,8 +17,20 @@ export interface EventDef {
   group: string;
   available: boolean;
   // filters the trigger may set (stored in its config)
-  filters?: Array<{ key: string; label: string; kind: "stage" | "tag" | "user" | "text" }>;
+  filters?: FilterDef[];
   note?: string;
+}
+
+export interface FilterDef {
+  key: string;
+  label: string;
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice";
+  // a "choice" lists its values
+  options?: Array<{ value: string; label: string }>;
+  // shown (and kept) only when another filter has one of these values
+  showWhen?: { key: string; values: string[] };
+  // filled by default when the person leaves it empty
+  defaultValue?: string;
 }
 
 export const EVENTS: EventDef[] = [
@@ -38,8 +52,30 @@ export const EVENTS: EventDef[] = [
   { key: "documents.complete", label: "Documentos do aluno completos", group: "CRM", available: true },
   { key: "lead.idle", label: "Lead parado: não responde há alguns dias", group: "CRM", available: true, filters: [{ key: "days", label: "Dias sem resposta do lead", kind: "text" }], note: "Roda na conversa aberta do lead, uma vez por silêncio. O lead precisa estar em uma etapa aberta e já ter sido contatado." },
   { key: "deadline.near", label: "Prazo de matrícula se aproximando", group: "CRM", available: true, filters: [{ key: "daysBefore", label: "Dias antes do prazo", kind: "text" }], note: "Cadastre o prazo de cada período em Configurações → Atendimento e CRM. Vale para leads do período que ainda não se matricularam." },
-  { key: "datetime", label: "Data e hora", group: "Tempo", available: false, note: "Em breve: rodar o fluxo em um dia e horário." },
-  { key: "field.changed", label: "Campo do lead mudou", group: "CRM", available: false, note: "Em breve." },
+  {
+    key: "datetime", label: "Data e hora", group: "Tempo", available: true,
+    filters: [
+      { key: "mode", label: "Repetição", kind: "choice", defaultValue: "once", options: [{ value: "once", label: "Uma vez" }, { value: "weekly", label: "Toda semana" }] },
+      { key: "date", label: "Dia", kind: "date", showWhen: { key: "mode", values: ["once"] } },
+      { key: "weekdays", label: "Dias da semana", kind: "weekdays", showWhen: { key: "mode", values: ["weekly"] } },
+      { key: "time", label: "Horário", kind: "time" },
+      { key: "stageId", label: "Leads da etapa", kind: "stage" },
+      { key: "tagId", label: "Leads com a etiqueta", kind: "tag" },
+      { key: "poloId", label: "Só do polo", kind: "polo" }
+    ],
+    note: "Roda na conversa aberta ou aguardando de cada lead da etapa ou da etiqueta, no fuso da empresa. Escolha uma etapa, uma etiqueta ou as duas. Fica de fora quem pediu para não receber mensagens, quem está fora das 24 horas da API oficial e quem já está no meio de um fluxo. No máximo 200 leads por vez (muda em Configurações, Limites e orçamento)."
+  },
+  {
+    key: "field.changed", label: "Campo do lead mudou", group: "CRM", available: true,
+    filters: [
+      { key: "field", label: "Campo", kind: "choice", defaultValue: "stage", options: [{ value: "stage", label: "Etapa" }, { value: "tag", label: "Etiqueta colocada" }, { value: "course", label: "Curso" }] },
+      { key: "fromStageId", label: "Da etapa", kind: "stage", showWhen: { key: "field", values: ["stage"] } },
+      { key: "toStageId", label: "Para a etapa", kind: "stage", showWhen: { key: "field", values: ["stage"] } },
+      { key: "tagId", label: "Etiqueta", kind: "tag", showWhen: { key: "field", values: ["tag"] } },
+      { key: "courseId", label: "Novo curso", kind: "course", showWhen: { key: "field", values: ["course"] } }
+    ],
+    note: "Roda uma vez por lead a cada 24 horas. Um fluxo que muda a etapa ou a etiqueta não dispara a si mesmo de novo."
+  },
   { key: "shopify", label: "Pedido na Shopify", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "woocommerce", label: "Pedido no WooCommerce", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "stripe", label: "Pagamento no Stripe", group: "Lojas e pagamentos", available: false, note: "Não se aplica: os pagamentos são pela Efí." },
@@ -82,6 +118,12 @@ const ticketFor = async (ctx: Record<string, any>): Promise<number | null> => {
   return t ? t.id : null;
 };
 
+// the last time this trigger reached this lead (the 24 h of "Campo do lead mudou"), kept in the database so a restart does not repeat it
+const recentlyFired = async (triggerId: number, leadId: number): Promise<boolean> => {
+  const last = await LeadReminderLog.findOne({ where: { leadId, key: `trigger:${triggerId}` }, order: [["createdAt", "DESC"]], attributes: ["createdAt"] });
+  return debounced(last?.createdAt, new Date());
+};
+
 export const emitEvent = async (event: string, ctx: Record<string, any>): Promise<void> => {
   if (!EVENTS.some(e => e.key === event && e.available)) return;
   const triggers = await AutomationTrigger.findAll({ where: { event, active: true, flowId: { [Op.ne]: null } } as any });
@@ -92,12 +134,28 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
     if (!matches(parseConfig(trigger.config), ctx)) continue;
     const key = `${trigger.id}:${ticketId}`;
     if (Date.now() - (recent.get(key) || 0) < COOLDOWN_MS) continue;
+    // "Campo do lead mudou": never from a flow this trigger started (a loop), and once a day per lead
+    const fieldChange = event === "field.changed";
+    if (fieldChange && (!ctx.leadId || !chainAllows(trigger.id))) continue;
+    // two changes at the same moment (two tags saved together) do not both pass the check below before either is written
+    const claim = `${trigger.id}:lead:${ctx.leadId}`;
+    if (fieldChange) {
+      if (Date.now() - (recent.get(claim) || 0) < COOLDOWN_MS) continue;
+      recent.set(claim, Date.now());
+    }
     try {
+      // eslint-disable-next-line no-await-in-loop
+      if (fieldChange && (await recentlyFired(trigger.id, Number(ctx.leadId)))) continue;
       // eslint-disable-next-line no-await-in-loop
       const flow = await ChatFlow.findByPk(trigger.flowId);
       if (!flow || flow.status !== "published") continue;
+      if (fieldChange) {
+        // written before the flow runs: a change the flow makes while it runs already finds this trigger used
+        // eslint-disable-next-line no-await-in-loop
+        await LeadReminderLog.create({ leadId: Number(ctx.leadId), key: `trigger:${trigger.id}` } as any);
+      }
       // eslint-disable-next-line no-await-in-loop
-      const started = await startFlowForTicket(flow.id, ticketId);
+      const started = fieldChange ? await withTrigger(trigger.id, () => startFlowForTicket(flow.id, ticketId)) : await startFlowForTicket(flow.id, ticketId);
       if (started) {
         recent.set(key, Date.now());
         // eslint-disable-next-line no-await-in-loop

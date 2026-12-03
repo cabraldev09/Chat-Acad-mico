@@ -172,7 +172,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
         )}
         {mode === 3 && <TextField fullWidth variant="outlined" margin="dense" label="Endereço da página (https://…)" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} helperText="Só endereços públicos. O texto da página é lido uma vez; para atualizar, adicione de novo." />}
         {mode !== 1 && <TopicPicker topic={form.topic} courses={courses} onChange={(t) => setForm({ ...form, topic: t })} />}
-        {mode === 2 && <Typography className={classes.intro} style={{ margin: "8px 0" }}>Formatos aceitos: PDF, Word (.docx), .txt, .md, .csv e .html. Até 8 MB.</Typography>}
+        {mode === 2 && <Typography className={classes.intro} style={{ margin: "8px 0" }}>Formatos aceitos: PDF, Word (.docx), .txt, .md, .csv e .html. Até 8 MB. PDF escaneado (sem texto) é lido pela IA como imagem (até 6 páginas, por padrão) e pode levar um minuto.</Typography>}
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 4 }}>
           <FormControlLabel control={<Switch color="primary" checked={form.shared} onChange={(e) => setForm({ ...form, shared: e.target.checked })} />} label={form.shared ? "Todos os agentes usam" : "Só este agente usa"} />
           <span style={{ flex: 1 }} />

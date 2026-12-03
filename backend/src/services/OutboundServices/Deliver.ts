@@ -22,7 +22,8 @@ import { logger } from "../../utils/logger";
 const context = new AsyncLocalStorage<number>();
 // Only errors that prove the provider did not accept the message are safe to retry.
 // Generic send errors can hide a timeout after provider acceptance and must stay uncertain.
-const REFUSALS = ["ERR_REPLY_WINDOW_CLOSED", "ERR_RATE_LIMITED", "ERR_WAPP_NOT_INITIALIZED", "ERR_PROVIDER_REFUSED"];
+// ERR_WHATSAPP_UNAVAILABLE: the request never reached the whatsapp container (APP_ROLE=api), so nothing went out
+const REFUSALS = ["ERR_REPLY_WINDOW_CLOSED", "ERR_RATE_LIMITED", "ERR_WAPP_NOT_INITIALIZED", "ERR_PROVIDER_REFUSED", "ERR_WHATSAPP_UNAVAILABLE"];
 export interface SendPolicy {
   key?: string;
   automated?: boolean;

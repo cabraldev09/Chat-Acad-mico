@@ -1,7 +1,7 @@
 import { logger } from "../utils/logger";
 import { Request, Response } from "express";
 
-import { Op } from "sequelize";
+import { Op, col, fn } from "sequelize";
 import AppError from "../errors/AppError";
 import Polo from "../models/Polo";
 import PoloMember from "../models/PoloMember";
@@ -15,6 +15,10 @@ import { tutorsOfPolo } from "../services/PoloServices/TutorsOfPolo";
 import PoloCoverage from "../models/PoloCoverage";
 import { cityKeyOf, forgetPolos, stateOf } from "../services/PoloServices/ResolvePolo";
 import syncPoloQueues from "../services/PoloServices/SyncPoloQueues";
+import sequelize from "../database";
+import Course from "../models/Course";
+import PoloCourseOffer from "../models/PoloCourseOffer";
+import { OFFER_MODALITIES } from "../services/PoloServices/Offers";
 
 const withDetails = [
   {
@@ -43,7 +47,11 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
       ? { include: withDetails }
       : { attributes: ["id", "code", "name", "city", "state", "active"] })
   });
-  return res.json(polos);
+  if (!admin) return res.json(polos);
+  // how many courses each polo may sell (0 = no restriction: Polos e equipes says "todos os cursos")
+  const counts = (await PoloCourseOffer.findAll({ attributes: ["poloId", [fn("COUNT", fn("DISTINCT", col("courseId"))), "n"]], group: ["poloId"], raw: true })) as unknown as Array<{ poloId: number; n: string }>;
+  const byPolo = new Map(counts.map(c => [Number(c.poloId), Number(c.n)]));
+  return res.json(polos.map(p => ({ ...p.toJSON(), offerCourses: byPolo.get(p.id) || 0 })));
 };
 
 const clean = (b: any) => {
@@ -125,6 +133,49 @@ export const setCoverage = async (req: Request, res: Response): Promise<Response
   if (mine.length) await PoloCoverage.bulkCreate(mine as any);
   forgetPolos();
   return coverage(req, res);
+};
+
+// What the polo may sell (new EAD regulation, PoloServices/Offers): the active courses of the catalogue and the ones ticked for the polo.
+// Nothing ticked = the polo sells everything (opt-in).
+export const offers = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(req.params.id, { attributes: ["id", "name"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  await assertPoloTeam(req, polo.id);
+  const [courses, rows] = await Promise.all([
+    Course.findAll({ where: { active: true }, attributes: ["id", "name", "modality", "level"], order: [["name", "ASC"]], limit: 2000 }),
+    PoloCourseOffer.findAll({ where: { poloId: polo.id }, attributes: ["courseId", "modality"], order: [["courseId", "ASC"]] })
+  ]);
+  return res.json({
+    poloId: polo.id,
+    restricted: rows.length > 0,
+    courses: courses.map(c => ({ id: c.id, name: c.name, modality: c.modality || null, level: c.level || null })),
+    offers: rows.map(r => ({ courseId: r.courseId, modality: r.modality }))
+  });
+};
+
+// body: { offers: [{ courseId, modality: "ead" | "semipresencial" }] } — replaces the whole list of the polo; an empty list turns the rule off
+export const setOffers = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(req.params.id, { attributes: ["id", "name"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  // what a polo may sell decides what its consultants and the agent offer: only the administration or the coordination of the polo
+  await assertPoloTeam(req, polo.id);
+  if (!Array.isArray(req.body?.offers) || req.body.offers.length > 4000) throw new AppError("ERR_INVALID_PARAMETER", 400);
+  const wanted = new Map<string, { poloId: number; courseId: number; modality: string }>();
+  for (const o of req.body.offers) {
+    const courseId = Number(o && o.courseId) || 0;
+    const modality = String((o && o.modality) || "");
+    if (!courseId || !(OFFER_MODALITIES as readonly string[]).includes(modality)) throw new AppError("ERR_INVALID_PARAMETER", 400);
+    wanted.set(`${courseId}|${modality}`, { poloId: polo.id, courseId, modality });
+  }
+  const list = [...wanted.values()];
+  const ids = [...new Set(list.map(o => o.courseId))];
+  if (ids.length && (await Course.count({ where: { id: ids } })) !== ids.length) throw new AppError("ERR_INVALID_PARAMETER", 400);
+  await sequelize.transaction(async transaction => {
+    await PoloCourseOffer.destroy({ where: { poloId: polo.id }, transaction });
+    if (list.length) await PoloCourseOffer.bulkCreate(list as any, { transaction });
+  });
+  logger.info(`Cursos do polo #${polo.id} atualizados: ${list.length} ofertas`);
+  return offers(req, res);
 };
 
 export const remove = async (req: Request, res: Response): Promise<Response> => {
