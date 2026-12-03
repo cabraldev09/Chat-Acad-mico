@@ -29,7 +29,8 @@ import LeadTask from "./LeadTask";
 import Payment from "./Payment";
 import Affiliate from "./Affiliate";
 import LeadCommercial from "./LeadCommercial";
-import { maskCpf } from "../helpers/Cpf";
+import { cpfLookup, maskCpf } from "../helpers/Cpf";
+import { openSecret, sealSecret } from "../helpers/Secrets";
 
 @Table
 class Lead extends Model<Lead> {
@@ -81,9 +82,25 @@ class Lead extends Model<Lead> {
   @Column
   courseLevel: string;
 
-  // digits only; never serialised (see toJSON), the detail endpoint adds it back
-  @Column
+  // digits only, SEALED at rest (sealSecret): the getter opens it, the setter seals it and keeps the hash that finds it again (cpfHash).
+  // Never serialised (see toJSON), the detail endpoint adds it back
+  @Column({
+    type: DataType.TEXT,
+    get(this: any) {
+      const v = this.getDataValue("cpf");
+      return v ? openSecret(v) : v;
+    },
+    set(this: any, value: string) {
+      const digits = value ? String(value) : value;
+      this.setDataValue("cpf", digits ? (digits.startsWith("enc:v1:") ? digits : sealSecret(digits)) : digits || null);
+      this.setDataValue("cpfHash", digits && !digits.startsWith("enc:v1:") ? cpfLookup(digits) : digits ? this.getDataValue("cpfHash") : null);
+    }
+  })
   cpf: string;
+
+  // the keyed hash of the CPF (helpers/Cpf.cpfLookup): the lookups of a CPF use it, never the sealed column
+  @Column
+  cpfHash: string;
 
   // Vestibular, ENEM, Transferência...
   @Column
@@ -336,9 +353,11 @@ class Lead extends Model<Lead> {
 
   toJSON(): any {
     const data: any = super.toJSON();
-    data.hasCpf = !!data.cpf;
-    data.cpfMasked = maskCpf(data.cpf);
+    const plain = this.cpf;
+    data.hasCpf = !!plain;
+    data.cpfMasked = maskCpf(plain);
     delete data.cpf;
+    delete data.cpfHash;
     return data;
   }
 

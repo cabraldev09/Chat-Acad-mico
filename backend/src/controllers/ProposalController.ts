@@ -1,5 +1,5 @@
 import { searchSql } from "../helpers/Search";
-import { isValidCpf, maskCpf } from "../helpers/Cpf";
+import { isValidCpf, maskCpf, cpfLookup, cpfWhere } from "../helpers/Cpf";
 import { standaloneToCrm } from "../services/ProposalServices/StandaloneToCrm";
 import { touchAnalytics } from "../services/AnalyticsServices/Realtime";
 import { assertLead, isAdminReq, poloTeamIds, seesEveryPolo } from "../middleware/scope";
@@ -540,10 +540,13 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   // the proposals "avulsas": each person sees the ones they made; the coordination the ones of its polos' team; the administrator all
   if (req.query.standalone) {
-    // looked up again by the name or by the CPF (digits, any part of it)
+    // looked up again by the name, the phone (any part of it) or the whole CPF (it is sealed at rest: found by its keyed hash)
     const q = String(req.query.q || "").trim().slice(0, 80);
+    const byCpf = cpfLookup(q);
     const search = q
-      ? { [Op.and]: [literal(searchSql(q, ['"Proposal"."recipientName"'], ['"Proposal"."recipientCpf"', '"Proposal"."recipientPhone"']) || "true")] }
+      ? byCpf
+        ? cpfWhere(q, "recipientCpf", "recipientCpfHash")
+        : { [Op.and]: [literal(searchSql(q, ['"Proposal"."recipientName"'], ['"Proposal"."recipientPhone"']) || "true")] }
       : {};
     const own = await Proposal.findAll({
       where: { recipientName: { [Op.ne]: null }, ...(seesEveryPolo(req) ? {} : { createdBy: isAdminReq(req) ? { [Op.in]: await poloTeamIds(req) } : uid(req) }), ...search } as any,
@@ -739,7 +742,7 @@ export const enrollmentCharge = async (req: Request, res: Response): Promise<Res
   const typed = String(req.body?.cpf || "").replace(/\D/g, "") || String(p.recipientCpf || "").replace(/\D/g, "");
   if ((!lead.cpf || !isValidCpf(lead.cpf)) && typed) {
     if (!isValidCpf(typed)) throw new AppError("ERR_CPF_INVALID");
-    const other = await Lead.findOne({ where: { cpf: typed, id: { [Op.ne]: lead.id } } });
+    const other = await Lead.findOne({ where: { [Op.and]: [cpfWhere(typed), { id: { [Op.ne]: lead.id } }] } });
     if (other) throw new AppError("ERR_CPF_ALREADY_USED");
     await lead.update({ cpf: typed });
   }

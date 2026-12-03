@@ -91,9 +91,12 @@ const EXPORT_LIMIT = 100000;
 // The list of contacts as a spreadsheet (opens in Excel): the same search as the screen. Groups and channels stay out unless
 // asked for (`groups=1`). Management and consultants only: the tutor works with the students, not with the whole list.
 export const exportCsv = async (req: Request, res: Response): Promise<Response> => {
-  if (!["admin", "coordenacao", "consultor"].includes(roleOf(req.user))) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the spreadsheet of the contacts is the management's (the coordination: the contacts of its polos, by contactsScopeOf), and who took it is logged
+  if (!["admin", "coordenacao"].includes(roleOf(req.user))) throw new AppError("ERR_CONTACTS_EXPORT_MANAGERS", 403);
   const searchParam = String(req.query.searchParam || "");
   const withGroups = req.query.groups === "1";
+  const { logger } = await import("../utils/logger");
+  logger.info(`Planilha de contatos exportada pelo usuário ${req.user.id} (${roleOf(req.user)})`);
   const groupScope = await contactsScopeOf(req);
   const where: any = {
     [Op.and]: [contactsSearchWhere(searchParam), ...(groupScope ? [groupScope] : []), ...(withGroups ? [] : [{ isGroup: false }, { kind: { [Op.in]: ["person", "business"] } }])]
@@ -297,4 +300,23 @@ export const profile = async (req: Request, res: Response): Promise<Response> =>
   const { readProfileNow } = await import("../workers/ProfilePicSync");
   const result = await readProfileNow(contact);
   return res.json({ ...result, profilePicUrl: contact.profilePicUrl });
+};
+
+// LGPD (art. 18), the administrator only: everything the system keeps about this person, as a JSON file
+export const exportData = async (req: Request, res: Response): Promise<Response> => {
+  const { exportSubject } = await import("../services/ContactServices/DataSubject");
+  const data = await exportSubject(Number(req.params.contactId));
+  const { logger } = await import("../utils/logger");
+  logger.info(`LGPD: dados do contato ${req.params.contactId} exportados pelo usuário ${req.user.id}`);
+  res.setHeader("Content-Disposition", `attachment; filename="dados-contato-${Number(req.params.contactId)}.json"`);
+  return res.json(data);
+};
+
+// LGPD (art. 18), the administrator only: the person's data anonymised for good (typed confirmation "APAGAR")
+export const eraseData = async (req: Request, res: Response): Promise<Response> => {
+  if (String(req.body?.confirm || "") !== "APAGAR") throw new AppError("ERR_ERASE_CONFIRM", 400);
+  const { eraseSubject } = await import("../services/ContactServices/DataSubject");
+  const result = await eraseSubject(Number(req.params.contactId), Number(req.user.id));
+  getIO().emit("contact", { action: "update", contact: await Contact.findByPk(Number(req.params.contactId)) });
+  return res.json(result);
 };

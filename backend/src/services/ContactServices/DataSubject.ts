@@ -1,0 +1,91 @@
+import { Op } from "sequelize";
+
+import Contact from "../../models/Contact";
+import Lead from "../../models/Lead";
+import Ticket from "../../models/Ticket";
+import Message from "../../models/Message";
+import Proposal from "../../models/Proposal";
+import Payment from "../../models/Payment";
+import LeadActivity from "../../models/LeadActivity";
+import EnrollmentForm from "../../models/EnrollmentForm";
+import AppError from "../../errors/AppError";
+import { logger } from "../../utils/logger";
+
+// THE RIGHTS OF THE PERSON (LGPD, art. 18), at the request of the person, by the administrator only:
+//  - export: everything the system keeps about this contact (its leads, proposals, charges, the conversations and the history), as JSON;
+//  - erase: the same data is anonymised. The rows stay (the charges are financial records the institution must keep) but nothing in them
+//    tells who the person is any more; the files of the conversations are deleted and the contact stops receiving messages.
+
+export const ERASED_NAME = "Titular removido";
+const ERASED_TEXT = "[apagado a pedido do titular]";
+
+const subjectOf = async (contactId: number) => {
+  const contact = await Contact.findByPk(contactId);
+  if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
+  const leads = await Lead.findAll({ where: { contactId } });
+  const leadIds = leads.map(l => l.id);
+  const tickets = await Ticket.findAll({ where: { contactId }, attributes: ["id"] });
+  return { contact, leads, leadIds, ticketIds: tickets.map(t => t.id) };
+};
+
+export const exportSubject = async (contactId: number) => {
+  const { contact, leads, leadIds, ticketIds } = await subjectOf(contactId);
+  const [proposals, payments, activities, messages] = await Promise.all([
+    leadIds.length ? Proposal.findAll({ where: { leadId: { [Op.in]: leadIds } }, order: [["id", "ASC"]] }) : [],
+    leadIds.length ? Payment.findAll({ where: { leadId: { [Op.in]: leadIds } }, order: [["id", "ASC"]] }) : [],
+    leadIds.length ? LeadActivity.findAll({ where: { leadId: { [Op.in]: leadIds } }, order: [["id", "ASC"]] }) : [],
+    ticketIds.length ? Message.findAll({ where: { ticketId: { [Op.in]: ticketIds } } as any, attributes: ["id", "body", "fromMe", "mediaType", "createdAt"], order: [["createdAt", "ASC"]], limit: 50000 }) : []
+  ]);
+  return {
+    geradoEm: new Date().toISOString(),
+    contato: { nome: contact.name, numero: contact.number, email: contact.email || null, criadoEm: contact.createdAt },
+    leads: leads.map(l => ({
+      id: l.id, nome: l.name, telefone: l.phone, email: l.email, cpf: l.cpf || null, rgm: l.rgm || null, cidade: l.city, estado: l.state,
+      origem: l.source, observacoes: l.notes || null, criadoEm: l.createdAt, matriculadoEm: l.enrolledAt || null
+    })),
+    propostas: proposals.map(p => ({ id: p.id, criadaEm: p.createdAt, nome: (p as any).recipientName || null, cpf: (p as any).recipientCpf || null, telefone: (p as any).recipientPhone || null })),
+    cobrancas: payments.map(p => ({ id: p.id, valor: Number(p.amount), situacao: p.status, criadaEm: p.createdAt, pagaEm: p.paidAt || null, descricao: p.description })),
+    historico: activities.map(a => ({ em: a.createdAt, texto: a.body })),
+    mensagens: messages.map(m => ({ em: m.createdAt, deQuem: m.fromMe ? "instituição" : "pessoa", tipo: m.mediaType, texto: m.body }))
+  };
+};
+
+export const eraseSubject = async (contactId: number, userId: number): Promise<{ leads: number; messages: number; files: number }> => {
+  const { contact, leads, leadIds, ticketIds } = await subjectOf(contactId);
+  // the files of the conversations (pictures, audios, documents) are deleted from the disk
+  const media = ticketIds.length
+    ? (await Message.findAll({ where: { ticketId: { [Op.in]: ticketIds }, mediaUrl: { [Op.ne]: null } } as any, attributes: ["id", "mediaUrl"] })).map(m => String(m.getDataValue("mediaUrl") || "")).filter(Boolean)
+    : [];
+  const [messages] = ticketIds.length
+    ? await Message.update({ body: ERASED_TEXT, mediaUrl: null, bodyPurgedAt: new Date() } as any, { where: { ticketId: { [Op.in]: ticketIds } } as any })
+    : [0];
+  for (const lead of leads) {
+    lead.set({ name: ERASED_NAME, phone: null, email: null, cpf: null, rgm: null, notes: null, lostNote: null, rgmSuggested: null } as any);
+    // eslint-disable-next-line no-await-in-loop
+    await lead.save();
+  }
+  if (leadIds.length) {
+    await LeadActivity.update({ body: ERASED_TEXT } as any, { where: { leadId: { [Op.in]: leadIds } } as any });
+    const proposals = await Proposal.findAll({ where: { leadId: { [Op.in]: leadIds } } });
+    for (const p of proposals) {
+      p.set({ recipientName: null, recipientCpf: null, recipientPhone: null } as any);
+      // eslint-disable-next-line no-await-in-loop
+      await p.save();
+    }
+    await Payment.update({ description: "Taxa de matrícula" } as any, { where: { leadId: { [Op.in]: leadIds } } as any });
+    const forms = await EnrollmentForm.findAll({ where: { leadId: { [Op.in]: leadIds } } });
+    const { eraseForm } = await import("../CrmServices/EnrollmentForm");
+    // eslint-disable-next-line no-await-in-loop
+    for (const form of forms) await eraseForm(form, userId).catch(err => logger.warn(`LGPD: ficha ${form.id} não apagada: ${err}`));
+    const { addActivity } = await import("../CrmServices/LeadCore");
+    // eslint-disable-next-line no-await-in-loop
+    for (const id of leadIds) await addActivity(id, userId, "system", "Dados pessoais apagados a pedido do titular (LGPD).").catch(() => undefined);
+  }
+  // the contact stays (the conversations point to it) without anything that tells who the person is, and never receives a message again
+  contact.set({ name: ERASED_NAME, email: "", number: `apagado-${contact.id}`, lid: null, profilePicUrl: null, optOut: true, noReply: true } as any);
+  await contact.save();
+  const { removeFiles } = await import("../SystemServices/ContentRetention");
+  const files = await removeFiles(media).catch(() => 0);
+  logger.info(`LGPD: dados do contato ${contact.id} apagados pelo usuário ${userId} (${leadIds.length} lead(s), ${messages} mensagem(ns), ${files} arquivo(s))`);
+  return { leads: leadIds.length, messages, files };
+};

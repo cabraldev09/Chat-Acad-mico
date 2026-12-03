@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useReducer, useContext } from "react";
-import { accessLevel } from "../../utils/access";
+import { accessLevel, isStrictAdmin } from "../../utils/access";
+import { promptDialog } from "../../components/ConfirmDialog";
 import openSocket from "../../services/socket-io";
 import { toast } from "react-toastify";
 import Tooltip from "@material-ui/core/Tooltip";
-import { Download } from "lucide-react";
+import { Download, FileInput, UserX } from "lucide-react";
 import { useHistory } from "react-router-dom";
 
 import { makeStyles } from "@material-ui/core/styles";
@@ -188,7 +189,26 @@ const Contacts = () => {
   };
 
   // the whole list (or what the search found) as a spreadsheet; management and consultants only
-  const canExport = ["admin", "coordenacao", "consultor"].includes(user.profile === "admin" ? "admin" : user.role || "consultor");
+  // the spreadsheet of the contacts is the management's (the server refuses the others)
+  const canExport = ["admin", "coordenacao"].includes(user.profile === "admin" ? "admin" : user.role || "consultor");
+  // LGPD (art. 18), at the request of the person: export or erase everything the system keeps about them (the administrator only)
+  const lgpd = isStrictAdmin(user);
+  const exportPerson = (contact) => downloadFile(`/contacts/${contact.id}/data-export`, undefined, `dados-contato-${contact.id}.json`);
+  const erasePerson = async (contact) => {
+    const typed = await promptDialog({
+      title: "Apagar os dados desta pessoa?",
+      message: `Só a pedido de ${contact.name}. O nome, o telefone, o e-mail, o CPF, as mensagens, os arquivos e o histórico dos leads são apagados de vez. As cobranças ficam, sem o nome. Para confirmar, digite APAGAR.`,
+      label: "Digite APAGAR",
+      required: true,
+      confirmText: "Apagar os dados",
+      tone: "danger",
+    });
+    if (typed === null) return;
+    try {
+      await api.post(`/contacts/${contact.id}/erase`, { confirm: String(typed).trim() });
+      toast.success("Dados da pessoa apagados.");
+    } catch (err) { toastError(err); }
+  };
   const exportContacts = async () => {
     setExporting(true);
     const ok = await downloadFile("/contacts/export.csv", { searchParam: searchParam || undefined }, "contatos.csv");
@@ -398,6 +418,16 @@ const Contacts = () => {
                     >
                       <EditIcon />
                     </IconButton>
+                    {lgpd && (
+                      <>
+                        <Tooltip title="Exportar os dados da pessoa (LGPD)">
+                          <IconButton aria-label="Exportar os dados da pessoa" size="small" onClick={() => exportPerson(contact)}><FileInput size={18} /></IconButton>
+                        </Tooltip>
+                        <Tooltip title="Apagar os dados da pessoa (LGPD)">
+                          <IconButton aria-label="Apagar os dados da pessoa" size="small" onClick={() => erasePerson(contact)}><UserX size={18} /></IconButton>
+                        </Tooltip>
+                      </>
+                    )}
                     <Can
                       role={accessLevel(user)}
                       perform="contacts-page:deleteContact"

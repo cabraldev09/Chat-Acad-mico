@@ -45,7 +45,7 @@ import Whatsapp from "../models/Whatsapp";
 import { getIO } from "../libs/socket";
 import { getSetting, setSetting } from "../helpers/AppSettings";
 import { normalizeEmail, normalizePhone } from "../helpers/Phone";
-import { isValidCpf, normalizeCpf } from "../helpers/Cpf";
+import { isValidCpf, normalizeCpf, cpfLookup, cpfWhere } from "../helpers/Cpf";
 import FindOrCreateTicketService from "../services/TicketServices/FindOrCreateTicketService";
 import UpdateTicketService from "../services/TicketServices/UpdateTicketService";
 import { resolveOutboundContact } from "../services/ChannelServices/ResolveOutboundContact";
@@ -216,7 +216,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     if (patch.cpf !== null && !isValidCpf(patch.cpf)) throw new AppError("ERR_CPF_INVALID");
     patch.cpf = normalizeCpf(patch.cpf);
     if (patch.cpf) {
-      const other = await Lead.findOne({ where: { cpf: patch.cpf, id: { [Op.ne]: lead.id } } });
+      const other = await Lead.findOne({ where: { [Op.and]: [cpfWhere(patch.cpf), { id: { [Op.ne]: lead.id } }] } });
       if (other) throw new AppError("ERR_CPF_ALREADY_USED");
     }
   }

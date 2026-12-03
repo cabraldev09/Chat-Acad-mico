@@ -14,6 +14,8 @@ import {
 } from "sequelize-typescript";
 
 import Lead from "./Lead";
+import { cpfLookup } from "../helpers/Cpf";
+import { openSecret, sealSecret } from "../helpers/Secrets";
 import Course from "./Course";
 import ProposalTemplate from "./ProposalTemplate";
 import Institution from "./Institution";
@@ -70,8 +72,31 @@ class Proposal extends Model<Proposal> {
   recipientName: string;
 
   // optional, only for an "avulsa": the CPF (digits) and the phone (digits) of the person, to find it again and to know who to contact
-  @Column
+  // SEALED at rest like the CPF of the leads (see Lead.cpf); recipientCpfHash finds it again
+  @Column({
+    type: DataType.TEXT,
+    get(this: any) {
+      const v = this.getDataValue("recipientCpf");
+      return v ? openSecret(v) : v;
+    },
+    set(this: any, value: string) {
+      const digits = value ? String(value) : value;
+      this.setDataValue("recipientCpf", digits ? (digits.startsWith("enc:v1:") ? digits : sealSecret(digits)) : digits || null);
+      this.setDataValue("recipientCpfHash", digits && !digits.startsWith("enc:v1:") ? cpfLookup(digits) : digits ? this.getDataValue("recipientCpfHash") : null);
+    }
+  })
   recipientCpf: string;
+
+  @Column
+  recipientCpfHash: string;
+
+  // the JSON carries the CPF as before (opened), never its sealed form nor its hash
+  toJSON(): any {
+    const data: any = super.toJSON();
+    if (data.recipientCpf !== undefined) data.recipientCpf = this.recipientCpf;
+    delete data.recipientCpfHash;
+    return data;
+  }
 
   @Column
   recipientPhone: string;

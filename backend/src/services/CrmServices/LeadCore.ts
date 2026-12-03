@@ -20,7 +20,7 @@ import { getSetting, setSetting } from "../../helpers/AppSettings";
 import { normalizeEmail, normalizePhone } from "../../helpers/Phone";
 import { brPhoneVariants } from "../../helpers/PhoneVariants";
 import { legacyInstitutionId } from "../../helpers/Institution";
-import { normalizeCpf } from "../../helpers/Cpf";
+import { normalizeCpf, cpfLookup, cpfWhere } from "../../helpers/Cpf";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
 import { computeScore } from "./LeadScore";
 import { logger } from "../../utils/logger";
@@ -178,7 +178,8 @@ export const getEntryTerms = async (): Promise<{ terms: string[]; defaultTerm: s
 
 export const findDuplicate = async (phone: string | null, email: string | null, contactId?: number | null, cpf?: string | null, institutionId?: number | null) => {
   const or: any[] = [];
-  if (cpf) or.push({ cpf });
+  // the CPF is sealed at rest: it is found by its keyed hash
+  if (cpf && cpfLookup(cpf)) or.push(cpfWhere(cpf));
   // the same person with and without the ninth digit is one lead
   if (phone) or.push({ phone: { [Op.in]: brPhoneVariants(phone) } });
   if (email) or.push({ email });

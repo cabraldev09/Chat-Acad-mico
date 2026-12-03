@@ -7,10 +7,10 @@ import ApiToken from "../models/ApiToken";
 import { mergeUsage, recordUse } from "../helpers/ApiUsage";
 import Setting from "../models/Setting";
 
-// the old single token of Configurações (Settings.userApiToken): on by default (an unknown integration may use it), the administrator
-// turns it off in Configurações → Integração. It has full access and no polo limit.
+// the old single token of Configurações (Settings.userApiToken): it has full access and no polo limit, so it is OFF unless the administrator
+// turns it on in Configurações → Integração (the migration 20270204000003 kept it on only where an integration used it in the last 30 days).
 export const LEGACY_TOKEN_SETTING = "api_legacy_token_enabled";
-export const legacyTokenEnabled = async (): Promise<boolean> => (await getSetting(LEGACY_TOKEN_SETTING, "true")) !== "false";
+export const legacyTokenEnabled = async (): Promise<boolean> => (await getSetting(LEGACY_TOKEN_SETTING, "false")) === "true";
 
 // the last use is written at most once a minute per token (a busy integration does not write on every call)
 const USE_EVERY_MS = 60000;

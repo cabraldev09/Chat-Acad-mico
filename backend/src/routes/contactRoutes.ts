@@ -1,6 +1,7 @@
 import express from "express";
 import isAuth from "../middleware/isAuth";
 import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canAccessContact } from "../middleware/canAccessContact";
 
 import * as ContactController from "../controllers/ContactController";
@@ -34,5 +35,8 @@ contactRoutes.put("/contacts/:contactId/relation", isAuth, canAccessContact, Con
 contactRoutes.put("/contacts/:contactId/community", isAuth, canAccessContact, ContactController.setCommunity);
 
 contactRoutes.delete("/contacts/:contactId", isAuth, isAdmin, canAccessContact, ContactController.remove);
+// LGPD (art. 18): export and erase everything about a person, at their request; the administrator only
+contactRoutes.get("/contacts/:contactId/data-export", isAuth, isSystemAdmin, ContactController.exportData);
+contactRoutes.post("/contacts/:contactId/erase", isAuth, isSystemAdmin, ContactController.eraseData);
 
 export default contactRoutes;
