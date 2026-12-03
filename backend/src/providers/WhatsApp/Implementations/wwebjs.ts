@@ -63,6 +63,7 @@ import { killLeftoverBrowsers } from "./browserProcesses";
 import { safeLogout, unlinkDevice } from "../SafeLogout";
 import { applyPuppeteerCompat } from "../PuppeteerCompat";
 import { forwardUnavailable } from "../ForwardFallback";
+import { webVersionOptions } from "../WebVersion";
 
 // before any browser opens: whatsapp-web.js needs browser.isConnected(), which puppeteer 25 no longer has (see PuppeteerCompat)
 applyPuppeteerCompat();
@@ -1650,6 +1651,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
 
     const wbot: Session = new Client({
       authStrategy: new LocalAuth({ clientId: `bd_${whatsapp.id}`, dataPath: WWEBJS_AUTH_DIR }),
+      // the version of WhatsApp Web pinned by WWEBJS_WEB_VERSION (nothing here without it: the live page, as before)
+      ...webVersionOptions(),
       // a number typed by the person: WhatsApp gives a code to type on the phone instead of the QR Code to read
       ...(whatsapp.pairingPhone ? { pairWithPhoneNumber: { phoneNumber: whatsapp.pairingPhone, showNotification: true, intervalMs: 150000 } } : {}),
       puppeteer: {

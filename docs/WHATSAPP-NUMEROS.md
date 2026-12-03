@@ -43,6 +43,40 @@
   atualização e quantos processos há; com `executar = sim` encerra as atualizações presas e reinicia só o contêiner da API
   (1 a 2 minutos fora). Depois, rode "Atualizar a VPS".
 
+## Versão do WhatsApp Web dos números QR (fixar a versão)
+
+Cada número QR abre o WhatsApp Web num navegador do servidor (`whatsapp-web.js`). Sem configuração, vale a página que o site do WhatsApp serve
+naquele dia, e uma atualização do WhatsApp pode quebrar a biblioteca: os números caem e não voltam. A variável `WWEBJS_WEB_VERSION` fixa a versão.
+
+- **Sem a variável** (padrão): nada muda, vale a página que o site servir.
+- **Com a variável** (por exemplo `WWEBJS_WEB_VERSION=2.3000.1017054665`, no `.env` do servidor): o sistema pede a página salva daquela versão
+  a um arquivo público de versões (`WEB_VERSION_REMOTE` em `providers/WhatsApp/WebVersion.ts`, o arquivo de versões do projeto wppconnect) e abre
+  essa página no lugar da atual. É a opção `webVersion` com `webVersionCache` da `whatsapp-web.js` instalada (1.34.8). O servidor precisa alcançar
+  `raw.githubusercontent.com`.
+  - `WWEBJS_WEB_VERSION_URL`: outro endereço com as páginas salvas (https, com `{version}` no lugar da versão).
+  - `WWEBJS_WEB_VERSION_DIR`: uma pasta do volume com as páginas salvas como `<versão>.html`, em vez de um endereço.
+  - `WWEBJS_WEB_VERSION_STRICT=true`: se a versão não puder ser carregada, o número não abre (em vez de abrir a página atual). Sem isto, o
+    sistema cai na página atual e o número abre como antes.
+- **Como trocar:** edite a linha no `.env` e rode "Reiniciar a API". Para voltar ao comportamento antigo, apague a linha (ou deixe vazia).
+  Que versão usar: a que estava no ar quando os números estavam bons (o registro do servidor mostra "carregando" ao abrir cada número) ou uma
+  da lista do arquivo de versões. Teste com **um** número antes de reiniciar todos.
+- **Aviso:** se um número QR cair (`DISCONNECTED`) em até 15 minutos depois de o servidor subir, a gestão recebe um aviso no sino, uma vez por
+  dia por número, sugerindo conferir a versão (também lembra se a versão foi trocada nessa subida). Número desconectado pelo celular ou com QR
+  Code que expirou não gera esse aviso.
+- **O que não existe:** ainda **não há teste automático com um número real**. Os testes conferem só a montagem das opções e o aviso; que a
+  página fixada abre e conecta só se vê subindo um número de verdade. A cada troca de versão, confira à mão um número.
+
+## Memória por número QR (Prontidão)
+
+Cada número QR conectado roda o seu próprio Chromium. Em Configurações > Prontidão, o cartão "Memória do servidor" mostra a memória total
+(o teto do contêiner, se houver), a livre, o uso da própria API e o que os números QR conectados usam. O uso de cada número é **medido** somando a
+memória dos processos do navegador dele (`/proc`, só em Linux); quando não dá para medir, é uma **estimativa** (400 MB por número, ou o valor de
+`WHATSAPP_QR_MB`). A soma conta páginas compartilhadas mais de uma vez, então fica um pouco acima do real.
+
+O máximo de números QR sugerido é `(memória total - 1 GB de reserva) / 400 MB`, arredondado para baixo (constantes em
+`services/SystemServices/ServerMemory.ts`). A Prontidão avisa quando o `WHATSAPP_MAX_QR` configurado passa do sugerido. É só informação: o limite
+que a API aplica ao criar números continua sendo o `WHATSAPP_MAX_QR` (padrão 8) e não é alterado pela sugestão.
+
 ## Número QR: as conversas do celular vêm sozinhas, sem avisar
 Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
 `services/WbotServices/ImportHistoryService.ts`).
