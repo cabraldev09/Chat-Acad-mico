@@ -110,7 +110,8 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
 - `backend/scripts/new-install-journey.js` (`npm run test:journey`, local, não roda no CI): a jornada de um cliente novo **pelas telas**, do
   jeito real (banco vazio, migrações, administrador por convite, API em modo de produção sem as chaves de teste, build de produção das telas):
   senha pelo convite, assistente nos 5 passos, número QR com a escolha do histórico (ESP-016), convidados entrando, Prontidão igual ao
-  assistente, varredura do menu do administrador, prévia dos e-mails e dados do banco sem nenhuma menção à operação atual. Tudo descartável.
+  assistente, varredura do menu do administrador, do `/site` e da Central do Afiliado (textos, títulos e **imagens**, inclusive a hashtag das
+  legendas), prévia dos e-mails e dados do banco sem nenhuma menção à operação atual. Tudo descartável.
 - `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
   e é cancelado por um novo, ninguém entra antes de criar a senha, recorte por polo (coordenação só nos seus polos, nunca a gestão),
   e-mail repetido, perfil desconhecido; o primeiro administrador vem das variáveis do ambiente.
