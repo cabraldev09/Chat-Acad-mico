@@ -17,7 +17,6 @@ Atendimento e Tutoria como abas do mesmo painel.
 Falta, em ordem:
 - **Universidades:** as próximas etapas de `docs/UNIVERSIDADES.md` (configurações próprias por universidade, polos que servem
   várias universidades, logo nos e-mails e portais, filtro em Metas, Campanhas e Custos).
-- **Fluxos:** os gatilhos `datetime` e `field.changed` (`backend/src/services/FlowServices/Events.ts`), hoje "Em breve".
 - **Painéis:** levar o kit `components/peak` para Polos e metas (`pages/PoloGoals`, `pages/Goals`); Atendimento e Tutoria já usam.
 - **Servidor (precisa do aval do usuário):** pool do banco com 4 conexões (`DATABASE_URL_POOL`), limite de processamento
   simultâneo dos webhooks da Meta, migração separada do início da API no deploy, cópia externa obrigatória do backup, versão fixa

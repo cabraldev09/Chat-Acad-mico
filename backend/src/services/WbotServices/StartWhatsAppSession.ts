@@ -2,7 +2,7 @@ import Whatsapp from "../../models/Whatsapp";
 import { whatsappProvider } from "../../providers/WhatsApp";
 import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
-import { getAdapter } from "../../channels";
+import { startChannel } from "../../internal/Bridge";
 import { withoutActor } from "../../helpers/Actor";
 
 // started from a request (the admin connects a number): its listeners must not record that person as the actor of every answer
@@ -25,7 +25,7 @@ const startSession = async (
 
   try {
     if (whatsapp.channel && whatsapp.channel !== "whatsapp") {
-      await getAdapter(whatsapp.channel).start(whatsapp);
+      await startChannel(whatsapp);
     } else {
       await whatsappProvider.init(whatsapp);
     }

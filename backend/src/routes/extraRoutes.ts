@@ -357,6 +357,9 @@ r.get("/polos/:id/tutors", isAuth, PoloCtl.tutors);
 r.get("/tutors", isAuth, PoloCtl.allTutors);
 r.get("/polos/:id/coverage", isAuth, isManager, PoloCtl.coverage);
 r.put("/polos/:id/coverage", isAuth, isManager, PoloCtl.setCoverage);
+// what the polo may sell (new EAD regulation): the administration, or the coordination of that polo (checked in the controller)
+r.get("/polos/:id/offers", isAuth, isManager, PoloCtl.offers);
+r.put("/polos/:id/offers", isAuth, isManager, PoloCtl.setOffers);
 r.post("/polos", isAuth, isManager, PoloCtl.store);
 r.post("/polos/import", isAuth, isManager, PoloCtl.importPolos);
 r.put("/polos/:id", isAuth, isManager, PoloCtl.update);
@@ -411,6 +414,9 @@ r.post("/retention/nps/send/:leadId", isAuth, loadCrmPolos, Retention.sendNps);
 r.get("/retention/risk", isAuth, loadCrmPolos, Retention.risk);
 r.get("/retention/risk.csv", isAuth, loadCrmPolos, Retention.riskCsv);
 r.post("/retention/risk/:leadId/message", isAuth, loadCrmPolos, Retention.riskMessage);
+// the dropout risk score of each student (RetentionServices/Risk): the administration and the academic coordination (its polos)
+r.get("/retention/risk-score", isAuth, loadCrmPolos, isRetentionOperator, Retention.riskScore);
+r.post("/retention/risk-score/:leadId/task", isAuth, loadCrmPolos, isRetentionOperator, Retention.riskTask);
 r.get("/retention/rematricula", isAuth, loadCrmPolos, Retention.rematricula);
 r.get("/retention/rematricula.csv", isAuth, loadCrmPolos, Retention.rematriculaCsv);
 r.post("/retention/rematricula/:leadId", isAuth, loadCrmPolos, Retention.setRematricula);
@@ -507,7 +513,10 @@ r.get("/meta/costs", isAuth, isManager, MetaCosts.show);
 r.get("/meta/templates", isAuth, isManager, MetaTemplates.index);
 r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
   const { readiness } = await import("../services/SystemServices/Readiness");
-  return res.json({ items: await readiness() });
+  const { serverMemory } = await import("../services/SystemServices/ServerMemory");
+  const { memoryOfSessions } = await import("../internal/Health");
+  // memory: the numbers behind the "Memória do servidor" items (null when they could not be read); with the containers apart, the one that runs the browsers
+  return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null) });
 });
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {

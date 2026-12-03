@@ -1,4 +1,5 @@
 import { normalizePairingPhone } from "../helpers/PairingPhone";
+import { maxQr } from "../services/SystemServices/ServerMemory";
 import { Request, Response } from "express";
 import { getIO } from "../libs/socket";
 import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
@@ -11,7 +12,7 @@ import UpdateWhatsAppService from "../services/WhatsappService/UpdateWhatsAppSer
 import Institution from "../models/Institution";
 import { forgetInstitutions } from "../helpers/Institution";
 import { whatsappProvider } from "../providers/WhatsApp";
-import { getAdapter } from "../channels";
+import { stopChannel } from "../internal/Bridge";
 import AppError from "../errors/AppError";
 import User from "../models/User";
 import Whatsapp from "../models/Whatsapp";
@@ -128,7 +129,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 
   // each QR Code number runs its own Chromium (about 500 MB): past the server's capacity everything would be killed
   if ((channel || "whatsapp") === "whatsapp" || !isAdminReq(req)) {
-    const cap = Number(process.env.WHATSAPP_MAX_QR || 8);
+    const cap = maxQr();
     if ((await Whatsapp.count({ where: { channel: "whatsapp" } })) >= cap) throw new AppError("ERR_CONNECTION_CAPACITY", 400);
   }
 
@@ -204,7 +205,7 @@ export const storeMine = async (req: Request, res: Response): Promise<Response> 
   const user = await User.findByPk(userId, { attributes: ["id", "name", "whatsappId"] });
   if (!user) throw new AppError("ERR_NO_USER_FOUND", 404);
   if (await Whatsapp.count({ where: { ownerId: userId, channel: "whatsapp" } })) throw new AppError("ERR_QR_ALREADY_HAS", 409);
-  const cap = Number(process.env.WHATSAPP_MAX_QR || 8);
+  const cap = maxQr();
   if ((await Whatsapp.count({ where: { channel: "whatsapp" } })) >= cap) throw new AppError("ERR_CONNECTION_CAPACITY", 400);
 
   const first = String(user.name || "").trim().split(/\s+/)[0] || "Equipe";
@@ -310,7 +311,7 @@ export const remove = async (
   if (!(await coordinationReachesConnection(req, existing.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   await DeleteWhatsAppService(whatsappId);
   if (existing.channel !== "whatsapp") {
-    await getAdapter(existing.channel).stop(existing);
+    await stopChannel(existing);
   } else {
     whatsappProvider.removeSession(+whatsappId);
   }

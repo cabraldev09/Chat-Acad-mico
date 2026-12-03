@@ -43,8 +43,103 @@
   atualização e quantos processos há; com `executar = sim` encerra as atualizações presas e reinicia só o contêiner da API
   (1 a 2 minutos fora). Depois, rode "Atualizar a VPS".
 
-## Número QR: as conversas do celular vêm sozinhas, sem avisar
-Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
+## Versão do WhatsApp Web dos números QR (fixar a versão)
+
+Cada número QR abre o WhatsApp Web num navegador do servidor (`whatsapp-web.js`). Sem configuração, vale a página que o site do WhatsApp serve
+naquele dia, e uma atualização do WhatsApp pode quebrar a biblioteca: os números caem e não voltam. A variável `WWEBJS_WEB_VERSION` fixa a versão.
+
+- **Sem a variável** (padrão): nada muda, vale a página que o site servir.
+- **Com a variável** (por exemplo `WWEBJS_WEB_VERSION=2.3000.1017054665`, no `.env` do servidor): o sistema pede a página salva daquela versão
+  a um arquivo público de versões (`WEB_VERSION_REMOTE` em `providers/WhatsApp/WebVersion.ts`, o arquivo de versões do projeto wppconnect) e abre
+  essa página no lugar da atual. É a opção `webVersion` com `webVersionCache` da `whatsapp-web.js` instalada (1.34.8). O servidor precisa alcançar
+  `raw.githubusercontent.com`.
+  - `WWEBJS_WEB_VERSION_URL`: outro endereço com as páginas salvas (https, com `{version}` no lugar da versão).
+  - `WWEBJS_WEB_VERSION_DIR`: uma pasta do volume com as páginas salvas como `<versão>.html`, em vez de um endereço.
+  - `WWEBJS_WEB_VERSION_STRICT=true`: se a versão não puder ser carregada, o número não abre (em vez de abrir a página atual). Sem isto, o
+    sistema cai na página atual e o número abre como antes.
+- **Como trocar:** edite a linha no `.env` e rode "Reiniciar a API". Para voltar ao comportamento antigo, apague a linha (ou deixe vazia).
+  Que versão usar: a que estava no ar quando os números estavam bons (o registro do servidor mostra "carregando" ao abrir cada número) ou uma
+  da lista do arquivo de versões. Teste com **um** número antes de reiniciar todos.
+- **Aviso:** se um número QR cair (`DISCONNECTED`) em até 15 minutos depois de o servidor subir, a gestão recebe um aviso no sino, uma vez por
+  dia por número, sugerindo conferir a versão (também lembra se a versão foi trocada nessa subida). Número desconectado pelo celular ou com QR
+  Code que expirou não gera esse aviso.
+- **O que não existe:** ainda **não há teste automático com um número real**. Os testes conferem só a montagem das opções e o aviso; que a
+  página fixada abre e conecta só se vê subindo um número de verdade. A cada troca de versão, confira à mão um número.
+
+## Memória por número QR (Prontidão)
+
+Cada número QR conectado roda o seu próprio Chromium. Em Configurações > Prontidão, o cartão "Memória do servidor" mostra a memória total
+(o teto do contêiner, se houver), a livre, o uso da própria API e o que os números QR conectados usam. O uso de cada número é **medido** somando a
+memória dos processos do navegador dele (`/proc`, só em Linux); quando não dá para medir, é uma **estimativa** (400 MB por número, ou o valor de
+`WHATSAPP_QR_MB`). A soma conta páginas compartilhadas mais de uma vez, então fica um pouco acima do real.
+
+O máximo de números QR sugerido é `(memória total - 1 GB de reserva) / 400 MB`, arredondado para baixo (constantes em
+`services/SystemServices/ServerMemory.ts`). A Prontidão avisa quando o `WHATSAPP_MAX_QR` configurado passa do sugerido. É só informação: o limite
+que a API aplica ao criar números continua sendo o `WHATSAPP_MAX_QR` (padrão 8) e não é alterado pela sugestão.
+
+## Contêiner próprio para os números QR (`APP_ROLE`, desligado por padrão)
+
+O passo a passo para o dono (ligar, voltar, riscos) está em `docs/VPS-HOSTINGER.md`, "API separada do WhatsApp por QR Code". Aqui, como funciona.
+
+- **Papéis** (`config/appRole.ts`, o único lugar que lê `APP_ROLE`): `all` (padrão, igual a sempre), `api` (HTTP, telas, socket.io; não abre
+  sessão nem roda tarefa) e `whatsapp` (sessões QR e as tarefas, sem HTTP público). `server.ts` decide o que inicia por esse papel; a lista das
+  sessões e tarefas sob a trava de líder está em `bootTasks.ts`, na ordem de sempre, e um teste (`tests/channels/app-role-boot.test.ts`) compara essa
+  lista com a de antes da separação, papel por papel.
+- **Provedor no papel `api`** (`providers/WhatsApp/RemoteProvider.ts`): um cliente HTTP fino com as mesmas operações do provedor real
+  (`PROVIDER_METHODS` em `whatsappProvider.ts`, igualadas ao objeto real por `scripts/separation.test.js`; por isso `if (whatsappProvider.sendPoll)`
+  responde como antes). Cada operação vira `POST /internal/provider/<operação>` no contêiner `whatsapp`, que executa no provedor real e devolve o
+  resultado ou o mesmo erro (`AppError` com código, situação e dados). Arquivo dentro do volume (`INTERNAL_SHARED_DIR`) vai por caminho, fora dele
+  vai dentro do pedido em base64. A cópia do histórico (`importChats`) vem em linhas, uma conversa por vez, e a API as grava à medida que chegam.
+- **Erros** (traduzidos em `pt.js`): `ERR_WHATSAPP_UNAVAILABLE` (503) quando o pedido nem chegou ou foi recusado (contêiner fora, ainda subindo,
+  não é o líder, segredo diferente): nada saiu, e o envio conta como recusa segura (`Deliver`, `SendWhatsAppMessage`, `SendWhatsAppMedia`), então
+  a fila tenta de novo. `ERR_WHATSAPP_TIMEOUT` (504) quando o pedido foi e a resposta não veio: o envio pode ter saído, fica "incerto" e nunca é
+  repetido sozinho.
+- **Avisos de tela**: no `whatsapp` não há socket.io; `getIO()` entrega ao reemissor (`internal/RemoteEmitter.ts`), que faz `POST /internal/events` na
+  API (um por vez e em ordem, com 2 novas tentativas), e a API emite no seu socket com as **mesmas regras de visão de hoje** (`emitFromInternal`
+  passa por `eventAllowed`; o QR Code só vai ao administrador e ao dono do número). O dado é gravado antes de sair (o `toJSON` dos modelos esconde
+  CPF e credenciais). As mensagens recebidas são gravadas no banco pelo `whatsapp` com o código de sempre.
+- **Segurança do servidor interno**: porta própria (`INTERNAL_PORT`, 8081), fora do `app.ts` público e do Caddy, nunca em `ports` do compose. Toda
+  rota exige o `INTERNAL_API_SECRET` (mínimo 32 caracteres, comparação em tempo constante, antes de ler o corpo), sem login de usuário. As rotas
+  estão em `routes/internalRoutes.ts` e cada uma tem o motivo em `docs/ROTAS.md` (seção "Internas").
+- **Pequenos avisos entre contêineres** (`internal/Bridge.ts`): quem enviou uma mensagem (para a autoria da mensagem que o celular repete), "um
+  atendente assumiu" (cancela os temporizadores do robô, que moram no `whatsapp`) e iniciar ou parar o Telegram (o `whatsapp` é quem consulta o bot;
+  dois consultando dão conflito).
+- **O que não atravessa os contêineres** (limites conhecidos): o cache de configurações (15 s); o ritmo de envio (`SendGuard`) é contado em cada
+  contêiner (o envio de uma pessoa pela API e o automático pelo `whatsapp` não somam o mesmo contador); um tique que chega antes de a mensagem
+  ser gravada pela API é corrigido pela reconciliação de tiques (`AckReconciler`) e não pelo registro em memória; a prioridade da foto de perfil
+  de quem escreve por canal da API (`pictureSoon`) vira a varredura normal; o "digitando" do web chat quando a resposta sai de uma tarefa de
+  fundo. Nenhum perde mensagem.
+- **O que foi testado**: unidades (papel, segredo, cliente contra servidor falso em HTTP real: sucesso, erro, tempo esgotado, porta fechada, segredo
+  errado, não líder, arquivos, cópia em linhas, reemissor); `scripts/separate-e2e.js` (dois processos `api` + `whatsapp`, mais um segundo `whatsapp` e
+  um `all`, no mesmo banco, com o provedor de teste `WHATSAPP_PROVIDER=fake`): envio e arquivo saem pelo `whatsapp`, QR Code, estado e mensagem
+  recebida chegam ao socket da API, a cópia do histórico grava, a trava de líder impede um segundo dono, o `whatsapp` cai e volta sem a API
+  cair, segredo errado. **Não foi testado** com Chromium e WhatsApp reais nem com dois contêineres Docker.
+
+## Número QR: escolha do histórico por número (ESP-016)
+Cada número por QR Code tem a sua escolha do que traz do celular (`services/WbotServices/HistoryChoice.ts`, colunas `historyMode`,
+`historyDays`, `historyAiReading`, `historyChoiceBy`, `historyChoiceAt` em `Whatsapps`):
+- **Só mensagens novas** (`historyMode = none`): nada do que já está no celular entra; nem a cópia ao conectar, nem o botão, nem
+  "mensagens mais antigas" ao rolar, nem o "+" de um contato. As mensagens novas entram como sempre.
+- **Histórico de 7, 30 ou 90 dias** (`historyMode = days`): só as conversas com mensagem nesse prazo, e só esses dias de cada uma.
+  Grupos ficam de fora.
+- **A IA lê o histórico?** (`historyAiReading`): sem leitura, as conversas copiadas ficam só para consulta e não vão para a fila de
+  leituras (`GET /api/v1/leituras`) nem para a leitura interna. As conversas novas seguem a regra de sempre.
+- **Sem escolha, nada antigo é copiado.** Ao conectar um número sem escolha, a tela Conexões pergunta sozinha: "O que este número
+  traz para o sistema?", com a quantidade de conversas do período no celular, a estimativa de tokens da leitura (pela média das
+  leituras já feitas) e o aviso de dados pessoais (LGPD). A escolha pode ser feita antes de conectar (o assistente de implantação usa
+  a mesma tela, `components/HistoryChoiceDialog`): a cópia roda sozinha quando o número conectar.
+- **Quem escolhe:** a primeira escolha é do dono do número ou da gestão. Mudar depois: só a administração ou a coordenação do polo do
+  dono (número sem dono: só a administração). Cada escolha fica registrada em `WhatsappHistoryChoices` (quem, quando, o quê), e a
+  tela Conexões mostra "Histórico: Últimos 30 dias, sem leitura da IA".
+- **Rotas:** `PUT /whatsapp/:id/history-choice` (`{ mode, days, aiReading, startCopy }`), `GET /whatsapp/:id/history-preview?days=30`,
+  `GET /whatsapp/:id/history-choices`. O botão **"Trazer histórico"** (`POST /whatsapp/:id/import-history`) usa a escolha do número
+  (ou uma escolha nova no corpo, registrada antes da cópia).
+- **Números que já existiam:** a migração deu a cada um o que ele fazia: `days` com o valor de `whatsapp_copy_days` (90 por padrão)
+  e a IA lendo (o interruptor das leituras do administrador continua decidindo acima disso). Nada mudou para eles.
+- **Interruptor geral:** `whatsapp_copy_enabled` desligado continua parando toda cópia.
+
+## Número QR: como a cópia funciona
+Com o histórico escolhido, ao ler o QR Code o sistema copia o WhatsApp do celular, sem ninguém clicar em nada (`autoImportHistory`, em
 `services/WbotServices/ImportHistoryService.ts`).
 - **Espera o celular:** logo depois da leitura, o WhatsApp Web ainda está recebendo as conversas. A lista é lida a cada 20 s até
   ficar do mesmo tamanho três vezes, por no máximo 6 minutos (`settledChats`, em `Implementations/chatSync.ts`). Se falhar ou vier
@@ -70,12 +165,12 @@ Ao ler o QR Code, o sistema copia o WhatsApp do celular, sem ninguém clicar em 
   (`ChatHistoryFromPhone.ts`, até 3000 por conversa, `WHATSAPP_HISTORY_MAX_PER_CHAT`).
 - **Contato aberto pelo "+":** a conversa já vem com as últimas mensagens do celular.
 - **Progresso:** o topo de Conversas e a tela Conexões mostram "Trazendo as conversas do WhatsApp: 120 de 340".
-- **De novo:** o botão "Copiar conversas" de Conexões refaz a cópia. O que já está aqui não se repete.
+- **De novo:** o botão "Trazer histórico" de Conexões refaz a cópia com a escolha do número. O que já está aqui não se repete.
 
 ## Depois da cópia: a leitura das conversas
-A cópia ao conectar traz só os **últimos 90 dias** (configuração `whatsapp_copy_days`; 0 = tudo): conversas sem mensagem nesse prazo
-ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da cópia diz quantas
-ficaram de fora por serem antigas.
+A cópia traz só os **dias escolhidos para o número** (7, 30 ou 90; os números de antes ficaram com `whatsapp_copy_days`): conversas sem
+mensagem nesse prazo ficam de fora, e de cada conversa só entram as mensagens desses dias (no máximo 100). Grupos não entram. O relatório da
+cópia diz quantas ficaram de fora por serem antigas. A leitura das conversas copiadas só acontece quando a escolha do número diz que a IA lê.
 
 A IA lê **uma vez cada conversa dos consultores dos últimos 30 dias** (`READING_IMPORT_LOOKBACK_DAYS`), em ordem, da mais antiga para a
 mais nova (`services/ReadingServices`):

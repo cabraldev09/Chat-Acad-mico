@@ -63,6 +63,7 @@ import { killLeftoverBrowsers } from "./browserProcesses";
 import { safeLogout, unlinkDevice } from "../SafeLogout";
 import { applyPuppeteerCompat } from "../PuppeteerCompat";
 import { forwardUnavailable } from "../ForwardFallback";
+import { webVersionOptions } from "../WebVersion";
 
 // before any browser opens: whatsapp-web.js needs browser.isConnected(), which puppeteer 25 no longer has (see PuppeteerCompat)
 applyPuppeteerCompat();
@@ -1135,6 +1136,16 @@ const fillPictures = async (wbot: Session, chats: any[]): Promise<void> => {
   });
 };
 
+// the preview of the choice of the history (ESP-016): the private chats of the phone with activity in the period, without reading any message
+const countChatsSince = async (sessionId: number, sinceSec: number): Promise<number> => {
+  const chats: any[] = await withTimeout(getWbot(sessionId).getChats(), 60000);
+  return chats.filter(chat => {
+    const id = chat.id._serialized;
+    if (id.includes("@broadcast") || chat.id.server === "newsletter" || chat.isGroup) return false;
+    return !sinceSec || (chat.timestamp || 0) >= sinceSec;
+  }).length;
+};
+
 const importChats = async (
   sessionId: number,
   options: HistoryOptions,
@@ -1650,6 +1661,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
 
     const wbot: Session = new Client({
       authStrategy: new LocalAuth({ clientId: `bd_${whatsapp.id}`, dataPath: WWEBJS_AUTH_DIR }),
+      // the version of WhatsApp Web pinned by WWEBJS_WEB_VERSION (nothing here without it: the live page, as before)
+      ...webVersionOptions(),
       // a number typed by the person: WhatsApp gives a code to type on the phone instead of the QR Code to read
       ...(whatsapp.pairingPhone ? { pairWithPhoneNumber: { phoneNumber: whatsapp.pairingPhone, showNotification: true, intervalMs: 150000 } } : {}),
       puppeteer: {
@@ -2156,6 +2169,7 @@ export const WhatsappWebJsProvider: WhatsappProvider = {
   sendRecording,
   listGroups,
   importChats,
+  countChatsSince,
   sendPoll,
   getGroupInfo,
   getMessageAck,

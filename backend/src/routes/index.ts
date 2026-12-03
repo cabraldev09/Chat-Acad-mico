@@ -1,6 +1,7 @@
 import companyRoutes from "./companyRoutes";
 import operationsRoutes from "./operationsRoutes";
 import dataRetentionRoutes from "./dataRetentionRoutes";
+import captureRoutes from "./captureRoutes";
 import catalogRoutes from "./catalogRoutes";
 import { Router } from "express";
 
@@ -40,6 +41,7 @@ routes.use(operationsRoutes);
 routes.use(dataRetentionRoutes);
 // the company of this installation: its public brand comes before every router that asks for a login
 routes.use(companyRoutes);
+routes.use(captureRoutes);
 routes.use(catalogRoutes);
 routes.use(analysisRoutes);
 

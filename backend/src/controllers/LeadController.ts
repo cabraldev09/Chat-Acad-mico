@@ -235,7 +235,9 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const same = (a: any, b: any): boolean => String(a ?? "").trim() === String(b ?? "").trim();
   const placeChanged = (patch.city !== undefined && !same(patch.city, lead.city)) || (patch.state !== undefined && !same(patch.state, lead.state));
   const courseChanged = patch.courseId !== undefined && Number(patch.courseId || 0) !== Number(lead.courseId || 0);
+  const previousCourse = lead.courseId;
   await lead.update(patch);
+  if (courseChanged && patch.courseId) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "course", courseId: Number(patch.courseId), fromCourseId: previousCourse || null });
   // the polo follows the city and the course; without a city, the wallet of whoever owns the lead
   if (placeChanged || courseChanged || ownerChanged) {
     const { settleLeadPolo, refreshCoursePolo } = await import("../services/PoloServices/LeadPolo");
@@ -249,7 +251,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     const nextTags: number[] = req.body.tagIds.map(Number);
     const beforeTags = ((await (lead as any).$get("tags", { attributes: ["id"], joinTableAttributes: [] })) as any[]).map(t => t.id);
     await (lead as any).$set("tags", nextTags);
-    nextTags.filter(t => !beforeTags.includes(t)).forEach(tagId => fire("tag.added", { leadId: lead.id, contactId: lead.contactId, tagId }));
+    nextTags.filter(t => !beforeTags.includes(t)).forEach(tagId => {
+      fire("tag.added", { leadId: lead.id, contactId: lead.contactId, tagId });
+      fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "tag", tagId });
+    });
     beforeTags.filter(t => !nextTags.includes(t)).forEach(tagId => fire("tag.removed", { leadId: lead.id, contactId: lead.contactId, tagId }));
   }
   if (ownerChanged) {

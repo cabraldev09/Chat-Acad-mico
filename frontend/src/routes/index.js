@@ -60,6 +60,7 @@ const Goals = lazy(() => import("../pages/Goals"));
 const PoloGoals = lazy(() => import("../pages/PoloGoals"));
 const Retention = lazy(() => import("../pages/Retention"));
 const CoursePage = lazy(() => import("../pages/CoursePage"));
+const Aproveitamento = lazy(() => import("../pages/Aproveitamento"));
 const SettingsHub = lazy(() => import("../pages/SettingsHub"));
 const CrmSettings = lazy(() => import("../pages/CRM/Settings"));
 const Affiliates = lazy(() => import("../pages/Affiliates"));
@@ -82,6 +83,7 @@ const inPage = (Page) => (props) => (
 );
 const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
+const AproveitamentoRoute = inPage(Aproveitamento);
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
 const SitePrivacyLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Privacy })));
@@ -128,6 +130,7 @@ const Routes = () => {
             <Route exact path="/redefinir-senha/:token" component={ResetPassword} publicPage />
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
+            <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
             <Route exact path="/termos" component={SiteTerms} publicPage />

@@ -10,7 +10,10 @@ export const OPERATION_DEFAULTS: Record<string, string> = {
   send_quota_monthly: "200",
   // automatic messages (AI, flows, follow-ups, cadences, reminders) of each QR Code number per day; 0 = no cap. The same default as
   // QR_AUTO_DAILY_CAP_DEFAULT in SafetyServices/SendGuard.ts, where the reason for 300 is written.
-  qr_auto_daily_cap: "300"
+  qr_auto_daily_cap: "300",
+  // the pages of a PDF without text read as pictures by the AI (knowledge base and curricular analysis), and the leads reached by one run
+  // of a "Data e hora" trigger (0 goes back to the default)
+  ai_vision_max_pages: "6", flow_datetime_max_leads: "200"
 };
 // only the administration reads and changes these (money and the limits that protect the numbers)
 export const FINANCIAL_KEYS = Object.keys(OPERATION_DEFAULTS).filter(k => k.startsWith("ai_") || k.startsWith("outbound_") || k === "qr_auto_daily_cap");

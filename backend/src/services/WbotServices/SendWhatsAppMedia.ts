@@ -167,7 +167,7 @@ const sendMedia = async ({
     return sentMessage;
   } catch (err) {
     logger.error({ info: "Could not send the media", err: String(err) });
-    const knownRefusal = err instanceof AppError && ["ERR_REPLY_WINDOW_CLOSED", "ERR_RATE_LIMITED", "ERR_WAPP_NOT_INITIALIZED", "ERR_PROVIDER_REFUSED"].includes(err.message);
+    const knownRefusal = err instanceof AppError && ["ERR_REPLY_WINDOW_CLOSED", "ERR_RATE_LIMITED", "ERR_WAPP_NOT_INITIALIZED", "ERR_PROVIDER_REFUSED", "ERR_WHATSAPP_UNAVAILABLE"].includes(err.message);
     if (acceptedByProvider || (providerCallStarted && !knownRefusal)) throw new AppError("ERR_DELIVERY_UNCERTAIN", 409);
     // the channel said why (for example the 24 h window of Instagram is closed): the person is told, instead of a generic failure
     if (err instanceof AppError && (knownRefusal || err.message === "ERR_DELIVERY_UNCERTAIN")) throw err;

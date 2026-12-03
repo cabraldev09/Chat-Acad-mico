@@ -9,7 +9,7 @@ Aprendizado, Qualificação, Funções, Consumo, Testar agente e Automação e r
 |---|---|
 | Espera o aluno terminar de escrever (4 s por padrão) e responde **uma vez** a várias mensagens seguidas | menos chamadas |
 | **FAQ sem IA**, quando ativada pelo administrador em Automação e retomada, envia a resposta aprovada com um próximo passo | sem tokens nessas respostas; mensagens do canal ainda podem ser cobradas |
-| A base é dividida em trechos e só os **3 ou 4 mais parecidos com a pergunta** vão ao modelo (busca de texto em português no Postgres) | prompt pequeno |
+| A base é dividida em trechos e só os **3 ou 4 mais parecidos com a pergunta** vão ao modelo (busca por palavra em português no Postgres somada à busca por sentido, veja abaixo) | prompt pequeno |
 | Instruções fixas ficam antes do contexto variável; Anthropic recebe marcação explícita de cache | permite aproveitar cache conforme o modelo e as condições do provedor |
 | Memória configurável de 6 a 24 falas (padrão 12) e **resumo** atualizado a cada 4 respostas, nos dois provedores | contexto limitado, preservando o resumo anterior |
 | Modelo pequeno por padrão (`claude-haiku-5-5`) e respostas de até 350 tokens | custo por resposta baixo |
@@ -39,10 +39,35 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
 
 ### Limites honestos
 * OpenAI e Anthropic usam ferramentas, resumo e as mesmas orientações. A resposta depende do modelo; testes automáticos não garantem aderência absoluta a instruções livres nem conversão comercial.
-* A busca é por palavras (não por significado). Perguntas com sinônimos pouco comuns podem não achar o trecho; cadastre uma
-  pergunta frequente com as variações.
-* PDF escaneado (imagem) não tem texto para ler: cole o texto.
+* A busca por sentido depende da chave da OpenAI. Sem ela (ou desligada), a busca é só por palavras, e perguntas com sinônimos
+  pouco comuns podem não achar o trecho; cadastre uma pergunta frequente com as variações.
+* PDF escaneado só é lido com uma chave de IA e dentro dos limites abaixo. A leitura por imagem pode errar letras de uma digitalização
+  ruim: confira o texto do documento na aba Base de conhecimento.
 * A proposta em rascunho feita pela IA ainda não existe: hoje a IA entrega os dados e o resumo, e o consultor monta a proposta.
+
+### Busca por sentido na base de conhecimento
+* Cada trecho da base ganha um **embedding** da OpenAI (`text-embedding-3-small`, 512 números, guardado em `KbChunks.embedding`)
+  quando o documento é salvo ou editado. Os trechos antigos são lidos em segundo plano (`workers/KbEmbeddings.ts`): 50 a cada
+  2 minutos, uns 1.500 por hora.
+* A pergunta também vira um embedding (com CPF, e-mail e telefone mascarados antes) e é comparada com os trechos do agente e os
+  compartilhados, no próprio servidor (sem pgvector), no máximo `ai_kb_semantic_max_chunks` trechos (2.000).
+* O resultado junta as duas buscas: 60% o sentido e 40% a posição na busca por palavra. Um trecho achado só pelo sentido precisa ser
+  bem parecido com a pergunta; no máximo dois trechos do mesmo documento (`AiServices/EmbeddingRank.ts`).
+* **Chave:** a mesma da transcrição de áudio (Configurações → IA, `OPENAI_API_KEY` do servidor ou um agente OpenAI ativo).
+* **Sem chave, com `ai_kb_semantic` = `0`, com o limite diário atingido ou com a OpenAI fora:** a busca continua só por palavra, como antes.
+* **Custo e limites:** cada chamada reserva espaço nos limites diários de IA (`ai_daily_token_cap`, `ai_daily_usd_cap`) antes e grava o
+  uso depois, como "Resumos e leituras". O preço de tabela é US$ 0,02 por milhão de tokens: uma base de 1.000 trechos custa menos de
+  US$ 0,01 para ser lida, e cada pergunta, uma fração disso. A mesma pergunta em 10 minutos não é paga de novo.
+* **O que vai para a OpenAI:** o texto da base (institucional) e a pergunta da pessoa com os dados pessoais mascarados.
+
+### PDF escaneado
+* **Base de conhecimento:** um PDF sem texto (escaneado, ou com as letras salvas como desenho) é lido pela IA de visão, página por
+  página como imagem (`AiServices/ScannedPdf.ts`). Usa a chave da Anthropic (ou, sem ela, a da OpenAI), o mesmo modelo da análise
+  curricular. O texto que volta segue o caminho de um PDF comum (trechos e busca), com CPF mascarado.
+* **Análise curricular:** já era lida assim (`analysis/services/pdf/vision.ts`); agora segue o mesmo limite de páginas.
+* **Limites:** no máximo `ai_vision_max_pages` páginas por PDF (6; Configurações → Limites e orçamento, cartão Leituras e gatilhos),
+  e cada página reserva espaço nos limites diários de IA antes da chamada. Com páginas demais, sem chave ou com o limite atingido,
+  a pessoa recebe uma mensagem clara do motivo e pode colar o texto.
 
 ### Automação e retomada
 * **Conduzir para a matrícula**: habilitado por padrão. A IA responde à dúvida antes de qualificar e o sistema acrescenta uma pergunta específica quando a resposta termina sem pergunta. Ao completar a qualificação, avisa a transferência e registra o encaminhamento para a equipe.
@@ -115,6 +140,25 @@ Além de submenu, texto, fila, atendente, IA e encerrar, há passos que **seguem
 *perguntar o polo e enviar à equipe dele*, *mover o lead de etapa*, *etiquetar* e *avisar outro sistema (webhook)*. O botão
 **Testar o fluxo** simula a conversa sem enviar nada. Quem larga o menu pela metade recebe **um** lembrete depois de 30 minutos
 (configuração `chatbot_reminder_minutes`, 0 desliga), dentro do horário comercial e da janela de atendimento.
+
+## Gatilhos dos fluxos
+**Menu → Chatbot e fluxos → aba Gatilhos.** Um gatilho liga um acontecimento a um fluxo publicado, que roda na conversa aberta (ou aguardando)
+da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
+
+* **Data e hora** (`FlowServices/ScheduledTriggers.ts`, `workers/FlowSchedules.ts`, a cada minuto):
+  - uma vez (dia e horário) ou toda semana (dias escolhidos e horário), no fuso da empresa;
+  - para os leads de uma etapa e/ou de uma etiqueta, e opcionalmente de um polo (etapa ou etiqueta é obrigatória);
+  - o horário é marcado no banco (`lastRunAt`) antes de enviar: o mesmo horário nunca roda duas vezes, mesmo com o servidor
+    reiniciado. Um horário perdido por mais de 6 horas é pulado, em vez de sair atrasado;
+  - cada lead passa pelas mesmas travas das mensagens automáticas da retenção: quem pediu para sair fica de fora; nos números por
+    QR Code valem o modo seguro, o teto diário e o intervalo entre envios; na API oficial, quem está fora das 24 horas fica de fora
+    (o fluxo envia texto livre). Conversa no meio de outro fluxo não é interrompida;
+  - no máximo `flow_datetime_max_leads` leads por vez (200). `runCount` soma os leads alcançados.
+* **Campo do lead mudou:** a etapa mudou (de uma etapa e/ou para uma etapa), uma etiqueta foi colocada no lead (pela ficha ou por um
+  fluxo) ou o curso mudou (para um curso).
+  - **Uma vez por lead a cada 24 horas** por gatilho, marcado no banco (`LeadReminderLogs`, chave `trigger:<id>`).
+  - **Sem laço:** um fluxo iniciado por um gatilho que muda a etapa ou a etiqueta não dispara o mesmo gatilho de novo, e no máximo
+    dois gatilhos desse tipo podem se encadear (`FlowServices/TriggerSchedule.ts`).
 
 ## Conversas
 * **Fixar** (até 5, pessoal) e **Arquivar** (some da caixa para todos; a próxima mensagem do contato traz de volta). Menu da
