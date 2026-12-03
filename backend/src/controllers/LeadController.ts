@@ -1503,3 +1503,76 @@ export const remindDocs = async (req: Request, res: Response): Promise<Response>
   const sent = await remindDocuments(lead, uid(req));
   return res.json({ ok: true, missing: sent });
 };
+
+// ------------------------------------------------------------------ duplicates and merge
+// the details a person needs to choose which lead stays and which value of each field (the CPF only says whether there is one: it is sealed)
+const mergeCard = (l: any) => ({
+  id: l.id, name: l.name, phone: l.phone || null, email: l.email || null, hasCpf: !!l.cpfHash, city: l.city || null, state: l.state || null,
+  courseId: l.courseId || null, course: l.course ? l.course.name : null, ownerId: l.ownerId || null, owner: l.owner ? l.owner.name : null,
+  stageId: l.stageId, stage: l.stage ? { name: l.stage.name, color: l.stage.color, type: l.stage.type } : null, poloId: l.poloId || null,
+  source: l.source || null, modality: l.modality || null, shift: l.shift || null, entryTerm: l.entryTerm || null,
+  createdAt: l.createdAt, enrolledAt: l.enrolledAt || null
+});
+const visibleLeads = async (req: Request, ids: number[]) =>
+  ids.length
+    ? Lead.findAll({
+        where: await withLeadReadScope(req, { id: { [Op.in]: ids } }),
+        include: [
+          { model: Course, as: "course", attributes: ["id", "name"] },
+          { model: LeadStage, as: "stage", attributes: ["name", "color", "type"] },
+          { model: User, as: "owner", attributes: ["id", "name"] }
+        ] as any
+      })
+    : Promise.resolve([] as Lead[]);
+const dupScopeSql = async (req: Request) => poloSql(await crmPolosOf(req), 'l."poloId"');
+
+// the management: every group of leads that look like the same person (phone with or without the ninth digit, e-mail, CPF)
+export const duplicatesIndex = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const groups = (await duplicateGroups(await dupScopeSql(req))).slice(0, 60);
+  const leads = await visibleLeads(req, [...new Set(groups.flat())]);
+  const byId = new Map(leads.map(l => [l.id, mergeCard(l)]));
+  const out = groups.map(g => g.map(id => byId.get(id)).filter(Boolean)).filter(g => g.length > 1);
+  return res.json({ groups: out, total: out.length });
+};
+
+// the leads that look like this one (to link a new lead to the one that already exists): only the ones the person sees
+export const duplicatesOf = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const id = Number(req.params.id);
+  const ids = [...new Set((await duplicateGroups(await dupScopeSql(req), {}, id)).flat())].filter(x => x !== id);
+  return res.json((await visibleLeads(req, ids)).map(mergeCard));
+};
+
+// joins up to 5 leads into one (the management; every lead must be in reach of the person)
+export const merge = async (req: Request, res: Response): Promise<Response> => {
+  const { mergeLeads, MAX_MERGE } = await import("../services/CrmServices/Merge");
+  const keepId = Number(req.body?.keepId);
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+  const all = [...new Set([keepId, ...ids])].filter(n => Number.isInteger(n) && n > 0);
+  if (all.length < 2) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  if (all.length > MAX_MERGE) throw new AppError("ERR_MERGE_TOO_MANY");
+  if ((await Lead.count({ where: await withLeadReadScope(req, { id: { [Op.in]: all } }) })) !== all.length) throw new AppError("ERR_NO_PERMISSION", 403);
+  const lead = await mergeLeads({ keepId, ids: all.filter(x => x !== keepId), choices: req.body?.choices || {}, actorId: uid(req) });
+  return res.json(lead);
+};
+
+// a consultant who finds a duplicate asks the management to join (the management of the lead's polo is told)
+export const mergeRequest = async (req: Request, res: Response): Promise<Response> => {
+  const lead = await Lead.findByPk(req.params.id);
+  const otherId = Number(req.body?.otherId);
+  if (!lead || !otherId || otherId === lead.id) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  const other = await Lead.findOne({ where: await withLeadReadScope(req, { id: otherId }) });
+  if (!other) throw new AppError("ERR_NO_PERMISSION", 403);
+  const { notify, managerIdsOfPolos } = await import("../services/NotificationServices/Notify");
+  const me = await User.findByPk(uid(req), { attributes: ["name"] });
+  await notify(await managerIdsOfPolos([lead.poloId, other.poloId]), {
+    kind: "lead_merge",
+    title: "Pedido para juntar leads",
+    body: `${me?.name || "Um consultor"} pede para juntar ${lead.name} com ${other.name}.`,
+    link: `/crm/duplicados?ids=${Math.min(lead.id, other.id)},${Math.max(lead.id, other.id)}`,
+    dedupeKey: `merge:${Math.min(lead.id, other.id)}:${Math.max(lead.id, other.id)}`
+  });
+  await addActivity(lead.id, uid(req), "system", `Pedido para juntar com ${other.name} (#${other.id}) enviado à gestão.`);
+  return res.json({ ok: true });
+};

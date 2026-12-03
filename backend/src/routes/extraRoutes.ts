@@ -380,6 +380,11 @@ r.get("/crm/options", isAuth, cached(), Lead.options);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);
+// duplicated leads: the groups (management), the twins of one lead, joining up to 5 (management) and the consultant's request to join
+r.get("/leads/duplicates", isAuth, isManager, Lead.duplicatesIndex);
+r.post("/leads/merge", isAuth, isManager, Lead.merge);
+r.get("/leads/:id/duplicates", isAuth, canAccessLead, Lead.duplicatesOf);
+r.post("/leads/:id/merge-request", isAuth, canAccessLead, Lead.mergeRequest);
 // "Não é matrícula" (Tarefas): the enrollment a reading suggested did not happen, the lead goes back to the funnel
 r.post("/leads/:id/not-enrollment", isAuth, canAccessLead, Readings.notEnrollment);
 // the readings of conversations (who reads them, the counts): the administration sees; only the administrator (not the coordination)

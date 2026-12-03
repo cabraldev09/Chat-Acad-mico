@@ -5036,6 +5036,43 @@ const postMeta = (id, payload, secret, badSig) => {
       const opened = await http.post("/tickets", { contactId: fresh.id, status: "open", userId: 1 }, asUser(t1));
       assert(opened.status === 200 && Number(opened.data.userId) === u1.id, `the ticket was opened for somebody else ${opened.status} ${JSON.stringify(opened.data).slice(0, 160)}`);
     });
+    await test("duplicated leads: grouped by the phone with or without the ninth digit and the e-mail; joining moves everything, and only the management joins", async () => {
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+      const ins = (name, phone, email, owner) => Number(sql(`INSERT INTO Leads (name, phone, email, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('${name}', ${phone ? `'${phone}'` : "NULL"}, ${email ? `'${email}'` : "NULL"}, 'WhatsApp', ${open}, ${owner || "NULL"}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const a = ins("Duplo Antigo", "5569981230001", null);
+      const b = ins("Duplo Novo", "556981230001", "duplo@dup.test");
+      const c = ins("Duplo Email", null, "duplo@dup.test");
+      const lone = ins("Sozinho Unico", "5569981239999", null);
+      const groups = (await http.get("/leads/duplicates", auth())).data.groups;
+      const g = groups.find(x => x.some(l => l.id === a));
+      assert(g && [a, b, c].every(id => g.some(l => l.id === id)) && !groups.some(x => x.some(l => l.id === lone)), `groups ${JSON.stringify(groups.map(x => x.map(l => l.id)))}`);
+      const t = (await http.post(`/leads/${b}/tasks`, { title: "Ligar duplo", type: "ligar", dueAt: new Date(Date.now() + 3600000).toISOString() }, auth())).data;
+      const taskId = t.id || (t.task && t.task.id);
+      // a consultant does not join nor list every duplicate; nothing with fewer than two leads
+      await http.post("/users", { name: "Duplo Consultor", email: "duplo@dup.test", password: "senha1234", role: "consultor" }, auth());
+      const tc = (await http.post("/auth/login", { email: "duplo@dup.test", password: "senha1234" })).data.token;
+      assert((await http.post("/leads/merge", { keepId: a, ids: [b] }, asUser(tc))).status === 403, "a consultant joined leads");
+      assert((await http.get("/leads/duplicates", asUser(tc))).status === 403, "a consultant listed every duplicate");
+      assert((await http.post("/leads/merge", { keepId: a, ids: [] }, auth())).status === 400, "a join of one lead was accepted");
+      const joined = await http.post("/leads/merge", { keepId: a, ids: [b, c], choices: { name: b, email: b } }, auth());
+      assert(joined.status === 200 && joined.data.id === a && joined.data.name === "Duplo Novo" && joined.data.email === "duplo@dup.test", `join ${joined.status} ${JSON.stringify(joined.data).slice(0, 200)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE id IN (${b}, ${c})`) === "0", "the joined leads still exist");
+      assert(sql(`SELECT phone FROM Leads WHERE id=${a}`) === "5569981230001", "the phone of the lead that stays changed");
+      assert(sql(`SELECT leadId FROM LeadTasks WHERE id=${taskId}`) === String(a), "the task of the joined lead did not move");
+      assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${a} AND body LIKE 'Leads juntados%'`) === "1", "the history does not say what was joined");
+      // two enrollments are never joined
+      const e1 = ins("Matriculado Um", "5569981237777", null), e2 = ins("Matriculado Dois", "556981237777", null);
+      sql(`UPDATE Leads SET enrolledAt = NOW() WHERE id IN (${e1}, ${e2})`);
+      assert((await http.post("/leads/merge", { keepId: e1, ids: [e2] }, auth())).status === 400, "two enrollments were joined");
+      // a consultant sees the twins of a lead of theirs and asks the management to join
+      const me = Number(sql(`SELECT id FROM Users WHERE email='duplo@dup.test'`));
+      const m1 = ins("Pedido Um", "5569981235555", null, me), m2 = ins("Pedido Dois", "556981235555", null, me);
+      const twins = await http.get(`/leads/${m1}/duplicates`, asUser(tc));
+      assert(twins.status === 200 && twins.data.some(x => x.id === m2) && !twins.data.some(x => x.id === a), `twins ${twins.status} ${JSON.stringify(twins.data).slice(0, 200)}`);
+      const asked = await http.post(`/leads/${m1}/merge-request`, { otherId: m2 }, asUser(tc));
+      assert(asked.status === 200 && Number(sql(`SELECT COUNT(*) FROM Notifications WHERE kind='lead_merge'`)) >= 1, `the management was not told ${asked.status}`);
+      assert((await http.post(`/leads/${m1}/merge-request`, { otherId: a }, asUser(tc))).status === 403, "a consultant asked to join a lead out of reach");
+    });
     await test("the agent never answers groups, communities, the team's chats or personal contacts, whatever reaches the automation", async () => {
       const run = body => {
         const script = `
