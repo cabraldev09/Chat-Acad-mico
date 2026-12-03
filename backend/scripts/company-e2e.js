@@ -162,10 +162,10 @@ let backend;
       const flows = (await http.get("/flow-templates", as(admin))).data;
       assert(flows.length > 0 && !flows.some(f => f.key === "sested-qualificacao"), "the bot of another client is offered");
       noMention("ready flows", flows);
-      // (the key of a template is an internal name the screens never show)
-      noMention("ready agents", (await http.get("/ai-agent-templates", as(admin))).data.map(({ key, ...shown }) => shown));
+      // the ready agents, their internal keys included (the key of the commercial one used to carry the name of the current operation)
+      noMention("ready agents", (await http.get("/ai-agent-templates", as(admin))).data);
       // an agent made from the ready commercial template: its prompt and its knowledge carry no name nor rule of the current operation
-      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro", name: "Comercial", createFunnel: false }, as(admin));
+      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial", name: "Comercial", createFunnel: false }, as(admin));
       assert(made.status === 200 || made.status === 201, `agent from the template: ${made.status} ${JSON.stringify(made.data)}`);
       noMention("agent prompt", psql(DB, `SELECT COALESCE("systemPrompt", '') FROM "AiAgents" WHERE id = ${Number(made.data.agentId)}`));
       noMention("agent knowledge", psql(DB, `SELECT COALESCE(string_agg(title || ' ' || content, ' '), '') FROM "KbDocuments" WHERE "agentId" = ${Number(made.data.agentId)}`));
@@ -334,6 +334,26 @@ let backend;
       // once the password is created, no more links
       await accept(byAdmin.data.link);
       assert((await resend(admin, "pendente@x.com")).status === 409, "a new invite link after the password was created");
+    });
+
+    await test("the screen Usuários: who is still invited, the roles and the polos each one may invite into, cut by who asks", async () => {
+      const opts = async tok => (await http.get("/invites", as(tok)));
+      const a = await opts(admin);
+      assert(a.status === 200 && a.data.roles.includes("admin") && a.data.polos.length >= 2, `administrator: ${a.status} ${JSON.stringify(a.data)}`);
+      const idOf = email => Number(psql(DB, `SELECT id FROM "Users" WHERE email = '${email}'`));
+      const pendingOf = d => d.pending.map(p => p.userId);
+      // c2@x.com: invited by the coordination into polo A, never created the password; the consultant of polo A is active
+      assert(pendingOf(a.data).includes(idOf("c2@x.com")) && !pendingOf(a.data).includes(idOf("consultor@x.com")), `pending for the administrator: ${JSON.stringify(a.data.pending)}`);
+      assert(a.data.pending.every(p => p.expiresAt && typeof p.expired === "boolean" && !("link" in p) && !("email" in p)), "the pending list carries a link or personal data");
+      const c = await opts(coord);
+      assert(c.status === 200 && !c.data.roles.includes("admin") && !c.data.roles.includes("coordenacao"), `coordination roles: ${JSON.stringify(c.data.roles)}`);
+      assert(JSON.stringify(c.data.polos.map(p => p.id)) === JSON.stringify([poloA]), `coordination polos: ${JSON.stringify(c.data.polos)}`);
+      assert(pendingOf(c.data).includes(idOf("c2@x.com")), "the coordination does not see the pending invite of its polo");
+      // a pending person only of polo B is not listed for the coordination of polo A
+      const norte = await http.post("/invites", { name: "Pendente do Norte", email: "pnorte@x.com", role: "consultor", poloId: poloB }, as(admin));
+      assert(norte.status === 201, `invite ${norte.status}`);
+      assert(pendingOf((await opts(admin)).data).includes(norte.data.userId) && !pendingOf((await opts(coord)).data).includes(norte.data.userId), "the coordination sees a pending invite of another polo");
+      assert((await opts(consultor)).status === 403, "a consultant read the invites");
     });
 
     await test("the resend looks at every polo of the person, not only the first: the coordination resends to someone also in its polo", async () => {

@@ -51,6 +51,7 @@ import ChatFlow from "../models/ChatFlow";
 import ChatFlowRun from "../models/ChatFlowRun";
 import ChatFlowStat from "../models/ChatFlowStat";
 import { AGENT_TEMPLATES, convertAgent, templateSummary } from "../services/FlowServices/AgentTemplates";
+import { COMMERCIAL_TEMPLATE_KEY, LEGACY_COMMERCIAL_TEMPLATE_KEY } from "../services/CommercialServices/Template";
 import { generateAgent } from "../services/FlowServices/GenerateAgent";
 import { defaultProvider } from "../services/AiServices/Keys";
 import { ensurePipeline } from "../services/CommercialServices/Pipeline";
@@ -285,7 +286,8 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const institutionId = await resolveAgentInstitutionId(req.body?.institutionId, (await defaultInstitution())?.id || null, async id =>
     Institution.findOne({ where: { id, active: true } as any, attributes: ["id"] })
   );
-  const found = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
+  const asked = req.body?.template === LEGACY_COMMERCIAL_TEMPLATE_KEY ? COMMERCIAL_TEMPLATE_KEY : req.body?.template;
+  const found = AGENT_TEMPLATES.find(x => x.key === asked);
   if (!found) throw new AppError("ERR_NOT_FOUND", 404);
   // the passages of the current operation (rules of the MEC as it applies them, its polos, fees and calendar) only where they are on
   const t = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
