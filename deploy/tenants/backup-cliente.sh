@@ -22,8 +22,9 @@ one() {
   local slug=$1 out stamp dbn failed=0
   out="$BACKUP_ROOT/$slug"; mkdir -p "$out"; chmod 700 "$out"
   stamp=$(date +%F-%H%M%S); dbn=$(db_name_of "$slug")
-  # the dump is made inside the clients' database container (no password travels): only the client's own database
-  if docker exec "$DB_CONTAINER" pg_dump -U postgres --format=custom --schema=public --no-owner --no-acl "$dbn" | encrypt > "$out/banco-$stamp.dump.partial" && test -s "$out/banco-$stamp.dump.partial"; then
+  # the dump is made inside the clients' database container (no password travels): only the client's own database, whole (it has only the
+  # schema public; asking for it by name made the dump recreate it, and the restore stopped at "schema public already exists")
+  if docker exec "$DB_CONTAINER" pg_dump -U postgres --format=custom --no-owner --no-acl "$dbn" | encrypt > "$out/banco-$stamp.dump.partial" && test -s "$out/banco-$stamp.dump.partial"; then
     mv "$out/banco-$stamp.dump.partial" "$out/banco-$stamp.dump$SUFFIX"
     docker exec "$DB_CONTAINER" sh -c 'echo ${PG_MAJOR}' > "$out/banco-$stamp.major" 2>/dev/null || true
     log "$slug: banco $(du -h "$out/banco-$stamp.dump$SUFFIX" | cut -f1)"

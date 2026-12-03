@@ -135,14 +135,15 @@ check "os dois clientes na v2 (a versão nova nos 3 ambientes)" bash -c "for c i
 printf 'FROM chat-academico-api:vps\nCMD ["sh","-c","exit 1"]\n' | docker build -q -t chat-academico-api:quebrada - >/dev/null
 set +e; GIT_SHA=v3 NEW_IMAGE=chat-academico-api:quebrada UPDATE_WAIT=60 bash "$REPO/deploy/tenants/atualizar-clientes.sh" >> "$OUT" 2>&1; RC=$?; set -e
 check "uma imagem quebrada para a atualização no primeiro cliente (saída 1)" test "$RC" = 1
-check "o cliente que falhou voltou para a v2 e está no ar" bash -c "curl -sk --resolve escola-a.clientes.localhost:443:127.0.0.1 https://escola-a.clientes.localhost/health | grep -q '\"version\":\"v2\"'"
+# (the container was recreated: Caddy reaches it again within seconds)
+check "o cliente que falhou voltou para a v2 e está no ar" bash -c "for i in \$(seq 1 30); do curl -sk --resolve escola-a.clientes.localhost:443:127.0.0.1 https://escola-a.clientes.localhost/health | grep -q '\"version\":\"v2\"' && exit 0; sleep 2; done; exit 1"
 check "o cliente seguinte não foi tocado" bash -c "curl -sk --resolve escola-b.clientes.localhost:443:127.0.0.1 https://escola-b.clientes.localhost/health | grep -q '\"version\":\"v2\"'"
 check "a operação não foi tocada" test "$(version operacao.localhost)" = "v2"
 
 step "6. backup do cliente com teste de restauração"
 check "backup de A com restauração testada" sh_ "$REPO/deploy/tenants/backup-cliente.sh" escola-a --testar
-DUMPSQL=$(docker run --rm -v "$BACKUP_ROOT/escola-a:/b:ro" postgres:17-alpine sh -c 'pg_restore -f - /b/$(ls /b | grep "dump" | head -1)' 2>/dev/null || true)
-check "o backup de A tem o lead de A e não o da operação" bash -c "echo \"\$0\" | grep -q 'Lead da Escola A' && ! echo \"\$0\" | grep -q 'Lead da Operacao'" "$DUMPSQL"
+docker run --rm -v "$BACKUP_ROOT/escola-a:/b:ro" postgres:17-alpine sh -c 'pg_restore -f - /b/$(ls /b | grep "dump" | head -1)' > "$WORK/backup-a.sql" 2>/dev/null || true
+check "o backup de A tem o lead de A e não o da operação" bash -c "grep -q 'Lead da Escola A' '$WORK/backup-a.sql' && ! grep -q 'Lead da Operacao' '$WORK/backup-a.sql'"
 
 step "7. memória e CPU por ambiente"
 sleep 20
