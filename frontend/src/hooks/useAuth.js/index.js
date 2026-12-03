@@ -60,7 +60,8 @@ const useAuth = () => {
       localStorage.setItem("token", JSON.stringify(data.token));
       api.defaults.headers.Authorization = `Bearer ${data.token}`;
       setUser(data.user); setIsAuth(true);
-      toast.success(i18n.t("auth.toasts.success")); history.push("/tickets");
+      // the home page decides where each person starts (the administrator of a new installation: the setup assistant)
+      toast.success(i18n.t("auth.toasts.success")); history.push("/");
     } catch (err) { toastError(err); } finally { setLoading(false); }
   };
   const handleLogout = async () => {

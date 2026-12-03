@@ -4,6 +4,7 @@ import { getSetting } from "../../helpers/AppSettings";
 import { getSecretSetting } from "../../helpers/SecretSettings";
 import { getConfig } from "../../channels/types";
 import Whatsapp from "../../models/Whatsapp";
+import AiAgent from "../../models/AiAgent";
 import Polo from "../../models/Polo";
 import PoloMember from "../../models/PoloMember";
 import { mailConfigured } from "../MailServices/SendMail";
@@ -41,16 +42,20 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   add("team", "Equipe convidada", setup.steps.team, "required", setup.steps.team ? `${setup.team.total} pessoa(s) na equipe${setup.team.invited ? `, ${setup.team.invited} ainda sem criar a senha` : ""}.` : "Convide pelo menos uma pessoa da equipe (coordenação, consultor ou tutor).", "Assistente de implantação → Funcionários");
   add("connections", "Conexão de atendimento", setup.steps.whatsapp, "required", setup.steps.whatsapp ? `${setup.connections.length} conexão(ões) cadastrada(s).` : "Conecte pelo menos um número (oficial ou QR) ou outro canal.", "Conexões");
 
+  // What the setup assistant leaves optional (the AI, an official number of the Meta, the tutoring) is required only once the installation
+  // uses it; before that it is a recommendation, so "pronto" in the assistant and here say the same (a client may use only QR numbers).
+  const aiInUse = (await AiAgent.count({ where: { active: true } as any })) > 0;
   const ai = (await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY;
-  add("ai", "Chave de IA", !!ai, "required", ai ? "Configurada." : "Sem chave, o agente e o copiloto não respondem.", "Agentes de IA → Chaves");
+  add("ai", "Chave de IA", !!ai, aiInUse ? "required" : "recommended", ai ? "Configurada." : aiInUse ? "Sem chave, o agente e o copiloto não respondem." : "Sem chave, o agente de IA e o copiloto ficam sem responder (a IA é opcional).", "Agentes de IA → Chaves");
 
   const cloud = await Whatsapp.findAll({ where: { channel: "whatsapp_cloud" } as any });
+  const meta: ReadinessItem["level"] = cloud.length ? "required" : "recommended";
   const down = cloud.filter(w => w.status !== "CONNECTED");
-  add("numbers", "Números oficiais conectados", cloud.length > 0 && !down.length, "required",
-    !cloud.length ? "Nenhum número da API oficial cadastrado." : down.length ? `Fora do ar: ${down.map(w => w.name).join(", ")}.` : `${cloud.length} número(s) conectado(s).`, "Conexões");
+  add("numbers", "Números oficiais conectados", cloud.length > 0 && !down.length, meta,
+    !cloud.length ? "Nenhum número da API oficial cadastrado (opcional: o atendimento pode ser só por QR Code)." : down.length ? `Fora do ar: ${down.map(w => w.name).join(", ")}.` : `${cloud.length} número(s) conectado(s).`, "Conexões");
   // what the Meta last did at each official number's webhook: a refused delivery means no message from the leads arrives at all
   const refused = cloud.map(w => ({ w, note: lastWebhook(w.id) })).filter(x => x.note && (x.note.outcome === "assinatura_invalida" || x.note.outcome === "sem_app_secret"));
-  add("webhook", "Mensagens da Meta chegando", cloud.length > 0 && !refused.length, "required",
+  add("webhook", "Mensagens da Meta chegando", cloud.length > 0 && !refused.length, meta,
     refused.length
       ? `A Meta está enviando as mensagens, mas o sistema recusa: ${refused.map(x => `${x.w.name} (${x.note!.outcome === "sem_app_secret" ? "sem App Secret" : "o App Secret salvo não é o do app da Meta"}, última tentativa há ${minutesAgo(x.note!.at)})`).join(", ")}. Nenhuma mensagem dos leads entra até corrigir.`
       : cloud.length ? "Nenhuma recusa recente." : "Sem número oficial.",
@@ -61,13 +66,14 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
 
   const tutoriaLine = await connectionOfTeam("tutoria");
   const tutoriaNumber = String(await getSetting("tutoria_numero", "")).replace(/\D/g, "") || (tutoriaLine && tutoriaLine.channel === "whatsapp_cloud" ? String(tutoriaLine.session || "").replace(/\D/g, "") : "");
-  add("tutoria", "Número da Tutoria", !!tutoriaNumber, "required", tutoriaNumber ? `O aluno recebe o número ${tutoriaNumber} na matrícula.` : "Sem número, o aluno não recebe o contato da tutoria ao se matricular.", "Configurações → Tutoria");
+  const tutors = (await User.count({ where: { role: "tutor" } as any })) + (await PoloMember.count({ where: { role: "tutoria" } as any }));
+  add("tutoria", "Número da Tutoria", !!tutoriaNumber, tutors ? "required" : "recommended", tutoriaNumber ? `O aluno recebe o número ${tutoriaNumber} na matrícula.` : "Sem número, o aluno não recebe o contato da tutoria ao se matricular.", "Configurações → Tutoria");
 
   const allowed = (await getSetting("outbound_allow_templates", "false")) === "true";
-  add("templates_allowed", "Envio de modelos autorizado", allowed, "required", allowed ? "Autorizado." : "Sem autorização, nada sai fora das 24 horas (abertura, boas-vindas, campanhas com modelo).", "Configurações → Modelos da Meta");
+  add("templates_allowed", "Envio de modelos autorizado", allowed, meta, allowed ? "Autorizado." : "Sem autorização, nada sai fora das 24 horas (abertura, boas-vindas, campanhas com modelo).", "Configurações → Modelos da Meta");
   const linked = await Promise.all(["atendimento_template_name", "tutoria_template_name", "boas_vindas_template_name"].map(k => getSetting(k, "")));
   const missing = ["abertura do atendimento", "abertura da tutoria", "boas-vindas da matrícula"].filter((_, i) => !String(linked[i] || "").trim());
-  add("templates", "Modelos aprovados em uso", !missing.length, "required", missing.length ? `Falta modelo para: ${missing.join(", ")}.` : "Abertura do atendimento, da tutoria e boas-vindas com modelos aprovados.", "Configurações → Modelos da Meta");
+  add("templates", "Modelos aprovados em uso", !missing.length, meta, missing.length ? `Falta modelo para: ${missing.join(", ")}.` : "Abertura do atendimento, da tutoria e boas-vindas com modelos aprovados.", "Configurações → Modelos da Meta");
 
   const efi = (await getSetting("efi_env", "sandbox")) === "production";
   add("efi", "Pagamentos (Efí) em produção", efi, "recommended", efi ? "Em produção: as cobranças são reais." : "Em teste (sandbox): boletos e Pix não são cobrados de verdade.", "Configurações → Pagamentos");

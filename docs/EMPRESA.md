@@ -63,7 +63,10 @@ dados existem (`GET /setup/status`), então dá para sair e voltar:
 5. **IA (opcional):** cria o agente comercial pelo modelo, com o nome e o tom escolhidos; liga e desliga cada agente.
 
 "Pronta" = empresa, pelo menos um polo, uma pessoa da equipe e uma conexão. Configurações → Prontidão do sistema mostra os mesmos itens no
-topo, com o botão para o assistente.
+topo, com o botão para o assistente. O que o assistente deixa opcional só vira **obrigatório** na Prontidão quando a instalação usa: os itens
+da Meta (número oficial, webhook, modelos) quando há número oficial cadastrado; a chave de IA quando há agente de IA ligado; o número da
+Tutoria quando há tutor na equipe. Antes disso são recomendações (um cliente só com números QR fica "pronto" nos dois lugares). Na operação
+atual, que usa os três, nada muda. Depois do login, a página inicial leva o administrador de uma instalação sem empresa ao assistente.
 
 ## Convite de funcionário
 
@@ -104,6 +107,10 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
   trocar o que foi escolhido), instalação nova sem marca, permissões, validação, fuso, logo (tipos, tamanho, troca e remoção).
 - `frontend/src/__tests__/company-brand.test.js`: logo do sistema, logo enviado, nome sem logo, fuso.
 - `frontend/src/__tests__/setup-assistant.test.js`: planilha da equipe, passos do assistente, convite com o link.
+- `backend/scripts/new-install-journey.js` (`npm run test:journey`, local, não roda no CI): a jornada de um cliente novo **pelas telas**, do
+  jeito real (banco vazio, migrações, administrador por convite, API em modo de produção sem as chaves de teste, build de produção das telas):
+  senha pelo convite, assistente nos 5 passos, número QR com a escolha do histórico (ESP-016), convidados entrando, Prontidão igual ao
+  assistente, varredura do menu do administrador, prévia dos e-mails e dados do banco sem nenhuma menção à operação atual. Tudo descartável.
 - `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
   e é cancelado por um novo, ninguém entra antes de criar a senha, recorte por polo (coordenação só nos seus polos, nunca a gestão),
   e-mail repetido, perfil desconhecido; o primeiro administrador vem das variáveis do ambiente.
