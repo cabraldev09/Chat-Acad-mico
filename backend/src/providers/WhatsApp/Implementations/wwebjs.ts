@@ -21,6 +21,7 @@ const ClientInfo = require("whatsapp-web.js/src/structures/ClientInfo");
 const InterfaceController = require("whatsapp-web.js/src/util/InterfaceController");
 import { applyReaction } from "../../../services/MessageServices/MessageActions";
 import { WWEBJS_AUTH_DIR } from "../../../config/paths";
+import { markSessionForCopy } from "../../../helpers/SessionCopy";
 import fs from "fs";
 import path from "path";
 import { onDisconnected } from "../../../services/SafetyServices/SendGuard";
@@ -1847,6 +1848,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       clearInitTimer(whatsapp.id);
       logger.info(`Session: ${sessionName} READY (${memoryNote()})`);
       reconnectAttempts.set(whatsapp.id, 0);
+      // ESP-019 C2: the session is complete now; the server's cron copies it out (encrypted) on its next round
+      markSessionForCopy(whatsapp.id).catch(() => undefined);
       // "digitando…" of the lead for the team (best effort: see ChatState.ts)
       watchChatState(wbot, whatsapp.id).catch(() => undefined);
       // heartbeat: a frozen browser does not answer, and then no message would arrive until somebody noticed
