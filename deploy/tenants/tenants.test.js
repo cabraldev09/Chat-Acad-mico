@@ -48,10 +48,13 @@ const setup = () => {
   fs.writeFileSync(path.join(bin, "docker"), FAKE_DOCKER, { mode: 0o755 });
   fs.mkdirSync(tenants);
   fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
+  // the server's memory (server_mem_pct): 50% in use unless a test says otherwise; never the real machine's
+  const meminfo = path.join(fake, "meminfo");
+  fs.writeFileSync(meminfo, "MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    8000000 kB\n");
+  const env = { ...process.env, MEMINFO_FILE: meminfo, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
   const sh = (script, args = [], extra = {}) => spawnSync("bash", [path.join(HERE, script), ...args], { env: { ...env, ...extra }, encoding: "utf8" });
   const dockerLog = () => (fs.existsSync(env.FAKE_LOG) ? fs.readFileSync(env.FAKE_LOG, "utf8") : "");
-  return { root, tenants, fake, sh, dockerLog };
+  return { root, tenants, fake, meminfo, sh, dockerLog };
 };
 const mode = f => (fs.statSync(f).mode & 0o777).toString(8);
 const secretsOf = envFile => fs.readFileSync(envFile, "utf8").split("\n").filter(l => /^(DB_PASS|JWT_SECRET|JWT_REFRESH_SECRET|API_PSEUDONYM_SECRET|RESELLER_METRICS_TOKEN)=/.test(l)).map(l => l.split("=")[1]);
@@ -97,6 +100,7 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   // the SQL with the password went by stdin, and nobody else may connect to the database
   const sql = fs.readFileSync(path.join(t.fake, "last-stdin"), "utf8");
   assert.match(sql, /REVOKE CONNECT ON DATABASE "cli_escola_norte" FROM PUBLIC/);
+  assert.match(sql, /REVOKE CONNECT ON DATABASE postgres FROM PUBLIC/);
   assert.ok(sql.includes(secrets[0]), "a senha do banco não foi para o SQL");
   // the container and its limits
   const compose = fs.readFileSync(path.join(dir, "compose.env"), "utf8");
@@ -116,6 +120,23 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   const again = t.sh("novo-cliente.sh", ["escola-norte"]);
   assert.strictEqual(again.status, 0, again.stderr);
   assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "rodar de novo trocou os segredos");
+});
+
+test("com a memória do servidor em 80% ou mais, cliente novo é recusado (--forcar cria); um que já existe continua sendo completado", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]).status, 0);
+  fs.writeFileSync(t.meminfo, "MemTotal:       16000000 kB\nMemAvailable:    2400000 kB\n");
+  const before = t.dockerLog();
+  const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /85%.*--forcar/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul")), "criou a pasta do cliente recusado");
+  assert.strictEqual(t.dockerLog(), before, "mexeu no Docker antes de recusar");
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte"]).status, 0, "recusou completar um cliente que já existe");
+  const forced = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com", "--forcar"]);
+  assert.strictEqual(forced.status, 0, forced.stderr);
+  assert.match(forced.stdout + forced.stderr, /AVISO: memória do servidor em 85%/);
+  assert.strictEqual(t.sh("capacidade.sh").status, 2, "capacidade.sh não alertou com a mesma medida");
 });
 
 test("sem o administrador por convite na versão do sistema, o script recusa (a senha aleatória iria para o log)", () => {

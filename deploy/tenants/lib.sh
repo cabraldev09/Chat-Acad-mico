@@ -68,6 +68,12 @@ load_config() {
   TENANT_TLS=${TENANT_TLS:-}
   TENANT_TIMEZONE=${TENANT_TIMEZONE:-America/Sao_Paulo}
   TENANT_IMAGE=${TENANT_IMAGE:-chat-academico-api:vps}
+  ALERTA_PCT=${ALERTA_PCT:-80}
+}
+
+# how much of the server's memory is in use, in % (MemTotal - MemAvailable); 0 when it cannot tell (not Linux). MEMINFO_FILE: for the tests
+server_mem_pct() {
+  awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
 }
 
 secret() { openssl rand -hex "${1:-32}"; }

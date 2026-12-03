@@ -17,10 +17,9 @@ to_mib() { # "512.3MiB" / "1.2GiB" / "800kB" -> MiB (integer)
     if (u ~ /^GiB|^GB/) n*=1024; else if (u ~ /^KiB|^kB/) n/=1024; else if (u ~ /^B$/) n/=1048576;
     printf "%d", n }'
 }
-TOTAL_MIB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)
+TOTAL_MIB=$(awk '/MemTotal/ {printf "%d", $2/1024}' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null)
 [ -n "$TOTAL_MIB" ] || TOTAL_MIB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1048576 ))
-AVAIL_MIB=$(awk '/MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)
-USED_PCT=0; [ -n "$AVAIL_MIB" ] && [ "${TOTAL_MIB:-0}" -gt 0 ] && USED_PCT=$(( (TOTAL_MIB - AVAIL_MIB) * 100 / TOTAL_MIB ))
+USED_PCT=$(server_mem_pct)
 SUM=0; LINES=""
 while IFS=$'\t' read -r name mem cpu; do
   [ -n "$name" ] || continue

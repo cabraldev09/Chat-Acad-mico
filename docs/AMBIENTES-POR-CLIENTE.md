@@ -44,6 +44,33 @@ O script recusa criar cliente numa versão do sistema que ainda não tem o convi
 Com o `config.env` criado, o `update.sh` também mantém o cron dos clientes (`/etc/cron.d/chat-academico-clientes`): backup do banco de hora em
 hora, backup completo à noite, capacidade a cada 10 minutos e os pedidos do painel a cada minuto. Sem o `config.env`, nada disso é instalado.
 
+### Se a migração de um cliente falhar
+A volta automática troca só o **código** (a imagem anterior); o **banco** fica como a migração deixou. Uma migração que falhou no meio pode
+deixar o banco num estado que a versão anterior não entende. Nesse caso, volte o banco ao backup feito logo antes (o `atualizar-clientes.sh`
+faz um quando a versão traz migração). Procedimento manual, no servidor, como root (troque `escola-norte` pelo cliente):
+
+```bash
+C=escola-norte; DB=cli_${C//-/_}                     # o banco do cliente: cli_ + nome com _ no lugar de -
+deploy/tenants/suspender-cliente.sh "$C"              # o endereço mostra "Ambiente suspenso" e a API do cliente para
+F=$(ls -t /opt/backups/clientes/$C/banco-*.dump* | head -1); echo "$F"   # confira a data: o de antes da atualização
+# com BACKUP_PASSPHRASE na operação o arquivo termina em .enc e precisa ser aberto; sem ele, use: cp "$F" /tmp/cliente.dump
+BACKUP_PASSPHRASE_ENV=$(grep -E '^BACKUP_PASSPHRASE=' /opt/chat-academico/deploy/vps/.env | cut -d= -f2- | tr -d '"') \
+  openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE_ENV -in "$F" -out /tmp/cliente.dump
+docker exec -i chat-clientes-db pg_restore -U postgres --role="$DB" --clean --if-exists --no-owner --no-acl --single-transaction -d "$DB" < /tmp/cliente.dump
+rm -f /tmp/cliente.dump
+deploy/tenants/reativar-cliente.sh "$C"               # volta com a imagem que está no compose.env dele (a anterior, depois da volta)
+```
+
+`--role` faz as tabelas voltarem com o próprio usuário do cliente como dono; `--single-transaction` não deixa o banco pela metade se a
+restauração falhar. Este procedimento não roda no CI (o CI testa a restauração num banco descartável, `backup-cliente.sh --testar`).
+
+### Limites conhecidos
+- As redes dos clientes são compartilhadas: em `chat-clientes-proxy` o Caddy e a API da operação falam com todos os clientes, e um contêiner
+  de cliente alcança a API dos outros por ali; em `chat-clientes-db` todos alcançam o banco dos clientes. O que separa é a credencial: cada
+  API só aceita os próprios logins, e cada usuário de banco só conecta no próprio banco (`REVOKE CONNECT ... FROM PUBLIC`, também no banco
+  `postgres`). Nenhum cliente entra na rede da operação.
+- Os backups dos clientes usam a mesma `BACKUP_PASSPHRASE` da operação: quem tem a senha abre os backups de todos.
+
 ## Painel do revendedor
 Configurações → **Clientes da revenda** (só o **dono da revenda**: um administrador da operação cujo e-mail está em `RESELLER_OWNER_EMAILS`,
 no `.env` do servidor, e-mails separados por vírgula; vazio, ninguém entra. Outro administrador recebe 403 na lista e nos botões, porque cada
@@ -70,7 +97,8 @@ Medida no CI (job "ambientes por cliente", `deploy/tenants/e2e.sh`, 03/12/2026; 
 
 Regra de bolso: cada cliente gasta ~150 MiB + ~370 MiB por número por QR conectado (mais o que as conversas ocupam com o uso; o limite de
 cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). Some isso à operação atual e deixe 20% do servidor livre:
-`capacidade.sh` mede de verdade e avisa acima de 80%. Antes de vender, meça a VPS com `capacidade.sh` (o uso real da operação manda).
+`capacidade.sh` mede de verdade e avisa acima de 80%; com a mesma medida, `novo-cliente.sh` **recusa criar** um cliente novo nessa faixa
+(`--forcar` cria assim mesmo; completar um cliente que já existe nunca é recusado). Antes de vender, meça a VPS com `capacidade.sh` (o uso real da operação manda).
 
 ## Testes
 - `node --test deploy/tenants/tenants.test.js`: os scripts com um `docker` falso (nomes, permissões, segredos nunca impressos, `--dry-run`
