@@ -5,6 +5,7 @@ import { TimeChart } from "../../components/charts";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import TopLoader from "../../components/TopLoader";
+import { appTz } from "../../utils/appTime";
 
 const useStyles = makeStyles((theme) => {
   const line = theme.palette.type === "dark" ? "rgba(255,255,255,.09)" : "#e3e9f1";
@@ -31,7 +32,7 @@ const Operacao = () => {
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const period = useMemo(() => {
-    const day = (t) => t.toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+    const day = (t) => t.toLocaleDateString("en-CA", { timeZone: appTz() });
     const to = new Date();
     return { from: day(new Date(to.getTime() - (Number(range) - 1) * 86400000)), to: day(to) };
   }, [range]);

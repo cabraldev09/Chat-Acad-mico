@@ -155,7 +155,8 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the background transcription of voice notes is run by the scenario itself (one run at a time, at the moment it wants)
       HUMAN_TRANSCRIBE_MS: "86400000"
     };
-    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    // the suite checks the current operation: its company profile (brand, time zone, texts) as the installation that existed before keeps it
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env: { ...env, COMPANY_PROFILE: process.env.COMPANY_PROFILE || "atual" }, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
     await startTelegramMock();
     await startAiMock();

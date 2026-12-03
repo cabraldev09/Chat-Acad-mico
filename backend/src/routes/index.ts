@@ -1,3 +1,4 @@
+import companyRoutes from "./companyRoutes";
 import operationsRoutes from "./operationsRoutes";
 import dataRetentionRoutes from "./dataRetentionRoutes";
 import catalogRoutes from "./catalogRoutes";
@@ -37,6 +38,8 @@ routes.delete("/client-errors", isAuth, isAdmin, ClientErrors.clear);
 
 routes.use(operationsRoutes);
 routes.use(dataRetentionRoutes);
+// the company of this installation: its public brand comes before every router that asks for a login
+routes.use(companyRoutes);
 routes.use(catalogRoutes);
 routes.use(analysisRoutes);
 

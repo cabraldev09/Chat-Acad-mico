@@ -1,6 +1,6 @@
-# Rotas da API (636)
+# Rotas da API (642)
 
-Públicas: 40 · logado (qualquer perfil): 342 · gestão: 189 · admin: 53
+Públicas: 42 · logado (qualquer perfil): 342 · gestão: 189 · admin: 57
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -99,6 +99,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - GET /reset/:token (authRoutes.ts)
 - POST /reset (authRoutes.ts)
 - POST /refresh_token (authRoutes.ts)
+- GET /company/public (companyRoutes.ts)
+- GET /company/logo (companyRoutes.ts)
 - GET /:slug (courseLandingRoutes.ts)
 - POST /:slug/lead (courseLandingRoutes.ts)
 - POST /efi/:secret/pix (efiWebhookRoutes.ts)

@@ -1,3 +1,4 @@
+import { getAppTz } from "../../helpers/AppTime";
 import { ImportAnswer, OPEN_STAGES } from "./Kinds";
 
 // WHAT THE CODE SEES IN A COPIED CONVERSATION, to correct what the model answers. The model reads text with no dates and no files, and the
@@ -91,7 +92,7 @@ export const mediaLine = (m: FactMessage): string | null => {
   return "[enviou um documento]";
 };
 
-const day = (d: Date): string => d.toLocaleDateString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", year: "numeric" });
+const day = (d: Date): string => d.toLocaleDateString("pt-BR", { timeZone: getAppTz(), day: "2-digit", month: "2-digit", year: "numeric" });
 
 // what the model can not see in the text: the dates, who spoke last and what was sent. No name, no number of the person.
 export const factsHeader = (f: ConversationFacts): string => {

@@ -15,6 +15,7 @@ import {
   AcademicDashboardOverview, AcademicPeriodJourney, Badge, Button, Card, CardContent, CardHeader, CardTitle, ConclusionPath, FormulaFlow, Input,
   BackButton, PendingDistribution, Portal, StudentMessagePreview, cn, completionOf, readableName,
 } from "../Analysis/orig";
+import { appTz } from "../../utils/appTime";
 
 // "Análise acadêmica", as in the original system: the banner, the card to send a document, the history of analyses with
 // filters, and the result page (dashboard, journey by period, forecast, rules, message for the student, manual review).
@@ -259,7 +260,7 @@ const List = () => {
 
 const formatDate = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: "America/Porto_Velho" }).format(d);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: appTz() }).format(d);
 };
 
 const EditableDiscipline = ({ index, discipline, busy, onSave }) => {

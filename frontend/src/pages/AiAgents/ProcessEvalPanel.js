@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, PlayCircle } from "lucide-react";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { Section } from "../../components/ui";
+import { appTz } from "../../utils/appTime";
 
 // The weekly check of the commercial process with the real model: scripted leads talk to the published script (nothing is sent), and each case
 // says whether the agent presented itself, never said a price, explained the semipresencial format and handed over. "Rodar agora" repeats it.
@@ -28,7 +29,7 @@ export default function ProcessEvalPanel({ agentId }) {
     setRunning(false);
   };
 
-  const when = report ? new Date(report.at).toLocaleString("pt-BR", { timeZone: "America/Porto_Velho", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
+  const when = report ? new Date(report.at).toLocaleString("pt-BR", { timeZone: appTz(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
   return (
     <Section title="Avaliação semanal do processo" hint="Toda semana leads de teste conversam com o agente de verdade (nada é enviado) e o sistema confere se ele seguiu o processo comercial.">
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>

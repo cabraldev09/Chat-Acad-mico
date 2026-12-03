@@ -125,7 +125,8 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       JWT_SECRET: "e2e", DASHBOARD_CACHE_MS: "0", JWT_REFRESH_SECRET: "e2e-r", LOGIN_RATE_MAX: "1000", TELEGRAM_API_URL: `http://localhost:${TG_PORT}`,
       SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", TICKET_COUNTS_MS: "0", LOG_LEVEL: "warn"
     };
-    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    // the suite checks the current operation: its company profile (brand, time zone, texts) as the installation that existed before keeps it
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env: { ...env, COMPANY_PROFILE: process.env.COMPANY_PROFILE || "atual" }, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
     await startTelegramMock();
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });

@@ -138,7 +138,8 @@ const runSla = () => require("util").promisify(require("child_process").execFile
       SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", TICKET_COUNTS_MS: "0", LOG_LEVEL: "warn"
     };
     global.__env = env;
-    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    // the suite checks the current operation: its company profile (brand, time zone, texts) as the installation that existed before keeps it
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env: { ...env, COMPANY_PROFILE: process.env.COMPANY_PROFILE || "atual" }, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
     await startTelegramMock();
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });

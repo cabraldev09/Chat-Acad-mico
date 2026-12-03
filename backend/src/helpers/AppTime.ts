@@ -1,8 +1,9 @@
 import Setting from "../models/Setting";
 
 // The database keeps UTC. Everything a person reads or a "day" boundary uses the
-// company timezone: Setting "appTimezone", else APP_TIMEZONE, else Rondônia.
-export const DEFAULT_TZ = "America/Porto_Velho";
+// company timezone: Setting "appTimezone", else APP_TIMEZONE of the installation, else Brasília (a new installation chooses its own in
+// the setup assistant; the installation that existed before has its time zone saved as a setting: migration 20270212000001-company-profile).
+export const DEFAULT_TZ = "America/Sao_Paulo";
 
 export const BRAZIL_TIMEZONES = [
   "America/Noronha",

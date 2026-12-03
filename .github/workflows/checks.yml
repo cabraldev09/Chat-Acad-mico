@@ -99,6 +99,8 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: instalação nova e empresa
+            script: company-e2e.js
     services:
       postgres:
         image: postgres:16
@@ -205,7 +207,8 @@ jobs:
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
           psql -h localhost -U postgres -c "CREATE DATABASE telas"
-          npx sequelize db:migrate
+          # the screens of the current operation (its company profile); a new, empty installation has its own suite
+          COMPANY_PROFILE=atual npx sequelize db:migrate
           # the known administrator of the tests is only created when NODE_ENV is "test" (a real installation never gets it)
           NODE_ENV=test npx sequelize db:seed:all
           ALLOW_SWEEP=1 nohup node dist/server.js > /tmp/api.log 2>&1 &
