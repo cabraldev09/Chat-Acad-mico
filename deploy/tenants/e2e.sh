@@ -8,7 +8,7 @@
 #   6. backup de um cliente com teste de restauração;
 #   7. mede a memória e a CPU de cada ambiente, sem e com um número por QR Code esperando a leitura (o Chromium aberto).
 # Precisa de root (pastas do painel são do usuário "node" do contêiner) e das portas 80 e 443 livres.
-set -euo pipefail
+set -Eeuo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=${WORK:-$(mktemp -d /tmp/clientes-e2e.XXXX)}
 export CHAT_ROOT="$REPO" TENANTS_ROOT="$WORK/clientes" BACKUP_ROOT="$WORK/backups"
@@ -34,6 +34,16 @@ cleanup() {
   rm -f "$REPO/deploy/vps/.env"
 }
 trap cleanup EXIT
+# a failure that stops the run shows what was running (the scripts never print secrets; the logs are filtered all the same)
+diagnose() {
+  echo "--- falhou na linha $1: contêineres e últimos logs ---"
+  docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' || true
+  for c in chat-clientes-db cliente-escola-a-api cliente-escola-b-api chat-academico-api-1 chat-academico-caddy-1; do
+    docker inspect "$c" >/dev/null 2>&1 || continue
+    echo "--- $c"; docker logs --tail 40 "$c" 2>&1 | grep -viE 'password|secret|token|senha' | cut -c1-300 || true
+  done
+}
+trap 'diagnose $LINENO' ERR
 
 step "1. imagem e operação atual"
 if [ "${SKIP_BUILD:-0}" != "1" ]; then docker build -q -t chat-academico-api:vps "$REPO" >/dev/null; fi
@@ -77,7 +87,7 @@ DRY=$(sh_ "$REPO/deploy/tenants/novo-cliente.sh" escola-c --email c@escola-c.tes
 check "--dry-run descreve e não cria nada" bash -c "echo \"\$0\" | grep -q 'Fim da simulação' && [ ! -d '$TENANTS_ROOT/escola-c' ] && ! docker ps -a --format '{{.Names}}' | grep -q cliente-escola-c" "$DRY"
 T0=$(date +%s)
 for c in escola-a escola-b; do
-  NOVO_CLIENTE_SENHA_TESTE=$CLI_PASS sh_ "$REPO/deploy/tenants/novo-cliente.sh" "$c" --email "admin@$c.test" --nome "Admin $c" --plano basico >/dev/null
+  NOVO_CLIENTE_SENHA_TESTE=$CLI_PASS sh_ "$REPO/deploy/tenants/novo-cliente.sh" "$c" --email "admin@$c.test" --nome "Admin $c" --plano basico
   check "cliente $c criado e no ar pelo seu subdomínio" bash -c "curl -sk --max-time 10 --resolve $c.clientes.localhost:443:127.0.0.1 https://$c.clientes.localhost/health | grep -q '\"ok\":true'"
 done
 echo "  (dois clientes criados em $(( $(date +%s) - T0 )) s, com as migrações)"
@@ -107,17 +117,17 @@ check "o painel lista os dois clientes, no ar, com os números" bash -c "echo '$
 check "as métricas não saem sem o token do cliente" test "$(curl_ escola-a.clientes.localhost -o /dev/null -w '%{http_code}' https://escola-a.clientes.localhost/revenda/metricas)" = "401"
 check "a operação (sem token próprio) nem tem a rota de métricas" test "$(curl_ operacao.localhost -o /dev/null -w '%{http_code}' https://operacao.localhost/revenda/metricas)" = "404"
 curl_ operacao.localhost -X POST https://operacao.localhost/revenda/clientes/escola-b/suspender -H "Authorization: Bearer $OPS_TOKEN" >/dev/null
-sh_ "$REPO/deploy/tenants/processar-pedidos.sh" >/dev/null
+sh_ "$REPO/deploy/tenants/processar-pedidos.sh"
 check "o pedido 'suspender' do painel foi executado: B mostra 'suspenso'" bash -c "[ \"\$(curl -sk -o /dev/null -w '%{http_code}' --resolve escola-b.clientes.localhost:443:127.0.0.1 https://escola-b.clientes.localhost/health)\" = 503 ]"
 check "A continua no ar durante a suspensão de B" bash -c "curl -sk --resolve escola-a.clientes.localhost:443:127.0.0.1 https://escola-a.clientes.localhost/health | grep -q '\"ok\":true'"
-sh_ "$REPO/deploy/tenants/reativar-cliente.sh" escola-b >/dev/null
+sh_ "$REPO/deploy/tenants/reativar-cliente.sh" escola-b
 check "B reativado com os mesmos dados (o admin entra de novo)" test -n "$(login escola-b.clientes.localhost admin@escola-b.test "$CLI_PASS")"
 
 step "5. atualização"
 version() { curl_ "$1" "https://$1/health" | jsonf 'o.version'; }
 (cd "$REPO/deploy/vps" && GIT_SHA=v2 docker compose up -d --no-build >/dev/null 2>&1)
 for i in $(seq 1 180); do [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1 2>/dev/null)" = healthy ] && break; sleep 2; done
-GIT_SHA=v2 sh_ "$REPO/deploy/tenants/atualizar-clientes.sh" >/dev/null
+GIT_SHA=v2 sh_ "$REPO/deploy/tenants/atualizar-clientes.sh"
 check "a operação na v2" test "$(version operacao.localhost)" = "v2"
 check "os dois clientes na v2 (a versão nova nos 3 ambientes)" bash -c "for c in escola-a escola-b; do curl -sk --resolve \$c.clientes.localhost:443:127.0.0.1 https://\$c.clientes.localhost/health | grep -q '\"version\":\"v2\"' || exit 1; done"
 printf 'FROM chat-academico-api:vps\nCMD ["sh","-c","exit 1"]\n' | docker build -q -t chat-academico-api:quebrada - >/dev/null
