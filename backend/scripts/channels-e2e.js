@@ -9857,7 +9857,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const u = (await http.post("/users", { name: "Consultora Leitura", email: "leitura@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
       const qr = (await http.post("/whatsapp", { name: "WhatsApp da Leitura", channel: "whatsapp", ownerId: u.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW(), historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const copied = (name, number, lines) => {
         const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
         const t = sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, closedAt, createdAt, updatedAt) VALUES ('closed', ${c}, ${qr.id}, ${u.id}, 0, false, 'sales', true, 'x', NOW() - INTERVAL '3 days', NOW(), NOW() - INTERVAL '10 days', NOW() - INTERVAL '3 days') RETURNING id`).split("\n")[0];
@@ -10022,7 +10023,8 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
       const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Fatos", channel: "whatsapp", ownerId: u.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW(), historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const stage1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       // a copied conversation: the messages one minute apart, starting `days` ago; [fromMe, body, mediaType]
       const copied = (name, number, days, lines, opts = {}) => {
@@ -10139,7 +10141,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const c1 = await mk("Consultora Trinta", "trinta1@x.com");
       const c2 = await mk("Consultor Oficial", "trinta2@x.com");
       const qr = (await http.post("/whatsapp", { name: "WhatsApp dos Trinta Dias", channel: "whatsapp", ownerId: c1.id }, auth())).data;
-      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() - INTERVAL '40 days' WHERE id=${qr.id}`);
+      // the number chose to bring its history with the AI reading it (ESP-016: a copy of a number without that choice is not read)
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW() - INTERVAL '40 days', historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
       const official = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Oficial dos Trinta Dias', 'CONNECTED', 'whatsapp_cloud', false, NOW() - INTERVAL '60 days', NOW()) RETURNING id`).split("\n")[0];
       // a conversation: [fromMe, body, author, media]; the messages one minute apart, starting `hoursAgo` hours ago
       const conv = (name, number, whatsappId, hoursAgo, lines, opts = {}) => {
