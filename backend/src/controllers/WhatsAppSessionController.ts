@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { whatsappProvider } from "../providers/WhatsApp";
-import { getAdapter } from "../channels";
+import { stopChannel } from "../internal/Bridge";
 import { getIO } from "../libs/socket";
 import ShowWhatsAppService from "../services/WhatsappService/ShowWhatsAppService";
 import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
@@ -41,7 +41,7 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
   const whatsapp = await ShowWhatsAppService(whatsappId);
 
   if (whatsapp.channel !== "whatsapp") {
-    await getAdapter(whatsapp.channel).stop(whatsapp);
+    await stopChannel(whatsapp);
     await whatsapp.update({ status: "DISCONNECTED" });
     getIO().emit("whatsappSession", { action: "update", session: whatsapp });
   } else {

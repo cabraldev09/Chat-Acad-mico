@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Avatar } from "@material-ui/core";
 import {
-  Globe, Search, UserPlus, Flag, MapPin, Phone, Upload, Target,
+  Globe, Search, UserPlus, Flag, MapPin, Phone, Upload, Target, FileText,
 } from "lucide-react";
 import { formatDistanceToNowStrict, parseISO, isPast } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -36,6 +36,7 @@ const SOURCE_ICONS = {
   Facebook: FacebookBrand,
   Telegram: TelegramBrand,
   "Site / formulário": Globe,
+  "Análise de aproveitamento": FileText,
   Google: Search,
   "Indicação": UserPlus,
   "Evento / feira": Flag,

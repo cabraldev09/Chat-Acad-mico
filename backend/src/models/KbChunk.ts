@@ -31,6 +31,11 @@ class KbChunk extends Model<KbChunk> {
   @Column(DataType.TEXT)
   contentNorm: string;
 
+  // the meaning of the passage (OpenAI embedding, float32 in base64); null until it is read (see AiServices/Embeddings.ts)
+  @AllowNull(true)
+  @Column(DataType.TEXT)
+  embedding: string | null;
+
   @CreatedAt
   createdAt: Date;
 

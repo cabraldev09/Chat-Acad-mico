@@ -21,6 +21,19 @@ const routesOf = (text, file = "") => {
 };
 
 const mut = r => r.method !== "GET";
+
+// The routes of src/routes/internalRoutes.ts are NOT public: they live in a second server (internal port, never published, never behind Caddy) and every one
+// asks for the internal secret (INTERNAL_API_SECRET, constant-time comparison) before anything else. They have no user login on purpose: the caller is the other
+// container. Each one needs a reason here; a new internal route without one fails the audit.
+const INTERNAL_FILE = "internalRoutes.ts";
+const INTERNAL_REASONS = {
+  "POST /provider/:method": "contêiner whatsapp: a API pede uma operação das sessões QR Code (enviar, estado, contatos...). Só nomes que o provedor real tem; só o contêiner líder responde",
+  "POST /hook/:name": "contêiner whatsapp: a API avisa quem enviou uma mensagem e que um atendente assumiu a conversa (estado que fica na memória deste contêiner)",
+  "POST /channel/:action": "contêiner whatsapp: iniciar ou parar o canal que funciona por consulta (Telegram), que só um processo pode consultar",
+  "GET /health": "os dois contêineres (cada um no seu servidor interno): papel e saúde; no whatsapp também se é o líder das sessões e a memória, que a Prontidão da API mostra",
+  "POST /health": "os dois contêineres: o mesmo que GET /health, para o cliente interno",
+  "POST /events": "contêiner api: recebe um aviso de tela do contêiner whatsapp (QR Code novo, estado, mensagem, tique) e o entrega pelo socket.io com as mesmas regras de visão de hoje"
+};
 // the routes to review: they change data (POST, PUT, PATCH, DELETE) and ask only for the login, with no check of profile or scope
 const reviewOf = rows => rows.filter(r => r.who === "logado" && mut(r) && !r.scoped);
 const keyOf = r => `${String(r.method).toUpperCase()} ${r.path}`;
@@ -56,9 +69,9 @@ fs.readdirSync(dir).filter(f => f.endsWith(".ts")).forEach(file => {
 });
 const review = reviewOf(rows);
 const allow = readAllowList();
-const count = k => rows.filter(r => r.who === k).length;
+const count = k => rows.filter(r => r.who === k && r.file !== INTERNAL_FILE).length;
 console.log(`# Rotas da API (${rows.length})\n`);
-console.log(`Públicas: ${count("público")} · logado (qualquer perfil): ${count("logado")} · gestão: ${count("gestão")} · admin: ${count("admin")}\n`);
+console.log(`Públicas: ${count("público")} · logado (qualquer perfil): ${count("logado")} · gestão: ${count("gestão")} · admin: ${count("admin")} · internas (porta interna, só com o segredo): ${rows.filter(r => r.file === INTERNAL_FILE).length}\n`);
 // the rule of the data behind the routes: who sees which leads (middleware/scope.ts). Written here so the generated file keeps it.
 console.log(`## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -143,7 +156,10 @@ Com agendamentos, campanhas e listas isolados, a trava "não crie usuários de c
 só dos itens acima e das outras áreas da coordenação (análises, alunos do portal, boletins e conexões: ESP-011).
 `);
 console.log("## Públicas (sem login)\n");
-rows.filter(r => r.who === "público").forEach(r => console.log(`- ${r.method} ${r.path} (${r.file})`));
+rows.filter(r => r.who === "público" && r.file !== INTERNAL_FILE).forEach(r => console.log(`- ${r.method} ${r.path} (${r.file})`));
+console.log("\n## Internas (só com o segredo interno, em porta que não é publicada)\n");
+const internal = rows.filter(r => r.file === INTERNAL_FILE);
+internal.forEach(r => console.log(`- ${r.method} /internal${r.path} (${r.file}): ${INTERNAL_REASONS[`${r.method} ${r.path}`] || "SEM MOTIVO, falta conferir"}`));
 console.log("\n## Alteram dados e só pedem login: conferidas uma a uma (scripts/audit-routes-allow.json)\n");
 const reasons = new Map(allow.map(a => [keyOf(a), a.reason]));
 review.forEach(r => console.log(`- ${r.method} ${r.path} (${r.file}): ${reasons.get(keyOf(r)) || "SEM MOTIVO, falta conferir"}`));
@@ -155,6 +171,8 @@ rows.filter(r => r.who === "gestão" && r.path.startsWith("/dashboard/")).forEac
 // The CI fails (exit 1) on a new route that changes data with only the login, and on an entry of the list that no longer exists.
 // The messages go to stderr: `node scripts/audit-routes.js > ../docs/ROTAS.md` keeps only the document.
 const { missing, stale } = checkAllowList(review, allow);
+internal.filter(r => !INTERNAL_REASONS[`${r.method} ${r.path}`]).forEach(r => { console.error(`ERRO: ${r.method} /internal${r.path} (${INTERNAL_FILE}) não tem motivo em INTERNAL_REASONS (scripts/audit-routes.js).`); process.exitCode = 1; });
+Object.keys(INTERNAL_REASONS).filter(k => !internal.some(r => `${r.method} ${r.path}` === k)).forEach(k => { console.error(`ERRO: ${k} está em INTERNAL_REASONS mas não é mais uma rota interna.`); process.exitCode = 1; });
 if (missing.length || stale.length) {
   missing.forEach(r => console.error(`ERRO: ${r.method} ${r.path} (${r.file}) altera dados e só pede login. Proteja a rota (isManager, isAdmin, canAccess...) ou, se a checagem está no controller, ponha-a em scripts/audit-routes-allow.json com o motivo.`));
   stale.forEach(a => console.error(`ERRO: ${a.method} ${a.path} está em scripts/audit-routes-allow.json mas não é mais uma rota só com login. Tire-a da lista.`));

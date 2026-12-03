@@ -19,7 +19,10 @@
     "test:queue": "npm run build && node scripts/queue-e2e.js",
     "test:company": "npm run build && node scripts/company-e2e.js",
     "test:analytics": "npm run build && node scripts/analytics-e2e.js",
-    "test:security": "npm run build && node --test scripts/security-regression.test.js"
+    "test:seal": "npm run build && node scripts/seal-rotation-e2e.js",
+    "test:security": "npm run build && node --test scripts/security-regression.test.js",
+    "test:separation": "npm run build && node --test scripts/separation.test.js",
+    "test:separate": "npm run build && node scripts/separate-e2e.js"
   },
   "author": "",
   "license": "MIT",

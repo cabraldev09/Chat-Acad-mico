@@ -648,6 +648,143 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(seen.length === 1 && seen[0].id === camp.data.id, `the tutor sees other campaigns: ${seen.length}`);
       assert((await http.get("/campaigns", as(joao))).status === 200, "the consultant lost the campaigns");
     });
+
+    // ------------------------------------------------------------ 10. the history of a QR number (ESP-016)
+    console.log("\nHistórico do WhatsApp por QR: escolha por número");
+    // runs a piece of the server in its own process, on the same database, with the phone simulated (no WhatsApp is opened)
+    const runServer = body => {
+      const script = `
+        const http = require("http");
+        require("./dist/database");
+        require("./dist/libs/socket").initIO(http.createServer());
+        const { whatsappProvider } = require("./dist/providers/WhatsApp");
+        const H = require("./dist/services/WbotServices/ImportHistoryService");
+        const { enqueueImported } = require("./dist/services/ReadingServices/ImportedLeads");
+        const { outcomeCandidates } = require("./dist/services/ReadingServices/Outcome");
+        const Whatsapp = require("./dist/models/Whatsapp").default;
+        const now = Math.floor(Date.now() / 1000);
+        const day = 86400;
+        // the phone: a person who talked 10 days ago, one who talked 40 days ago, and a group of yesterday
+        whatsappProvider.importChats = async (_id, opts, onChat) => {
+          const chats = [
+            { isGroup: false, chatId: "5569944410010@c.us", timestamp: now - 10 * day, name: "Pessoa Dez Dias", contact: { name: "Pessoa Dez Dias", number: "5569944410010", isGroup: false },
+              messages: [{ id: "h10-" + now, body: "quero saber do curso de administração", fromMe: false, timestamp: now - 10 * day, ack: 0 }] },
+            { isGroup: false, chatId: "5569944410040@c.us", timestamp: now - 40 * day, name: "Pessoa Quarenta", contact: { name: "Pessoa Quarenta", number: "5569944410040", isGroup: false },
+              messages: [{ id: "h40-" + now, body: "oi", fromMe: false, timestamp: now - 40 * day, ack: 0 }] },
+            { isGroup: true, chatId: "120363000000000888@g.us", timestamp: now - day, name: "Grupo Família", contact: { name: "Grupo Família", number: "120363000000000888", isGroup: true },
+              messages: [{ id: "hg-" + now, body: "bom dia", fromMe: false, timestamp: now - day, ack: 0, author: { name: "Tio", number: "5569944410099" } }] }
+          ].filter(c => (opts.includeGroups || !c.isGroup) && (!opts.onlyChatIds || opts.onlyChatIds.includes(c.chatId)));
+          for (const c of chats) await onChat({ unreadCount: 0, pinned: false, archived: false, ...c });
+          return { phoneTotal: 3, considered: chats.length, empty: 0, failed: 0 };
+        };
+        whatsappProvider.countChatsSince = async (_id, since) => [now - 10 * day, now - 40 * day].filter(t => t >= since).length;
+        (async () => { const out = await (${body})(); console.log(JSON.stringify(out)); process.exit(0); })().catch(e => { console.error(e); process.exit(1); });`;
+      return JSON.parse(execFileSync("node", ["-e", script], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } }).toString().trim().split("\n").pop());
+    };
+    const code = r => (r.data && (r.data.error || r.data.message)) || "";
+    let qrH;
+    await test("a new QR number copies nothing old until somebody chooses (not on connecting, not by the button, not one chat by hand)", async () => {
+      const r = await http.post("/whatsapp", { name: "QR do Histórico", channel: "whatsapp", ownerId: ids.joao }, as(admin));
+      assert(r.status === 200, `create ${r.status} ${JSON.stringify(r.data)}`);
+      qrH = r.data.id;
+      assert(!r.data.historyMode, `a new number came with a choice: ${r.data.historyMode}`);
+      sql(`UPDATE Whatsapps SET status='CONNECTED' WHERE id=${qrH}`);
+      const out = runServer(`async () => {
+        const conn = await Whatsapp.findByPk(${qrH});
+        const auto = await H.autoImportHistory(conn, []);
+        let whole = null, one = null;
+        try { await H.importHistory(conn, { includeGroups: false }); } catch (e) { whole = e.message; }
+        try { await H.importHistory(conn, { onlyChatIds: ["5569944410010@c.us"] }); } catch (e) { one = e.message; }
+        return { auto, whole, one };
+      }`);
+      assert(out.auto === null && out.whole === "ERR_HISTORY_NOT_CHOSEN" && out.one === "ERR_HISTORY_NOT_CHOSEN", JSON.stringify(out));
+      assert(sql(`SELECT COUNT(*) FROM Tickets WHERE whatsappId=${qrH}`) === "0", "an old conversation came in");
+      const button = await http.post(`/whatsapp/${qrH}/import-history`, {}, as(joao));
+      assert(button.status === 409 && code(button) === "ERR_HISTORY_NOT_CHOSEN", `button ${button.status} ${JSON.stringify(button.data)}`);
+    });
+    await test("the owner makes the first choice; changing it is only for the administration or the coordination of the owner's polo; every choice is audited", async () => {
+      assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 15 }, as(joao))).status === 400, "an invalid period was accepted");
+      assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 30 }, as(gabrielli))).status === 403, "a colleague chose for another's number");
+      const prev = await http.get(`/whatsapp/${qrH}/history-preview?days=30`, as(joao));
+      assert(prev.status === 200 && prev.data.connected === true, `preview ${prev.status} ${JSON.stringify(prev.data)}`);
+      const first = await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 30, aiReading: false }, as(joao));
+      assert(first.status === 200 && first.data.choice.mode === "days" && first.data.choice.days === 30 && first.data.choice.aiReading === false, `first ${first.status} ${JSON.stringify(first.data)}`);
+      const again = await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 90, aiReading: true }, as(joao));
+      assert(again.status === 403 && code(again) === "ERR_HISTORY_CHOICE_NOT_ALLOWED", `the owner changed the choice: ${again.status}`);
+      assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "none" }, as(coord))).status === 403, "a coordination of no polo changed the choice");
+      const polo = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('HQR', 'Polo Histórico', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${polo}, ${ids.coord}, 'coordenacao', NOW(), NOW()), (${polo}, ${ids.joao}, 'comercial', NOW(), NOW())`);
+      const coordChange = await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 30, aiReading: false }, as(coord));
+      assert(coordChange.status === 200, `the coordination of the owner's polo could not change: ${coordChange.status} ${JSON.stringify(coordChange.data)}`);
+      const trail = (await http.get(`/whatsapp/${qrH}/history-choices`, as(admin))).data;
+      assert(trail.length === 2 && trail[0].origin === "alterar" && trail[0].by === "Coordenação" && trail[1].origin === "conectar" && trail[1].by === "João Vitor", `audit ${JSON.stringify(trail)}`);
+      assert(sql(`SELECT CONCAT(historyMode,'|',historyDays,'|',CASE WHEN historyAiReading THEN 1 ELSE 0 END,'|',historyChoiceBy) FROM Whatsapps WHERE id=${qrH}`) === `days|30|0|${ids.coord}`, "the number did not keep the choice");
+    });
+    await test("30 days without AI: only the conversations of the last 30 days come in (no group), none goes to the reading queue; with AI they do", async () => {
+      const out = runServer(`async () => {
+        const conn = await Whatsapp.findByPk(${qrH});
+        const report = await H.importHistory(conn, { includeGroups: false });
+        const noAi = await enqueueImported(${qrH});
+        await conn.update({ historyAiReading: true });
+        const withAi = await enqueueImported(${qrH});
+        return { chats: report.chats, old: report.old, noAi, withAi };
+      }`);
+      assert(out.chats === 1 && out.old === 1, `copy ${JSON.stringify(out)}`);
+      const names = sql(`SELECT string_agg(c.name, ',' ORDER BY c.name) FROM Tickets t JOIN Contacts c ON c.id = t.contactId WHERE t.whatsappId=${qrH}`);
+      assert(names === "Pessoa Dez Dias", `conversations in the system: ${names}`);
+      assert(out.noAi === 0 && out.withAi === 1, `readings without AI ${out.noAi}, with AI ${out.withAi}`);
+    });
+    await test("why it sold or was lost: a copied conversation of a number without AI is not read; with AI it is", async () => {
+      // the copied conversation of the test above becomes a lead that enrolled, with a real exchange (4 messages)
+      const t = sql(`SELECT CONCAT(t.id,'|',t.contactId) FROM Tickets t WHERE t.whatsappId=${qrH} ORDER BY t.id LIMIT 1`).split("|");
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) SELECT 'res-${qrH}-' || g, ${t[0]}, ${t[1]}, 'resposta antiga', g % 2 = 0, false, 'chat', 0, NOW() - INTERVAL '9 days', NOW() FROM generate_series(1, 3) g`);
+      const stage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY id LIMIT 1`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, contactId, isHistorical, wonAt, createdAt, updatedAt) VALUES ('Lead copiado', '5569944410010', 'WhatsApp', ${stage}, ${ids.joao}, ${t[1]}, false, NOW(), NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const out = runServer(`async () => {
+        const conn = await Whatsapp.findByPk(${qrH});
+        await conn.update({ historyAiReading: false });
+        const noAi = (await outcomeCandidates()).find(c => Number(c.leadId) === ${lead});
+        await conn.update({ historyAiReading: true });
+        const withAi = (await outcomeCandidates()).find(c => Number(c.leadId) === ${lead});
+        return { noAi: noAi ? noAi.ticketId : "no lead", withAi: withAi ? withAi.ticketId : "no lead" };
+      }`);
+      sql(`DELETE FROM Leads WHERE id=${lead}`);
+      sql(`DELETE FROM Messages WHERE id LIKE 'res-${qrH}-%'`);
+      assert(out.noAi === null && Number(out.withAi) === Number(t[0]), `conversation to read: without AI ${out.noAi}, with AI ${out.withAi}`);
+    });
+    await test("only new messages: the button and the copy of one chat bring nothing old", async () => {
+      sql(`UPDATE Whatsapps SET historyImportedAt = NULL WHERE id=${qrH}`);
+      assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "none" }, as(admin))).status === 200, "admin choice");
+      const button = await http.post(`/whatsapp/${qrH}/import-history`, {}, as(joao));
+      assert(button.status === 409 && code(button) === "ERR_HISTORY_ONLY_NEW", `button ${button.status} ${JSON.stringify(button.data)}`);
+      const out = runServer(`async () => {
+        const conn = await Whatsapp.findByPk(${qrH});
+        const auto = await H.autoImportHistory(conn, []);
+        let one = null;
+        try { await H.importHistory(conn, { onlyChatIds: ["5569944410040@c.us"] }); } catch (e) { one = e.message; }
+        return { auto, one, ai: conn.historyAiReading };
+      }`);
+      assert(out.auto === null && out.one === "ERR_HISTORY_NOT_CHOSEN" && out.ai === false, JSON.stringify(out));
+      assert(sql(`SELECT COUNT(*) FROM Tickets WHERE whatsappId=${qrH}`) === "1", "something old came in");
+      sql(`UPDATE Whatsapps SET status='DISCONNECTED' WHERE id=${qrH}`);
+    });
+    await test("the numbers that existed before keep today's behavior: the days of Conexões and the AI reading (migration on a database with an old number)", async () => {
+      const MDB = `${DB}_mig`;
+      psql("postgres", `CREATE DATABASE ${MDB}`);
+      try {
+        const menv = { ...env, DB_NAME: MDB };
+        execFileSync("npx", ["sequelize", "db:migrate", "--to", "20270211000001-notification-body-longer.js"], { cwd: ROOT, env: menv, stdio: "ignore" });
+        psql(MDB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número de antes', 'CONNECTED', 'whatsapp', false, NOW(), NOW())`);
+        psql(MDB, `INSERT INTO "Settings" (key, value, "createdAt", "updatedAt") VALUES ('whatsapp_copy_days', '45', NOW(), NOW())`);
+        execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env: menv, stdio: "ignore" });
+        const row = psql(MDB, `SELECT CONCAT("historyMode",'|',"historyDays",'|',CASE WHEN "historyAiReading" THEN 1 ELSE 0 END) FROM "Whatsapps" WHERE name = 'Número de antes'`);
+        assert(row === "days|45|1", `the old number after the migration: ${row}`);
+        const audit = psql(MDB, `SELECT CONCAT(origin,'|',mode,'|',days) FROM "WhatsappHistoryChoices"`);
+        assert(audit === "migracao|days|45", `audit of the migration: ${audit}`);
+      } finally {
+        try { psql("postgres", `DROP DATABASE IF EXISTS ${MDB} WITH (FORCE)`); } catch (e) {}
+      }
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);

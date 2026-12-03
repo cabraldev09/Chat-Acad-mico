@@ -22,6 +22,7 @@ import Ticket from "../models/Ticket";
 import Course from "../models/Course";
 
 import { addDocument, indexDocument, ensureLegacy, searchChunks } from "../services/AiServices/Kb";
+import { readScannedPdf } from "../services/AiServices/ScannedPdf";
 import AiLearning from "../models/AiLearning";
 import AiRule from "../models/AiRule";
 import AiEvalCase from "../models/AiEvalCase";
@@ -402,8 +403,11 @@ const textOfFile = async (file: Express.Multer.File): Promise<string> => {
   const name = file.originalname.toLowerCase();
   if (name.endsWith(".pdf")) {
     // the same PDF reader of the analyses (pdfjs, kept up to date), never the old pdf-parse with its old pdf.js
-    const { pdfText } = await import("../analysis/services/pdf/parser");
-    return pdfText(file.buffer);
+    const { pdfText, countPdfPages } = await import("../analysis/services/pdf/parser");
+    const text = await pdfText(file.buffer);
+    // scanned (no text at all): the AI reads the pages as pictures, inside the page and spending caps (AiServices/ScannedPdf.ts)
+    if (!String(text || "").trim()) return readScannedPdf(file.buffer, (await countPdfPages(file.buffer).catch(() => 1)) || 1);
+    return text;
   }
   if (name.endsWith(".docx")) {
     // eslint-disable-next-line @typescript-eslint/no-var-requires

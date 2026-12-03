@@ -34,6 +34,11 @@ whatsappRoutes.delete(
 
 // copies the conversations that already exist on the phone, as history
 whatsappRoutes.post("/whatsapp/:whatsappId/import-history", isAuth, canManageWhatsapp, ImportController.history);
+// ESP-016: the choice of what this number brings from the phone (only new messages, or 7/30/90 days; the AI reads it or not), its preview
+// and its audit trail. The owner of the number makes the first choice; changing it is for the administration or the coordination of the polo
+whatsappRoutes.put("/whatsapp/:whatsappId/history-choice", isAuth, canManageWhatsapp, ImportController.saveHistoryChoice);
+whatsappRoutes.get("/whatsapp/:whatsappId/history-preview", isAuth, canManageWhatsapp, ImportController.historyPreview);
+whatsappRoutes.get("/whatsapp/:whatsappId/history-choices", isAuth, canManageWhatsapp, ImportController.historyChoices);
 // erasing what was copied from a phone: only the administrator (never the coordination)
 whatsappRoutes.delete("/whatsapp/:whatsappId/copied-history", isAuth, isSystemAdmin, ImportController.eraseCopied);
 

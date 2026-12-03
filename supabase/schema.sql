@@ -2161,7 +2161,8 @@ CREATE TABLE public."KbChunks" (
     "contentNorm" text NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    tsv tsvector GENERATED ALWAYS AS (to_tsvector('portuguese'::regconfig, "contentNorm")) STORED
+    tsv tsvector GENERATED ALWAYS AS (to_tsvector('portuguese'::regconfig, "contentNorm")) STORED,
+    embedding text
 );
 
 
@@ -2385,6 +2386,43 @@ CREATE SEQUENCE public."LeadEnrollments_id_seq"
 --
 
 ALTER SEQUENCE public."LeadEnrollments_id_seq" OWNED BY public."LeadEnrollments".id;
+
+
+--
+-- Name: LeadMagnetSubmissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadMagnetSubmissions" (
+    id integer NOT NULL,
+    "leadId" integer,
+    "phoneHash" character varying(64) NOT NULL,
+    "courseId" integer,
+    "analysisId" integer,
+    status character varying(20) NOT NULL,
+    confirmation character varying(20),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadMagnetSubmissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadMagnetSubmissions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadMagnetSubmissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadMagnetSubmissions_id_seq" OWNED BY public."LeadMagnetSubmissions".id;
 
 
 --
@@ -2685,6 +2723,49 @@ CREATE TABLE public."Messages" (
     "isForwarded" boolean DEFAULT false NOT NULL,
     "authorUserId" integer
 );
+
+
+--
+-- Name: MetaConversionEvents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."MetaConversionEvents" (
+    id integer NOT NULL,
+    "eventId" character varying(80) NOT NULL,
+    "eventName" character varying(40) NOT NULL,
+    "leadId" integer,
+    payload text NOT NULL,
+    value numeric(10,2),
+    test boolean DEFAULT false NOT NULL,
+    status character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "claimedAt" timestamp with time zone,
+    "sentAt" timestamp with time zone,
+    "lastError" character varying(500),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: MetaConversionEvents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."MetaConversionEvents_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: MetaConversionEvents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."MetaConversionEvents_id_seq" OWNED BY public."MetaConversionEvents".id;
 
 
 --
@@ -3029,6 +3110,41 @@ CREATE SEQUENCE public."Payments_id_seq"
 --
 
 ALTER SEQUENCE public."Payments_id_seq" OWNED BY public."Payments".id;
+
+
+--
+-- Name: PoloCourseOffers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloCourseOffers" (
+    id integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "courseId" integer NOT NULL,
+    modality character varying(20) NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    CONSTRAINT polo_course_offers_modality CHECK (((modality)::text = ANY ((ARRAY['ead'::character varying, 'semipresencial'::character varying])::text[])))
+);
+
+
+--
+-- Name: PoloCourseOffers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloCourseOffers_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloCourseOffers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloCourseOffers_id_seq" OWNED BY public."PoloCourseOffers".id;
 
 
 --
@@ -4049,6 +4165,43 @@ ALTER SEQUENCE public."Webhooks_id_seq" OWNED BY public."Webhooks".id;
 
 
 --
+-- Name: WhatsappHistoryChoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."WhatsappHistoryChoices" (
+    id integer NOT NULL,
+    "whatsappId" integer NOT NULL,
+    "userId" integer,
+    mode character varying(10) NOT NULL,
+    days integer,
+    "aiReading" boolean DEFAULT false NOT NULL,
+    origin character varying(20) NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: WhatsappHistoryChoices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."WhatsappHistoryChoices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: WhatsappHistoryChoices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."WhatsappHistoryChoices_id_seq" OWNED BY public."WhatsappHistoryChoices".id;
+
+
+--
 -- Name: WhatsappQueues; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4094,7 +4247,12 @@ CREATE TABLE public."Whatsapps" (
     "statusNote" text,
     team character varying(20),
     "institutionId" integer,
-    "historyReport" text
+    "historyReport" text,
+    "historyMode" character varying(10),
+    "historyDays" integer,
+    "historyAiReading" boolean DEFAULT false NOT NULL,
+    "historyChoiceBy" integer,
+    "historyChoiceAt" timestamp with time zone
 );
 
 
@@ -4539,6 +4697,13 @@ ALTER TABLE ONLY public."LeadEnrollments" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: LeadMagnetSubmissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions" ALTER COLUMN id SET DEFAULT nextval('public."LeadMagnetSubmissions_id_seq"'::regclass);
+
+
+--
 -- Name: LeadReminderLogs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4571,6 +4736,13 @@ ALTER TABLE ONLY public."Leads" ALTER COLUMN id SET DEFAULT nextval('public."Lea
 --
 
 ALTER TABLE ONLY public."MarketingSpends" ALTER COLUMN id SET DEFAULT nextval('public."MarketingSpends_id_seq"'::regclass);
+
+
+--
+-- Name: MetaConversionEvents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents" ALTER COLUMN id SET DEFAULT nextval('public."MetaConversionEvents_id_seq"'::regclass);
 
 
 --
@@ -4627,6 +4799,13 @@ ALTER TABLE ONLY public."PasswordResets" ALTER COLUMN id SET DEFAULT nextval('pu
 --
 
 ALTER TABLE ONLY public."Payments" ALTER COLUMN id SET DEFAULT nextval('public."Payments_id_seq"'::regclass);
+
+
+--
+-- Name: PoloCourseOffers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers" ALTER COLUMN id SET DEFAULT nextval('public."PoloCourseOffers_id_seq"'::regclass);
 
 
 --
@@ -4781,6 +4960,13 @@ ALTER TABLE ONLY public."WebhookDeliveries" ALTER COLUMN id SET DEFAULT nextval(
 --
 
 ALTER TABLE ONLY public."Webhooks" ALTER COLUMN id SET DEFAULT nextval('public."Webhooks_id_seq"'::regclass);
+
+
+--
+-- Name: WhatsappHistoryChoices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."WhatsappHistoryChoices" ALTER COLUMN id SET DEFAULT nextval('public."WhatsappHistoryChoices_id_seq"'::regclass);
 
 
 --
@@ -5342,6 +5528,14 @@ ALTER TABLE ONLY public."LeadEnrollments"
 
 
 --
+-- Name: LeadMagnetSubmissions LeadMagnetSubmissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions"
+    ADD CONSTRAINT "LeadMagnetSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5395,6 +5589,14 @@ ALTER TABLE ONLY public."MarketingSpends"
 
 ALTER TABLE ONLY public."Messages"
     ADD CONSTRAINT "Messages_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: MetaConversionEvents MetaConversionEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents"
+    ADD CONSTRAINT "MetaConversionEvents_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5483,6 +5685,14 @@ ALTER TABLE ONLY public."Payments"
 
 ALTER TABLE ONLY public."Payments"
     ADD CONSTRAINT "Payments_txid_key" UNIQUE (txid);
+
+
+--
+-- Name: PoloCourseOffers PoloCourseOffers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5771,6 +5981,14 @@ ALTER TABLE ONLY public."WebhookDeliveries"
 
 ALTER TABLE ONLY public."Webhooks"
     ADD CONSTRAINT "Webhooks_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: WhatsappHistoryChoices WhatsappHistoryChoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."WhatsappHistoryChoices"
+    ADD CONSTRAINT "WhatsappHistoryChoices_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6447,6 +6665,20 @@ CREATE INDEX lead_enrollments_polo_id_enrolled_at ON public."LeadEnrollments" US
 
 
 --
+-- Name: lead_magnet_submissions_day; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_magnet_submissions_day ON public."LeadMagnetSubmissions" USING btree ("createdAt");
+
+
+--
+-- Name: lead_magnet_submissions_phone; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USING btree ("phoneHash", "createdAt");
+
+
+--
 -- Name: lead_reminder_logs_lead_id_key_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6689,6 +6921,20 @@ CREATE INDEX messages_unconfirmed_ack ON public."Messages" USING btree ("created
 
 
 --
+-- Name: meta_conversion_events_once; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX meta_conversion_events_once ON public."MetaConversionEvents" USING btree ("eventId");
+
+
+--
+-- Name: meta_conversion_events_queue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX meta_conversion_events_queue ON public."MetaConversionEvents" USING btree (status, "nextAttemptAt");
+
+
+--
 -- Name: meta_webhook_events_status_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6833,6 +7079,20 @@ CREATE INDEX payments_recipient_idx ON public."Payments" USING btree ("recipient
 --
 
 CREATE INDEX payments_status ON public."Payments" USING btree (status);
+
+
+--
+-- Name: polo_course_offers_course; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_course_offers_course ON public."PoloCourseOffers" USING btree ("courseId");
+
+
+--
+-- Name: polo_course_offers_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX polo_course_offers_unique ON public."PoloCourseOffers" USING btree ("poloId", "courseId", modality);
 
 
 --
@@ -7064,6 +7324,13 @@ CREATE INDEX webhook_deliveries_created_at ON public."WebhookDeliveries" USING b
 --
 
 CREATE INDEX webhook_deliveries_status_next_attempt_at ON public."WebhookDeliveries" USING btree (status, "nextAttemptAt");
+
+
+--
+-- Name: whatsapp_history_choices_number; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX whatsapp_history_choices_number ON public."WhatsappHistoryChoices" USING btree ("whatsappId", "createdAt");
 
 
 --
@@ -7601,6 +7868,14 @@ ALTER TABLE ONLY public."LeadEnrollments"
 
 
 --
+-- Name: LeadMagnetSubmissions LeadMagnetSubmissions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadMagnetSubmissions"
+    ADD CONSTRAINT "LeadMagnetSubmissions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7753,6 +8028,14 @@ ALTER TABLE ONLY public."Messages"
 
 
 --
+-- Name: MetaConversionEvents MetaConversionEvents_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."MetaConversionEvents"
+    ADD CONSTRAINT "MetaConversionEvents_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: MetaWebhookEvents MetaWebhookEvents_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7830,6 +8113,22 @@ ALTER TABLE ONLY public."Payments"
 
 ALTER TABLE ONLY public."Payments"
     ADD CONSTRAINT "Payments_proposalId_fkey" FOREIGN KEY ("proposalId") REFERENCES public."Proposals"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloCourseOffers PoloCourseOffers_courseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES public."Courses"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: PoloCourseOffers PoloCourseOffers_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloCourseOffers"
+    ADD CONSTRAINT "PoloCourseOffers_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -8685,7 +8984,11 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270204000003-legacy-api-token-off.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270210000001-outbound-automated.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-longer.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-company-profile.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000002-company-texts.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

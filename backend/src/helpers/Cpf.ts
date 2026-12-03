@@ -1,5 +1,5 @@
 import { Op } from "sequelize";
-import { lookupHash } from "./Secrets";
+import { lookupHash, lookupHashes } from "./Secrets";
 
 export const normalizeCpf = (raw?: string | null): string | null => {
   if (!raw) return null;
@@ -34,7 +34,7 @@ export const cpfLookup = (raw?: string | null): string | null => {
 // the where of a CPF: by its hash (the sealed rows) or, for a row written before the seal, by the digits themselves
 export const cpfWhere = (raw?: string | null, column = "cpf", hashColumn = "cpfHash"): any => {
   const digits = String(raw || "").replace(/\D/g, "");
-  const hash = cpfLookup(digits);
-  if (!hash) return { [column]: "-" };
-  return { [Op.or]: [{ [hashColumn]: hash }, { [column]: digits }] };
+  if (digits.length !== 11) return { [column]: "-" };
+  // every hash in use (the new SEAL_KEY and the old one of the JWT_SECRET) while the rows are moved to the new key
+  return { [Op.or]: [{ [hashColumn]: { [Op.in]: lookupHashes(digits) } }, { [column]: digits }] };
 };

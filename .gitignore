@@ -9,4 +9,5 @@ logs/
 deploy/vps/.env
 
 deploy/vps/.backup.env
+deploy/vps/.imagem.env
 .claude/worktrees/

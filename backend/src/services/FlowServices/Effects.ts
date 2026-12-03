@@ -16,6 +16,7 @@ import Tag from "../../models/Tag";
 import Ticket from "../../models/Ticket";
 import User from "../../models/User";
 import { logger } from "../../utils/logger";
+import { fire } from "../../helpers/Fire";
 import { applyToLead } from "../AiServices/Tools";
 import AutoAssignTicket from "../AutomationServices/AutoAssignTicket";
 import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
@@ -383,9 +384,12 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
         case "move_stage":
           await changeStage(lead.id, Number(d.stageId), null).catch(err => logger.warn(`flow stage: ${err}`));
           return "";
-        case "add_tag":
-          await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
+        case "add_tag": {
+          const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
+          // "Campo do lead mudou" (a trigger never starts again from the flow it started: see FlowServices/TriggerSchedule)
+          if (added) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "tag", tagId: Number(d.tagId) });
           return "";
+        }
         case "remove_tag":
           await LeadTag.destroy({ where: { leadId: lead.id, tagId: Number(d.tagId) } });
           return "";

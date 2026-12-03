@@ -5,6 +5,7 @@
 # O que protege a atualização:
 #   1. se o commit novo traz migração de banco, tira um backup do banco antes (BACKUP_ONLY=db);
 #   2. a imagem anterior fica guardada (chat-academico-api:prev);
+#      a imagem do commit é baixada do GitHub quando existe (pull-image.sh); se não, é montada aqui como sempre;
 #   3. depois de subir, espera a API ficar saudável; se não ficar, VOLTA sozinho para a versão anterior e avisa (exit 1).
 set -euo pipefail
 cd /opt/chat-academico
@@ -81,8 +82,20 @@ docker tag chat-academico-api:vps chat-academico-api:prev 2>/dev/null || true
 
 git reset -q --hard origin/main
 export GIT_SHA=$(git rev-parse --short HEAD)
+# 2b) the image of this commit is built by GitHub ("Montar a imagem da API"): try to download it (deploy/vps/pull-image.sh). ANY failure (no image yet,
+# private package without token, no network, timeout, wrong commit or architecture) only logs one line and the image is built here, exactly as before.
+USED=build
+if [ "${IMAGE_PULL:-}" != "off" ] && ./deploy/vps/pull-image.sh "$REMOTE"; then USED=image; fi
 cd deploy/vps
-if ! docker compose up -d --build; then
+if [ "$USED" = image ]; then
+  if docker compose up -d --no-build; then
+    log "no ar com a imagem baixada do GitHub (${GIT_SHA})"
+  else
+    log "AVISO: a imagem baixada não subiu; montando no servidor"
+    USED=build
+  fi
+fi
+if [ "$USED" = build ] && ! docker compose up -d --build; then
   log "ERRO: o build do commit ${REMOTE:0:7} falhou; a versão que estava no ar continua"
   echo "$REMOTE" > /opt/chat-academico/.failed-commit
   cd /opt/chat-academico && git reset -q --hard "$LOCAL"
