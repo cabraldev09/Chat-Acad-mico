@@ -24,6 +24,8 @@ case "$1" in
     exit 0 ;;
   exec) cat > "$FAKE_DIR/last-stdin"; exit 0 ;;
   compose)
+    # what the shell hands to compose (it would win over the client's compose.env)
+    echo "compose-shell-env GIT_SHA=\${GIT_SHA:-} TENANT_IMAGE=\${TENANT_IMAGE:-}" >> "$FAKE_LOG"
     envfile=""; for a in "$@"; do [ -n "$prev" ] && [ "$prev" = "--env-file" ] && envfile="$a"; prev="$a"; done
     slug=$(sed -n 's/^TENANT_SLUG=//p' "$envfile" 2>/dev/null)
     if [ -n "$slug" ] && grep -q "quebrada" "$envfile" 2>/dev/null; then touch "$FAKE_DIR/unhealthy-cliente-$slug-api"; else rm -f "$FAKE_DIR/unhealthy-cliente-$slug-api"; fi
@@ -157,6 +159,11 @@ test("atualizar os clientes: um por vez; o que falha volta ao que rodava e para 
   assert.ok(!/quebrada/.test(a) && !/GIT_SHA=v3/.test(a), `o cliente que falhou não voltou: ${a}`);
   assert.match(fs.readFileSync(path.join(t.tenants, "bbb-dois/compose.env"), "utf8"), /GIT_SHA=v2/);
   assert.match(bad.stdout, /parando a atualização dos clientes/);
+  // the client's compose.env decides its version and image: the GIT_SHA of the shell must not reach compose (it would win over the file,
+  // and the client that went back would still report v3)
+  const shellEnv = t.dockerLog().split("\n").filter(l => l.startsWith("compose-shell-env"));
+  assert.ok(shellEnv.length > 0, "o docker compose não foi chamado");
+  for (const l of shellEnv) assert.strictEqual(l, "compose-shell-env GIT_SHA= TENANT_IMAGE=", `o ambiente do shell chegou ao compose: ${l}`);
 });
 
 test("o simulador da atualização não muda nada", () => {

@@ -72,10 +72,11 @@ load_config() {
 
 secret() { openssl rand -hex "${1:-32}"; }
 
-# docker compose of one client (project cliente-<slug>)
+# docker compose of one client (project cliente-<slug>). Its compose.env alone decides the values: compose prefers the shell's variables to
+# the --env-file, so the ones that compose.env carries are removed from the shell (a GIT_SHA=v3 of an update that went back would win)
 compose_tenant() {
   local slug=$1; shift
-  docker compose -p "cliente-$slug" -f "$TENANTS_DIR/docker-compose.cliente.yml" --env-file "$(tenant_dir "$slug")/compose.env" "$@"
+  env -u GIT_SHA -u TENANT_IMAGE -u TENANT_SLUG -u TENANT_ENV_FILE -u TENANT_MEM -u TENANT_CPUS docker compose -p "cliente-$slug" -f "$TENANTS_DIR/docker-compose.cliente.yml" --env-file "$(tenant_dir "$slug")/compose.env" "$@"
 }
 # docker compose of the clients' database container
 compose_db() { docker compose -p chat-clientes-db -f "$TENANTS_DIR/docker-compose.db.yml" --env-file "$TENANTS_ROOT/.db.env" "$@"; }
