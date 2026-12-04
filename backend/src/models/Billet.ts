@@ -25,6 +25,11 @@ export default class Billet extends Model<Billet> {
   @Column chargedBy: number;
   @Column chargedAt: Date;
   @Column purgedAt: Date;
+  // when the file was last saved (G-02: the PDF goes N days after max(due date, last send, this))
+  @Column pdfSavedAt: Date;
+  // who reopened a slip whose PDF had been erased (a new PDF attached by the administrator), and when
+  @Column pdfReopenedBy: number;
+  @Column pdfReopenedAt: Date;
   @Column createdBy: number;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;

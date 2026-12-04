@@ -35,3 +35,5 @@ export const tutorsOfPolo = async (poloId: number): Promise<PoloTutor[]> => {
 };
 
 export const canTutorPolo = async (poloId: number, userId: number): Promise<boolean> => (await tutorsOfPolo(poloId)).some(t => t.id === userId);
+// already a tutor of the polo (not one listed only because the polo has nobody yet): choosing them adds nobody to the polo's tutoring
+export const isOwnTutorOfPolo = async (poloId: number, userId: number): Promise<boolean> => (await tutorsOfPolo(poloId)).some(t => t.id === userId && !t.outside);

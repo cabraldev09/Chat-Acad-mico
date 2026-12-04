@@ -30,6 +30,7 @@ import { fillVariant, qrPace, qrVariants, QrPace } from "./QrSettings";
 import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays } from "./QrRules";
 import { billetsOn } from "./Settings";
 import { fullPathOf } from "./Storage";
+import { SETTLE_TUTOR_COPY_SQL } from "./TutorCopySql";
 
 // ESP-021 2C, item 4: the spaced queue of the slips, per QR number of a tutor. Everything is in the database (BilletSends, BilletSenders):
 // a restart sends nothing extra and keeps the gap from the last send registered. One send at a time per number, also between processes
@@ -357,33 +358,32 @@ export const runSender = async (whatsappId: number): Promise<void> => {
 
 // ---- R-03: "apagar para mim" on the tutor's phone, one try per moment, the result kept; never "apagar para todos", never in a loop
 export const removeTutorCopy = async (row: BilletSend, moment: "entregue" | "24h" | "v7" | "desconectar"): Promise<void> => {
-  const fresh = await BilletSend.findByPk(row.id);
-  if (!fresh || !fresh.providerMsgId || fresh.tutorCopyRemovedAt) return;
-  if ((fresh.tutorCopyTries || {})[moment]) return;
-  // the claim of the moment is one atomic UPDATE: the two processes of the queue (api and whatsapp) may reach the same slip at once, and a
-  // read followed by a write let both try (two "apagar para mim" on the phone). Only the one that marks "tentando" goes on.
-  const won: any[] = await BilletSend.sequelize!.query(
-    `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), 'tentando')
-     WHERE id = :id AND "tutorCopyRemovedAt" IS NULL AND NOT (COALESCE("tutorCopyTries", '{}'::jsonb) ? :moment) RETURNING id`,
-    { replacements: { id: fresh.id, moment }, type: QueryTypes.SELECT }
+  // one try per moment, also with 2 processes: the moment is claimed by one conditional UPDATE (reading and then writing let both
+  // processes try the same moment, and the phone got the removal twice)
+  const claimed: Array<{ id: number }> = await BilletSend.sequelize!.query(
+    `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), 'tentando'), "updatedAt" = NOW()
+      WHERE id = :id AND "providerMsgId" IS NOT NULL AND "tutorCopyRemovedAt" IS NULL AND NOT jsonb_exists(COALESCE("tutorCopyTries", '{}'::jsonb), CAST(:moment AS text))
+      RETURNING id`,
+    { replacements: { id: row.id, moment }, type: QueryTypes.SELECT }
   );
-  if (!won.length) return;
-  // the result of this moment only (another moment may have been written meanwhile: it stays)
-  const mark = (value: string, extra: string, more: Record<string, unknown>) =>
-    BilletSend.sequelize!.query(
-      `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), CAST(:value AS text)), ${extra} WHERE id = :id`,
-      { replacements: { id: fresh.id, moment, value, ...more } }
-    );
+  if (!claimed.length) return;
+  const fresh = await BilletSend.findByPk(row.id);
+  if (!fresh) return;
   try {
     if (!whatsappProvider.deleteForMe) throw new AppError("ERR_MEDIA_NOT_AVAILABLE", 400);
     const contact = await Contact.findByPk(fresh.contactId, { attributes: ["id", "number", "lid"] });
     if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
     await whatsappProvider.deleteForMe(fresh.whatsappId, chatIdOf(contact as any, false), fresh.providerMsgId);
-    await mark("ok", `"tutorCopyRemovedAt" = NOW(), "tutorCopyRemoveError" = NULL, "updatedAt" = NOW()`, {});
+    await settleTutorCopy(row.id, moment, "ok");
   } catch (err) {
     const code = err instanceof AppError ? err.message : errorCodeOf(err);
-    await mark("erro", `"tutorCopyRemoveError" = :error, "updatedAt" = NOW()`, { error: `${moment}:${code}`.slice(0, 60) });
+    await settleTutorCopy(row.id, moment, "erro", `${moment}:${code}`.slice(0, 60));
   }
+};
+
+// the result of one moment, merged into the marks in the database (N-b, see TutorCopySql)
+export const settleTutorCopy = async (id: number, moment: string, result: "ok" | "erro", error: string | null = null): Promise<void> => {
+  await BilletSend.sequelize!.query(SETTLE_TUTOR_COPY_SQL, { replacements: { id, moment, result, error } });
 };
 
 // ---- the signals from the conversations

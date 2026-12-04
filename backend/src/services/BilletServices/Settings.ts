@@ -38,6 +38,19 @@ export const saveActiveStatuses = async (list: unknown): Promise<string[]> => {
   return clean;
 };
 
+// ESP-021 Parte 4, item 4 (G-02): how many days after the due date the PDF of a slip is erased (7 by default; 1 to 60)
+export const DEFAULT_PDF_RETENTION_DAYS = 7;
+export const pdfRetentionDays = async (): Promise<number> => {
+  const n = Number(await getSetting("billet_pdf_retention_days", String(DEFAULT_PDF_RETENTION_DAYS)));
+  return Number.isInteger(n) && n >= 1 && n <= 60 ? n : DEFAULT_PDF_RETENTION_DAYS;
+};
+export const savePdfRetentionDays = async (v: unknown): Promise<number> => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 60) throw new AppError("ERR_BILLET_RETENTION_DAYS", 400);
+  await setSetting("billet_pdf_retention_days", String(n));
+  return n;
+};
+
 // the reading of the PDF: three expressions (RGM, amount, due date). The layout of the slip of the SIAA is a hypothesis: the defaults read the
 // usual "RGM", "Valor do documento" and "Vencimento"; the administrator may change them after the pilot.
 export interface ParseRules { rgm: string; amount: string; due: string }

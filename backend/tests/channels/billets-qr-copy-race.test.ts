@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 // Each moment is tried once: the claim is one atomic UPDATE in the database, not a read and then a write.
 const claimed = new Set<string>();
 const query = vi.fn(async (sql: string, opts: any) => {
-  if (/RETURNING id/.test(sql) && /\? :moment\)/.test(sql)) {
+  if (/RETURNING id/.test(sql) && /'tentando'/.test(sql)) {
     const key = `${opts.replacements.id}:${opts.replacements.moment}`;
     // a little wait, like a round trip to the database: the other caller runs in between
     await new Promise(r => setTimeout(r, 5));

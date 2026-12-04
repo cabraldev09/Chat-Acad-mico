@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Button, Checkbox, Paper, Typography, makeStyles } from "@material-ui/core";
+import { toast } from "react-toastify";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
@@ -36,11 +37,16 @@ const MonthPolos = ({ month, onSaved }) => {
   const changed = data.polos.some((p) => p.selected !== chosen.includes(p.id));
   const toggle = (id) => setChosen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const save = async () => {
+    // the polos that leave the sending with a draft batch: the draft stays, stopped (the server refuses to submit it while the polo is out)
+    const leaving = data.polos.filter((p) => p.selected && !chosen.includes(p.id));
     setBusy(true);
     try {
       const { data: d } = await api.put(`/billets/months/${month}/selection`, { poloIds: chosen });
       setData(d);
       setChosen(d.polos.filter((p) => p.selected).map((p) => p.id));
+      toast.success("Seleção salva.");
+      const stopped = d.polos.filter((p) => !p.selected && p.draftBatches > 0 && leaving.some((x) => x.id === p.id));
+      if (stopped.length) toast.warn(`${stopped.map((p) => p.name).join(", ")}: o polo saiu do envio; o rascunho do lote fica parado até o polo ser marcado de novo.`);
       if (onSaved) onSaved();
     } catch (e) { toastError(e); } finally { setBusy(false); }
   };
@@ -67,6 +73,7 @@ const MonthPolos = ({ month, onSaved }) => {
           <span>{p.name}</span>
           {p.siaaCode ? <span className={classes.hint}>SIAA {p.siaaCode}</span> : <span className={classes.warn}>sem código do SIAA: fica fora do ciclo (preencha em Configurações › Boletos)</span>}
           {p.imported ? <span className={classes.hint}>planilha {p.imported.term} carregada</span> : <span className={classes.hint}>sem planilha</span>}
+          {!p.selected && p.draftBatches > 0 && <span className={classes.warn}>rascunho de lote parado: o polo está fora do envio</span>}
           {p.selected && <span className={classes.hint}>semestre {p.term}</span>}
           {p.selected && !p.termLocked && <Button size="small" disabled={busy} onClick={() => adjustTerm(p)}>Ajustar semestre</Button>}
           {p.selected && <ChannelSelect month={month} polo={p} disabled={busy} onSaved={() => { load(); if (onSaved) onSaved(); }} />}
