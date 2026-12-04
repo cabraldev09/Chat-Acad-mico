@@ -2,8 +2,7 @@ import api from "../../services/api";
 
 // ESP-021, Parte 1 (2A): the relation of the SIAA (WACDREL19) is read IN THE BROWSER and only JSON goes to the server. The reader of the
 // spreadsheet (xlsx/xlsm/HTML .xls, with the checks of the title, the header, "Total", the copy, the CPF and the mobile) is the module of the
-// Construtor 2: it plugs in here as `readRelation(file, { siaaCode, term })` and returns the payload below. Until it exists, the button of
-// the screen stays off. The CPF never goes in the payload and no file is sent.
+// Construtor 2 (siaaRelacao.js): it plugs in here as `readRelation(file, { siaaCode, term })` and returns the payload below. The CPF never goes in the payload and no file is sent.
 //
 // POST /billets/cycles/:month/:poloId/statuses (JSON only)
 // { siaaCode: "1893", term: "2026/2", fileSha256: "<64 hex>", replace?: true,
@@ -12,7 +11,8 @@ import api from "../../services/api";
 // RGM, the mobile, the e-mail, the copy and the limit. The answer: counts, `errors: [{ line, code }]` (lines refused) and
 // `warnings: [{ line, code }]` (lines written with a remark), where `line` is the line the reader sent. Contract:
 // Shared/tecnologia/contrato_importacao_boletos.md (docs/BOLETOS.md).
-export const readRelation = null;
+// the reader (pages/Billets/siaaRelacao.js): readRelation(file, { siaaCode, term }) -> the body above, or an Error with a message for the admin
+export { readRelation } from "./siaaRelacao";
 
 export const sendRelation = async (month, poloId, payload, replace = false) => {
   const { data } = await api.post(`/billets/cycles/${month}/${poloId}/statuses`, replace ? { ...payload, replace: true } : payload);
