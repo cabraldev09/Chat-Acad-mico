@@ -2,7 +2,7 @@ name: Configurar o Chat no servidor
 
 # Ajustes no servidor sem abrir o terminal:
 #  - redefine a senha do administrador (o caminho ADMIN_RESET do bootstrap-production.js);
-#  - deixa o site entrar com e sem "www" (FRONTEND_URL);
+#  - deixa o site entrar com e sem "www", no endereço novo (ingressa.site) e no antigo (FRONTEND_URL);
 #  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste.
 # Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
 # o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
@@ -41,7 +41,8 @@ jobs:
     timeout-minutes: 15
     env:
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
-      FRONTS: "https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
+      # o primeiro é o endereço dos links que o sistema manda (e-mails, ficha, portal); o antigo continua aceito até a virada terminar
+      FRONTS: "https://ingressa.site,https://www.ingressa.site,https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Esconde os valores sensíveis do log
@@ -91,11 +92,11 @@ jobs:
           API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
           echo "API=$API" >> "$GITHUB_ENV"
           body=$(jq -n --arg e "$ADM_EMAIL" --arg p "$ADM_PASS" '{email:$e,password:$p}')
-          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://www.cruzeirodosulvirtual.app.br' -d "$body")
+          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://ingressa.site' -d "$body")
           echo "login: HTTP $code"
           [ "$code" = 200 ] || { jq -c '{error, message}' /tmp/login.json || true; exit 1; }
           TOKEN=$(jq -r .token /tmp/login.json); echo "::add-mask::$TOKEN"; echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          for o in https://www.cruzeirodosulvirtual.app.br https://cruzeirodosulvirtual.app.br; do
+          for o in https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
             echo "CORS $o -> $(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')"
           done
       - name: E-mail pelo Resend
