@@ -4,6 +4,7 @@ import { Button, Checkbox, Paper, Typography, makeStyles } from "@material-ui/co
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { promptDialog } from "../../components/ConfirmDialog";
+import { ChannelSelect } from "./Qr";
 
 // ESP-021 2B (owner, 03/12: "deve ler quantos polos tem e selecionar quais irao enviar"): the polos of the client, with the code of the SIAA
 // of each one, and which of them enter the sending of the month. Nothing is selected at first; a polo without the code stays out (with the
@@ -59,7 +60,7 @@ const MonthPolos = ({ month, onSaved }) => {
   return (
     <Paper variant="outlined" className={classes.card} data-testid="month-polos">
       <div className={classes.h}>Polos que entram no envio de {month} (semestre {data.term})</div>
-      <div className={classes.hint}>Polo não marcado não importa planilha nem PDFs e não gera nenhuma mensagem nem link.</div>
+      <div className={classes.hint}>Polo não marcado não importa planilha nem PDFs e não gera nenhuma mensagem nem link. O WhatsApp sai pelo número QR do tutor de cada aluno (padrão) ou pelo número oficial do polo, quando ele tem.</div>
       {data.polos.map((p) => (
         <div key={p.id} className={classes.line}>
           <Checkbox size="small" checked={chosen.includes(p.id)} disabled={busy || !p.siaaCode} onChange={() => toggle(p.id)} inputProps={{ "aria-label": `Enviar o polo ${p.name}` }} />
@@ -68,6 +69,7 @@ const MonthPolos = ({ month, onSaved }) => {
           {p.imported ? <span className={classes.hint}>planilha {p.imported.term} carregada</span> : <span className={classes.hint}>sem planilha</span>}
           {p.selected && <span className={classes.hint}>semestre {p.term}</span>}
           {p.selected && !p.termLocked && <Button size="small" disabled={busy} onClick={() => adjustTerm(p)}>Ajustar semestre</Button>}
+          {p.selected && <ChannelSelect month={month} polo={p} disabled={busy} onSaved={() => { load(); if (onSaved) onSaved(); }} />}
         </div>
       ))}
       <Typography component="div" className={classes.line}>

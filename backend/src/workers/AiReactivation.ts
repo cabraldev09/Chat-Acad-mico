@@ -76,6 +76,9 @@ const remind = async (row: LeadCommercial, now: number, opts: { firstMinutes: nu
   // the agent is still waiting for this lead in a conversation (not a flow that ended)
   const run = await ChatFlowRun.findOne({ where: { ticketId: ticket.id, status: "waiting" }, attributes: ["id"] });
   if (!run) return;
+  // 48 hours after a slip sent by this number to this contact, no robot writes here (ESP-021 2C, C-05; Auditor B)
+  const { recentBilletTo } = await import("../services/BilletServices/QrQueue");
+  if (await recentBilletTo(ticket.contactId, ticket.whatsappId).catch(() => true)) return;
 
   if (giveUp) {
     if (!(await claimAi(ticket.id))) return;

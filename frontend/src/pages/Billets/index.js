@@ -14,12 +14,14 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
 import MonthPolos from "./MonthPolos";
+import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
-// só lê o próprio polo. O envio aos alunos (Parte 3) não existe nesta versão: um lote aprovado fica esperando.
+// só lê o próprio polo. 2C: o lote aprovado sai pelo número QR do tutor de cada aluno, numa fila espaçada; o tutor vê só os próprios alunos.
+// O envio pelo número oficial e o e-mail (Parte 3) ainda não existem: um lote do canal oficial aprovado fica esperando.
 const useStyles = makeStyles((theme) => ({
   body: { padding: theme.spacing(2), display: "grid", gap: theme.spacing(2), minWidth: 0, overflowY: "auto", flex: 1 },
   card: { borderRadius: 16, padding: theme.spacing(2), display: "grid", gap: theme.spacing(1.25), minWidth: 0 },
@@ -44,7 +46,7 @@ const CHECK = { ok: "Conferido", conferir: "Conferir", bloqueado: "Bloqueado", s
 const NO_BILLET = { nao_existem_boletos: "Não existem boletos no SIAA", acordo_sem_2a_via: "Acordo sem 2ª via", outro: "Outro" };
 const STATUS = { rascunho: "Rascunho", aguardando: "Aguardando aprovação", aprovado: "Aprovado", recusado: "Recusado", enviando: "Enviando", concluido: "Concluído", cancelado: "Cancelado", pausado: "Pausado" };
 const KIND = { mensal: "Mensalidade", cobranca: "Em aberto", lembrete: "Lembrete" };
-const EVENT = { criado: "Criado", enviado_para_aprovacao: "Enviado para aprovação", aprovado: "Aprovado", recusado: "Recusado", voltou_para_rascunho: "Voltou para rascunho", cancelado: "Cancelado", boleto_retirado: "Aluno retirado" };
+const EVENT = { criado: "Criado", enviado_para_aprovacao: "Enviado para aprovação", aprovado: "Aprovado", recusado: "Recusado", voltou_para_rascunho: "Voltou para rascunho", cancelado: "Cancelado", boleto_retirado: "Aluno retirado", envio_iniciado: "Envio iniciado", envio_concluido: "Envio concluído" };
 const CHUNK = 40;
 
 
@@ -108,13 +110,23 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
           <>
             <div className={classes.row}>
               <Chip size="small" label={STATUS[b.status] || b.status} color={b.status === "aprovado" ? "primary" : "default"} />
-              {b.scheduledFor && <span className={classes.hint}>Envio previsto: {when(b.scheduledFor)} (o envio ainda não existe nesta versão)</span>}
+              {s.channel && <span className={classes.hint}>Canal: {CHANNEL_LABEL[s.channel] || s.channel}</span>}
+              {b.scheduledFor && <span className={classes.hint}>Envio previsto: {when(b.scheduledFor)}{s.channel === "oficial" ? " (o envio pelo número oficial ainda não existe nesta versão)" : ""}</span>}
             </div>
             <div className={classes.stats}>
               <Stat classes={classes} label="Alunos no envio" value={s.students || 0} />
               <Stat classes={classes} label="Total" value={brl(s.totalCents)} />
-              <Stat classes={classes} label="WhatsApp" value={s.whatsapp || 0} />
-              <Stat classes={classes} label="Confirmar o número antes" value={s.confirmacao || 0} />
+              {s.channel === "qr_tutor" ? (
+                <>
+                  <Stat classes={classes} label="Pelo número do tutor" value={s.qr || 0} />
+                  <Stat classes={classes} label="Sem canal no WhatsApp" value={s.semCanal || 0} />
+                </>
+              ) : (
+                <>
+                  <Stat classes={classes} label="WhatsApp" value={s.whatsapp || 0} />
+                  <Stat classes={classes} label="Confirmar o número antes" value={s.confirmacao || 0} />
+                </>
+              )}
               <Stat classes={classes} label="E-mail" value={s.email || 0} />
               <Stat classes={classes} label="Ficam de fora" value={s.leftOut || 0} />
             </div>
@@ -122,6 +134,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
               Modelo: {b.templateName || "nenhum modelo dos boletos salvo"}{s.officialNumber === false ? " · o polo não tem número oficial (WhatsApp da Meta)" : ""}{s.mailConfigured === false ? " · o e-mail do sistema não está configurado" : ""}
             </div>
             {b.decisionNote && <div className={classes.hint}>Motivo da recusa: {b.decisionNote}</div>}
+            {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
             {b.sample && b.sample.length > 0 && (
               <div style={{ display: "grid", gap: 6 }}>
                 <div className={classes.h}>Como a mensagem fica (amostra)</div>
@@ -137,7 +150,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
                       <td className={classes.cell}>{it.name || "-"}</td>
                       <td className={classes.num}>{brl(it.amountCents)}</td>
                       <td className={classes.cell}>{brDate(it.dueDate)}</td>
-                      <td className={classes.cell}>{[it.whatsapp === "whatsapp" ? "WhatsApp" : it.whatsapp === "confirmacao" ? "WhatsApp (confirmar o número)" : null, it.email ? "E-mail" : null].filter(Boolean).join(" e ") || <span className={classes.hint}>De fora: {it.reason || "sem canal"}</span>}</td>
+                      <td className={classes.cell}>{[it.whatsapp === "qr" ? "WhatsApp do tutor" : it.whatsapp === "whatsapp" ? "WhatsApp" : it.whatsapp === "confirmacao" ? "WhatsApp (confirmar o número)" : null, it.email ? "E-mail" : null].filter(Boolean).join(" e ") || <span className={classes.hint}>De fora: {it.reason || "sem canal"}</span>}</td>
                       {me.admin && b.status === "rascunho" && (
                         <td className={classes.cell}><Button size="small" disabled={busy} onClick={() => act(() => api.delete(`/billets/batches/${b.id}/items/${it.billetId}`), "Aluno retirado do lote.")}>Retirar</Button></td>
                       )}
@@ -328,7 +341,8 @@ const Billets = () => {
   const closeBatch = () => { setBatchId(null); if (new URLSearchParams(search).get("lote")) history.replace("/boletos"); };
 
   if (ovFailed === "off") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="A área de boletos está desligada." text="O administrador liga em Configurações > Boletos dos alunos." /></div></MainContainer>;
-  if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="Os boletos são da administração." text="A coordenação vê os do próprio polo; quem aprova os lotes também entra aqui." /></div></MainContainer>;
+  // the tutor (and anyone else outside the area) sees only the state of the sends of their own students
+  if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos dos meus alunos</Title></MainHeader><div className={classes.body}><MyBillets /></div></MainContainer>;
   if (ovFailed) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><ErrorState title="Não foi possível abrir os boletos." onRetry={loadOverview} /></div></MainContainer>;
   if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><Typography className={classes.hint}>Carregando...</Typography></div></MainContainer>;
 
@@ -356,6 +370,7 @@ const Billets = () => {
           <>
             {me.admin && <MonthPolos month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />}
             <RelacaoSiaaImport month={month} canEdit={!!me.admin} reloadKey={marks} onDone={refresh} />
+            {me.admin && <Senders />}
             {me.admin && (
               <Paper variant="outlined" className={classes.card}>
                 <div className={classes.h}>Importar</div>

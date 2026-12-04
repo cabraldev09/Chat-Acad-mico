@@ -127,6 +127,13 @@ class Whatsapp extends Model<Whatsapp> {
   @Column
   ownerId: number;
 
+  // C-03 (ESP-021 2C): the number read from the phone when the QR connection opened, and since when
+  @Column
+  pairedNumber: string;
+
+  @Column(DataType.DATE)
+  pairedAt: Date;
+
   // a personal number that also works as an attendance number: the AI agent answers first instead of the conversation going to the owner
   @Default(false)
   @Column

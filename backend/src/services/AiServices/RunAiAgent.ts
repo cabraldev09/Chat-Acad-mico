@@ -696,13 +696,17 @@ export const resumeContextOf = async (ticket: Ticket, summary?: string | null): 
 export const loadHistory = async (ticket: Ticket, limit: number): Promise<ChatTurn[]> => {
   const rows = await Message.findAll({
     // a voice note may have no body at all: it counts by its file
-    where: { ticketId: ticket.id, isDeleted: false, [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
+    // a slip (ESP-021, criterion 20) never enters the context of the AI
+    where: { ticketId: ticket.id, isDeleted: false, financeBilletId: null, [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
     order: [["createdAt", "DESC"]],
     limit
   });
+  // nor do the student's answers in the 48 hours after a slip of the tutor's number (ESP-021 2C, P-03)
+  const { billetQuietWindows, inBilletQuiet } = await import("../BilletServices/Conversation");
+  const quiet = await billetQuietWindows(ticket.contactId, ticket.whatsappId).catch(() => []);
   const turns: ChatTurn[] = [];
   let prevAt = 0;
-  for (const m of rows.reverse()) {
+  for (const m of rows.reverse().filter(r => !inBilletQuiet(quiet, r))) {
     const role = m.fromMe ? "assistant" : "user";
     // a file message is shown by what it is, never by its file name; one message is cut so a pasted wall of text cannot fill the prompt
     const contactName = String(ticket.contact?.name || "").trim();
