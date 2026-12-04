@@ -539,6 +539,33 @@ let backend;
       r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
     });
+    await test("QA-B01/B03: lote só de alunos sem canal recusa com o motivo real; a lista dos polos conta o rascunho", async () => {
+      // S5: no opt-in and no e-mail; a charge of its own makes a batch where nobody has a way to receive it
+      let r = await http.post(`${cycleA}/charges`, { studentId: S5, amountCents: 12000, dueDate: "2027-02-12" }, as(dono));
+      assert(r.status === 200, `charge: ${show(r)}`);
+      const chargeId = r.data.id;
+      r = await upload(`/billets/items/${chargeId}/pdf`, [["s5.pdf", slip("10040004", "120,00", "12/02/2027")]], dono);
+      assert(r.status === 200, `charge pdf: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "cobranca" }, as(dono));
+      assert(r.status === 201, `batch: ${show(r)}`);
+      const id = r.data.id;
+      // the charge of S3 (e-mail) from the cancelled batch comes along: taken out, only S5 stays
+      let b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      for (const it of b.items.filter(x => x.studentId !== S5)) {
+        // eslint-disable-next-line no-await-in-loop
+        assert((await http.delete(`/billets/batches/${id}/items/${it.billetId}`, as(admin))).status === 200, "take a student out");
+      }
+      b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      assert(b.items.length === 1 && b.summary.students === 0 && b.summary.leftOut === 1, `summary: ${JSON.stringify(b.summary)}`);
+      r = await http.post(`/billets/batches/${id}/submit`, {}, as(dono));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BATCH_NO_CHANNEL", `no channel: ${show(r)}`);
+      assert((await http.get(`/billets/batches/${id}`, as(admin))).data.status === "rascunho", "the refused batch left the draft");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloA).draftBatches === 1 && r.data.polos.find(p => p.id === poloB).draftBatches === 0, `drafts: ${show(r)}`);
+      assert((await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin))).status === 200, "cancel");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === poloA).draftBatches === 0, `a cancelled batch counts as a draft: ${show(r)}`);
+    });
     await test("G-02 (B): boleto com o PDF já apagado: a importação recusa; só o administrador reabre anexando um PDF novo, com registro de quem e quando", async () => {
       const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));
       const charge = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca' AND "cycleId" = (SELECT "cycleId" FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal')`));
