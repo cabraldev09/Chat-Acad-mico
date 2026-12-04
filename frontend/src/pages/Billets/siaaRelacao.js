@@ -240,7 +240,7 @@ export const readRelation = async (file, { siaaCode, term } = {}) => {
 
 // ---- many files and the polos of the client
 
-// Puts the files read (readRelacao) against the polos of the month (GET /billets/months/:month/polos: id, name, siaaCode, selected, imported)
+// Puts the files read (readRelacao) against the polos of the month (GET /billets/months/:month/polos: id, name, siaaCode, selected, term, imported)
 // and the marks of the admin. A file is imported only when: its polo is a polo of THIS client, with a SIAA code; that polo is marked; the
 // semester is the cycle's; it has students; it was not imported yet; and it is the only file of that polo (an identical copy, like the
 // "- Copia.xlsx" of the remote Excel, is dropped with a notice; two different files of the same polo import neither).
@@ -257,7 +257,9 @@ export const planImport = ({ files = [], polos = [], selectedPoloIds = [], term 
     if (!f.ok) { notices.push({ fileName: f.fileName, code: f.error.code, message: f.error.message, line: f.error.line }); return; }
     const polo = byCode.get(f.siaaCode);
     if (!polo) { notices.push({ fileName: f.fileName, code: "other_client_polo", message: "A planilha é de um polo que não é deste cliente: não será importada." }); return; }
-    if (term && f.term !== term) { notices.push({ fileName: f.fileName, poloId: polo.id, code: "other_term", message: `A planilha é do semestre ${f.term}, e o ciclo é de ${term}: não será importada.` }); return; }
+    // the semester of the cycle of THIS polo (the admin may set the previous one while nothing was imported), else the month's
+    const want = polo.term || term;
+    if (want && f.term !== want) { notices.push({ fileName: f.fileName, poloId: polo.id, code: "other_term", message: `A planilha é do semestre ${f.term}, e o ciclo do polo ${polo.name} é de ${want}: não será importada.` }); return; }
     if (f.rows.length === 0) { notices.push({ fileName: f.fileName, poloId: polo.id, code: "no_students", message: "A planilha não tem nenhum aluno (0 alunos): nada a importar." }); return; }
     if (wasImported(polo, f)) { notices.push({ fileName: f.fileName, poloId: polo.id, code: "already_imported", message: `O polo ${polo.name} já tem a relação deste semestre importada no mês: repetida, não será importada. Para substituir, use "Relação do SIAA" no polo.` }); return; }
     const list = perPolo.get(String(polo.id)) || [];

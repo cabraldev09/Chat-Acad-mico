@@ -185,6 +185,12 @@ describe("vários polos: a seleção do cliente", () => {
     plan = planImport({ files: [b1, h], polos: OITO, selectedPoloIds: [2], term: "2026/2" });
     expect(plan.uploads.map(u => [u.poloId, u.body.term])).toEqual([[2, "2026/2"]]);
     expect(plan.notices.filter(n => n.code === "other_term")).toHaveLength(1);
+    // the semester is the one of the cycle of EACH polo: a polo set to 2026/1 takes the 2026/1 spreadsheet, and refuses the 2026/2 one
+    plan = planImport({ files: [b1], polos: OITO.map(p => (p.id === 2 ? { ...p, term: "2026/1" } : p)), selectedPoloIds: [2], term: "2026/2" });
+    expect(plan.uploads.map(u => [u.poloId, u.body.term])).toEqual([[2, "2026/1"]]);
+    plan = planImport({ files: [h], polos: OITO.map(p => (p.id === 2 ? { ...p, term: "2026/1" } : p)), selectedPoloIds: [2], term: "2026/2" });
+    expect(plan.uploads).toHaveLength(0);
+    expect(plan.notices.map(n => n.code)).toEqual(["other_term", "polo_without_siaa_code"]);
     // already imported in the cycle (same SHA or same polo + semester)
     plan = planImport({ files: [a], polos: OITO.map(p => (p.id === 1 ? { ...p, imported: { term: "2026/2", fileSha256: "x" } } : p)), selectedPoloIds: [1], term: "2026/2" });
     expect(plan.uploads).toHaveLength(0);
