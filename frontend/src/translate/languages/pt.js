@@ -579,6 +579,7 @@ const messages = {
         ERR_TRIGGER_DATETIME_DATE: "Informe o dia em que o gatilho vai rodar.",
         ERR_TRIGGER_DATETIME_WEEKDAYS: "Escolha pelo menos um dia da semana.",
         ERR_TRIGGER_DATETIME_AUDIENCE: "Escolha a etapa ou a etiqueta dos leads que vão receber o fluxo.",
+        ERR_FLOW_OUTBOUND_ADMIN_ONLY: "Só o administrador cria ou muda um envio para endereço fora do CRM (webhook ou ferramenta externa). Os endereços que ele já pôs continuam.",
         ERR_FLOW_HAS_ERRORS: "O fluxo tem erros. Corrija os pontos marcados em vermelho antes de publicar.",
         ERR_FUNNEL_STAGE_TYPE: "Essa coluna não serve para essa etapa: a etapa Matriculado usa uma coluna de ganho e Sem interesse usa uma coluna de perda; as demais usam colunas abertas.",
         ERR_FUNNEL_STAGE_REPEATED: "Uma mesma coluna do CRM não pode ser usada em duas etapas do funil.",
