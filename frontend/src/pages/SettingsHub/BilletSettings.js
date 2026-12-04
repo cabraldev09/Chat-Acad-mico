@@ -1,0 +1,169 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Button, FormControlLabel, Switch, TextField, Typography } from "@material-ui/core";
+import { toast } from "react-toastify";
+
+import api from "../../services/api";
+import toastError from "../../errors/toastError";
+import { ErrorState } from "../../components/ui";
+import { confirmDialog } from "../../components/ConfirmDialog";
+import { SetCard, Fields, Fold, SaveBar } from "./ui";
+
+// Configurações > Boletos (ESP-021, só o administrador). Tudo começa desligado. Aqui ficam a chave da área, as situações do SIAA
+// que contam como aluno ativo, como ler os PDFs, os modelos da Meta dos boletos, o termo de aceite da ficha e o registro do
+// opt-in dos alunos atuais pela matrícula. O envio em si (Parte 3) ainda não existe nesta versão.
+const hint = { fontSize: 12.5, opacity: 0.75 };
+const KIND_LABEL = { mensal: "Boleto do mês", lembrete: "Lembrete no vencimento", cobranca: "Mensalidade em aberto", confirmacao: "Confirmação do número" };
+
+const Toggle = ({ label, checked, onChange, disabled }) => (
+  <FormControlLabel style={{ margin: 0 }} control={<Switch color="primary" checked={!!checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />} label={label} />
+);
+
+export default function BilletSettings() {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [statuses, setStatuses] = useState("");
+  const [rules, setRules] = useState({ rgm: "", amount: "", due: "" });
+  const [names, setNames] = useState({});
+  const [term, setTerm] = useState({ version: "", text: "" });
+  const [docRef, setDocRef] = useState("");
+  const [codes, setCodes] = useState({});
+
+  const fill = (d) => {
+    setData(d);
+    setStatuses((d.activeStatuses || []).join("\n"));
+    setRules(d.parseRules || { rgm: "", amount: "", due: "" });
+    setNames(Object.fromEntries(Object.keys(d.templateKinds || {}).map((k) => [k, (d.templates && d.templates[k] && d.templates[k].name) || ""])));
+    setTerm({ version: d.financeTerm && !d.financeTerm.draft ? d.financeTerm.version : "", text: (d.financeTerm && d.financeTerm.text) || "" });
+    setDocRef((cur) => cur || d.currentStudentsDoc || "");
+    setCodes(Object.fromEntries((d.polos || []).map((p) => [p.id, p.siaaCode || ""])));
+  };
+  const load = useCallback(() => {
+    setFailed(false);
+    api.get("/billet-settings").then(({ data: d }) => fill(d)).catch((e) => { toastError(e); setFailed(true); });
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const put = async (body, ok) => {
+    setBusy(true);
+    try { const { data: d } = await api.put("/billet-settings", body); fill(d); if (ok) toast.success(ok); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const setSwitch = async (key, on, ask) => {
+    if (on && ask && !(await confirmDialog(ask))) return;
+    put({ switches: { [key]: on } }, "Salvo.");
+  };
+
+  if (failed) return <ErrorState title="Não foi possível carregar os boletos." text="Nada foi alterado. Tente de novo." onRetry={load} />;
+  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+
+  const sw = data.switches || {};
+  const statusesDirty = statuses.split("\n").map((s) => s.trim()).filter(Boolean).join("|") !== (data.activeStatuses || []).join("|");
+  const rulesDirty = ["rgm", "amount", "due"].some((k) => (rules[k] || "") !== ((data.parseRules || {})[k] || ""));
+  const namesDirty = Object.keys(data.templateKinds || {}).some((k) => (names[k] || "") !== ((data.templates && data.templates[k] && data.templates[k].name) || ""));
+  const termDirty = !!term.version.trim() && (term.version.trim() !== data.financeTerm.version || term.text.trim() !== data.financeTerm.text);
+
+  const codesDirty = (data.polos || []).some((p) => (codes[p.id] || "") !== (p.siaaCode || ""));
+  const saveCodes = async () => {
+    setBusy(true);
+    try { const { data: d } = await api.put("/billet-settings/polo-codes", { codes }); fill(d); toast.success("Códigos salvos."); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const saveTemplates = async () => {
+    setBusy(true);
+    try { await api.put("/billet-settings/templates", { templates: names }); toast.success("Modelos dos boletos conferidos e salvos."); load(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const saveTerm = async () => {
+    if (/^rascunho/i.test(term.version.trim())) { toast.error("A versão do termo aprovado não pode começar com “rascunho”."); return; }
+    if (!(await confirmDialog({ title: `Salvar o termo versão ${term.version.trim()}?`, message: "Use só o texto que o dono aprovou. Uma versão salva não muda: para trocar o texto, salve uma versão nova.", confirmText: "Salvar termo" }))) return;
+    setBusy(true);
+    try { await api.post("/billet-settings/consent-term", { version: term.version.trim(), text: term.text.trim() }); toast.success("Termo salvo."); load(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const registerCurrent = async () => {
+    setBusy(true);
+    try {
+      const { data: c } = await api.post("/billet-settings/current-students-opt-in", { confirm: false });
+      if (!c.count) { toast.info("Nenhum aluno atual sem opt-in."); return; }
+      const ok = await confirmDialog({
+        title: `Registrar o opt-in de ${c.count} aluno(s)?`,
+        message: `Vale para os alunos matriculados que ainda não têm opt-in nem o retiraram. A data é a da matrícula (ou a de hoje, se não houver). Documento: ${docRef.trim() || data.currentStudentsDoc}. Quem retirou o opt-in não é alterado.`,
+        confirmText: "Registrar",
+      });
+      if (!ok) return;
+      const { data: r } = await api.post("/billet-settings/current-students-opt-in", { confirm: true, expected: c.count, docRef: docRef.trim() || data.currentStudentsDoc });
+      toast.success(`Opt-in registrado para ${r.registered} aluno(s).`);
+      load();
+    } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+      <SetCard title="Área de boletos" sub="Liga a tela Boletos no menu: importar a situação dos alunos e os PDFs, conferir e montar os lotes para a aprovação. O envio aos alunos ainda não existe nesta versão.">
+        <Toggle label={sw.billets_enabled ? "Ligada" : "Desligada"} checked={sw.billets_enabled} disabled={busy}
+          onChange={(on) => setSwitch("billets_enabled", on, { title: "Ligar a área de boletos?", message: "A administração e a coordenação passam a ver a tela Boletos. Nada é enviado aos alunos.", confirmText: "Ligar" })} />
+        <div style={hint}>Aprovadores configurados no servidor: {data.approvers}{data.approvers ? "" : " (sem aprovador, nenhum lote pode ser enviado para aprovação)"}. {data.iAmApprover ? "Você é um dos aprovadores." : ""}</div>
+      </SetCard>
+
+      <SetCard title="Código de cada polo no SIAA" sub="O número que aparece no título da relação de alunos do SIAA (WACDREL19), por exemplo “Polo: 1893 - ...”. A importação confere a planilha contra este código: a de outro polo é recusada inteira.">
+        {(data.polos || []).length === 0 ? <div style={hint}>Nenhum polo ativo.</div> : (
+          <Fields>
+            {data.polos.map((p) => (
+              <TextField key={p.id} id={`siaa-polo-${p.id}`} variant="outlined" size="small" label={p.name} value={codes[p.id] || ""} disabled={busy} inputProps={{ inputMode: "numeric", maxLength: 10 }}
+                onChange={(e) => { const v = e.target.value.replace(/\D/g, ""); setCodes((c) => ({ ...c, [p.id]: v })); }} />
+            ))}
+          </Fields>
+        )}
+        <SaveBar dirty={codesDirty} busy={busy} onSave={saveCodes} onDiscard={() => fill(data)} />
+      </SetCard>
+
+      <SetCard title="Aluno ativo" sub="As situações do SIAA que contam como aluno ativo, uma por linha: o código (“0”) ou o texto (“Em Curso”). Maiúsculas e acentos não importam. Padrão: só o código 0 (Em Curso). Só aluno ativo entra num lote.">
+        <TextField variant="outlined" size="small" multiline minRows={3} value={statuses} onChange={(e) => setStatuses(e.target.value)} disabled={busy} label="Situações ativas" />
+        <SaveBar dirty={statusesDirty} busy={busy} onDiscard={() => setStatuses((data.activeStatuses || []).join("\n"))}
+          onSave={() => put({ activeStatuses: statuses.split("\n").map((s) => s.trim()).filter(Boolean) }, "Situações salvas.")} />
+      </SetCard>
+
+      <SetCard title="Leitura dos PDFs" sub="Como o sistema acha o RGM, o valor e o vencimento no texto do boleto. Mude só se os boletos chegarem como “conferir” por campo faltando.">
+        <Fold label="Regras de leitura">
+          <Fields>
+            <TextField variant="outlined" size="small" label="RGM" value={rules.rgm} onChange={(e) => { const v = e.target.value; setRules((r) => ({ ...r, rgm: v })); }} disabled={busy} />
+            <TextField variant="outlined" size="small" label="Valor" value={rules.amount} onChange={(e) => { const v = e.target.value; setRules((r) => ({ ...r, amount: v })); }} disabled={busy} />
+            <TextField variant="outlined" size="small" label="Vencimento" value={rules.due} onChange={(e) => { const v = e.target.value; setRules((r) => ({ ...r, due: v })); }} disabled={busy} />
+          </Fields>
+          <SaveBar dirty={rulesDirty} busy={busy} onDiscard={() => setRules(data.parseRules)} onSave={() => put({ parseRules: rules }, "Regras salvas.")}>
+            <Button size="small" disabled={busy} onClick={() => setRules(data.defaultParseRules)}>Voltar ao padrão</Button>
+          </SaveBar>
+        </Fold>
+      </SetCard>
+
+      <SetCard title="Modelos da Meta dos boletos" sub="O nome de cada modelo aprovado na Meta. Ao salvar, o sistema confere: aprovado, categoria Utilidade, número de variáveis, PDF no cabeçalho e enviado pelo administrador neste CRM com o texto aprovado pelo dono. Os modelos são criados em Modelos da Meta.">
+        <Fields>
+          {Object.keys(data.templateKinds || {}).map((k) => (
+            <TextField key={k} variant="outlined" size="small" label={KIND_LABEL[k] || k} placeholder={data.templateKinds[k].suggested} value={names[k] || ""} disabled={busy}
+              onChange={(e) => { const v = e.target.value; setNames((cur) => ({ ...cur, [k]: v })); }}
+              helperText={data.templates && data.templates[k] ? `Conferido em ${new Date(data.templates[k].checkedAt).toLocaleDateString("pt-BR")}` : "Não definido"} />
+          ))}
+        </Fields>
+        <SaveBar dirty={namesDirty} busy={busy} onSave={saveTemplates} onDiscard={() => fill(data)} label="Conferir e salvar" />
+        <Toggle label={sw.billets_templates_enabled ? "Envio dos modelos dos boletos liberado" : "Envio dos modelos dos boletos travado"} checked={sw.billets_templates_enabled} disabled={busy}
+          onChange={(on) => setSwitch("billets_templates_enabled", on, { title: "Liberar os modelos dos boletos?", message: "Libera só os modelos salvos acima, e só quando houver um envio aprovado. Os outros modelos continuam travados.", confirmText: "Liberar" })} />
+      </SetCard>
+
+      <SetCard title="Termo de aceite na ficha" sub="O texto que a pessoa marca na ficha de matrícula para receber os boletos por WhatsApp e e-mail. Separado do aceite dos dados (LGPD).">
+        {data.financeTerm.draft && <div style={hint}>O termo atual é o rascunho do sistema ({data.financeTerm.version}). Ele não vai para a ficha: salve a versão com o texto que o dono aprovou.</div>}
+        <Fields>
+          <TextField variant="outlined" size="small" label="Versão" placeholder="Ex.: 1" value={term.version} disabled={busy} onChange={(e) => { const v = e.target.value; setTerm((t) => ({ ...t, version: v })); }} />
+        </Fields>
+        <TextField variant="outlined" size="small" multiline minRows={3} label="Texto do termo" value={term.text} disabled={busy} onChange={(e) => { const v = e.target.value; setTerm((t) => ({ ...t, text: v })); }} />
+        <SaveBar dirty={termDirty} busy={busy} onSave={saveTerm} label="Salvar termo" note={!term.version.trim() ? "Informe a versão para salvar." : undefined} />
+        <Toggle label={sw.finance_consent_in_form ? "Aparece na ficha" : "Não aparece na ficha"} checked={sw.finance_consent_in_form} disabled={busy || data.financeTerm.draft}
+          onChange={(on) => setSwitch("finance_consent_in_form", on, { title: "Mostrar o termo na ficha?", message: `A ficha passa a pedir o aceite da versão ${data.financeTerm.version} para ser enviada.`, confirmText: "Mostrar" })} />
+      </SetCard>
+
+      <SetCard title="Opt-in dos alunos atuais" sub="O dono confirmou que o aceite dos alunos já matriculados está no contrato de matrícula. Esta ação registra o opt-in de todos de uma vez, com a origem e o documento.">
+        <div style={hint}>Alunos atuais sem opt-in: {data.currentStudentsWithoutOptIn}</div>
+        <Fields>
+          <TextField variant="outlined" size="small" label="Documento" value={docRef} disabled={busy} onChange={(e) => setDocRef(e.target.value)} />
+        </Fields>
+        <div><Button variant="outlined" disabled={busy || !data.currentStudentsWithoutOptIn} onClick={registerCurrent}>Registrar opt-in pela matrícula</Button></div>
+      </SetCard>
+    </div>
+  );
+}

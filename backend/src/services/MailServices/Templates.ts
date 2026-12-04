@@ -149,6 +149,19 @@ export const staffWelcomeMail = (name: string, roleLabel: string, email: string,
     reason: "Você recebeu este e-mail porque uma conta foi criada com o seu endereço."
   });
 
+// ESP-021: a batch of slips waits for the approver. Only the polo, the month, how many students and the total: no name, no PDF.
+export const billetApprovalMail = (name: string, polo: string, month: string, students: number, total: string, link: string): MailBody =>
+  build(`Lote de boletos do polo ${polo} (${month}) aguardando aprovação`, {
+    preheader: `${students} aluno(s), ${total}. Nada é enviado antes da sua aprovação.`,
+    area: "Chat Acadêmico",
+    title: "Lote de boletos aguardando aprovação",
+    name,
+    paragraphs: [`O lote de boletos do polo ${polo} (${month}) está pronto e aguarda a sua aprovação.`, "Abra o lote no CRM para ver a amostra das mensagens e aprovar ou recusar. Nada é enviado antes da aprovação."],
+    facts: [["Polo", polo], ["Mês", month], ["Alunos", String(students)], ["Total", total]],
+    button: { label: "Abrir o lote", link },
+    reason: "Você recebeu este e-mail porque está na lista de quem aprova os lotes de boletos."
+  });
+
 export const testMail = (): MailBody =>
   build("Chat Acadêmico: e-mail de teste", {
     preheader: "O envio de e-mails do sistema está funcionando.",
@@ -289,5 +302,6 @@ export const MAIL_CATALOG: MailTemplateInfo[] = [
   { key: "follow-up", title: "Retorno de matrícula (24 h)", audience: "Equipe", trigger: "Quando o resultado de uma análise curricular continua sem resposta 24 h depois da entrega; repete nos dias úteis, de manhã e à tarde.", automatic: true, build: () => followUpMail("Maria Souza", [{ id: 1, student: "Raimunda Exemplo", course: "CST em Gestão Pública", businessDays: 1 }, { id: 2, student: "João Pereira", course: "Pedagogia (Licenciatura)", businessDays: 3 }], SAMPLE_LINK) },
   { key: "affiliate-welcome", title: "Boas-vindas ao afiliado", audience: "Afiliado", trigger: "Enviado manualmente pelo botão “Enviar acesso por e-mail” do afiliado.", automatic: false, build: () => affiliateWelcomeMail("Carlos Lima", SAMPLE_LINK) },
   { key: "affiliate-referral", title: "Nova indicação de afiliado", audience: "Consultor e administração", trigger: "Quando um afiliado indica alguém pela Central do Afiliado ou pelo link de indicação.", automatic: true, build: () => affiliateReferralMail("Maria Souza", { affiliate: "Carlos Lima", person: "Ana Pereira", phone: "+55 (69) 99999-0000", course: "Pedagogia (Licenciatura)", consultant: "Maria Souza", alreadyKnown: false }, SAMPLE_LINK, true) },
+  { key: "billet-approval", title: "Lote de boletos aguardando aprovação", audience: "Aprovador dos boletos", trigger: "Quando o administrador envia um lote de boletos para aprovação (área Boletos). Só contagens e o total, sem nomes.", automatic: true, build: () => billetApprovalMail("Maria Souza", "Centro", "janeiro de 2027", 120, "R$ 23.880,00", SAMPLE_LINK) },
   { key: "mail-test", title: "E-mail de teste", audience: "Administração", trigger: "Botão “Enviar e-mail de teste” em Configurações > E-mail.", automatic: false, build: () => testMail() }
 ];

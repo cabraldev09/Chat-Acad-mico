@@ -1,0 +1,165 @@
+import React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { ThemeProvider, createTheme } from "@material-ui/core/styles";
+
+vi.mock("../services/api", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
+vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
+vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(true)), promptDialog: vi.fn(() => Promise.resolve("motivo do teste")) }));
+
+import api from "../services/api";
+import { AuthContext } from "../context/Auth/AuthContext";
+import Billets from "../pages/Billets";
+import { csvCell, toCsv, relationSummary } from "../pages/Billets/relation";
+import BilletSettings from "../pages/SettingsHub/BilletSettings";
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+// ESP-021: example data only (fictitious names and numbers)
+const overview = (me) => ({ polos: [{ id: 1, name: "Polo Exemplo", code: "PX" }], me, batches: [] });
+const cycle = {
+  cycle: { id: 3, month: "2027-02", poloId: 1, status: "aberto", statusImportedAt: "2027-02-01T12:00:00Z" },
+  counts: { students: 1, active: 1, ok: 1, conferir: 0, bloqueado: 0, semBoleto: 0, semContato: 0, semSituacao: 0, cobrancas: 0, totalCents: 19900 },
+  students: [{ id: 9, name: "Aluno Exemplo", rgm: "123", active: true, siaaStatus: "Matriculado", adjusted: false, hasWhatsapp: true, hasEmail: true, talkedBefore: true, optOut: false, optIn: true, optInSource: "matricula" }],
+  billets: [{ id: 21, studentId: 9, kind: "mensal", check: "ok", reason: null, rgm: "123", amountCents: 19900, dueDate: "2027-02-10", hasPdf: true, confirmed: false, charged: false }],
+  pending: [],
+  batches: [{ id: 5, kind: "mensal", status: "aguardando", students: 1, totalCents: 19900 }],
+};
+const batch = {
+  id: 5, kind: "mensal", status: "aguardando", poloId: 1, polo: "Polo Exemplo", month: "2027-02", monthName: "fevereiro de 2027",
+  summary: { students: 1, totalCents: 19900, whatsapp: 1, confirmacao: 0, email: 1, leftOut: 0, officialNumber: true, mailConfigured: true },
+  templateName: "boleto_mensalidade_v1", items: [{ billetId: 21, studentId: 9, name: "Aluno Exemplo", amountCents: 19900, dueDate: "2027-02-10", whatsapp: "whatsapp", email: true, reason: null }],
+  sample: [], history: [{ action: "criado", at: "2027-02-01T12:00:00Z", by: "Admin" }],
+};
+const routeGets = (me) => (url) => {
+  if (url === "/billets") return Promise.resolve({ data: overview(me) });
+  if (url.startsWith("/billets/cycles/")) return Promise.resolve({ data: cycle });
+  if (url === "/billets/batches/5") return Promise.resolve({ data: batch });
+  return Promise.reject(new Error(`não esperado: ${url}`));
+};
+const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 } });
+const mount = (path = "/boletos") => render(<ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}><MemoryRouter initialEntries={[path]}><Billets /></MemoryRouter></AuthContext.Provider></ThemeProvider>);
+
+describe("CSV exportado e resumo da importação", () => {
+  it("célula que começa com = + - @ sai com aspas simples antes (U-06)", () => {
+    expect(csvCell("=1+1")).toBe("'=1+1");
+    expect(csvCell("+5511900000001")).toBe("'+5511900000001");
+    expect(csvCell("-2")).toBe("'-2");
+    expect(csvCell("@x")).toBe("'@x");
+    expect(csvCell("Aluno; Teste")).toBe('"Aluno; Teste"');
+    expect(csvCell(null)).toBe("");
+    expect(toCsv([["a", "=b"]])).toBe("\uFEFFa;'=b\r\n");
+  });
+  it("o resumo só tem contagens e números de linha", () => {
+    const text = relationSummary({ read: 11, active: 9, created: 9, updated: 2, invalidPhone: 2, noEmail: 1, ignored: 1, divergences: [{ line: 13, field: "celular" }] });
+    expect(text).toBe("11 aluno(s) lido(s) · 9 ativo(s) · 9 novo(s) no CRM · 2 atualizado(s) · 2 celular(es) inválido(s) · 1 sem e-mail · 1 linha(s) ignorada(s) · 1 divergência(s) de contato (linhas 13)");
+  });
+});
+
+describe("tela Boletos", () => {
+  it("área desligada: explica onde ligar", async () => {
+    api.get.mockRejectedValue({ response: { status: 404, data: {} } });
+    mount();
+    await waitFor(() => expect(screen.getByText("A área de boletos está desligada.")).toBeTruthy());
+  });
+
+  it("coordenação só lê: sem importar, sem ajustar, sem opt-in, sem montar lote", async () => {
+    api.get.mockImplementation(routeGets({ admin: false, approver: false, coordination: true }));
+    mount();
+    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
+    expect(screen.queryByText("PDFs dos boletos")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ajustar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Opt-in" })).toBeNull();
+    expect(screen.queryByText("Montar lote do mês")).toBeNull();
+    expect(screen.getByRole("button", { name: "PDF" })).toBeTruthy();
+  });
+
+  it("administrador vê a importação e as ações dos alunos", async () => {
+    api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
+    mount();
+    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
+    expect(screen.getByText("PDFs dos boletos")).toBeTruthy();
+    // the reader of the spreadsheet (Construtor 2) is not here yet: the button stays off and says why
+    expect(screen.getByRole("button", { name: "Relação do SIAA" }).disabled).toBe(true);
+    expect(screen.getByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeTruthy();
+    expect(screen.getByText("Ajustar")).toBeTruthy();
+    expect(screen.getByText("Retirar opt-in")).toBeTruthy();
+  });
+
+  it("o administrador que não é aprovador não aprova; o aprovador aprova o lote aberto pelo link", async () => {
+    api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
+    mount("/boletos?lote=5");
+    await waitFor(() => expect(screen.getByText(/Lote 5: Mensalidade de fevereiro de 2027/)).toBeTruthy());
+    expect(screen.queryByText("Aprovar")).toBeNull();
+    cleanup();
+
+    api.get.mockImplementation(routeGets({ admin: false, approver: true, coordination: false }));
+    api.post.mockResolvedValue({ data: { ok: true } });
+    mount("/boletos?lote=5");
+    await waitFor(() => expect(screen.getByText("Aprovar")).toBeTruthy());
+    fireEvent.click(screen.getByText("Aprovar"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/billets/batches/5/decision", { approve: true }));
+  });
+
+  it("recusar pede o motivo e o envia", async () => {
+    api.get.mockImplementation(routeGets({ admin: false, approver: true, coordination: false }));
+    api.post.mockResolvedValue({ data: { ok: true } });
+    mount("/boletos?lote=5");
+    await waitFor(() => expect(screen.getByText("Recusar")).toBeTruthy());
+    fireEvent.click(screen.getByText("Recusar"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/billets/batches/5/decision", { approve: false, note: "motivo do teste" }));
+  });
+});
+
+describe("Configurações > Boletos dos alunos", () => {
+  it("o código do polo no SIAA aceita só números e é salvo", async () => {
+    api.get.mockResolvedValue({ data: settings });
+    api.put.mockResolvedValue({ data: { ...settings, polos: [{ id: 1, name: "Polo Exemplo", siaaCode: "1893" }] } });
+    render(<BilletSettings />);
+    await waitFor(() => expect(screen.getByLabelText("Polo Exemplo")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Polo Exemplo"), { target: { value: "18a93" } });
+    expect(screen.getByLabelText("Polo Exemplo").value).toBe("1893");
+    fireEvent.click(screen.getAllByText("Salvar")[0]);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/billet-settings/polo-codes", { codes: { 1: "1893" } }));
+  });
+
+  const settings = {
+    switches: { billets_enabled: false, billets_templates_enabled: false, finance_consent_in_form: false, billets_qr_fallback: false },
+    activeStatuses: ["matriculado"], parseRules: { rgm: "a", amount: "b", due: "c" }, defaultParseRules: { rgm: "a", amount: "b", due: "c" },
+    templates: {}, templateKinds: { mensal: { suggested: "boleto_mensalidade_v1", header: "DOCUMENT", params: 5 } }, templateDrafts: {},
+    approvers: 1, iAmApprover: false, financeTerm: { version: "rascunho-1", text: "Texto do rascunho do termo de aceite.", draft: true },
+    currentStudentsWithoutOptIn: 12, currentStudentsDoc: "contrato de matrícula", defaultActiveStatuses: ["0"],
+    polos: [{ id: 1, name: "Polo Exemplo", siaaCode: "" }],
+  };
+
+  it("o termo em rascunho não pode ir para a ficha", async () => {
+    api.get.mockResolvedValue({ data: settings });
+    render(<BilletSettings />);
+    await waitFor(() => expect(screen.getByText("Não aparece na ficha")).toBeTruthy());
+    const box = screen.getByText("Não aparece na ficha").closest("label").querySelector("input");
+    expect(box.disabled).toBe(true);
+  });
+
+  it("opt-in dos alunos atuais: conta primeiro, confirma com o número visto e o documento “contrato de matrícula”", async () => {
+    api.get.mockResolvedValue({ data: settings });
+    api.post.mockImplementation((url, body) => Promise.resolve({ data: body.confirm ? { registered: 12 } : { count: 12 } }));
+    render(<BilletSettings />);
+    await waitFor(() => expect(screen.getByText("Registrar opt-in pela matrícula")).toBeTruthy());
+    expect(screen.getByDisplayValue("contrato de matrícula")).toBeTruthy();
+    fireEvent.click(screen.getByText("Registrar opt-in pela matrícula"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/billet-settings/current-students-opt-in", { confirm: true, expected: 12, docRef: "contrato de matrícula" }));
+    expect(api.post.mock.calls[0]).toEqual(["/billet-settings/current-students-opt-in", { confirm: false }]);
+  });
+});
+
+describe("tela Boletos para quem não lê", () => {
+  it("403: aviso na página, sem erro", async () => {
+    const toastError = (await import("../errors/toastError")).default;
+    api.get.mockRejectedValue({ response: { status: 403, data: {} } });
+    mount();
+    await waitFor(() => expect(screen.getByText("Os boletos são da administração.")).toBeTruthy());
+    expect(toastError).not.toHaveBeenCalled();
+  });
+});

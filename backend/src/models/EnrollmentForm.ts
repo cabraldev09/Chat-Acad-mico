@@ -30,6 +30,17 @@ class EnrollmentForm extends Model<EnrollmentForm> {
   @Column(DataType.DATE)
   consentAt: Date;
 
+  // ESP-021: the financial consent (slips and financial notices by WhatsApp and e-mail), separate from consentAt (the use of the data):
+  // when, the version of the term and the hash of the text shown (the text itself stays in ConsentTerms)
+  @Column(DataType.DATE)
+  financeCommsConsentAt: Date;
+
+  @Column
+  financeCommsTermVersion: string;
+
+  @Column
+  financeCommsTermHash: string;
+
   @Column(DataType.DATE)
   submittedAt: Date;
 

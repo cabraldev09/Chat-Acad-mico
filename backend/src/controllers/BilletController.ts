@@ -1,0 +1,328 @@
+import fs from "fs";
+import { Request, Response } from "express";
+import { Op } from "sequelize";
+
+import AppError from "../errors/AppError";
+import Billet from "../models/Billet";
+import BilletBatch from "../models/BilletBatch";
+import BilletCycle from "../models/BilletCycle";
+import Polo from "../models/Polo";
+import Student from "../models/Student";
+import User from "../models/User";
+import { assertPolo, callerIsApprover, readablePolos } from "../services/BilletServices/Access";
+import * as Batch from "../services/BilletServices/Batch";
+import * as Cycle from "../services/BilletServices/Cycle";
+import * as OptIn from "../services/BilletServices/OptIn";
+import * as Relation from "../services/BilletServices/Relation";
+import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
+import * as Settings from "../services/BilletServices/Settings";
+import * as Templates from "../services/BilletServices/Templates";
+import { roleOf } from "../helpers/Roles";
+
+// Área "Boletos" (ESP-021): the routes are in routes/billetRoutes.ts with their guards; here every id is checked against the polos the caller
+// reads (another polo = 404). Nothing here sends a message: a batch is only made, sent for approval and decided.
+const uid = (req: Request): number => Number(req.user.id);
+const isAdmin = (req: Request): boolean => roleOf(req.user as any) === "admin";
+const num = (v: unknown): number => Number(v);
+
+const cycleFrom = async (req: Request, create: boolean): Promise<BilletCycle> => {
+  const month = String(req.params.month || "");
+  const poloId = num(req.params.poloId);
+  if (!Cycle.isMonth(month) || !Number.isInteger(poloId)) throw new AppError("ERR_BILLET_MONTH", 400);
+  await assertPolo(req, poloId);
+  if (create) return Cycle.cycleOf(month, poloId, uid(req));
+  const found = await BilletCycle.findOne({ where: { month, poloId } });
+  if (!found) throw new AppError("ERR_NOT_FOUND", 404);
+  return found;
+};
+// an id that is not a number is "not found" (never a query with NaN)
+const idOf = (v: unknown): number => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new AppError("ERR_NOT_FOUND", 404);
+  return n;
+};
+const billetFrom = async (req: Request): Promise<Billet> => {
+  const b = await Billet.findByPk(idOf(req.params.id));
+  if (!b) throw new AppError("ERR_NOT_FOUND", 404);
+  await assertPolo(req, b.poloId);
+  return b;
+};
+const batchFrom = async (req: Request): Promise<BilletBatch> => {
+  const b = await BilletBatch.findByPk(idOf(req.params.id));
+  if (!b) throw new AppError("ERR_NOT_FOUND", 404);
+  await assertPolo(req, b.poloId);
+  return b;
+};
+const studentFrom = async (req: Request, id: unknown): Promise<Student> => {
+  const s = await Student.findByPk(idOf(id));
+  if (!s) throw new AppError("ERR_NOT_FOUND", 404);
+  await assertPolo(req, s.poloId);
+  return s;
+};
+
+// ---- the area: the polos the caller reads, and who the caller is in it
+export const overview = async (req: Request, res: Response): Promise<Response> => {
+  const polos = await readablePolos(req);
+  const list = await Polo.findAll({ where: { active: true, ...(polos === null ? {} : { id: { [Op.in]: polos.length ? polos : [0] } }) } as any, attributes: ["id", "name", "code", "siaaCode"], order: [["name", "ASC"]] });
+  const batches = await BilletBatch.findAll({
+    where: { status: { [Op.in]: ["rascunho", "aguardando", "aprovado", "recusado", "pausado"] }, ...(polos === null ? {} : { poloId: { [Op.in]: polos.length ? polos : [0] } }) } as any,
+    order: [["updatedAt", "DESC"]], limit: 50
+  });
+  const cycles = new Map((await BilletCycle.findAll({ where: { id: batches.map(b => b.cycleId) } as any, attributes: ["id", "month"] })).map(c => [c.id, c.month]));
+  return res.json({
+    polos: list.map(p => ({ id: p.id, name: p.name, code: p.code, siaaCode: p.siaaCode || "" })),
+    me: { admin: isAdmin(req), approver: await callerIsApprover(req), coordination: polos !== null && !isAdmin(req) },
+    batches: batches.map(b => ({ id: b.id, poloId: b.poloId, month: cycles.get(b.cycleId) || null, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0, submittedAt: b.submittedAt }))
+  });
+};
+
+// ---- Parte 1: the cycle of a polo in a month
+export const showCycle = async (req: Request, res: Response): Promise<Response> => {
+  const month = String(req.params.month || "");
+  const poloId = num(req.params.poloId);
+  if (!Cycle.isMonth(month) || !Number.isInteger(poloId)) throw new AppError("ERR_BILLET_MONTH", 400);
+  await assertPolo(req, poloId);
+  const found = await BilletCycle.findOne({ where: { month, poloId } });
+  // reading never creates a cycle: a month with nothing yet answers empty (the administrator starts it by importing)
+  if (!found) return res.json({ cycle: null, month, poloId });
+  const view = await Cycle.cycleView(found);
+  const batches = await BilletBatch.findAll({ where: { cycleId: found.id } as any, order: [["id", "DESC"]] });
+  return res.json({ ...view, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
+};
+
+// the relation of the SIAA (WACDREL19) as the browser read it: only JSON (no file, no multer, SEGURANCA U-01/U-04); everything checked again
+export const importStatuses = async (req: Request, res: Response): Promise<Response> => {
+  if (!req.is("application/json")) throw new AppError("ERR_BILLET_IMPORT_JSON", 415);
+  const cycle = await cycleFrom(req, true);
+  return res.json(await Relation.importRelation(cycle, req.body || {}, uid(req)));
+};
+
+// "sem boleto" (with the reason) and "anexar PDF" on the row of one student of the cycle
+export const noBillet = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req, true);
+  const student = await studentFrom(req, req.params.studentId);
+  const row = await Cycle.markNoBillet(cycle, student, req.body || {}, uid(req));
+  return res.json({ id: row.id });
+};
+export const studentPdf = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req, true);
+  const student = await studentFrom(req, req.params.studentId);
+  const files = await filesOfRequest(req);
+  if (files.length !== 1) throw new AppError("ERR_BILLET_NO_FILES", 400);
+  const row = await Cycle.attachStudentPdf(cycle, student, files[0], uid(req));
+  return res.json({ id: row.id, check: row.checkStatus, reason: row.checkReason });
+};
+
+export const adjustStudent = async (req: Request, res: Response): Promise<Response> => {
+  const student = await studentFrom(req, req.params.studentId);
+  const v = req.body?.active;
+  const value = v === true || v === false ? v : null;
+  await Cycle.adjustActive(student, value, String(req.body?.note || ""), uid(req));
+  return res.json({ ok: true });
+};
+
+// many PDFs or one .zip (only by the screen, with the login of the administrator; never by the token of the API, SEGURANCA B-14)
+const filesOfRequest = async (req: Request): Promise<Cycle.ImportFile[]> => {
+  const uploads: any[] = ((req as any).files || []) as any[];
+  const out: Cycle.ImportFile[] = [];
+  try {
+    for (const f of uploads) {
+      const name = String(f.originalname || "");
+      if (/\.zip$/i.test(name)) {
+        const JSZip = (await import("jszip")).default;
+        // eslint-disable-next-line no-await-in-loop
+        const zip = await JSZip.loadAsync(fs.readFileSync(f.path));
+        const entries = Object.values(zip.files).filter(e => !e.dir && /\.pdf$/i.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name));
+        if (out.length + entries.length > MAX_FILES_PER_IMPORT) throw new AppError("ERR_BILLET_TOO_MANY_FILES", 400);
+        for (const e of entries) {
+          // the size is checked before reading the whole entry (a zip bomb stops here)
+          const size = Number((e as any)._data?.uncompressedSize || 0);
+          // eslint-disable-next-line no-await-in-loop
+          const bytes = size > MAX_PDF_BYTES ? Buffer.alloc(MAX_PDF_BYTES + 1) : await e.async("nodebuffer");
+          out.push({ name: e.name, bytes });
+        }
+      } else {
+        out.push({ name, bytes: fs.readFileSync(f.path) });
+      }
+    }
+  } finally {
+    uploads.forEach(f => { try { fs.unlinkSync(f.path); } catch (e) { /* already gone */ } });
+  }
+  return out;
+};
+
+export const importPdfs = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req, true);
+  const files = await filesOfRequest(req);
+  return res.json(await Cycle.importPdfs(cycle, files, uid(req)));
+};
+
+export const confirm = async (req: Request, res: Response): Promise<Response> => {
+  const b = await billetFrom(req);
+  await Cycle.confirmBillet(b, req.body || {}, uid(req));
+  return res.json({ ok: true });
+};
+
+export const remove = async (req: Request, res: Response): Promise<Response> => {
+  const b = await billetFrom(req);
+  await Cycle.removeBillet(b, uid(req));
+  return res.json({ ok: true });
+};
+
+export const charge = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req, true);
+  const row = await Cycle.markCharge(cycle, idOf(req.body?.studentId), req.body || {}, uid(req));
+  return res.json({ id: row.id });
+};
+
+export const chargePdf = async (req: Request, res: Response): Promise<Response> => {
+  const b = await billetFrom(req);
+  const files = await filesOfRequest(req);
+  if (files.length !== 1) throw new AppError("ERR_BILLET_NO_FILES", 400);
+  await Cycle.attachChargePdf(b, files[0], uid(req));
+  return res.json({ ok: true });
+};
+
+// the PDF, only after the check of the polo (administrator, coordination of the polo, approver); never cached
+export const pdf = async (req: Request, res: Response): Promise<void> => {
+  const b = await billetFrom(req);
+  const full = Cycle.pdfOf(b);
+  if (!full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", "inline; filename=\"boleto.pdf\"");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  fs.createReadStream(full).pipe(res);
+};
+
+// ---- Parte 2: the batches
+export const createBatch = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req, false);
+  const batch = await Batch.createBatch(cycle, String(req.body?.kind || "mensal"), uid(req));
+  return res.status(201).json({ id: batch.id });
+};
+
+export const showBatch = async (req: Request, res: Response): Promise<Response> => {
+  const b = await batchFrom(req);
+  // the sample is built with the real data: only the administrator and the approver see it (the coordination reads the counts)
+  return res.json(await Batch.batchView(b, isAdmin(req) || (await callerIsApprover(req))));
+};
+
+export const removeFromBatch = async (req: Request, res: Response): Promise<Response> => {
+  const b = await batchFrom(req);
+  await Batch.removeFromBatch(b, idOf(req.params.billetId), uid(req));
+  return res.json({ ok: true });
+};
+
+export const submitBatch = async (req: Request, res: Response): Promise<Response> => {
+  const b = await batchFrom(req);
+  await Batch.submitBatch(b, uid(req));
+  return res.json({ ok: true, status: b.status });
+};
+
+export const cancelBatch = async (req: Request, res: Response): Promise<Response> => {
+  const b = await batchFrom(req);
+  await Batch.cancelBatch(b, uid(req), String(req.body?.note || ""));
+  return res.json({ ok: true });
+};
+
+export const decideBatch = async (req: Request, res: Response): Promise<Response> => {
+  const b = await batchFrom(req);
+  const me = await User.findByPk(uid(req), { attributes: ["id", "email"] });
+  const approve = req.body?.approve === true;
+  await Batch.decideBatch(b, { id: uid(req), email: me?.email || null }, approve, String(req.body?.note || ""));
+  return res.json({ ok: true, status: b.status });
+};
+
+// ---- the opt-in of one student (O-01)
+export const optIn = async (req: Request, res: Response): Promise<Response> => {
+  const s = await studentFrom(req, req.params.studentId);
+  if (req.body?.revoke === true) await OptIn.revokeOptIn(s);
+  else await OptIn.registerOptIn(s, { source: req.body?.source, note: req.body?.note, docRef: req.body?.docRef }, uid(req));
+  return res.json({ ok: true });
+};
+
+// ---- the settings (only the administrator; NOT behind the switch of the area, so it can be turned on)
+export const settings = async (req: Request, res: Response): Promise<Response> => {
+  const term = await OptIn.ensureDraftTerm();
+  const switches = Object.fromEntries(await Promise.all(Settings.BILLET_SWITCHES.map(async k => [k, await Settings.switchOn(k)])));
+  return res.json({
+    switches,
+    activeStatuses: await Settings.activeStatuses(),
+    parseRules: await Settings.parseRules(),
+    defaultParseRules: Settings.DEFAULT_PARSE_RULES,
+    templates: await Templates.savedBilletTemplates(),
+    templateKinds: Templates.BILLET_TEMPLATE_KINDS,
+    templateDrafts: Templates.BILLET_TEMPLATE_DRAFTS,
+    approvers: Settings.approverEmails().length,
+    iAmApprover: await callerIsApprover(req),
+    financeTerm: { version: term.version, text: term.text, draft: OptIn.isDraftVersion(term.version) },
+    currentStudentsWithoutOptIn: await OptIn.currentStudentsCount(),
+    currentStudentsDoc: OptIn.CURRENT_STUDENTS_DOC,
+    defaultActiveStatuses: Settings.DEFAULT_ACTIVE_STATUSES,
+    polos: (await Polo.findAll({ where: { active: true } as any, attributes: ["id", "name", "siaaCode"], order: [["name", "ASC"]] })).map(p => ({ id: p.id, name: p.name, siaaCode: p.siaaCode || "" }))
+  });
+};
+
+export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
+  const body = req.body || {};
+  const { setSetting } = await import("../helpers/AppSettings");
+  if (body.switches && typeof body.switches === "object") {
+    for (const k of Settings.BILLET_SWITCHES) {
+      if (typeof body.switches[k] !== "boolean") continue;
+      // never in this version: the slips do not go by a QR Code number (3B)
+      if (k === "billets_qr_fallback" && body.switches[k]) throw new AppError("ERR_BILLET_QR_FALLBACK", 400);
+      // the financial consent shows on the form only with a term the owner approved (the draft of the PR never goes live)
+      if (k === "finance_consent_in_form" && body.switches[k]) {
+        const term = await OptIn.currentFinanceTerm();
+        if (!term || OptIn.isDraftVersion(term.version)) throw new AppError("ERR_CONSENT_TERM_DRAFT", 409);
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await setSetting(k, body.switches[k] ? "true" : "false");
+    }
+  }
+  if (body.activeStatuses !== undefined) await Settings.saveActiveStatuses(body.activeStatuses);
+  if (body.parseRules !== undefined) await Settings.saveParseRules(body.parseRules);
+  return settings(req, res);
+};
+
+// the code of each polo in the SIAA (only digits, one per polo): the import of the relation checks the title against it
+export const savePoloCodes = async (req: Request, res: Response): Promise<Response> => {
+  const codes = req.body?.codes;
+  if (!codes || typeof codes !== "object" || Array.isArray(codes)) throw new AppError("ERR_BILLET_POLO_CODE", 400);
+  const wanted = Object.entries(codes).map(([id, v]) => [Number(id), String(v ?? "").trim()] as [number, string]);
+  if (wanted.some(([id, v]) => !Number.isInteger(id) || (v && !/^[0-9]{1,10}$/.test(v)))) throw new AppError("ERR_BILLET_POLO_CODE", 400);
+  // the codes as they will be (the ones not sent stay): never two polos with the same code
+  const all = await Polo.findAll({ attributes: ["id", "siaaCode"] });
+  const final = new Map(all.map(p => [p.id, p.siaaCode || ""]));
+  wanted.forEach(([id, v]) => { if (final.has(id)) final.set(id, v); });
+  const filled = [...final.values()].filter(Boolean);
+  if (new Set(filled).size !== filled.length) throw new AppError("ERR_BILLET_POLO_CODE_TAKEN", 409);
+  // two steps, so a swap of codes between two polos does not trip the unique index
+  const ids = wanted.map(([id]) => id).filter(id => final.has(id));
+  await Polo.update({ siaaCode: null } as any, { where: { id: ids } as any });
+  for (const id of ids) {
+    const v = final.get(id);
+    // eslint-disable-next-line no-await-in-loop
+    if (v) await Polo.update({ siaaCode: v } as any, { where: { id } });
+  }
+  return settings(req, res);
+};
+
+export const saveTemplates = async (req: Request, res: Response): Promise<Response> => {
+  const saved = await Templates.saveBilletTemplates(req.body?.templates || {}, num(req.body?.whatsappId) || null);
+  return res.json({ templates: saved });
+};
+
+export const saveTerm = async (req: Request, res: Response): Promise<Response> => {
+  const t = await OptIn.saveFinanceTerm(req.body?.version, req.body?.text);
+  return res.json({ version: t.version });
+};
+
+// (c) the students already enrolled: the count first (confirm: false), then the action (confirm: true, with the number seen)
+export const currentStudentsOptIn = async (req: Request, res: Response): Promise<Response> => {
+  const count = await OptIn.currentStudentsCount();
+  if (req.body?.confirm !== true) return res.json({ count });
+  if (Number(req.body?.expected) !== count) throw new AppError("ERR_OPTIN_COUNT_CHANGED", 409);
+  return res.json(await OptIn.registerCurrentStudents(uid(req), req.body?.docRef));
+};
