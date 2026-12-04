@@ -45,7 +45,7 @@ import BrandLoader from "../../components/BrandLoader";
 // not only the name of the group)
 const GROUPS = [
   { id: "prontidao", section: "Começar", label: "Prontidão do sistema", icon: ListChecks, hint: "O que falta para o time usar", keywords: "pendências falta configurar checklist" },
-  { id: "plano", section: "Começar", label: "Plano e uso", icon: Layers, hint: "Limites do plano e o que está em uso", admin: true, system: true, keywords: "plano assinatura limite usuários polos números módulos revenda contrato uso" },
+  { id: "plano", section: "Começar", label: "Plano e uso", icon: Layers, hint: "Limites do plano, o que está em uso e as áreas que ele liga", admin: true, system: true, keywords: "plano assinatura limite usuários polos números módulos áreas ligadas boletos teste grátis instalação revenda contrato uso" },
   { id: "empresa", section: "Começar", label: "Empresa e marca", icon: Building2, hint: "Nome, CNPJ, logo, cores, fuso e contatos", admin: true, system: true, keywords: "empresa nome cnpj razão social logo marca cor cores fuso horário suporte telefone e-mail rodapé" },
   { id: "cadastros", section: "Equipe", label: "Equipe e cadastros", icon: ListTree, hint: "Usuários, polos, filas, etiquetas e funil", keywords: "usuários pessoas polos filas etiquetas funil etapas cursos propostas" },
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
