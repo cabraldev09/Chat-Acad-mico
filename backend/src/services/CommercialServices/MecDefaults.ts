@@ -8,7 +8,8 @@ import KbDocument from "../../models/KbDocument";
 import { logger } from "../../utils/logger";
 import { addDocument, indexDocument } from "../AiServices/Kb";
 import { INSTITUTION_DOCS } from "./InstitutionDocs";
-import { MEC_DOC, MEC_DOC_TITLE } from "./MecDoc";
+import { MEC_DOC as MEC_DOC_OF_OPERATION, MEC_DOC_TITLE } from "./MecDoc";
+import { docForThisInstallation } from "./OperationText";
 import { EXPLAIN_DOCS } from "./MecKnowledge";
 import RegulatoryNorm from "../../models/RegulatoryNorm";
 import { normDocContent, seedNorms } from "./Norms";
@@ -274,6 +275,8 @@ const upsertSystemDoc = async (agentId: number, doc: { title: string; topic: str
 
 export const syncMecKnowledge = async (): Promise<number> => {
   await seedNorms();
+  // the texts as this installation reads them (another installation: no polo, state or brand of the current operation, QA-R07)
+  const MEC_DOC = docForThisInstallation(MEC_DOC_OF_OPERATION);
   const flows = await ChatFlow.findAll({ where: { kind: "agent" } as any, attributes: ["agentId", "draft"] });
   const agents = [...new Set(flows.filter(f => f.agentId && /"hooks":\s*\[\s*"commercial"/.test(String(f.draft || ""))).map(f => f.agentId as number))];
   let added = 0;
@@ -300,7 +303,7 @@ export const syncMecKnowledge = async (): Promise<number> => {
     }
     for (const doc of EXPLAIN_DOCS) {
       // eslint-disable-next-line no-await-in-loop
-      if (await upsertSystemDoc(agentId, doc)) added += 1;
+      if (await upsertSystemDoc(agentId, docForThisInstallation(doc))) added += 1;
     }
     // what the institution confirmed (faculty, enrollment documents, recognition): only where the team has not written that topic yet
     for (const doc of INSTITUTION_DOCS) {
@@ -308,7 +311,7 @@ export const syncMecKnowledge = async (): Promise<number> => {
       const own = await KbDocument.findOne({ where: { agentId, topic: { [Op.like]: `${doc.topic}%` } } as any, attributes: ["id"] });
       if (own) continue;
       // eslint-disable-next-line no-await-in-loop
-      await addDocument({ ...doc, kind: "doc", source: "texto", agentId } as any);
+      await addDocument({ ...docForThisInstallation(doc), kind: "doc", source: "texto", agentId } as any);
       added += 1;
     }
   }

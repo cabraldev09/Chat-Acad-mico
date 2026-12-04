@@ -96,7 +96,8 @@ export const CompanyForm = ({ onSaved, compact = false }) => {
             <Swatch label="Cor de destaque" value={form.colorAccent} onChange={set("colorAccent")} />
           </Fields>
         )}
-        <SaveBar dirty={dirty || (compact && !saved.name && !!form.name)} busy={busy} onSave={save} onDiscard={() => setForm(saved)} />
+        {/* nothing saved yet (a new installation): no "Tudo salvo." before the first save */}
+        <SaveBar dirty={dirty || (compact && !saved.name && !!form.name)} busy={busy} onSave={save} onDiscard={() => setForm(saved)} note={!saved.name && !form.name ? "Preencha os dados e clique em Salvar." : undefined} />
       </SetCard>
       {!compact && (
         <SetCard title="Logo" sub="PNG, JPG ou WebP de até 1 MB, com fundo transparente de preferência. Sem logo, as telas mostram o nome da empresa.">

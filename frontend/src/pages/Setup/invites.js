@@ -25,6 +25,6 @@ export const parseTeamCsv = (text, polos = []) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push("e-mail");
     if (!role) problems.push("perfil");
     if (polo && !found) problems.push("polo não encontrado");
-    return { line: i + 1, name, email: email.toLowerCase(), role, poloId: found ? found.id : null, poloName: polo, problems };
+    return { line: i + 1, raw: line, name, email: email.toLowerCase(), role, poloId: found ? found.id : null, poloName: polo, problems };
   });
 };
