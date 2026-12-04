@@ -12,7 +12,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -36,6 +36,7 @@ import { ErrorState } from "../../components/ui";
 import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import PlanUsage from "./PlanUsage";
 import BrandLoader from "../../components/BrandLoader";
 
 // Configurações: where the rules of the system are set. Each group holds the real controls (saved as soon as they change);
@@ -44,6 +45,7 @@ import BrandLoader from "../../components/BrandLoader";
 // not only the name of the group)
 const GROUPS = [
   { id: "prontidao", section: "Começar", label: "Prontidão do sistema", icon: ListChecks, hint: "O que falta para o time usar", keywords: "pendências falta configurar checklist" },
+  { id: "plano", section: "Começar", label: "Plano e uso", icon: Layers, hint: "Limites do plano e o que está em uso", admin: true, system: true, keywords: "plano assinatura limite usuários polos números módulos revenda contrato uso" },
   { id: "empresa", section: "Começar", label: "Empresa e marca", icon: Building2, hint: "Nome, CNPJ, logo, cores, fuso e contatos", admin: true, system: true, keywords: "empresa nome cnpj razão social logo marca cor cores fuso horário suporte telefone e-mail rodapé" },
   { id: "cadastros", section: "Equipe", label: "Equipe e cadastros", icon: ListTree, hint: "Usuários, polos, filas, etiquetas e funil", keywords: "usuários pessoas polos filas etiquetas funil etapas cursos propostas" },
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
@@ -678,6 +680,7 @@ const SettingsHub = () => {
                 {current.id === "limites" && <Operations part="limites" />}
                 {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
 
+                {current.id === "plano" && system && <PlanUsage />}
                 {current.id === "empresa" && <CompanyForm />}
                 {current.id === "geral" && <Geral values={values} save={save} />}
                 {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}

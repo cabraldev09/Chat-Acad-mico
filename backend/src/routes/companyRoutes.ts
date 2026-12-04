@@ -16,6 +16,7 @@ const r = express.Router();
 r.get("/company/public", Company.showPublic);
 r.get("/company/logo", Company.logo);
 r.get("/company", isAuth, isSystemAdmin, Company.show);
+r.get("/company/plan", isAuth, isSystemAdmin, Company.plan);
 r.put("/company", isAuth, isSystemAdmin, Company.update);
 r.post("/company/logo", isAuth, isSystemAdmin, logoUpload.single("file"), Company.uploadLogo);
 r.delete("/company/logo", isAuth, isSystemAdmin, Company.deleteLogo);
