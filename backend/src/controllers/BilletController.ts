@@ -18,6 +18,10 @@ import * as Selection from "../services/BilletServices/Selection";
 import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
 import * as Settings from "../services/BilletServices/Settings";
 import * as Templates from "../services/BilletServices/Templates";
+import * as QrPanel from "../services/BilletServices/QrPanel";
+import * as QrQueue from "../services/BilletServices/QrQueue";
+import * as QrSettings from "../services/BilletServices/QrSettings";
+import Message from "../models/Message";
 import { roleOf } from "../helpers/Roles";
 
 // Área "Boletos" (ESP-021): the routes are in routes/billetRoutes.ts with their guards; here every id is checked against the polos the caller
@@ -386,4 +390,49 @@ export const currentStudentsOptIn = async (req: Request, res: Response): Promise
   if (req.body?.confirm !== true) return res.json({ count });
   if (Number(req.body?.expected) !== count) throw new AppError("ERR_OPTIN_COUNT_CHANGED", 409);
   return res.json(await OptIn.registerCurrentStudents(uid(req), req.body?.docRef));
+};
+
+// ---- 2C: the channel of the cycle, the pace and the variants of the QR, the numbers of the tutors, the panel and the tutor's screen
+export const saveCycleChannel = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req);
+  const saved = await QrPanel.saveCycleChannel(cycle, req.body?.channel, uid(req));
+  return res.json({ channel: saved.channel, channelAt: saved.channelAt });
+};
+
+export const qrSettings = async (_req: Request, res: Response): Promise<Response> =>
+  res.json({ pace: await QrSettings.qrPace(), defaults: QrSettings.DEFAULT_PACE, variants: await QrSettings.qrVariants(), drafts: QrSettings.DRAFT_VARIANTS, variables: QrSettings.VARIABLES });
+
+export const saveQrSettings = async (req: Request, res: Response): Promise<Response> => {
+  if (req.body?.pace !== undefined) await QrSettings.saveQrPace(req.body.pace);
+  if (req.body?.variants !== undefined) await QrSettings.saveQrVariants(req.body.variants);
+  return res.json({ pace: await QrSettings.qrPace(), variants: await QrSettings.qrVariants() });
+};
+
+export const senders = async (_req: Request, res: Response): Promise<Response> => res.json({ senders: await QrPanel.senderList() });
+
+export const resumeSender = async (req: Request, res: Response): Promise<Response> => {
+  await QrQueue.resumeSender(idOf(req.params.whatsappId), uid(req), String(req.body?.note || ""));
+  return res.json({ senders: await QrPanel.senderList() });
+};
+
+export const batchPanel = async (req: Request, res: Response): Promise<Response> => res.json(await QrPanel.batchPanel(await batchFrom(req)));
+
+// the tutor's screen: only their own students (filtered on the server), with no amount, due date, PDF or phone
+export const mine = async (req: Request, res: Response): Promise<Response> => res.json(await QrPanel.myStudents(uid(req)));
+
+// the PDF of a slip in a conversation (D2): whoever reads the conversation, except the role tutor (C-04), and only while the PDF exists
+// (V+7: "PDF removido"); never a signed link, never cached
+export const messagePdf = async (req: Request, res: Response): Promise<void> => {
+  if (!(await Settings.billetsOn())) throw new AppError("ERR_NOT_FOUND", 404);
+  if (roleOf(req.user as any) === "tutor") throw new AppError("ERR_NO_PERMISSION", 403);
+  const message = await Message.findByPk(String(req.params.messageId), { attributes: ["id", "financeBilletId"] });
+  if (!message || !message.financeBilletId) throw new AppError("ERR_NOT_FOUND", 404);
+  const b = await Billet.findByPk(message.financeBilletId);
+  const full = b ? Cycle.pdfOf(b) : null;
+  if (!full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", "inline; filename=\"boleto.pdf\"");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  fs.createReadStream(full).pipe(res);
 };

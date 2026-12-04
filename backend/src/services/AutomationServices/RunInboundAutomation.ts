@@ -486,6 +486,11 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       trace(ticket, `conexão ${ticket.whatsappId} é o número da instituição (Relacionamento): nenhum robô responde nela`);
       return;
     }
+    // ESP-021 2C (C-05): 48 hours after a slip sent by this number, no robot answers this contact here (the conversation waits for the tutor)
+    if (await import("../BilletServices/QrQueue").then(m => m.recentBilletTo(ticket.contactId, ticket.whatsappId)).catch(() => false)) {
+      trace(ticket, "um boleto foi enviado a este contato por este número nas últimas 48 horas: nenhum robô responde, a conversa fica para o tutor");
+      return;
+    }
     if (ticket.botReminderAt) await ticket.update({ botReminderAt: null });
     // the answer to a campaign that continues on another number (by QR Code): the person is told, the conversation moves and the other
     // number writes first; the bot or AI agent of the campaign, if any, talks there

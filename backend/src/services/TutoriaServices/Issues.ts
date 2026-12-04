@@ -171,9 +171,12 @@ export const remindStaleProtocols = async (): Promise<number> => {
 // one reading: what was left pending is created (and the management is told), what the conversation shows solved is closed
 export const auditTicket = async (c: any, access: { agent: any; apiKey: string }, run: AuditRun): Promise<void> => {
   const ticketId = Number(c.id);
-  const msgs = (await rows(`SELECT m.id, m.body, m.fromMe FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false
+  // the student's answers in the 48 hours after a slip of the tutor's number never go to the AI (ESP-021 2C, P-03)
+  const { billetQuietWindowsOfTicket, inBilletQuiet } = await import("../BilletServices/Conversation");
+  const quiet = await billetQuietWindowsOfTicket(ticketId);
+  const msgs = (await rows(`SELECT m.id, m.body, m.fromMe, m.createdAt FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false
       AND m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage'))
-      ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId })).reverse();
+      ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId })).reverse().filter(m => !inBilletQuiet(quiet, m));
   if (msgs.length < 2 || !msgs.some(m => m.fromMe)) {
     run.skipped += 1;
     await markRead(ticketId, c.lastMessageId);

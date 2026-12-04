@@ -14,6 +14,8 @@ export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, bod
   const ticket = await ShowTicketService(ticketId);
   const agent = await findAgentForTicket(ticket);
   if (!agent || ticket.isGroup || ticket.isHistorical || !ticket.whatsapp || !isWithinBusinessHours(ticket.whatsapp)) return;
+  // 48 hours after a slip sent by this number to this contact, no robot writes here (ESP-021 2C, C-05)
+  if (await import("../BilletServices/QrQueue").then(m => m.recentBilletTo(ticket.contactId, ticket.whatsappId)).catch(() => true)) return;
   const config = policyOf(agent.persona).followUp;
   if (!config.enabled) return;
   if (ticket.chatbotNodeId !== null && ticket.chatbotNodeId !== undefined && ticket.chatbotNodeId >= 0) return;

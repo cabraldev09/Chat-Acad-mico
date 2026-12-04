@@ -18,6 +18,8 @@ import { logger } from "../../utils/logger";
 import { ContactInfo, contactsOf, financeActiveOf } from "./Cycle";
 import { activeStatuses, approverEmails, isApproverEmail } from "./Settings";
 import { billetTemplateFor, fillBilletVariables } from "./Templates";
+import { QrRoute, qrRoutesOf } from "./QrChannel";
+import { qrVariants, variantsHash } from "./QrSettings";
 
 // ESP-021, Parte 2: the batch of one polo that the owner approves before anything goes out. The approval is worth only for the content it
 // saw (SEGURANCA B-24): contentHash covers the slips, the SHA-256 of each PDF, the amount and due date, the destination of each channel, the
@@ -40,28 +42,41 @@ export const monthName = (m: string): string => {
 export const brl = (cents: number): string => (Number(cents || 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 // ---- the plan of each student: which channels the slip will take (Parte 3, items 2 and 3, D3)
-export type WaMode = "whatsapp" | "confirmacao" | null;
+// "qr" = by the QR number of the student's tutor (2C, the default); "whatsapp"/"confirmacao" = by the official number of the polo (Parte 3)
+export type WaMode = "whatsapp" | "confirmacao" | "qr" | null;
+export type CycleChannel = "qr_tutor" | "oficial";
 export interface PlanItem {
   billetId: number; studentId: number; sha: string | null; amountCents: number; dueDate: string;
   whatsapp: WaMode; phone: string | null; email: string | null; optInSource: string | null; reason: string | null;
+  // 2C: the channel of the cycle and, on the QR, the tutor and the number of the send, or why there is none ("sem canal")
+  channel: CycleChannel; tutorId: number | null; senderId: number | null; noChannel: string | null;
 }
 type PlanStudent = Pick<Student, "id" | "whatsappOptInAt" | "whatsappOptInRevokedAt" | "whatsappOptInSource">;
 // pure: the opt-in registered and not withdrawn, the contact did not ask to stop, a number → WhatsApp (the confirmation first when the number
 // never talked to us, D3); an e-mail → e-mail (only when the e-mail of the CRM is configured); neither → left out, with the reason
-export const planOf = (b: Pick<Billet, "id" | "fileSha256" | "pdfAmountCents" | "pdfDueDate">, s: PlanStudent, c: ContactInfo, mailOn: boolean): PlanItem => {
+export const planOf = (
+  b: Pick<Billet, "id" | "fileSha256" | "pdfAmountCents" | "pdfDueDate">, s: PlanStudent, c: ContactInfo, mailOn: boolean,
+  channel: CycleChannel = "oficial", route: QrRoute | null = null
+): PlanItem => {
   const optIn = !!s.whatsappOptInAt && !s.whatsappOptInRevokedAt;
-  const whatsapp: WaMode = optIn && !c.optOut && c.phone ? (c.talkedBefore ? "whatsapp" : "confirmacao") : null;
+  const reachable = optIn && !c.optOut && !!c.phone;
+  // on the QR: only the tutor's own number, connected, with an earlier conversation; never another number, never the confirmation (D3 is
+  // only of the official number)
+  const qrOk = channel === "qr_tutor" && reachable && !!route && !route.noChannel;
+  const whatsapp: WaMode = channel === "qr_tutor" ? (qrOk ? "qr" : null) : reachable ? (c.talkedBefore ? "whatsapp" : "confirmacao") : null;
+  const qr = channel === "qr_tutor" && route ? { tutorId: route.tutorId, senderId: route.whatsappId, noChannel: reachable ? route.noChannel : null } : { tutorId: null, senderId: null, noChannel: null };
   const email = mailOn ? c.email : null;
   let reason: string | null = null;
   if (!whatsapp && !email) reason = !optIn ? (c.email ? "sem opt-in e e-mail do CRM não configurado" : "sem opt-in e sem e-mail") : c.optOut ? "pediu para não receber mensagens e não tem e-mail" : "sem contato";
-  return { billetId: b.id, studentId: s.id, sha: b.fileSha256 || null, amountCents: b.pdfAmountCents || 0, dueDate: String(b.pdfDueDate || ""), whatsapp, phone: whatsapp ? c.phone : null, email, optInSource: optIn ? s.whatsappOptInSource || null : null, reason };
+  return { billetId: b.id, studentId: s.id, sha: b.fileSha256 || null, amountCents: b.pdfAmountCents || 0, dueDate: String(b.pdfDueDate || ""), whatsapp, phone: whatsapp ? c.phone : null, email, optInSource: optIn ? s.whatsappOptInSource || null : null, reason, channel, ...qr };
 };
 
-export const contentHashOf = (kind: string, poloId: number, template: { name: string | null; version: string | null }, items: PlanItem[]): string =>
+// the channel, the tutor and the number of each student (C-02, B-24) and the variants of the text of the QR are part of what is approved
+export const contentHashOf = (kind: string, poloId: number, template: { name: string | null; version: string | null }, items: PlanItem[], qr: { channel: CycleChannel; variants: string | null } = { channel: "oficial", variants: null }): string =>
   createHash("sha256")
     .update(JSON.stringify({
-      kind, poloId, template,
-      items: [...items].sort((a, b) => a.billetId - b.billetId).map(i => [i.billetId, i.sha, i.amountCents, i.dueDate, i.whatsapp, i.phone, i.email, i.optInSource])
+      kind, poloId, template, ...(qr.channel === "qr_tutor" ? { channel: qr.channel, variants: qr.variants } : {}),
+      items: [...items].sort((a, b) => a.billetId - b.billetId).map(i => [i.billetId, i.sha, i.amountCents, i.dueDate, i.whatsapp, i.phone, i.email, i.optInSource, ...(qr.channel === "qr_tutor" ? [i.tutorId, i.senderId, i.noChannel] : [])])
     }))
     .digest("hex");
 
@@ -76,7 +91,7 @@ export const officialNumberOf = async (poloId: number): Promise<{ id: number; na
 };
 
 // the plan of a batch, read now (the contacts and the opt-in may have changed since it was made)
-const readPlan = async (batch: BilletBatch) => {
+export const readPlan = async (batch: BilletBatch) => {
   const items = await BilletBatchItem.findAll({ where: { batchId: batch.id }, attributes: ["billetId"] });
   const billets = items.length ? await Billet.findAll({ where: { id: items.map(i => i.billetId) } as any }) : [];
   const students = await Student.findAll({ where: { id: billets.map(b => b.studentId).filter(Boolean) } as any });
@@ -84,14 +99,24 @@ const readPlan = async (batch: BilletBatch) => {
   const { mailConfigured } = await import("../MailServices/SendMail");
   const mailOn = await mailConfigured().catch(() => false);
   const byId = new Map(students.map(s => [s.id, s]));
-  const plan = billets.filter(b => b.studentId && byId.get(b.studentId)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn));
+  const cycle = await BilletCycle.findByPk(batch.cycleId, { attributes: ["id", "channel"] });
+  const channel: CycleChannel = cycle?.channel === "oficial" ? "oficial" : "qr_tutor";
+  const routes = channel === "qr_tutor" ? await qrRoutesOf(students, contacts) : new Map<number, QrRoute>();
+  const plan = billets.filter(b => b.studentId && byId.get(b.studentId)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn, channel, routes.get(b.studentId!) || null));
   const template = await billetTemplateFor(batch.kind);
-  return { billets, students, plan, template, mailOn };
+  const variants = channel === "qr_tutor" ? await qrVariants() : null;
+  return { billets, students, plan, template, mailOn, channel, variants };
 };
 
 const summaryOf = (plan: PlanItem[], official: boolean, mailOn: boolean) => {
   const going = plan.filter(p => p.whatsapp || p.email);
+  const tutors = new Map<number, number>();
+  plan.filter(p => p.whatsapp === "qr" && p.tutorId).forEach(p => tutors.set(p.tutorId!, (tutors.get(p.tutorId!) || 0) + 1));
   return {
+    channel: plan[0]?.channel || null,
+    qr: going.filter(p => p.whatsapp === "qr").length,
+    semCanal: plan.filter(p => p.noChannel).length,
+    tutors: tutors.size,
     students: going.length,
     totalCents: going.reduce((n, p) => n + p.amountCents, 0),
     whatsapp: going.filter(p => p.whatsapp === "whatsapp").length,
@@ -142,9 +167,9 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
 
 // summary, template and hash read again; an approval that no longer matches the content goes back to "rascunho" (with the reason)
 export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean }> => {
-  const { plan, template, mailOn } = await readPlan(batch);
+  const { plan, template, mailOn, channel, variants } = await readPlan(batch);
   const official = !!(await officialNumberOf(batch.poloId));
-  const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan);
+  const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan, { channel, variants: variants ? variantsHash(variants) : null });
   const summary = summaryOf(plan, official, mailOn);
   const scheduledFor = batch.kind === "mensal" ? await scheduleOf(plan.map(p => p.dueDate)) : null;
   const changed = !!batch.contentHash && batch.contentHash !== hash && ["aguardando", "aprovado"].includes(batch.status);
@@ -160,6 +185,11 @@ export const batchesChanged = async (batchIds: number[], userId: number | null, 
     // eslint-disable-next-line no-await-in-loop
     await recompute(b, userId, why).catch(err => logger.warn(`billet batch ${b.id} not recomputed: ${err}`));
   }
+};
+// every open batch (the variants of the QR or the channel of a cycle changed)
+export const openBatchesChanged = async (userId: number | null, why: string, where: Record<string, unknown> = {}): Promise<void> => {
+  const batches = await BilletBatch.findAll({ where: { status: { [Op.in]: OPEN }, ...where } as any, attributes: ["id"] });
+  if (batches.length) await batchesChanged(batches.map(b => b.id), userId, why);
 };
 export const billetsChanged = async (billetIds: number[], userId: number | null, why: string): Promise<void> => {
   const items = await BilletBatchItem.findAll({ where: { billetId: billetIds } as any, attributes: ["batchId"] });

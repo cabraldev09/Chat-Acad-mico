@@ -178,6 +178,8 @@ export const reactToMessage = async (id: string, emoji: string): Promise<Message
 export const forwardMessage = async (req: Request, id: string, ticketIds: number[]): Promise<number> => {
   const message = await Message.findByPk(id);
   if (!message || message.isDeleted) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  // ESP-021 R-02: a slip is never forwarded to another conversation, by anyone
+  if (message.financeBilletId) throw new AppError("ERR_BILLET_NO_FORWARD", 403);
   const ids = [...new Set(ticketIds.map(Number))].filter(Boolean).slice(0, 10);
   if (!ids.length) throw new AppError("ERR_FORWARD_NO_TARGET", 400);
 
@@ -262,6 +264,7 @@ export const forwardBatch = async (req: Request, messageIds: string[], ticketIds
   // keep the order the person selected them in
   const ordered = mids.map(id => byId.get(id)).filter((m): m is Message => !!m && !m.isDeleted);
   if (!ordered.length) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  if (ordered.some(m => m.financeBilletId)) throw new AppError("ERR_BILLET_NO_FORWARD", 403);
   ordered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   // the person must be allowed to read where the messages come from
   const sources = new Map<number, Ticket>();
@@ -450,6 +453,8 @@ export const loadMessageMedia = async (id: string): Promise<Message> => {
   const message = await loadFull(id);
   if (!message) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
   if (message.getDataValue("mediaUrl")) return message;
+  // ESP-021 C-01: the file of a slip is never brought from the phone into the public folder (it opens only by the route of the Billet)
+  if (message.financeBilletId) throw new AppError("ERR_BILLET_MEDIA_ROUTE", 403);
   // the retention policy deleted this file on purpose: it is not brought back from the phone
   if (message.mediaPurgedAt || message.bodyPurgedAt) throw new AppError("ERR_MEDIA_PURGED", 410);
   const { ticket } = message;
