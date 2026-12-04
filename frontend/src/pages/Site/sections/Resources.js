@@ -43,7 +43,7 @@ const Resources = () => (
       </div>
       <div className="sl-res-g">
         {CARDS.map(([Icon, title, text, shot, kind]) => (
-          <article key={title} className="sl-card sl-rv" onMouseMove={spot}>
+          <article key={title} className="sl-card sl-glow sl-rv" onMouseMove={spot}>
             <div className="sl-card-pic" aria-hidden="true">
               {shot ? <img src={shot} alt="" loading="lazy" /> : <Art Icon={Icon} kind={kind} />}
             </div>

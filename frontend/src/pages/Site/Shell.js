@@ -9,8 +9,8 @@ import { useCompany } from "../../context/Company/CompanyContext";
 // the deploy already allows (vercel.json): Schibsted Grotesk for the titles and Instrument Sans for the text.
 export const css = `
 @import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
-.st-root{--brand:#0b8279;--brand-2:#096b64;--brand-hi:#0f9d92;--brand-soft:rgba(15,157,146,.1);--brand-light:#5eead4;
---ink:#06141c;--navy:#14283a;--navy-3:#06202b;--text:#475467;--muted:#667085;--gray:#98a2b3;--border:#cbd1da;--border-2:#b4bdcb;
+.st-root{--t:#0693e3;--t2:#0b4279;--t3:#7cc4ff;--deep:#061a30;--gorse:#fef84c;--brand:#0b4279;--brand-2:#08335f;--brand-hi:#0693e3;--brand-soft:rgba(11,66,121,.1);--brand-light:#7cc4ff;
+--ink:#061a30;--navy:#14283a;--navy-3:#071f38;--text:#475467;--muted:#667085;--gray:#98a2b3;--border:#cbd1da;--border-2:#b4bdcb;
 --bg-soft:#f1f3f7;--bg-softer:#f8f9fb;--yellow:#ffb800;--radius:12px;--radius-lg:20px;
 --shadow-card:0 1px 2px rgba(16,24,40,.06),0 4px 10px -2px rgba(16,24,40,.09);--shadow-lg:0 2px 6px rgba(6,11,22,.06),0 20px 40px rgba(6,11,22,.14);
 --ease:cubic-bezier(.22,.61,.36,1);--display:"Schibsted Grotesk","Instrument Sans",system-ui,sans-serif;--body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -27,14 +27,14 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 .st-head.scrolled,.st-head.open{border-bottom-color:var(--border);box-shadow:0 2px 12px rgba(6,11,22,.05)}
 .st-nav{display:flex;align-items:center;gap:32px;height:76px}
 .st-brand{display:flex;align-items:center;gap:10px;flex:none;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;color:var(--ink)}
-.st-mark{width:34px;height:34px;border-radius:10px;background:var(--brand);display:grid;place-items:center;box-shadow:0 4px 14px rgba(11,130,121,.35)}
+.st-mark{width:36px;height:36px;border-radius:11px;background:var(--brand);display:grid;place-items:center;box-shadow:0 4px 14px rgba(11,66,121,.35);overflow:hidden;flex:none}.st-mark svg{display:block;width:100%;height:100%}.st-foot .st-mark{box-shadow:0 0 0 1px rgba(255,255,255,.25)}
 .st-links{display:flex;gap:26px;flex:1;justify-content:center}
 .st-links a{font-weight:500;font-size:15px;color:var(--navy);transition:color .15s}
 .st-links a:hover{color:var(--brand)}
 .st-acts{display:flex;align-items:center;gap:10px;flex:none}
 .st-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:var(--body);font-weight:600;font-size:16px;line-height:1.25;padding:12px 24px;border-radius:var(--radius);border:0;cursor:pointer;white-space:nowrap;transition:background .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s,color .2s}
 .st-btn:active{transform:none}
-.st-btn.p{background:var(--brand);color:#fff!important;box-shadow:0 4px 14px rgba(11,130,121,.35)}
+.st-btn.p{background:var(--brand);color:#fff!important;box-shadow:0 4px 14px rgba(11,66,121,.35)}
 .st-btn.p:hover{background:var(--brand-2);transform:translateY(-1px);box-shadow:var(--shadow-card)}
 .st-btn.p:focus-visible{outline-color:var(--ink)}
 .st-btn.g{color:var(--navy);background:none;padding-left:16px;padding-right:16px}
@@ -82,9 +82,10 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 @media(prefers-reduced-motion:reduce){.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
+// the logo of the brand (the rings of the favicon): navy tile, white orbit, light-blue arc
 const Mark = () => (
   <span className="st-mark" aria-hidden="true">
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+    <svg width="34" height="34" viewBox="0 0 100 100"><g transform="translate(11 11) scale(.78)" fill="none" strokeLinecap="round"><circle cx="50" cy="50" r="40" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="40" stroke="#fff" strokeWidth="9" strokeDasharray="80 252" transform="rotate(-150 50 50)" /><circle cx="50" cy="50" r="22" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="22" stroke="#7cc4ff" strokeWidth="9" strokeDasharray="44 139" transform="rotate(30 50 50)" /><circle cx="50" cy="50" r="7" fill="#fff" stroke="none" /></g></svg>
   </span>
 );
 
