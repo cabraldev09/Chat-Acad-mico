@@ -64,14 +64,15 @@ const withUploads = (fn: (req: Request, res: Response) => Promise<Response>) => 
 };
 
 
-const cycleFrom = async (req: Request, create: boolean): Promise<BilletCycle> => {
+// the cycle of a polo SELECTED for the month (2B): the selection is what makes the cycle (Selection.saveSelection). A polo not selected is
+// refused before anything is written: no empty cycle is ever made by a refused call (auditoria final #316, item 2)
+const cycleFrom = async (req: Request): Promise<BilletCycle> => {
   const month = String(req.params.month || "");
   const poloId = num(req.params.poloId);
   if (!Cycle.isMonth(month) || !Number.isInteger(poloId)) throw new AppError("ERR_BILLET_MONTH", 400);
   await assertPolo(req, poloId);
-  if (create) return Cycle.cycleOf(month, poloId, uid(req));
   const found = await BilletCycle.findOne({ where: { month, poloId } });
-  if (!found) throw new AppError("ERR_NOT_FOUND", 404);
+  if (!found || !found.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   return found;
 };
 // an id that is not a number is "not found" (never a query with NaN)
@@ -139,23 +140,30 @@ export const saveSelection = async (req: Request, res: Response): Promise<Respon
   return res.json(await Selection.monthPolos(month, await readablePolos(req)));
 };
 
+// the semester of a cycle comes from its month (01–06 → /1, 07–12 → /2), a default: the administrator adjusts it while no relation came
+export const saveCycleTerm = async (req: Request, res: Response): Promise<Response> => {
+  const cycle = await cycleFrom(req);
+  await Selection.saveTerm(cycle, req.body?.term, uid(req));
+  return res.json(await Selection.monthPolos(cycle.month, await readablePolos(req)));
+};
+
 // the relation of the SIAA (WACDREL19) as the browser read it: only JSON (no file, no multer, SEGURANCA U-01/U-04); everything checked again
 export const importStatuses = async (req: Request, res: Response): Promise<Response> => {
   if (!req.is("application/json")) throw new AppError("ERR_BILLET_IMPORT_JSON", 415);
-  const cycle = await cycleFrom(req, true);
+  const cycle = await cycleFrom(req);
   return res.json(await Relation.importRelation(cycle, req.body || {}, uid(req)));
 };
 
 // "sem boleto" (with the reason) and "anexar PDF" on the row of one student of the cycle
 export const noBillet = async (req: Request, res: Response): Promise<Response> => {
-  const cycle = await cycleFrom(req, true);
+  const cycle = await cycleFrom(req);
   const student = await studentFrom(req, req.params.studentId);
   Cycle.assertSelected(cycle);
   const row = await Cycle.markNoBillet(cycle, student, req.body || {}, uid(req));
   return res.json({ id: row.id });
 };
 export const studentPdf = withUploads(async (req: Request, res: Response): Promise<Response> => {
-  const cycle = await cycleFrom(req, true);
+  const cycle = await cycleFrom(req);
   const student = await studentFrom(req, req.params.studentId);
   Cycle.assertSelected(cycle);
   const files = await filesOfRequest(req);
@@ -201,7 +209,7 @@ const filesOfRequest = async (req: Request): Promise<Cycle.ImportFile[]> => {
 };
 
 export const importPdfs = withUploads(async (req: Request, res: Response): Promise<Response> => {
-  const cycle = await cycleFrom(req, true);
+  const cycle = await cycleFrom(req);
   Cycle.assertSelected(cycle);
   const files = await filesOfRequest(req);
   return res.json(await Cycle.importPdfs(cycle, files, uid(req)));
@@ -220,7 +228,7 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
 };
 
 export const charge = async (req: Request, res: Response): Promise<Response> => {
-  const cycle = await cycleFrom(req, true);
+  const cycle = await cycleFrom(req);
   Cycle.assertSelected(cycle);
   const row = await Cycle.markCharge(cycle, idOf(req.body?.studentId), req.body || {}, uid(req));
   return res.json({ id: row.id });
@@ -250,7 +258,7 @@ export const pdf = async (req: Request, res: Response): Promise<void> => {
 
 // ---- Parte 2: the batches
 export const createBatch = async (req: Request, res: Response): Promise<Response> => {
-  const cycle = await cycleFrom(req, false);
+  const cycle = await cycleFrom(req);
   const batch = await Batch.createBatch(cycle, String(req.body?.kind || "mensal"), uid(req));
   return res.status(201).json({ id: batch.id });
 };

@@ -3,6 +3,7 @@ import { Button, Checkbox, Paper, Typography, makeStyles } from "@material-ui/co
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { promptDialog } from "../../components/ConfirmDialog";
 
 // ESP-021 2B (owner, 03/12: "deve ler quantos polos tem e selecionar quais irao enviar"): the polos of the client, with the code of the SIAA
 // of each one, and which of them enter the sending of the month. Nothing is selected at first; a polo without the code stays out (with the
@@ -43,6 +44,18 @@ const MonthPolos = ({ month, onSaved }) => {
     } catch (e) { toastError(e); } finally { setBusy(false); }
   };
 
+  // the semester comes from the month (a default): adjusted while no relation of the cycle was imported
+  const adjustTerm = async (p) => {
+    const term = await promptDialog({ title: `Semestre do ciclo de ${p.name}`, message: "O semestre da relação do SIAA (ex.: 2026/2). Vale até a relação deste mês ser importada.", defaultValue: p.term, confirmText: "Salvar" });
+    if (!term) return;
+    setBusy(true);
+    try {
+      const { data: d } = await api.put(`/billets/cycles/${month}/${p.id}/term`, { term: String(term).trim() });
+      setData(d);
+      if (onSaved) onSaved();
+    } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+
   return (
     <Paper variant="outlined" className={classes.card} data-testid="month-polos">
       <div className={classes.h}>Polos que entram no envio de {month} (semestre {data.term})</div>
@@ -53,6 +66,8 @@ const MonthPolos = ({ month, onSaved }) => {
           <span>{p.name}</span>
           {p.siaaCode ? <span className={classes.hint}>SIAA {p.siaaCode}</span> : <span className={classes.warn}>sem código do SIAA: fica fora do ciclo (preencha em Configurações › Boletos)</span>}
           {p.imported ? <span className={classes.hint}>planilha {p.imported.term} carregada</span> : <span className={classes.hint}>sem planilha</span>}
+          {p.selected && <span className={classes.hint}>semestre {p.term}</span>}
+          {p.selected && !p.termLocked && <Button size="small" disabled={busy} onClick={() => adjustTerm(p)}>Ajustar semestre</Button>}
         </div>
       ))}
       <Typography component="div" className={classes.line}>

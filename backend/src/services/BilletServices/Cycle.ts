@@ -21,13 +21,6 @@ import { fullPathOf, relPathOf, removePdf, sha256, writePdf } from "./Storage";
 
 export const isMonth = (m: unknown): m is string => typeof m === "string" && /^20[2-9][0-9]-(0[1-9]|1[0-2])$/.test(m);
 
-export const cycleOf = async (month: string, poloId: number, userId: number | null): Promise<BilletCycle> => {
-  if (!isMonth(month)) throw new AppError("ERR_BILLET_MONTH", 400);
-  const polo = await Polo.findByPk(poloId, { attributes: ["id"] });
-  if (!polo) throw new AppError("ERR_BILLET_POLO", 404);
-  const [cycle] = await BilletCycle.findOrCreate({ where: { month, poloId }, defaults: { month, poloId, status: "aberto", createdBy: userId, term: termOfMonth(month), selected: false } as any });
-  return cycle;
-};
 
 // the semester of a month of the cycle: 01–06 → AAAA/1, 07–12 → AAAA/2
 export const termOfMonth = (month: string): string => `${month.slice(0, 4)}/${Number(month.slice(5, 7)) <= 6 ? 1 : 2}`;

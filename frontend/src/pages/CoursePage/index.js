@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
 import { getBackendUrl } from "../../config";
-import logo from "../../assets/logo-cruzeiro-color.svg";
+import BrandLogo from "../../components/BrandLogo";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const API = String(getBackendUrl() || "").replace(/\/+$/, "");
 const http = axios.create({ baseURL: API });
@@ -50,6 +51,10 @@ const css = `
 // The public page of a course, for the site and the ads. It shows the course (never a price) and takes the contact of whoever
 // is interested; the origin of the visit (utm_source, utm_medium, utm_campaign in the address) goes along with the lead.
 const CoursePage = ({ match }) => {
+  const { company } = useCompany();
+  // read inside the loader without making it run again when the brand arrives
+  const companyRef = React.useRef(company);
+  companyRef.current = company;
   const slug = match.params.slug;
   const embed = useMemo(() => new URLSearchParams(window.location.search).get("embed") === "1", []);
   const [data, setData] = useState(null);
@@ -67,7 +72,7 @@ const CoursePage = ({ match }) => {
       if (!d || !d.course) throw new Error("bad payload");
       setData(d);
       setState("ready");
-      document.title = `${d.course.name} · Cruzeiro do Sul Virtual`;
+      document.title = `${d.course.name} · ${brandName(companyRef.current)}`;
     } catch (err) {
       setState(err.response && err.response.status === 404 ? "invalid" : "error");
     }
@@ -119,7 +124,7 @@ const CoursePage = ({ match }) => {
           <div className="cp-top">
             {data.institution
               ? <strong style={{ fontSize: 20, color }}>{data.institution.name}</strong>
-              : <img src={logo} alt="Cruzeiro do Sul Virtual" draggable={false} />}
+              : <BrandLogo height={32} />}
           </div>
         )}
         <div className="cp-grid">
