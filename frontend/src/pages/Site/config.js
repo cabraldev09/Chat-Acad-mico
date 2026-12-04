@@ -42,3 +42,6 @@ export const contactHref = (subject = "Quero conhecer o Chat Acadêmico") => {
   if (SITE.email) return `mailto:${SITE.email}?subject=${encodeURIComponent(subject)}`;
   return "/login";
 };
+
+// the address with "www." is the one of the public site: its "/" shows the site, not the login (the system is on the other address)
+export const isSiteHost = (hostname) => /^www\.[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(hostname || ""));

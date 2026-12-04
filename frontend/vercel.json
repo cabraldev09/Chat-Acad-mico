@@ -11,6 +11,11 @@
   "outputDirectory": "build",
   "rewrites": [
     {
+      "source": "/",
+      "has": [{ "type": "host", "value": "www.ingressa.site" }],
+      "destination": "/site.html"
+    },
+    {
       "source": "/site",
       "destination": "/site.html"
     },
