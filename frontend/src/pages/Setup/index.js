@@ -5,6 +5,7 @@ import { toast } from "react-toastify";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { i18n } from "../../translate/i18n";
 import { CompanyForm } from "../SettingsHub/Company";
 import { SetCard, Fields } from "../SettingsHub/ui";
 import { useCompany } from "../../context/Company/CompanyContext";
@@ -112,7 +113,10 @@ const Team = ({ polos, status, reload }) => {
   const [sent, setSent] = useState([]);
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
-  const rows = useMemo(() => parseTeamCsv(csv, polos), [csv, polos]);
+  // why the server refused a line of the spreadsheet (by the text of the line: changing the line clears it)
+  const [refused, setRefused] = useState({});
+  const rows = useMemo(() => parseTeamCsv(csv, polos).map((r) => (refused[r.raw] ? { ...r, refused: refused[r.raw] } : r)), [csv, polos, refused]);
+  const ready = rows.filter((x) => !x.problems.length && !x.refused);
   const invite = async (body) => {
     const { data } = await api.post("/invites", { ...body, poloId: body.poloId || null });
     setSent((list) => [{ ...data }, ...list]);
@@ -122,17 +126,27 @@ const Team = ({ polos, status, reload }) => {
     setBusy(true);
     try { await invite(f); setF({ name: "", email: "", role: f.role, poloId: f.poloId }); await reload(); toast.success("Convite criado."); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
+  // the lines invited leave the box; the others stay, each with the reason (to fix and invite again)
+  const reasonOf = (err) => {
+    const code = err && err.response && err.response.data && (err.response.data.error || err.response.data.message);
+    return code && i18n.exists(`backendErrors.${code}`) ? i18n.t(`backendErrors.${code}`) : "não foi possível convidar.";
+  };
   const many = async () => {
     setBusy(true);
     let ok = 0;
-    for (const r of rows.filter((x) => !x.problems.length)) {
+    const invited = new Set();
+    const why = {};
+    for (const r of ready) {
       // eslint-disable-next-line no-await-in-loop
-      try { await invite(r); ok += 1; } catch (err) { toastError(err); }
+      try { await invite(r); ok += 1; invited.add(r.raw); } catch (err) { why[r.raw] = reasonOf(err); }
     }
     setBusy(false);
-    setCsv("");
+    const left = rows.filter((r) => !invited.has(r.raw));
+    setRefused((prev) => ({ ...prev, ...why }));
+    setCsv(left.map((r) => r.raw).join("\n"));
     await reload();
-    toast.success(`${ok} convite(s) criado(s).`);
+    if (ok) toast.success(`${ok} convite(s) criado(s).`);
+    if (left.length) toast.warning(`${left.length} linha(s) não convidada(s): o motivo de cada uma está na caixa.`);
   };
   const copy = (link) => { try { navigator.clipboard.writeText(link); toast.success("Link copiado."); } catch (e) { /* the link stays on the screen */ } };
   return (
@@ -155,10 +169,10 @@ const Team = ({ polos, status, reload }) => {
         <TextField multiline minRows={4} variant="outlined" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Nome;E-mail;Perfil;Polo\nAna Lima;ana@suaempresa.com.br;Consultor;Centro"} inputProps={{ "aria-label": "Planilha da equipe" }} />
         {rows.length > 0 && (
           <ul className={c.list}>
-            {rows.map((r) => <li key={r.line} className={c.item}><span>{r.name || "—"} · {r.email || "—"}</span><span className={c.muted} style={{ color: r.problems.length ? "#dc2626" : undefined }}>{r.problems.length ? `Corrija: ${r.problems.join(", ")}` : "Pronto para convidar"}</span></li>)}
+            {rows.map((r) => <li key={r.line} className={c.item}><span>{r.name || "—"} · {r.email || "—"}</span><span className={c.muted} style={{ color: r.problems.length || r.refused ? "#dc2626" : undefined }}>{r.problems.length ? `Corrija: ${r.problems.join(", ")}` : r.refused ? `Não convidado: ${r.refused}` : "Pronto para convidar"}</span></li>)}
           </ul>
         )}
-        <div className={c.row}><Button variant="outlined" onClick={many} disabled={busy || !rows.some((r) => !r.problems.length)}>Convidar {rows.filter((r) => !r.problems.length).length || ""} da planilha</Button></div>
+        <div className={c.row}><Button variant="outlined" onClick={many} disabled={busy || !ready.length}>Convidar {ready.length || ""} da planilha</Button></div>
       </SetCard>
       {sent.length > 0 && (
         <SetCard title="Convites criados agora" sub="Cada link vale uma vez, por 7 dias. Ele só aparece aqui: copie antes de sair da tela.">
@@ -203,7 +217,7 @@ const Ai = ({ status, reload }) => {
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
-    try { await api.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro", name: "Comercial", assistantName: f.assistantName.trim() || undefined, tone: TONES[f.tone] || undefined }); await reload(); toast.success("Agente comercial criado. Revise o texto e a base de conhecimento em Agentes de IA."); } catch (err) { toastError(err); } finally { setBusy(false); }
+    try { await api.post("/ai-agents/from-template", { template: "graduacao_comercial", name: "Comercial", assistantName: f.assistantName.trim() || undefined, tone: TONES[f.tone] || undefined }); await reload(); toast.success("Agente comercial criado. Revise o texto e a base de conhecimento em Agentes de IA."); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
   const toggle = async (a) => {
     try { await api.put(`/ai-agents/${a.id}`, { active: !a.active }); await reload(); } catch (err) { toastError(err); }

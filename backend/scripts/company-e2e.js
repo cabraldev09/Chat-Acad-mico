@@ -100,6 +100,7 @@ let backend;
       assert(psql(DB, `SELECT CONCAT(profile, '|', role) FROM "Users" WHERE email = 'convite@rede-teste.com'`) === "admin|admin", "the invited administrator was not created");
       assert(/Convite não enviado: configure o e-mail ou gere o link com `node scripts\/admin-invite-link\.js <email>`/.test(out), `the log does not say how to get the link: ${out}`);
       assert(!/redefinir-senha|[a-f0-9]{64}|SENHA INICIAL/.test(out), `a link or a password went to the log: ${out}`);
+      assert(!out.includes("convite@rede-teste.com") && out.includes("c***@rede-teste.com"), `the e-mail of the administrator went to the log unmasked: ${out}`);
       assert(psql(DB, `SELECT COUNT(*) FROM "PasswordResets" r JOIN "Users" u ON u.id = r."userId" WHERE u.email = 'convite@rede-teste.com' AND r.purpose = 'invite' AND r."usedAt" IS NULL`) === "1", "no open invite for the administrator");
       // idempotent: a second start changes nothing
       execFileSync("node", ["scripts/bootstrap-production.js"], { cwd: ROOT, env: { ...env, ADMIN_EMAIL: "convite@rede-teste.com", ADMIN_INVITE: "true", ADMIN_PASSWORD: "" }, stdio: "ignore" });
@@ -161,10 +162,10 @@ let backend;
       const flows = (await http.get("/flow-templates", as(admin))).data;
       assert(flows.length > 0 && !flows.some(f => f.key === "sested-qualificacao"), "the bot of another client is offered");
       noMention("ready flows", flows);
-      // (the key of a template is an internal name the screens never show)
-      noMention("ready agents", (await http.get("/ai-agent-templates", as(admin))).data.map(({ key, ...shown }) => shown));
+      // the ready agents, their internal keys included (the key of the commercial one used to carry the name of the current operation)
+      noMention("ready agents", (await http.get("/ai-agent-templates", as(admin))).data);
       // an agent made from the ready commercial template: its prompt and its knowledge carry no name nor rule of the current operation
-      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro", name: "Comercial", createFunnel: false }, as(admin));
+      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial", name: "Comercial", createFunnel: false }, as(admin));
       assert(made.status === 200 || made.status === 201, `agent from the template: ${made.status} ${JSON.stringify(made.data)}`);
       noMention("agent prompt", psql(DB, `SELECT COALESCE("systemPrompt", '') FROM "AiAgents" WHERE id = ${Number(made.data.agentId)}`));
       noMention("agent knowledge", psql(DB, `SELECT COALESCE(string_agg(title || ' ' || content, ' '), '') FROM "KbDocuments" WHERE "agentId" = ${Number(made.data.agentId)}`));
@@ -219,13 +220,26 @@ let backend;
       assert(s3.steps.company && s3.steps.polos && s3.steps.team && !s3.steps.whatsapp && s3.team.total === 2 && s3.team.invited === 2 && !s3.ready, `after the team: ${JSON.stringify(s3)}`);
       // the invited are in the team of their polo, with their function
       assert(psql(DB, `SELECT string_agg(role, ',' ORDER BY role) FROM "PoloMembers" WHERE "poloId" = ${poloA}`) === "comercial,coordenacao", "the invited were not placed in the polo");
-      // 4. a connection
-      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número oficial', 'CONNECTED', 'whatsapp_cloud', true, NOW(), NOW())`);
+      // 4. a connection (a number by QR Code: a client may use no official number at all)
+      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('WhatsApp do polo', 'CONNECTED', 'whatsapp', true, NOW(), NOW())`);
       const s4 = await status();
       assert(s4.ready === true && s4.steps.whatsapp && !s4.steps.ai, `ready: ${JSON.stringify(s4.steps)} ${s4.ready}`);
-      // the readiness of the system says the same
+      // the readiness of the system says the same, with nothing required left: what the assistant leaves optional (official number and
+      // the Meta, the AI, the tutoring) is a recommendation while the installation does not use it
+      psql(DB, `UPDATE "AiAgents" SET active = false`);
       const items = (await http.get("/system/readiness", as(admin))).data.items;
       for (const key of ["company", "polos", "team", "connections"]) assert(items.find(i => i.key === key)?.ok === true, `readiness ${key}: ${JSON.stringify(items.find(i => i.key === key))}`);
+      const requiredLeft = items.filter(i => i.level === "required" && !i.ok).map(i => i.key);
+      assert(!requiredLeft.length, `the assistant says ready, the readiness still requires: ${requiredLeft.join(", ")}`);
+      // once the installation uses them, they are required again (as in the current operation)
+      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número oficial', 'CONNECTED', 'whatsapp_cloud', false, NOW(), NOW())`);
+      psql(DB, `UPDATE "AiAgents" SET active = true`);
+      psql(DB, `INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") VALUES ('Tutor Provisório', 'tutor-provisorio@x.com', 'x', 'user', 'tutor', NOW(), NOW())`);
+      const using = (await http.get("/system/readiness", as(admin))).data.items;
+      const levelOf = key => (using.find(i => i.key === key) || {}).level;
+      for (const key of ["numbers", "webhook", "templates_allowed", "templates", "tutoria"]) assert(levelOf(key) === "required", `${key} is not required once in use: ${levelOf(key)}`);
+      if (psql(DB, `SELECT COUNT(*) FROM "AiAgents"`) !== "0") assert(levelOf("ai") === "required", `ai is not required with an agent on: ${levelOf("ai")}`);
+      psql(DB, `DELETE FROM "Whatsapps" WHERE name = 'Número oficial'; DELETE FROM "Users" WHERE email = 'tutor-provisorio@x.com'; UPDATE "AiAgents" SET active = false`);
       // the invited create their own passwords and enter
       await accept(c1.data.link);
       await accept(c2.data.link);
@@ -320,6 +334,26 @@ let backend;
       // once the password is created, no more links
       await accept(byAdmin.data.link);
       assert((await resend(admin, "pendente@x.com")).status === 409, "a new invite link after the password was created");
+    });
+
+    await test("the screen Usuários: who is still invited, the roles and the polos each one may invite into, cut by who asks", async () => {
+      const opts = async tok => (await http.get("/invites", as(tok)));
+      const a = await opts(admin);
+      assert(a.status === 200 && a.data.roles.includes("admin") && a.data.polos.length >= 2, `administrator: ${a.status} ${JSON.stringify(a.data)}`);
+      const idOf = email => Number(psql(DB, `SELECT id FROM "Users" WHERE email = '${email}'`));
+      const pendingOf = d => d.pending.map(p => p.userId);
+      // c2@x.com: invited by the coordination into polo A, never created the password; the consultant of polo A is active
+      assert(pendingOf(a.data).includes(idOf("c2@x.com")) && !pendingOf(a.data).includes(idOf("consultor@x.com")), `pending for the administrator: ${JSON.stringify(a.data.pending)}`);
+      assert(a.data.pending.every(p => p.expiresAt && typeof p.expired === "boolean" && !("link" in p) && !("email" in p)), "the pending list carries a link or personal data");
+      const c = await opts(coord);
+      assert(c.status === 200 && !c.data.roles.includes("admin") && !c.data.roles.includes("coordenacao"), `coordination roles: ${JSON.stringify(c.data.roles)}`);
+      assert(JSON.stringify(c.data.polos.map(p => p.id)) === JSON.stringify([poloA]), `coordination polos: ${JSON.stringify(c.data.polos)}`);
+      assert(pendingOf(c.data).includes(idOf("c2@x.com")), "the coordination does not see the pending invite of its polo");
+      // a pending person only of polo B is not listed for the coordination of polo A
+      const norte = await http.post("/invites", { name: "Pendente do Norte", email: "pnorte@x.com", role: "consultor", poloId: poloB }, as(admin));
+      assert(norte.status === 201, `invite ${norte.status}`);
+      assert(pendingOf((await opts(admin)).data).includes(norte.data.userId) && !pendingOf((await opts(coord)).data).includes(norte.data.userId), "the coordination sees a pending invite of another polo");
+      assert((await opts(consultor)).status === 403, "a consultant read the invites");
     });
 
     await test("the resend looks at every polo of the person, not only the first: the coordination resends to someone also in its polo", async () => {
@@ -417,6 +451,8 @@ let backend;
       assert(polo.status === 403 && polo.data.error === "ERR_PLAN_POLOS_LIMIT", `polo past the plan: ${polo.status} ${JSON.stringify(polo.data)}`);
       const imp = await http.post("/polos/import", { items: [{ name: "Polo Importado", city: "Natal", state: "RN" }] }, as(admin2));
       assert(imp.status !== 200 || (imp.data.created === 0 && imp.data.errors === 1), `polo import past the plan: ${imp.status} ${JSON.stringify(imp.data).slice(0, 200)}`);
+      // the one official number the plan allows (the readiness step above removes the one it made)
+      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número oficial', 'CONNECTED', 'whatsapp_cloud', false, NOW(), NOW())`);
       const wa = await http.post("/whatsapp", { name: "Oficial 2", channel: "whatsapp_cloud", isDefault: false, queueIds: [], config: JSON.stringify({ phoneNumberId: "1", accessToken: "x" }) }, as(admin2));
       assert(wa.status === 403 && wa.data.error === "ERR_PLAN_OFFICIAL_LIMIT", `official number past the plan: ${wa.status} ${JSON.stringify(wa.data)}`);
     });

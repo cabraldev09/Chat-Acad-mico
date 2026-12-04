@@ -14,6 +14,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Ambientes por cliente (ESP-017): scripts sem Docker | `node --test deploy/tenants/tenants.test.js` | raiz |
 | Cópia dos arquivos para fora do servidor (ESP-019 C): anexos, sessões do QR, senha por cliente, restauração por hash | `node --test deploy/vps/copia-horaria.test.js` (precisa de `rclone` e `openssl`; destino numa pasta local) | raiz |
 | Ambientes por cliente com Docker: imagem, operação, 2 clientes, isolamento, painel, atualização, backup e memória (nunca no servidor) | `sudo -E bash deploy/tenants/e2e.sh` | raiz |
+| Cobrança da revenda (ESP-018): taxa da plataforma no split, a faturar, estornos, apuração, fatura do dono, atraso, com a Efí simulada | `NODE_ENV=test npm run test:billing` | `backend` |
 | Troca da chave de proteção (`SEAL_KEY`) num Postgres de verdade: banco descartável, `--dry-run`, troca, segunda rodada, valor que não abre (rode depois de `npm run build`; apaga o próprio banco) | `PGUSER=postgres PGHOST=localhost node scripts/seal-rotation-e2e.js` | `backend` |
 | Imagem pronta da VPS (baixar do GitHub com volta para o build local, com docker falso) | `bash -n deploy/vps/update.sh deploy/vps/pull-image.sh && bash deploy/vps/pull-image.test.sh` | raiz |
 | Separação dos contêineres (APP_ROLE): lista de operações do provedor, reemissor de avisos de tela (rode depois do build) | `npm run test:separation` | `backend` |
@@ -30,6 +31,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Avisos (toasts) somem sozinhos: a barra que conta o tempo não pode ser escondida com `display: none` nem parada | `node scripts/check-toast-timer.js` | `frontend` |
 | Build do frontend | `npx vite build` | `frontend` |
 | Varredura de todas as rotas GET da API como administrador, consultor e tutor: falha em erro 500 ou rota da gestão aberta para quem não é da gestão | `API=http://localhost:8080 PGDATABASE=telas node scripts/route-sweep.js` (API em 8080) | `backend` |
+| Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites (também pela tela Usuários: convidar pela coordenação, reenviar o pendente), escolha do histórico, Prontidão e nenhuma menção à operação atual, também com as Regras do MEC ligadas; sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
 | Varredura de todas as telas, 4 perfis + a Central do Afiliado pública (abas, QR Code e arte em Story e Feed), digitando nos formulários | `node scripts/smoke-pages.js portal admin coordenacao consultor tutor` (API em 8080 e `vite preview` em 3000) | `frontend` |
 
 ## Como subir a pilha local do zero (pré-requisitos)

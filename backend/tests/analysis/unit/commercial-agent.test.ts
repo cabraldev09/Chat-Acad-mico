@@ -5,14 +5,16 @@ vi.mock("../../../src/models/ChatbotNode", () => ({ default: {} }));
 
 import { validateGraph } from "../../../src/services/FlowServices/Graph";
 import { cleanStage } from "../../../src/services/FlowServices/StageSpec";
-import { COMMERCIAL_KB, COMMERCIAL_PERSONA, COMMERCIAL_TEMPLATE_KEY, commercialGraph } from "../../../src/services/CommercialServices/Template";
+import { COMMERCIAL_KB, COMMERCIAL_PERSONA, COMMERCIAL_TEMPLATE_KEY, LEGACY_COMMERCIAL_TEMPLATE_KEY, commercialGraph } from "../../../src/services/CommercialServices/Template";
 import { isGreeting, openingText, stageFieldsDone, holdsProposal, VALUE_HOLD, VALUE_BRIDGE, VALUE_BRIDGE_SHORT } from "../../../src/services/CommercialServices/Rules";
 
 // The ready agent "Comercial — Graduação" (the run in the simulator, with the funnel moving, is in the end-to-end checks).
 
 describe("the template Comercial — Graduação", () => {
   it("has the key and a persona that forbids inventing", () => {
-    expect(COMMERCIAL_TEMPLATE_KEY).toBe("graduacao_comercial_cruzeiro");
+    // a neutral key (the one before named the current operation; it is still accepted as an alias by POST /ai-agents/from-template)
+    expect(COMMERCIAL_TEMPLATE_KEY).toBe("graduacao_comercial");
+    expect(LEGACY_COMMERCIAL_TEMPLATE_KEY).toBe("graduacao_comercial_cruzeiro");
     expect(COMMERCIAL_PERSONA.systemPrompt).toMatch(/Nunca invente/);
     expect(COMMERCIAL_PERSONA.forbidden).toMatch(/valor de mensalidade, bolsa/);
   });

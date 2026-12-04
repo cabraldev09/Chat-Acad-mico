@@ -1,4 +1,5 @@
 import sequelize from "../../database";
+import { feeAmount, platformFeeOf } from "../../helpers/PlatformFee";
 import { fire } from "../../helpers/Fire";
 import fs from "fs";
 import { PUBLIC_DIR } from "../../config/paths";
@@ -56,6 +57,12 @@ const requireBilletConfig = async (): Promise<Efi.EfiConfig> => {
 
 const ymd = (d: Date): string => d.toISOString().slice(0, 10);
 
+// ESP-018: the platform fee of a charge that cannot carry it in a split ("a faturar")
+const platformFields = (amount: number): Record<string, any> => {
+  const fee = platformFeeOf();
+  return fee ? { platformFeePct: fee.pct, platformFeeAmount: feeAmount(amount, fee.pct), platformFeeMode: "fatura" } : {};
+};
+
 // Who receives the money (helpers/FeeSplit): the lead's consultant, when they registered their Efí account, gets the share of Configurações;
 // the lead's polo, when the administration registered its account and share, gets its share; the institution (the account that owns the
 // credentials) keeps the rest
@@ -68,9 +75,16 @@ const resolveRecipient = async (lead: Lead, fallbackUserId: number): Promise<{ u
   return { userId: user?.id || null, poloId: plan.poloCode ? polo?.id || null : null, plan };
 };
 
-// what the charge carries to Efí: the shares saved on it when it was made
-const planOf = (payment: Payment): SplitPlan =>
-  planRepasses({ code: payment.recipientCode, pct: Number(payment.splitPct || 0) }, { code: payment.poloCode, pct: Number(payment.poloPct || 0) });
+// what the charge carries to Efí: the shares saved on it when it was made, and the fee of the platform (the reseller) of this environment,
+// which is not saved on the charge: it is read here, when the charge is issued
+const planOf = (payment: Payment): SplitPlan => {
+  const fee = platformFeeOf();
+  return planRepasses(
+    { code: payment.recipientCode, pct: Number(payment.splitPct || 0) },
+    { code: payment.poloCode, pct: Number(payment.poloPct || 0) },
+    fee && fee.payeeCode ? { code: fee.payeeCode, pct: fee.pct } : null
+  );
+};
 
 const splitLabel = (payment: Payment): string => {
   const to = [payment.recipientCode ? "consultor" : "", payment.poloCode ? "polo" : ""].filter(Boolean);
@@ -172,7 +186,9 @@ export const createEnrollmentCharge = async (
     qrImage: image,
     locationUrl: charge.loc?.location,
     expiresAt: new Date(Date.now() + minutes * 60000),
-    createdBy: userId
+    createdBy: userId,
+    // ESP-018: a plain Pix has no split: the platform fee goes with the monthly invoice
+    ...platformFields(amount)
   } as any);
 
   await addActivity(lead.id, userId, "system", `Cobrança PIX da taxa de matrícula gerada (${brl(amount)})`);
@@ -266,8 +282,9 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
   let used = first;
   let refusal: Error | null = null;
   // Efí refused the data (4xx): when a Wallet ID is the problem (not an Efí account, or the company's own), the student must still receive
-  // the charge. It is tried without the polo, then without the consultant, at last in the company account (helpers/FeeSplit.fallbackPlans);
-  // what did not go by the split is paid back by hand. A failure of the network (no status) is not retried: the charge may exist at Efí.
+  // the charge. It is tried without the platform (its fee becomes "a faturar"), then without the polo, then without the consultant, at last in
+  // the company account (helpers/FeeSplit.fallbackPlans); what did not go by the split is paid back by hand. A failure of the network (no
+  // status) is not retried: the charge may exist at Efí.
   for (const plan of [first, ...fallbackPlans(first)]) {
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -286,15 +303,27 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
   if (refusal) {
     const lostConsultant = !!first.consultantCode && !used.consultantCode;
     const lostPolo = !!first.poloCode && !used.poloCode;
+    if (lostConsultant || lostPolo) {
+      await payment.update({
+        recipientCode: used.consultantCode,
+        splitPct: used.consultantCode ? used.consultantPct : 0,
+        poloCode: used.poloCode,
+        poloPct: used.poloCode ? used.poloPct : 0
+      } as any);
+      const who = [lostConsultant ? "do consultor" : "", lostPolo ? "do polo" : ""].filter(Boolean).join(" e o ");
+      const where = [lostConsultant ? "o do consultor em Comissões" : "", lostPolo ? "o do polo em Configurações → Pagamentos" : ""].filter(Boolean).join(" e ");
+      await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID ${who} (${String(refusal.message).slice(0, 160)}). A cobrança foi gerada sem esse repasse, e essa parte fica na conta da empresa para repasse manual; confira ${where}.`);
+    }
+  }
+  // ESP-018: the platform fee of this charge: in the split when it went in it, otherwise "a faturar" in the monthly invoice of the reseller
+  const fee = platformFeeOf();
+  if (fee) {
+    const share = used.platformCode ? used.repasses.find(r => r.payeeCode === used.platformCode) : null;
     await payment.update({
-      recipientCode: used.consultantCode,
-      splitPct: used.consultantCode ? used.consultantPct : 0,
-      poloCode: used.poloCode,
-      poloPct: used.poloCode ? used.poloPct : 0
+      platformFeePct: fee.pct,
+      platformFeeAmount: feeAmount(Number(payment.amount), share ? share.percentage / 100 : fee.pct),
+      platformFeeMode: share ? "split" : "fatura"
     } as any);
-    const who = [lostConsultant ? "do consultor" : "", lostPolo ? "do polo" : ""].filter(Boolean).join(" e o ");
-    const where = [lostConsultant ? "o do consultor em Comissões" : "", lostPolo ? "o do polo em Configurações → Pagamentos" : ""].filter(Boolean).join(" e ");
-    await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID ${who} (${String(refusal.message).slice(0, 160)}). A cobrança foi gerada sem esse repasse, e essa parte fica na conta da empresa para repasse manual; confira ${where}.`);
   }
   await payment.update({
     status: "pending",
@@ -413,6 +442,12 @@ export const markPaid = async (payment: Payment, info: { valor?: string | number
 
 // Asks Efí for the truth about a charge and applies it
 export const refreshPayment = async (payment: Payment): Promise<Payment> => {
+  // ESP-018: a paid bolix refunded at Efí (the notification of the charge): the fee is not due, and neither is the platform's share of it
+  if (payment.status === "paid" && payment.method === "bolix" && payment.chargeId) {
+    const paid = await Billet.getBilletCharge(await requireBilletConfig(), payment.chargeId);
+    if (paid.status === "refunded") await markRefunded(payment, null, "efi");
+    return payment.reload();
+  }
   if (payment.status !== "pending") return payment;
 
   if (payment.method === "bolix") {
@@ -439,6 +474,31 @@ export const refreshPayment = async (payment: Payment): Promise<Payment> => {
     getIO().emit("lead", { action: "update", lead: await loadLead(payment.leadId) });
   }
   return payment.reload();
+};
+
+// A paid enrollment fee that was given back to the student (at Efí, or by hand by the administration). Only the record changes here: the money
+// itself is returned at Efí. The platform fee of it becomes a credit of the client in the next invoice of the reseller (ESP-018) only when Efí
+// confirms the refund (source "efi"): the administrator of the client is the one who pays the reseller, so a refund they only mark (source
+// "manual") reaches the reseller as "a conferir", never as a credit (Segurança S-C1).
+export const markRefunded = async (payment: Payment, userId: number | null, source: "efi" | "manual"): Promise<Payment> => {
+  if (payment.status !== "paid") throw new AppError("ERR_PAYMENT_NOT_PAID", 409);
+  await payment.update({ status: "refunded", refundedAt: new Date(), refundSource: source } as any);
+  await addActivity(payment.leadId, userId, "system", `Taxa de matrícula estornada (${brl(Number(payment.amount))})`);
+  getIO().emit("lead", { action: "update", lead: await loadLead(payment.leadId) });
+  return payment;
+};
+
+// the administration marks a refund: Efí is asked first (a bolix refunded there is "efi"); anything else stays "manual"
+export const markRefundedByHand = async (payment: Payment, userId: number): Promise<Payment> => {
+  if (payment.status !== "paid") throw new AppError("ERR_PAYMENT_NOT_PAID", 409);
+  let source: "efi" | "manual" = "manual";
+  if (payment.method === "bolix" && payment.chargeId) {
+    try {
+      const c = await Billet.getBilletCharge(await requireBilletConfig(), payment.chargeId);
+      if (c.status === "refunded") source = "efi";
+    } catch { source = "manual"; }
+  }
+  return markRefunded(payment, userId, source);
 };
 
 export const cancelPayment = async (payment: Payment, userId: number): Promise<Payment> => {

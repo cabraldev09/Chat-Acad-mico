@@ -116,6 +116,24 @@ class Payment extends Model<Payment> {
   @Column
   reminderTaskId: number;
 
+  // ESP-018: the fee of the platform (the reseller) on this charge: percentage, value and how it is collected ("split" | "fatura")
+  @Column(DataType.DECIMAL(5, 2))
+  platformFeePct: number;
+
+  @Column(DataType.DECIMAL(10, 2))
+  platformFeeAmount: number;
+
+  @Column
+  platformFeeMode: string;
+
+  // a paid fee that was refunded: the platform fee is not due (a credit in the next invoice)
+  @Column(DataType.DATE)
+  refundedAt: Date;
+
+  // "efi" (confirmed by the charge at Efí: a credit of the client) or "manual" (marked by the client: shown to the reseller "a conferir", no credit)
+  @Column(DataType.STRING(10))
+  refundSource: string;
+
   // commission paid by hand to the consultant when the money stayed with the company (no wallet at payment time)
   @Column(DataType.DATE)
   commissionSettledAt: Date;

@@ -666,6 +666,8 @@ r.post("/leads/:id/payments", isAuth, canAccessLead, Payment.createForLead);
 r.get("/payments/:id", isAuth, canAccessPayment, Payment.show);
 r.post("/payments/:id/refresh", isAuth, canAccessPayment, Payment.refresh);
 r.post("/payments/:id/cancel", isAuth, canAccessPayment, Payment.cancel);
+// ESP-018: a paid fee given back to the student (recorded by the administration; the platform fee of it becomes a credit of the client)
+r.post("/payments/:id/refunded", isAuth, isAdmin, canAccessPayment, Payment.refunded);
 r.post("/payments/:id/send", isAuth, canAccessPayment, Payment.send);
 
 export default r;
