@@ -1,5 +1,6 @@
 import { mecRulesOn } from "../helpers/Company";
 import { operationTopics } from "../services/CommercialServices/Template";
+import { docForThisInstallation } from "../services/CommercialServices/OperationText";
 import { Request, Response } from "express";
 import { asksCourseList, FOLDER_CAPTION } from "../services/CommercialServices/CourseFolder";
 import AiAgent from "../models/AiAgent";
@@ -272,7 +273,9 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const found = AGENT_TEMPLATES.find(x => x.key === asked);
   if (!found) throw new AppError("ERR_NOT_FOUND", 404);
   // the passages of the current operation (rules of the MEC as it applies them, its polos, fees and calendar) only where they are on
-  const t = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
+  const kept = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
+  // with the rules on in another installation, their texts carry no polo, state or brand of the current operation (QA-R07)
+  const t = kept.kb ? { ...kept, kb: kept.kb.map(docForThisInstallation) } : kept;
   // one name on the screen: the commercial agent is known inside the system by the name it introduces itself with
   const presented = String(req.body?.assistantName || "").trim().slice(0, 40);
   const name = String(req.body?.name || (presented ? `${t.name} – ${presented}` : t.name)).trim().slice(0, 80) || t.name;
