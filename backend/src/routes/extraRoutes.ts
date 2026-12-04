@@ -135,6 +135,8 @@ r.get("/analytics/process/skipped", isAuth, analyticsInstitution, isManager, Ana
 r.get("/analytics/process/:userId", isAuth, analyticsInstitution, Analytics.processConsultant);
 // everyone logged in: the management sees the consultants it may see, anybody else only their own numbers (decided in the controller)
 r.get("/analytics/commercial", isAuth, analyticsInstitution, Analytics.commercial);
+r.get("/analytics/win-loss", isAuth, isManager, analyticsInstitution, Analytics.winLoss);
+r.get("/analytics/win-loss/leads", isAuth, isManager, analyticsInstitution, Analytics.winLossLeads);
 // training suggested by the daily review of the AI: the management reads it; only an administrator runs a reading on demand (it spends)
 r.get("/analytics/coaching", isAuth, analyticsInstitution, isManager, Analytics.coaching);
 r.post("/analytics/coaching/text", isAuth, isManager, Analytics.coachingText);

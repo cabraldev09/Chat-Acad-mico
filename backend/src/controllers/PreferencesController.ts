@@ -45,6 +45,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     const text = req.body.welcomeTemplate.trim().slice(0, 1500);
     if (text) current.welcomeTemplate = text; else delete current.welcomeTemplate;
   }
+  // the blocks of the Painel do CRM the person hid (short known-looking keys only)
+  if (Array.isArray(req.body?.panelHidden)) {
+    current.panelHidden = [...new Set(req.body.panelHidden.map((k: any) => String(k)).filter((k: string) => /^[a-z_-]{1,40}$/.test(k)))].slice(0, 30);
+  }
   if (typeof req.body?.acceptsNewTickets === "boolean") await user.update({ acceptsNewTickets: req.body.acceptsNewTickets });
   await user.update({ preferences: JSON.stringify(current) });
   return res.json({ ...current, availability: { acceptsNewTickets: user.acceptsNewTickets, maxOpenTickets: user.maxOpenTickets } });

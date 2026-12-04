@@ -6757,6 +6757,13 @@ CREATE INDEX lead_activities_lead ON public."LeadActivities" USING btree ("leadI
 
 
 --
+-- Name: lead_activities_type_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_activities_type_created ON public."LeadActivities" USING btree (type, "createdAt");
+
+
+--
 -- Name: lead_activities_type_user_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9235,6 +9242,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONF
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
