@@ -25,6 +25,16 @@ const crud = makeCrud(Webhook, {
 
 export const { index, show, store, update, remove } = crud;
 
+// "Retomar agora": the administration ends a pause of the circuit breaker before the hour (the deliveries that waited go at once)
+export const resume = async (req: Request, res: Response): Promise<Response> => {
+  const hook = await Webhook.findByPk(req.params.id);
+  if (!hook) throw new AppError("ERR_NOT_FOUND", 404);
+  await hook.update({ failStreak: 0, pausedUntil: null });
+  const { default: Delivery } = await import("../models/WebhookDelivery");
+  await Delivery.update({ nextAttemptAt: new Date() }, { where: { webhookId: hook.id, status: "pending" } });
+  return res.json(hook);
+};
+
 export const events = async (_req: Request, res: Response): Promise<Response> =>
   res.json(WEBHOOK_EVENTS);
 

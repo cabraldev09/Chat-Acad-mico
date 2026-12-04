@@ -283,6 +283,9 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const placeChanged = (patch.city !== undefined && !same(patch.city, lead.city)) || (patch.state !== undefined && !same(patch.state, lead.state));
   const courseChanged = patch.courseId !== undefined && Number(patch.courseId || 0) !== Number(lead.courseId || 0);
   const previousCourse = lead.courseId;
+  // what changes, for the history of the lead and GET /api/v1/eventos
+  const { diffLead, logChanges } = await import("../services/CrmServices/ChangeLog");
+  const changes = diffLead(lead.get({ plain: true }) as any, patch);
   await lead.update(patch);
   if (courseChanged && patch.courseId) {
     const { followCourseFunnel } = await import("../services/CrmServices/FunnelFollow");
@@ -308,9 +311,13 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     });
     beforeTags.filter(t => !nextTags.includes(t)).forEach(tagId => fire("tag.removed", { leadId: lead.id, contactId: lead.contactId, tagId }));
   }
-  if (ownerChanged) {
-    const owner = patch.ownerId ? await User.findByPk(patch.ownerId) : null;
-    await addActivity(lead.id, uid(req), "system", owner ? `Responsável: ${owner.name}` : "Responsável removido");
+  {
+    const { ownerId: ownerChange, ...others } = changes;
+    if (ownerChanged) {
+      const owner = patch.ownerId ? await User.findByPk(patch.ownerId) : null;
+      await logChanges(lead.id, uid(req), { ownerId: ownerChange || { from: previousOwner ?? null, to: patch.ownerId ?? null } }, "pessoa", owner ? `Responsável: ${owner.name}` : "Responsável removido");
+    }
+    await logChanges(lead.id, uid(req), others, "pessoa");
   }
   await rescore(lead);
   const fresh = (await loadLead(lead.id)) as Lead;
