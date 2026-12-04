@@ -664,6 +664,7 @@ const messages = {
         ERR_NO_PENDING_DOCUMENTS: "Este aluno não tem documento pendente.",
         ERR_LEAD_NOT_ENROLLED: "Este lead ainda não tem a matrícula confirmada.",
         ERR_REMATRICULA_NOT_CONFIGURED: "Informe o período da rematrícula na aba Configurar antes de marcar quem renovou.",
+        ERR_TASKS_NONE_SELECTED: "Escolha pelo menos uma tarefa.",
         ERR_INVALID_PARAMETER: "Algum dado enviado não é válido. Recarregue a página e tente de novo.",
         ERR_PAYLOAD_TOO_LARGE: "O que você tentou salvar é grande demais. Reduza o conteúdo e tente de novo.",
         ERR_INVALID_JSON: "O servidor recebeu dados mal formados. Recarregue a página e tente de novo.",

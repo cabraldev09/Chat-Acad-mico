@@ -5150,6 +5150,25 @@ const postMeta = (id, payload, secret, badSig) => {
       const viaMine = await http.delete(`/leads/${l1.id}/tasks/${taskId}`, asUser(t1));
       assert(viaMine.status === 404, `a task of another lead was deleted through my lead (${viaMine.status} ${JSON.stringify(viaMine.data).slice(0, 100)}; lead ${JSON.stringify(l1).slice(0, 200)}; u1 ${JSON.stringify(u1).slice(0, 120)}; task ${taskId} of lead ${task.leadId})`);
       assert((await http.put(`/leads/${l1.id}/tasks/${taskId}`, { title: "x" }, asUser(t1))).status === 404, "a task of another lead was changed through my lead");
+      // several tasks at once (Tarefas: Selecionar): each task follows the same rules as one by one, and only the management hands tasks out
+      const mine = (await http.post(`/leads/${l1.id}/tasks`, { title: "Ligar em lote", type: "ligar", dueAt: new Date(Date.now() - 3600000).toISOString() }, asUser(t1))).data;
+      assert(mine && mine.id, `my task was not created ${JSON.stringify(mine).slice(0, 120)}`);
+      const bulkMixed = await http.post("/lead-tasks/bulk", { ids: [mine.id, taskId], action: "postpone", days: 1 }, asUser(t1));
+      assert(bulkMixed.status === 200 && bulkMixed.data.changed === 1 && bulkMixed.data.skipped === 1, `postpone in bulk ${bulkMixed.status} ${JSON.stringify(bulkMixed.data)}`);
+      assert(sql(`SELECT dueAt > NOW() + INTERVAL '23 hours' FROM LeadTasks WHERE id=${mine.id}`) === "1", "a late task postponed one day is not a day from now");
+      assert(sql(`SELECT dueAt < NOW() + INTERVAL '2 hours' FROM LeadTasks WHERE id=${taskId}`) === "1", "the task of another person was postponed in bulk");
+      assert((await http.post("/lead-tasks/bulk", { ids: [mine.id], action: "assign", userId: u2.id }, asUser(t1))).status === 403, "a consultant handed tasks out in bulk");
+      assert((await http.post("/lead-tasks/bulk", { ids: [], action: "done" }, asUser(t1))).status === 400, "an empty selection was accepted");
+      // the calendar lists the tasks of the days on screen, only the ones the person sees
+      const calFrom = new Date(Date.now() - 86400000).toISOString();
+      const calTo = new Date(Date.now() + 3 * 86400000).toISOString();
+      const cal = await http.get("/lead-tasks", { params: { status: "range", from: calFrom, to: calTo }, ...asUser(t1) });
+      assert(cal.status === 200 && cal.data.some(t => t.id === mine.id) && !cal.data.some(t => t.id === taskId), `calendar ${cal.status} ${JSON.stringify((cal.data || []).map(t => t.id))}`);
+      assert((await http.get("/lead-tasks", { params: { status: "range", from: calFrom, to: calFrom }, ...asUser(t1) })).status === 400, "a calendar with no days was accepted");
+      const bulkDone = await http.post("/lead-tasks/bulk", { ids: [mine.id], action: "done" }, asUser(t1));
+      assert(bulkDone.data.changed === 1 && sql(`SELECT doneAt IS NOT NULL FROM LeadTasks WHERE id=${mine.id}`) === "1", "the task concluded in bulk is still open");
+      const handed = await http.post("/lead-tasks/bulk", { ids: [taskId], action: "assign", userId: u1.id }, auth());
+      assert(handed.data.changed === 1 && sql(`SELECT userId FROM LeadTasks WHERE id=${taskId}`) === String(u1.id), `the management could not hand a task out ${JSON.stringify(handed.data)}`);
       // the conversation is opened for who asks, whatever the body says
       // a contact nobody works yet (the number is not checked against WhatsApp here)
       const fresh = { id: Number(sql(`INSERT INTO Contacts (name, number, isGroup, kind, createdAt, updatedAt) VALUES ('Contato Novo Seguranca','5511977776609',false,'person',NOW(),NOW()) RETURNING id`).split("\n")[0]) };

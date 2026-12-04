@@ -488,6 +488,14 @@ const taskWhere = async (req: Request, status: string): Promise<any> => {
   }
   const now = new Date();
   const { end } = dayBounds();
+  // the calendar: every task due in the days on screen, open or done
+  if (status === "range") {
+    const from = new Date(String((req.query as any).from || ""));
+    const to = new Date(String((req.query as any).to || ""));
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from || to.getTime() - from.getTime() > 45 * 86400000) throw new AppError("ERR_INVALID_DATE");
+    where.dueAt = { [Op.gte]: from, [Op.lt]: to };
+    return where;
+  }
   if (status === "done") where.doneAt = { [Op.not]: null };
   else where.doneAt = { [Op.is]: null };
   if (status === "overdue") where.dueAt = { [Op.lt]: now };
@@ -507,10 +515,56 @@ export const tasksIndex = async (req: Request, res: Response): Promise<Response>
       { model: User, as: "doneBy", attributes: ["id", "name"], required: false }
     ],
     // the ones already done show the latest first (they stay registered); the open ones: urgent first, then by due date
-    order: status === "done" ? [["doneAt", "DESC"]] : [[literal(`CASE WHEN "LeadTask"."priority" = 'high' THEN 0 ELSE 1 END`), "ASC"], ["dueAt", "ASC"]],
-    limit: 300
+    order: status === "done" ? [["doneAt", "DESC"]] : status === "range" ? [["dueAt", "ASC"]] : [[literal(`CASE WHEN "LeadTask"."priority" = 'high' THEN 0 ELSE 1 END`), "ASC"], ["dueAt", "ASC"]],
+    limit: status === "range" ? 600 : 300
   });
   return res.json(rows);
+};
+
+// several tasks at once (the checkboxes of the list): conclude, postpone or hand over. Each task follows the same rules as one by one:
+// a lead out of reach or a task of someone else is skipped (and counted), and only the management hands tasks to another person
+export const tasksBulk = async (req: Request, res: Response): Promise<Response> => {
+  const { ids, action, days, userId } = req.body || {};
+  const list: number[] = Array.isArray(ids) ? [...new Set(ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, 100) as number[] : [];
+  if (!list.length) throw new AppError("ERR_TASKS_NONE_SELECTED");
+  if (!["done", "postpone", "assign"].includes(action)) throw new AppError("ERR_INVALID_PARAMETER");
+  if (action === "assign" && !isAdminReq(req)) throw new AppError("ERR_NO_PERMISSION", 403);
+  const to = action === "assign" ? (userId === null || userId === "" ? null : Number(userId)) : null;
+  if (action === "assign" && to !== null && !(Number.isInteger(to) && (await User.count({ where: { id: to } })))) throw new AppError("ERR_INVALID_PARAMETER");
+  const shift = Math.max(1, Math.min(30, Math.round(Number(days) || 1)));
+  const tasks = await LeadTask.findAll({ where: { id: { [Op.in]: list } } });
+  const leadIds = [...new Set(tasks.map(t => t.leadId))];
+  const visible = new Set(
+    leadIds.length ? (await Lead.findAll({ where: await withLeadReadScope(req, { id: { [Op.in]: leadIds } }), attributes: ["id"] })).map(l => l.id) : []
+  );
+  const now = new Date();
+  const leads = new Set<number>();
+  const people = new Set<number>();
+  let changed = 0;
+  for (const task of tasks) {
+    if (!visible.has(task.leadId) || !canTouchTask(req, task) || task.doneAt) continue;
+    const was = task.userId;
+    if (action === "done") {
+      await task.update({ doneAt: now, doneById: uid(req), closedReason: "done" } as any);
+      await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
+      touchAnalytics(task.userId);
+    } else if (action === "postpone") {
+      // a late task moves from now on (moving it from its old date would leave it late)
+      const base = new Date(Math.max(new Date(task.dueAt).getTime(), now.getTime()));
+      await task.update({ dueAt: new Date(base.getTime() + shift * 86400000), notifiedAt: null } as any);
+    } else {
+      if ((was ?? null) === to) continue;
+      await task.update({ userId: to, notifiedAt: null } as any);
+      if (to) void notifyTaskAssigned(task, uid(req));
+      await addActivity(task.leadId, uid(req), "task", `Tarefa "${task.title}" passada para outra pessoa.`);
+    }
+    changed++;
+    leads.add(task.leadId);
+    [was, task.userId].forEach(id => id && people.add(Number(id)));
+  }
+  for (const id of leads) await syncNextFollowUp(id);
+  people.forEach(id => getIO().emit("taskChanged", { userId: id }));
+  return res.json({ changed, skipped: list.length - changed });
 };
 
 // the numbers of the tabs, of the menu badge and of the strip on top, in one request
