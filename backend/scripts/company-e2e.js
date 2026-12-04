@@ -451,6 +451,8 @@ let backend;
       assert(polo.status === 403 && polo.data.error === "ERR_PLAN_POLOS_LIMIT", `polo past the plan: ${polo.status} ${JSON.stringify(polo.data)}`);
       const imp = await http.post("/polos/import", { items: [{ name: "Polo Importado", city: "Natal", state: "RN" }] }, as(admin2));
       assert(imp.status !== 200 || (imp.data.created === 0 && imp.data.errors === 1), `polo import past the plan: ${imp.status} ${JSON.stringify(imp.data).slice(0, 200)}`);
+      // the one official number the plan allows (the readiness step above removes the one it made)
+      psql(DB, `INSERT INTO "Whatsapps" (name, status, channel, "isDefault", "createdAt", "updatedAt") VALUES ('Número oficial', 'CONNECTED', 'whatsapp_cloud', false, NOW(), NOW())`);
       const wa = await http.post("/whatsapp", { name: "Oficial 2", channel: "whatsapp_cloud", isDefault: false, queueIds: [], config: JSON.stringify({ phoneNumberId: "1", accessToken: "x" }) }, as(admin2));
       assert(wa.status === 403 && wa.data.error === "ERR_PLAN_OFFICIAL_LIMIT", `official number past the plan: ${wa.status} ${JSON.stringify(wa.data)}`);
     });
