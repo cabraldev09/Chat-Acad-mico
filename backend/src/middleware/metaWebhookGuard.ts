@@ -54,18 +54,21 @@ export const blockedNotice = ({ key, name, addresses }: BlockedConnection): { ti
   };
 };
 
+// one notice per connection per day of the company (its timezone, not UTC: UTC turned the day at 21 h in Brasília)
+export const blockedDedupeKey = (key: string, now: Date, tz: string): string => `meta-secret:${key}:${now.toLocaleDateString("en-CA", { timeZone: tz })}`;
+
 const notifyBlocked: BlockHandler = connection => {
   const notice = blockedNotice(connection);
   logger.warn(notice.log);
-  import("../services/NotificationServices/Notify")
-    .then(async ({ notify, adminIds }) =>
+  Promise.all([import("../services/NotificationServices/Notify"), import("../helpers/AppTime")])
+    .then(async ([{ notify, adminIds }, { getAppTz }]) =>
       notify(await adminIds(), {
         kind: "meta_webhook",
         level: "warning",
         title: notice.title,
         body: notice.body,
         link: "/connections",
-        dedupeKey: `meta-secret:${connection.key}:${new Date().toISOString().slice(0, 10)}`
+        dedupeKey: blockedDedupeKey(connection.key, new Date(), getAppTz())
       })
     )
     .catch(err => logger.warn(`Meta webhook: aviso não enviado (${(err as Error).message})`));
