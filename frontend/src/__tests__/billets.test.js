@@ -36,8 +36,17 @@ const batch = {
 const routeGets = (me) => (url) => {
   if (url === "/billets") return Promise.resolve({ data: overview(me) });
   if (url.startsWith("/billets/cycles/")) return Promise.resolve({ data: cycle });
+  if (/^\/billets\/months\/[0-9-]+\/polos$/.test(url)) return Promise.resolve({ data: monthPolos });
   if (url === "/billets/batches/5") return Promise.resolve({ data: batch });
   return Promise.reject(new Error(`não esperado: ${url}`));
+};
+// 2B: the polos of the month (one without the code of the SIAA)
+const monthPolos = {
+  month: "2027-02", term: "2027/1",
+  polos: [
+    { id: 1, name: "Polo Exemplo", siaaCode: "1893", selected: false, selectedBy: null, selectedAt: null, cycleId: 3, imported: null },
+    { id: 2, name: "Polo Sem Codigo", siaaCode: "", selected: false, selectedBy: null, selectedAt: null, cycleId: null, imported: null },
+  ],
 };
 const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 } });
 const mount = (path = "/boletos") => render(<ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}><MemoryRouter initialEntries={[path]}><Billets /></MemoryRouter></AuthContext.Provider></ThemeProvider>);
@@ -55,6 +64,11 @@ describe("CSV exportado e resumo da importação", () => {
   it("o resumo só tem contagens e números de linha", () => {
     const text = relationSummary({ read: 11, active: 9, created: 9, updated: 2, invalidPhone: 2, noEmail: 1, ignored: 1, divergences: [{ line: 13, field: "celular" }] });
     expect(text).toBe("11 aluno(s) lido(s) · 9 ativo(s) · 9 novo(s) no CRM · 2 atualizado(s) · 2 celular(es) inválido(s) · 1 sem e-mail · 1 linha(s) ignorada(s) · 1 divergência(s) de contato (linhas 13)");
+  });
+  it("o resumo conta quem mudou de polo e aponta as linhas recusadas pelo número (contrato errors/warnings)", () => {
+    const text = relationSummary({ read: 3, active: 2, created: 0, updated: 3, movedPolo: 1, invalidPhone: 0, noEmail: 0, ignored: 2, divergences: [], errors: [{ line: 7, code: "rgm_repetido" }, { line: 9, code: "rgm_invalido" }], warnings: [{ line: 5, code: "mudou_de_polo" }] });
+    expect(text).toContain("1 mudaram de polo");
+    expect(text).toContain("2 linha(s) recusada(s) (linhas 7, 9)");
   });
 });
 
@@ -86,6 +100,28 @@ describe("tela Boletos", () => {
     expect(screen.queryByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeNull();
     expect(screen.getByText("Ajustar")).toBeTruthy();
     expect(screen.getByText("Retirar opt-in")).toBeTruthy();
+  });
+
+  it("2B: o administrador marca os polos do envio do mês; polo sem código SIAA fica fora, com aviso", async () => {
+    api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
+    api.put.mockResolvedValue({ data: { ...monthPolos, polos: [{ ...monthPolos.polos[0], selected: true, selectedBy: 1, selectedAt: "2027-02-01T12:00:00Z" }, monthPolos.polos[1]] } });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
+    expect(screen.getByText(/semestre 2027\/1/)).toBeTruthy();
+    expect(screen.getByText(/sem código do SIAA: fica fora do ciclo/)).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Enviar o polo Polo Sem Codigo" }).disabled).toBe(true);
+    const save = screen.getByRole("button", { name: "Salvar seleção" });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enviar o polo Polo Exemplo" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith(expect.stringMatching(/^\/billets\/months\/[0-9-]+\/selection$/), { poloIds: [1] }));
+  });
+
+  it("2B: a coordenação não vê a seleção dos polos", async () => {
+    api.get.mockImplementation(routeGets({ admin: false, approver: false, coordination: true }));
+    mount();
+    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
+    expect(screen.queryByTestId("month-polos")).toBeNull();
   });
 
   it("o administrador que não é aprovador não aprova; o aprovador aprova o lote aberto pelo link", async () => {

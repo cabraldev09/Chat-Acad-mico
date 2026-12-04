@@ -12,6 +12,12 @@ export default class BilletCycle extends Model<BilletCycle> {
   @Default("aberto") @Column status: string;
   @Column createdBy: number;
   @Column statusImportedAt: Date;
+  // 2B: the polo was selected for the sending of the month (nothing at first), by whom and when
+  @Default(false) @Column selected: boolean;
+  @Column selectedBy: number;
+  @Column selectedAt: Date;
+  // the semester of the cycle (AAAA/S): the relation of another semester is refused
+  @Column term: string;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

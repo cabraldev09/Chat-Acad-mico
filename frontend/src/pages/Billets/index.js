@@ -12,7 +12,8 @@ import { EmptyState, ErrorState } from "../../components/ui";
 import { confirmDialog, promptDialog } from "../../components/ConfirmDialog";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import { readRelation, relationSummary, sendRelation, termOfMonth, toCsv } from "./relation";
+import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
+import MonthPolos from "./MonthPolos";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
 
@@ -197,6 +198,8 @@ const Billets = () => {
   const [progress, setProgress] = useState("");
   const [fields, setFields] = useState(null);
   const [noBillet, setNoBillet] = useState(null);
+  // changes when the marks of the polos of the month are saved: the import of the relations reads them again
+  const [marks, setMarks] = useState(0);
   const [batchId, setBatchId] = useState(() => Number(new URLSearchParams(search).get("lote")) || null);
   const relationRef = useRef(null);
   const studentPdfRef = useRef(null);
@@ -241,7 +244,7 @@ const Billets = () => {
     if (!file || !readRelation) return;
     const polo = (ov.polos || []).find((p) => String(p.id) === String(poloId));
     let payload;
-    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode, term: termOfMonth(month) }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
+    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode, term: view && view.cycle ? view.cycle.term : undefined }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
     if (!payload) return;
     run(async () => {
       let data;
@@ -351,7 +354,8 @@ const Billets = () => {
       <div className={classes.body}>
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
           <>
-            <RelacaoSiaaImport month={month} canEdit={!!me.admin} onDone={refresh} />
+            {me.admin && <MonthPolos month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />}
+            <RelacaoSiaaImport month={month} canEdit={!!me.admin} reloadKey={marks} onDone={refresh} />
             {me.admin && (
               <Paper variant="outlined" className={classes.card}>
                 <div className={classes.h}>Importar</div>

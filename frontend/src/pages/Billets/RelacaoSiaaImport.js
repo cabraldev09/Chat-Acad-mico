@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { makeStyles } from "@material-ui/core/styles";
 import Button from "@material-ui/core/Button";
-import Checkbox from "@material-ui/core/Checkbox";
 import CircularProgress from "@material-ui/core/CircularProgress";
 import Paper from "@material-ui/core/Paper";
 import Typography from "@material-ui/core/Typography";
@@ -13,8 +12,9 @@ import { fileBytes, planImport, readRelacao } from "./siaaRelacao";
 // The polos of the month and the import of the SIAA relations (WACDREL19) of all of them at once (ESP-021 2A/2B; owner, 03/12: "deve ler quantos
 // polos tem e selecionar quais irao enviar"). Contract: Shared/tecnologia/contrato_importacao_boletos.md.
 // - lists the polos of the client with their SIAA code, the mark of the month and what was already imported (GET /billets/months/:month/polos);
-// - the admin marks the polos that go into the month: the server keeps the complete list (PUT /billets/months/:month/selection) and refuses the
-//   import, the PDFs and the batch of a polo not marked; a polo without SIAA code cannot be marked. The coordination only sees (no boxes);
+// - the admin marks the polos that go into the month in MonthPolos (PUT /billets/months/:month/selection); this card reads the marks of the
+//   server again when they are saved (reloadKey). The server refuses the import, the PDFs and the batch of a polo not marked. The coordination
+//   only sees the polos and the marks (it never picks files or imports);
 // - several spreadsheets are read at once IN THE BROWSER, each polo found by the title; only the marked polos are sent, one JSON per polo
 //   (POST /billets/cycles/:month/:poloId/statuses). The spreadsheet itself and the CPF never leave the browser.
 
@@ -42,7 +42,7 @@ const STATUS_TEXT = {
 
 const linesText = (list) => list.slice(0, 20).map((x) => x.line).join(", ") + (list.length > 20 ? "..." : "");
 
-const RelacaoSiaaImport = ({ month, canEdit = false, onDone }) => {
+const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) => {
   const classes = useStyles();
   const inputRef = useRef(null);
   const [data, setData] = useState(null);
@@ -58,18 +58,12 @@ const RelacaoSiaaImport = ({ month, canEdit = false, onDone }) => {
     api.get(`/billets/months/${month}/polos`).then(({ data: d }) => setData(d)).catch((e) => { toastError(e); setFailed(true); });
   }, [month]);
   useEffect(() => { setData(null); setFiles([]); setResults({}); load(); }, [load]);
+  // the marks were saved: read them again, keeping the spreadsheets already read
+  useEffect(() => { if (reloadKey) load(); }, [reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const polos = useMemo(() => (data && data.polos) || [], [data]);
   const marked = useMemo(() => polos.filter((p) => p.selected).map((p) => p.id), [polos]);
   const plan = useMemo(() => planImport({ files, polos, selectedPoloIds: marked, term: (data && data.term) || "" }), [files, polos, marked, data]);
-
-  // the server keeps the COMPLETE list of the marked polos
-  const saveMarks = async (poloIds) => {
-    setBusy(true);
-    try { const { data: d } = await api.put(`/billets/months/${month}/selection`, { poloIds }); setData(d); } catch (e) { toastError(e); } finally { setBusy(false); }
-  };
-  const toggle = (id) => saveMarks(marked.map(String).includes(String(id)) ? marked.filter((x) => String(x) !== String(id)) : [...marked, id]);
-  const markLoaded = () => saveMarks([...new Set([...marked, ...plan.polos.filter((p) => p.fileName && p.siaaCode).map((p) => p.id)])]);
 
   const addFiles = async (list) => {
     setReading(true);
@@ -119,14 +113,13 @@ const RelacaoSiaaImport = ({ month, canEdit = false, onDone }) => {
 
   return (
     <Paper variant="outlined" className={classes.card} data-testid="siaa-polos">
-      <div className={classes.h}>Polos do mês</div>
+      <div className={classes.h}>Relações do SIAA dos polos marcados</div>
       <div className={classes.hint}>
-        Semestre do ciclo: {data.term}. {canEdit ? "Marque os polos que entram no envio deste mês: polo não marcado não recebe nenhuma mensagem nem link." : "Só o administrador marca os polos do envio."}
+        Semestre do ciclo: {data.term}. {canEdit ? "Só os polos marcados acima são importados: polo não marcado não recebe nenhuma mensagem nem link." : "O administrador marca os polos do envio e importa as relações."}
       </div>
       {canEdit && (
         <div className={classes.bar}>
           <Button variant="outlined" disabled={busy || reading} onClick={() => inputRef.current && inputRef.current.click()}>Escolher as relações do SIAA</Button>
-          <Button disabled={busy || !plan.polos.some((p) => p.fileName && p.siaaCode && !p.selected)} onClick={markLoaded}>Marcar os polos com planilha</Button>
           <Button color="primary" variant="contained" disabled={busy || reading || plan.uploads.length === 0} onClick={send}>
             {busy ? <CircularProgress size={16} /> : `Importar ${plan.uploads.length} polo(s) marcado(s)`}
           </Button>
@@ -140,7 +133,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, onDone }) => {
         <table className={classes.table}>
           <thead>
             <tr>
-              <th className={classes.th}>{canEdit ? "Marcar" : "Marcado"}</th>
+              <th className={classes.th}>Marcado</th>
               <th className={classes.th}>Polo</th>
               <th className={classes.th}>Código SIAA</th>
               <th className={classes.th}>Planilha</th>
@@ -153,11 +146,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, onDone }) => {
               const r = results[p.id];
               return (
                 <tr key={p.id} data-testid={`polo-${p.id}`}>
-                  <td className={classes.td}>
-                    {canEdit
-                      ? <Checkbox size="small" checked={p.selected} disabled={!p.siaaCode || busy} onChange={() => toggle(p.id)} inputProps={{ "aria-label": `Marcar o polo ${p.name}` }} />
-                      : (p.selected ? "sim" : "não")}
-                  </td>
+                  <td className={classes.td} data-testid={`marcado-${p.id}`}>{p.selected ? "sim" : "não"}</td>
                   <td className={classes.td}>{p.name}</td>
                   <td className={classes.td}>{p.siaaCode || "—"}</td>
                   <td className={classes.td}>{STATUS_TEXT[p.status] || p.status}{p.students ? ` (${p.students} aluno(s))` : ""}</td>

@@ -14,6 +14,7 @@ import * as Batch from "../services/BilletServices/Batch";
 import * as Cycle from "../services/BilletServices/Cycle";
 import * as OptIn from "../services/BilletServices/OptIn";
 import * as Relation from "../services/BilletServices/Relation";
+import * as Selection from "../services/BilletServices/Selection";
 import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
 import * as Settings from "../services/BilletServices/Settings";
 import * as Templates from "../services/BilletServices/Templates";
@@ -24,6 +25,44 @@ import { roleOf } from "../helpers/Roles";
 const uid = (req: Request): number => Number(req.user.id);
 const isAdmin = (req: Request): boolean => roleOf(req.user as any) === "admin";
 const num = (v: unknown): number => Number(v);
+
+// one entry of a .zip read with a cut: past `max` bytes it stops inflating and returns max + 1 bytes (the PDF is then refused as too big)
+export const cappedEntry = (entry: any, max: number): Promise<Buffer> => new Promise((resolve, reject) => {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let done = false;
+  const stream = entry.nodeStream("nodebuffer");
+  stream.on("data", (c: Buffer) => {
+    if (done) return;
+    total += c.length;
+    if (total > max) {
+      done = true;
+      if (typeof stream.pause === "function") stream.pause();
+      resolve(Buffer.alloc(max + 1));
+      return;
+    }
+    chunks.push(c);
+  });
+  stream.on("error", (err: Error) => { if (!done) { done = true; reject(err); } });
+  stream.on("end", () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
+});
+
+// the temporary files of multer are written BEFORE the controller: whatever happens in the route (a cycle, a student or a slip of another
+// polo, a polo not selected, any error), they are erased at the end (SEGURANCA, auditoria #316 D)
+const dropUploads = (req: Request): void => {
+  const all = (req as any).files;
+  const list: any[] = Array.isArray(all) ? all : all && typeof all === "object" ? Object.values(all).flat() : [];
+  if ((req as any).file) list.push((req as any).file);
+  list.forEach(f => { if (f?.path) { try { fs.unlinkSync(f.path); } catch (e) { /* already gone */ } } });
+};
+const withUploads = (fn: (req: Request, res: Response) => Promise<Response>) => async (req: Request, res: Response): Promise<Response> => {
+  try {
+    return await fn(req, res);
+  } finally {
+    dropUploads(req);
+  }
+};
+
 
 const cycleFrom = async (req: Request, create: boolean): Promise<BilletCycle> => {
   const month = String(req.params.month || "");
@@ -90,6 +129,16 @@ export const showCycle = async (req: Request, res: Response): Promise<Response> 
   return res.json({ ...view, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
 };
 
+// ---- 2B: the polos of the month and which of them enter the sending (only the administrator selects; nothing selected at first)
+export const monthPolos = async (req: Request, res: Response): Promise<Response> => {
+  return res.json(await Selection.monthPolos(String(req.params.month || ""), await readablePolos(req)));
+};
+export const saveSelection = async (req: Request, res: Response): Promise<Response> => {
+  const month = String(req.params.month || "");
+  await Selection.saveSelection(month, req.body?.poloIds, uid(req));
+  return res.json(await Selection.monthPolos(month, await readablePolos(req)));
+};
+
 // the relation of the SIAA (WACDREL19) as the browser read it: only JSON (no file, no multer, SEGURANCA U-01/U-04); everything checked again
 export const importStatuses = async (req: Request, res: Response): Promise<Response> => {
   if (!req.is("application/json")) throw new AppError("ERR_BILLET_IMPORT_JSON", 415);
@@ -101,17 +150,19 @@ export const importStatuses = async (req: Request, res: Response): Promise<Respo
 export const noBillet = async (req: Request, res: Response): Promise<Response> => {
   const cycle = await cycleFrom(req, true);
   const student = await studentFrom(req, req.params.studentId);
+  Cycle.assertSelected(cycle);
   const row = await Cycle.markNoBillet(cycle, student, req.body || {}, uid(req));
   return res.json({ id: row.id });
 };
-export const studentPdf = async (req: Request, res: Response): Promise<Response> => {
+export const studentPdf = withUploads(async (req: Request, res: Response): Promise<Response> => {
   const cycle = await cycleFrom(req, true);
   const student = await studentFrom(req, req.params.studentId);
+  Cycle.assertSelected(cycle);
   const files = await filesOfRequest(req);
   if (files.length !== 1) throw new AppError("ERR_BILLET_NO_FILES", 400);
   const row = await Cycle.attachStudentPdf(cycle, student, files[0], uid(req));
   return res.json({ id: row.id, check: row.checkStatus, reason: row.checkReason });
-};
+});
 
 export const adjustStudent = async (req: Request, res: Response): Promise<Response> => {
   const student = await studentFrom(req, req.params.studentId);
@@ -135,11 +186,9 @@ const filesOfRequest = async (req: Request): Promise<Cycle.ImportFile[]> => {
         const entries = Object.values(zip.files).filter(e => !e.dir && /\.pdf$/i.test(e.name) && !/(^|\/)__MACOSX\//.test(e.name));
         if (out.length + entries.length > MAX_FILES_PER_IMPORT) throw new AppError("ERR_BILLET_TOO_MANY_FILES", 400);
         for (const e of entries) {
-          // the size is checked before reading the whole entry (a zip bomb stops here)
-          const size = Number((e as any)._data?.uncompressedSize || 0);
+          // the real size, not the one the zip declares (a zip bomb may declare less): the entry is read as a stream and cut past the limit
           // eslint-disable-next-line no-await-in-loop
-          const bytes = size > MAX_PDF_BYTES ? Buffer.alloc(MAX_PDF_BYTES + 1) : await e.async("nodebuffer");
-          out.push({ name: e.name, bytes });
+          out.push({ name: e.name, bytes: await cappedEntry(e, MAX_PDF_BYTES) });
         }
       } else {
         out.push({ name, bytes: fs.readFileSync(f.path) });
@@ -151,11 +200,12 @@ const filesOfRequest = async (req: Request): Promise<Cycle.ImportFile[]> => {
   return out;
 };
 
-export const importPdfs = async (req: Request, res: Response): Promise<Response> => {
+export const importPdfs = withUploads(async (req: Request, res: Response): Promise<Response> => {
   const cycle = await cycleFrom(req, true);
+  Cycle.assertSelected(cycle);
   const files = await filesOfRequest(req);
   return res.json(await Cycle.importPdfs(cycle, files, uid(req)));
-};
+});
 
 export const confirm = async (req: Request, res: Response): Promise<Response> => {
   const b = await billetFrom(req);
@@ -171,17 +221,20 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
 
 export const charge = async (req: Request, res: Response): Promise<Response> => {
   const cycle = await cycleFrom(req, true);
+  Cycle.assertSelected(cycle);
   const row = await Cycle.markCharge(cycle, idOf(req.body?.studentId), req.body || {}, uid(req));
   return res.json({ id: row.id });
 };
 
-export const chargePdf = async (req: Request, res: Response): Promise<Response> => {
+export const chargePdf = withUploads(async (req: Request, res: Response): Promise<Response> => {
   const b = await billetFrom(req);
+  const cycle = await BilletCycle.findByPk(b.cycleId, { attributes: ["id", "selected"] });
+  Cycle.assertSelected(cycle || { selected: false });
   const files = await filesOfRequest(req);
   if (files.length !== 1) throw new AppError("ERR_BILLET_NO_FILES", 400);
   await Cycle.attachChargePdf(b, files[0], uid(req));
   return res.json({ ok: true });
-};
+});
 
 // the PDF, only after the check of the polo (administrator, coordination of the polo, approver); never cached
 export const pdf = async (req: Request, res: Response): Promise<void> => {

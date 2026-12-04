@@ -93,7 +93,7 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
     expect(fileKind(bytesOf(BETA_HTML))).toBe("html");
     expect(h.ok).toBe(true);
     // the same students; only the line numbers differ (the HTML has no empty first line: its title is line 1)
-    const noLine = rows => rows.map(({ line, ...r }) => r);
+    const noLine = rows => rows.map(r => ({ ...r, line: undefined }));
     expect(noLine(h.rows)).toEqual(noLine(x.rows));
     expect(h.rows[0].line).toBe(x.rows[0].line - 1);
     expect(byRgm(h, "900023").phone).toBe("+552190000023");

@@ -25,8 +25,8 @@ const POLOS = [
 ];
 
 // a little server: GET the polos of the month, PUT the complete list of the marked ones, POST one relation
-const server = () => {
-  let polos = POLOS.map(p => ({ ...p }));
+const server = (marked = []) => {
+  let polos = POLOS.map(p => ({ ...p, selected: marked.includes(p.id) }));
   api.get.mockImplementation(url => (url === "/billets/months/2027-03/polos" ? Promise.resolve({ data: { month: "2027-03", term: "2026/2", polos } }) : Promise.reject(new Error(url))));
   api.put.mockImplementation((url, body) => {
     polos = polos.map(p => ({ ...p, selected: body.poloIds.map(String).includes(String(p.id)) }));
@@ -36,21 +36,15 @@ const server = () => {
 };
 
 describe("tela dos polos do mês e da importação das relações do SIAA", () => {
-  it("lista os polos com o código, grava a marcação no servidor e importa só os marcados, sem arquivo e sem CPF", async () => {
-    server();
+  it("usa a marcação do servidor: lista os polos com o código e importa só os marcados, sem arquivo e sem CPF", async () => {
+    server([1, 3]); // ALFA and GAMA marked in MonthPolos
     render(<RelacaoSiaaImport month="2027-03" canEdit />);
     await waitFor(() => expect(screen.getByTestId("polo-1")).toBeTruthy());
     expect(within(screen.getByTestId("polo-1")).getByText("1893")).toBeTruthy();
+    expect(screen.getByTestId("marcado-1").textContent).toBe("sim");
+    expect(screen.getByTestId("marcado-2").textContent).toBe("não");
     expect(within(screen.getByTestId("polo-4")).getByText(/sem código do SIAA/)).toBeTruthy();
-    expect(within(screen.getByTestId("polo-4")).getByRole("checkbox").disabled).toBe(true);
-
-    // marks ALFA and GAMA: the server keeps the complete list each time
-    fireEvent.click(within(screen.getByTestId("polo-1")).getByRole("checkbox"));
-    await waitFor(() => expect(api.put).toHaveBeenLastCalledWith("/billets/months/2027-03/selection", { poloIds: [1] }));
-    await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByRole("checkbox").checked).toBe(true));
-    fireEvent.click(within(screen.getByTestId("polo-3")).getByRole("checkbox"));
-    await waitFor(() => expect(api.put).toHaveBeenLastCalledWith("/billets/months/2027-03/selection", { poloIds: [1, 3] }));
-    await waitFor(() => expect(within(screen.getByTestId("polo-3")).getByRole("checkbox").checked).toBe(true));
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0); // the marks are made in MonthPolos
 
     // three spreadsheets at once: BETA is loaded but its polo is not marked
     fireEvent.change(screen.getByTestId("siaa-files"), { target: { files: [fileOf("WACDREL19-1_04122026-090000.xlsx"), fileOf("WACDREL19-2_04122026-091500.xlsx"), fileOf("WACDREL19-3_04122026-093000.xlsx")] } });
@@ -70,17 +64,17 @@ describe("tela dos polos do mês e da importação das relações do SIAA", () =
     await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/1 linha\(s\) recusada\(s\): 4/)).toBeTruthy());
   });
 
-  it("a coordenação só vê: sem caixas, sem escolher planilhas, sem importar", async () => {
-    server();
+  it("a coordenação só vê: os polos e as marcas, sem escolher planilhas, sem importar", async () => {
+    server([1]);
     render(<RelacaoSiaaImport month="2027-03" canEdit={false} />);
     await waitFor(() => expect(screen.getByTestId("polo-1")).toBeTruthy());
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.getByTestId("marcado-1").textContent).toBe("sim");
     expect(screen.queryByTestId("siaa-files")).toBeNull();
     expect(screen.queryByRole("button", { name: /Importar/ })).toBeNull();
   });
 
   it("planilha de polo que não é do cliente: aviso, e nada é enviado", async () => {
-    server();
+    server([1, 2, 3]);
     render(<RelacaoSiaaImport month="2027-03" canEdit />);
     await waitFor(() => expect(screen.getByTestId("polo-1")).toBeTruthy());
     fireEvent.change(screen.getByTestId("siaa-files"), { target: { files: [fileOf("polos_cliente/outro_cliente/WACDREL19-20_04122026-141500.xlsx")] } });
@@ -88,5 +82,16 @@ describe("tela dos polos do mês e da importação das relações do SIAA", () =
     expect(screen.getByTestId("siaa-notices").textContent).not.toMatch(/9999/);
     expect(screen.getByRole("button", { name: /Importar 0 polo/ }).disabled).toBe(true);
     expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("marcação salva em MonthPolos", () => {
+  it("o cartão lê de novo as marcas quando elas mudam (reloadKey)", async () => {
+    server([]);
+    const { rerender } = render(<RelacaoSiaaImport month="2027-03" canEdit reloadKey={0} />);
+    await waitFor(() => expect(screen.getByTestId("marcado-1").textContent).toBe("não"));
+    await api.put("/billets/months/2027-03/selection", { poloIds: [1] });
+    rerender(<RelacaoSiaaImport month="2027-03" canEdit reloadKey={1} />);
+    await waitFor(() => expect(screen.getByTestId("marcado-1").textContent).toBe("sim"));
   });
 });

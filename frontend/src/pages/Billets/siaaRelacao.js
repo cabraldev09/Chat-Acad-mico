@@ -28,7 +28,7 @@ export const fileKind = bytes => {
   let head = "";
   const n = Math.min(bytes.length, 4096);
   for (let i = 0; i < n; i += 1) head += String.fromCharCode(bytes[i]);
-  head = head.replace(/^(ï»¿|﻿)/, "").trimStart().toLowerCase();
+  head = head.replace(/^(\u00EF\u00BB\u00BF|\uFEFF)/, "").trimStart().toLowerCase();
   if (head.startsWith("<") && /<(table|html|!doctype html|meta|head|body)\b/.test(head)) return "html";
   return null;
 };
