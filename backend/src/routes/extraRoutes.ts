@@ -538,9 +538,10 @@ r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {
   logger.warn(`Afiliados tirados do funil por ${req.user.id}: ${leads.map(l => `#${l.id}`).join(", ") || "nenhum"}`);
   return res.json({ removed: leads.length });
 });
-r.post("/meta/templates", isAuth, isManager, MetaTemplates.store);
-r.post("/meta/templates/pack", isAuth, isManager, MetaTemplates.pack);
-r.delete("/meta/templates/:name", isAuth, isManager, MetaTemplates.remove);
+// ESP-021, 3C (SEGURANCA O-03): only the administrator creates, submits and removes templates on the official account; the coordination still reads the list
+r.post("/meta/templates", isAuth, isSystemAdmin, MetaTemplates.store);
+r.post("/meta/templates/pack", isAuth, isSystemAdmin, MetaTemplates.pack);
+r.delete("/meta/templates/:name", isAuth, isSystemAdmin, MetaTemplates.remove);
 r.post("/tutoria/students/:leadId/conversation", isAuth, Tutoria.openConversation);
 r.put("/leads/:id/onboarding/access", isAuth, canAccessOnboarding, Lead.onboardingAccessSave);
 r.post("/leads/:id/onboarding/access/send", isAuth, canAccessOnboarding, Lead.onboardingAccessSend);
