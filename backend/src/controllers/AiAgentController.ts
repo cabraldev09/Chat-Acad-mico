@@ -129,6 +129,11 @@ const crud = makeCrud(AiAgent, {
       if (String(data.apiKey || "").trim()) throw new AppError("ERR_NO_PERMISSION", 403);
       delete data.apiKey;
     }
+    // ...and while the agent has that key, its provider stays: another provider would receive the administrator's key (Anthropic's key sent to
+    // OpenAI). The same provider and another model of it stay with the coordination; an agent without its own key uses the global keys.
+    if (existing && data.provider !== undefined && data.provider !== (existing as any).provider && roleOf((req as any).user || {}) !== "admin" && String((existing as any).getDataValue("apiKey") || "").trim()) {
+      throw new AppError("ERR_NO_PERMISSION", 403);
+    }
     // what the administrator adjusted for the commercial attendance: only known keys, each cleaned
     if (data.persona && typeof data.persona === "object" && data.persona.commercial !== undefined) data.persona = { ...data.persona, commercial: cleanCommercial(data.persona.commercial) };
     if (data.reviewNumber !== undefined) {
