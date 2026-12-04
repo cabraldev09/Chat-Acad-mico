@@ -25,8 +25,17 @@ export const cycleOf = async (month: string, poloId: number, userId: number | nu
   if (!isMonth(month)) throw new AppError("ERR_BILLET_MONTH", 400);
   const polo = await Polo.findByPk(poloId, { attributes: ["id"] });
   if (!polo) throw new AppError("ERR_BILLET_POLO", 404);
-  const [cycle] = await BilletCycle.findOrCreate({ where: { month, poloId }, defaults: { month, poloId, status: "aberto", createdBy: userId } as any });
+  const [cycle] = await BilletCycle.findOrCreate({ where: { month, poloId }, defaults: { month, poloId, status: "aberto", createdBy: userId, term: termOfMonth(month), selected: false } as any });
   return cycle;
+};
+
+// the semester of a month of the cycle: 01–06 → AAAA/1, 07–12 → AAAA/2
+export const termOfMonth = (month: string): string => `${month.slice(0, 4)}/${Number(month.slice(5, 7)) <= 6 ? 1 : 2}`;
+export const termOfCycle = (cycle: Pick<BilletCycle, "month" | "term">): string => cycle.term || termOfMonth(cycle.month);
+
+// 2B: a polo not selected for the month imports nothing (relation, PDFs, charges) and makes no batch
+export const assertSelected = (cycle: Pick<BilletCycle, "selected">): void => {
+  if (!cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
 };
 
 // ---- D1: who is active in the month
@@ -320,7 +329,7 @@ export const cycleView = async (cycle: BilletCycle) => {
   const activeList = list.filter(s => s.active);
   const total = billets.filter(b => b.checkStatus === "ok").reduce((n, b) => n + (b.pdfAmountCents || 0), 0);
   return {
-    cycle: { id: cycle.id, month: cycle.month, poloId: cycle.poloId, status: cycle.status, statusImportedAt: cycle.statusImportedAt },
+    cycle: { id: cycle.id, month: cycle.month, poloId: cycle.poloId, status: cycle.status, statusImportedAt: cycle.statusImportedAt, selected: !!cycle.selected, selectedAt: cycle.selectedAt || null, term: termOfCycle(cycle) },
     counts: {
       students: list.length, active: activeList.length, ok: count("ok"), conferir: count("conferir"), bloqueado: count("bloqueado"),
       semBoleto: activeList.filter(s => { const m = byStudent.get(`${s.id}:mensal`); return !m || m.checkStatus === "sem_boleto"; }).length,

@@ -1,4 +1,4 @@
-import { Op } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 
 import AppError from "../../errors/AppError";
 import { normalizeEmail } from "../../helpers/Phone";
@@ -6,6 +6,7 @@ import BilletCycle from "../../models/BilletCycle";
 import BilletImport from "../../models/BilletImport";
 import Polo from "../../models/Polo";
 import Student from "../../models/Student";
+import { termOfCycle } from "./Cycle";
 import { normRgm } from "./Parse";
 
 // ESP-021, Parte 1 (2A): the relation of the SIAA (WACDREL19) of one polo, read IN THE BROWSER (the reader module of the screen). Only JSON
@@ -63,11 +64,18 @@ const digitsOf = (v: string | null | undefined): string => String(v || "").repla
 const isTerm = (v: unknown): v is string => typeof v === "string" && /^20[0-9]{2}\/[12]$/.test(v);
 const clean = (v: unknown, max: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
+// the contract with the reader of the screen: Shared/tecnologia/contrato_importacao_boletos.md (and docs/BOLETOS.md)
+// errors = lines refused (not written); warnings = lines written with a remark. Each one: the line of the spreadsheet and a code, never a value.
+export const ERROR_CODES = ["rgm_invalido", "rgm_repetido", "rgm_novo_sem_nome"] as const;
+export const WARNING_CODES = ["sem_situacao", "celular_invalido", "mudou_de_polo"] as const;
+export type LineNote<C> = { line: number; code: C };
+export const MAX_LISTED = 500;
 export interface RelationSummary {
-  read: number; ignored: number; byStatus: Record<string, number>; active: number; created: number; updated: number;
+  read: number; ignored: number; byStatus: Record<string, number>; active: number; created: number; updated: number; movedPolo: number;
   invalidPhone: number; noEmail: number; noStatus: number; divergences: Array<{ line: number; field: "celular" | "e-mail" }>;
-  lines: Array<{ line: number; result: string }>; replaced: boolean;
+  errors: Array<LineNote<typeof ERROR_CODES[number]>>; warnings: Array<LineNote<typeof WARNING_CODES[number]>>; replaced: boolean;
 }
+const listed = (out: RelationSummary): RelationSummary => ({ ...out, divergences: out.divergences.slice(0, MAX_LISTED), errors: out.errors.slice(0, MAX_LISTED), warnings: out.warnings.slice(0, MAX_LISTED) });
 
 export const importRelation = async (cycle: BilletCycle, body: RelationBody, userId: number): Promise<RelationSummary> => {
   const bad = keysProblem(body);
@@ -75,10 +83,15 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
   if (cycle.status !== "aberto") throw new AppError("ERR_BILLET_CYCLE_CLOSED", 409);
   const polo = await Polo.findByPk(cycle.poloId, { attributes: ["id", "siaaCode"] });
   if (!polo || !polo.siaaCode) throw new AppError("ERR_BILLET_POLO_NO_SIAA_CODE", 409);
+  // 2B: only a polo selected for the month imports
+  if (!cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   const siaaCode = clean(body.siaaCode, 20);
   // the relation of another polo is refused whole: nothing is written
   if (siaaCode !== polo.siaaCode) throw new AppError("ERR_BILLET_IMPORT_POLO", 400, { detail: siaaCode ? `a planilha é do polo ${siaaCode}` : "sem o código do polo" });
   if (!isTerm(body.term)) throw new AppError("ERR_BILLET_IMPORT_TERM", 400);
+  // the relation of another semester would rewrite the status of everybody with an old one: refused whole (auditoria #316 C)
+  const expected = termOfCycle(cycle);
+  if (body.term !== expected) throw new AppError("ERR_BILLET_IMPORT_TERM_CYCLE", 400, { expected });
   const fileSha256 = String(body.fileSha256 || "").toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(fileSha256)) throw new AppError("ERR_BILLET_IMPORT_SHA", 400);
   const rows = body.rows as RelationRow[];
@@ -91,9 +104,12 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
 
   const { activeStatuses, statusMatches } = await import("./Settings");
   const statuses = await activeStatuses();
-  const out: RelationSummary = { read: 0, ignored: 0, byStatus: {}, active: 0, created: 0, updated: 0, invalidPhone: 0, noEmail: 0, noStatus: 0, divergences: [], lines: [], replaced: !!previous };
-  const rgms = [...new Set(rows.map(r => normRgm(String(r?.rgm ?? ""))).filter(r => r.length >= 3))];
-  const existing = rgms.length ? await Student.findAll({ where: { rgm: { [Op.ne]: null } } as any }) : [];
+  const out: RelationSummary = { read: 0, ignored: 0, byStatus: {}, active: 0, created: 0, updated: 0, movedPolo: 0, invalidPhone: 0, noEmail: 0, noStatus: 0, divergences: [], errors: [], warnings: [], replaced: !!previous };
+  const rgms = [...new Set(rows.map(r => normRgm(String(r?.rgm ?? ""))).filter(r => r.length >= 3 && r.length <= 20))];
+  // only the students of the RGMs of the spreadsheet (compared as normRgm does), never the whole table (auditoria #316 H)
+  const existing = rgms.length
+    ? await Student.findAll({ where: Sequelize.where(Sequelize.fn("upper", Sequelize.fn("regexp_replace", Sequelize.col("rgm"), "[^0-9A-Za-z]", "", "g")), { [Op.in]: rgms }) as any })
+    : [];
   const byRgm = new Map(existing.map(s => [normRgm(s.rgm), s]));
   const now = new Date();
   const seen = new Set<string>();
@@ -101,8 +117,8 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
     const r = rows[i] || {};
     const line = Number.isInteger(Number(r.line)) && Number(r.line) > 0 ? Number(r.line) : i + 1;
     const rgm = normRgm(String(r.rgm ?? ""));
-    if (rgm.length < 3 || rgm.length > 20) { out.ignored += 1; out.lines.push({ line, result: "sem RGM válido (ignorada)" }); continue; }
-    if (seen.has(rgm)) { out.ignored += 1; out.lines.push({ line, result: "RGM repetido na planilha (ignorada)" }); continue; }
+    if (rgm.length < 3 || rgm.length > 20) { out.ignored += 1; out.errors.push({ line, code: "rgm_invalido" }); continue; }
+    if (seen.has(rgm)) { out.ignored += 1; out.errors.push({ line, code: "rgm_repetido" }); continue; }
     seen.add(rgm);
     const st = r.statusCode !== undefined || r.statusText !== undefined ? { code: clean(r.statusCode, 10), text: clean(r.statusText, 60) } : splitStatus(r.status);
     const label = st.code && st.text ? `${st.code} - ${st.text}` : st.text || st.code || "";
@@ -111,11 +127,11 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
     const name = clean(r.name, 120);
     const found = byRgm.get(rgm);
     // a new RGM without a name is ignored before anything is counted
-    if (!found && !name) { out.ignored += 1; out.lines.push({ line, result: "RGM novo sem nome (ignorada)" }); continue; }
+    if (!found && !name) { out.ignored += 1; out.errors.push({ line, code: "rgm_novo_sem_nome" }); continue; }
     out.read += 1;
     if (label) out.byStatus[label] = (out.byStatus[label] || 0) + 1;
-    else { out.noStatus += 1; out.lines.push({ line, result: "sem situação" }); }
-    if (phone.invalid) { out.invalidPhone += 1; out.lines.push({ line, result: "celular inválido" }); }
+    else { out.noStatus += 1; out.warnings.push({ line, code: "sem_situacao" }); }
+    if (phone.invalid) { out.invalidPhone += 1; out.warnings.push({ line, code: "celular_invalido" }); }
     if (!email) out.noEmail += 1;
     const active = !!label && statusMatches(statuses, st.code, st.text);
     if (active) out.active += 1;
@@ -123,6 +139,8 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
     if (found) {
       // the status, the polo and the semester follow the relation; the mobile and the e-mail only fill what is empty (a difference is shown)
       const patch: Record<string, unknown> = { ...siaa, poloId: cycle.poloId };
+      // the SIAA moved the student to this polo: done, but never in silence (auditoria #316 G)
+      if (found.poloId !== cycle.poloId) { out.movedPolo += 1; out.warnings.push({ line, code: "mudou_de_polo" }); }
       if (phone.phone) {
         if (!digitsOf(found.phone)) patch.phone = phone.phone;
         else if (digitsOf(found.phone) !== digitsOf(phone.phone)) out.divergences.push({ line, field: "celular" });
@@ -143,9 +161,9 @@ export const importRelation = async (cycle: BilletCycle, body: RelationBody, use
       out.created += 1;
     }
   }
-  await BilletImport.create({ cycleId: cycle.id, poloId: cycle.poloId, siaaCode, term: body.term, fileSha256, summary: { ...out, lines: out.lines.slice(0, 500) }, replacesId: previous ? previous.id : null, userId } as any);
+  await BilletImport.create({ cycleId: cycle.id, poloId: cycle.poloId, siaaCode, term: body.term, fileSha256, summary: listed(out), replacesId: previous ? previous.id : null, userId } as any);
   await cycle.update({ statusImportedAt: now });
   const { refreshChecksOf } = await import("./Cycle");
   await refreshChecksOf(cycle);
-  return { ...out, lines: out.lines.slice(0, 500) };
+  return listed(out);
 };

@@ -978,7 +978,11 @@ CREATE TABLE public."BilletCycles" (
     "createdBy" integer,
     "statusImportedAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    selected boolean DEFAULT false NOT NULL,
+    "selectedBy" integer,
+    "selectedAt" timestamp with time zone,
+    term character varying(6)
 );
 
 
@@ -8117,6 +8121,14 @@ ALTER TABLE ONLY public."BilletCycles"
 
 
 --
+-- Name: BilletCycles BilletCycles_selectedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_selectedBy_fkey" FOREIGN KEY ("selectedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: BilletImports BilletImports_cycleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9654,6 +9666,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choi
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-billets.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000002-billet-cycle-selection.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

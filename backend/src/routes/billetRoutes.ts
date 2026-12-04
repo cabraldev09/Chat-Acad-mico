@@ -25,6 +25,8 @@ r.post("/billet-settings/current-students-opt-in", isAuth, isSystemAdmin, Billet
 r.put("/billet-settings/polo-codes", isAuth, isSystemAdmin, Billets.savePoloCodes);
 
 r.get("/billets", isAuth, billetsArea, billetReader, Billets.overview);
+r.get("/billets/months/:month/polos", isAuth, billetsArea, billetReader, Billets.monthPolos);
+r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);
 r.get("/billets/cycles/:month/:poloId", isAuth, billetsArea, billetReader, Billets.showCycle);
 r.post("/billets/cycles/:month/:poloId/statuses", isAuth, billetsArea, isSystemAdmin, Billets.importStatuses);
 r.post("/billets/cycles/:month/:poloId/pdfs", isAuth, billetsArea, isSystemAdmin, uploadCapacity(1024 * 1024 * 1024), pdfUpload.array("files", MAX_FILES_PER_IMPORT), Billets.importPdfs);

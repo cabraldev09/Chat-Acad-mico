@@ -13,6 +13,7 @@ import { confirmDialog, promptDialog } from "../../components/ConfirmDialog";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
+import MonthPolos from "./MonthPolos";
 import { appTz } from "../../utils/appTime";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
@@ -240,7 +241,7 @@ const Billets = () => {
     if (!file || !readRelation) return;
     const polo = (ov.polos || []).find((p) => String(p.id) === String(poloId));
     let payload;
-    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
+    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode, term: view && view.cycle ? view.cycle.term : undefined }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
     if (!payload) return;
     run(async () => {
       let data;
@@ -350,6 +351,7 @@ const Billets = () => {
       <div className={classes.body}>
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
           <>
+            {me.admin && <MonthPolos month={month} onSaved={refresh} />}
             {me.admin && (
               <Paper variant="outlined" className={classes.card}>
                 <div className={classes.h}>Importar</div>

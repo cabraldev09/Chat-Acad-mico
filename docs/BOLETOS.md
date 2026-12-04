@@ -19,23 +19,37 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
 
 ## Como funciona
 
+0. **Polos do envio do mês (2B):** o cliente pode ter 1 ou vários polos. No alto da tela, o administrador vê os polos ativos, o
+   código SIAA de cada um e se a planilha do mês já entrou, e marca quais entram no envio (`GET /billets/months/:mes/polos`,
+   `PUT /billets/months/:mes/selection` com a lista completa dos marcados). A escolha fica no ciclo de cada polo (`BilletCycles.selected`,
+   com quem e quando).
+   - Nada vem marcado. Polo sem código SIAA não pode ser marcado (fica fora, com aviso).
+   - Polo não marcado não importa relação, PDFs nem cobrança e não vira lote (400 `ERR_BILLET_POLO_NOT_SELECTED`): nenhuma mensagem
+     nem link.
+   - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409).
+   - Só o administrador marca; a coordenação lê só os próprios polos.
 1. **Relação do SIAA (WACDREL19, D1):** a planilha de cada polo é lida **no navegador** (módulo leitor da tela, do Construtor 2).
    Para o servidor vai só JSON: código do polo e semestre do título, SHA-256 do arquivo e, por aluno, linha, RGM, nome, celular,
    e-mail e situação. **O CPF nunca sai do navegador e nenhum arquivo é enviado** (`POST /billets/cycles/:mes/:polo/statuses`, só
-   `application/json`; arquivo = 415).
+   `application/json`; arquivo = 415). O formato exato (corpo, respostas e erros) está em
+   `Shared/tecnologia/contrato_importacao_boletos.md`, combinado com o leitor da tela.
    - O servidor confere tudo de novo e recusa a relação **inteira** (nada é gravado) quando: há chave fora da lista (ex.: `cpf`),
-     o polo não tem código SIAA, o código da planilha é de outro polo, o semestre não é `aaaa/1` ou `aaaa/2`, falta o SHA-256, ou
+     o polo não tem código SIAA, o polo não está marcado no mês, o código da planilha é de outro polo, o semestre não é o do ciclo
+     (meses 01–06 = `aaaa/1`, 07–12 = `aaaa/2`), falta o SHA-256, ou
      o mesmo arquivo ou o mesmo semestre já entrou no ciclo. Com "substituir" entra de novo, registrado com quem e qual substituiu
      (`BilletImports`).
-   - Por linha: RGM vazio, repetido ou novo sem nome é ignorado. RGM que existe: situação, semestre e polo seguem a relação; o ajuste
+   - Por linha: RGM vazio, repetido ou novo sem nome é recusado (lista `errors`, com a linha e o código). RGM que existe: situação,
+     semestre e polo seguem a relação (aluno que vem de outro polo entra em `warnings` como `mudou_de_polo`); o ajuste
      do administrador é apagado; celular e e-mail só preenchem o que está vazio (diferença vira divergência listada, pelo número da
      linha). RGM novo vira aluno do polo, **sem envio de acesso ao portal** e sem mensagem.
    - Celular: 10 ou 11 dígitos viram `+55`; 12 ou 13 começando com 55 viram `+`; o resto é "celular inválido" (pendência).
    - Ativo pelo padrão: código `0` (Em Curso). A lista da configuração aceita código, texto ou "código - texto". O administrador
      pode ajustar um aluno, sempre com motivo.
-   - O resumo traz só contagens e números de linha, nunca nome, RGM, celular ou e-mail.
-2. **PDFs:** vários PDFs ou um `.zip` (até 1.000 arquivos, 2 MB cada). Recusa o que não é PDF e PDF com JavaScript, anexo ou ação
-   embutida. Lê RGM, valor e vencimento pelo texto (regras ajustáveis); PDF de imagem fica para conferir.
+   - O resumo traz só contagens e números de linha com códigos (`errors`, `warnings`, `divergences`), nunca nome, RGM, celular ou e-mail.
+2. **PDFs:** vários PDFs ou um `.zip` (até 1.000 arquivos, 2 MB cada; no `.zip`, o tamanho real é medido ao abrir, não o que o zip
+   declara). Recusa o que não é PDF e PDF com JavaScript, anexo ou ação embutida. Os arquivos que chegam ficam na pasta temporária
+   só durante a chamada e são apagados ao fim dela, mesmo quando ela falha. Pendência: a procura de JavaScript não abre os objetos
+   comprimidos (`/ObjStm`) do PDF. Lê RGM, valor e vencimento pelo texto (regras ajustáveis); PDF de imagem fica para conferir.
    - **Conferido:** o RGM é de aluno ativo do polo, o valor é maior que zero e o vencimento cai no mês ou no seguinte.
    - **Conferir:** falta um campo, o RGM não é de aluno cadastrado, o aluno não está ativo, o valor é zero ou a data está fora.
    - **Bloqueado:** PDF repetido, RGM de outro polo, ou o nome do arquivo aponta outro aluno. Só pode ser removido.

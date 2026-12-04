@@ -8,7 +8,10 @@ import api from "../../services/api";
 // POST /billets/cycles/:month/:poloId/statuses (JSON only)
 // { siaaCode: "1893", term: "2026/2", fileSha256: "<64 hex>", replace?: true,
 //   rows: [{ line: 4, rgm: "900001", name: "...", phone: "+5511900000001" | "", email: "..." | "", statusCode: "0", statusText: "Em Curso" }] }
-// Any other key (e.g. "cpf") → 400. The server checks again the polo, the semester, the RGM, the mobile, the e-mail, the copy and the limit.
+// Any other key (e.g. "cpf" or "semester") → 400. The server checks again the polo (selected in the month), the semester of the cycle, the
+// RGM, the mobile, the e-mail, the copy and the limit. The answer: counts, `errors: [{ line, code }]` (lines refused) and
+// `warnings: [{ line, code }]` (lines written with a remark), where `line` is the line the reader sent. Contract:
+// Shared/tecnologia/contrato_importacao_boletos.md (docs/BOLETOS.md).
 export const readRelation = null;
 
 export const sendRelation = async (month, poloId, payload, replace = false) => {
@@ -20,7 +23,9 @@ export const sendRelation = async (month, poloId, payload, replace = false) => {
 export const relationSummary = (s) => [
   `${s.read} aluno(s) lido(s)`, `${s.active} ativo(s)`, `${s.created} novo(s) no CRM`, `${s.updated} atualizado(s)`,
   `${s.invalidPhone} celular(es) inválido(s)`, `${s.noEmail} sem e-mail`, `${s.ignored} linha(s) ignorada(s)`,
+  s.movedPolo ? `${s.movedPolo} mudaram de polo` : null,
   s.divergences && s.divergences.length ? `${s.divergences.length} divergência(s) de contato (linhas ${s.divergences.map((d) => d.line).join(", ")})` : null,
+  s.errors && s.errors.length ? `${s.errors.length} linha(s) recusada(s) (linhas ${s.errors.map((e) => e.line).join(", ")})` : null,
 ].filter(Boolean).join(" · ");
 
 // SEGURANCA U-06: a cell that starts with = + - @ goes out with a single quote before it (a spreadsheet never runs it as a formula)

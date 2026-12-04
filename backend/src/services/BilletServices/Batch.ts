@@ -23,6 +23,11 @@ import { billetTemplateFor, fillBilletVariables } from "./Templates";
 // saw (SEGURANCA B-24): contentHash covers the slips, the SHA-256 of each PDF, the amount and due date, the destination of each channel, the
 // origin of the opt-in and the template (name and version). Any change after that takes the batch back to "rascunho".
 
+// only the code of an error of the mail (the message of the SMTP may carry the address of the recipient: auditoria #316 I)
+export const errorCodeOf = (err: unknown): string => {
+  const e = err as { code?: unknown; responseCode?: unknown; name?: unknown } | null;
+  return String(e?.code || e?.responseCode || e?.name || "erro").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "erro";
+};
 export const BATCH_KINDS = ["mensal", "cobranca"] as const;
 const OPEN = ["rascunho", "aguardando", "aprovado"];
 const LIVE = [...OPEN, "enviando", "pausado"];
@@ -117,6 +122,8 @@ export const scheduleOf = async (dueDates: string[]): Promise<Date | null> => {
 export const createBatch = async (cycle: BilletCycle, kind: string, userId: number): Promise<BilletBatch> => {
   if (!(BATCH_KINDS as readonly string[]).includes(kind)) throw new AppError("ERR_BILLET_BATCH_KIND", 400);
   if (cycle.status !== "aberto") throw new AppError("ERR_BILLET_CYCLE_CLOSED", 409);
+  // 2B: a polo not selected for the month makes no batch
+  if (!cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   // the slips "ok" (the ones to check by hand only after they are confirmed) of students on the list of the month, not held by another batch
   const statuses = await activeStatuses();
   const candidates = await Billet.findAll({ where: { cycleId: cycle.id, kind, checkStatus: "ok", studentId: { [Op.ne]: null }, purgedAt: null, filePath: { [Op.ne]: null } } as any });
@@ -169,13 +176,16 @@ export const removeFromBatch = async (batch: BilletBatch, billetId: number, user
 // "Enviar para aprovação": the approvers get the bell and an e-mail with counts and the total only (no name, no PDF)
 export const submitBatch = async (batch: BilletBatch, userId: number): Promise<BilletBatch> => {
   if (batch.status !== "rascunho") throw new AppError("ERR_BILLET_BATCH_NOT_DRAFT", 409);
+  // 2B: the polo may have left the selection after the draft was made
+  const cycle = await BilletCycle.findByPk(batch.cycleId, { attributes: ["id", "selected"] });
+  if (!cycle || !cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   await recompute(batch, userId);
   const s = batch.summary || {};
   if (!s.students) throw new AppError("ERR_BILLET_BATCH_EMPTY", 409);
   if (!approverEmails().length) throw new AppError("ERR_BILLET_NO_APPROVER", 409);
   await batch.update({ status: "aguardando", submittedBy: userId, submittedAt: new Date(), decidedBy: null, decidedAt: null, decisionNote: null } as any);
   await event(batch.id, userId, "enviado_para_aprovacao", null);
-  await tellApprovers(batch).catch(err => logger.warn(`billet batch ${batch.id}: approvers not told: ${err}`));
+  await tellApprovers(batch).catch(err => logger.warn(`billet batch ${batch.id}: approvers not told: ${errorCodeOf(err)}`));
   return batch;
 };
 
@@ -200,7 +210,7 @@ const tellApprovers = async (batch: BilletBatch): Promise<void> => {
     if (!p.email) continue;
     // eslint-disable-next-line no-await-in-loop
     await sendMail({ to: p.email, ...billetApprovalMail(p.name, polo?.name || "", monthName(cycle?.month || ""), Number(s.students || 0), brl(s.totalCents), `${frontBase()}/boletos?lote=${batch.id}`), idempotencyKey: `billet-batch/${batch.id}/${batch.contentHash}/${p.id}` })
-      .catch(err => logger.warn(`billet batch ${batch.id}: approval mail not sent: ${(err as Error).message}`));
+      .catch(err => logger.warn(`billet batch ${batch.id}: approval mail not sent: ${errorCodeOf(err)}`));
   }
 };
 

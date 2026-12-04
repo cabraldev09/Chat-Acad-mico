@@ -19,6 +19,10 @@ const DB = `chat_billets_${process.pid}_${crypto.randomBytes(4).toString("hex")}
 const [PORT, SMTP_PORT] = require("./e2e-ports").freePorts(2);
 const API = `http://localhost:${PORT}`;
 const BILLETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "boletos-e2e-"));
+// the temporary folder of the backend (multer writes the uploads there): it must stay empty after every route, even one that fails (D)
+const UPLOAD_TMP = fs.mkdtempSync(path.join(os.tmpdir(), "boletos-e2e-tmp-"));
+// (only the files multer leaves at the top; the folders other parts of the backend make there, e.g. grade-uploads, are not uploads of here)
+const tmpFiles = () => fs.readdirSync(UPLOAD_TMP).filter(f => !f.startsWith(".") && fs.statSync(path.join(UPLOAD_TMP, f)).isFile());
 const smtp = require("./e2e-smtp")(SMTP_PORT);
 const { simplePdf } = require(path.join(ROOT, "dist/services/BilletServices/SamplePdf"));
 
@@ -50,7 +54,8 @@ const NAMES = ["Aluna Um Exemplo", "Aluno Dois Exemplo", "Aluna Tres Exemplo", "
 // the relation of the SIAA (WACDREL19) as the reader of the screen sends it: JSON only, never a file or a CPF (example data only)
 const sha = v => crypto.createHash("sha256").update(v).digest("hex");
 const row = (line, rgm, name, phone, email, statusCode, statusText) => ({ line, rgm, name, phone, email, statusCode, statusText });
-const relation = (siaaCode, rows, tag = "", term = "2026/2") => ({ siaaCode, term, fileSha256: sha(`${siaaCode}|${term}|${tag}|${JSON.stringify(rows)}`), rows });
+// the month 2027-03 is in the semester 2027/1 (the cycle refuses the relation of another semester)
+const relation = (siaaCode, rows, tag = "", term = "2027/1") => ({ siaaCode, term, fileSha256: sha(`${siaaCode}|${term}|${tag}|${JSON.stringify(rows)}`), rows });
 
 const env = {
   ...process.env, DATABASE_URL: "", DATABASE_URL_POOL: "", DB_SSL: "false", NODE_ENV: "test", DB_NAME: DB, DB_HOST: "localhost", DB_USER: PGUSER, DB_PASS: process.env.PGPASSWORD || "", DB_PORT: "5432", DB_DIALECT: "postgres",
@@ -58,6 +63,7 @@ const env = {
   JWT_SECRET: "e2e", JWT_REFRESH_SECRET: "e2e-r", LOGIN_RATE_MAX: "1000", SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", LOG_LEVEL: "warn", SETTINGS_CACHE_MS: "0",
   BILLETS_DIR, BILLET_APPROVER_EMAILS: "dono@x.com, dono2@x.com"
 };
+const backendEnv = { ...env, TMPDIR: UPLOAD_TMP };
 
 let backend;
 (async () => {
@@ -66,13 +72,14 @@ let backend;
     smtp.close();
     try { psql("postgres", `DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`); } catch (e) {}
     try { fs.rmSync(BILLETS_DIR, { recursive: true, force: true }); } catch (e) {}
+    try { fs.rmSync(UPLOAD_TMP, { recursive: true, force: true }); } catch (e) {}
   };
   try {
     await smtp.start();
     psql("postgres", `CREATE DATABASE ${DB}`);
     execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
     execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
-    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: backendEnv, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     backend.stdout.on("data", d => (log += d));
     backend.stderr.on("data", d => (log += d));
@@ -89,6 +96,8 @@ let backend;
     // two polos; the coordination is a member of the first only
     const poloA = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Centro Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
     const poloB = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Norte Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    // a third polo, without the code of the SIAA (it can never enter the sending)
+    const poloC = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Sul Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
     psql(DB, `INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloA}, ${coord.id}, 'coordenacao', NOW(), NOW())`);
     // the students (fictitious): RGM, polo, phone, e-mail
     const student = (name, rgm, polo, phone, email) => Number(psql(DB, `INSERT INTO "Students" (name, rgm, "poloId", phone, email, "createdAt", "updatedAt") VALUES ('${name}', '${rgm}', ${polo}, ${phone ? `'${phone}'` : "NULL"}, ${email ? `'${email}'` : "NULL"}, NOW() - interval '30 days', NOW()) RETURNING id`).split("\n")[0]);
@@ -195,6 +204,39 @@ let backend;
       assert(r.status === 200 && code(poloA) === "1893" && code(poloB) === "1959", `swap: ${show(r)}`);
     });
 
+    const monthUrl = `/billets/months/${MONTH}`;
+    await test("2B: seleção dos polos do mês: nada marcado de início, só o administrador marca, polo sem código fica fora; polo não marcado não importa", async () => {
+      let r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.status === 200 && r.data.term === "2027/1" && r.data.polos.length === 3 && r.data.polos.every(p => p.selected === false && p.imported === null), `start: ${show(r)}`);
+      assert(r.data.polos.find(p => p.id === poloC).siaaCode === "", "the polo without a code");
+      // the coordination reads only its polo and never selects
+      r = await http.get(`${monthUrl}/polos`, as(coord.token));
+      assert(r.status === 200 && r.data.polos.length === 1 && r.data.polos[0].id === poloA, `coordination reads: ${show(r)}`);
+      assert((await http.put(`${monthUrl}/selection`, { poloIds: [poloA] }, as(coord.token))).status === 403, "the coordination selects");
+      assert((await http.get(`${monthUrl}/polos`, as(consultor.token))).status === 403, "a consultant reads the polos");
+      // a polo not selected: the relation, the PDFs and the batch are refused, nothing is written (the upload is erased)
+      const before = `${countOf("Students")}|${countOf("BilletImports")}|${countOf("Billets")}`;
+      r = await http.post(`${cycleA}/statuses`, relA, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `import not selected: ${show(r)}`);
+      r = await upload(`${cycleA}/pdfs`, [["a.pdf", slip("10010001", "199,00", "10/03/2027")]], admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `pdfs not selected: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `batch not selected: ${show(r)}`);
+      assert(before === `${countOf("Students")}|${countOf("BilletImports")}|${countOf("Billets")}`, "a polo not selected wrote something");
+      assert(tmpFiles().length === 0, `uploads left in the temporary folder: ${tmpFiles().join(", ")}`);
+      // the polo without the code of the SIAA cannot be selected; an unknown polo neither; nothing is written
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloC] }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_SELECT_NO_SIAA_CODE" && JSON.stringify(r.data.data.poloIds) === JSON.stringify([poloC]), `no code: ${show(r)}`);
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, 999999] }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_SELECT_POLO", `unknown polo: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected`) === "0", "a refused selection was kept");
+      // selected, with who and when
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloB] }, as(admin));
+      const sel = id => r.data.polos.find(p => p.id === id);
+      assert(r.status === 200 && sel(poloA).selected && sel(poloB).selected && !sel(poloC).selected && sel(poloA).selectedAt && sel(poloA).selectedBy, `select: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected AND "selectedBy" IS NOT NULL AND "selectedAt" IS NOT NULL AND term = '2027/1'`) === "2", "the selection is not recorded");
+    });
+
     await test("relação do SIAA (JSON): situação, contato e alunos novos; resumo só com contagens e linhas", async () => {
       const mailsBefore = smtp.inbox.length;
       const r = await http.post(`${cycleA}/statuses`, relA, as(admin));
@@ -203,18 +245,23 @@ let backend;
       assert(d.read === 6 && d.ignored === 3 && d.active === 4 && d.created === 2 && d.updated === 4 && d.invalidPhone === 2 && d.noEmail === 1 && d.replaced === false, `summary: ${show(r)}`);
       assert(d.byStatus["0 - Em Curso"] === 4 && d.byStatus["3 - Trancado"] === 1 && d.byStatus.Formado === 1, `by status: ${JSON.stringify(d.byStatus)}`);
       assert(JSON.stringify(d.divergences) === '[{"line":4,"field":"celular"}]', `divergences: ${JSON.stringify(d.divergences)}`);
+      // the contract (Shared/tecnologia/contrato_importacao_boletos.md): lines refused in "errors", lines written with a remark in
+      // "warnings", each one with the line the reader sent and a code, never a value
+      assert(JSON.stringify(d.errors) === JSON.stringify([{ line: 10, code: "rgm_invalido" }, { line: 11, code: "rgm_repetido" }, { line: 12, code: "rgm_novo_sem_nome" }]), `errors: ${JSON.stringify(d.errors)}`);
+      assert(JSON.stringify(d.warnings) === JSON.stringify([{ line: 6, code: "celular_invalido" }, { line: 7, code: "celular_invalido" }]), `warnings: ${JSON.stringify(d.warnings)}`);
+      assert(d.movedPolo === 0 && !("lines" in d), `old fields: ${show(r)}`);
       noNames("the summary", JSON.stringify(d));
       assert(!/1190000|exemplo\.com|100[0-9]000[0-9]/.test(JSON.stringify(d)), "the summary shows a mobile, an e-mail or an RGM");
       // the mobile of the CRM is kept (the difference is listed); an empty one is filled; a number of Excel keeps every digit
       assert(psql(DB, `SELECT phone FROM "Students" WHERE id = ${S1}`) === "5569999990001", "the mobile of the CRM changed");
       assert(psql(DB, `SELECT phone FROM "Students" WHERE id = ${S2}`) === "+5569999990002", "the empty mobile was not filled");
-      assert(psql(DB, `SELECT "siaaStatusCode" || '|' || "siaaStatusText" || '|' || "siaaTerm" FROM "Students" WHERE id = ${S2}`) === "3|Trancado|2026/2", "the status of the SIAA");
+      assert(psql(DB, `SELECT "siaaStatusCode" || '|' || "siaaStatusText" || '|' || "siaaTerm" FROM "Students" WHERE id = ${S2}`) === "3|Trancado|2027/1", "the status of the SIAA");
       // the new students: in the polo, with no access to the portal sent and no e-mail
       assert(psql(DB, `SELECT COUNT(*) FROM "Students" WHERE rgm IN ('10050005', '10060006') AND "poloId" = ${poloA} AND "accessSentAt" IS NULL`) === "2", "the new students");
       assert(psql(DB, `SELECT COUNT(*) FROM "Students" WHERE rgm = '10070007' OR name = 'Sem RGM Exemplo'`) === "0", "an ignored line became a student");
       await sleep(500);
       assert(smtp.inbox.length === mailsBefore, "the import sent an e-mail");
-      assert(psql(DB, `SELECT COUNT(*) || '|' || MAX(term) || '|' || MAX("siaaCode") FROM "BilletImports"`) === "1|2026/2|1893", "the import is not recorded");
+      assert(psql(DB, `SELECT COUNT(*) || '|' || MAX(term) || '|' || MAX("siaaCode") FROM "BilletImports"`) === "1|2027/1|1893", "the import is not recorded");
       assert((await http.post(`${cycleB}/statuses`, relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso")]), as(admin))).data.active === 1, "polo B");
       const v = await http.get(cycleA, as(admin));
       assert(v.status === 200 && v.data.counts.active === 4, `counts: ${JSON.stringify(v.data.counts)}`);
@@ -232,6 +279,15 @@ let backend;
       assert(r.status === 409 && r.data.error === "ERR_BILLET_IMPORT_REPEATED", `the same semester: ${show(r)}`);
       r = await http.post(`${cycleA}/statuses`, { ...relation("1893", relA.rows, "x"), term: "2026/3" }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM", `term: ${show(r)}`);
+      // C: the relation of another semester (right format) would rewrite the status of everybody: refused whole
+      const statusesBefore = psql(DB, `SELECT string_agg(coalesce("siaaStatusCode", '') || coalesce("siaaTerm", ''), ',' ORDER BY id) FROM "Students"`);
+      r = await http.post(`${cycleA}/statuses`, { ...relation("1893", relA.rows, "velha", "2026/2"), replace: true }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM_CYCLE" && r.data.data.expected === "2027/1", `another semester: ${show(r)}`);
+      assert(statusesBefore === psql(DB, `SELECT string_agg(coalesce("siaaStatusCode", '') || coalesce("siaaTerm", ''), ',' ORDER BY id) FROM "Students"`), "another semester rewrote the statuses");
+      // B: a key outside the contract (the old "semester") refuses the body
+      const { term: _t, ...noTerm } = relation("1893", relA.rows, "sem");
+      r = await http.post(`${cycleA}/statuses`, { ...noTerm, semester: "2027/1" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_FIELDS" && r.data.data.detail === "semester", `semester: ${show(r)}`);
       r = await http.post(`${cycleA}/statuses`, { ...relA, fileSha256: "abc" }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_SHA", `sha: ${show(r)}`);
       r = await http.post(`${cycleA}/statuses`, relation("1893", [{ ...relA.rows[0], cpf: "01234567891" }], "cpf"), as(admin));
@@ -286,6 +342,38 @@ let backend;
       assert(files.length === 6, `files on disk: ${files.length}`);
       files.forEach(f => assert((fs.statSync(f).mode & 0o777) === 0o600, `mode of ${f}: ${(fs.statSync(f).mode & 0o777).toString(8)}`));
       assert(!files.some(f => /\/public\//.test(f)), "a PDF in the public folder");
+    });
+
+    await test("D: PDFs enviados numa chamada que falha antes da leitura não ficam na pasta temporária", async () => {
+      const pdfFile = [["x.pdf", slip("10010001", "199,00", "10/03/2027")]];
+      assert(tmpFiles().length === 0, `the temporary folder is not empty before: ${tmpFiles().join(", ")}`);
+      let r = await upload(`/billets/cycles/2027-13/${poloA}/pdfs`, pdfFile, admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_MONTH", `bad month: ${show(r)}`);
+      r = await upload(`${cycleA}/students/999999/pdf`, pdfFile, admin);
+      assert(r.status === 404, `unknown student: ${show(r)}`);
+      r = await upload("/billets/items/999999/pdf", pdfFile, admin);
+      assert(r.status === 404, `unknown slip: ${show(r)}`);
+      r = await upload(`/billets/cycles/${MONTH}/${poloC}/pdfs`, pdfFile, admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `polo not selected: ${show(r)}`);
+      await sleep(200);
+      assert(tmpFiles().length === 0, `uploads left in the temporary folder: ${tmpFiles().join(", ")}`);
+    });
+
+    await test("zip: o tamanho real do PDF é medido ao abrir, não o que o zip declara", async () => {
+      // a "PDF" of 3 MB that compresses to almost nothing, with the sizes of the zip changed to say 1 KB
+      const big = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(3 * 1024 * 1024, 0x20), Buffer.from("\n%%EOF")]);
+      const z = new JSZip();
+      z.file("10020002.pdf", big, { compression: "DEFLATE" });
+      const buf = await z.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+      // local header (offset 22) and central directory (offset 24) of the only entry: uncompressed size → 1024
+      buf.writeUInt32LE(1024, 22);
+      const cd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      buf.writeUInt32LE(1024, cd + 24);
+      const before = countOf("Billets");
+      const r = await upload(`${cycleA}/pdfs`, [["bomba.zip", buf, "application/zip"]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && r.data.refused.length === 1 && /2 MB/.test(r.data.refused[0].reason), `zip: ${show(r)}`);
+      assert(countOf("Billets") === before, "the big PDF was kept");
+      assert(tmpFiles().length === 0, "the zip stayed in the temporary folder");
     });
 
     await test("o PDF só com login e do polo, nunca em cache", async () => {
@@ -456,6 +544,71 @@ let backend;
         assert(r.status === 403, `${m} ${u} by the coordination: ${r.status}`);
       }
       assert((await http.get("/billet-settings", as(admin))).data.switches.billets_templates_enabled === false, "the templates switch turned on by itself");
+    });
+
+    console.log("\n2B: seleção com lotes, mudança de polo e clientes de 1 e de 8 polos");
+    await test("desmarcar polo com lote aprovado é recusado; polo sem lote sai; fora da seleção nada importa nem vira lote", async () => {
+      let r = await http.put(`${monthUrl}/selection`, { poloIds: [poloB] }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_SELECT_LIVE_BATCH" && JSON.stringify(r.data.data.poloIds) === JSON.stringify([poloA]), `busy polo: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected AND month = '${MONTH}'`) === "2", "a refused unselection was kept");
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA] }, as(admin));
+      assert(r.status === 200 && !r.data.polos.find(p => p.id === poloB).selected, `polo B out: ${show(r)}`);
+      for (const [label, call] of [
+        ["relation", () => http.post(`${cycleB}/statuses`, { ...relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso")], "fora"), replace: true }, as(admin))],
+        ["pdfs", () => upload(`${cycleB}/pdfs`, [["n2.pdf", slip("20010001", "150,00", "10/03/2027")]], admin)],
+        ["charge", () => http.post(`${cycleB}/charges`, { studentId: S4, amountCents: 1000, dueDate: "2027-02-10" }, as(admin))],
+        ["batch", () => http.post(`${cycleB}/batches`, { kind: "mensal" }, as(admin))]
+      ]) {
+        // eslint-disable-next-line no-await-in-loop
+        const x = await call();
+        assert(x.status === 400 && x.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `${label} of a polo out: ${show(x)}`);
+      }
+      assert(tmpFiles().length === 0, "uploads left in the temporary folder");
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloB] }, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloB).selected, "polo B back");
+      assert((await http.get(cycleB, as(admin))).data.cycle.selected === true, "the cycle does not show the selection");
+    });
+
+    await test("G: o RGM de outro polo passa para o polo da relação com aviso, nunca em silêncio", async () => {
+      const S7 = student("Aluno Oito Exemplo", "10080008", poloA, null, null);
+      const r = await http.post(`${cycleB}/statuses`, { ...relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso"), row(5, "10080008", "Aluno Oito Exemplo", "", "", "0", "Em Curso")], "g"), replace: true }, as(admin));
+      assert(r.status === 200 && r.data.movedPolo === 1 && r.data.warnings.some(w => w.line === 5 && w.code === "mudou_de_polo"), `moved: ${show(r)}`);
+      assert(!JSON.stringify(r.data).includes("Oito"), "the answer shows the name");
+      assert(psql(DB, `SELECT "poloId" FROM "Students" WHERE id = ${S7}`) === String(poloB), "the student did not move");
+    });
+
+    await test("cliente com 8 polos, 3 marcados: só os 3 importam; planilha de polo alheio é recusada", async () => {
+      const more = [];
+      for (let i = 0; i < 5; i += 1) more.push(Number(psql(DB, `INSERT INTO "Polos" (name, active, "siaaCode", "createdAt", "updatedAt") VALUES ('Polo Extra ${i} Teste', true, '${3000 + i}', NOW(), NOW()) RETURNING id`).split("\n")[0]));
+      psql(DB, `UPDATE "Polos" SET "siaaCode" = '2999' WHERE id = ${poloC}`);
+      const month = "2027-04";
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.length === 8 && r.data.polos.every(p => !p.selected), `8 polos: ${show(r)}`);
+      r = await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA, more[0], more[1]] }, as(admin));
+      assert(r.status === 200 && r.data.polos.filter(p => p.selected).length === 3, `3 selected: ${show(r)}`);
+      const rel = (code, tag) => ({ ...relation(code, [row(4, `9${code}01`, "Aluno Extra Exemplo", "", "", "0", "Em Curso")], tag), term: "2027/1" });
+      assert((await http.post(`/billets/cycles/${month}/${more[0]}/statuses`, rel("3000", "a"), as(admin))).status === 200, "a selected polo imports");
+      r = await http.post(`/billets/cycles/${month}/${more[2]}/statuses`, rel("3002", "b"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `a polo not selected: ${show(r)}`);
+      // the spreadsheet of a polo that is not this one (another client's code) is refused whole
+      r = await http.post(`/billets/cycles/${month}/${more[1]}/statuses`, rel("7777", "c"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_POLO", `another's polo: ${show(r)}`);
+      r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === more[0]).imported && !r.data.polos.find(p => p.id === more[1]).imported, `imported marks: ${show(r)}`);
+      psql(DB, `UPDATE "Polos" SET active = false WHERE id IN (${more.join(",")}, ${poloC})`);
+    });
+
+    await test("cliente com 1 polo: a lista tem 1 polo, que só entra marcado", async () => {
+      psql(DB, `UPDATE "Polos" SET active = false WHERE id = ${poloB}`);
+      const month = "2027-05";
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.length === 1 && r.data.polos[0].id === poloA && !r.data.polos[0].selected, `1 polo: ${show(r)}`);
+      const rel = { ...relation("1893", [row(4, "10010001", NAMES[0], "", "", "0", "Em Curso")], "um"), term: "2027/1" };
+      assert((await http.post(`/billets/cycles/${month}/${poloA}/statuses`, rel, as(admin))).data.error === "ERR_BILLET_POLO_NOT_SELECTED", "imported before the selection");
+      assert((await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA] }, as(admin))).status === 200, "select the only polo");
+      r = await http.post(`/billets/cycles/${month}/${poloA}/statuses`, rel, as(admin));
+      assert(r.status === 200 && r.data.updated === 1, `import: ${show(r)}`);
+      psql(DB, `UPDATE "Polos" SET active = true WHERE id = ${poloB}`);
     });
 
     await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
