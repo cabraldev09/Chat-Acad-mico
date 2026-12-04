@@ -3,6 +3,7 @@ import { forwardBodyOf } from "./ForwardBody";
 import { bodyOfMedia } from "../../helpers/MediaLabel";
 import { Op } from "sequelize";
 import { fire } from "../../helpers/Fire";
+import { isFreshReaction } from "../../helpers/ReactionFreshness";
 import { chatIdOf } from "../../helpers/ChatId";
 import { previewOf } from "../../helpers/MessagePreview";
 import Contact from "../../models/Contact";
@@ -68,7 +69,7 @@ export const toggleStar = async (id: string, starred: boolean): Promise<Message>
 
 // Stores one reaction per sender (an empty emoji removes it). `sender` is the
 // WhatsApp id of the person, or "me" for the agent.
-export const applyReaction = async (id: string, emoji: string, fromMe: boolean, sender: string, shownName: string | null = null): Promise<Message | null> => {
+export const applyReaction = async (id: string, emoji: string, fromMe: boolean, sender: string, shownName: string | null = null, at: Date | null = null): Promise<Message | null> => {
   const message = await loadFull(id);
   if (!message) return null;
   // my own reaction comes back from WhatsApp with my phone id: it is the same person as "me", never a second reaction
@@ -82,7 +83,8 @@ export const applyReaction = async (id: string, emoji: string, fromMe: boolean, 
   broadcast(message);
 
   // somebody reacted to a message: the list says so ("Reagiu com ❤️ a “texto”") without opening the conversation
-  if (emoji && !fromMe && message.ticket) {
+  // a reaction replayed from the history (connecting a number) is saved on the message but leaves the list alone
+  if (emoji && !fromMe && message.ticket && isFreshReaction(at)) {
     fire("message.reaction", { ticketId: message.ticket.id, contactId: message.ticket.contactId, emoji });
     await announceReaction(message, emoji, sender, shownName);
   }

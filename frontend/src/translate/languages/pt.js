@@ -513,7 +513,7 @@ const messages = {
         ERR_TEMPLATES_NOT_AUTHORIZED: "O administrador precisa autorizar o envio com modelos em Configurações → Modelos da Meta.",
         ERR_TEMPLATE_INVALID: "Confira nome, idioma e parâmetros do template aprovado.",
         ERR_DELIVERY_KEY_CONFLICT: "Este identificador de envio já pertence a outro destinatário.",
-        ERR_DELIVERY_UNCERTAIN: "Este envio já foi iniciado. Confira a entrega antes de criar um novo envio.",
+        ERR_DELIVERY_UNCERTAIN: "Não foi possível confirmar se este envio saiu. Confira a conversa antes de enviar de novo.",
         ERR_PROVIDER_REFUSED: "O provedor recusou o envio. Corrija o destinatário ou a mensagem antes de tentar novamente.",
         ERR_DELIVERY_NOT_UNCERTAIN: "Este envio não está mais aguardando conferência. Atualize a tela.",
         ERR_FILE_ACCESS_EXPIRED: "O link do arquivo expirou ou foi revogado. Reabra a conversa para atualizar o acesso.",
