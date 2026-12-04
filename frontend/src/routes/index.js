@@ -127,7 +127,8 @@ const warmUp = () => {
 const Home = () => {
   const { user } = useContext(AuthContext);
   const { company, loaded } = useCompany();
-  if (!loaded) return null;
+  // a company already configured (the copy saved in this browser) goes straight to the conversations, without waiting for the server
+  if (!loaded && !company.configured) return null;
   return <Redirect to={!company.configured && isStrictAdmin(user) ? "/implantacao" : "/tickets"} />;
 };
 
