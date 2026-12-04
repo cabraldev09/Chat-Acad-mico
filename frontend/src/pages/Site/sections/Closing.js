@@ -1,6 +1,6 @@
 import React from "react";
-import { Link } from "react-router-dom";
 
+import { AppLink } from "../Shell";
 import { contactHref } from "../config";
 import { Marquee } from "../motion";
 
@@ -20,7 +20,7 @@ const Closing = () => (
         <p>Peça uma demonstração com os cursos e os polos da sua instituição.</p>
         <div className="sl-end-cta">
           <a href={contactHref()} className="st-btn sl-shine">Solicitar demonstração</a>
-          <Link to="/login" className="st-btn sl-ghost">Já tenho acesso</Link>
+          <AppLink to="/login" className="st-btn sl-ghost">Já tenho acesso</AppLink>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { SITE, contactHref, hasContact, setCompany } from "./config";
+import { SITE, appHref, contactHref, hasContact, isPublicHost, setCompany } from "./config";
 import { useCompany } from "../../context/Company/CompanyContext";
 
 export const css = `
@@ -38,6 +38,9 @@ export const css = `
 .st-foot ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .st-fine{margin-top:36px;padding-top:20px;border-top:1px solid #243756;font-size:13px;color:#8fa1ba}
 `;
+
+// a link to a screen of the system: inside the system it is a router link; from the public address it goes to the system's address
+export const AppLink = ({ to, children, ...rest }) => (isPublicHost() ? <a href={appHref(to)} {...rest}>{children}</a> : <Link to={to} {...rest}>{children}</Link>);
 
 const Mark = () => (
   <span className="st-mark" aria-hidden="true">
@@ -91,7 +94,7 @@ const SiteShell = ({ children, overHero = false }) => {
           <a href="/site#perguntas">Perguntas</a>
         </nav>
         <span className="st-sp" />
-        <Link to="/login" className="st-btn s sm">Entrar</Link>
+        <AppLink to="/login" className="st-btn s sm">Entrar</AppLink>
         <a href={contactHref()} className="st-btn p sm">Solicitar demonstração</a>
       </div>
     </header>
@@ -110,7 +113,7 @@ const SiteShell = ({ children, overHero = false }) => {
               <li><a href="/site#recursos">Recursos</a></li>
               <li><a href="/site#como-funciona">Como funciona</a></li>
               <li><a href="/site#perguntas">Perguntas frequentes</a></li>
-              <li><Link to="/login">Entrar no sistema</Link></li>
+              <li><AppLink to="/login">Entrar no sistema</AppLink></li>
             </ul>
           </div>
           <div>

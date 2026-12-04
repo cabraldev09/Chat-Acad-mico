@@ -9,7 +9,41 @@
   "installCommand": "npm install --legacy-peer-deps",
   "buildCommand": "npm run build",
   "outputDirectory": "build",
+  "redirects": [
+    {
+      "source": "/login",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        }
+      ],
+      "destination": "https://app.ingressa.site/login",
+      "permanent": false
+    },
+    {
+      "source": "/site",
+      "has": [
+        {
+          "type": "host",
+          "value": "app.ingressa.site"
+        }
+      ],
+      "destination": "https://ingressa.site/site",
+      "permanent": false
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        }
+      ],
+      "destination": "/site.html"
+    },
     {
       "source": "/site",
       "destination": "/site.html"

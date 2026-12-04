@@ -43,8 +43,9 @@ jobs:
     timeout-minutes: 15
     env:
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
-      # o primeiro é o endereço dos links que o sistema manda (e-mails, ficha, portal); o antigo continua aceito até a virada terminar
-      FRONTS: "https://ingressa.site,https://www.ingressa.site,https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
+      # o primeiro é o endereço do sistema e dos links que ele manda (e-mails, ficha, portal); ingressa.site é o site público (o formulário dele
+      # fala com a API); o antigo continua aceito até a virada terminar
+      FRONTS: "https://app.ingressa.site,https://ingressa.site,https://www.ingressa.site,https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Esconde os valores sensíveis do log
@@ -99,18 +100,18 @@ jobs:
           API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
           echo "API=$API" >> "$GITHUB_ENV"
           body=$(jq -n --arg e "$ADM_EMAIL" --arg p "$ADM_PASS" '{email:$e,password:$p}')
-          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://ingressa.site' -d "$body")
+          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://app.ingressa.site' -d "$body")
           echo "login: HTTP $code"
           [ "$code" = 200 ] || { jq -c '{error, message}' /tmp/login.json || true; exit 1; }
           TOKEN=$(jq -r .token /tmp/login.json); echo "::add-mask::$TOKEN"; echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          for o in https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
+          for o in https://app.ingressa.site https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
             echo "CORS $o -> $(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')"
           done
       - name: Confere os endereços do site (CORS)
         if: ${{ inputs.admin_password == '' }}
         run: |
           API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
-          for o in https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
+          for o in https://app.ingressa.site https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
             r=$(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')
             echo "CORS $o -> $r"
             [ -n "$r" ] || { echo "::error::$o não foi aceito pela API"; exit 1; }

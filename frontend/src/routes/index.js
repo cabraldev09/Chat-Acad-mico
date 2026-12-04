@@ -2,6 +2,7 @@ import React, { Suspense, useContext, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
+import { isPublicHost } from "../pages/Site/config";
 
 import LoggedInLayout from "../layout";
 import Login from "../pages/Login/";
@@ -141,6 +142,8 @@ const Routes = () => {
       <AuthProvider>
         <ThemeProvider>
           <Switch>
+            {/* on the public address (ingressa.site) the home is the public site; the system lives on app.ingressa.site */}
+            {isPublicHost() ? <Route exact path="/" component={SiteLanding} publicPage /> : null}
             <Route exact path="/login" component={Login} />
             <Route exact path="/esqueci-a-senha" component={ForgotPassword} publicPage />
             <Route exact path="/redefinir-senha/:token" component={ResetPassword} publicPage />

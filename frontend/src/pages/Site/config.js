@@ -42,3 +42,10 @@ export const contactHref = (subject = "Quero conhecer o Chat Acadêmico") => {
   if (SITE.email) return `mailto:${SITE.email}?subject=${encodeURIComponent(subject)}`;
   return "/login";
 };
+
+// The public site and the system live on different addresses: ingressa.site (and www) show the site, app.ingressa.site is the system.
+// On the public address the links to the system (login) point to the system's address; anywhere else they stay on the same address.
+export const PUBLIC_HOSTS = ["ingressa.site", "www.ingressa.site"];
+export const APP_ORIGIN = "https://app.ingressa.site";
+export const isPublicHost = (host = typeof window !== "undefined" ? window.location.hostname : "") => PUBLIC_HOSTS.includes(host);
+export const appHref = (path, host) => (isPublicHost(host) ? `${APP_ORIGIN}${path}` : path);
