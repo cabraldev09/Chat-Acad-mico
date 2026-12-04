@@ -95,9 +95,9 @@ describe("tela Boletos", () => {
     mount();
     await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
     expect(screen.getByText("PDFs dos boletos")).toBeTruthy();
-    // the reader of the spreadsheet (Construtor 2) is not here yet: the button stays off and says why
-    expect(screen.getByRole("button", { name: "Relação do SIAA" }).disabled).toBe(true);
-    expect(screen.getByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeTruthy();
+    // the reader of the spreadsheet (Construtor 2, pages/Billets/siaaRelacao.js) is plugged in: the button is on
+    expect(screen.getByRole("button", { name: "Relação do SIAA" }).disabled).toBe(false);
+    expect(screen.queryByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeNull();
     expect(screen.getByText("Ajustar")).toBeTruthy();
     expect(screen.getByText("Retirar opt-in")).toBeTruthy();
   });
