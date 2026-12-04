@@ -287,7 +287,7 @@ export const whatsappCloud: ChannelAdapter = {
     form.append("messaging_product", "whatsapp");
     form.append("type", media.mimetype);
     form.append("file", fs.createReadStream(media.path), { filename: media.filename, contentType: media.mimetype });
-    const upload = await axios.post(`${GRAPH}/${phoneNumberId}/media`, form, { headers: { Authorization: `Bearer ${accessToken}`, ...form.getHeaders() }, maxBodyLength: Infinity });
+    const upload = await axios.post(`${GRAPH}/${phoneNumberId}/media`, form, { headers: { Authorization: `Bearer ${accessToken}`, ...form.getHeaders() }, maxBodyLength: Infinity, timeout: 120000 });
     return String(upload.data.id);
   },
 
@@ -303,7 +303,9 @@ export const whatsappCloud: ChannelAdapter = {
     });
     const upload = await axios.post(`${GRAPH}/${phoneNumberId}/media`, form, {
       headers: { ...headers, ...form.getHeaders() },
-      maxBodyLength: Infinity
+      maxBodyLength: Infinity,
+      // a file upload can take longer than the default 30 s of every other call
+      timeout: 120000
     });
     const kind = mediaKindOf(media.mimetype);
     const type = kind === "file" ? "document" : kind;
