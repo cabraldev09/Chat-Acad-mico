@@ -6,7 +6,7 @@ import { CheckCircle2, ClipboardCopy, Eye, FileText, Send, ShieldCheck, Trash2 }
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
-import { isManager } from "../../utils/access";
+import { isStrictAdmin } from "../../utils/access";
 import { copyDialog } from "../../components/ConfirmDialog";
 
 const useStyles = makeStyles((theme) => ({
@@ -188,7 +188,7 @@ const EnrollmentFormCard = ({ lead, onChanged }) => {
           {form.submittedAt && <CheckCircle2 size={15} color="#16a34a" />}
         </div>
       )}
-      {form && isManager(user) && (filled || (form.files || []).length > 0) && (
+      {form && isStrictAdmin(user) && (filled || (form.files || []).length > 0) && (
         <div className={classes.actions}>
           <Button size="small" className={classes.btn} startIcon={<Trash2 size={15} />} style={{ color: "#dc2626" }} disabled={!!busy} onClick={() => setErase(true)}>Apagar dados da ficha (pedido do titular)</Button>
         </div>

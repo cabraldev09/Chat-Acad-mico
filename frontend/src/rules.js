@@ -10,10 +10,8 @@ const rules = {
 			"tickets-manager:showall",
 			"user-modal:editProfile",
 			"user-modal:editQueues",
-			// the coordination has the same powers as the administration
-			"ticket-options:deleteTicket",
+			// deleting conversations and contacts for good is the administrator's alone (the server refuses it too)
 			"ticket-options:transferWhatsapp",
-			"contacts-page:deleteContact",
 		],
 	},
 
