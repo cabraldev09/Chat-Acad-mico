@@ -42,7 +42,9 @@ const test = async (name, fn) => {
   try { await fn(); results.push([true, name]); console.log(`  ✓ ${name}`); }
   catch (e) { results.push([false, `${name} -> ${e.message}`]); console.log(`  ✗ ${name}\n      ${e.message}`); }
 };
-const http = axios.create({ baseURL: API, validateStatus: () => true });
+// one connection per request: the setup blocks this process for seconds (execFileSync psql), and a kept-alive connection the server closed
+// in the meantime (5 s idle) was reused without the client noticing ("socket hang up" on the first test once the area comes on by the plan)
+const http = axios.create({ baseURL: API, validateStatus: () => true, httpAgent: new (require("http").Agent)({ keepAlive: false }) });
 const as = t => ({ headers: { Authorization: `Bearer ${t}` } });
 const show = r => `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`;
 const setControl = c => fs.writeFileSync(CONTROL, JSON.stringify(c));
