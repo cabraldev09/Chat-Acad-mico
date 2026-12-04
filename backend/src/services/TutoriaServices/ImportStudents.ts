@@ -33,7 +33,8 @@ export const importTutorStudents = async (
     Course.findAll({ attributes: ["id", "name"] }),
     Polo.findAll({ attributes: ["id", "name", "code", "city"] }),
     User.findAll({ where: { role: { [Op.in]: ["tutor", "academico"] } } as any, attributes: ["id", "name", "email"] }),
-    LeadStage.findOne({ where: { type: "won" }, order: [["position", "ASC"]] })
+    // the won column of the default funnel (an imported student has no other)
+    import("../CrmServices/Pipelines").then(m => m.firstStageOfType(null, "won"))
   ]);
   const courseOf = (v: unknown) => { const k = plain(v); return k ? courses.find(c => plain(c.name) === k) || courses.find(c => plain(c.name).startsWith(k)) || null : null; };
   const poloOf = (v: unknown) => { const k = plain(v); return k ? polos.find(p => plain(p.code) === k || plain(p.name) === k) || polos.find(p => plain(p.name).includes(k) || plain(p.city) === k) || null : null; };

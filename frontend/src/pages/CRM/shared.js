@@ -19,14 +19,16 @@ export const useCrmOptions = () => {
   const [stages, setStages] = useState([]);
   const [users, setUsers] = useState([]);
   const [tags, setTags] = useState([]);
+  const [pipelines, setPipelines] = useState([]);
   useEffect(() => {
+    api.get("/crm/pipelines").then(({ data }) => setPipelines(data || [])).catch(() => {});
     api.get("/crm/options").then(({ data }) => setOptions(data)).catch(() => {});
     api.get("/courses").then(({ data }) => setCourses(data)).catch(() => {});
     api.get("/lead-stages").then(({ data }) => setStages(data)).catch(() => {});
     fetchAllUsersPage().then(({ data }) => setUsers(data.users || [])).catch(() => {});
     api.get("/tags").then(({ data }) => setTags(data)).catch(() => {});
   }, []);
-  return { options, courses, stages, users, tags };
+  return { options, courses, stages, users, tags, pipelines };
 };
 
 const SOURCE_ICONS = {

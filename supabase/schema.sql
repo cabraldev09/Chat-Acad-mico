@@ -8,8 +8,8 @@
 --
 
 
--- Dumped from database version 16.15 (Homebrew)
--- Dumped by pg_dump version 16.15 (Homebrew)
+-- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2469,7 +2469,8 @@ CREATE TABLE public."LeadStages" (
     type character varying(255) DEFAULT 'open'::character varying NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pipelineId" integer
 );
 
 
@@ -2631,7 +2632,8 @@ CREATE TABLE public."Leads" (
     "adSourceType" character varying(40),
     "ctwaClid" character varying(255),
     "adAt" timestamp with time zone,
-    "cpfHash" character varying(64)
+    "cpfHash" character varying(64),
+    "pipelineId" integer
 );
 
 
@@ -3110,6 +3112,42 @@ CREATE SEQUENCE public."Payments_id_seq"
 --
 
 ALTER SEQUENCE public."Payments_id_seq" OWNED BY public."Payments".id;
+
+
+--
+-- Name: Pipelines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."Pipelines" (
+    id integer NOT NULL,
+    name character varying(60) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "isDefault" boolean DEFAULT false NOT NULL,
+    "courseLevels" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."Pipelines_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."Pipelines_id_seq" OWNED BY public."Pipelines".id;
 
 
 --
@@ -4802,6 +4840,13 @@ ALTER TABLE ONLY public."Payments" ALTER COLUMN id SET DEFAULT nextval('public."
 
 
 --
+-- Name: Pipelines id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines" ALTER COLUMN id SET DEFAULT nextval('public."Pipelines_id_seq"'::regclass);
+
+
+--
 -- Name: PoloCourseOffers id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5685,6 +5730,14 @@ ALTER TABLE ONLY public."Payments"
 
 ALTER TABLE ONLY public."Payments"
     ADD CONSTRAINT "Payments_txid_key" UNIQUE (txid);
+
+
+--
+-- Name: Pipelines Pipelines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines"
+    ADD CONSTRAINT "Pipelines_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6686,6 +6739,13 @@ CREATE INDEX lead_reminder_logs_lead_id_key_created_at ON public."LeadReminderLo
 
 
 --
+-- Name: lead_stages_pipeline_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_stages_pipeline_position ON public."LeadStages" USING btree ("pipelineId", "position");
+
+
+--
 -- Name: lead_tasks_automation_key; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6813,6 +6873,13 @@ CASE
     WHEN (((phone)::text ~~ '55%'::text) AND (length((phone)::text) = ANY (ARRAY[12, 13]))) THEN ((substr((phone)::text, 3, 2) || "right"((phone)::text, 8)))::character varying
     ELSE phone
 END));
+
+
+--
+-- Name: leads_pipeline_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX leads_pipeline_idx ON public."Leads" USING btree ("pipelineId");
 
 
 --
@@ -7884,6 +7951,14 @@ ALTER TABLE ONLY public."LeadReminderLogs"
 
 
 --
+-- Name: LeadStages LeadStages_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadStages"
+    ADD CONSTRAINT "LeadStages_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
 -- Name: LeadTags LeadTags_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7969,6 +8044,14 @@ ALTER TABLE ONLY public."Leads"
 
 ALTER TABLE ONLY public."Leads"
     ADD CONSTRAINT "Leads_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: Leads Leads_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Leads"
+    ADD CONSTRAINT "Leads_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -8988,6 +9071,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

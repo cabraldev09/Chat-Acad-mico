@@ -20,6 +20,7 @@ import StatsHubBar from "../../components/StatsHub";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
 import { Badge, CountStat, GlowPanel, GlowRank, GlowStat, SectionTitle, CompareStat, ShareStats, BarsChart, BoardHead, Switch, Funnel, ShareList, EmptyNote, Person, RangePicker, rangeDates, rangeText, useCycle } from "../../components/peak";
 import CourseSelect from "../../components/CourseSelect";
+import { activePipelines, defaultPipeline, usePipelineChoice } from "./pipelines";
 
 const useStyles = makeStyles((theme) => {
   const line = "var(--line)";
@@ -74,7 +75,11 @@ const Panel = ({ mode = "now" }) => {
   const canExport = !!me && me.role !== "tutor";
   const classes = useStyles();
   const history = useHistory();
-  const { courses, users } = useCrmOptions();
+  const { courses, users, pipelines } = useCrmOptions();
+  // with more than one funnel the panel follows the funnel chosen here (the same choice as the board)
+  const funnels = activePipelines(pipelines);
+  const [pipelineId, setPipelineId] = usePipelineChoice(pipelines);
+  const funnel = funnels.length > 1 ? (pipelineId || undefined) : undefined;
   // the period of the numbers: today, the last 7 days, the month, two dates, or the cycle of goals in force
   const [period, setPeriod] = useState({ range: "month" });
   const cycle = useCycle();
@@ -139,11 +144,11 @@ const Panel = ({ mode = "now" }) => {
     const mine = ++ticket.current;
     setLoading(true);
     setFailed(false);
-    api.get("/crm/metrics", { params: results ? { from, to, ownerId: ownerId || undefined, courseId: courseId || undefined } : { now: 1, ownerId: ownerId || undefined, courseId: courseId || undefined } })
+    api.get("/crm/metrics", { params: results ? { from, to, ownerId: ownerId || undefined, courseId: courseId || undefined, pipelineId: funnel } : { now: 1, ownerId: ownerId || undefined, courseId: courseId || undefined, pipelineId: funnel } })
       .then(({ data }) => { if (mine === ticket.current) setD(data); })
       .catch((err) => { if (mine === ticket.current) { setFailed(true); toastError(err); } })
       .finally(() => { if (mine === ticket.current) setLoading(false); });
-  }, [from, to, ownerId, courseId, results]);
+  }, [from, to, ownerId, courseId, results, funnel]);
   useEffect(() => {
     // the first load is at once; after that a short wait keeps typing a date from firing one request per digit
     const t = setTimeout(load, d ? 160 : 0);
@@ -223,6 +228,11 @@ const Panel = ({ mode = "now" }) => {
           </TextField>
         )}
         <CourseSelect courses={courses} allLabel="Todos" value={courseId} onChange={setCourseId} style={{ minWidth: 220 }} />
+        {funnels.length > 1 && (
+          <TextField select size="small" label="Funil" variant="outlined" value={pipelineId || (defaultPipeline(pipelines) || {}).id || ""} onChange={(e) => setPipelineId(e.target.value)} style={{ minWidth: 170 }}>
+            {funnels.map((p) => (<MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>))}
+          </TextField>
+        )}
       </div>
 
       <TopLoader active={loading} />

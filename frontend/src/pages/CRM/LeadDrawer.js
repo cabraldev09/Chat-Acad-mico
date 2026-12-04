@@ -20,6 +20,7 @@ import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import { WhatsAppBrand } from "../../icons/brands";
 import LeadFields from "./LeadFields";
+import { activePipelines, defaultPipeline, stagesIn } from "./pipelines";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import ProposalStudio from "./ProposalStudio";
 import PaymentTab from "./PaymentTab";
@@ -234,9 +235,17 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
     try { await api.delete(`/leads/${lead.id}/tasks/${t.id}`); tasksChanged(); } catch (err) { toastError(err); }
   };
 
-  const openStages = stages.filter((s) => s.type === "open");
-  const won = stages.find((s) => s.type === "won");
-  const lost = stages.find((s) => s.type === "lost");
+  // the columns of the lead's funnel only (a column of another funnel = "Mudar de funil" below)
+  const funnels = activePipelines(ctx.pipelines);
+  const mine = lead ? stagesIn(stages, ctx.pipelines, lead.pipelineId) : stages;
+  const openStages = mine.filter((s) => s.type === "open");
+  const won = mine.find((s) => s.type === "won");
+  const lost = mine.find((s) => s.type === "lost");
+  const changeFunnel = async (pipelineId) => {
+    const first = stagesIn(stages, ctx.pipelines, pipelineId).find((s) => s.type === "open");
+    if (!first) { toast.error("Esse funil não tem etapa aberta."); return; }
+    await move(first);
+  };
   const currentIdx = lead ? openStages.findIndex((s) => s.id === lead.stageId) : -1;
 
   return (
@@ -293,6 +302,14 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                 </button>
               )}
             </div>
+
+            {funnels.length > 1 && (
+              <TextField select size="small" variant="outlined" label="Funil" value={lead.pipelineId || (defaultPipeline(ctx.pipelines) || {}).id || ""}
+                onChange={(e) => { const v = Number(e.target.value); changeFunnel(v); }} style={{ margin: "4px 0 8px", minWidth: 200 }}
+                helperText="Mudar de funil leva o lead para a primeira etapa aberta do outro funil.">
+                {funnels.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+              </TextField>
+            )}
 
             <div className={classes.actions}>
               <Button size="small" variant="contained" color="primary" startIcon={<MessageSquare size={16} />} onClick={() => openChat(false)}>Abrir conversa</Button>

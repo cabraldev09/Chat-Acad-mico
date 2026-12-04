@@ -52,6 +52,7 @@ import Course from "../models/Course";
 import Lead from "../models/Lead";
 import LeadActivity from "../models/LeadActivity";
 import LeadTask from "../models/LeadTask";
+import Pipeline from "../models/Pipeline";
 import LeadEnrollment from "../models/LeadEnrollment";
 import MarketingSpend from "../models/MarketingSpend";
 import RetentionContact from "../models/RetentionContact";
@@ -172,6 +173,7 @@ const models = [
   Lead,
   LeadActivity,
   LeadTask,
+  Pipeline,
   LeadEnrollment,
   MarketingSpend,
   RetentionContact,

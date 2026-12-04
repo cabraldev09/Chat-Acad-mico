@@ -41,7 +41,9 @@ const TABLES: TableSpec[] = [
   { table: "Tags", serial: true, keys: [["name"]] },
   // a quick answer of one person stays with that person: only the team's ones (no owner) are exported
   { table: "QuickAnswers", serial: true, keys: [["shortcut"]], where: `"userId" IS NULL` },
-  { table: "LeadStages", serial: true, keys: [["name"]] },
+  // the funnels, then their columns (the same name may exist in two funnels)
+  { table: "Pipelines", serial: true, keys: [["name"]], single: ["isDefault"] },
+  { table: "LeadStages", serial: true, keys: [["pipelineId", "name"], ["name"]], refs: { pipelineId: "Pipelines" } },
   { table: "Courses", serial: true, keys: [["name", "institutionId", "modality", "level"]], refs: { institutionId: "Institutions" } },
   { table: "CourseCohorts", serial: true, keys: [["courseId", "poloId", "label"]], refs: { courseId: "Courses", poloId: "Polos" } },
   { table: "CourseRegulations", serial: true, keys: [["courseId", "intakeTerm"]], refs: { courseId: "Courses" } },
@@ -166,6 +168,8 @@ export const findSame = (spec: TableSpec, row: Record<string, unknown>, existing
 
 // the value of a setting with the ids translated; null when the row it points to is not in the new database
 export const translateSetting = (key: string, value: string, ids: IdMap): string | null => {
+  // the map of another funnel carries the id of the funnel in its name: not carried over (the new database recognises its columns by name)
+  if (/^crm_stage_map_\d+$/.test(key)) return null;
   const ref = SETTING_REFS[key];
   if (!ref) return value;
   if (ref.shape === "id") {

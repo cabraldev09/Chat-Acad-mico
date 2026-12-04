@@ -236,6 +236,10 @@ class Lead extends Model<Lead> {
   @Column(DataType.TEXT)
   notes: string;
 
+  // the funnel the lead is in (null = the default funnel); it follows the column the lead is moved to
+  @Column(DataType.INTEGER)
+  pipelineId: number | null;
+
   @ForeignKey(() => Course)
   @Column
   courseId: number;

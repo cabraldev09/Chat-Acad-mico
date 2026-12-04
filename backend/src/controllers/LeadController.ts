@@ -63,6 +63,7 @@ import {
 } from "../services/CrmServices/LeadCore";
 import dispatchWebhook from "../services/WebhookServices/DispatchWebhook";
 import makeCrud from "./crudFactory";
+import { stagesOf, leadsOf } from "../services/CrmServices/Pipelines";
 import { syncHandoffTasks } from "../services/CrmServices/HandoffTasks";
 import { runTaskSweep } from "../workers/TaskSweep";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
@@ -121,8 +122,10 @@ const queueCards = (req: Request, rows: Lead[]): any[] =>
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const limit = Math.min(Number(req.query.limit) || 50, 500);
   const offset = Number(req.query.offset) || 0;
+  // ?pipelineId= keeps the leads of one funnel (none = all the funnels: "Todos os leads")
+  const funnel = req.query.pipelineId ? await leadsOf(Number(req.query.pipelineId)) : {};
   const { rows, count } = await Lead.findAndCountAll({
-    where: await withLeadReadScope(req, buildWhere(req.query)),
+    where: { [Op.and]: [await withLeadReadScope(req, buildWhere(req.query)), funnel] },
     include: withTag(req.query.tagId as string, req.query.ready as string),
     // The board, list and next pages share a stable newest-first order, independent of score and later edits.
     order: [["createdAt", "DESC"], ["id", "DESC"]],
@@ -134,7 +137,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 };
 
 export const board = async (req: Request, res: Response): Promise<Response> => {
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
+  // the columns of one funnel (?pipelineId=, none = the default funnel)
+  const stages = await LeadStage.findAll({ where: await stagesOf(Number(req.query.pipelineId) || null), order: [["position", "ASC"]] });
   const where = await withLeadReadScope(req, buildWhere({ ...req.query, stageId: undefined }));
   const include = withTag(req.query.tagId as string, req.query.ready as string);
   const perStage = Math.min(Number(req.query.perStage) || 30, 100);
@@ -237,6 +241,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const courseChanged = patch.courseId !== undefined && Number(patch.courseId || 0) !== Number(lead.courseId || 0);
   const previousCourse = lead.courseId;
   await lead.update(patch);
+  if (courseChanged && patch.courseId) {
+    const { followCourseFunnel } = await import("../services/CrmServices/FunnelFollow");
+    if (await followCourseFunnel(lead.id, uid(req))) await lead.reload();
+  }
   if (courseChanged && patch.courseId) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "course", courseId: Number(patch.courseId), fromCourseId: previousCourse || null });
   // the polo follows the city and the course; without a city, the wallet of whoever owns the lead
   if (placeChanged || courseChanged || ownerChanged) {
@@ -667,11 +675,21 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
 // ------------------------------------------------------- stages / courses / opts
 const stageCrud = makeCrud(LeadStage, {
   event: "leadStage",
-  fields: ["name", "color", "type", "position"],
+  fields: ["name", "color", "type", "position", "pipelineId"],
   required: ["name", "color"],
-  order: [["position", "ASC"]],
-  beforeSave: data => {
+  order: [["position", "ASC"], ["id", "ASC"]],
+  // ?pipelineId= the columns of one funnel; none = every column (each with its pipelineId)
+  where: async req => (req.query.pipelineId ? stagesOf(Number(req.query.pipelineId)) : undefined),
+  beforeSave: async (data, _req, existing) => {
     if (data.type && !["open", "won", "lost"].includes(data.type)) throw new AppError("ERR_INVALID_STAGE_TYPE");
+    if (data.pipelineId !== undefined || !existing) {
+      const { allPipelines, defaultPipelineId } = await import("../services/CrmServices/Pipelines");
+      const id = Number(data.pipelineId) || (existing ? Number(existing.pipelineId) || (await defaultPipelineId()) : await defaultPipelineId());
+      if (id && !(await allPipelines()).some(p => p.id === id)) throw new AppError("ERR_PIPELINE_NOT_FOUND", 404);
+      // a column with leads stays in its funnel (the leads would change funnel without anyone moving them)
+      if (existing && (Number(existing.pipelineId) || (await defaultPipelineId())) !== id && (await Lead.count({ where: { stageId: existing.id } }))) throw new AppError("ERR_STAGE_FUNNEL_HAS_LEADS");
+      data.pipelineId = id || null;
+    }
     return data;
   }
 });
@@ -977,10 +995,12 @@ export const triageList = async (req: Request, res: Response): Promise<Response>
 };
 
 // ------------------------------------------------------------------ metrics
-const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: number | null) => {
+// sp: the columns of the funnel shown (Pipelines.stagesSql)
+const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: number | null, sp = "") => {
   const funnel = await q(`
     SELECT s.id, s.name, s.color, s.type, s.position, COUNT(l.id) AS total
     FROM LeadStages s LEFT JOIN Leads l ON l.stageId = s.id ${f}
+    WHERE 1 = 1 ${sp}
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
   const byOwner = await q(`
     SELECT COALESCE(u.name,'Sem responsável') AS name, u.id AS ownerId, COUNT(*) AS open,
@@ -1042,7 +1062,10 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
 
   // the Painel do CRM is "what to do now": the funnel as it is today, who is waiting and the points of attention, with no period
   // (the results of a period live in Estatísticas → Captação, from the same endpoint without "now")
-  if (req.query.now) return res.json(await crmNow(q, f, lane));
+  // the funnel block shows the columns of one funnel (?pipelineId=, none = the default funnel)
+  const { stagesSql } = await import("../services/CrmServices/Pipelines");
+  const sp = await stagesSql(Number(req.query.pipelineId) || null, "s");
+  if (req.query.now) return res.json(await crmNow(q, f, lane, sp));
 
   const [kpi] = await q(`
     SELECT COUNT(*) AS leads,
@@ -1072,6 +1095,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
     SELECT s.id, s.name, s.color, s.type, s.position, COUNT(l.id) AS total
     FROM LeadStages s
     LEFT JOIN Leads l ON l.stageId = s.id AND ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f}
+    WHERE 1 = 1 ${sp}
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
 
   const bySource = await q(`

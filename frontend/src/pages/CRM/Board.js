@@ -21,6 +21,7 @@ import LeadFields from "./LeadFields";
 import EnrollDialog from "./EnrollDialog";
 import ImportDialog from "./ImportDialog";
 import StandaloneProposals from "./StandaloneProposals";
+import { activePipelines, defaultPipeline, usePipelineChoice } from "./pipelines";
 import { useCrmOptions, SourceIcon, ScoreRing, OwnerAvatar, StagePill, ago, short, isOverdue, burst } from "./shared";
 import { tint } from "../../utils/color";
 import { NEXT_LABEL, TEMP_COLOR, TEMP_LABEL } from "../../utils/commercial";
@@ -31,6 +32,7 @@ import CourseSelect from "../../components/CourseSelect";
 const brDay = (v) => (v ? String(v).split("-").reverse().join("/") : "");
 
 const useStyles = makeStyles((theme) => ({
+  funnelSelect: { "& .MuiOutlinedInput-root": { height: 36, borderRadius: 10 }, [theme.breakpoints.down("xs")]: { minWidth: "0 !important", flex: "1 1 140px" } },
   filters: { display: "flex", gap: theme.spacing(1), flexWrap: "wrap", marginBottom: theme.spacing(1.5) },
   // on the phone: the search and a "Filtros" button on one line; the filters open in a sheet from the bottom
   periodRow: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: theme.spacing(1), marginBottom: theme.spacing(1), fontSize: 13.5, color: theme.palette.text.secondary },
@@ -222,6 +224,9 @@ const Board = () => {
   const location = useLocation();
   const ctx = useCrmOptions();
   const { user } = useContext(AuthContext);
+  // the funnel shown (the board shows one; the list may show all of them)
+  const funnels = activePipelines(ctx.pipelines);
+  const [pipelineId, setPipelineId] = usePipelineChoice(ctx.pipelines);
   // a period in the address opens the list (the leads of that period, newest first)
   const [view, setView] = useState(() => (new URLSearchParams(location.search).get("from") ? "list" : "board"));
   const phone = useMediaQuery((t) => t.breakpoints.down("xs"));
@@ -254,8 +259,9 @@ const Board = () => {
   const params = useCallback(() => {
     const p = {};
     Object.entries(filters).forEach(([k, v]) => { if (v) p[k] = v; });
+    if (pipelineId) p.pipelineId = pipelineId;
     return p;
-  }, [filters]);
+  }, [filters, pipelineId]);
 
   const load = useCallback(async () => {
     try {
@@ -451,6 +457,14 @@ const Board = () => {
 
       <MainHeader>
         <Title>Funil de captação</Title>
+        {funnels.length > 1 && (
+          <TextField select size="small" variant="outlined" value={pipelineId || (view === "list" ? "" : (defaultPipeline(ctx.pipelines) || {}).id || "")}
+            onChange={(e) => { const v = e.target.value; setPipelineId(v); }} SelectProps={{ displayEmpty: true }}
+            inputProps={{ "aria-label": "Funil" }} style={{ minWidth: 170 }} className={classes.funnelSelect}>
+            {view === "list" && <MenuItem value="">Todos os funis</MenuItem>}
+            {funnels.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+          </TextField>
+        )}
         {board && <Chip size="small" label={`${totalOpen} em andamento`} />}
         {queueCount > 0 && <Chip size="small" color="primary" clickable onClick={() => setFilters((f) => ({ ...f, ownerId: f.ownerId === "none" ? "" : "none" }))} label={`${queueCount} na fila comum`} title="Leads novos que ninguém assumiu ainda: clique para filtrar" />}
         <MainHeaderButtonsWrapper>

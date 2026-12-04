@@ -24,6 +24,7 @@ import Message from "../models/Message";
 import Ticket from "../models/Ticket";
 import TicketEvent from "../models/TicketEvent";
 import { priceOf } from "../services/AiServices/Usage";
+import { stagesOf } from "../services/CrmServices/Pipelines";
 import { ensurePipeline, effectiveMap, saveMap, STAGE_KEYS, STAGE_SPECS, StageKey } from "../services/CommercialServices/Pipeline";
 import { briefOf } from "../services/CommercialServices/Rules";
 import { loadState } from "../services/CommercialServices/Slots";
@@ -34,20 +35,23 @@ import { connectionsOf } from "../helpers/AgentConnections";
 // ------------------------------------------------------------------ the funnel of the commercial agent
 
 // Which column of the CRM each step of the journey uses. What already exists is recognised; what is missing can be created.
-const funnelData = async () => {
-  const map = await effectiveMap();
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]], attributes: ["id", "name", "type", "color", "position"] });
+// ?pipelineId= picks the funnel (none = the default one): each funnel has its own map
+const pipelineOf = (req: Request): number | null => Number(req.query.pipelineId || req.body?.pipelineId) || null;
+const funnelData = async (pipelineId: number | null = null) => {
+  const map = await effectiveMap(pipelineId);
+  const stages = await LeadStage.findAll({ where: await stagesOf(pipelineId), order: [["position", "ASC"]], attributes: ["id", "name", "type", "color", "position"] });
   return {
     keys: STAGE_KEYS.map(k => ({ key: k, name: STAGE_SPECS[k].name, type: STAGE_SPECS[k].type, stageId: map[k] })),
     stages
   };
 };
 
-export const funnelShow = async (_req: Request, res: Response): Promise<Response> => res.json(await funnelData());
+export const funnelShow = async (req: Request, res: Response): Promise<Response> => res.json(await funnelData(pipelineOf(req)));
 
 export const funnelSave = async (req: Request, res: Response): Promise<Response> => {
   const body = (req.body?.map || {}) as Record<string, any>;
-  const stages = await LeadStage.findAll({ attributes: ["id", "type"] });
+  const pipelineId = pipelineOf(req);
+  const stages = await LeadStage.findAll({ where: await stagesOf(pipelineId), attributes: ["id", "type"] });
   const byId = new Map(stages.map(s => [s.id, s]));
   const clean: Partial<Record<StageKey, number | null>> = {};
   const used = new Set<number>();
@@ -62,13 +66,14 @@ export const funnelSave = async (req: Request, res: Response): Promise<Response>
     used.add(id);
     clean[k] = id;
   }
-  await saveMap(clean);
-  return res.json(await funnelData());
+  await saveMap(clean, pipelineId);
+  return res.json(await funnelData(pipelineId));
 };
 
-export const funnelCreate = async (_req: Request, res: Response): Promise<Response> => {
-  const out = await ensurePipeline({ create: true });
-  return res.json({ created: out.created, missing: out.missing, ...(await funnelData()) });
+export const funnelCreate = async (req: Request, res: Response): Promise<Response> => {
+  const pipelineId = pipelineOf(req);
+  const out = await ensurePipeline({ create: true, pipelineId });
+  return res.json({ created: out.created, missing: out.missing, ...(await funnelData(pipelineId)) });
 };
 
 // ------------------------------------------------------------------ rules of the modality of each course (the MEC changes)

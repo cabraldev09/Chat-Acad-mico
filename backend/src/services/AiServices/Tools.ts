@@ -413,6 +413,11 @@ export const applyToLead = async (ticket: Ticket, c: Record<string, string>, opt
   if (Object.keys(patch).length) {
     await lead.update(patch);
     await addActivity(lead.id, null, "system", `Dados informados no atendimento com IA: ${Object.keys(patch).join(", ")}`);
+    // the course (or the level) is known now: the lead goes to the funnel of that level
+    if (patch.courseId || patch.courseLevel) {
+      const { followCourseFunnel } = await import("../CrmServices/FunnelFollow");
+      if (await followCourseFunnel(lead.id)) await lead.reload();
+    }
   }
   if ((c.cidade || c.estado) && (!lead.poloId || lead.poloSource === "wallet")) {
     const { settleLeadPolo } = await import("../PoloServices/LeadPolo");

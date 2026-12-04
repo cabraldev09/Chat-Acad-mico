@@ -14,6 +14,7 @@ import {
   BelongsToMany,
   HasMany
 } from "sequelize-typescript";
+import Pipeline from "./Pipeline";
 
 @Table
 class LeadStage extends Model<LeadStage> {
@@ -38,6 +39,11 @@ class LeadStage extends Model<LeadStage> {
   @Default(0)
   @Column
   position: number;
+
+  // the funnel this column belongs to (null = the default funnel)
+  @ForeignKey(() => Pipeline)
+  @Column(DataType.INTEGER)
+  pipelineId: number | null;
 
   @CreatedAt
   createdAt: Date;

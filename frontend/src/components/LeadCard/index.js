@@ -4,6 +4,7 @@ import { Button, TextField, Typography, makeStyles } from "@material-ui/core";
 import { FilePlus2, FileText, KanbanSquare, UserPlus } from "lucide-react";
 
 import api from "../../services/api";
+import { stagesIn } from "../../pages/CRM/pipelines";
 import toastError from "../../errors/toastError";
 import { ScoreRing, burst, useCrmOptions } from "../../pages/CRM/shared";
 import { onColor, tint } from "../../utils/color";
@@ -49,6 +50,7 @@ const LeadCard = ({ contactId, attendantId }) => {
   const classes = useStyles();
   const [lead, setLead] = useState(undefined);
   const [stages, setStages] = useState([]);
+  const [pipelines, setPipelines] = useState([]);
   const [options, setOptions] = useState({});
   const [proposals, setProposals] = useState([]);
   const [lostOpen, setLostOpen] = useState(false);
@@ -63,7 +65,9 @@ const LeadCard = ({ contactId, attendantId }) => {
   }, [contactId]);
   useEffect(() => {
     load();
-    api.get("/lead-stages").then(({ data }) => setStages(data)).catch(() => {});
+    // only the columns of the lead's funnel (each funnel has its own)
+    Promise.all([api.get("/lead-stages"), api.get("/crm/pipelines").catch(() => ({ data: [] }))])
+      .then(([st, pl]) => { setStages(st.data || []); setPipelines(pl.data || []); }).catch(() => {});
     api.get("/crm/options").then(({ data }) => setOptions(data)).catch(() => {});
   }, [load]);
 
@@ -98,7 +102,8 @@ const LeadCard = ({ contactId, attendantId }) => {
     );
   }
 
-  const lost = stages.find((s) => s.type === "lost");
+  const funnelStages = stagesIn(stages, pipelines, lead.pipelineId);
+  const lost = funnelStages.find((s) => s.type === "lost");
   const move = async (stage, extra = {}, e) => { e && e.persist && e.persist();
     setBusy(true);
     try {
@@ -130,7 +135,7 @@ const LeadCard = ({ contactId, attendantId }) => {
       <div>
         <div className={classes.label} style={{ marginBottom: 6 }}>Etapa do funil</div>
         <div className={classes.stages}>
-          {stages.map((s) => (
+          {funnelStages.map((s) => (
             <button key={s.id} type="button" disabled={busy} className={classes.stage} onClick={(e) => pick(s, e)}
               style={s.id === lead.stageId ? { background: s.color, borderColor: s.color, color: onColor(s.color) } : { borderColor: tint(s.color, 0.55), background: tint(s.color, 0.1) }}
               title={s.id === lead.stageId ? "Etapa atual do lead" : `Mover para ${s.name}`}>{s.name}</button>

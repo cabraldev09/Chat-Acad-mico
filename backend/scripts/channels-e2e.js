@@ -4965,6 +4965,56 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE id=${lead.id}`) === "0" && sql(`SELECT COUNT(*) FROM Leads WHERE id=${student.id}`) === "1", "deleted the wrong lead");
       assert((await http.delete(`/leads/${lead.id}`, auth())).status === 404, "the lead was deleted twice");
     });
+    await test("several funnels: the management creates a funnel for a course level, a lead of that level lands in it, the board and the AI map follow the funnel, moving to a column of another funnel changes the funnel, and a funnel with leads or the main one is never removed", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      await mkU("Consultor Funis", "funis@lead.test", "consultor");
+      const tok = (await http.post("/auth/login", { email: "funis@lead.test", password: "senha123" })).data.token;
+      // only the management creates funnels; everyone reads them
+      assert((await http.post("/crm/pipelines", { name: "Pos E2E" }, asUser(tok))).status === 403, "a consultant created a funnel");
+      const before = (await http.get("/crm/pipelines", asUser(tok))).data;
+      const main = before.find(p => p.isDefault);
+      assert(main && before.length === 1, `the main funnel should be the only one: ${JSON.stringify(before.map(p => p.name))}`);
+      const made = await http.post("/crm/pipelines", { name: "Pos E2E", courseLevels: ["Pós-graduação"] }, auth());
+      assert(made.status === 201 && made.data.id, `funnel not created ${made.status}`);
+      const pos = made.data.id;
+      assert((await http.post("/crm/pipelines", { name: "Pos E2E" }, auth())).status === 400, "two funnels with the same name");
+      const posStages = (await http.get("/lead-stages", { params: { pipelineId: pos }, ...auth() })).data;
+      assert(posStages.length === 6 && posStages.every(s => Number(s.pipelineId) === pos), `starter columns: ${posStages.length}`);
+      const firstPos = posStages.filter(s => s.type === "open").sort((a, b) => a.position - b.position)[0];
+      // a lead of a course of that level goes to the funnel, in its first column
+      const course = sql(`INSERT INTO Courses (name, level, active, semesters, singlePayment, createdAt, updatedAt) VALUES ('MBA Funil E2E', 'Pós-graduação', true, 2, false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead = await mkLead("Lead Do Funil Pos", "5511933340001", { courseId: Number(course) });
+      assert(sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`) === String(pos), `lead funnel ${sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`)}`);
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${lead.id}`) === String(firstPos.id), "the lead is not in the first column of its funnel");
+      // a lead with no course stays in the main funnel
+      const other = await mkLead("Lead Do Funil Principal", "5511933340002");
+      assert(Number(sql(`SELECT pipelineId FROM Leads WHERE id=${other.id}`)) === main.id, "a lead without course left the main funnel");
+      // the board: the main funnel by default, the other one when asked
+      const boardIds = b => (b.data.columns || b.data.stages || b.data).map(c => (c.stage ? c.stage.id : c.id));
+      const mainBoard = await http.get("/crm/board", auth());
+      const posBoard = await http.get("/crm/board", { params: { pipelineId: pos }, ...auth() });
+      assert(mainBoard.status === 200 && posBoard.status === 200, `board ${mainBoard.status}/${posBoard.status}`);
+      assert(!boardIds(mainBoard).includes(firstPos.id) && boardIds(posBoard).includes(firstPos.id) && boardIds(posBoard).length === 6, "the board mixed the funnels");
+      const listed = (await http.get("/leads", { params: { pipelineId: pos, limit: 500 }, ...auth() })).data.leads.map(l => l.id);
+      assert(listed.includes(lead.id) && !listed.includes(other.id), "the list of the funnel mixed the funnels");
+      // the AI map of the funnel uses its own columns
+      const map = (await http.get("/crm-funnel", { params: { pipelineId: pos }, ...auth() })).data;
+      const posIds = new Set(posStages.map(s => s.id));
+      assert(map.stages.every(s => posIds.has(s.id)) && map.keys.filter(k => k.stageId).every(k => posIds.has(k.stageId)), "the AI map of the funnel points outside it");
+      // a funnel with leads, or the main funnel, is never removed; the main one is never turned off
+      assert((await http.delete(`/crm/pipelines/${pos}`, auth())).status === 400, "a funnel with leads was removed");
+      assert((await http.delete(`/crm/pipelines/${main.id}`, auth())).status === 400, "the main funnel was removed");
+      assert((await http.put(`/crm/pipelines/${main.id}`, { active: false }, auth())).status === 400, "the main funnel was turned off");
+      // moving to a column of the main funnel moves the lead to that funnel, with the history saying so
+      const mainOpen = (await http.get("/lead-stages", { params: { pipelineId: main.id }, ...auth() })).data.filter(s => s.type === "open").sort((a, b) => a.position - b.position)[0];
+      assert((await http.put(`/leads/${lead.id}/stage`, { stageId: mainOpen.id }, auth())).status === 200, "move to the other funnel refused");
+      assert(Number(sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`)) === main.id, "the funnel did not follow the column");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND body LIKE '%funil%'`)) >= 1, "the change of funnel is not in the history");
+      // empty now: it goes, with its columns
+      assert((await http.delete(`/crm/pipelines/${pos}`, auth())).status === 200, "an empty funnel was not removed");
+      assert(sql(`SELECT COUNT(*) FROM LeadStages WHERE pipelineId=${pos}`) === "0", "the columns of the removed funnel stayed");
+      sql(`UPDATE Courses SET active=false WHERE id=${course}`);
+    });
     await test("security: a media filename sent by a stranger never leaves the public folder nor becomes a page; uploaded pages are downloads; hostile e-mail text does not freeze the server", async () => {
       const run = body => {
         const script = `

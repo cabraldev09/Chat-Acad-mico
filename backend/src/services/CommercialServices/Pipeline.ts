@@ -2,9 +2,10 @@ import { Op } from "sequelize";
 
 import { getSetting, setSetting } from "../../helpers/AppSettings";
 import LeadStage from "../../models/LeadStage";
+import { defaultPipelineId, stagesOf } from "../CrmServices/Pipelines";
 
 // The commercial funnel by KEY, not by id and not by name: each key points to a column of the CRM through the setting
-// `crm_stage_map`. The columns that already exist are recognised (by name or by type) and the missing ones can be created. A key
+// `crm_stage_map` (the default funnel) or `crm_stage_map_<id>` (another funnel: each funnel has its own columns). The columns that already exist are recognised (by name or by type) and the missing ones can be created. A key
 // with no column is simply not used (the lead stays where it is): nothing breaks.
 export const STAGE_KEYS = [
   "new_lead", "contact_started", "in_service", "qualified", "waiting_transcript", "curricular_analysis", "analysis_done", "ready_for_proposal",
@@ -53,9 +54,16 @@ const plain = (s: string): string =>
 
 export type StageMap = Partial<Record<StageKey, number | null>>;
 
-const readMap = async (): Promise<StageMap> => {
+// the setting that holds the map of a funnel
+const mapKey = async (pipelineId?: number | null): Promise<string> => {
+  const def = await defaultPipelineId();
+  const id = Number(pipelineId) || def;
+  return !id || id === def ? "crm_stage_map" : `crm_stage_map_${id}`;
+};
+
+const readMap = async (pipelineId?: number | null): Promise<StageMap> => {
   try {
-    const raw = JSON.parse(await getSetting("crm_stage_map", "{}"));
+    const raw = JSON.parse(await getSetting(await mapKey(pipelineId), "{}"));
     return raw && typeof raw === "object" ? raw : {};
   } catch (e) {
     return {};
@@ -63,8 +71,8 @@ const readMap = async (): Promise<StageMap> => {
 };
 
 // the column of each key: the one chosen in the setting, else the one that already has the expected name or type, else none
-export const effectiveMap = async (): Promise<Record<StageKey, number | null>> => {
-  const [stored, stages] = await Promise.all([readMap(), LeadStage.findAll({ order: [["position", "ASC"]] })]);
+export const effectiveMap = async (pipelineId?: number | null): Promise<Record<StageKey, number | null>> => {
+  const [stored, stages] = await Promise.all([readMap(pipelineId), LeadStage.findAll({ where: await stagesOf(pipelineId), order: [["position", "ASC"]] })]);
   const ids = new Set(stages.map(s => s.id));
   const used = new Set<number>();
   const out = {} as Record<StageKey, number | null>;
@@ -84,7 +92,8 @@ export const effectiveMap = async (): Promise<Record<StageKey, number | null>> =
   return out;
 };
 
-export const resolveStage = async (key: string): Promise<number | null> => ((await effectiveMap())[key as StageKey] ?? null);
+// the column of a key in a funnel (none = the default funnel)
+export const resolveStage = async (key: string, pipelineId?: number | null): Promise<number | null> => ((await effectiveMap(pipelineId))[key as StageKey] ?? null);
 
 export const keyOfStage = (map: Record<StageKey, number | null>, stageId: number | null | undefined): StageKey | null => {
   if (!stageId) return null;
@@ -92,16 +101,18 @@ export const keyOfStage = (map: Record<StageKey, number | null>, stageId: number
   return hit || null;
 };
 
-export const saveMap = async (map: StageMap): Promise<void> => {
+export const saveMap = async (map: StageMap, pipelineId?: number | null): Promise<void> => {
   const clean: Record<string, number> = {};
   STAGE_KEYS.forEach(k => { const id = Number(map[k]); if (id) clean[k] = id; });
-  await setSetting("crm_stage_map", JSON.stringify(clean));
+  await setSetting(await mapKey(pipelineId), JSON.stringify(clean));
 };
 
 // The funnel of the agent: what exists is mapped; with `create` the missing columns are made (after the one before them in the
 // journey). Nothing existing is renamed, moved or deleted.
-export const ensurePipeline = async (opts: { create?: boolean } = {}): Promise<{ map: Record<StageKey, number | null>; created: string[]; missing: string[] }> => {
-  let map = await effectiveMap();
+export const ensurePipeline = async (opts: { create?: boolean; pipelineId?: number | null } = {}): Promise<{ map: Record<StageKey, number | null>; created: string[]; missing: string[] }> => {
+  const pipelineId = Number(opts.pipelineId) || (await defaultPipelineId());
+  const scope = await stagesOf(pipelineId);
+  let map = await effectiveMap(pipelineId);
   const created: string[] = [];
   if (opts.create) {
     for (const key of ORDER) {
@@ -111,18 +122,18 @@ export const ensurePipeline = async (opts: { create?: boolean } = {}): Promise<{
       // eslint-disable-next-line no-await-in-loop
       const prev = before ? await LeadStage.findByPk(before) : null;
       // eslint-disable-next-line no-await-in-loop
-      const position = prev ? prev.position + 1 : ((await LeadStage.max("position")) as number || 0) + 1;
+      const position = prev ? prev.position + 1 : ((await LeadStage.max("position", { where: scope })) as number || 0) + 1;
       // eslint-disable-next-line no-await-in-loop
-      if (prev) await LeadStage.increment("position", { by: 1, where: { position: { [Op.gte]: position } } as any });
+      if (prev) await LeadStage.increment("position", { by: 1, where: { [Op.and]: [scope, { position: { [Op.gte]: position } }] } as any });
       const spec = STAGE_SPECS[key];
       // eslint-disable-next-line no-await-in-loop
-      const stage = await LeadStage.create({ name: spec.name, color: spec.color, type: spec.type, position } as any);
+      const stage = await LeadStage.create({ name: spec.name, color: spec.color, type: spec.type, position, pipelineId } as any);
       map = { ...map, [key]: stage.id };
       created.push(spec.name);
     }
-    await saveMap(map);
+    await saveMap(map, pipelineId);
   } else if (Object.values(map).some(Boolean)) {
-    await saveMap(map);
+    await saveMap(map, pipelineId);
   }
   return { map, created, missing: STAGE_KEYS.filter(k => !map[k]).map(k => STAGE_SPECS[k].name) };
 };

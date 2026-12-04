@@ -19,6 +19,7 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import * as Pipelines from "../controllers/PipelineController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -377,6 +378,11 @@ r.get("/marketing/cost-per-enrollment", isAuth, isManager, Marketing.costPerEnro
 
 // ------------------------------------------------------------------- CRM
 r.get("/crm/options", isAuth, cached(), Lead.options);
+// the funnels: everyone reads (the board picks one), the management changes
+r.get("/crm/pipelines", isAuth, Pipelines.index);
+r.post("/crm/pipelines", isAuth, isManager, Pipelines.store);
+r.put("/crm/pipelines/:id", isAuth, isManager, Pipelines.update);
+r.delete("/crm/pipelines/:id", isAuth, isManager, Pipelines.remove);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);
