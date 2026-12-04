@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, TextField } from "@material-ui/core";
+import { Button, FormControlLabel, MenuItem, Switch, TextField } from "@material-ui/core";
 import { toast } from "react-toastify";
 
 import api from "../../services/api";
@@ -12,8 +12,8 @@ import { SetCard, Fields, SaveBar } from "./ui";
 
 // Configurações → Empresa (administrator): who runs this installation. The name, the brand and the contacts appear on the screens, the
 // e-mails, the proposals and the public pages; the time zone decides every "today". The setup assistant fills the same fields.
-const FIELDS = ["name", "legalName", "cnpj", "footer", "color", "colorAccent", "supportEmail", "supportPhone", "timezone"];
-const pick = (d) => Object.fromEntries(FIELDS.map((k) => [k, (d && d[k]) || ""]));
+const FIELDS = ["name", "legalName", "cnpj", "footer", "color", "colorAccent", "supportEmail", "supportPhone", "article", "timezone", "mecRules"];
+const pick = (d) => Object.fromEntries(FIELDS.map((k) => [k, k === "mecRules" ? !!(d && d.mecRules) : (d && d[k]) || ""]));
 
 const Swatch = ({ label, value, onChange }) => (
   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -76,8 +76,20 @@ export const CompanyForm = ({ onSaved, compact = false }) => {
           <TextField variant="outlined" size="small" label="Frase de rodapé" value={form.footer} onChange={text("footer")} inputProps={{ maxLength: 120 }} placeholder="Ex.: Educação a distância" />
           <TextField variant="outlined" size="small" label="E-mail de suporte" type="email" value={form.supportEmail} onChange={text("supportEmail")} inputProps={{ maxLength: 120 }} />
           <TextField variant="outlined" size="small" label="Telefone de suporte" value={form.supportPhone} onChange={text("supportPhone")} inputProps={{ maxLength: 20, inputMode: "tel" }} placeholder="Com DDD" />
+          <TextField select variant="outlined" size="small" label="Como o nome aparece nos textos" value={form.article} onChange={text("article")} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}
+            helperText={`Ex.: “programa de indicação ${form.article === "a" ? "da" : form.article === "o" ? "do" : "de"} ${form.name || "Sua Empresa"}”`}>
+            <MenuItem value="a">da {form.name || "Sua Empresa"}</MenuItem>
+            <MenuItem value="o">do {form.name || "Sua Empresa"}</MenuItem>
+            <MenuItem value="">de {form.name || "Sua Empresa"}</MenuItem>
+          </TextField>
           <TimezoneSelect value={form.timezone || appTz()} onChange={set("timezone")} helperText="Todos os horários e o “hoje” dos relatórios seguem este fuso." />
         </Fields>
+        {!compact && (
+          <FormControlLabel
+            control={<Switch color="primary" checked={!!form.mecRules} onChange={(e) => { const checked = e.target.checked; setForm((f) => ({ ...f, mecRules: checked })); }} />}
+            label="Regras do MEC e conteúdo educacional pronto (formatos de ensino, catálogo padrão e textos do agente comercial)"
+          />
+        )}
         {!compact && (
           <Fields>
             <Swatch label="Cor principal" value={form.color} onChange={set("color")} />

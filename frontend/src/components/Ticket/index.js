@@ -14,6 +14,7 @@ import openSocket from "../../services/socket-io";
 import ContactDrawer from "../ContactDrawer";
 import MessageInput from "../MessageInput/";
 import MessagesList from "../MessagesList";
+import { useTicketNotes, PinnedNotes, TicketTools } from "../TicketNotes";
 import ChatHeader from "../chat/ChatHeader";
 import api from "../../services/api";
 import { ReplyMessageProvider } from "../../context/ReplyingMessage/ReplyingMessageContext";
@@ -153,6 +154,7 @@ const Ticket = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const typing = useTyping(ticketId);
+  const { notes, setNotes } = useTicketNotes(ticketId);
   const [matches, setMatches] = useState(0);
   const [matchIndex, setMatchIndex] = useState(0);
 
@@ -296,6 +298,7 @@ const Ticket = () => {
         <WelcomeBanner ticket={ticket} />
         <TeamBar ticket={ticket} />
         <ProtocolBar ticket={ticket} />
+        <PinnedNotes notes={notes} ticketId={ticket.id} setNotes={setNotes} />
         <ReplyMessageProvider>
           <MessagesList
             ticketId={ticketId}
@@ -305,7 +308,10 @@ const Ticket = () => {
             searchTerm={searchOpen ? searchTerm : ""}
             matchIndex={matchIndex}
             onMatches={setMatches}
+            notes={notes}
+            setNotes={setNotes}
           />
+          {ticket.id ? <TicketTools ticketId={ticket.id} setNotes={setNotes} /> : null}
           <MessageInput channel={ticket.whatsapp?.channel || "whatsapp"} ticketStatus={ticket.status} ticketUserId={ticket.userId || null} ticketUserName={ticket.user?.name || ""} aiActive={!!ticket.aiActive} historical={!!ticket.isHistorical} isGroup={!!ticket.isGroup || !!contact.isStaff} readOnly={!!contact.readOnly} contactName={contact.name} />
         </ReplyMessageProvider>
       </div>

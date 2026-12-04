@@ -40,6 +40,14 @@ import ClientError from "../models/ClientError";
 import PasswordReset from "../models/PasswordReset";
 import RefreshSession from "../models/RefreshSession";
 import Student from "../models/Student";
+import BilletCycle from "../models/BilletCycle";
+import Billet from "../models/Billet";
+import BilletBatch from "../models/BilletBatch";
+import BilletBatchItem from "../models/BilletBatchItem";
+import BilletBatchEvent from "../models/BilletBatchEvent";
+import BilletImport from "../models/BilletImport";
+import ConsentTerm from "../models/ConsentTerm";
+import TemplateSubmission from "../models/TemplateSubmission";
 import StudentToken from "../models/StudentToken";
 import CurricularAnalysis from "../models/CurricularAnalysis";
 import AnalysisEvent from "../models/AnalysisEvent";
@@ -66,6 +74,7 @@ import TicketEvent from "../models/TicketEvent";
 import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
+import TicketNote from "../models/TicketNote";
 import KbDocument from "../models/KbDocument";
 import KbChunk from "../models/KbChunk";
 import AiUsage from "../models/AiUsage";
@@ -162,6 +171,14 @@ const models = [
   PasswordReset,
   RefreshSession,
   Student,
+  BilletCycle,
+  Billet,
+  BilletBatch,
+  BilletBatchItem,
+  BilletBatchEvent,
+  BilletImport,
+  ConsentTerm,
+  TemplateSubmission,
   StudentToken,
   CurricularAnalysis,
   AnalysisEvent,
@@ -188,6 +205,7 @@ const models = [
   WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,
+  TicketNote,
   KbDocument,
   KbChunk,
   AiUsage,

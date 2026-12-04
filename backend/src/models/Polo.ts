@@ -48,6 +48,14 @@ class Polo extends Model<Polo> {
   @Column
   enrollPoloId: number;
 
+  // ESP-021: the contact of the polo for the slips, shown only in the e-mail (on the WhatsApp the number is the polo's own)
+  @Column
+  financeContact: string;
+
+  // ESP-021: the code of the polo in the SIAA (the title of the relation WACDREL19 brings it); one per polo, set by the administrator
+  @Column
+  siaaCode: string;
+
   @CreatedAt
   createdAt: Date;
 

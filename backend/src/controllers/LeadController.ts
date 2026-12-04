@@ -505,6 +505,14 @@ const taskWhere = async (req: Request, status: string): Promise<any> => {
   }
   const now = new Date();
   const { end } = dayBounds();
+  // the calendar: every task due in the days on screen, open or done
+  if (status === "range") {
+    const from = new Date(String((req.query as any).from || ""));
+    const to = new Date(String((req.query as any).to || ""));
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from || to.getTime() - from.getTime() > 45 * 86400000) throw new AppError("ERR_INVALID_DATE");
+    where.dueAt = { [Op.gte]: from, [Op.lt]: to };
+    return where;
+  }
   if (status === "done") where.doneAt = { [Op.not]: null };
   else where.doneAt = { [Op.is]: null };
   if (status === "overdue") where.dueAt = { [Op.lt]: now };
@@ -524,10 +532,56 @@ export const tasksIndex = async (req: Request, res: Response): Promise<Response>
       { model: User, as: "doneBy", attributes: ["id", "name"], required: false }
     ],
     // the ones already done show the latest first (they stay registered); the open ones: urgent first, then by due date
-    order: status === "done" ? [["doneAt", "DESC"]] : [[literal(`CASE WHEN "LeadTask"."priority" = 'high' THEN 0 ELSE 1 END`), "ASC"], ["dueAt", "ASC"]],
-    limit: 300
+    order: status === "done" ? [["doneAt", "DESC"]] : status === "range" ? [["dueAt", "ASC"]] : [[literal(`CASE WHEN "LeadTask"."priority" = 'high' THEN 0 ELSE 1 END`), "ASC"], ["dueAt", "ASC"]],
+    limit: status === "range" ? 600 : 300
   });
   return res.json(rows);
+};
+
+// several tasks at once (the checkboxes of the list): conclude, postpone or hand over. Each task follows the same rules as one by one:
+// a lead out of reach or a task of someone else is skipped (and counted), and only the management hands tasks to another person
+export const tasksBulk = async (req: Request, res: Response): Promise<Response> => {
+  const { ids, action, days, userId } = req.body || {};
+  const list: number[] = Array.isArray(ids) ? [...new Set(ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, 100) as number[] : [];
+  if (!list.length) throw new AppError("ERR_TASKS_NONE_SELECTED");
+  if (!["done", "postpone", "assign"].includes(action)) throw new AppError("ERR_INVALID_PARAMETER");
+  if (action === "assign" && !isAdminReq(req)) throw new AppError("ERR_NO_PERMISSION", 403);
+  const to = action === "assign" ? (userId === null || userId === "" ? null : Number(userId)) : null;
+  if (action === "assign" && to !== null && !(Number.isInteger(to) && (await User.count({ where: { id: to } })))) throw new AppError("ERR_INVALID_PARAMETER");
+  const shift = Math.max(1, Math.min(30, Math.round(Number(days) || 1)));
+  const tasks = await LeadTask.findAll({ where: { id: { [Op.in]: list } } });
+  const leadIds = [...new Set(tasks.map(t => t.leadId))];
+  const visible = new Set(
+    leadIds.length ? (await Lead.findAll({ where: await withLeadReadScope(req, { id: { [Op.in]: leadIds } }), attributes: ["id"] })).map(l => l.id) : []
+  );
+  const now = new Date();
+  const leads = new Set<number>();
+  const people = new Set<number>();
+  let changed = 0;
+  for (const task of tasks) {
+    if (!visible.has(task.leadId) || !canTouchTask(req, task) || task.doneAt) continue;
+    const was = task.userId;
+    if (action === "done") {
+      await task.update({ doneAt: now, doneById: uid(req), closedReason: "done" } as any);
+      await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
+      touchAnalytics(task.userId);
+    } else if (action === "postpone") {
+      // a late task moves from now on (moving it from its old date would leave it late)
+      const base = new Date(Math.max(new Date(task.dueAt).getTime(), now.getTime()));
+      await task.update({ dueAt: new Date(base.getTime() + shift * 86400000), notifiedAt: null } as any);
+    } else {
+      if ((was ?? null) === to) continue;
+      await task.update({ userId: to, notifiedAt: null } as any);
+      if (to) void notifyTaskAssigned(task, uid(req));
+      await addActivity(task.leadId, uid(req), "task", `Tarefa "${task.title}" passada para outra pessoa.`);
+    }
+    changed++;
+    leads.add(task.leadId);
+    [was, task.userId].forEach(id => id && people.add(Number(id)));
+  }
+  for (const id of leads) await syncNextFollowUp(id);
+  people.forEach(id => getIO().emit("taskChanged", { userId: id }));
+  return res.json({ changed, skipped: list.length - changed });
 };
 
 // the numbers of the tabs, of the menu badge and of the strip on top, in one request
@@ -864,6 +918,8 @@ export const importCourses = async (req: Request, res: Response): Promise<Respon
 
 // Loads the catalogue shipped with the system (admin button on the courses tab)
 export const loadDefaultCourses = async (req: Request, res: Response): Promise<Response> => {
+  // the catalogue shipped with the system is the one of the current operation: only where its educational content is on
+  if (!(await import("../helpers/Company")).mecRulesOn()) throw new AppError("ERR_CATALOG_NOT_AVAILABLE", 409);
   const { loadDefaultCatalog } = await import("../services/CrmServices/CatalogLoader");
   return res.json(await loadDefaultCatalog({ force: Boolean(req.body?.force) }));
 };
@@ -1522,4 +1578,77 @@ export const remindDocs = async (req: Request, res: Response): Promise<Response>
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   const sent = await remindDocuments(lead, uid(req));
   return res.json({ ok: true, missing: sent });
+};
+
+// ------------------------------------------------------------------ duplicates and merge
+// the details a person needs to choose which lead stays and which value of each field (the CPF only says whether there is one: it is sealed)
+const mergeCard = (l: any) => ({
+  id: l.id, name: l.name, phone: l.phone || null, email: l.email || null, hasCpf: !!l.cpfHash, city: l.city || null, state: l.state || null,
+  courseId: l.courseId || null, course: l.course ? l.course.name : null, ownerId: l.ownerId || null, owner: l.owner ? l.owner.name : null,
+  stageId: l.stageId, stage: l.stage ? { name: l.stage.name, color: l.stage.color, type: l.stage.type } : null, poloId: l.poloId || null,
+  source: l.source || null, modality: l.modality || null, shift: l.shift || null, entryTerm: l.entryTerm || null,
+  createdAt: l.createdAt, enrolledAt: l.enrolledAt || null
+});
+const visibleLeads = async (req: Request, ids: number[]) =>
+  ids.length
+    ? Lead.findAll({
+        where: await withLeadReadScope(req, { id: { [Op.in]: ids } }),
+        include: [
+          { model: Course, as: "course", attributes: ["id", "name"] },
+          { model: LeadStage, as: "stage", attributes: ["name", "color", "type"] },
+          { model: User, as: "owner", attributes: ["id", "name"] }
+        ] as any
+      })
+    : Promise.resolve([] as Lead[]);
+const dupScopeSql = async (req: Request) => poloSql(await crmPolosOf(req), 'l."poloId"');
+
+// the management: every group of leads that look like the same person (phone with or without the ninth digit, e-mail, CPF)
+export const duplicatesIndex = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const groups = (await duplicateGroups(await dupScopeSql(req))).slice(0, 60);
+  const leads = await visibleLeads(req, [...new Set(groups.flat())]);
+  const byId = new Map(leads.map(l => [l.id, mergeCard(l)]));
+  const out = groups.map(g => g.map(id => byId.get(id)).filter(Boolean)).filter(g => g.length > 1);
+  return res.json({ groups: out, total: out.length });
+};
+
+// the leads that look like this one (to link a new lead to the one that already exists): only the ones the person sees
+export const duplicatesOf = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const id = Number(req.params.id);
+  const ids = [...new Set((await duplicateGroups(await dupScopeSql(req), {}, id)).flat())].filter(x => x !== id);
+  return res.json((await visibleLeads(req, ids)).map(mergeCard));
+};
+
+// joins up to 5 leads into one (the management; every lead must be in reach of the person)
+export const merge = async (req: Request, res: Response): Promise<Response> => {
+  const { mergeLeads, MAX_MERGE } = await import("../services/CrmServices/Merge");
+  const keepId = Number(req.body?.keepId);
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+  const all = [...new Set([keepId, ...ids])].filter(n => Number.isInteger(n) && n > 0);
+  if (all.length < 2) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  if (all.length > MAX_MERGE) throw new AppError("ERR_MERGE_TOO_MANY");
+  if ((await Lead.count({ where: await withLeadReadScope(req, { id: { [Op.in]: all } }) })) !== all.length) throw new AppError("ERR_NO_PERMISSION", 403);
+  const lead = await mergeLeads({ keepId, ids: all.filter(x => x !== keepId), choices: req.body?.choices || {}, actorId: uid(req) });
+  return res.json(lead);
+};
+
+// a consultant who finds a duplicate asks the management to join (the management of the lead's polo is told)
+export const mergeRequest = async (req: Request, res: Response): Promise<Response> => {
+  const lead = await Lead.findByPk(req.params.id);
+  const otherId = Number(req.body?.otherId);
+  if (!lead || !otherId || otherId === lead.id) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  const other = await Lead.findOne({ where: await withLeadReadScope(req, { id: otherId }) });
+  if (!other) throw new AppError("ERR_NO_PERMISSION", 403);
+  const { notify, managerIdsOfPolos } = await import("../services/NotificationServices/Notify");
+  const me = await User.findByPk(uid(req), { attributes: ["name"] });
+  await notify(await managerIdsOfPolos([lead.poloId, other.poloId]), {
+    kind: "lead_merge",
+    title: "Pedido para juntar leads",
+    body: `${me?.name || "Um consultor"} pede para juntar ${lead.name} com ${other.name}.`,
+    link: `/crm/duplicados?ids=${Math.min(lead.id, other.id)},${Math.max(lead.id, other.id)}`,
+    dedupeKey: `merge:${Math.min(lead.id, other.id)}:${Math.max(lead.id, other.id)}`
+  });
+  await addActivity(lead.id, uid(req), "system", `Pedido para juntar com ${other.name} (#${other.id}) enviado à gestão.`);
+  return res.json({ ok: true });
 };

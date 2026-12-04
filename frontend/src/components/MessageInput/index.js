@@ -27,6 +27,7 @@ import MediaPreview from "../MediaPreview";
 import ExpressionPanel from "./ExpressionPanel";
 import { shrinkImage, isImageFile } from "../../utils/imageTools";
 import { fillQuickVars } from "../../utils/quickVars";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import RecordingTimer from "./RecordingTimer";
 import AttachMenu from "./AttachMenu";
 import { ReplyMessageContext } from "../../context/ReplyingMessage/ReplyingMessageContext";
@@ -235,6 +236,7 @@ const MessageInput = ({ ticketStatus, aiActive, historical, isGroup, contactName
   const cameraInput = useRef();
   const { setReplyingMessage, replyingMessage } = useContext(ReplyMessageContext);
   const { user } = useContext(AuthContext);
+  const { company } = useCompany();
   const [signMessage, setSignMessage] = useLocalStorage("signOption", true);
   // groups and conversations from the phone's history are written in directly: the first message opens them
   // Whoever sends the first message of a conversation nobody attends (waiting, or with the AI agent) becomes its attendant: the server decides it
@@ -315,7 +317,7 @@ const MessageInput = ({ ticketStatus, aiActive, historical, isGroup, contactName
 
   // puts a quick reply in the field, with its variables filled in ({{nome}}, {{saudacao}}, ...), ready to edit
   const pickQuick = (answer) => {
-    setInputMessage(fillQuickVars(answer.message, { contactName, agentName: user && user.name }));
+    setInputMessage(fillQuickVars(answer.message, { contactName, agentName: user && user.name, companyName: brandName(company) }));
     setTypeBar(false);
     inputRef.current && inputRef.current.focus();
   };
@@ -576,7 +578,7 @@ const MessageInput = ({ ticketStatus, aiActive, historical, isGroup, contactName
               onClick={() => pickQuick(value)}
             >
               <b>{value.shortcut}</b>
-              {fillQuickVars(value.message, { contactName, agentName: user && user.name })}
+              {fillQuickVars(value.message, { contactName, agentName: user && user.name, companyName: brandName(company) })}
             </li>
           ))}
           <li className={classes.quickHint}>↑ ↓ escolher · Enter ou Tab inserir · Esc fechar</li>
