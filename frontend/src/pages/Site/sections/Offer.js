@@ -1,6 +1,5 @@
 import React from "react";
 
-import { contactHref } from "../config";
 import { useInView } from "../motion";
 
 // The hiring box: no price on the page (it depends on the size of the operation). A light runs around the border while it is on screen.
@@ -26,7 +25,7 @@ const Offer = () => {
             <div className="sl-pbox">
               <b className="sl-pbox-t">Peça sua demonstração</b>
               <p>Conte quantos atendentes e quais canais você usa e enviamos uma proposta.</p>
-              <a href={contactHref()} className="st-btn p sl-shine" style={{ width: "100%" }}>Solicitar demonstração</a>
+              <a href="#demonstracao" className="st-btn p sl-shine" style={{ width: "100%" }}>Preencher o pedido</a>
             </div>
           </div>
         </div>

@@ -50,6 +50,7 @@ const Webhooks = lazy(() => import("../pages/Webhooks/"));
 const Reports = lazy(() => import("../pages/Reports/"));
 const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
+const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
@@ -195,6 +196,7 @@ const Routes = () => {
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
+                <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />
                 <Route exact path="/crm/matriculas" component={Enrollments} isPrivate managerOnly />
                 <Route exact path="/crm" component={CrmBoard} isPrivate />

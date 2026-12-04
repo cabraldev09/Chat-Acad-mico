@@ -396,6 +396,28 @@ const css = `
 @keyframes sl-g5{0%,56%{opacity:0;transform:translateY(10px)}62%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
 @media(max-width:860px){.sl-dif-head{grid-template-columns:1fr;gap:28px}.sl-seal{width:124px;height:124px}.sl-dif-row{grid-template-columns:1fr;gap:30px;margin-top:72px}.sl-dif-row.rev .sl-dif-txt{order:0}}
 @media(max-width:640px){.sl-ribbons{height:112px;margin:-60px 0 24px}.sl-ribbon{padding:12px 0}.sl-dsc{padding:20px;min-height:0;border-radius:22px}.sl-split{margin-left:22%;margin-right:22%}.sl-acct{padding:12px;font-size:12.5px}.sl-paid{right:12px;bottom:10px}.sl-barcode{max-width:110px}.sl-proj-g{height:170px}}
+/* demonstration form */
+.sl-demo{background:linear-gradient(180deg,#fff,#f3f8fb)}
+.sl-demo-g{display:grid;grid-template-columns:1fr 1.1fr;gap:56px;align-items:start}
+.sl-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;background:#fff;border:1px solid #e1e9f1;border-radius:22px;padding:26px;box-shadow:0 30px 60px -40px rgba(6,32,43,.45)}
+.sl-form label{display:grid;gap:6px;font-size:14px;font-weight:600;color:#26384d;min-width:0}
+.sl-form .wide{grid-column:1/-1}
+.sl-form input:not([type=checkbox]),.sl-form textarea{width:100%;font:inherit;font-weight:400;font-size:15px;color:#0f1d33;border:1px solid #cfd8e4;border-radius:12px;padding:12px 14px;background:#fff;transition:border-color .2s,box-shadow .2s}
+.sl-form textarea{resize:vertical;min-height:84px}
+.sl-form input:focus,.sl-form textarea:focus{outline:none;border-color:#14b8a6;box-shadow:0 0 0 3px rgba(20,184,166,.18)}
+.sl-check{display:flex!important;grid-template-columns:none;align-items:flex-start;gap:10px!important;font-weight:400!important;color:#4a5b70!important}
+.sl-check input{width:18px;height:18px;margin:2px 0 0;accent-color:#0f9d92;flex:none}
+.sl-check a{color:#0b6f67}
+.sl-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.sl-form-err{margin:0;color:#b91c1c;font-size:14px}
+.sl-form .st-btn{width:100%;padding:15px 20px}
+.sl-form .st-btn:disabled{opacity:.7;cursor:wait}
+.sl-demo-ok{background:#ecfdf8;border:1px solid #b7efe4;border-radius:22px;padding:30px;scroll-margin:96px}
+.sl-demo-ok:focus{outline:none}
+.sl-demo-ok b{display:block;font-size:20px;color:#0b6f67}
+.sl-demo-ok p{margin:8px 0 0;color:#4a5b70}
+@media(max-width:860px){.sl-demo-g{grid-template-columns:1fr;gap:28px}}
+@media(max-width:520px){.sl-form{grid-template-columns:1fr;padding:20px}}
 `;
 
 export default css;

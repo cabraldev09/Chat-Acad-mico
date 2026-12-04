@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 import SiteShell, { useMeta } from "./Shell";
 import { SITE, contactHref } from "./config";
@@ -15,7 +15,9 @@ import Gallery from "./sections/Gallery";
 import Practice from "./sections/Practice";
 import Security from "./sections/Security";
 import Offer from "./sections/Offer";
+import Demo from "./sections/Demo";
 import Faq from "./sections/Faq";
+import { countVisit, hit } from "./track";
 import Closing from "./sections/Closing";
 
 // The public sales page. Its structure follows long sales pages: an opening with the service running, the differentials, the scenes it solves, the parts of
@@ -37,6 +39,16 @@ const Stats = () => (
 const Landing = () => {
   useMeta(SITE_META.title, SITE_META.description);
   useReveal();
+  // the visit (once per tab) and every click on "Solicitar demonstração", in the header too (numbers only: track.js)
+  useEffect(() => {
+    countVisit();
+    const onClick = (e) => {
+      const a = e.target && e.target.closest ? e.target.closest("a") : null;
+      if (a && /Solicitar demonstração/.test(a.textContent || "")) hit("demo_click");
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
   return (
     <SiteShell overHero>
       <style>{css}</style>
@@ -51,6 +63,7 @@ const Landing = () => {
         <Practice />
         <Security />
         <Offer />
+        <Demo />
         <Faq />
         <Closing />
         <div className="sl-foot-gap" />
