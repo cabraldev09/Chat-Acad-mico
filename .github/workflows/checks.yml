@@ -43,6 +43,8 @@ jobs:
         run: |
           for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh deploy/vps/backup.sh deploy/vps/offsite.sh deploy/vps/backup-retention.test.sh; do bash -n "$f"; done
           bash deploy/vps/pull-image.test.sh
+          # the real rclone (only on the runner) proves the filters of the cleaning outside on a local folder
+          sudo apt-get install -y -qq rclone >/dev/null
           bash deploy/vps/backup-retention.test.sh
       - name: Tudo em português
         working-directory: backend
