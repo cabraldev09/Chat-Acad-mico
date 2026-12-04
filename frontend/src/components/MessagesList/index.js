@@ -26,6 +26,7 @@ import ForwardDialog from "../chat/ForwardDialog";
 import InsertDriveFile from "@material-ui/icons/InsertDriveFile";
 
 import openSocket from "../../services/socket-io";
+import { NoteCard } from "../TicketNotes";
 import MarkdownWrapper from "../MarkdownWrapper";
 import VcardPreview from "../VcardPreview";
 import LocationPreview from "../LocationPreview";
@@ -513,7 +514,7 @@ const VideoThumb = ({ m, classes, overlay, onOpen }) => {
   );
 };
 
-const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex = 0, onMatches, live = false }) => {
+const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex = 0, onMatches, live = false, notes = [], setNotes }) => {
   const classes = useStyles();
   const dark = useTheme().palette.type === "dark";
   const [messagesList, dispatch] = useReducer(reducer, []);
@@ -925,8 +926,19 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   const colorSlot = new Map();
   if (isGroup) messagesList.forEach((m) => { if (!m.fromMe && !colorSlot.has(senderKey(m, true))) colorSlot.set(senderKey(m, true), colorSlot.size); });
   const colorOfSender = (m, darkMode) => senderColor(colorSlot.has(senderKey(m, true)) ? colorSlot.get(senderKey(m, true)) : senderKey(m, true), darkMode);
+  // the team's internal notes go into the timeline by their time (never sent to the client; see components/TicketNotes)
+  const sortedNotes = [...notes].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  let noteAt = 0;
+  const pushNotesUntil = (when) => {
+    while (noteAt < sortedNotes.length && (when === null || new Date(sortedNotes[noteAt].createdAt) <= new Date(when))) {
+      const n = sortedNotes[noteAt];
+      items.push(<NoteCard key={`note-${n.id}`} note={n} ticketId={ticketId} setNotes={setNotes} />);
+      noteAt += 1;
+    }
+  };
   messagesList.forEach((m, i) => {
     const prev = messagesList[i - 1];
+    if (!String(m.id).startsWith("local-")) pushNotesUntil(m.createdAt);
     const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
     // a new person (in a group, each participant; elsewhere, you or them) or a new day starts a new sequence of bubbles
     const newSender = !prev || senderKey(prev, isGroup) !== senderKey(m, isGroup) || newDay || m.id === firstUnreadId;
@@ -1070,6 +1082,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
       </div>
     );
   });
+
+  pushNotesUntil(null);
 
   return (
     <div className={classes.wrapper}>

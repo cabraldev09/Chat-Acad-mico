@@ -22,6 +22,8 @@ import toastError from "../../errors/toastError";
 import { dayDefault } from "../../utils/workWeek";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import Funnels from "./Funnels";
+import FieldsAndLists from "./FieldsAndLists";
 import { useCompany } from "../../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => ({
@@ -530,9 +532,11 @@ const CrmSettings = () => {
   const [updateOpen, setUpdateOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const [categories, setCategories] = useState(["Graduação", "Pós-graduação", "Segunda graduação", "Técnico", "Extensão", "Livre"]);
+  const [funnels, setFunnels] = useState([]);
 
   useEffect(() => {
     api.get("/crm/options").then(({ data }) => setOptions(data));
+    api.get("/crm/pipelines").then(({ data }) => setFunnels(data || [])).catch(() => {});
     api.get("/institutions").then(({ data }) => setInstitutions(data)).catch(() => {});
     api.get("/courses").then(({ data }) => {
       const rows = Array.isArray(data) ? data : data.rows || data.courses || [];
@@ -545,8 +549,8 @@ const CrmSettings = () => {
     <MainContainer>
       <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
       <Paper variant="outlined" style={{ marginBottom: 8 }}>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)}>
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" />
+        <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
         </Tabs>
       </Paper>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -558,14 +562,22 @@ const CrmSettings = () => {
               { name: "type", label: "Tipo", type: "select", required: true, default: "open",
                 helper: "Matriculado e Perdido encerram o lead e alimentam as métricas.",
                 options: [{ value: "open", label: "Em andamento" }, { value: "won", label: "Matriculado (ganho)" }, { value: "lost", label: "Perdido" }] },
-              { name: "position", label: "Posição na ordem", type: "number", default: 1 },
+              { name: "position", label: "Posição na ordem", type: "number", default: 1, helper: funnels.length > 1 ? "A ordem é dentro do funil." : undefined },
               { name: "color", label: "Cor", type: "color", default: "#0693E3", required: true },
+              { name: "staleDays", label: "Dias até esfriar", type: "number", default: "",
+                helper: "Sem contato por esses dias e sem tarefa marcada, o cartão avisa que o lead está parado. Vazio: 3 dias. 0: a etapa não esfria." },
+              ...(funnels.length > 1 ? [{ name: "pipelineId", label: "Funil", type: "select", required: true, default: (funnels.find((f) => f.isDefault) || funnels[0]).id,
+                helper: "Uma etapa com leads fica no funil dela.", options: funnels.map((f) => ({ value: f.id, label: f.name })) }] : []),
             ]}
             columns={[
               { header: "Ordem", field: "position" },
               { header: "Etapa", render: (r) => (<span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: r.color }} />{r.name}</span>) },
               { header: "Tipo", render: (r) => ({ open: "Em andamento", won: "Matriculado", lost: "Perdido" }[r.type]) },
-            ]} />
+              { header: "Esfria em", render: (r) => (r.type !== "open" ? "-" : Number(r.staleDays) === 0 && r.staleDays !== null && r.staleDays !== undefined ? "Não esfria" : `${r.staleDays || 3} dias`) },
+              ...(funnels.length > 1 ? [{ header: "Funil", render: (r) => (funnels.find((f) => f.id === Number(r.pipelineId)) || funnels.find((f) => f.isDefault) || {}).name }] : []),
+            ]}
+            filters={funnels.length > 1 ? [{ key: "pipelineId", label: "Funil", options: funnels.map((f) => ({ value: f.id, label: f.name })),
+              match: (r, v) => (Number(r.pipelineId) || (funnels.find((f) => f.isDefault) || {}).id) === Number(v) }] : []} />
         )}
         {tab === 1 && (
           <>
@@ -681,6 +693,8 @@ const CrmSettings = () => {
               { header: "Ativa", render: (r) => <ActiveToggle key={r.id} row={r} endpoint="/institutions" /> },
             ]} />
         )}
+        {tab === 4 && <Funnels levels={[...new Set([...COURSE_LEVELS, ...(options.courseLevels || [])])]} />}
+        {tab === 5 && <FieldsAndLists />}
         {tab === 3 && (
           <CrudPage embedded title="Modelos de proposta" endpoint="/proposal-templates" addLabel="Novo modelo" socketEvent="proposalTemplate" dialogWidth="md"
             emptyText="Nenhum modelo." reloadKey={reload}

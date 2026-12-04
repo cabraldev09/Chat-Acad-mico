@@ -54,8 +54,9 @@ export const notEnrollment = async (req: Request, res: Response): Promise<Respon
   const stage = await LeadStage.findByPk(lead.stageId);
   if (!stage || stage.type !== "open" || stage.name === CONFIRM_STAGE) {
     const { resolveStage } = await import("../services/CommercialServices/Pipeline");
-    const target = (await resolveStage("follow_up")) || (await resolveStage("in_service"));
-    const first = target ? await LeadStage.findByPk(target) : await LeadStage.findOne({ where: { type: "open" }, order: [["position", "ASC"]] });
+    const target = (await resolveStage("follow_up", lead.pipelineId)) || (await resolveStage("in_service", lead.pipelineId));
+    const { openStagesOf } = await import("../services/CrmServices/Pipelines");
+    const first = target ? await LeadStage.findByPk(target) : (await openStagesOf(lead.pipelineId))[0];
     if (first) await changeStage(lead.id, first.id, me);
   }
   const { undoReadingTraces } = await import("../services/ReadingServices/ImportedLeads");

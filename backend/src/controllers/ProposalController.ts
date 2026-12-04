@@ -690,8 +690,10 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   // move to the "proposta" stage when the lead is still earlier in the funnel
   // the column of the proposal itself ("Proposta / negociação"), not the first one with "proposta" in the name ("Pronto para proposta"
   // comes before it in the agent's funnel and kept the lead where it was)
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
-  const proposalStageId = await resolveStage("proposal");
+  // only the columns of the lead's funnel
+  const { stagesOf } = await import("../services/CrmServices/Pipelines");
+  const stages = await LeadStage.findAll({ where: await stagesOf(lead.pipelineId), order: [["position", "ASC"]] });
+  const proposalStageId = await resolveStage("proposal", lead.pipelineId);
   const target =
     stages.find(s => s.id === proposalStageId && s.type === "open") ||
     stages.find(s => s.type === "open" && /proposta/i.test(s.name) && !/pronto/i.test(s.name)) ||

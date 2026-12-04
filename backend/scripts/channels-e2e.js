@@ -2276,6 +2276,58 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(o.entryTerms.join() === "2027/1,2027/2" && o.defaultEntryTerm === "2027/2", "options");
       assert(o.admissionTypes.includes("Transferência externa") && !o.shifts.includes("Tarde-x"), "admission types");
     });
+    await test("the management adds lead fields and edits the reasons of loss and the sources; a required field holds the stage until it is filled", async () => {
+      const cons = (await http.post("/users", { name: "Campos Consultor", email: "campos@k4.test", password: "senha1234", role: "consultor" }, auth())).data;
+      const tc = (await http.post("/auth/login", { email: "campos@k4.test", password: "senha1234" })).data.token;
+      // the lists come from the table with the same texts as before
+      let o = (await http.get("/crm/options", auth())).data;
+      assert(o.lostReasons.includes("Preço / mensalidade") && o.sources.includes("WhatsApp") && Array.isArray(o.leadFields), `options ${JSON.stringify(o.lostReasons)}`);
+      // only the management changes fields and lists
+      assert((await http.post("/crm/lead-fields", { name: "Turno preferido", type: "text" }, asUser(tc))).status === 403, "a consultant created a field");
+      assert((await http.post("/crm/lists/sources", { value: "Panfleto" }, asUser(tc))).status === 403, "a consultant changed a list");
+      assert((await http.get("/crm/lead-fields", asUser(tc))).status === 200, "a consultant could not read the fields");
+      // a list needs two options; the code comes from the name
+      assert((await http.post("/crm/lead-fields", { name: "Forma de ingresso", type: "select", options: ["ENEM"] }, auth())).status === 400, "a list with one option was accepted");
+      const stages = (await http.get("/lead-stages", auth())).data;
+      const open = stages.filter(x => x.type === "open");
+      const target = open[open.length - 1];
+      const graduated = (await http.post("/crm/lead-fields", { name: "Já tem graduação?", type: "bool", requiredStageIds: [target.id, 999999] }, auth())).data;
+      assert(graduated.code === "ja_tem_graduacao" && JSON.stringify(graduated.requiredStageIds) === JSON.stringify([target.id]), `field ${JSON.stringify(graduated)}`);
+      const shift = (await http.post("/crm/lead-fields", { name: "Turno do trabalho", type: "select", options: ["Manhã", "Tarde", "Noite"] }, auth())).data;
+      // values are checked by type; an unknown code is ignored
+      const lead = await mkLead("Lead Campos", "11 94444-0071", { ownerId: cons.id });
+      assert((await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "Madrugada" } }, asUser(tc))).status === 400, "an option outside the list was accepted");
+      const saved = await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "Noite", inventado: "x" } }, asUser(tc));
+      assert(saved.status === 200 && saved.data.customFields.turno_do_trabalho === "Noite" && saved.data.customFields.inventado === undefined, `custom fields ${JSON.stringify(saved.data.customFields)}`);
+      // the required field holds the move and says which one is missing
+      const held = await http.put(`/leads/${lead.id}/stage`, { stageId: target.id }, asUser(tc));
+      assert(held.status === 400 && held.data.error === "ERR_LEAD_FIELD_REQUIRED" && held.data.data.fields[0].code === "ja_tem_graduacao", `stage not held ${held.status} ${JSON.stringify(held.data)}`);
+      assert(Number(sql(`SELECT stageId FROM Leads WHERE id=${lead.id}`)) !== target.id, "the lead moved anyway");
+      await http.put(`/leads/${lead.id}`, { customFields: { ja_tem_graduacao: false } }, asUser(tc));
+      const moved = await http.put(`/leads/${lead.id}/stage`, { stageId: target.id }, asUser(tc));
+      assert(moved.status === 200 && Number(moved.data.stageId) === target.id, `stage after filling ${moved.status} ${JSON.stringify(moved.data).slice(0, 120)}`);
+      // an empty value removes the field (false is a value)
+      const cleared = await http.put(`/leads/${lead.id}`, { customFields: { turno_do_trabalho: "" } }, asUser(tc));
+      assert(cleared.data.customFields.turno_do_trabalho === undefined && cleared.data.customFields.ja_tem_graduacao === false, `cleared ${JSON.stringify(cleared.data.customFields)}`);
+      // the lists: add, hide a system item, never remove one
+      const added = await http.post("/crm/lists/sources", { value: "Panfleto" }, auth());
+      assert(added.status === 201, `item not added ${added.status}`);
+      assert((await http.post("/crm/lists/sources", { value: "panfleto" }, auth())).status === 400, "a repeated item was accepted");
+      const all = (await http.get("/crm/lists", auth())).data;
+      const fair = all.sources.find(i => i.value === "Evento / feira");
+      assert(fair && fair.system, "the system items are not marked");
+      assert((await http.delete(`/crm/list-items/${fair.id}`, auth())).status === 400, "a system item was removed");
+      assert((await http.put(`/crm/list-items/${fair.id}`, { active: false }, auth())).status === 200, "a system item could not be hidden");
+      o = (await http.get("/crm/options", auth())).data;
+      assert(o.sources.includes("Panfleto") && !o.sources.includes("Evento / feira"), `sources after the change ${JSON.stringify(o.sources)}`);
+      assert(o.leadFields.some(f => f.code === "turno_do_trabalho" && f.options.length === 3), "the fields are not in the options");
+      assert((await http.delete(`/crm/list-items/${added.data.id}`, auth())).status === 200, "an added item could not be removed");
+      await http.put(`/crm/list-items/${fair.id}`, { active: true }, auth());
+      // a removed field leaves the screens and no longer holds the stage
+      await http.delete(`/crm/lead-fields/${graduated.id}`, auth());
+      await http.delete(`/crm/lead-fields/${shift.id}`, auth());
+      assert(!(await http.get("/crm/options", auth())).data.leadFields.length, "a removed field is still offered");
+    });
     await test("catalog import understands Brazilian prices and updates by name", async () => {
       const r = await http.post("/courses/import", { items: [
         { name: "Direito", category: "Graduação - Teste", modality: "Semipresencial", monthlyFee: "1.290,50", semesters: "10" },
@@ -5085,6 +5137,201 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE id=${lead.id}`) === "0" && sql(`SELECT COUNT(*) FROM Leads WHERE id=${student.id}`) === "1", "deleted the wrong lead");
       assert((await http.delete(`/leads/${lead.id}`, auth())).status === 404, "the lead was deleted twice");
     });
+    await test("several funnels: the management creates a funnel for a course level, a lead of that level lands in it, the board and the AI map follow the funnel, moving to a column of another funnel changes the funnel, and a funnel with leads or the main one is never removed", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      await mkU("Consultor Funis", "funis@lead.test", "consultor");
+      const tok = (await http.post("/auth/login", { email: "funis@lead.test", password: "senha123" })).data.token;
+      // only the management creates funnels; everyone reads them
+      assert((await http.post("/crm/pipelines", { name: "Pos E2E" }, asUser(tok))).status === 403, "a consultant created a funnel");
+      const before = (await http.get("/crm/pipelines", asUser(tok))).data;
+      const main = before.find(p => p.isDefault);
+      assert(main && before.length === 1, `the main funnel should be the only one: ${JSON.stringify(before.map(p => p.name))}`);
+      const made = await http.post("/crm/pipelines", { name: "Pos E2E", courseLevels: ["Pós-graduação"] }, auth());
+      assert(made.status === 201 && made.data.id, `funnel not created ${made.status}`);
+      const pos = made.data.id;
+      assert((await http.post("/crm/pipelines", { name: "Pos E2E" }, auth())).status === 400, "two funnels with the same name");
+      const posStages = (await http.get("/lead-stages", { params: { pipelineId: pos }, ...auth() })).data;
+      assert(posStages.length === 6 && posStages.every(s => Number(s.pipelineId) === pos), `starter columns: ${posStages.length}`);
+      const firstPos = posStages.filter(s => s.type === "open").sort((a, b) => a.position - b.position)[0];
+      // a lead of a course of that level goes to the funnel, in its first column
+      const course = sql(`INSERT INTO Courses (name, level, active, semesters, singlePayment, createdAt, updatedAt) VALUES ('MBA Funil E2E', 'Pós-graduação', true, 2, false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead = await mkLead("Lead Do Funil Pos", "5511933340001", { courseId: Number(course) });
+      assert(sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`) === String(pos), `lead funnel ${sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`)}`);
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${lead.id}`) === String(firstPos.id), "the lead is not in the first column of its funnel");
+      // a lead with no course stays in the main funnel
+      const other = await mkLead("Lead Do Funil Principal", "5511933340002");
+      assert(Number(sql(`SELECT pipelineId FROM Leads WHERE id=${other.id}`)) === main.id, "a lead without course left the main funnel");
+      // the board: the main funnel by default, the other one when asked
+      const boardIds = b => (b.data.columns || b.data.stages || b.data).map(c => (c.stage ? c.stage.id : c.id));
+      const mainBoard = await http.get("/crm/board", auth());
+      const posBoard = await http.get("/crm/board", { params: { pipelineId: pos }, ...auth() });
+      assert(mainBoard.status === 200 && posBoard.status === 200, `board ${mainBoard.status}/${posBoard.status}`);
+      assert(!boardIds(mainBoard).includes(firstPos.id) && boardIds(posBoard).includes(firstPos.id) && boardIds(posBoard).length === 6, "the board mixed the funnels");
+      const listed = (await http.get("/leads", { params: { pipelineId: pos, limit: 500 }, ...auth() })).data.leads.map(l => l.id);
+      assert(listed.includes(lead.id) && !listed.includes(other.id), "the list of the funnel mixed the funnels");
+      // the AI map of the funnel uses its own columns
+      const map = (await http.get("/crm-funnel", { params: { pipelineId: pos }, ...auth() })).data;
+      const posIds = new Set(posStages.map(s => s.id));
+      assert(map.stages.every(s => posIds.has(s.id)) && map.keys.filter(k => k.stageId).every(k => posIds.has(k.stageId)), "the AI map of the funnel points outside it");
+      // a funnel with leads, or the main funnel, is never removed; the main one is never turned off
+      assert((await http.delete(`/crm/pipelines/${pos}`, auth())).status === 400, "a funnel with leads was removed");
+      assert((await http.delete(`/crm/pipelines/${main.id}`, auth())).status === 400, "the main funnel was removed");
+      assert((await http.put(`/crm/pipelines/${main.id}`, { active: false }, auth())).status === 400, "the main funnel was turned off");
+      // moving to a column of the main funnel moves the lead to that funnel, with the history saying so
+      const mainOpen = (await http.get("/lead-stages", { params: { pipelineId: main.id }, ...auth() })).data.filter(s => s.type === "open").sort((a, b) => a.position - b.position)[0];
+      assert((await http.put(`/leads/${lead.id}/stage`, { stageId: mainOpen.id }, auth())).status === 200, "move to the other funnel refused");
+      assert(Number(sql(`SELECT pipelineId FROM Leads WHERE id=${lead.id}`)) === main.id, "the funnel did not follow the column");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND body LIKE '%funil%'`)) >= 1, "the change of funnel is not in the history");
+      // empty now: it goes, with its columns
+      assert((await http.delete(`/crm/pipelines/${pos}`, auth())).status === 200, "an empty funnel was not removed");
+      assert(sql(`SELECT COUNT(*) FROM LeadStages WHERE pipelineId=${pos}`) === "0", "the columns of the removed funnel stayed");
+      sql(`UPDATE Courses SET active=false WHERE id=${course}`);
+    });
+    await test("stage automations: the management sets triggers per column; entering the column does them at once or after a wait only if the lead is still there, a lead that answered is not moved, applying to who is already there asks first, and the guide of the column reaches the board", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      await mkU("Consultor Gatilhos", "gatilhos@lead.test", "consultor");
+      const tok = (await http.post("/auth/login", { email: "gatilhos@lead.test", password: "senha123" })).data.token;
+      assert((await http.get("/crm/stage-automations", asUser(tok))).status === 403, "a consultant saw the automations");
+      const grid = (await http.get("/crm/stage-automations", auth())).data;
+      const open = grid.stages.filter(s => s.type === "open");
+      assert(open.length >= 3, `open columns: ${open.length}`);
+      const [colA, colB, colC] = [open[1], open[2], open[0]];
+      const won = grid.stages.find(s => s.type === "won");
+      // what is refused: an unknown action, a move to "Matriculado", a task with no title
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "send_sms" }, auth())).status === 400, "an unknown action was saved");
+      if (won) assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "move_stage", params: { stageId: won.id } }, auth())).status === 400, "a trigger may enroll");
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "create_task", params: { title: " " } }, auth())).status === 400, "a task with no title was saved");
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "x" } }, asUser(tok))).status === 403, "a consultant created a trigger");
+      const task = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "create_task", params: { title: "Ligar pela automação", type: "ligar", dueMinutes: 120 } }, auth()));
+      assert(task.status === 201, `trigger not saved ${task.status}`);
+      const later = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "move_stage", delayMinutes: 120, params: { stageId: colB.id, onlyIfNoReply: true } }, auth())).data;
+      // only for another course: never runs for these leads
+      const other = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Só do outro curso" }, conditions: { courseId: 999999 } }, auth())).data;
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const mk = async (name, phone) => {
+        const l = await mkLead(name, phone);
+        sql(`UPDATE Leads SET ownerId=${adminId}, stageId=${colC.id} WHERE id=${l.id}`);
+        return l;
+      };
+      const l1 = await mk("Lead Gatilho Um", "5511933350001");
+      assert((await http.put(`/leads/${l1.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move refused");
+      // at once: the task for the owner and the history
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${l1.id} AND title='Ligar pela automação' AND userId=${adminId}`) === "1", 12000, "the task of the trigger");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${l1.id} AND body LIKE 'Automação da etapa%'`)) >= 1, "the history does not tell what the trigger did");
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${other.id}`) === "0", "a trigger ran outside its conditions");
+      // the wait: planned, not done
+      assert(sql(`SELECT status FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId=${l1.id}`) === "pending", "the delayed trigger is not waiting");
+      // entering the column again does not double the waiting run
+      await http.put(`/leads/${l1.id}/stage`, { stageId: colC.id }, auth());
+      await http.put(`/leads/${l1.id}/stage`, { stageId: colA.id }, auth());
+      await sleep(600);
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId=${l1.id} AND status='pending'`) === "1", "two waiting runs for the same lead");
+      // a second lead that leaves the column, a third that answers
+      const l2 = await mk("Lead Gatilho Dois", "5511933350002");
+      await http.put(`/leads/${l2.id}/stage`, { stageId: colA.id }, auth());
+      const l3 = await mk("Lead Gatilho Tres", "5511933350003");
+      await http.put(`/leads/${l3.id}/stage`, { stageId: colA.id }, auth());
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId IN (${l2.id},${l3.id}) AND status='pending'`) === "2", 12000, "the waiting runs");
+      await http.put(`/leads/${l2.id}/stage`, { stageId: colC.id }, auth());
+      sql(`UPDATE Leads SET lastInboundAt=NOW() + interval '1 minute' WHERE id=${l3.id}`);
+      sql(`UPDATE StageAutomationRuns SET dueAt=NOW() - interval '1 minute' WHERE automationId=${later.id} AND status='pending'`);
+      execFileSync("node", ["-e", `require("./dist/database"); require("./dist/services/CrmServices/StageAutomations").runDue(100).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } });
+      const stageOf = id => Number(sql(`SELECT stageId FROM Leads WHERE id=${id}`));
+      assert(stageOf(l1.id) === colB.id, `the lead still in the column was not moved: ${stageOf(l1.id)}`);
+      assert(stageOf(l2.id) === colC.id, "a lead that left the column was moved");
+      assert(stageOf(l3.id) === colA.id, "a lead that answered was moved");
+      const notes = sql(`SELECT note FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId IN (${l2.id},${l3.id}) ORDER BY leadId`);
+      assert(/saiu da etapa/.test(notes) && /respondeu/.test(notes), `skip reasons: ${notes}`);
+      // apply to who is already there: a count first, nothing planned; then planned
+      const note = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Revisar o lead" } }, auth())).data;
+      const pre = (await http.post(`/crm/stage-automations/${note.id}/apply`, {}, auth())).data;
+      assert(pre.count >= 1 && sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${note.id}`) === "0", `the preview planned something: ${JSON.stringify(pre)}`);
+      const done = (await http.post(`/crm/stage-automations/${note.id}/apply`, { confirm: true }, auth())).data;
+      assert(done.planned === pre.count, `planned ${done.planned} of ${pre.count}`);
+      // switched off: what waits is dropped
+      await http.put(`/crm/stage-automations/${note.id}`, { active: false }, auth());
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${note.id} AND status='pending'`) === "0", "a switched-off trigger kept its waiting runs");
+      // the guide of the column
+      assert((await http.put(`/lead-stages/${colA.id}`, { guide: "  Confirmar o curso e enviar a grade.  " }, auth())).status === 200, "guide not saved");
+      const board = (await http.get("/crm/board", auth())).data.stages;
+      assert((board.find(s => s.id === colA.id) || {}).guide === "Confirmar o curso e enviar a grade.", "the guide does not reach the board");
+      // clean up for the tests after this one
+      await http.put(`/lead-stages/${colA.id}`, { guide: "" }, auth());
+      for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
+      assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
+    });
+    await test("funnel card and saved queues: a column cools down by its own days unless a next step is planned, the queues find exactly the leads they name, the card of the funnel is checked and chooses what comes, and the saved queues are cleaned and kept per person or shared by the management", async () => {
+      const SRC = "regressao-k8";
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const board0 = (await http.get("/crm/board", auth())).data;
+      const col = board0.stages.find(s => s.type === "open");
+      // the days of a column: 0 to 90 (empty = 3)
+      assert((await http.put(`/lead-stages/${col.id}`, { staleDays: 91 }, auth())).status === 400, "91 days were accepted");
+      assert((await http.put(`/lead-stages/${col.id}`, { staleDays: 2 }, auth())).status === 200, "2 days refused");
+      const mk = async (name, phone, lastContact) => {
+        const l = await mkLead(name, phone, { source: SRC });
+        sql(`UPDATE Leads SET ownerId=${adminId}, stageId=${col.id}, source='${SRC}', nextFollowUpAt=NULL, lastInboundAt=NULL, lastContactAt=${lastContact} WHERE id=${l.id}`);
+        sql(`DELETE FROM LeadTasks WHERE leadId=${l.id}`);
+        return l;
+      };
+      const parado = await mk("K8 Parado", "5511944460001", "NOW() - INTERVAL '3 days'");
+      const comTarefa = await mk("K8 Com tarefa", "5511944460002", "NOW() - INTERVAL '3 days'");
+      sql(`INSERT INTO LeadTasks (leadId, userId, title, type, dueAt, createdAt, updatedAt) VALUES (${comTarefa.id}, ${adminId}, 'Ligar amanhã', 'ligar', NOW() + INTERVAL '1 day', NOW(), NOW())`);
+      await mk("K8 Recente", "5511944460003", "NOW()");
+      const vista = await mk("K8 Proposta vista", "5511944460004", "NOW()");
+      const respondeu = await mk("K8 Respondeu", "5511944460005", "NOW()");
+      sql(`INSERT INTO Proposals (token, status, grossFee, firstMonthly, bolsaPct, params, leadId, viewedAt, createdAt, updatedAt) VALUES ('k8-vista', 'sent', 500, 200, 60, '{}', ${vista.id}, NOW() - INTERVAL '1 day', NOW(), NOW())`);
+      sql(`INSERT INTO Proposals (token, status, grossFee, firstMonthly, bolsaPct, params, leadId, viewedAt, createdAt, updatedAt) VALUES ('k8-respondeu', 'sent', 500, 200, 60, '{}', ${respondeu.id}, NOW() - INTERVAL '2 days', NOW(), NOW())`);
+      sql(`UPDATE Leads SET lastInboundAt = NOW() - INTERVAL '1 day' WHERE id=${respondeu.id}`);
+      sql(`INSERT INTO LeadCommercials (leadId, slots, temperature, commercialScore, readyForProposal, readyForConsultant, createdAt, updatedAt) SELECT ${vista.id}, '{}', 'hot', 80, false, false, NOW(), NOW() WHERE NOT EXISTS (SELECT 1 FROM LeadCommercials WHERE leadId=${vista.id})`);
+      sql(`UPDATE LeadCommercials SET temperature='hot' WHERE leadId=${vista.id}`);
+      sql(`INSERT INTO EnrollmentForms (leadId, token, progress, sentAt, createdAt, updatedAt) VALUES (${vista.id}, 'k8-ficha', 0, NOW(), NOW(), NOW())`);
+      const names = async (q, opts = auth()) => (await http.get("/leads", { params: { source: SRC, limit: 100, ...q }, ...opts })).data.leads.map(l => l.name).sort().join(",");
+      assert(await names({ stale: "1" }) === "K8 Parado", `cooling down: ${await names({ stale: "1" })}`);
+      assert(await names({ nextStep: "none" }) === "K8 Parado,K8 Proposta vista,K8 Recente,K8 Respondeu", `no next step: ${await names({ nextStep: "none" })}`);
+      assert(await names({ proposal: "viewed_no_reply" }) === "K8 Proposta vista", `proposal seen, no answer: ${await names({ proposal: "viewed_no_reply" })}`);
+      assert(await names({ temperature: "hot" }) === "K8 Proposta vista", `hot: ${await names({ temperature: "hot" })}`);
+      assert(await names({ formPending: "1" }) === "K8 Proposta vista", `form not filled: ${await names({ formPending: "1" })}`);
+      // a column that never cools down
+      await http.put(`/lead-stages/${col.id}`, { staleDays: 0 }, auth());
+      assert(await names({ stale: "1" }) === "", "a column with 0 days cooled down");
+      await http.put(`/lead-stages/${col.id}`, { staleDays: null }, auth());
+      assert(await names({ stale: "1" }) === "K8 Parado", "an empty value is not the 3 days of before");
+      // the card of the funnel: at most 4 known pieces; the last message comes only when the funnel shows it
+      const pid = (await http.get("/crm/pipelines", auth())).data.find(p => p.isDefault).id;
+      assert((await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "source", "tags", "temperature", "city"] } }, auth())).status === 400, "5 pieces were accepted");
+      assert((await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "cpf"] } }, auth())).status === 400, "an unknown piece was accepted");
+      const cardOn = await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "proposal"], lastMessage: true, photo: true, extra: 1 } }, auth());
+      assert(cardOn.status === 200 && JSON.stringify(cardOn.data.card) === JSON.stringify({ fields: ["course", "proposal"], photo: true, channel: false, lastMessage: true }), `card ${JSON.stringify(cardOn.data.card)}`);
+      const onBoard = async () => {
+        const b = (await http.get("/crm/board", { params: { source: SRC }, ...auth() })).data;
+        return { card: b.card, leads: b.stages.flatMap(st => st.leads) };
+      };
+      let b = await onBoard();
+      const lc = b.leads.find(l => l.id === comTarefa.id);
+      assert(b.card.lastMessage === true && "lastMessage" in lc, "the last message did not come with the card on");
+      assert(lc.nextTaskAt && Math.abs(new Date(lc.nextTaskAt).getTime() - Date.now() - 86400000) < 600000, `next task ${lc.nextTaskAt}`);
+      assert(b.leads.find(l => l.id === vista.id).proposalViewedAt, "the proposal seen does not reach the card");
+      await http.put(`/crm/pipelines/${pid}`, { card: null }, auth());
+      b = await onBoard();
+      assert(!("lastMessage" in b.leads.find(l => l.id === comTarefa.id)) && JSON.stringify(b.card.fields) === JSON.stringify(["course", "tags", "source", "temperature"]), "the card of before did not come back");
+      // the person's own queues: known filters only, a name, at most 20
+      await http.post("/users", { name: "Consultor Filas", email: "filas@lead.test", password: "senha123", role: "consultor" }, auth());
+      const tok = (await http.post("/auth/login", { email: "filas@lead.test", password: "senha123" })).data.token;
+      const many = Array.from({ length: 25 }, (_, i) => ({ name: `Fila ${i}`, filters: { stale: "1" } }));
+      const saved = (await http.put("/me/preferences", { savedFilters: [{ name: "  Minha   fila  ", filters: { stale: "1", cpf: "123", ownerId: "drop table" }, pinned: true }, { name: "", filters: { stale: "1" } }, { name: "Sem filtro", filters: {} }, ...many] }, asUser(tok))).data.savedFilters;
+      assert(saved.length === 20 && saved[0].name === "Minha fila" && JSON.stringify(saved[0].filters) === JSON.stringify({ stale: "1" }) && saved[0].pinned === true, `saved queues ${JSON.stringify(saved.slice(0, 2))}`);
+      assert((await http.get("/me/preferences", asUser(tok))).data.savedFilters.length === 20, "saved queues not kept");
+      // the queues of the team: the management shares, everyone reads, each one sees only their own leads in them
+      assert((await http.put("/crm/views", { views: [{ name: "Do consultor", filters: { stale: "1" } }] }, asUser(tok))).status === 403, "a consultant changed the team queues");
+      const shared = await http.put("/crm/views", { views: [{ name: "Sem próximo passo da equipe", filters: { nextStep: "none", source: SRC } }] }, auth());
+      assert(shared.status === 200 && shared.data.length === 1, `team queues ${JSON.stringify(shared.data)}`);
+      const seen = (await http.get("/crm/views", asUser(tok))).data;
+      assert(seen.length === 1 && seen[0].filters.nextStep === "none", "the team queue did not reach the consultant");
+      assert(await names(seen[0].filters, asUser(tok)) === "", "a team queue showed leads of someone else");
+      // clean up for the tests after this one
+      await http.put("/crm/views", { views: [] }, auth());
+    });
     await test("security: a media filename sent by a stranger never leaves the public folder nor becomes a page; uploaded pages are downloads; hostile e-mail text does not freeze the server", async () => {
       const run = body => {
         const script = `
@@ -5150,11 +5397,121 @@ const postMeta = (id, payload, secret, badSig) => {
       const viaMine = await http.delete(`/leads/${l1.id}/tasks/${taskId}`, asUser(t1));
       assert(viaMine.status === 404, `a task of another lead was deleted through my lead (${viaMine.status} ${JSON.stringify(viaMine.data).slice(0, 100)}; lead ${JSON.stringify(l1).slice(0, 200)}; u1 ${JSON.stringify(u1).slice(0, 120)}; task ${taskId} of lead ${task.leadId})`);
       assert((await http.put(`/leads/${l1.id}/tasks/${taskId}`, { title: "x" }, asUser(t1))).status === 404, "a task of another lead was changed through my lead");
+      // several tasks at once (Tarefas: Selecionar): each task follows the same rules as one by one, and only the management hands tasks out
+      const mine = (await http.post(`/leads/${l1.id}/tasks`, { title: "Ligar em lote", type: "ligar", dueAt: new Date(Date.now() - 3600000).toISOString() }, asUser(t1))).data;
+      assert(mine && mine.id, `my task was not created ${JSON.stringify(mine).slice(0, 120)}`);
+      const bulkMixed = await http.post("/lead-tasks/bulk", { ids: [mine.id, taskId], action: "postpone", days: 1 }, asUser(t1));
+      assert(bulkMixed.status === 200 && bulkMixed.data.changed === 1 && bulkMixed.data.skipped === 1, `postpone in bulk ${bulkMixed.status} ${JSON.stringify(bulkMixed.data)}`);
+      assert(sql(`SELECT dueAt > NOW() + INTERVAL '23 hours' FROM LeadTasks WHERE id=${mine.id}`) === "1", "a late task postponed one day is not a day from now");
+      assert(sql(`SELECT dueAt < NOW() + INTERVAL '2 hours' FROM LeadTasks WHERE id=${taskId}`) === "1", "the task of another person was postponed in bulk");
+      assert((await http.post("/lead-tasks/bulk", { ids: [mine.id], action: "assign", userId: u2.id }, asUser(t1))).status === 403, "a consultant handed tasks out in bulk");
+      assert((await http.post("/lead-tasks/bulk", { ids: [], action: "done" }, asUser(t1))).status === 400, "an empty selection was accepted");
+      // the calendar lists the tasks of the days on screen, only the ones the person sees
+      const calFrom = new Date(Date.now() - 86400000).toISOString();
+      const calTo = new Date(Date.now() + 3 * 86400000).toISOString();
+      const cal = await http.get("/lead-tasks", { params: { status: "range", from: calFrom, to: calTo }, ...asUser(t1) });
+      assert(cal.status === 200 && cal.data.some(t => t.id === mine.id) && !cal.data.some(t => t.id === taskId), `calendar ${cal.status} ${JSON.stringify((cal.data || []).map(t => t.id))}`);
+      assert((await http.get("/lead-tasks", { params: { status: "range", from: calFrom, to: calFrom }, ...asUser(t1) })).status === 400, "a calendar with no days was accepted");
+      const bulkDone = await http.post("/lead-tasks/bulk", { ids: [mine.id], action: "done" }, asUser(t1));
+      assert(bulkDone.data.changed === 1 && sql(`SELECT doneAt IS NOT NULL FROM LeadTasks WHERE id=${mine.id}`) === "1", "the task concluded in bulk is still open");
+      const handed = await http.post("/lead-tasks/bulk", { ids: [taskId], action: "assign", userId: u1.id }, auth());
+      assert(handed.data.changed === 1 && sql(`SELECT userId FROM LeadTasks WHERE id=${taskId}`) === String(u1.id), `the management could not hand a task out ${JSON.stringify(handed.data)}`);
       // the conversation is opened for who asks, whatever the body says
       // a contact nobody works yet (the number is not checked against WhatsApp here)
       const fresh = { id: Number(sql(`INSERT INTO Contacts (name, number, isGroup, kind, createdAt, updatedAt) VALUES ('Contato Novo Seguranca','5511977776609',false,'person',NOW(),NOW()) RETURNING id`).split("\n")[0]) };
       const opened = await http.post("/tickets", { contactId: fresh.id, status: "open", userId: 1 }, asUser(t1));
       assert(opened.status === 200 && Number(opened.data.userId) === u1.id, `the ticket was opened for somebody else ${opened.status} ${JSON.stringify(opened.data).slice(0, 160)}`);
+    });
+    await test("duplicated leads: grouped by the phone with or without the ninth digit and the e-mail; joining moves everything, and only the management joins", async () => {
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+      const ins = (name, phone, email, owner) => Number(sql(`INSERT INTO Leads (name, phone, email, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('${name}', ${phone ? `'${phone}'` : "NULL"}, ${email ? `'${email}'` : "NULL"}, 'WhatsApp', ${open}, ${owner || "NULL"}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const a = ins("Duplo Antigo", "5569981230001", null);
+      const b = ins("Duplo Novo", "556981230001", "duplo@dup.test");
+      const c = ins("Duplo Email", null, "duplo@dup.test");
+      const lone = ins("Sozinho Unico", "5569981239999", null);
+      const groups = (await http.get("/leads/duplicates", auth())).data.groups;
+      const g = groups.find(x => x.some(l => l.id === a));
+      assert(g && [a, b, c].every(id => g.some(l => l.id === id)) && !groups.some(x => x.some(l => l.id === lone)), `groups ${JSON.stringify(groups.map(x => x.map(l => l.id)))}`);
+      const t = (await http.post(`/leads/${b}/tasks`, { title: "Ligar duplo", type: "ligar", dueAt: new Date(Date.now() + 3600000).toISOString() }, auth())).data;
+      const taskId = t.id || (t.task && t.task.id);
+      // a consultant does not join nor list every duplicate; nothing with fewer than two leads
+      await http.post("/users", { name: "Duplo Consultor", email: "duplo@dup.test", password: "senha1234", role: "consultor" }, auth());
+      const tc = (await http.post("/auth/login", { email: "duplo@dup.test", password: "senha1234" })).data.token;
+      assert((await http.post("/leads/merge", { keepId: a, ids: [b] }, asUser(tc))).status === 403, "a consultant joined leads");
+      assert((await http.get("/leads/duplicates", asUser(tc))).status === 403, "a consultant listed every duplicate");
+      assert((await http.post("/leads/merge", { keepId: a, ids: [] }, auth())).status === 400, "a join of one lead was accepted");
+      const joined = await http.post("/leads/merge", { keepId: a, ids: [b, c], choices: { name: b, email: b } }, auth());
+      assert(joined.status === 200 && joined.data.id === a && joined.data.name === "Duplo Novo" && joined.data.email === "duplo@dup.test", `join ${joined.status} ${JSON.stringify(joined.data).slice(0, 200)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE id IN (${b}, ${c})`) === "0", "the joined leads still exist");
+      assert(sql(`SELECT phone FROM Leads WHERE id=${a}`) === "5569981230001", "the phone of the lead that stays changed");
+      assert(sql(`SELECT leadId FROM LeadTasks WHERE id=${taskId}`) === String(a), "the task of the joined lead did not move");
+      assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${a} AND body LIKE 'Leads juntados%'`) === "1", "the history does not say what was joined");
+      // two enrollments are never joined
+      const e1 = ins("Matriculado Um", "5569981237777", null), e2 = ins("Matriculado Dois", "556981237777", null);
+      sql(`UPDATE Leads SET enrolledAt = NOW() WHERE id IN (${e1}, ${e2})`);
+      assert((await http.post("/leads/merge", { keepId: e1, ids: [e2] }, auth())).status === 400, "two enrollments were joined");
+      // a consultant sees the twins of a lead of theirs and asks the management to join
+      const me = Number(sql(`SELECT id FROM Users WHERE email='duplo@dup.test'`));
+      const m1 = ins("Pedido Um", "5569981235555", null, me), m2 = ins("Pedido Dois", "556981235555", null, me);
+      const twins = await http.get(`/leads/${m1}/duplicates`, asUser(tc));
+      assert(twins.status === 200 && twins.data.some(x => x.id === m2) && !twins.data.some(x => x.id === a), `twins ${twins.status} ${JSON.stringify(twins.data).slice(0, 200)}`);
+      const asked = await http.post(`/leads/${m1}/merge-request`, { otherId: m2 }, asUser(tc));
+      assert(asked.status === 200 && Number(sql(`SELECT COUNT(*) FROM Notifications WHERE kind='lead_merge'`)) >= 1, `the management was not told ${asked.status}`);
+      assert((await http.post(`/leads/${m1}/merge-request`, { otherId: a }, asUser(tc))).status === 403, "a consultant asked to join a lead out of reach");
+    });
+    await test("internal notes: never sent to the client, a teammate is called only if they can read the conversation, pin and delete follow the author", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha1234", role }, auth())).data;
+      const a = await mkU("Nota Autora", "nota-a@notas.test", "consultor");
+      const b = await mkU("Nota Outro", "nota-b@notas.test", "consultor");
+      const ta = (await http.post("/auth/login", { email: "nota-a@notas.test", password: "senha1234" })).data.token;
+      const tb = (await http.post("/auth/login", { email: "nota-b@notas.test", password: "senha1234" })).data.token;
+      const adminId = Number(sql(`SELECT id FROM Users WHERE profile='admin' ORDER BY id LIMIT 1`));
+      const contactId = Number(sql(`INSERT INTO Contacts (name, number, isGroup, kind, createdAt, updatedAt) VALUES ('Contato Nota Interna','5511977776701',false,'person',NOW(),NOW()) RETURNING id`).split("\n")[0]);
+      const ticket = (await http.post("/tickets", { contactId, status: "open" }, asUser(ta))).data;
+      assert(ticket && ticket.id && Number(ticket.userId) === a.id, `ticket not opened ${JSON.stringify(ticket).slice(0, 120)}`);
+      const lead = await mkLead("Lead Nota Interna", "5511977776701", { ownerId: a.id });
+      sql(`UPDATE Leads SET contactId=${contactId} WHERE id=${lead.id}`);
+      const msgsBefore = Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticket.id}`));
+      const sentBefore = graph.sent.length;
+      // empty and too long are refused
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "   " }, asUser(ta))).status === 400, "an empty note was accepted");
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "x".repeat(2001) }, asUser(ta))).status === 400, "a note of 2001 characters was accepted");
+      // who can be called: the administrator reads it, the other consultant does not
+      const people = (await http.get(`/tickets/${ticket.id}/notes/mentionable`, asUser(ta))).data;
+      assert(people.some(p => p.id === adminId) && !people.some(p => p.id === b.id) && !people.some(p => p.id === a.id), `mentionable list wrong ${JSON.stringify(people.map(p => p.id))}`);
+      const created = await http.post(`/tickets/${ticket.id}/notes`, { body: "Aluno pediu retorno sexta. @Admin confere a bolsa?", mentions: [adminId, b.id] }, asUser(ta));
+      assert(created.status === 201 && created.data.id, `note not created ${created.status} ${JSON.stringify(created.data).slice(0, 120)}`);
+      const note = created.data;
+      assert(JSON.stringify(note.mentions) === JSON.stringify([adminId]), `a person who cannot read the conversation was called ${JSON.stringify(note.mentions)}`);
+      assert(Number(note.leadId) === lead.id, "the note is not tied to the lead of the contact");
+      // never goes to the channel: no message row, nothing sent
+      await new Promise(r => setTimeout(r, 800));
+      assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${ticket.id}`)) === msgsBefore, "the note became a message of the conversation");
+      assert(graph.sent.length === sentBefore, "the note was sent to the client");
+      assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE body LIKE '%confere a bolsa%'`)) === 0, "the text of the note is in the messages");
+      // the notice goes to the administrator only
+      assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${adminId} AND kind='note_mention'`)) >= 1, "the administrator was not told");
+      assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${b.id} AND kind='note_mention'`)) === 0, "a person who cannot read the conversation was told");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND type='note' AND body LIKE 'Nota interna:%'`)) === 1, "the note is not in the history of the lead");
+      // who cannot read the conversation does not see, write, pin or delete
+      assert((await http.get(`/tickets/${ticket.id}/notes`, asUser(tb))).status === 403, "another consultant read the notes");
+      assert((await http.post(`/tickets/${ticket.id}/notes`, { body: "intrusa" }, asUser(tb))).status === 403, "another consultant wrote a note");
+      assert((await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { pinned: true }, asUser(tb))).status === 403, "another consultant pinned the note");
+      assert((await http.delete(`/tickets/${ticket.id}/notes/${note.id}`, asUser(tb))).status === 403, "another consultant deleted the note");
+      // pin; only the author changes the text
+      const pinned = await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { pinned: true }, asUser(ta));
+      assert(pinned.status === 200 && pinned.data.pinnedAt, "the note was not pinned");
+      assert((await http.put(`/tickets/${ticket.id}/notes/${note.id}`, { body: "trocada" }, auth())).status === 403, "somebody else changed the text of the note");
+      const list = (await http.get(`/tickets/${ticket.id}/notes`, auth())).data;
+      assert(list.length === 1 && list[0].pinnedAt && list[0].user && list[0].user.name === "Nota Autora", `list wrong ${JSON.stringify(list).slice(0, 160)}`);
+      // the quick task finds the lead of the conversation
+      const ctx = (await http.get(`/tickets/${ticket.id}/notes/context`, asUser(ta))).data;
+      assert(Number(ctx.leadId) === lead.id, `context without the lead ${JSON.stringify(ctx)}`);
+      const quick = await http.post(`/leads/${lead.id}/tasks`, { title: "Mandar a proposta", type: "whatsapp", dueAt: new Date(Date.now() + 86400000).toISOString(), ticketId: ticket.id }, asUser(ta));
+      assert(quick.status === 200 || quick.status === 201, `quick task ${quick.status}`);
+      // the management deletes a note of somebody else
+      assert((await http.delete(`/tickets/${ticket.id}/notes/${note.id}`, auth())).status === 200, "the administrator could not delete the note");
+      assert(Number(sql(`SELECT COUNT(*) FROM TicketNotes WHERE ticketId=${ticket.id}`)) === 0, "the note is still there");
     });
     await test("the agent never answers groups, communities, the team's chats or personal contacts, whatever reaches the automation", async () => {
       const run = body => {

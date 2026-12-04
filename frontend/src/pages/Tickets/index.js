@@ -9,6 +9,7 @@ import LockOutlined from "@material-ui/icons/LockOutlined";
 import TicketsManager from "../../components/TicketsManager/";
 import Ticket from "../../components/Ticket/";
 import { wa } from "../../components/chat/chatTheme";
+import { QueueRunBar } from "../CRM/CardKit";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -128,7 +129,11 @@ const Chat = () => {
       </aside>
       <section className={clsx(classes.right, !ticketId && classes.rightHidden)}>
         {ticketId ? (
-          <Ticket />
+          <>
+            {/* "Próximo da fila": while a saved queue of the CRM is being worked, the next lead is one tap away */}
+            <QueueRunBar />
+            <div style={{ flex: 1, minHeight: 0 }}><Ticket /></div>
+          </>
         ) : (
           <div className={classes.empty}>
             <div className={classes.emptyIcon}>

@@ -26,7 +26,7 @@ export const ROLE_LABEL: Record<string, string> = { admin: "Administrador", coor
 const POLO_FUNCTION: Record<string, string> = { coordenacao: "coordenacao", consultor: "comercial", tutor: "tutoria", academico: "tutoria", relacionamento: "tutoria" };
 
 export interface InviteInput { name?: unknown; email?: unknown; role?: unknown; poloId?: unknown }
-export interface InviteResult { userId: number; name: string; email: string; role: string; poloId: number | null; link: string; expiresAt: Date; mailed: boolean }
+export interface InviteResult { userId: number; name: string; email: string; role: string; poloId: number | null; link?: string; expiresAt: Date; mailed: boolean }
 
 const caller = (u: any) => ({ id: Number(u.id), role: roleOf(u || {}) });
 
@@ -53,6 +53,14 @@ const cleanInput = async (b: InviteInput): Promise<{ name: string; email: string
   return { name, email, role, poloId };
 };
 
+// The link creates the password of the account: it goes back on the screen only to the administrator. An invite of the coordination goes
+// only by e-mail (so it needs the e-mail of the system set up); the administrator can always send a new link another way.
+const assertCanDeliver = async (by: { role: string }): Promise<void> => {
+  if (by.role !== "admin" && !(await mailConfigured().catch(() => false))) throw new AppError("ERR_MAIL_NOT_CONFIGURED", 400);
+};
+const shown = (by: { role: string }, sent: { link: string; expiresAt: Date; mailed: boolean }): { link?: string; expiresAt: Date; mailed: boolean } =>
+  by.role === "admin" ? sent : { expiresAt: sent.expiresAt, mailed: sent.mailed };
+
 const sendInvite = async (user: { id: number; name: string; email: string }, role: string, ip: string): Promise<{ link: string; expiresAt: Date; mailed: boolean }> => {
   const { token, expiresAt } = await createLink(user.id, "invite", INVITE_DAYS * 24 * 60, ip);
   const link = `${frontBase()}/redefinir-senha/${token}`;
@@ -67,7 +75,9 @@ const sendInvite = async (user: { id: number; name: string; email: string }, rol
 
 export const inviteStaff = async (by: any, body: InviteInput, ip = ""): Promise<InviteResult> => {
   const input = await cleanInput(body);
-  await assertMayInvite(caller(by), input.role, input.poloId);
+  const who = caller(by);
+  await assertMayInvite(who, input.role, input.poloId);
+  await assertCanDeliver(who);
   // nobody knows this password: the person creates the first one by the link
   const user = await CreateUserService({ name: input.name, email: input.email, password: crypto.randomBytes(24).toString("base64url"), role: input.role, profile: input.role === "admin" ? "admin" : "user" });
   if (input.poloId && POLO_FUNCTION[input.role]) {
@@ -76,7 +86,7 @@ export const inviteStaff = async (by: any, body: InviteInput, ip = ""): Promise<
     if (polo) syncPoloQueues(polo).catch(err => logger.warn(`polo ${polo.id} queues: ${err}`));
   }
   const sent = await sendInvite({ id: user.id, name: input.name, email: input.email }, input.role, ip);
-  return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...sent };
+  return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...shown(who, sent) };
 };
 
 // An invite is still open when the person never created a password: every link the person ever had was an invite, and the latest one
@@ -93,11 +103,16 @@ export const resendInvite = async (by: any, userId: number, ip = ""): Promise<In
   const user = await User.findByPk(userId);
   if (!user) throw new AppError("ERR_NO_USER_FOUND", 404);
   const role = roleOf(user);
+  const who = caller(by);
+  // a person can be in more than one polo: the coordination may resend when any of them is one of its own
   const polos = await poloIdsOf(user.id);
-  await assertMayInvite(caller(by), role, polos[0] || null);
+  const own = who.role === "coordenacao" ? await poloIdsOf(who.id) : [];
+  const poloId = polos.find(p => own.includes(p)) ?? polos[0] ?? null;
+  await assertMayInvite(who, role, poloId);
   if (user.lastSeenAt || !(await inviteIsPending(user.id))) throw new AppError("ERR_INVITE_NOT_PENDING", 409);
+  await assertCanDeliver(who);
   const sent = await sendInvite({ id: user.id, name: user.name, email: user.email }, role, ip);
-  return { userId: user.id, name: user.name, email: user.email, role, poloId: polos[0] || null, ...sent };
+  return { userId: user.id, name: user.name, email: user.email, role, poloId, ...shown(who, sent) };
 };
 
 // who was invited and has not created the password yet (an open invite link exists and was never used)
@@ -106,3 +121,4 @@ export const pendingInvites = async (): Promise<number[]> => {
   const rows = await PasswordReset.findAll({ where: { purpose: "invite", usedAt: null } as any, attributes: ["userId"] });
   return [...new Set(rows.map(r => r.userId))];
 };
+

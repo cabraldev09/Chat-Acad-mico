@@ -16,6 +16,7 @@ export const hubSections = (user) => {
     ? [
         { to: "/estatisticas", label: "Visão geral" },
         { to: "/estatisticas?aba=consultores", label: "Consultores" },
+        { to: "/estatisticas?aba=funil", label: "Funil" },
         { to: "/estatisticas?aba=polos", label: "Polos e metas" },
         { to: "/estatisticas?aba=treinamento", label: "Treinamento" },
         { to: "/estatisticas?aba=disparos", label: "Disparos" },

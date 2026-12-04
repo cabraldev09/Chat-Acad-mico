@@ -62,6 +62,11 @@ import Course from "../models/Course";
 import Lead from "../models/Lead";
 import LeadActivity from "../models/LeadActivity";
 import LeadTask from "../models/LeadTask";
+import Pipeline from "../models/Pipeline";
+import StageAutomation from "../models/StageAutomation";
+import StageAutomationRun from "../models/StageAutomationRun";
+import LeadFieldDef from "../models/LeadFieldDef";
+import CrmListItem from "../models/CrmListItem";
 import LeadEnrollment from "../models/LeadEnrollment";
 import MarketingSpend from "../models/MarketingSpend";
 import RetentionContact from "../models/RetentionContact";
@@ -74,6 +79,7 @@ import TicketEvent from "../models/TicketEvent";
 import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
+import TicketNote from "../models/TicketNote";
 import KbDocument from "../models/KbDocument";
 import KbChunk from "../models/KbChunk";
 import AiUsage from "../models/AiUsage";
@@ -192,6 +198,11 @@ const models = [
   Lead,
   LeadActivity,
   LeadTask,
+  Pipeline,
+  StageAutomation,
+  StageAutomationRun,
+  LeadFieldDef,
+  CrmListItem,
   LeadEnrollment,
   MarketingSpend,
   RetentionContact,
@@ -204,6 +215,7 @@ const models = [
   WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,
+  TicketNote,
   KbDocument,
   KbChunk,
   AiUsage,

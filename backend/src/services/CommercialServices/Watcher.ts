@@ -77,8 +77,8 @@ export const parseSituation = (text: string): { situacao: string; proximo_passo:
 
 const moveIfForward = async (lead: Lead, target: StageKey | null, why: string): Promise<StageKey | null> => {
   if (!target || OFFICIAL_ONLY.includes(target)) return null;
-  const map = await effectiveMap();
-  const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "stageId"] });
+  const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "stageId", "pipelineId"] });
+  const map = await effectiveMap(fresh ? fresh.pipelineId : lead.pipelineId);
   const current = keyOfStage(map, fresh ? fresh.stageId : lead.stageId);
   if (!canAutoMove(current, target)) return null;
   const id = map[target];

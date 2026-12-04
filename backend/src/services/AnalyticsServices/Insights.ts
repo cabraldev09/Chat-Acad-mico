@@ -5,6 +5,7 @@ import { getAppTz } from "../../helpers/AppTime";
 import { FEE_PENDING_TAG } from "../PaymentServices/FeeTags";
 import { DOCS_PENDING_LABEL } from "../CrmServices/Documents";
 import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
+import { staleSql } from "../CrmServices/Stale";
 
 // Insights: short sentences read from the data the system already keeps (no AI, nothing invented), each with where to act.
 // The management reads them for the consultants it may see; a consultant reads them about their own leads and conversations.
@@ -38,7 +39,7 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
   const manager = !opts.selfOnly && isManagerRole(roleOf(user));
   const ids = manager ? await visibleConsultantIds(user) : [Number(user.id)];
   if (!ids.length) return [];
-  const rep = { ids, now, hourAgo: new Date(now.getTime() - 3600000), threeDays: new Date(now.getTime() - 3 * DAY), weekAgo: new Date(now.getTime() - 7 * DAY), twoWeeks: new Date(now.getTime() - 14 * DAY), month: new Date(now.getTime() - 30 * DAY) };
+  const rep = { ids, now, hourAgo: new Date(now.getTime() - 3600000), weekAgo: new Date(now.getTime() - 7 * DAY), twoWeeks: new Date(now.getTime() - 14 * DAY), month: new Date(now.getTime() - 30 * DAY) };
   const owner = manager ? "(l.ownerId IN (:ids) OR l.ownerId IS NULL)" : "l.ownerId IN (:ids)";
   const open = `l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND EXISTS (SELECT 1 FROM LeadStages s WHERE s.id = l.stageId AND s.type = 'open')`;
   const out: Insight[] = [];
@@ -65,9 +66,9 @@ const insightsAll = async (user: any, now: Date = new Date(), opts: { selfOnly?:
   });
 
   await safe("stale", async () => {
-    const [r] = await rows(`SELECT COUNT(*) AS n FROM Leads l WHERE ${open} AND ${owner} AND ${liveSql()} AND COALESCE(l.lastContactAt, l.createdAt) < :threeDays`, rep);
+    const [r] = await rows(`SELECT COUNT(*) AS n FROM Leads l WHERE ${open} AND ${owner} AND ${liveSql()} AND EXISTS (SELECT 1 FROM LeadStages s WHERE s.id = l.stageId AND ${staleSql()})`, rep);
     const n = Number(r?.n || 0);
-    if (n) out.push({ key: "stale", tone: "warn", title: `${plural(n, "lead está esfriando", "leads estão esfriando")}`, detail: "Sem nenhum contato há mais de 3 dias. Uma mensagem curta de retomada costuma resolver.", link: "/crm?followUp=overdue" });
+    if (n) out.push({ key: "stale", tone: "warn", title: `${plural(n, "lead está esfriando", "leads estão esfriando")}`, detail: "Sem contato pelo prazo da etapa e sem próximo passo marcado. Uma mensagem curta de retomada costuma resolver.", link: "/crm?stale=1" });
   });
 
   await safe("unassigned", async () => {

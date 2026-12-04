@@ -2032,6 +2032,45 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s3.id} AND automationKey LIKE 'risk-score:%'`)) === 0, "a task without a tutor");
       assert(/^\d{4}-\d{2}-\d{2}$/.test(sql(`SELECT value FROM Settings WHERE key = 'risk_auto_task_last_run'`)), "the day of the round was not saved");
     });
+    await test("win-loss by column: in, moved on, lost and the median time per column match the history counted by hand; each number opens its leads; management only", async () => {
+      const wl = await http.post("/users", { name: "Consultor WL", email: "wl@x.com", password: "senha123", role: "consultor", profile: "user", queueIds: [queueId] }, as(admin));
+      assert(wl.status === 200, `user ${wl.status}`);
+      const wlId = userId("wl@x.com");
+      const wlTok = (await http.post("/auth/login", { email: "wl@x.com", password: "senha123" })).data.token;
+      const [o1, o2, o3] = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 3`).split("\n").map(Number);
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      const lost = Number(sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`));
+      const mk = (name, phone, stage, created) => Number(sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('${name}', '${phone}', 'WhatsApp', ${stage}, ${wlId}, false, '${created} 12:00:00+00', NOW()) RETURNING id`).split("\n")[0]);
+      const move = (lead, from, to, at) => sql(`INSERT INTO LeadActivities (leadId, type, body, meta, createdAt, updatedAt) VALUES (${lead}, 'stage', 'x', '{"from":${from},"to":${to}}', '${at} 12:00:00+00', NOW())`);
+      // A: created in May in the 1st column, moved to the 2nd (2 days) and to the 3rd (6 days)
+      const a = mk("WL A", "5569990001", o3, "2025-05-02"); move(a, o1, o2, "2025-05-04"); move(a, o2, o3, "2025-05-10");
+      // B: created in May, lost from the 1st column after 2 days
+      const b = mk("WL B", "5569990002", lost, "2025-05-03"); move(b, o1, lost, "2025-05-05");
+      // C: created in April, moved on in May (16 days in the 1st column, 2 in the 2nd) and enrolled
+      const c = mk("WL C", "5569990003", won, "2025-04-20"); move(c, o1, o2, "2025-05-06"); move(c, o2, won, "2025-05-08");
+      // D: created in May, never moved
+      mk("WL D", "5569990004", o1, "2025-05-07");
+      const q = { params: { range: "custom", from: "2025-05-01", to: "2025-05-31", userId: wlId } };
+      assert((await http.get("/analytics/win-loss", { ...q, ...as(wlTok) })).status === 403, "a consultant read the win-loss of the team");
+      const r = await http.get("/analytics/win-loss", { ...q, ...as(admin) });
+      assert(r.status === 200, `win-loss ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+      const col = id => r.data.stages.find(s => s.stageId === id) || {};
+      const c1 = col(o1), c2 = col(o2), c3 = col(o3);
+      assert(c1.now === 1 && c1.entered === 3 && c1.advanced === 2 && c1.lost === 1 && c1.advanceRate === 67 && c1.medianDays === 2, `1st column ${JSON.stringify(c1)}`);
+      assert(c2.now === 0 && c2.entered === 2 && c2.advanced === 2 && c2.lost === 0 && c2.medianDays === 4, `2nd column ${JSON.stringify(c2)}`);
+      assert(c3.now === 1 && c3.entered === 1 && c3.advanced === 0, `3rd column ${JSON.stringify(c3)}`);
+      assert(r.data.totals.created === 3 && r.data.totals.enrolled === 1 && r.data.totals.lost === 1, `totals ${JSON.stringify(r.data.totals)}`);
+      const names = async (stageId, kind) => (await http.get("/analytics/win-loss/leads", { params: { ...q.params, stageId, kind }, ...as(admin) })).data.map(l => l.name).sort().join(",");
+      assert(await names(o1, "lost") === "WL B", "the lost of the 1st column");
+      assert(await names(o1, "entered") === "WL A,WL B,WL D", `entered the 1st column: ${await names(o1, "entered")}`);
+      assert(await names(o1, "advanced") === "WL A,WL C", "moved on from the 1st column");
+      assert(await names(o1, "now") === "WL D", "in the 1st column now");
+      assert((await http.get("/analytics/win-loss/leads", { params: { ...q.params, stageId: o1, kind: "everything" }, ...as(admin) })).status === 400, "an unknown list was accepted");
+      // the blocks of the Painel do CRM a person hides are kept with the person, cleaned
+      const pref = await http.put("/me/preferences", { panelHidden: ["acao", "BAD KEY!", "equipe", "acao"] }, as(wlTok));
+      assert(JSON.stringify(pref.data.panelHidden) === JSON.stringify(["acao", "equipe"]), `hidden blocks ${JSON.stringify(pref.data.panelHidden)}`);
+      assert(JSON.stringify((await http.get("/me/preferences", as(wlTok))).data.panelHidden) === JSON.stringify(["acao", "equipe"]), "hidden blocks not kept");
+    });
     await test("o que o polo pode vender: com cursos marcados a proposta de outro curso é recusada (e avisada antes), sem nada marcado vale tudo", async () => {
       const pR = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('OFR', 'Polo Oferta Restrito', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
       const pF = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('OFL', 'Polo Oferta Livre', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);

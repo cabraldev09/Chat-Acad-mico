@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import Lead from "../../models/Lead";
 import LeadStage from "../../models/LeadStage";
 import LeadTask from "../../models/LeadTask";
@@ -67,7 +68,9 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
     const commercial = await briefIfCommercial(ticketId, lead).catch(() => false);
     if (complete && !commercial && !lead.wonAt && !lead.lostAt) {
 
-      const stage = await LeadStage.findOne({ where: { name: "Qualificado" } });
+      // the "Qualificado" column of the lead's funnel
+      const { stagesOf } = await import("../CrmServices/Pipelines");
+      const stage = await LeadStage.findOne({ where: { [Op.and]: [await stagesOf(lead.pipelineId), { name: "Qualificado" }] } as any });
       if (stage && lead.stageId !== stage.id) await changeStage(lead.id, stage.id, null).catch(() => undefined);
     }
   }

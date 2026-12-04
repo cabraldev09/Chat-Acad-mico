@@ -20,12 +20,15 @@ import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import { WhatsAppBrand } from "../../icons/brands";
 import LeadFields from "./LeadFields";
+import { activePipelines, defaultPipeline, stagesIn } from "./pipelines";
+import { customFieldsPayload } from "./CustomFields";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import ProposalStudio from "./ProposalStudio";
 import PaymentTab from "./PaymentTab";
 import EnrollmentsList from "./EnrollmentsList";
 import DocumentsTab from "./DocumentsTab";
 import NotALead from "./NotALead";
+import LinkLead from "./LinkLead";
 import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials } from "./shared";
 import { onColor, tint } from "../../utils/color";
 import AiBrief from "../../components/AiBrief";
@@ -168,6 +171,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
         entryTerm: d.entryTerm, educationLevel: d.educationLevel, cpf: d.cpf || null, admissionType: d.admissionType,
         entrySemester: d.entrySemester || 1, extraSemesters: d.extraSemesters || 0, decisionTimeline: d.decisionTimeline, motivation: d.motivation,
         enemScore: d.admissionType === "ENEM" ? d.enemScore : null, source: d.source, notes: d.notes, ownerId: d.ownerId, tagIds: d.tagIds,
+        ...((options.leadFields || []).length ? { customFields: customFieldsPayload(options.leadFields, d.customFields) } : {}),
       });
       toast.success("Lead atualizado");
       setDraft(null);
@@ -234,9 +238,17 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
     try { await api.delete(`/leads/${lead.id}/tasks/${t.id}`); tasksChanged(); } catch (err) { toastError(err); }
   };
 
-  const openStages = stages.filter((s) => s.type === "open");
-  const won = stages.find((s) => s.type === "won");
-  const lost = stages.find((s) => s.type === "lost");
+  // the columns of the lead's funnel only (a column of another funnel = "Mudar de funil" below)
+  const funnels = activePipelines(ctx.pipelines);
+  const mine = lead ? stagesIn(stages, ctx.pipelines, lead.pipelineId) : stages;
+  const openStages = mine.filter((s) => s.type === "open");
+  const won = mine.find((s) => s.type === "won");
+  const lost = mine.find((s) => s.type === "lost");
+  const changeFunnel = async (pipelineId) => {
+    const first = stagesIn(stages, ctx.pipelines, pipelineId).find((s) => s.type === "open");
+    if (!first) { toast.error("Esse funil não tem etapa aberta."); return; }
+    await move(first);
+  };
   const currentIdx = lead ? openStages.findIndex((s) => s.id === lead.stageId) : -1;
 
   return (
@@ -294,6 +306,22 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               )}
             </div>
 
+            {(() => {
+              const guide = ((mine.find((s) => s.id === lead.stageId) || {}).guide) || (lead.stage && lead.stage.guide);
+              return guide ? (
+                <div role="note" style={{ fontSize: 13, background: "var(--surface-2, rgba(148,163,184,.12))", borderRadius: 8, padding: "6px 10px", margin: "0 0 8px", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                  <b>O que fazer nesta etapa:</b> {guide}
+                </div>
+              ) : null;
+            })()}
+            {funnels.length > 1 && (
+              <TextField select size="small" variant="outlined" label="Funil" value={lead.pipelineId || (defaultPipeline(ctx.pipelines) || {}).id || ""}
+                onChange={(e) => { const v = Number(e.target.value); changeFunnel(v); }} style={{ margin: "4px 0 8px", minWidth: 200 }}
+                helperText="Mudar de funil leva o lead para a primeira etapa aberta do outro funil.">
+                {funnels.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+              </TextField>
+            )}
+
             <div className={classes.actions}>
               <Button size="small" variant="contained" color="primary" startIcon={<MessageSquare size={16} />} onClick={() => openChat(false)}>Abrir conversa</Button>
               {myNumber && <Button size="small" variant="outlined" color="primary" startIcon={<WhatsAppBrand size={16} />} onClick={() => openChat(true)} title={`Abre a conversa no seu WhatsApp (${myNumber.name}); a conversa do número oficial é encerrada com uma nota`}>Chamar pelo meu WhatsApp</Button>}
@@ -316,6 +344,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                   title="O aluno já é matriculado: registra mais uma matrícula (outro curso) que conta de novo para você e para o polo">Nova matrícula</Button>
               )}
               {!lead.enrolledAt && <NotALead lead={lead} onDone={() => { changed(); onClose(); }} />}
+              <LinkLead lead={lead} onDone={() => { changed(); onClose(); }} />
               {!lead.enrolledAt && !lead.wonAt && me && isStrictAdmin(me) && (
                 <Button size="small" variant="outlined" startIcon={<Trash2 size={15} />} onClick={() => setDeleteOpen(true)} style={{ color: "#dc2626", borderColor: "rgba(220,38,38,.4)" }}
                   title="Apaga o lead do CRM (a conversa e o contato continuam)">Excluir lead</Button>
