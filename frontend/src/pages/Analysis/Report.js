@@ -1,7 +1,8 @@
 import React, { useEffect } from "react";
 import ReactDOM from "react-dom";
 
-import logoWhite from "../../assets/logo-cruzeiro.svg";
+import BrandLogo from "../../components/BrandLogo";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import { cn, completionOf, pluralize, statusOutcome } from "./orig";
 import { appTz } from "../../utils/appTime";
 
@@ -63,6 +64,7 @@ const Stat = ({ label, value, note, tone }) => (
 );
 
 export const AcademicReportPage = ({ a }) => {
+  const { company } = useCompany();
   const snap = a.snapshot;
   const result = snap.result || {};
   const forecast = a.forecast;
@@ -91,7 +93,7 @@ export const AcademicReportPage = ({ a }) => {
         <span aria-hidden="true" className="absolute -right-10 -top-16 size-56 rounded-full bg-[#0693E3]/25" />
         <span aria-hidden="true" className="absolute -bottom-20 right-40 size-40 rounded-full bg-cyan-300/10" />
         <div className="relative flex items-center justify-between gap-6">
-          <img src={logoWhite} alt="Cruzeiro do Sul Virtual" className="h-11 w-auto" />
+          <BrandLogo tone="white" silhouette={company.logo !== "builtin"} height={44} />
           <div className="text-right">
             <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-100">Acompanhamento acadêmico</p>
             <p className="mt-0.5 text-lg font-semibold tracking-tight">Resultado da análise</p>
@@ -228,10 +230,18 @@ export const AcademicReportPage = ({ a }) => {
       </div>
 
       <footer className="report-card mt-2.5 flex items-center justify-between gap-6 rounded-2xl bg-[#003B71] px-5 py-3 text-white">
-        <div className="text-[1.05rem]">
-          <p aria-label="Escolha ter estrela." className="whitespace-nowrap leading-none"><span className="font-normal tracking-tight text-white">Escolha</span>{" "}<span style={{ fontFamily: "Caveat, 'Segoe Script', cursive" }} className="text-[1.12em] font-bold text-[#ECE181]">ter estrela .</span></p>
-          <p className="mt-1.5 text-[0.62em] italic tracking-wide text-white/90">cruzeirodosulvirtual.com.br</p>
-        </div>
+        {/* the slogan and the site of the brand that ships with the system (the installation that existed before); another company: its name and footer */}
+        {company.legacy ? (
+          <div className="text-[1.05rem]">
+            <p aria-label="Escolha ter estrela." className="whitespace-nowrap leading-none"><span className="font-normal tracking-tight text-white">Escolha</span>{" "}<span style={{ fontFamily: "Caveat, 'Segoe Script', cursive" }} className="text-[1.12em] font-bold text-[#ECE181]">ter estrela .</span></p>
+            <p className="mt-1.5 text-[0.62em] italic tracking-wide text-white/90">cruzeirodosulvirtual.com.br</p>
+          </div>
+        ) : (
+          <div className="text-[1.05rem]">
+            <p className="whitespace-nowrap font-semibold leading-none text-white">{brandName(company)}</p>
+            {company.footer && <p className="mt-1.5 text-[0.62em] italic tracking-wide text-white/90">{company.footer}</p>}
+          </div>
+        )}
         <p className="max-w-[58%] text-right text-[9px] leading-[1.35] text-blue-100/85">Resumo informativo para apoiar o planejamento acadêmico. A confirmação final depende dos registros e das regras oficiais da instituição. Emitido em {longDate(a.createdAt)}.</p>
       </footer>
     </article>

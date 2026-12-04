@@ -4,17 +4,19 @@ import { Lightbulb, MessageCircle, Palette } from "lucide-react";
 import { CopyButton } from "./shared";
 import ArtMaker from "./ArtMaker";
 import { IDEAS, MESSAGES, courseOfDay, fill } from "./promoContent";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const whatsapp = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
 // the idea of the day (with the others of the week one click away): why it works, the text ready with her link, and the way to use it
 const DailyIdea = ({ nome, link, courses, onMakeArt }) => {
+  const { company } = useCompany();
   const today = new Date().getDay();
   const [picked, setPicked] = useState(today);
   const idea = IDEAS[picked];
   const curso = idea.needsCourse ? courseOfDay(courses, new Date()) : "";
-  const text = fill(idea.needsCourse && !curso ? idea.fallback : idea.text, { nome, link, curso });
+  const text = fill(idea.needsCourse && !curso ? idea.fallback : idea.text, { nome, link, curso, instituicao: brandName(company) });
   return (
     <section className="ca-idea" aria-label="Ideia para divulgar hoje">
       <div className="ca-idea-head">
@@ -42,10 +44,11 @@ const DailyIdea = ({ nome, link, courses, onMakeArt }) => {
 
 // messages for the usual situations: pick one, pick (or not) a course, copy or send
 export const Messages = ({ nome, link, courses }) => {
+  const { company } = useCompany();
   const [key, setKey] = useState(MESSAGES[0].key);
   const [curso, setCurso] = useState("");
   const msg = MESSAGES.find((m) => m.key === key) || MESSAGES[0];
-  const text = useMemo(() => fill(msg.text, { nome, link, curso }), [msg, nome, link, curso]);
+  const text = useMemo(() => fill(msg.text, { nome, link, curso, instituicao: brandName(company) }), [msg, nome, link, curso, company]);
   return (
     <div className="ca-box">
       <h3>Mensagens prontas</h3>

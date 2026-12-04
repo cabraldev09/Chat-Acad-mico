@@ -16,10 +16,40 @@ CRM → Configurações → **Empresa e marca** (só o administrador; `GET/PUT /
 | Cores | `company_color`, `company_color_accent` | Cor principal e de destaque do tema claro. Vazio: as cores do sistema. |
 | Frase de rodapé | `company_footer` | Login, portal e páginas públicas. |
 | Suporte | `support_email`, `support_phone` | Contato mostrado nas telas e páginas. |
+| Como o nome aparece | `company_article` | "a" (da Rede X), "o" (do Grupo X) ou vazio (de Rede X), nos e-mails. |
 | Fuso horário | `appTimezone` | Todo "hoje", todo limite de dia e toda data mostrada (backend `getAppTz()`, frontend `appTz()`). |
 
 A parte pública (`GET /company/public`, sem login) traz só a marca e os contatos: o login e as páginas públicas precisam dela. O logo é
 servido em `GET /company/logo` (com o tipo certo e `nosniff`). O frontend guarda a última marca no navegador para mostrar o logo na hora.
+
+## Textos que antes citavam a operação atual
+
+Os trechos fixos com o nome da operação atual passaram a vir da configuração:
+
+- **Nome da empresa** (`helpers/Company`: `brandName()`, `brandFooter()`, `ofBrand()`): cabeçalho e rodapé dos e-mails, remetente padrão,
+  formulário público de leads, login, portal do aluno, página de curso, Central do Afiliado (textos de divulgação usam `{{instituicao}}`),
+  relatório acadêmico, site público (razão social, CNPJ e contato vêm da empresa; variáveis `VITE_SITE_*` continuam valendo primeiro).
+- **Nome da instituição que a IA usa** (`institutionName()`, Configurações → Geral): sem nome escolhido, o nome da empresa, senão
+  "nossa instituição". Agente comercial pronto, fluxos prontos, gerador de fluxos, pesquisa NPS e textos do MEC.
+- **Logo dos e-mails e do formulário:** o logo da empresa (PNG ou JPG); sem logo, o nome em texto.
+- **Respostas rápidas:** variável `{{empresa}}`.
+- **Feriados de Rondônia:** só quando o fuso da empresa é `America/Porto_Velho`. O fuso do texto que a IA recebe ("fuso de …") segue o da empresa.
+
+## Regras do MEC e conteúdo educacional pronto
+
+`mec_rules_enabled` (Configurações → Empresa e marca, chave "Regras do MEC e conteúdo educacional pronto"): ligado na instalação que já
+existia, desligado numa nova. Ligado: o agente comercial recebe as regras do MEC e os textos da operação (polos, taxas, calendário), o catálogo
+padrão pode ser carregado e as grades que acompanham o sistema são importadas. Desligado: nada disso aparece (`ERR_CATALOG_NOT_AVAILABLE`).
+
+## Dados da operação atual
+
+`company_profile = atual` marca a instalação que já existia. Só ela recebe as planilhas de polos, metas e cidades que acompanham o código
+(`SeedPoloGoals`, `SeedCoverage`), o bot SESTED pronto e o slogan e o site do relatório acadêmico. Numa instalação nova, a migração
+`20270212000002-company-texts` troca os dados que migrações antigas gravavam com o nome da operação atual: a primeira universidade vira
+"Instituição principal", três modelos de proposta perdem o nome da operação e duas respostas rápidas passam a usar `{{empresa}}`.
+
+Únicas mudanças visíveis na instalação atual: exemplos de campos (endereços de e-mail de exemplo, "Ex.: Centro", "Polo Centro") e o texto
+alternativo de uma foto; a variável nova `{{empresa}}` aparece na lista de variáveis das respostas rápidas.
 
 ## Instalação nova x instalação que já existia
 
@@ -37,3 +67,7 @@ servido em `GET /company/logo` (com o tipo certo e `nosniff`). O frontend guarda
 - `backend/scripts/company-e2e.js` (`npm run test:company`, CI "instalação nova e empresa"): migração na instalação que já existia (sem
   trocar o que foi escolhido), instalação nova sem marca, permissões, validação, fuso, logo (tipos, tamanho, troca e remoção).
 - `frontend/src/__tests__/company-brand.test.js`: logo do sistema, logo enviado, nome sem logo, fuso.
+- `backend/tests/channels/company-texts.test.ts`: e-mails da instalação atual iguais; nenhum e-mail de uma instalação nova cita a operação
+  atual; nome, artigo, rodapé e cor da empresa; feriados de Rondônia só no fuso de Rondônia.
+- `company-e2e.js` também confere, numa instalação nova: universidades, modelos de proposta, respostas rápidas, configurações, fluxos e
+  agentes prontos (prompt e base de conhecimento), todos os e-mails e o formulário público sem nenhuma menção à operação atual.

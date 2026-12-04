@@ -1,6 +1,6 @@
-# Rotas da API (667)
+# Rotas da API (696)
 
-Públicas: 43 · logado (qualquer perfil): 349 · gestão: 193 · admin: 62 · internas (porta interna, só com o segredo): 8
+Públicas: 43 · logado (qualquer perfil): 356 · gestão: 195 · admin: 82 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -180,6 +180,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/from-contact/:contactId (extraRoutes.ts): contato livre ou que a pessoa já alcança e lead de outra carteira recusado (LeadController.fromContact)
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
 - PUT /notifications/:id/read (extraRoutes.ts): ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)
+- POST /lead-tasks/bulk (extraRoutes.ts): cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)
 - POST /tutoria/students/import (extraRoutes.ts): só gestão e tutoria; o tutor importa para si e não toma aluno de outro tutor (TutoriaController.importStudents, ImportStudents)
 - POST /tutoria/students/:leadId/conversation (extraRoutes.ts): só gestão e tutoria; o tutor só abre a conversa dos seus alunos e a coordenação só dos seus polos (TutoriaController.openConversation)
 - POST /proposals/preview (extraRoutes.ts): não grava; o lead passa por assertLead (ProposalController.targetOf)
@@ -198,6 +199,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 ## Alteram dados com checagem de escopo
 
 - POST /grades → gradeBatchLimit
+- POST /billets/batches/:id/decision → billetsArea, billetApprover
 - PUT /contacts/:contactId → canAccessContact
 - PUT /contacts/:contactId/no-reply → canAccessContact
 - PUT /contacts/:contactId/staff → canAccessContact
