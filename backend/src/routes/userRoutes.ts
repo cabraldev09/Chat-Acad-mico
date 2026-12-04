@@ -15,7 +15,8 @@ userRoutes.post("/users", isAuth, isManager, UserController.store);
 // the management edits the team; anyone edits their own profile (name, phone, password)
 userRoutes.put("/users/:userId", isAuth, canEditUser, UserController.update);
 
-userRoutes.get("/users/:userId", isAuth, UserController.show);
+// the register of a person: the management reads anyone; everybody else only their own (the list above serves the selectors)
+userRoutes.get("/users/:userId", isAuth, canEditUser, UserController.show);
 
 userRoutes.delete("/users/:userId", isAuth, isAdmin, UserController.remove);
 
