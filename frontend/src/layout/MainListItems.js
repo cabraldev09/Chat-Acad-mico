@@ -45,6 +45,8 @@ import openSocket from "../services/socket-io";
 import { i18n } from "../translate/i18n";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import { AuthContext } from "../context/Auth/AuthContext";
+import { screenInPlan } from "../utils/planModules";
+import { useCompany } from "../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => ({
   navItem: {
@@ -149,6 +151,7 @@ const useStyles = makeStyles((theme) => ({
 function ListItemLink(props) {
   const { icon, primary, to, collapsed, adornment, alsoActive } = props;
   const classes = useStyles();
+  const { company } = useCompany();
 
   // The link component must stay the SAME between renders: a new one (the inline alsoActive arrays are new on every render) unmounts the
   // <a> the person just clicked, the focus falls to the page and the menu jumps. So it depends on the text of the list, not on the array.
@@ -171,6 +174,9 @@ function ListItemLink(props) {
     },
     [to, classes.navItemActive, alsoKey]
   );
+
+  // a screen of a module that is not in the plan of this installation (resale) is not offered
+  if (!screenInPlan(company, to)) return null;
 
   return (
     <li>

@@ -4,6 +4,7 @@ import { Download, Share2 } from "lucide-react";
 import { toast } from "react-toastify";
 
 import logoEscolha from "../../assets/brand/escolha-ter-estrela.webp";
+import { companyLogoUrl, currentCompany } from "../../context/Company/CompanyContext";
 import { PHRASES, linkWithoutScheme } from "./promoContent";
 import aluna from "../../assets/brand/aluna.webp";
 
@@ -19,17 +20,24 @@ export const THEMES = {
 };
 const FONT = 'Geist, system-ui, -apple-system, "Segoe UI", sans-serif';
 
-let logoPromise = null;
+// The logo on the art: the uploaded logo of the company (Configurações → Empresa). The installation that existed before keeps the
+// campaign logo it always used on these cards. No logo: the art is drawn without one (never the brand of another client).
+const logoPromises = {};
+const logoSource = (company) => (company.legacy ? logoEscolha : company.logo === "custom" ? companyLogoUrl(company) : null);
 export const loadLogo = () => {
-  if (!logoPromise) {
-    logoPromise = new Promise((resolve) => {
+  const src = logoSource(currentCompany());
+  if (!src) return Promise.resolve(null);
+  if (!logoPromises[src]) {
+    logoPromises[src] = new Promise((resolve) => {
       const img = new Image();
+      // the uploaded logo comes from the API: read without credentials so the canvas can still be saved as an image
+      if (!src.startsWith("data:") && /^https?:/.test(src)) img.crossOrigin = "anonymous";
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = logoEscolha;
+      img.src = src;
     });
   }
-  return logoPromise;
+  return logoPromises[src];
 };
 
 // the student of the art: a photo with the background taken out, so she stands on any color of the card

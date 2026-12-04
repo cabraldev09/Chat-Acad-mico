@@ -2,6 +2,7 @@ import { sealConfig } from "../../helpers/Secrets";
 import * as Yup from "yup";
 
 import AppError from "../../errors/AppError";
+import { assertRoom } from "../../helpers/Plan";
 import Whatsapp from "../../models/Whatsapp";
 import AssociateWhatsappQueue from "./AssociateWhatsappQueue";
 
@@ -60,6 +61,9 @@ const CreateWhatsAppService = async ({
   } catch (err) {
     throw new AppError(err.message);
   }
+
+  // the official numbers of the plan (resale, MAX_OFICIAIS); the QR Code numbers keep their own limit (WHATSAPP_MAX_QR)
+  if (channel === "whatsapp_cloud") await assertRoom("official", () => Whatsapp.count({ where: { channel: "whatsapp_cloud" } }));
 
   const whatsappFound = await Whatsapp.findOne();
 

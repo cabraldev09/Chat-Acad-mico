@@ -19,6 +19,7 @@ import { brPhoneVariants } from "../../helpers/PhoneVariants";
 import { memoryItems, serverMemory } from "./ServerMemory";
 import { sealSummary, unreadableText } from "./SealCheck";
 import { memoryOfSessions, roleReport } from "../../internal/Health";
+import { cappedDailyUsd } from "../../helpers/Plan";
 
 // Configurações → Prontidão do sistema: what still has to be set before the team works on the system, each item with what is missing and
 // where to fix it. Read-only: nothing here changes a setting.
@@ -77,7 +78,7 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
 
   // a cap of the AI spending: without one, a loop or a flood of messages is only noticed on the bill
   const [aiDay, aiMonth] = await Promise.all([getSetting("ai_daily_usd_cap", "0"), getSetting("ai_monthly_budget_usd", "0")]);
-  const aiCapped = Number(aiDay) > 0 || Number(aiMonth) > 0;
+  const aiCapped = cappedDailyUsd(Number(aiDay) || 0) > 0 || Number(aiMonth) > 0;
   add("ai_cap", "Teto de gasto da IA", aiCapped, "recommended", aiCapped ? "Definido: a gestão é avisada aos 80% e a IA para ao chegar no teto." : "Sem teto, um excesso de mensagens só aparece na fatura.", "Configurações → Limites e orçamento");
 
   // errors of the server reported to Sentry (an e-mail when something breaks), besides the log of the server

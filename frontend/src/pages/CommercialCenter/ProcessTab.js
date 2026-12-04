@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import Drawer from "@material-ui/core/Drawer";
 
 import { useAnalytics } from "../../components/analytics/kit";
+import BrandLoader from "../../components/BrandLoader";
 
 // Where each conversation of a consultant stopped in the sales process (opened from Estatísticas → Consultores)
 const mins = (m) => (m === null || m === undefined ? "—" : m < 1 ? "< 1 min" : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`);
@@ -42,7 +43,7 @@ const Leads = ({ consultant, params, onClose }) => {
           <button type="button" onClick={() => setStep("")} style={{ ...pill(step === "" ? "#0f766e" : null), cursor: "pointer", background: step === "" ? "rgba(15,118,110,.1)" : "var(--surface)" }}>Todas ({data?.leads?.length || 0})</button>
           {steps.map(s => <button key={s} type="button" onClick={() => setStep(s)} style={{ ...pill(step === s ? "#0f766e" : null), cursor: "pointer", background: step === s ? "rgba(15,118,110,.1)" : "var(--surface)" }}>{s} ({data.leads.filter(l => l.stoppedAt === s).length})</button>)}
         </div>
-        {!data ? <div style={{ color: "var(--text-2)" }}>Carregando…</div> : !leads.length ? <div style={{ color: "var(--text-2)" }}>Nenhuma conversa analisada no período.</div> : (
+        {!data ? <BrandLoader size={28} /> : !leads.length ? <div style={{ color: "var(--text-2)" }}>Nenhuma conversa analisada no período.</div> : (
           <div style={{ display: "grid", gap: 8 }}>
             {leads.map(l => (
               <button key={l.ticketId} type="button" onClick={() => history.push(`/tickets/${l.ticketId}`)} style={{ textAlign: "left", border: "1px solid var(--line-strong)", borderRadius: 12, padding: 12, background: "var(--surface)", cursor: "pointer", display: "grid", gap: 6, font: "inherit", color: "inherit" }}>

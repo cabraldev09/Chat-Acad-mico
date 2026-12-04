@@ -97,9 +97,14 @@ const createAppTheme = (type, brand = {}) => {
     props: {
       MuiButtonBase: { disableRipple: true },
       MuiPaper: { elevation: 0 },
+      // every spinner of the system (about 100) gets the line of the brand loader: a bit thicker, round ends
+      MuiCircularProgress: { thickness: 4.6 },
     },
 
     overrides: {
+      MuiCircularProgress: {
+        circle: { strokeLinecap: "round" },
+      },
       MuiCssBaseline: {
         "@global": {
           body: {
