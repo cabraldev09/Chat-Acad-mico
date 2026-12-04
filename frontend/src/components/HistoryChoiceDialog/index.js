@@ -9,20 +9,22 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 
 // ESP-016: what a WhatsApp number by QR Code brings from the phone. Asked before anything old is copied (and again by "Trazer histórico"):
-// only the new messages, the conversations of the last 7, 30 or 90 days, or all of them (0 days); and whether the AI reads what is copied. Shows how many
+// only the new messages, the conversations of the last 30 or 90 days, or all of them (0 days); and whether the AI reads what is copied. Shows how many
 // conversations the period has on the phone (when the number is connected) and the estimate of the reading, and the notice about personal data.
 // Used by Conexões and by the setup assistant (step "WhatsApp"). Props: { open, whatsapp: { id, name, ownerId, status, historyMode, ... }, onClose,
 // onSaved(whatsapp) }. `startCopy` (default true): with the number connected, the copy of the chosen days starts at once.
+// the default of a number with no choice, and the shortest period (decision of the owner, 04/12): 30 days, copied by itself on connecting
+export const DEFAULT_HISTORY_DAYS = 30;
+const effectiveDays = (d) => (d > 0 && d < DEFAULT_HISTORY_DAYS ? DEFAULT_HISTORY_DAYS : d);
 export const historyChoiceText = (w) => {
-  if (!w || !w.historyMode) return "Ainda não escolhido";
+  if (!w || !w.historyMode) return `Últimos ${DEFAULT_HISTORY_DAYS} dias (padrão), sem leitura da IA`;
   if (w.historyMode === "none") return "Só mensagens novas";
-  const days = Number(w.historyDays) || 0;
+  const days = effectiveDays(Number(w.historyDays) || 0);
   return `${days ? `Últimos ${days} dias` : "Todo o histórico"}, ${w.historyAiReading ? "a IA lê" : "sem leitura da IA"}`;
 };
 
 const OPTIONS = [
   { value: "none", label: "Só mensagens novas", hint: "Nada do que já está no celular entra no sistema." },
-  { value: "7", label: "Histórico dos últimos 7 dias" },
   { value: "30", label: "Histórico dos últimos 30 dias" },
   { value: "90", label: "Histórico dos últimos 90 dias" },
   { value: "0", label: "Todo o histórico", hint: "Todas as conversas do celular, como no WhatsApp. As antigas ficam como histórico." },
@@ -38,7 +40,8 @@ const HistoryChoiceDialog = ({ open, whatsapp, onClose, onSaved, startCopy = tru
   useEffect(() => {
     if (!open || !whatsapp) return;
     // a number with a choice opens on it; a new number on "only new messages" (nothing old comes in without a decision)
-    setChoice(whatsapp.historyMode === "days" && [0, 7, 30, 90].includes(Number(whatsapp.historyDays)) ? String(whatsapp.historyDays) : "none");
+    // a number opens on its choice; with no choice, on the default of 30 days (what it copies by itself on connecting)
+    setChoice(whatsapp.historyMode === "none" ? "none" : whatsapp.historyMode === "days" ? String(effectiveDays(Number(whatsapp.historyDays) || 0)) : String(DEFAULT_HISTORY_DAYS));
     setAiReading(!!whatsapp.historyAiReading);
     setPreview(null);
   }, [open, whatsapp]);
