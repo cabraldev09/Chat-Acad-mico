@@ -2033,7 +2033,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
           const c: any = await withTimeout(wbot.getContactById(sender), 5000).catch(() => null);
           shown = c ? String(c.pushname || c.name || c.shortName || "").trim() || null : null;
         }
-        await applyReaction(reaction.msgId?.id, reaction.reaction || "", mine, mine ? "me" : sender, shown);
+        const at = Number(reaction.timestamp) > 0 ? new Date(Number(reaction.timestamp) * 1000) : null;
+        await applyReaction(reaction.msgId?.id, reaction.reaction || "", mine, mine ? "me" : sender, shown, at);
       } catch (err) {
         logger.error(err, "Error on whatsapp reaction event");
       }
