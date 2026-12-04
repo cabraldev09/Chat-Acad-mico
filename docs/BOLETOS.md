@@ -125,6 +125,30 @@ rascunho (tudo entra no `contentHash`).
 Segurança do PDF (C-01, C-04, R-01 a R-03):
 
 - O envio usa uma **cópia temporária** do PDF fora de `PUBLIC_DIR`, apagada no fim; o arquivo do boleto fica.
+- **Guarda do PDF** (Parte 4, item 4; critérios 18 e 26): o PDF sai da pasta privada e, portanto, das cópias de segurança seguintes
+  no dia **max(V, último envio, último anexo) + N** (`billet_pdf_retention_days`, padrão 7, de 1 a 60, em Configurações, só o
+  administrador do sistema; dias no fuso da empresa). V é o vencimento lido no PDF; sem ele, o último dia do mês do ciclo. Assim a
+  cobrança de um boleto já vencido some N dias depois de **enviada**, não N dias depois do vencimento antigo. O boleto fica com
+  `purgedAt` e sem `filePath`, e as rotas do PDF (`/billets/items/:id/pdf` e `/messages/:id/billet-pdf`) dão 404. Valor, vencimento e
+  histórico ficam. A limpeza roda a cada rodada da retenção (`workers/DataRetention.ts`, a cada 30 min), não só de madrugada, e
+  escolhe no banco só os boletos que já passaram do dia (`Purge.ts`, `DUE_SQL`), até 500 por rodada.
+  - **Nunca enquanto o boleto espera envio:** envio `na_fila`/`enviando` ou lote `aguardando`/`aprovado`/`enviando`/`pausado` seguram o
+    PDF.
+  - **Teto absoluto (B-2):** seja qual for o vencimento digitado ou lido (2030, um ano errado), o PDF não passa de **último PDF salvo
+    + 60 + N dias** (`pdfSavedAt`, sempre o relógio do servidor; sem ele, a criação do boleto). Um PDF novo numa cobrança antiga tem o
+    prazo normal. Só um envio em andamento (`enviando`, segundos) segura além do teto; a rodada seguinte apaga.
+  - **Junto com o arquivo** sai o RGM lido do PDF (`pdfRgm`, E-2: num boleto bloqueado pode ser de outra pessoa). Valor, vencimento e
+    histórico ficam.
+  - **Depois de apagado (B):** a reimportação recusa o arquivo. O administrador (as rotas de anexo são só dele) pode **reabrir**
+    anexando um PDF novo à cobrança ou à linha do aluno: `purgedAt` volta a nulo e ficam `pdfReopenedBy`/`pdfReopenedAt`; o PDF novo tem
+    prazo próprio. `confirmBillet` continua recusando boleto apagado (410 `ERR_BILLET_PURGED`).
+  - **Arquivo sem boleto (B-3):** a mesma rodada apaga da pasta o arquivo com mais de 24 h, com nome de boleto
+    (`<polo>/<AAAA-MM>/<id>.pdf`, E-3), que nenhum boleto vivo aponta (uma queda entre gravar o arquivo e gravar o caminho). Um arquivo
+    recém-gravado ou com outro nome nunca é tocado.
+  - **Cópia temporária do envio QR (E-1):** as pastas `boleto-qr-*` do diretório temporário com mais de 1 h (de um processo que caiu
+    no meio de um envio) saem na mesma rodada.
+  - **Baixar o prazo** apaga de uma vez, na rodada seguinte, os PDFs que já passaram do novo prazo; a tela avisa e pede confirmação.
+  - O PDF pela conversa (`/messages/:id/billet-pdf`) segue também o polo do boleto para a coordenação (B-4): boleto de outro polo → 404.
 - O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
   assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
   403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.

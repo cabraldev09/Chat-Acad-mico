@@ -3410,6 +3410,30 @@ const postMeta = (id, payload, secret, badSig) => {
       const mine = notices(Number(sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`)));
       assert(mine === 0, "the author was told about their own analysis");
     });
+    await test("the coordination sends an analysis and hands the portal student only to a tutor of the team of its polos (a refused tutor saves nothing)", async () => {
+      const up = (route, bytes, fields, who) => {
+        const f = new FormData();
+        f.append("file", bytes, { filename: "doc.pdf", contentType: "application/pdf" });
+        Object.entries(fields).forEach(([k, v]) => f.append(k, String(v)));
+        return http.post(route, f, { headers: { ...f.getHeaders(), Authorization: `Bearer ${who}` } });
+      };
+      const polo = (await http.post("/polos", { name: "Polo da Coordenação Análise", code: "CAN1", state: "RO" }, auth())).data;
+      for (const [name, email, role] of [["Coordenação Análise", "coord-analise@x.com", "coordenacao"], ["Tutora da Equipe", "tutora-equipe@x.com", "tutor"], ["Tutora de Fora", "tutora-fora@x.com", "tutor"]]) {
+        await http.post("/users", { name, email, password: "senha123", role }, auth());
+      }
+      const idOf = email => Number(sql(`SELECT id FROM Users WHERE email='${email}'`));
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${polo.id}, ${idOf("coord-analise@x.com")}, 'coordenacao', NOW(), NOW()), (${polo.id}, ${idOf("tutora-equipe@x.com")}, 'tutoria', NOW(), NOW())`);
+      const coordTk = (await http.post("/auth/login", { email: "coord-analise@x.com", password: "senha123" })).data.token;
+      // a portal student of the polo, with no enrollment in the CRM (the tutor of the portal is set directly)
+      const st = Number(sql(`INSERT INTO Students (rgm, name, email, poloId, createdAt, updatedAt) VALUES ('880088', 'Aluna Coordenacao Analise', 'aluna.coord.analise@x.com', ${polo.id}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const analyses = () => sql(`SELECT COUNT(*) FROM AcademicAnalyses WHERE studentId=${st}`);
+      const before = analyses();
+      const refused = await up("/analysis/academic", academicPdfJs("880088"), { studentId: st, tutorId: idOf("tutora-fora@x.com") }, coordTk);
+      assert(refused.status === 403, `the coordination handed the student to a tutor of no team of its polos: ${refused.status} ${JSON.stringify(refused.data).slice(0, 200)}`);
+      assert(analyses() === before && !Number(sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE id=${st}`)), "a refused tutor saved the analysis or the tutor");
+      const ok = await up("/analysis/academic", academicPdfJs("880088"), { studentId: st, tutorId: idOf("tutora-equipe@x.com") }, coordTk);
+      assert(ok.status === 201 && Number(sql(`SELECT responsibleUserId FROM Students WHERE id=${st}`)) === idOf("tutora-equipe@x.com"), `the tutor of the team: ${ok.status} ${JSON.stringify(ok.data).slice(0, 200)}`);
+    });
     await test("academic analysis: a cancelled enrollment cannot add subjects nor graduate, and the period is only suggested when the checks disagree", async () => {
       const tk = (await http.post("/auth/login", { email: "tutora-portal@x.com", password: "senha123" })).data.token;
       const f = new FormData();
@@ -8414,6 +8438,9 @@ const postMeta = (id, payload, secret, badSig) => {
       const tut = (await http.post("/users", { name: "Tutora Importação", email: "tutora-import@x.test", password: "senha123", role: "tutor" }, auth())).data;
       assert(tut && tut.id, "tutor");
       const ttok = (await http.post("/auth/login", { email: "tutora-import@x.test", password: "senha123" })).data.token;
+      // the tutor imports only inside her polos (here a single one, which a line with no Polo column takes)
+      const tpolo = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TIMP', 'Polo da Tutora Importação', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${tpolo}, ${tut.id}, 'tutoria', NOW(), NOW())`);
       const prospect = await mkLead("Prospect Importação", "5511955558801");
       const r = await http.post("/tutoria/students/import", { items: [{ name: "Prospect Importação", phone: "5511955558801" }, { name: "Aluno Novo Importação", phone: "5511955558802", rgm: "IMP0001" }] }, asUser(ttok));
       assert(r.status === 200 && r.data.rows[0].status === "error" && /funil/.test(r.data.rows[0].error) && r.data.rows[1].status === "new", `import ${JSON.stringify(r.data).slice(0, 300)}`);

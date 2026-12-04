@@ -171,6 +171,32 @@ describe("Configurações > Boletos dos alunos", () => {
     polos: [{ id: 1, name: "Polo Exemplo", siaaCode: "" }],
   };
 
+  it("G-02: baixar a guarda do PDF avisa na tela e pede confirmação antes de salvar; subir não pede", async () => {
+    const { confirmDialog } = await import("../components/ConfirmDialog");
+    api.get.mockResolvedValue({ data: { ...settings, pdfRetentionDays: 14 } });
+    api.put.mockResolvedValueOnce({ data: { ...settings, pdfRetentionDays: 20 } }).mockResolvedValue({ data: { ...settings, pdfRetentionDays: 7 } });
+    render(<BilletSettings />);
+    const field = await waitFor(() => screen.getByDisplayValue("14"));
+    const saveButton = () => screen.getAllByText("Salvar").map((n) => n.closest("button")).filter((b) => !b.disabled);
+    expect(screen.queryByText(/Prazo menor que o atual/)).toBeNull();
+    fireEvent.change(field, { target: { value: "20" } });
+    expect(screen.queryByText(/Prazo menor que o atual/)).toBeNull();
+    fireEvent.click(saveButton()[0]);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/billet-settings", { pdfRetentionDays: 20 }));
+    expect(confirmDialog).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByDisplayValue("20")).toBeTruthy());
+    api.put.mockClear();
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(screen.getByText(/Prazo menor que o atual \(20 dias\)/)).toBeTruthy();
+    confirmDialog.mockResolvedValueOnce(false);
+    fireEvent.click(saveButton()[0]);
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+    expect(api.put).not.toHaveBeenCalled();
+    fireEvent.click(saveButton()[0]);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/billet-settings", { pdfRetentionDays: 7 }));
+    expect(confirmDialog).toHaveBeenCalledTimes(2);
+  });
+
   it("o termo em rascunho não pode ir para a ficha", async () => {
     api.get.mockResolvedValue({ data: settings });
     render(<BilletSettings />);
