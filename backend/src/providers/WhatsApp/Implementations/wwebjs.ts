@@ -972,9 +972,30 @@ const FORWARDED = { isForwarded: true, forwardingScore: 1 };
 
 // the page lost the helpers of whatsapp-web.js (a reload of WhatsApp Web): nothing reached WhatsApp, so the send is refused
 // (it may be tried again once the watchdog repairs the page), never "uncertain"
-const refuseWithoutHelpers = (err: unknown): never => {
-  if (isMissingHelpers(err)) throw new AppError("ERR_WAPP_NOT_INITIALIZED", 409);
+// and the repair starts right away, instead of waiting for the watchdog
+const refuseWithoutHelpers = (sessionId: number) => (err: unknown): never => {
+  if (isMissingHelpers(err)) {
+    const wbot = clients.get(sessionId);
+    if (wbot) healInjection(sessionId, wbot).catch(() => undefined);
+    throw new AppError("ERR_WAPP_NOT_INITIALIZED", 409);
+  }
   throw err;
+};
+
+// WhatsApp Web reloads its own page now and then (often right after a number is connected). whatsapp-web.js injects its helpers again,
+// but that can stop half way: the page stays CONNECTED with nothing to read or send. A minute and a half after each reload of a ready
+// page the helpers are checked and, when missing, put back (healInjection does nothing when they are there).
+const reloadWatched = new WeakSet<object>();
+const watchReload = (id: number, wbot: Session): void => {
+  const page = wbot.pupPage;
+  if (!page || reloadWatched.has(page)) return;
+  reloadWatched.add(page);
+  page.on("framenavigated", frame => {
+    if (frame.parentFrame() !== null || !readySeen.has(id)) return;
+    setTimeout(() => {
+      if (clients.get(id) === wbot) healInjection(id, wbot).catch(() => undefined);
+    }, 90000).unref?.();
+  });
 };
 
 const sendMessage = async (
@@ -997,7 +1018,7 @@ const sendMessage = async (
     quotedMessageId: quotedMsgSerializedId,
     linkPreview: options?.linkPreview,
     ...(options?.forwarded ? { extra: FORWARDED } : {})
-  } as any).catch(refuseWithoutHelpers);
+  } as any).catch(refuseWithoutHelpers(sessionId));
 
   return convertToProviderMessage(sentMessage);
 };
@@ -1050,7 +1071,7 @@ const sendMedia = async (
   }
 
   if (options?.forwarded) (mediaOptions as any).extra = FORWARDED;
-  const sentMessage = await wbot.sendMessage(to, messageMedia, mediaOptions).catch(refuseWithoutHelpers);
+  const sentMessage = await wbot.sendMessage(to, messageMedia, mediaOptions).catch(refuseWithoutHelpers(sessionId));
   return convertToProviderMessage(sentMessage);
 };
 
@@ -1858,6 +1879,7 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
 
     wbot.on("ready", async () => {
       readySeen.add(whatsapp.id);
+      watchReload(whatsapp.id, wbot);
       clearQrWatcher(whatsapp.id);
       clearReadyTimer(whatsapp.id);
       clearInitTimer(whatsapp.id);
