@@ -33,6 +33,7 @@ import User from "../models/User";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { CampaignStep, MAX_CAMPAIGN_STEPS, cleanSteps, stepsOf } from "../helpers/CampaignText";
 import { legacyInstitutionId } from "../helpers/Institution";
+import { withInstitution } from "../services/CampaignServices/InstitutionOf";
 import { retireCampaignAgentFlow, saveCampaignAgentFlow } from "../services/CampaignServices/AgentFlow";
 
 // message/mediaUrl (the first step) stay filled for older screens and integrations
@@ -267,7 +268,8 @@ export const index = async (_req: Request, res: Response): Promise<Response> => 
   // who created each one (the management sees whose send it is)
   const ids = [...new Set(campaigns.map(c => Number(c.createdById)).filter(Boolean))];
   const names = new Map((ids.length ? await User.findAll({ where: { id: ids }, attributes: ["id", "name"] }) : []).map(u => [u.id, u.name]));
-  return res.json((await withCounters(campaigns)).map((c: any) => ({ ...c, createdByName: names.get(Number(c.createdById)) || null })));
+  const legacyId = await legacyInstitutionId();
+  return res.json((await withCounters(campaigns)).map((c: any) => withInstitution({ ...c, createdByName: names.get(Number(c.createdById)) || null }, legacyId)));
 };
 
 const SHIPPING_STATUS = ["pending", "sending", "uncertain", "sent", "failed", "cancelled"];

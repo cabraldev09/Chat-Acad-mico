@@ -1,10 +1,14 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { CompanyContext } from "../context/Company/CompanyContext";
 import Landing from "../pages/Site/Landing";
+import * as track from "../pages/Site/track";
+
+// the page talks to the API only through track.js: the visits, the clicks and the form are checked here without a network
+vi.mock("../pages/Site/track", () => ({ countVisit: vi.fn(), hit: vi.fn(), sendDemo: vi.fn(() => Promise.resolve({ data: { ok: true } })) }));
 
 const company = { name: "Chat Acadêmico", legalName: "Empresa Teste", supportPhone: "69999990000", supportEmail: "contato@exemplo.com" };
 
@@ -29,7 +33,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "diferenciais", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "perguntas", "comecar"]);
+    expect(ids).toEqual(["inicio", "diferenciais", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "demonstracao", "perguntas", "comecar"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -68,6 +72,31 @@ describe("página pública de vendas (/site)", () => {
     expect(scenes).toHaveLength(4);
     scenes.forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
     expect(dif.querySelector(".sl-strike").getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("o pedido de demonstração vai pelo formulário, com o aceite da privacidade, e a página conta a visita e o clique", async () => {
+    const { container } = page();
+    expect(track.countVisit).toHaveBeenCalled();
+    const form = container.querySelector("#demonstracao form");
+    const field = (name) => form.querySelector(`[name="${name}"]`);
+    // the field hidden from people (robots fill it) is out of sight and out of the keyboard
+    expect(field("website").closest("[aria-hidden='true']")).toBeTruthy();
+    expect(field("website").getAttribute("tabindex")).toBe("-1");
+    fireEvent.change(field("name"), { target: { value: "Ana Souza" } });
+    fireEvent.change(field("institution"), { target: { value: "Faculdade Exemplo" } });
+    fireEvent.change(field("phone"), { target: { value: "69 99999-0000" } });
+    // without the agreement it does not send
+    fireEvent.submit(form);
+    expect(track.sendDemo).not.toHaveBeenCalled();
+    expect(form.textContent).toMatch(/aceite a Política de Privacidade/);
+    expect(form.querySelector('a[href="/privacidade"]')).toBeTruthy();
+    fireEvent.click(field("consent"));
+    fireEvent.submit(form);
+    await waitFor(() => expect(container.querySelector("#demonstracao").textContent).toMatch(/Recebemos o seu pedido/));
+    expect(track.sendDemo).toHaveBeenCalledWith({ name: "Ana Souza", institution: "Faculdade Exemplo", phone: "69 99999-0000", email: "", message: "", consent: true, website: "" });
+    // a click on any "Solicitar demonstração" counts
+    fireEvent.click([...container.querySelectorAll("a")].find((a) => /Solicitar demonstração/.test(a.textContent)));
+    expect(track.hit).toHaveBeenCalledWith("demo_click");
   });
 
   it("os botões de demonstração levam ao contato da empresa, e há o caminho para quem já tem acesso", () => {

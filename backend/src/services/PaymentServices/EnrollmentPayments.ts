@@ -28,6 +28,8 @@ import * as Efi from "./EfiClient";
 import * as Billet from "./EfiBilletClient";
 import LeadTask from "../../models/LeadTask";
 import User from "../../models/User";
+import Polo from "../../models/Polo";
+import { SplitPlan, fallbackPlans, planRepasses } from "../../helpers/FeeSplit";
 import { getPublicUrl } from "../../helpers/PublicUrl";
 import { dayBounds, shiftDays } from "../../helpers/AppTime";
 
@@ -54,16 +56,25 @@ const requireBilletConfig = async (): Promise<Efi.EfiConfig> => {
 
 const ymd = (d: Date): string => d.toISOString().slice(0, 10);
 
-// Who receives the money: the lead's consultant when they registered their Efí account,
-// otherwise the company account (the one that owns the credentials)
-const resolveRecipient = async (lead: Lead, fallbackUserId: number) => {
+// Who receives the money (helpers/FeeSplit): the lead's consultant, when they registered their Efí account, gets the share of Configurações;
+// the lead's polo, when the administration registered its account and share, gets its share; the institution (the account that owns the
+// credentials) keeps the rest
+const resolveRecipient = async (lead: Lead, fallbackUserId: number): Promise<{ userId: number | null; poloId: number | null; plan: SplitPlan }> => {
   const userId = lead.ownerId || fallbackUserId;
   const user = userId ? await User.findByPk(userId, { attributes: ["id", "name", "efiPayeeCode"] }) : null;
   const pct = Math.min(100, Math.max(1, Number(await getSetting("efi_consultant_pct", "100")) || 100));
-  if (user?.efiPayeeCode && /^[A-Za-z0-9]{6,64}$/.test(user.efiPayeeCode.trim())) {
-    return { userId: user.id, code: user.efiPayeeCode.trim(), pct };
-  }
-  return { userId: user?.id || null, code: null as string | null, pct: 0 };
+  const polo = lead.poloId ? await Polo.findByPk(lead.poloId, { attributes: ["id", "efiPayeeCode", "efiSplitPct"] }) : null;
+  const plan = planRepasses({ code: user?.efiPayeeCode, pct }, polo ? { code: polo.efiPayeeCode, pct: polo.efiSplitPct } : null);
+  return { userId: user?.id || null, poloId: plan.poloCode ? polo?.id || null : null, plan };
+};
+
+// what the charge carries to Efí: the shares saved on it when it was made
+const planOf = (payment: Payment): SplitPlan =>
+  planRepasses({ code: payment.recipientCode, pct: Number(payment.splitPct || 0) }, { code: payment.poloCode, pct: Number(payment.poloPct || 0) });
+
+const splitLabel = (payment: Payment): string => {
+  const to = [payment.recipientCode ? "consultor" : "", payment.poloCode ? "polo" : ""].filter(Boolean);
+  return to.length ? ` · repasse ao ${to.join(" e ao ")}` : " · recebe na conta da empresa";
 };
 
 // Enrollment fee that the proposal promised (the last one sent to the candidate, else the last draft), else the default template's fee
@@ -204,10 +215,16 @@ const createBolixPayment = async (
     generateAt,
     expiresAt: new Date(`${dueDate}T23:59:59Z`),
     recipientUserId: recipient.userId,
-    recipientCode: recipient.code,
-    splitPct: recipient.code ? recipient.pct : 0,
+    recipientCode: recipient.plan.consultantCode,
+    splitPct: recipient.plan.consultantCode ? recipient.plan.consultantPct : 0,
+    poloId: recipient.poloId,
+    poloCode: recipient.plan.poloCode,
+    poloPct: recipient.plan.poloPct,
     createdBy: userId
   } as any);
+  if (recipient.plan.capped) {
+    await addActivity(lead.id, userId, "system", `A parte do polo na taxa de matrícula foi reduzida para ${recipient.plan.poloPct}%: somada à do consultor, passaria de 100%. Confira os percentuais em Configurações → Pagamentos.`).catch(() => undefined);
+  }
 
   if (payment.status === "scheduled") {
     await addActivity(
@@ -233,7 +250,7 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
   const secret = await efiWebhookSecret();
   // who pays the Efí fee when the charge is split: 2 = each account in proportion (the default of Efí), 1 = only the company
   const feeMode: 1 | 2 = (await getSetting("efi_fee_mode", "2")) === "1" ? 1 : 2;
-  const params = (repass: { payeeCode: string; percentage: number; feeMode: 1 | 2 } | null) => ({
+  const params = (plan: SplitPlan) => ({
     customId: payment.txid,
     name: lead.name,
     cpf: normalizeCpf(lead.cpf) as string,
@@ -242,22 +259,42 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
     dueDate: payment.dueDate as string,
     description: payment.description || "Taxa de matrícula",
     notificationUrl: secret && getPublicUrl().startsWith("https://") ? `${getPublicUrl()}/webhooks/efi/${secret}/billet` : undefined,
-    repass
+    repass: plan.repasses.length ? { repasses: plan.repasses, feeMode } : null
   });
-  const split = payment.recipientCode ? { payeeCode: payment.recipientCode, percentage: Number(payment.splitPct || 100) * 100, feeMode } : null;
-  let charge: Awaited<ReturnType<typeof Billet.createBolix>>;
-  try {
-    charge = await Billet.createBolix(cfg, params(split));
-  } catch (err) {
-    // Efí refused the data (4xx): when the seller's Wallet ID is the problem (not an Efí account, or the company's own), the
-    // student must still receive the charge. It is issued in the company account and the commission is paid back by hand.
-    // A failure of the network (no status) is not retried: the charge may exist at Efí.
-    const status = Number((err as any)?.data?.efiStatus || 0);
-    if (!split || !(status >= 400 && status < 500)) throw err;
-    logger.warn(`Efí refused the split of payment ${payment.id}, issuing without it: ${(err as Error).message}`);
-    charge = await Billet.createBolix(cfg, params(null));
-    await payment.update({ recipientCode: null, splitPct: 0 });
-    await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID do consultor (${String((err as Error).message).slice(0, 160)}). A cobrança foi gerada na conta da empresa e a comissão fica para repasse manual; confira o Wallet ID em Comissões.`);
+  const first = planOf(payment);
+  let charge: Awaited<ReturnType<typeof Billet.createBolix>> | null = null;
+  let used = first;
+  let refusal: Error | null = null;
+  // Efí refused the data (4xx): when a Wallet ID is the problem (not an Efí account, or the company's own), the student must still receive
+  // the charge. It is tried without the polo, then without the consultant, at last in the company account (helpers/FeeSplit.fallbackPlans);
+  // what did not go by the split is paid back by hand. A failure of the network (no status) is not retried: the charge may exist at Efí.
+  for (const plan of [first, ...fallbackPlans(first)]) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      charge = await Billet.createBolix(cfg, params(plan));
+      used = plan;
+      break;
+    } catch (err) {
+      const status = Number((err as any)?.data?.efiStatus || 0);
+      if (!plan.repasses.length || !(status >= 400 && status < 500)) throw err;
+      refusal = refusal || (err as Error);
+      logger.warn(`Efí refused the split of payment ${payment.id} (${plan.repasses.length} repasses), trying with fewer: ${(err as Error).message}`);
+    }
+  }
+  // the last try has no repasse: when it fails the loop throws, so here there is always a charge
+  if (!charge) throw refusal as Error;
+  if (refusal) {
+    const lostConsultant = !!first.consultantCode && !used.consultantCode;
+    const lostPolo = !!first.poloCode && !used.poloCode;
+    await payment.update({
+      recipientCode: used.consultantCode,
+      splitPct: used.consultantCode ? used.consultantPct : 0,
+      poloCode: used.poloCode,
+      poloPct: used.poloCode ? used.poloPct : 0
+    } as any);
+    const who = [lostConsultant ? "do consultor" : "", lostPolo ? "do polo" : ""].filter(Boolean).join(" e o ");
+    const where = [lostConsultant ? "o do consultor em Comissões" : "", lostPolo ? "o do polo em Configurações → Pagamentos" : ""].filter(Boolean).join(" e ");
+    await addActivity(lead.id, payment.createdBy || null, "system", `A Efí não aceitou o Wallet ID ${who} (${String(refusal.message).slice(0, 160)}). A cobrança foi gerada sem esse repasse, e essa parte fica na conta da empresa para repasse manual; confira ${where}.`);
   }
   await payment.update({
     status: "pending",
@@ -273,7 +310,7 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
     lead.id,
     payment.createdBy || null,
     "system",
-    `Boleto com Pix da taxa de matrícula gerado (${brl(Number(payment.amount))}, vence em ${new Date(`${payment.dueDate}T12:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC" })})${payment.recipientCode ? " · repasse ao consultor" : " · recebe na conta da empresa"}`
+    `Boleto com Pix da taxa de matrícula gerado (${brl(Number(payment.amount))}, vence em ${new Date(`${payment.dueDate}T12:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC" })})${splitLabel(payment)}`
   );
   getIO().emit("lead", { action: "update", lead: await loadLead(lead.id) });
   return payment;

@@ -75,6 +75,8 @@ import Institution from "../models/Institution";
 import ProposalTemplate from "../models/ProposalTemplate";
 import Proposal from "../models/Proposal";
 import Payment from "../models/Payment";
+import DemoRequest from "../models/DemoRequest";
+import SiteStat from "../models/SiteStat";
 import TicketEvent from "../models/TicketEvent";
 import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
@@ -139,6 +141,8 @@ const models = [
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
+  DemoRequest,
+  SiteStat,
   User,
   Contact,
   Ticket,

@@ -125,6 +125,28 @@ Cada um fica ligado à universidade de nome parecido, se ela existir em Universi
 "Taxa de matrícula", "Taxa de certificação" e "Parcela única" (Sim ou Não). A coluna "Instituição" precisa ter o nome igual ao
 cadastrado em Universidades.
 
+## Taxa de matrícula: repasse ao consultor e ao polo
+
+A taxa vira um boleto com Pix da Efí (`EnrollmentPayments.ts`), emitido pela conta da instituição (a das credenciais). No mesmo boleto,
+a Efí divide o valor na hora do pagamento (`helpers/FeeSplit.ts`):
+
+- **Consultor:** a parte de Configurações → Pagamentos ("Parte da taxa que vai ao vendedor"), quando o consultor do lead tem Wallet ID.
+- **Polo:** a parte do polo do lead, quando o administrador informa o Wallet ID e o percentual do polo em Configurações → Pagamentos,
+  bloco "Repasse ao polo". Só o administrador vê e muda: a coordenação edita os seus polos e poderia trocar a conta. O código nunca
+  volta inteiro, nem nas telas de polos.
+- **Instituição:** fica com o restante.
+
+Regras da Efí (dev.efipay.com.br, "Split de pagamento") que o código segue: vários repasses por item, percentual em centésimos
+(2500 = 25%), soma até 100% (acima disso a Efí recusa a cobrança), nada de repasse de 0% e nunca dois repasses para a mesma conta no
+mesmo item. Por isso:
+
+- A soma do vendedor com um polo não passa de 100%: salvar um dos dois acima disso dá `ERR_EFI_SPLIT_OVER_100`. Se mesmo assim a
+  soma passar (percentual mudado por fora), a parte do polo é reduzida no boleto e o lead ganha a anotação.
+- Consultor e polo com a mesma conta viram um repasse só, com a soma.
+- Se a Efí recusar um Wallet ID, a cobrança sai sem o polo, depois sem o consultor e, por fim, sem repasse. A parte que não foi pelo
+  split fica na conta da instituição para repasse manual, e o lead ganha a anotação dizendo qual Wallet ID conferir.
+- Cada cobrança guarda o que foi enviado: `recipientCode`/`splitPct` (consultor) e `poloId`/`poloCode`/`poloPct` (polo).
+
 ## Testes
 
 - `tests/analysis/unit/entry-calendar.test.ts`: turmas, limites dos períodos, parcelas e vencimentos.
