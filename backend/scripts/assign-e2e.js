@@ -626,6 +626,9 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
     });
 
     await test("the tutor brings her students, builds a list only with them and sends only through the Tutoria number", async () => {
+      // the tutor imports only inside her polos (a single one here: a line with no Polo column is of it)
+      const tpolo = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT0', 'Polo da Tânia', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${tpolo}, ${ids.tania}, 'tutoria', NOW(), NOW())`);
       const imp = await http.post("/tutoria/students/import", { items: [{ name: "Importada Um", phone: "69 99999-1001", rgm: "T1001", enrolledAt: "10/02/2026" }, { name: "Sem contato" }] }, as(tania));
       assert(imp.status === 200 && imp.data.created === 1 && imp.data.errors === 1, `import ${imp.status} ${JSON.stringify(imp.data).slice(0, 300)}`);
       const again = await http.post("/tutoria/students/import", { items: [{ name: "Importada Um", rgm: "T1001" }] }, as(tania));
@@ -681,6 +684,27 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the tutor chosen in the filter of the screen (tutorId) obeys the same rule
       const byFilter = await http.post("/tutoria/students/import", { items: [{ name: "Aluna Polo Um", rgm: "RGMT01" }], tutorId: ids.tnorte }, as(coord));
       assert(byFilter.data.errors === 1 && tutorOf("RGMT01") === String(ids.tania), `the filter tutor of polo 2: ${JSON.stringify(byFilter.data)}`);
+      // T-1: a portal student with no polo is judged by the lead it points to and by its tutor: one of polo 2, or one nobody can place, is out
+      const leadP2 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Lead Polo Dois Sem RGM', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Students (rgm, name, email, poloId, leadId, createdAt, updatedAt) VALUES ('RGMT04', 'Portal Polo Dois', 'rgmt04@exemplo.com', NULL, ${leadP2}, NOW(), NOW()), ('RGMT05', 'Portal Sem Ninguem', 'rgmt05@exemplo.com', NULL, NULL, NOW(), NOW())`);
+      sql(`INSERT INTO Students (rgm, name, email, poloId, responsibleUserId, createdAt, updatedAt) VALUES ('RGMT08', 'Portal Do Norte', 'rgmt08@exemplo.com', NULL, ${ids.tnorte}, NOW(), NOW())`);
+      const t1 = await imp(coord, [
+        { name: "Tomado", rgm: "RGMT04", polo: "TUT1", tutor: "tania@x.com" },
+        { name: "Tomado", rgm: "RGMT05", polo: "TUT1", tutor: "tania@x.com" },
+        { name: "Tomado", rgm: "RGMT08", polo: "TUT1", tutor: "tania@x.com" }
+      ]);
+      assert(t1.data.errors === 3 && t1.data.rows.every(x => /Fora dos seus polos/.test(x.error || "")), `T-1: ${JSON.stringify(t1.data.rows)}`);
+      assert(sql(`SELECT string_agg(name || '|' || COALESCE(leadId, 0) || '|' || COALESCE(responsibleUserId, 0), ',' ORDER BY rgm) FROM Students WHERE rgm IN ('RGMT04', 'RGMT05', 'RGMT08')`) === `Portal Polo Dois|${leadP2}|0,Portal Sem Ninguem|0|0,Portal Do Norte|0|${ids.tnorte}`, "a portal student of another polo was taken");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Tomado'`) === "0", "a lead was created for a refused line");
+      // T-5: the preview says the same thing for any record of another polo (a lead of the funnel there is not told apart)
+      sql(`INSERT INTO Leads (name, phone, poloId, source, stageId, isHistorical, createdAt, updatedAt) VALUES ('Funil Polo Dois', '5569911112222', ${p2}, 'CRM', ${stage}, false, NOW(), NOW())`);
+      const t5 = await http.post("/tutoria/students/import", { items: [{ name: "Quem", phone: "69 91111-2222", polo: "TUT1", tutor: "tania@x.com" }, { name: "Quem", rgm: "RGMT02", polo: "TUT1", tutor: "tania@x.com" }], dryRun: true }, as(coord));
+      assert(t5.data.rows.length === 2 && t5.data.rows.every(x => x.error === t5.data.rows[0].error && /Fora dos seus polos/.test(x.error)) && !/funil/i.test(JSON.stringify(t5.data)), `T-5: ${JSON.stringify(t5.data.rows)}`);
+      // T-3: the tutor importing is cut by her polos too: no student without a tutor of another polo, no new student in another polo
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Sem Tutor Polo Dois', 'RGMT07', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW())`);
+      const t3 = await imp(tania, [{ name: "Sem Tutor Polo Dois", rgm: "RGMT07" }, { name: "Novo no Norte", rgm: "RGMT06", polo: "TUT2" }]);
+      assert(t3.data.errors === 2 && t3.data.created === 0 && t3.data.updated === 0, `T-3: ${JSON.stringify(t3.data)}`);
+      assert(tutorOf("RGMT07") === "0" && sql(`SELECT COUNT(*) FROM Leads WHERE rgm='RGMT06'`) === "0", "the tutor took a student of another polo or created one there");
       // the administration changes any student to any tutor
       const a = await imp(admin, [{ name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" }]);
       assert(a.status === 200 && a.data.updated === 1 && tutorOf("RGMT02") === String(ids.tania), `administration: ${JSON.stringify(a.data)}`);

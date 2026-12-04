@@ -1674,6 +1674,50 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(forJoao.seen.some(([, p]) => (p.whatsapp || {}).id === wJ && JSON.stringify(p).includes("QR-SEGREDO")) && !idsOf(forJoao).includes(wG), "the owner's events changed");
       [forA, forNone, forAdmin, forJoao].forEach(x => x.socket.close());
     });
+    await test("the coordination hands a student (portal, ambientação, enrollment) only to a tutor of the team of its polos and moves it only among its polos; the administration has no limit", async () => {
+      const mkP = code => sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('${code}', 'Polo ${code}', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      // polo A and A2 of the coordination (A2 still with no tutor: it lists every tutor as "outside"), polo B of someone else
+      const gA = mkP("G36A"), gA2 = mkP("G36C"), gB = mkP("G36B");
+      const cG = await mkUser("Coordenação G36", "coord-g36@x.com", "coordenacao");
+      const tA = await mkUser("Tutora G36 A", "tutora-g36a@x.com", "tutor");
+      await mkUser("Tutor G36 B", "tutor-g36b@x.com", "tutor");
+      const [idC, idTA, idTB] = ["coord-g36@x.com", "tutora-g36a@x.com", "tutor-g36b@x.com"].map(userId);
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${gA}, ${idC}, 'coordenacao', NOW(), NOW()), (${gA2}, ${idC}, 'coordenacao', NOW(), NOW()), (${gA}, ${idTA}, 'tutoria', NOW(), NOW()), (${gB}, ${idTB}, 'tutoria', NOW(), NOW())`);
+      const inQueueOf = (polo, user) => sql(`SELECT COUNT(*) FROM UserQueues uq JOIN Queues q ON q.id = uq.queueId WHERE q.poloId = ${polo} AND q.role = 'tutoria' AND uq.userId = ${user}`);
+
+      // T-2: Alunos do portal
+      const stu = sql(`INSERT INTO Students (rgm, name, email, poloId, createdAt, updatedAt) VALUES ('G36S1', 'Aluna G36', 'g36s1@exemplo.com', ${gA}, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const respOf = () => sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE id = ${stu}`);
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTB }, as(cG))).status === 403 && respOf() === "0", "the coordination handed a portal student to a tutor of another polo");
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTA }, as(cG))).status === 200 && respOf() === String(idTA), "the coordination could not hand it to a tutor of its team");
+      assert((await http.post("/students", { rgm: "G36S2", name: "Aluno G36 Dois", poloId: Number(gA), responsibleUserId: idTB }, as(cG))).status === 403, "the coordination created a portal student of a tutor of another polo");
+      assert(sql(`SELECT COUNT(*) FROM Students WHERE rgm = 'G36S2'`) === "0", "a refused student was created");
+      assert((await http.post("/students", { rgm: "G36S3", name: "Aluno G36 Tres", poloId: Number(gA), responsibleUserId: idTA }, as(cG))).status === 201, "the coordination could not create a student of a tutor of its team");
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTB }, as(admin))).status === 200 && respOf() === String(idTB), "the administration lost the free choice");
+
+      // T-4: Ambientação (PUT /leads/:id/onboarding)
+      const l1 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluna Ambientacao G36', ${gA}, 'CRM', ${stageWon.id}, false, NOW(), 'pending', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead1 = () => sql(`SELECT CONCAT(poloId, '|', COALESCE(onboardingTutorId, 0)) FROM Leads WHERE id = ${l1}`);
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(cG))).status === 403 && lead1() === `${gA}|0`, "the coordination moved its student to another polo");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gA2), tutorId: idTB }, as(cG))).status === 403 && lead1() === `${gA}|0`, "the coordination handed its student to a tutor of no team of its polos");
+      assert(inQueueOf(gA2, idTB) === "0", "a refused tutor joined the tutoring queue of the polo");
+      assert((await http.put(`/leads/${l1}/onboarding`, { tutorId: idTA }, as(cG))).status === 200 && lead1() === `${gA}|${idTA}`, "the coordination could not choose a tutor of its team");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(tA))).status === 403 && lead1() === `${gA}|${idTA}`, "the tutor moved the student to a polo that is not hers");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(admin))).status === 200 && lead1().startsWith(`${gB}|`), "the administration could not move the student");
+
+      // ③ Matrícula (POST /leads/:id/enroll, here another enrollment of an enrolled student: this environment has no WhatsApp channel)
+      const l2 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluno Matricula G36', ${gA}, 'CRM', ${stageWon.id}, false, NOW(), 'done', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const extra = () => sql(`SELECT COUNT(*) FROM LeadEnrollments WHERE leadId = ${l2}`);
+      const enroll = (who, body) => http.post(`/leads/${l2}/enroll`, { rgm: nextRgm(), additional: true, fee: "exempt", ...body }, as(who));
+      assert((await enroll(cG, { poloId: Number(gB) })).status === 403 && extra() === "0", "the coordination enrolled into another polo");
+      assert((await enroll(cG, { poloId: Number(gA2), tutorId: idTB })).status === 403 && extra() === "0", "the coordination enrolled with a tutor of no team of its polos");
+      assert(inQueueOf(gA2, idTB) === "0", "the coordination put a tutor of another polo into the tutoring queue of its polo");
+      const ok = await enroll(cG, { poloId: Number(gA), tutorId: idTA });
+      assert(ok.status === 200 && extra() === "1", `the coordination could not enroll into its polo with a tutor of its team: ${ok.status} ${JSON.stringify(ok.data).slice(0, 200)}`);
+      // the administration keeps the automatic entry of a tutor of another polo into the polo's tutoring
+      const byAdmin = await enroll(admin, { poloId: Number(gA2), tutorId: idTB });
+      assert(byAdmin.status === 200 && extra() === "2" && inQueueOf(gA2, idTB) === "1", `administration: ${byAdmin.status} ${JSON.stringify(byAdmin.data).slice(0, 200)}`);
+    });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
     // files, never a secret; the import into the same database creates nothing; a course deleted is created again

@@ -17,8 +17,10 @@ import { addActivity } from "../CrmServices/LeadCore";
 // The tutor (or the management for a tutor) brings the students they already follow: each one becomes a student of that tutor in the
 // whole system (Alunos da tutoria, the portal and the next mass messages). A student already of another tutor is not taken without
 // the management. Imported students are "historical": they do not count as new leads or new enrollments in the reports.
-// The coordination (opts.polos = its polos; null for the administration) works only inside its polos: it never touches a student of
-// another polo, never creates one there and never hands a student to a tutor who is not of one of its polos.
+// Whoever is not the administration works only inside their polos (opts.polos: the coordination's polos, or the tutor's; null for the
+// administration): never a student of another polo, never a new one there, and the coordination never hands a student to a tutor who
+// is not of the team of its polos. A student is judged by where they really are: the polo of the lead, of the portal student, of the
+// lead the portal student points to, and their tutor; a record of another polo gets one message only (nothing tells what it is there).
 export interface ImportRow { line: number; status: "new" | "update" | "error"; name: string; error?: string }
 
 const plain = (s: unknown): string => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -39,12 +41,16 @@ export const importTutorStudents = async (
     // the won column of the default funnel (an imported student has no other)
     import("../CrmServices/Pipelines").then(m => m.firstStageOfType(null, "won"))
   ]);
-  // the coordination: its polos and the people of the teams of its polos (the tutors it may hand a student to)
-  const ownPolos = opts.polos || null;
+  // the polos of whoever imports (null: the administration) and the people of the teams of those polos (the tutors the coordination may
+  // hand a student to; a tutor importing is the tutor of every line)
+  const ownPolos = opts.polos ? opts.polos.map(Number) : null;
   const ownPeople = ownPolos
     ? new Set((await PoloMember.findAll({ where: { poloId: { [Op.in]: ownPolos.length ? ownPolos : [0] } } as any, attributes: ["userId"] })).map(m => Number(m.userId)))
     : null;
+  if (ownPeople && !opts.manager && opts.tutorId) ownPeople.add(Number(opts.tutorId));
   const inOwnPolo = (poloId: number | null | undefined) => !ownPolos || (!!poloId && ownPolos.includes(Number(poloId)));
+  // with a single polo, a line without the Polo column is of that polo
+  const onlyPolo = ownPolos && ownPolos.length === 1 ? polos.find(p => p.id === ownPolos[0]) || null : null;
   const courseOf = (v: unknown) => { const k = plain(v); return k ? courses.find(c => plain(c.name) === k) || courses.find(c => plain(c.name).startsWith(k)) || null : null; };
   const poloOf = (v: unknown) => { const k = plain(v); return k ? polos.find(p => plain(p.code) === k || plain(p.name) === k) || polos.find(p => plain(p.name).includes(k) || plain(p.city) === k) || null : null; };
   const tutorOf = (v: unknown) => { const k = plain(v); return k ? tutors.find(t => plain(t.email) === k || plain(t.name) === k) || tutors.find(t => plain(t.name).startsWith(k)) || null : null; };
@@ -72,6 +78,11 @@ export const importTutorStudents = async (
   (byPhoneRows as Lead[]).forEach(l => brPhoneVariants(l.phone || "").forEach(v => { if (!byPhone.has(v)) byPhone.set(v, l); }));
   const byEmail = new Map((byEmailRows as Lead[]).map(l => [l.email, l]));
   const studentOf = new Map((studentRows as Student[]).map(st => [st.rgm, st]));
+  // the lead each portal student points to (a portal student with no polo is of the polo of that lead)
+  const studentLeadIds = [...new Set((studentRows as Student[]).map(st => (st as any).leadId).filter(Boolean))] as number[];
+  const studentLeadOf = new Map(
+    (studentLeadIds.length ? await Lead.findAll({ where: { id: { [Op.in]: studentLeadIds } } as any, attributes: ["id", "poloId", "onboardingTutorId"] }) : []).map(l => [l.id, l])
+  );
   const contactOf = new Map<string, Contact>();
   (contactRows as Contact[]).forEach(c => { if (!contactOf.has(c.number)) contactOf.set(c.number, c); });
   const findLead = (rgm: string | null, phone: string | null, email: string | null): Lead | null =>
@@ -93,27 +104,31 @@ export const importTutorStudents = async (
       tutorId = t.id;
     }
     if (!tutorId) { fail("Escolha o tutor"); continue; }
-    if (ownPeople && !ownPeople.has(Number(tutorId))) { fail("O tutor não é de um polo da sua coordenação"); continue; }
+    if (ownPeople && !ownPeople.has(Number(tutorId))) { fail("O tutor não é da equipe dos seus polos"); continue; }
     const course = courseOf(it.course);
-    const polo = poloOf(it.polo);
-    if (it.polo && !polo) { fail(`Polo "${it.polo}" não encontrado`); continue; }
-    if (polo && !inOwnPolo(polo.id)) { fail("Polo de fora da sua coordenação"); continue; }
+    const named = poloOf(it.polo);
+    if (it.polo && !named) { fail(`Polo "${it.polo}" não encontrado`); continue; }
+    if (named && !inOwnPolo(named.id)) { fail("Polo de fora dos seus polos"); continue; }
+    const polo = named || onlyPolo;
     const existing = findLead(rgm, phone, email);
+    const student = rgm ? studentOf.get(rgm) : undefined;
+    // FIRST where the student really is (before any other check, so a refusal never tells what a record of another polo is): the lead,
+    // the portal student, the lead the portal student points to, and their tutors
+    if (ownPolos) {
+      const studentLead = student && (student as any).leadId ? studentLeadOf.get((student as any).leadId) : undefined;
+      const polosNow = [existing?.poloId, (student as any)?.poloId, studentLead?.poloId].filter(Boolean).map(Number);
+      const tutorsNow = [existing?.onboardingTutorId, student?.responsibleUserId, studentLead?.onboardingTutorId].filter(Boolean).map(Number);
+      const outside = polosNow.some(p => !inOwnPolo(p)) || tutorsNow.some(t => !ownPeople!.has(t)) || (student && !polosNow.length && !tutorsNow.length);
+      if (outside) { fail("Fora dos seus polos: só a administração altera este aluno"); continue; }
+      if (!polosNow.length && !polo) { fail("Informe o polo do aluno (um dos seus polos)"); continue; }
+    }
     // a person of the sales funnel is never made a student by a spreadsheet: the enrollment is confirmed in the CRM (with the RGM)
     if (existing && !existing.enrolledAt) { fail("Está no funil e ainda não é aluno matriculado: a matrícula é confirmada no CRM"); continue; }
     if (existing && existing.onboardingTutorId && existing.onboardingTutorId !== tutorId && !opts.manager) {
       fail("Já é aluno de outro tutor: peça à coordenação para trocar"); continue;
     }
-    const student = rgm ? studentOf.get(rgm) : undefined;
     if (student && student.responsibleUserId && student.responsibleUserId !== tutorId && !opts.manager) {
       fail("No portal, já é aluno de outro tutor: peça à coordenação para trocar"); continue;
-    }
-    // the coordination: the student is of one of its polos (as it is, or by the polo of the line when it has none yet)
-    if (ownPolos) {
-      const poloNow = (existing && existing.poloId) || (student && (student as any).poloId) || null;
-      if (poloNow ? !inOwnPolo(poloNow) || (student && (student as any).poloId && !inOwnPolo((student as any).poloId)) : !polo) {
-        fail(poloNow ? "Aluno de um polo de fora da sua coordenação" : "Informe o polo do aluno (um dos polos da sua coordenação)"); continue;
-      }
     }
     rows.push({ line, status: existing ? "update" : "new", name });
     if (opts.dryRun) continue;
