@@ -5,7 +5,7 @@ import AppError from "../errors/AppError";
 // What an API v1 token may do. Each route asks for one scope (middleware/apiScope). "*" = everything (only the legacy tokens).
 export const API_SCOPES = {
   "leads:read": "Ler leads",
-  "leads:write": "Criar leads",
+  "leads:write": "Criar e alterar leads (campos, responsável, etapa, lote)",
   "contacts:read": "Ler contatos",
   "contacts:write": "Criar e atualizar contatos",
   "tickets:read": "Ler conversas (sem o texto)",
@@ -13,7 +13,12 @@ export const API_SCOPES = {
   "indicators:read": "Ler indicadores consolidados",
   "messages:send": "Enviar mensagens",
   "readings:work": "Fazer as leituras de conversas (texto com os dados pessoais escondidos)",
-  "insights:write": "Gravar avisos e recomendações para a gestão (sem dados de pessoas)"
+  "insights:write": "Gravar avisos e recomendações para a gestão (sem dados de pessoas)",
+  "tasks:read": "Ler as tarefas dos leads",
+  "tasks:write": "Criar e concluir tarefas dos leads",
+  "notes:read": "Ler as anotações dos leads",
+  "notes:write": "Escrever anotações nos leads",
+  "events:read": "Ler o registro de mudanças dos leads (etapa, responsável e campos)"
 } as const;
 export type ApiScope = keyof typeof API_SCOPES;
 export const FULL_ACCESS = "*";

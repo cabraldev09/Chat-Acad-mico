@@ -181,6 +181,7 @@ r.get("/webhooks-config/events", isAuth, isSystemAdmin, Webhook.events);
 r.get("/webhooks-config", isAuth, isSystemAdmin, Webhook.index);
 r.post("/webhooks-config", isAuth, isSystemAdmin, Webhook.store);
 r.put("/webhooks-config/:id", isAuth, isSystemAdmin, Webhook.update);
+r.post("/webhooks-config/:id/resume", isAuth, isSystemAdmin, Webhook.resume);
 r.delete("/webhooks-config/:id", isAuth, isSystemAdmin, Webhook.remove);
 r.post("/webhooks-config/:id/test", isAuth, isSystemAdmin, Webhook.test);
 // the recommendations of the OpenBot (written through POST /api/v1/insights): only the administrator dismisses them
