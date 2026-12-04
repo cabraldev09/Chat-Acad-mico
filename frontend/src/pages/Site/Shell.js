@@ -29,6 +29,7 @@ export const css = `
 .st-btn.sm{padding:9px 16px;font-size:14px}
 @media(max-width:860px){.st-links{display:none}.st-nav{gap:12px}}
 @media(max-width:480px){.st-nav .st-btn.s{display:none}}
+@media(max-width:430px){.st-head{padding:10px}.st-nav{padding:0 6px 0 14px;gap:8px}.st-brand{font-size:16px;white-space:nowrap}.st-nav .st-btn.p.sm{padding:8px 12px;font-size:13px}}
 .st-foot{background:#06202b;color:#c6d1e0;margin-top:96px;padding:56px 0 36px;font-size:14.5px}
 .st-foot a{text-decoration:none}.st-foot a:hover{color:#fff}
 .st-fgrid{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:40px}
@@ -83,6 +84,7 @@ const SiteShell = ({ children, overHero = false }) => {
       <div className="st-wrap st-nav">
         <Link to="/site" className="st-brand"><Mark />{SITE.name}</Link>
         <nav className="st-links" aria-label="Principal">
+          <a href="/site#diferenciais">Diferenciais</a>
           <a href="/site#recursos">Recursos</a>
           <a href="/site#como-funciona">Como funciona</a>
           <a href="/site#seguranca">Segurança</a>
@@ -104,6 +106,7 @@ const SiteShell = ({ children, overHero = false }) => {
           <div>
             <h4>Produto</h4>
             <ul>
+              <li><a href="/site#diferenciais">Diferenciais</a></li>
               <li><a href="/site#recursos">Recursos</a></li>
               <li><a href="/site#como-funciona">Como funciona</a></li>
               <li><a href="/site#perguntas">Perguntas frequentes</a></li>
