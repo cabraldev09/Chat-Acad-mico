@@ -13,6 +13,8 @@ import { stepsOf } from "../helpers/CampaignText";
 import { checkCampaignSend, countCampaignSend } from "../services/SafetyServices/SendGuard";
 import { deliverStep, usesTemplate } from "../services/CampaignServices/Deliver";
 import { ensureShippings } from "../services/CampaignServices/Shippings";
+import * as Sentry from "@sentry/node";
+import { beat } from "../helpers/WorkerBeat";
 
 interface RunState {
   nextAt: number;
@@ -259,8 +261,10 @@ const tick = async (): Promise<void> => {
       // eslint-disable-next-line no-await-in-loop
       await Promise.all(running.slice(i, i + PARALLEL).map(processCampaign));
     }
+    beat("campanhas", 3000);
   } catch (err) {
     logger.error(`Campaign tick error: ${err}`);
+    Sentry.captureException(err);
   } finally {
     ticking = false;
   }
