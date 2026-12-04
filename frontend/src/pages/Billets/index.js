@@ -1,0 +1,515 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useHistory, useLocation } from "react-router-dom";
+import { toast } from "react-toastify";
+import {
+  Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, TextField, Typography, makeStyles, useMediaQuery,
+} from "@material-ui/core";
+
+import MainContainer from "../../components/MainContainer";
+import MainHeader from "../../components/MainHeader";
+import Title from "../../components/Title";
+import { EmptyState, ErrorState } from "../../components/ui";
+import { confirmDialog, promptDialog } from "../../components/ConfirmDialog";
+import api from "../../services/api";
+import toastError from "../../errors/toastError";
+import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
+import { appTz } from "../../utils/appTime";
+
+// Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
+// importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
+// só lê o próprio polo. O envio aos alunos (Parte 3) não existe nesta versão: um lote aprovado fica esperando.
+const useStyles = makeStyles((theme) => ({
+  body: { padding: theme.spacing(2), display: "grid", gap: theme.spacing(2), minWidth: 0, overflowY: "auto", flex: 1 },
+  card: { borderRadius: 16, padding: theme.spacing(2), display: "grid", gap: theme.spacing(1.25), minWidth: 0 },
+  row: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" },
+  hint: { fontSize: 12.5, color: theme.palette.text.secondary },
+  h: { fontWeight: 700, fontSize: 15 },
+  stats: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" },
+  stat: { borderRadius: 12, padding: "8px 12px", border: "1px solid rgba(127,140,160,.3)" },
+  statN: { fontWeight: 700, fontSize: 20, fontVariantNumeric: "tabular-nums" },
+  tableWrap: { overflowX: "auto", minWidth: 0 },
+  table: { width: "100%", borderCollapse: "collapse", fontSize: 13.5 },
+  cell: { padding: "6px 8px", borderTop: "1px solid rgba(127,140,160,.25)", textAlign: "left", verticalAlign: "top" },
+  num: { padding: "6px 8px", borderTop: "1px solid rgba(127,140,160,.25)", textAlign: "right", fontVariantNumeric: "tabular-nums", verticalAlign: "top", whiteSpace: "nowrap" },
+  field: { minWidth: 160 },
+}));
+
+const brl = (c) => `R$ ${(Number(c || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const brDate = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(String(iso || "")) ? String(iso).slice(0, 10).split("-").reverse().join("/") : "-");
+const when = (v) => (v ? new Date(v).toLocaleString("pt-BR", { timeZone: appTz(), dateStyle: "short", timeStyle: "short" }) : "-");
+const thisMonth = () => new Date().toLocaleDateString("sv-SE", { timeZone: appTz() }).slice(0, 7);
+const CHECK = { ok: "Conferido", conferir: "Conferir", bloqueado: "Bloqueado", sem_boleto: "Sem boleto" };
+const NO_BILLET = { nao_existem_boletos: "Não existem boletos no SIAA", acordo_sem_2a_via: "Acordo sem 2ª via", outro: "Outro" };
+const STATUS = { rascunho: "Rascunho", aguardando: "Aguardando aprovação", aprovado: "Aprovado", recusado: "Recusado", enviando: "Enviando", concluido: "Concluído", cancelado: "Cancelado", pausado: "Pausado" };
+const KIND = { mensal: "Mensalidade", cobranca: "Em aberto", lembrete: "Lembrete" };
+const EVENT = { criado: "Criado", enviado_para_aprovacao: "Enviado para aprovação", aprovado: "Aprovado", recusado: "Recusado", voltou_para_rascunho: "Voltou para rascunho", cancelado: "Cancelado", boleto_retirado: "Aluno retirado" };
+const CHUNK = 40;
+
+
+const openPdf = async (id) => {
+  // the window opens before the wait (a blocked popup otherwise); the PDF comes with the login, never by a public link
+  const w = window.open("", "_blank");
+  try {
+    const { data } = await api.get(`/billets/items/${id}/pdf`, { responseType: "blob" });
+    const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+    if (w) w.location.href = url; else window.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { if (w) w.close(); toastError(e); }
+};
+
+const Stat = ({ label, value, classes }) => (
+  <div className={classes.stat}><div className={classes.statN}>{value}</div><div className={classes.hint}>{label}</div></div>
+);
+
+// confirm or correct the three fields of a PDF by hand
+const FieldsDialog = ({ open, title, initial, withRgm, onClose, onSave }) => {
+  const [v, setV] = useState(initial);
+  useEffect(() => { if (open) setV(initial); }, [open, initial]);
+  const cents = Math.round(Number(String(v.amount || "").replace(/\./g, "").replace(",", ".")) * 100);
+  const ok = cents > 0 && /^\d{4}-\d{2}-\d{2}$/.test(v.dueDate || "") && (!withRgm || String(v.rgm || "").trim());
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent style={{ display: "grid", gap: 12 }}>
+        {withRgm && <TextField variant="outlined" size="small" label="RGM" value={v.rgm || ""} onChange={(e) => { const x = e.target.value; setV((c) => ({ ...c, rgm: x })); }} />}
+        <TextField variant="outlined" size="small" label="Valor (R$)" placeholder="199,00" value={v.amount || ""} onChange={(e) => { const x = e.target.value; setV((c) => ({ ...c, amount: x })); }} />
+        <TextField variant="outlined" size="small" type="date" label="Vencimento" InputLabelProps={{ shrink: true }} value={v.dueDate || ""} onChange={(e) => { const x = e.target.value; setV((c) => ({ ...c, dueDate: x })); }} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>Cancelar</Button>
+        <Button color="primary" variant="contained" disabled={!ok} onClick={() => onSave({ rgm: withRgm ? String(v.rgm).trim() : undefined, amountCents: cents, dueDate: v.dueDate })}>Salvar</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+const BatchDialog = ({ id, me, onClose, onChanged }) => {
+  const classes = useStyles();
+  const [b, setB] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    api.get(`/billets/batches/${id}`).then(({ data }) => setB(data)).catch((e) => { toastError(e); setFailed(true); });
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
+  const act = async (fn, ok) => {
+    setBusy(true);
+    try { await fn(); if (ok) toast.success(ok); load(); onChanged(); } catch (e) { toastError(e); load(); } finally { setBusy(false); }
+  };
+  const s = (b && b.summary) || {};
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
+      <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
+      <DialogContent dividers style={{ display: "grid", gap: 14 }}>
+        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <Typography className={classes.hint}>Carregando...</Typography> : (
+          <>
+            <div className={classes.row}>
+              <Chip size="small" label={STATUS[b.status] || b.status} color={b.status === "aprovado" ? "primary" : "default"} />
+              {b.scheduledFor && <span className={classes.hint}>Envio previsto: {when(b.scheduledFor)} (o envio ainda não existe nesta versão)</span>}
+            </div>
+            <div className={classes.stats}>
+              <Stat classes={classes} label="Alunos no envio" value={s.students || 0} />
+              <Stat classes={classes} label="Total" value={brl(s.totalCents)} />
+              <Stat classes={classes} label="WhatsApp" value={s.whatsapp || 0} />
+              <Stat classes={classes} label="Confirmar o número antes" value={s.confirmacao || 0} />
+              <Stat classes={classes} label="E-mail" value={s.email || 0} />
+              <Stat classes={classes} label="Ficam de fora" value={s.leftOut || 0} />
+            </div>
+            <div className={classes.hint}>
+              Modelo: {b.templateName || "nenhum modelo dos boletos salvo"}{s.officialNumber === false ? " · o polo não tem número oficial (WhatsApp da Meta)" : ""}{s.mailConfigured === false ? " · o e-mail do sistema não está configurado" : ""}
+            </div>
+            {b.decisionNote && <div className={classes.hint}>Motivo da recusa: {b.decisionNote}</div>}
+            {b.sample && b.sample.length > 0 && (
+              <div style={{ display: "grid", gap: 6 }}>
+                <div className={classes.h}>Como a mensagem fica (amostra)</div>
+                {b.sample.map((x, i) => <Paper key={i} variant="outlined" style={{ padding: 10, fontSize: 13.5, whiteSpace: "pre-wrap" }}>{x.text || "(modelo sem texto)"}<div className={classes.hint}>{x.channels.join(" e ")}</div></Paper>)}
+              </div>
+            )}
+            <div className={classes.tableWrap}>
+              <table className={classes.table}>
+                <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.num}>Valor</th><th className={classes.cell}>Vencimento</th><th className={classes.cell}>Por onde</th>{me.admin && b.status === "rascunho" && <th className={classes.cell} />}</tr></thead>
+                <tbody>
+                  {b.items.map((it) => (
+                    <tr key={it.billetId}>
+                      <td className={classes.cell}>{it.name || "-"}</td>
+                      <td className={classes.num}>{brl(it.amountCents)}</td>
+                      <td className={classes.cell}>{brDate(it.dueDate)}</td>
+                      <td className={classes.cell}>{[it.whatsapp === "whatsapp" ? "WhatsApp" : it.whatsapp === "confirmacao" ? "WhatsApp (confirmar o número)" : null, it.email ? "E-mail" : null].filter(Boolean).join(" e ") || <span className={classes.hint}>De fora: {it.reason || "sem canal"}</span>}</td>
+                      {me.admin && b.status === "rascunho" && (
+                        <td className={classes.cell}><Button size="small" disabled={busy} onClick={() => act(() => api.delete(`/billets/batches/${b.id}/items/${it.billetId}`), "Aluno retirado do lote.")}>Retirar</Button></td>
+                      )}
+                    </tr>
+                  ))}
+                  {b.items.length === 0 && <tr><td className={classes.cell} colSpan={5}>Nenhum boleto no lote.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ display: "grid", gap: 4 }}>
+              <div className={classes.h}>Histórico</div>
+              {b.history.map((h, i) => <div key={i} className={classes.hint}>{when(h.at)} · {EVENT[h.action] || h.action}{h.by ? ` · ${h.by}` : ""}{h.note ? ` · ${h.note}` : ""}</div>)}
+            </div>
+          </>
+        )}
+      </DialogContent>
+      <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
+        {b && me.admin && b.status === "rascunho" && (
+          <Button color="primary" variant="contained" disabled={busy || !b.items.length} onClick={async () => {
+            if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}. Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
+          }}>Enviar para aprovação</Button>
+        )}
+        {b && me.approver && b.status === "aguardando" && (
+          <>
+            <Button color="primary" variant="contained" disabled={busy} onClick={async () => {
+              if (await confirmDialog({ title: "Aprovar o lote?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}.`, confirmText: "Aprovar" })) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: true }), "Lote aprovado.");
+            }}>Aprovar</Button>
+            <Button disabled={busy} onClick={async () => {
+              const note = await promptDialog({ title: "Recusar o lote?", label: "Motivo (sem dados de alunos)", required: true, multiline: true, confirmText: "Recusar" });
+              if (note !== null) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: false, note }), "Lote recusado.");
+            }}>Recusar</Button>
+          </>
+        )}
+        {b && me.admin && ["rascunho", "aguardando", "aprovado", "recusado"].includes(b.status) && (
+          <Button disabled={busy} onClick={async () => {
+            const note = await promptDialog({ title: "Cancelar o lote?", label: "Motivo (opcional)", confirmText: "Cancelar o lote", cancelText: "Voltar" });
+            if (note !== null) act(() => api.post(`/billets/batches/${b.id}/cancel`, { note }), "Lote cancelado.");
+          }}>Cancelar lote</Button>
+        )}
+        <Button onClick={onClose}>Fechar</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+const Billets = () => {
+  const classes = useStyles();
+  const history = useHistory();
+  const { search } = useLocation();
+  const narrow = useMediaQuery("(max-width:599.95px)", { noSsr: true });
+  const [ov, setOv] = useState(null);
+  const [ovFailed, setOvFailed] = useState(false);
+  const [month, setMonth] = useState(thisMonth());
+  const [poloId, setPoloId] = useState("");
+  const [view, setView] = useState(null);
+  const [viewFailed, setViewFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [fields, setFields] = useState(null);
+  const [noBillet, setNoBillet] = useState(null);
+  const [batchId, setBatchId] = useState(() => Number(new URLSearchParams(search).get("lote")) || null);
+  const relationRef = useRef(null);
+  const studentPdfRef = useRef(null);
+  const studentTarget = useRef(null);
+  const pdfRef = useRef(null);
+  const chargePdfRef = useRef(null);
+  const chargeTarget = useRef(null);
+
+  const loadOverview = useCallback(() => {
+    setOvFailed(false);
+    api.get("/billets").then(({ data }) => {
+      setOv(data);
+      setPoloId((cur) => cur || (data.polos[0] ? String(data.polos[0].id) : ""));
+    }).catch((e) => {
+      const st = e.response && e.response.status;
+      // off (404) or not for this person (403): a notice on the page, not an error
+      if (st === 404) setOvFailed("off");
+      else if (st === 403) setOvFailed("denied");
+      else { toastError(e); setOvFailed(true); }
+    });
+  }, []);
+  useEffect(() => { loadOverview(); }, [loadOverview]);
+
+  const loadCycle = useCallback(() => {
+    if (!poloId || !/^\d{4}-\d{2}$/.test(month)) return;
+    setViewFailed(false);
+    api.get(`/billets/cycles/${month}/${poloId}`).then(({ data }) => setView(data)).catch((e) => { toastError(e); setViewFailed(true); });
+  }, [month, poloId]);
+  useEffect(() => { setView(null); loadCycle(); }, [loadCycle]);
+
+  const refresh = () => { loadCycle(); loadOverview(); };
+  const run = async (fn, ok) => {
+    setBusy(true);
+    try { await fn(); if (ok) toast.success(ok); refresh(); } catch (e) { toastError(e); } finally { setBusy(false); setProgress(""); }
+  };
+  const base = `/billets/cycles/${month}/${poloId}`;
+
+  // the relation of the SIAA, read in the browser by the reader module (only JSON goes); a copy asks before replacing
+  const onRelation = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || !readRelation) return;
+    const polo = (ov.polos || []).find((p) => String(p.id) === String(poloId));
+    let payload;
+    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
+    if (!payload) return;
+    run(async () => {
+      let data;
+      try { data = await sendRelation(month, poloId, payload); } catch (err) {
+        const code = err.response && err.response.data && err.response.data.error;
+        if (code !== "ERR_BILLET_IMPORT_REPEATED") throw err;
+        if (!(await confirmDialog({ title: "Esta relação já foi importada neste mês.", message: "Substituir a importação anterior? Fica registrado quem substituiu.", confirmText: "Substituir" }))) return;
+        data = await sendRelation(month, poloId, payload, true);
+      }
+      toast.info(relationSummary(data), { autoClose: 12000 });
+    });
+  };
+  const onStudentPdf = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || !studentTarget.current) return;
+    const form = new FormData();
+    form.append("files", file, file.name);
+    run(async () => {
+      const { data } = await api.post(`${base}/students/${studentTarget.current}/pdf`, form);
+      toast.info(`PDF anexado: ${CHECK[data.check] || data.check}${data.reason ? ` (${data.reason})` : ""}.`);
+    });
+  };
+  const exportCsv = () => {
+    const rows = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento"]];
+    view.students.forEach((st) => {
+      const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
+      rows.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
+        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : ""]);
+    });
+    const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `boletos-${month}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const onPdfs = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length) return;
+    run(async () => {
+      const total = { accepted: 0, refused: [], byStatus: { ok: 0, conferir: 0, bloqueado: 0 } };
+      for (let i = 0; i < files.length; i += CHUNK) {
+        setProgress(`Enviando ${Math.min(i + CHUNK, files.length)} de ${files.length}...`);
+        const form = new FormData();
+        files.slice(i, i + CHUNK).forEach((f) => form.append("files", f, f.name));
+        // eslint-disable-next-line no-await-in-loop
+        const { data } = await api.post(`${base}/pdfs`, form);
+        total.accepted += data.accepted;
+        total.refused.push(...data.refused);
+        Object.keys(total.byStatus).forEach((k) => { total.byStatus[k] += data.byStatus[k] || 0; });
+      }
+      toast.success(`${total.accepted} PDF(s) importado(s): ${total.byStatus.ok} conferido(s), ${total.byStatus.conferir} para conferir, ${total.byStatus.bloqueado} bloqueado(s).`);
+      if (total.refused.length) toast.warn(`${total.refused.length} arquivo(s) recusado(s): ${total.refused.slice(0, 3).map((r) => `${r.file} (${r.reason})`).join("; ")}${total.refused.length > 3 ? "..." : ""}`, { autoClose: 12000 });
+    });
+  };
+  const onChargePdf = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file || !chargeTarget.current) return;
+    const form = new FormData();
+    form.append("files", file, file.name);
+    run(() => api.post(`/billets/items/${chargeTarget.current}/pdf`, form), "PDF anexado.");
+  };
+  const adjust = async (st) => {
+    const choice = await promptDialog({ title: `Ajustar ${st.name}`, label: "Motivo (mínimo 5 letras)", required: true, confirmText: st.active ? "Não conta como ativo" : "Conta como ativo" });
+    if (choice === null) return;
+    run(() => api.put(`/billets/students/${st.id}/active`, { active: !st.active, note: choice }), "Ajuste salvo.");
+  };
+  const optIn = async (st) => {
+    if (st.optIn) {
+      if (await confirmDialog({ title: `Retirar o opt-in de ${st.name}?`, message: "O aluno deixa de receber os boletos por WhatsApp. A data fica registrada.", confirmText: "Retirar" })) run(() => api.put(`/billets/students/${st.id}/opt-in`, { revoke: true }), "Opt-in retirado.");
+      return;
+    }
+    const note = await promptDialog({ title: `Registrar o opt-in de ${st.name}`, label: "Como o aluno aceitou (ex.: pediu por escrito no atendimento)", required: true, multiline: true, confirmText: "Registrar" });
+    if (note !== null) run(() => api.put(`/billets/students/${st.id}/opt-in`, { source: "admin", note }), "Opt-in registrado.");
+  };
+  const createBatch = async (kind) => {
+    setBusy(true);
+    try { const { data } = await api.post(`${base}/batches`, { kind }); setBatchId(data.id); refresh(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+  const closeBatch = () => { setBatchId(null); if (new URLSearchParams(search).get("lote")) history.replace("/boletos"); };
+
+  if (ovFailed === "off") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="A área de boletos está desligada." text="O administrador liga em Configurações > Boletos dos alunos." /></div></MainContainer>;
+  if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="Os boletos são da administração." text="A coordenação vê os do próprio polo; quem aprova os lotes também entra aqui." /></div></MainContainer>;
+  if (ovFailed) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><ErrorState title="Não foi possível abrir os boletos." onRetry={loadOverview} /></div></MainContainer>;
+  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><Typography className={classes.hint}>Carregando...</Typography></div></MainContainer>;
+
+  const me = ov.me || {};
+  const c = (view && view.counts) || {};
+  const billetOf = (sid) => (view && view.billets.find((x) => x.studentId === sid && x.kind === "mensal")) || null;
+  const chargeOf = (sid) => (view && view.billets.find((x) => x.studentId === sid && x.kind === "cobranca")) || null;
+  const loose = view && view.billets ? view.billets.filter((x) => x.kind === "mensal" && (x.check !== "ok" || !x.studentId)) : [];
+  const nameOf = (sid) => (view && view.students.find((x) => x.id === sid) || {}).name || "-";
+  const otherBatches = (ov.batches || []).filter((x) => !(x.month === month && String(x.poloId) === String(poloId)));
+
+  return (
+    <MainContainer>
+      <MainHeader>
+        <Title>Boletos</Title>
+        <div className={classes.row}>
+          <TextField variant="outlined" size="small" type="month" label="Mês" InputLabelProps={{ shrink: true }} value={month} onChange={(e) => setMonth(e.target.value)} className={classes.field} />
+          <TextField variant="outlined" size="small" select label="Polo" value={poloId} onChange={(e) => setPoloId(e.target.value)} className={classes.field} style={{ minWidth: narrow ? 160 : 220 }}>
+            {ov.polos.map((p) => <MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>)}
+          </TextField>
+        </div>
+      </MainHeader>
+      <div className={classes.body}>
+        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
+          <>
+            {me.admin && (
+              <Paper variant="outlined" className={classes.card}>
+                <div className={classes.h}>Importar</div>
+                <div className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</div>
+                {!readRelation && <div className={classes.hint}>A leitura da planilha do SIAA chega na próxima entrega. Até lá, a situação dos alunos não é importada por esta tela.</div>}
+                <div className={classes.row}>
+                  <Button variant="outlined" disabled={busy || !readRelation} onClick={() => relationRef.current && relationRef.current.click()}>Relação do SIAA</Button>
+                  <Button variant="outlined" disabled={busy} onClick={() => pdfRef.current && pdfRef.current.click()}>PDFs dos boletos</Button>
+                  <Button color="primary" variant="contained" disabled={busy || !view || !view.cycle} onClick={() => createBatch("mensal")}>Montar lote do mês</Button>
+                  <Button disabled={busy || !view || !view.cycle || !c.cobrancas} onClick={() => createBatch("cobranca")}>Montar lote dos em aberto</Button>
+                  {progress && <span className={classes.hint}>{progress}</span>}
+                </div>
+                <input ref={relationRef} type="file" accept=".xlsx,.xlsm,.xls" hidden onChange={onRelation} />
+                <input ref={studentPdfRef} type="file" accept=".pdf,application/pdf" hidden onChange={onStudentPdf} />
+                <input ref={pdfRef} type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple hidden onChange={onPdfs} />
+                <input ref={chargePdfRef} type="file" accept=".pdf,application/pdf" hidden onChange={onChargePdf} />
+              </Paper>
+            )}
+
+            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <Typography className={classes.hint}>Carregando...</Typography> : !view.cycle ? (
+              <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
+            ) : (
+              <>
+                <div className={classes.stats}>
+                  <Stat classes={classes} label="Alunos ativos" value={`${c.active} de ${c.students}`} />
+                  <Stat classes={classes} label="Boletos conferidos" value={c.ok} />
+                  <Stat classes={classes} label="Para conferir" value={c.conferir} />
+                  <Stat classes={classes} label="Bloqueados" value={c.bloqueado} />
+                  <Stat classes={classes} label="Ativos sem boleto" value={c.semBoleto} />
+                  <Stat classes={classes} label="Sem contato" value={c.semContato} />
+                  <Stat classes={classes} label="Sem situação no mês" value={c.semSituacao} />
+                  <Stat classes={classes} label="Total conferido" value={brl(c.totalCents)} />
+                </div>
+                <div className={classes.row}>
+                  <span className={classes.hint}>Relação do SIAA importada em {when(view.cycle.statusImportedAt)}.</span>
+                  {view.students.length > 0 && <Button size="small" onClick={exportCsv}>Exportar CSV</Button>}
+                </div>
+
+                {view.batches && view.batches.length > 0 && (
+                  <Paper variant="outlined" className={classes.card}>
+                    <div className={classes.h}>Lotes deste mês</div>
+                    {view.batches.map((x) => (
+                      <div key={x.id} className={classes.row}>
+                        <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
+                        <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                      </div>
+                    ))}
+                  </Paper>
+                )}
+
+                {loose.length > 0 && (
+                  <Paper variant="outlined" className={classes.card}>
+                    <div className={classes.h}>PDFs para conferir ({loose.length})</div>
+                    <div className={classes.hint}>Confira o PDF e corrija o RGM, o valor ou o vencimento. Um PDF bloqueado (duplicado, de outro polo ou de outro aluno) só pode ser removido.</div>
+                    <div className={classes.tableWrap}>
+                      <table className={classes.table}>
+                        <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>RGM lido</th><th className={classes.num}>Valor</th><th className={classes.cell}>Vencimento</th><th className={classes.cell}>Situação</th><th className={classes.cell} /></tr></thead>
+                        <tbody>{loose.map((x) => (
+                          <tr key={x.id}>
+                            <td className={classes.cell}>{x.studentId ? nameOf(x.studentId) : "-"}</td>
+                            <td className={classes.cell}>{x.rgm || "-"}</td>
+                            <td className={classes.num}>{x.amountCents ? brl(x.amountCents) : "-"}</td>
+                            <td className={classes.cell}>{brDate(x.dueDate)}</td>
+                            <td className={classes.cell}>{CHECK[x.check] || x.check}{x.reason ? `: ${x.reason}` : ""}</td>
+                            <td className={classes.cell} style={{ whiteSpace: "nowrap" }}>
+                              {x.hasPdf && <Button size="small" onClick={() => openPdf(x.id)}>PDF</Button>}
+                              {me.admin && x.check !== "bloqueado" && <Button size="small" disabled={busy} onClick={() => setFields({ id: x.id, withRgm: true, initial: { rgm: x.rgm || "", amount: x.amountCents ? (x.amountCents / 100).toFixed(2).replace(".", ",") : "", dueDate: x.dueDate || "" } })}>Conferir</Button>}
+                              {me.admin && <Button size="small" disabled={busy} onClick={async () => { if (await confirmDialog({ title: "Remover este PDF?", message: "O arquivo é apagado. Para trocar, importe o PDF certo depois.", confirmText: "Remover" })) run(() => api.delete(`/billets/items/${x.id}`), "PDF removido."); }}>Remover</Button>}
+                            </td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                  </Paper>
+                )}
+
+                <Paper variant="outlined" className={classes.card}>
+                  <div className={classes.h}>Alunos do polo ({view.students.length})</div>
+                  {view.students.length === 0 ? <div className={classes.hint}>Nenhum aluno cadastrado neste polo.</div> : (
+                    <div className={classes.tableWrap}>
+                      <table className={classes.table}>
+                        <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>Situação (SIAA)</th><th className={classes.cell}>Ativo</th><th className={classes.cell}>Contato</th><th className={classes.cell}>Opt-in</th><th className={classes.cell}>Boleto</th><th className={classes.cell} /></tr></thead>
+                        <tbody>{view.students.map((st) => {
+                          const bl = billetOf(st.id);
+                          const ch = chargeOf(st.id);
+                          return (
+                            <tr key={st.id}>
+                              <td className={classes.cell}>{st.name}<div className={classes.hint}>RGM {st.rgm || "-"}</div></td>
+                              <td className={classes.cell}>{st.siaaStatus || <span className={classes.hint}>sem situação no mês</span>}</td>
+                              <td className={classes.cell}>{st.active === null ? "-" : st.active ? "Sim" : "Não"}{st.adjusted && <div className={classes.hint} title={st.adjustNote || ""}>ajustado à mão</div>}</td>
+                              <td className={classes.cell}>{[st.hasWhatsapp ? "WhatsApp" : null, st.hasEmail ? "E-mail" : null].filter(Boolean).join(", ") || "Sem contato"}{st.optOut && <div className={classes.hint}>pediu para não receber</div>}{st.hasWhatsapp && !st.talkedBefore && <div className={classes.hint}>nunca conversou</div>}</td>
+                              <td className={classes.cell}>{st.optIn ? (st.optInSource === "admin" ? "Sim (registrado à mão)" : "Sim (matrícula)") : "Não"}</td>
+                              <td className={classes.cell}>
+                                {bl && bl.check === "sem_boleto" ? <span className={classes.hint}>Sem boleto: {NO_BILLET[bl.noBilletReason] || "outro"}</span> : bl ? <>{CHECK[bl.check] || bl.check} · {bl.amountCents ? brl(bl.amountCents) : "-"} · {brDate(bl.dueDate)}</> : <span className={classes.hint}>sem boleto</span>}
+                                {ch && <div className={classes.hint}>Em aberto: {brl(ch.amountCents)} · {brDate(ch.dueDate)}{ch.hasPdf ? "" : " · sem PDF"}</div>}
+                              </td>
+                              <td className={classes.cell} style={{ whiteSpace: "nowrap" }}>
+                                {bl && bl.hasPdf && <Button size="small" onClick={() => openPdf(bl.id)}>PDF</Button>}
+                                {me.admin && st.active !== null && <Button size="small" disabled={busy} onClick={() => adjust(st)}>Ajustar</Button>}
+                                {me.admin && <Button size="small" disabled={busy} onClick={() => optIn(st)}>{st.optIn ? "Retirar opt-in" : "Opt-in"}</Button>}
+                                {me.admin && st.active && (!bl || bl.check === "sem_boleto") && <Button size="small" disabled={busy} onClick={() => { studentTarget.current = st.id; if (studentPdfRef.current) studentPdfRef.current.click(); }}>Anexar PDF</Button>}
+                                {me.admin && st.active && !bl && <Button size="small" disabled={busy} onClick={() => setNoBillet({ id: st.id, name: st.name, reason: "", note: "" })}>Sem boleto</Button>}
+                                {me.admin && st.active && !ch && <Button size="small" disabled={busy} onClick={() => setFields({ charge: st.id, initial: { amount: "", dueDate: "" } })}>Cobrar</Button>}
+                                {me.admin && ch && !ch.hasPdf && <Button size="small" disabled={busy} onClick={() => { chargeTarget.current = ch.id; if (chargePdfRef.current) chargePdfRef.current.click(); }}>PDF do em aberto</Button>}
+                              </td>
+                            </tr>
+                          );
+                        })}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </Paper>
+
+                {view.pending && view.pending.length > 0 && (
+                  <Paper variant="outlined" className={classes.card}>
+                    <div className={classes.h}>Pendências ({view.pending.length})</div>
+                    {view.pending.slice(0, 200).map((p, i) => <div key={i} className={classes.hint}>{nameOf(p.studentId)}: {p.reason}</div>)}
+                  </Paper>
+                )}
+              </>
+            )}
+
+            {otherBatches.length > 0 && (
+              <Paper variant="outlined" className={classes.card}>
+                <div className={classes.h}>Lotes de outros meses e polos</div>
+                {otherBatches.map((x) => (
+                  <div key={x.id} className={classes.row}>
+                    <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
+                    <span>{(ov.polos.find((p) => p.id === x.poloId) || {}).name || "-"} · {x.month} · {KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s)</span>
+                  </div>
+                ))}
+              </Paper>
+            )}
+          </>
+        )}
+      </div>
+      {fields && (
+        <FieldsDialog open title={fields.charge ? "Marcar mensalidade em aberto" : "Conferir o boleto"} initial={fields.initial} withRgm={!!fields.withRgm}
+          onClose={() => setFields(null)}
+          onSave={(v) => { const f = fields; setFields(null); if (f.charge) run(() => api.post(`${base}/charges`, { studentId: f.charge, amountCents: v.amountCents, dueDate: v.dueDate }), "Mensalidade em aberto marcada."); else run(() => api.put(`/billets/items/${f.id}/confirm`, v), "Boleto conferido."); }} />
+      )}
+      {noBillet && (
+        <Dialog open onClose={() => setNoBillet(null)} fullWidth maxWidth="xs">
+          <DialogTitle>Sem boleto: {noBillet.name}</DialogTitle>
+          <DialogContent style={{ display: "grid", gap: 12 }}>
+            <TextField select variant="outlined" size="small" label="Motivo" value={noBillet.reason} onChange={(e) => { const v = e.target.value; setNoBillet((c) => ({ ...c, reason: v })); }}>
+              {Object.entries(NO_BILLET).map(([k, label]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
+            </TextField>
+            {noBillet.reason === "outro" && <TextField variant="outlined" size="small" label="Qual (sem dados do aluno)" value={noBillet.note} onChange={(e) => { const v = e.target.value; setNoBillet((c) => ({ ...c, note: v })); }} />}
+            <div className={classes.hint}>O aluno fica fora do lote e aparece na conferência. Para um boleto de acordo, use “Anexar PDF”.</div>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setNoBillet(null)}>Cancelar</Button>
+            <Button color="primary" variant="contained" disabled={!noBillet.reason || (noBillet.reason === "outro" && noBillet.note.trim().length < 5)} onClick={() => { const nb = noBillet; setNoBillet(null); run(() => api.put(`${base}/students/${nb.id}/no-billet`, { reason: nb.reason, note: nb.note }), "Marcado sem boleto."); }}>Salvar</Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {batchId && <BatchDialog id={batchId} me={me} onClose={closeBatch} onChanged={refresh} />}
+    </MainContainer>
+  );
+};
+
+export default Billets;

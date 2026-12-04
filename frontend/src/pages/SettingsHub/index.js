@@ -5,13 +5,14 @@ import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
 import Captacao from "./Captacao";
+import BilletSettings from "./BilletSettings";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -51,6 +52,7 @@ const GROUPS = [
   { id: "calendario", section: "Matrícula", label: "Calendário e documentos", icon: CalendarDays, hint: "Períodos, turmas, prazos e documentos", keywords: "período ingresso padrão calendário turma entrada prazo matrícula boleto documentos exigidos cobrar" },
   { id: "captacao", section: "Matrícula", label: "Captação", icon: FileInput, hint: "Formulários, páginas públicas e anúncios", keywords: "formulário site página curso lead captação utm aproveitamento histórico disciplinas meta conversões anúncio pixel conjunto de dados evento" },
   { id: "pagamentos", section: "Matrícula", label: "Pagamentos", icon: CreditCard, hint: "Conta da Efí para a taxa de matrícula", admin: true, system: true, keywords: "efí boleto bolix pix taxa pagamento client id secret wallet repasse comissão vendedor vencimento tarifa" },
+  { id: "boletos", section: "Matrícula", label: "Boletos dos alunos", icon: Wallet, hint: "Área de boletos, modelos e opt-in", admin: true, system: true, keywords: "boleto mensalidade siaa aluno ativo pdf lote aprovação opt-in contrato termo aceite cobrança" },
   { id: "regras", section: "Matrícula", label: "Regras acadêmicas", icon: Calculator, hint: "Vagas extras e semestres nas previsões", admin: true, keywords: "vagas semestres previsão análise curricular regras disciplinas extras" },
   { id: "modelos", section: "WhatsApp e custos", label: "Modelos da Meta", icon: FileText, hint: "Modelos e onde cada um é usado", keywords: "template modelo meta aprovado utilidade marketing abertura autorizar envio categoria" },
   { id: "limites", section: "WhatsApp e custos", label: "Limites e orçamento", icon: Gauge, hint: "Teto de gasto da Meta e da IA", keywords: "custo gasto preço orçamento limite diário mês teto tokens cota disparos marketing cotação dólar" },
@@ -683,6 +685,7 @@ const SettingsHub = () => {
                   </>
                 )}
                 {current.id === "pagamentos" && system && <Pagamentos />}
+                {current.id === "boletos" && system && <BilletSettings />}
                 {current.id === "cadastros" && <Cadastros admin={admin} system={system} />}
                 {current.id === "regras" && admin && <RegrasAcademicas />}
                 {current.id === "email" && system && <><Email /><EmailModels /></>}
