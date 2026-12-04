@@ -16,6 +16,8 @@ import { logger } from "../utils/logger";
 import * as Efi from "../services/PaymentServices/EfiClient";
 import * as Billet from "../services/PaymentServices/EfiBilletClient";
 import User from "../models/User";
+import Polo from "../models/Polo";
+import { poloPctOf, splitFits } from "../helpers/FeeSplit";
 import { onEnrollmentStarted } from "../services/CommercialServices/Milestones";
 import {
   cancelPayment,
@@ -77,7 +79,12 @@ export const putSettings = async (req: Request, res: Response): Promise<Response
   }
   if (typeof b.companyPayeeCode === "string") await setSetting("efi_company_payee_code", b.companyPayeeCode.trim());
   if (b.maxCharge !== undefined) await setSetting("efi_max_charge", String(Math.max(0, Math.min(100000, Math.round((Number(String(b.maxCharge).replace(",", ".")) || 0) * 100) / 100))));
-  if (b.consultantPct !== undefined) await setSetting("efi_consultant_pct", String(Math.min(100, Math.max(1, Math.round(Number(b.consultantPct) || 100)))));
+  if (b.consultantPct !== undefined) {
+    const consultantPct = Math.min(100, Math.max(1, Math.round(Number(b.consultantPct) || 100)));
+    // consultant and polo together fit in 100% (Efí refuses a charge above it)
+    if (!splitFits(consultantPct, await maxPoloPct())) throw new AppError("ERR_EFI_SPLIT_OVER_100", 400);
+    await setSetting("efi_consultant_pct", String(consultantPct));
+  }
   // empty or invalid stays 3; 0 only when typed on purpose (the boleto is then made on the due day)
   if (b.chargeDaysBefore !== undefined) await setSetting("efi_charge_days_before", String(chargeDaysBeforeOf(b.chargeDaysBefore)));
   if (b.dueDays !== undefined) await setSetting("efi_due_days", String(Math.min(30, Math.max(1, Math.round(Number(b.dueDays) || 3)))));
@@ -263,6 +270,54 @@ export const saveUserWallet = async (req: Request, res: Response): Promise<Respo
   const code = await cleanWallet(req.body.payeeCode);
   await User.update({ efiPayeeCode: code } as any, { where: { id: user.id } });
   return res.json({ id: user.id, informed: true, masked: maskCode(code) });
+};
+
+// ------------------------------------------- the polos' part of the enrollment fee (administration only)
+// Each polo may receive a share of the fee in its own Efí account (helpers/FeeSplit). Only the administration sets it: the coordination
+// edits its polos, and could otherwise point the money to another account. The code never goes back whole.
+const maxPoloPct = async (exceptId = 0): Promise<number> => {
+  const rows = await Polo.findAll({ attributes: ["id", "efiPayeeCode", "efiSplitPct"] });
+  return rows.filter(p => p.id !== exceptId && p.efiPayeeCode).reduce((m, p) => Math.max(m, Number(p.efiSplitPct) || 0), 0);
+};
+
+const poloWalletView = (p: Polo) => ({
+  id: p.id,
+  name: p.name,
+  city: p.city,
+  state: p.state,
+  active: p.active,
+  informed: !!p.efiPayeeCode,
+  masked: p.efiPayeeCode ? maskCode(p.efiPayeeCode) : null,
+  pct: p.efiPayeeCode ? Number(p.efiSplitPct) || 0 : 0
+});
+
+export const listPoloWallets = async (_req: Request, res: Response): Promise<Response> => {
+  const polos = await Polo.findAll({ attributes: ["id", "name", "city", "state", "active", "efiPayeeCode", "efiSplitPct"], order: [["name", "ASC"]] });
+  return res.json({ consultantPct: Number(await getSetting("efi_consultant_pct", "100")), polos: polos.map(poloWalletView) });
+};
+
+// body: { payeeCode?: "…" (kept when empty and the polo already has one), pct: 1..99 }
+export const savePoloWallet = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(Number(req.params.poloId), { attributes: ["id", "name", "city", "state", "active", "efiPayeeCode", "efiSplitPct"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  const typed = String(req.body?.payeeCode || "").replace(/\s+/g, "");
+  const code = typed ? await cleanWallet(typed) : polo.efiPayeeCode;
+  if (!code) throw new AppError("ERR_EFI_PAYEE_INVALID", 400);
+  const pct = poloPctOf(req.body?.pct);
+  if (!pct) throw new AppError("ERR_EFI_POLO_PCT", 400);
+  const consultantPct = Math.min(100, Math.max(1, Number(await getSetting("efi_consultant_pct", "100")) || 100));
+  if (!splitFits(consultantPct, pct)) throw new AppError("ERR_EFI_SPLIT_OVER_100", 400);
+  polo.set({ efiPayeeCode: code, efiSplitPct: pct } as any);
+  await polo.save();
+  return res.json(poloWalletView(polo));
+};
+
+export const clearPoloWallet = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(Number(req.params.poloId), { attributes: ["id", "name", "city", "state", "active", "efiPayeeCode", "efiSplitPct"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  polo.set({ efiPayeeCode: null, efiSplitPct: 0 } as any);
+  await polo.save();
+  return res.json(poloWalletView(polo));
 };
 
 export const clearUserWallet = async (req: Request, res: Response): Promise<Response> => {
