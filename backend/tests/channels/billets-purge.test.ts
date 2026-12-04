@@ -112,3 +112,13 @@ describe("cópias temporárias do envio QR deixadas por um processo que caiu (E-
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });
+
+describe("apagar para mim: uma tentativa por momento, também com 2 processos", () => {
+  it("o momento é reservado por um UPDATE condicional (não ler e depois gravar)", () => {
+    const q = read("src/services/BilletServices/QrQueue.ts");
+    const body = q.slice(q.indexOf("export const removeTutorCopy"), q.indexOf("// ---- the signals from the conversations"));
+    expect(body.replace(/\s+/g, " ")).toMatch(/WHERE id = :id AND "providerMsgId" IS NOT NULL AND "tutorCopyRemovedAt" IS NULL AND NOT jsonb_exists\(COALESCE\("tutorCopyTries", '\{\}'::jsonb\), CAST\(:moment AS text\)\) RETURNING id/);
+    expect(body).toMatch(/if \(!claimed\.length\) return;/);
+    expect(body).not.toMatch(/if \(tries\[moment\]\) return;/);
+  });
+});
