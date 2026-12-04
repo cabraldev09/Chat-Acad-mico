@@ -170,6 +170,7 @@ export default function Tutoria() {
         instructions={[
           manager ? "Cada linha diz de qual tutor é o aluno (coluna Tutor), ou todos vão para o tutor escolhido no filtro." : "Os alunos entram como seus: aparecem em Meus alunos e nos disparos para os seus alunos.",
           "Quem já está no sistema (pelo RGM, telefone ou e-mail) é atualizado, não duplicado. Aluno de outro tutor só muda pela coordenação.",
+          ...(manager ? ["A coordenação só mexe em alunos dos seus polos e só entrega a tutores dos seus polos; aluno novo ou sem polo precisa da coluna Polo."] : []),
           "Os alunos importados não contam como novas matrículas nos relatórios.",
         ]}
       />
