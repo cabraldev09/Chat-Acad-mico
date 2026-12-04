@@ -24,6 +24,7 @@ import { whatsappProvider } from "../../providers/WhatsApp";
 import { logger } from "../../utils/logger";
 import { brl, errorCodeOf, monthName, readPlan, recompute } from "./Batch";
 import { contactsOf } from "./Cycle";
+import { markBilletMessage } from "./Conversation";
 import { qrRoutesOf } from "./QrChannel";
 import { fillVariant, qrPace, qrVariants, QrPace } from "./QrSettings";
 import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays } from "./QrRules";
@@ -207,6 +208,11 @@ const sendOne = async (row: BilletSend, conn: Whatsapp, pace: QrPace): Promise<O
     await finish(row, "cancelado", "lote_cancelado");
     return { kind: "skipped" };
   }
+  // only a batch being sent sends (Auditor A): a batch in any other state leaves the row in the queue, looked at again later
+  if (batch.status !== "enviando") {
+    await finish(row, "na_fila", null, { attempts: Math.max(0, (row.attempts || 1) - 1), nextAttemptAt: new Date(Date.now() + 30 * 60 * secondMs()) });
+    return { kind: "skipped" };
+  }
   if (row.kind !== "cobranca" && pastDeadline(row.dueDate, now, getAppTz())) {
     await finish(row, "nao_enviado", "prazo");
     return { kind: "skipped" };
@@ -265,8 +271,8 @@ const sendOne = async (row: BilletSend, conn: Whatsapp, pace: QrPace): Promise<O
     );
     const id = String(sent.id);
     await row.update({ status: "enviado", providerMsgId: id, sentAt: new Date(), error: null } as any);
-    // the echo may have come first (or not yet): the message of the conversation points to the Billet
-    await Message.update({ financeBilletId: billet.id } as any, { where: { id, financeBilletId: null } as any });
+    // the echo may have come first (or not yet): the message of the conversation points to the Billet, with no public file (P-01)
+    await markBilletMessage(id, billet.id);
     const msg = await Message.findByPk(id, { attributes: ["id", "ack"] });
     if (msg && Number(msg.ack) >= 2) await onBilletAck(id, msg.ack as any);
     await BilletSender.update({ consecutiveFailures: 0, lastSentAt: new Date() } as any, { where: { whatsappId: conn.id } });
@@ -372,14 +378,23 @@ export const removeTutorCopy = async (row: BilletSend, moment: "entregue" | "24h
 // ---- the signals from the conversations
 // the echo of a slip (message_create of the phone): matched by the id of the provider, or by the one send open on that number right now
 // (the lease makes it one at a time); then its file is NOT saved in the public folder (C-01) and the message points to the Billet
-export const billetEchoOf = async (whatsappId: number, contactId: number | null, messageId: string, filename?: string | null): Promise<BilletSend | null> => {
-  const byId = await BilletSend.findOne({ where: { providerMsgId: messageId } });
-  if (byId) return byId;
-  const open = await BilletSend.findOne({ where: { whatsappId, status: "enviando", providerMsgId: null } as any, order: [["sendingAt", "DESC"]] });
-  if (!open) return null;
-  if (Number(open.contactId) !== Number(contactId) && !String(filename || "").startsWith("boleto-")) return null;
-  const [n] = await BilletSend.update({ providerMsgId: messageId } as any, { where: { id: open.id, providerMsgId: null } as any });
-  return n ? open : null;
+// the echo of a file sent by a number (message_create): is it a slip of the queue? It fails CLOSED (P-01): when the lookup errs, or the echo
+// is not recognized while a slip of this number is being sent, the file is not stored in the public folder and no webhook goes out
+export type BilletEcho = { send: BilletSend | null; hold: boolean };
+export const billetEchoOf = async (whatsappId: number, contactId: number | null, messageId: string, filename?: string | null): Promise<BilletEcho> => {
+  try {
+    const byId = await BilletSend.findOne({ where: { providerMsgId: messageId } });
+    if (byId) return { send: byId, hold: true };
+    const open = await BilletSend.findOne({ where: { whatsappId, status: "enviando", providerMsgId: null } as any, order: [["sendingAt", "DESC"]] });
+    if (!open) return { send: null, hold: false };
+    // another contact (and no slip's name): never marked as a slip of this student, but not stored either while the slip is on its way
+    if (Number(open.contactId) !== Number(contactId) && !String(filename || "").startsWith("boleto-")) return { send: null, hold: true };
+    const [n] = await BilletSend.update({ providerMsgId: messageId } as any, { where: { id: open.id, providerMsgId: null } as any });
+    return { send: n ? open : null, hold: true };
+  } catch (err) {
+    logger.warn(`billet echo of connection ${whatsappId}: the check failed (${errorCodeOf(err)}); the file is not stored`);
+    return { send: null, hold: true };
+  }
 };
 
 // the ticks of a slip: delivered → the copy on the tutor's phone is removed (once); -1 → failed

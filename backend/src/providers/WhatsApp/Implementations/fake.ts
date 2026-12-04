@@ -14,8 +14,9 @@ const note = (entry: Record<string, unknown>): void => {
 
 // what the test asks of the "phone" (a JSON file in FAKE_PROVIDER_CONTROL, read on every call so the test can change it on the fly):
 // echo = the send comes back as message_create with the file (as WhatsApp Web does), before the send returns; sendDelayMs = how long a send
-// takes; failTo = numbers whose send fails; noAck = numbers that never get the "delivered" tick; paired = the number read from each phone
-interface Control { echo?: boolean; sendDelayMs?: number; failTo?: string[]; noAck?: string[]; paired?: Record<string, string>; deleteForMeFail?: string[] }
+// takes; failTo = numbers whose send fails; noAck = numbers that never get the "delivered" tick; paired = the number read from each phone;
+// echoOther = numbers whose echo comes as from another contact and with another file name (an echo the CRM does not recognize)
+interface Control { echo?: boolean; sendDelayMs?: number; failTo?: string[]; noAck?: string[]; paired?: Record<string, string>; deleteForMeFail?: string[]; echoOther?: string[] }
 const control = (): Control => {
   const file = process.env.FAKE_PROVIDER_CONTROL;
   try {
@@ -94,11 +95,13 @@ export const FakeProvider: WhatsappProvider = {
     if (ctl.echo && data) {
       // the phone shows what it sent (message_create), with the file, before the send returns: the hardest order for the CRM
       const { handleMessage, handleMessageAck } = await import("../../../handlers/handleWhatsappEvents");
+      const other = (ctl.echoOther || []).includes(number);
+      const shown = other ? `${number}9` : number;
       await handleMessage(
         { id, body: options?.caption || "", fromMe: true, hasMedia: true, type: "document", timestamp: Math.floor(Date.now() / 1000), from: "fake", to, ack: 1 } as any,
-        { name: number, number, isGroup: false },
+        { name: shown, number: shown, isGroup: false },
         { whatsappId: sessionId, unreadMessages: 0 },
-        { filename: media.displayName || media.filename, mimetype: media.mimetype, data: Buffer.from(data).toString("base64") }
+        { filename: other ? "documento.pdf" : media.displayName || media.filename, mimetype: media.mimetype, data: Buffer.from(data).toString("base64") }
       );
       if (!(ctl.noAck || []).includes(number)) setTimeout(() => { void handleMessageAck(id, 2); }, 300);
     }

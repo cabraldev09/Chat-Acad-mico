@@ -45,6 +45,8 @@ class Message extends Model<Message> {
 
   @Column(DataType.TEXT)
   get mediaUrl(): string | null {
+    // a slip (ESP-021 2C, P-01) never has a signed link: its PDF opens only by the authenticated route
+    if ((this as any).getDataValue("financeBilletId")) return null;
     if (this.getDataValue("mediaUrl")) {
       return signedFileUrl(String(this.getDataValue("mediaUrl")), this.id);
     }

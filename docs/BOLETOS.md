@@ -107,7 +107,8 @@ rascunho (tudo entra no `contentHash`).
   **Nunca** sai por outro número. Sem opt-in, nada pelo WhatsApp.
 - **Fila no banco** (`QrQueue.ts`, tarefa `startBilletQrQueue`, só no líder): `BilletSends` (um por boleto) e `BilletSenders` (um por número:
   estado, intervalo guardado, contadores, trava). Um envio por vez por número, também entre processos (trava por `UPDATE` atômico);
-  números diferentes em paralelo. Reiniciar não manda nada a mais: o intervalo continua do último envio gravado.
+  números diferentes em paralelo. Reiniciar não manda nada a mais: o intervalo continua do último envio gravado. Só sai boleto de lote
+  `enviando`: em outro estado a linha volta para a fila.
 - **Ritmo** (Configurações; `billets_qr_pace`): intervalo aleatório 45–120 s (aceita 30–600), 60 por dia por número (10–150; vale o
   menor com o aquecimento `SendGuard.dailyColdLimit`), 15 por hora (5–30), seg–sex 9h–18h no fuso da empresa e no horário do número. Os
   limites somam os lotes de todos os polos e as campanhas do mesmo número, contados no banco.
@@ -127,9 +128,15 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
 - O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
   assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
   403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
-- O contexto da IA não lê mensagens de boleto, e nas 48 h depois de um boleto nenhum robô responde àquele contato naquele número.
+- O eco **falha fechado**: se a conferência dá erro, ou se chega um arquivo que não é reconhecido enquanto um boleto sai pelo número, o
+  arquivo não é guardado e nenhum webhook sai. Ao marcar a mensagem como boleto, um arquivo público que exista é apagado e o
+  `mediaUrl` é zerado; o link assinado nunca é gerado para mensagem com `financeBilletId`.
+- Nenhum webhook (`message.sent` e afins) sai para mensagem de boleto: o texto (primeiro nome, valor, vencimento) fica no CRM.
+- O contexto da IA não lê mensagens de boleto, e nas 48 h depois de um boleto nenhum robô responde àquele contato naquele número
+  (resposta automática, lembretes da IA e o lembrete do agente). As respostas do aluno nessas 48 h ficam fora do histórico do agente
+  de IA e da leitura de pendências da tutoria.
 - **"Apagar para mim"** no aparelho do tutor (`Message.delete(false)` do whatsapp-web.js; nunca "para todos"): uma tentativa por
-  momento (entregue, 24 h sem entrega, V+7, antes de desconectar o número), resultado em `tutorCopyTries`/`tutorCopyRemovedAt`/
+  momento (entregue, 24 h sem entrega, V+7, antes de desconectar ou apagar o número, ou de apagar o tutor), resultado em `tutorCopyTries`/`tutorCopyRemovedAt`/
   `tutorCopyRemoveError`. Não garante que o arquivo saia da galeria do celular: o tutor desliga o salvamento automático de mídia e,
   quando sai, o número dele é desconectado do CRM.
 - **Fora deste PR (Parte 3):** envio pelo número oficial (modelo da Meta) e por e-mail. Um lote do canal `oficial` aprovado fica esperando.

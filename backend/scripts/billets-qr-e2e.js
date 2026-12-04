@@ -173,7 +173,9 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
     student("P1", "A", { polo: poloB, cycle: cycleB, due: addDays(today, 30) });
     const S = students;
     // the phones that fail, that never get "delivered" and whose copy cannot be removed
-    setControl({ echo: true, sendDelayMs: 300, failTo: ["E1", "E2", "E3"].map(k => S[k].phone), noAck: ["K1", "K2", "K3", "K4", "K5"].map(k => S[k].phone), deleteForMeFail: [S.K1.phone] });
+    // P-01/P-02: the echo of A2 comes as from another contact and with another file name (not recognized); a webhook listens to every event
+    q1(`INSERT INTO "Webhooks" (name, url, events, active, "createdAt", "updatedAt") VALUES ('e2e', 'http://127.0.0.1:9/hook', '["*"]', true, NOW(), NOW())`);
+    setControl({ echo: true, sendDelayMs: 300, failTo: ["E1", "E2", "E3"].map(k => S[k].phone), noAck: ["K1", "K2", "K3", "K4", "K5"].map(k => S[k].phone), deleteForMeFail: [S.K1.phone], echoOther: [S.A2.phone] });
     const publicBefore = filesIn(PUBLIC).length;
 
     console.log("\nCanal do ciclo e configurações");
@@ -297,6 +299,17 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(fs.existsSync(path.join(BILLETS_DIR, `${poloA}/${MONTH}/${S.A1.billetId}.pdf`)), "the PDF of the Billet is gone");
       const m = q1(`SELECT "financeBilletId" || '|' || coalesce("mediaUrl", '') || '|' || "fromMe" FROM "Messages" WHERE id = (SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId})`);
       assert(m === `${S.A1.billetId}||true`, `message: ${m}`);
+    });
+    await test("P-01/P-02: eco não reconhecido não grava na pasta pública e vira o boleto; nenhum webhook leva mensagem de boleto", async () => {
+      const id = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A2.billetId}`);
+      const m = q1(`SELECT coalesce("financeBilletId"::text, '') || '|' || coalesce("mediaUrl", '') || '|' || "mediaType" FROM "Messages" WHERE id = '${id}'`);
+      assert(m === `${S.A2.billetId}||document`, `A2 message: ${m}`);
+      assert(filesIn(PUBLIC).length === publicBefore, `public: ${filesIn(PUBLIC).join(",")}`);
+      const ids = q1(`SELECT string_agg("providerMsgId", ',') FROM "BilletSends" WHERE "providerMsgId" IS NOT NULL`).split(",").filter(Boolean);
+      const payloads = q1(`SELECT string_agg(payload, E'\n') FROM "WebhookDeliveries"`).split("\n").filter(Boolean).map(p => JSON.parse(p));
+      assert(payloads.some(p => /^message\./.test(p.event)), `no message webhook at all: ${payloads.map(p => p.event).join(",")}`);
+      const leaked = payloads.filter(p => /^message\./.test(p.event) && (ids.includes(p.data.messageId) || /benefici/i.test(String(p.data.body || ""))));
+      assert(ids.length >= 3 && leaked.length === 0, `webhook of a slip: ${JSON.stringify(leaked.map(p => p.event))}`);
     });
     await test("um envio por vez por número entre os 2 processos; números diferentes em paralelo; intervalo ≥ 45 s simulado (59, 60, 63)", async () => {
       const opens = log.filter(e => e.call === "sendMedia:start" || e.call === "sendMedia:end");
