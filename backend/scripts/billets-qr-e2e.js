@@ -60,7 +60,9 @@ const env = {
   WHATSAPP_PROVIDER: "fake", FAKE_PROVIDER_LOG: FAKE_LOG, FAKE_PROVIDER_CONTROL: CONTROL,
   BILLETS_QR_SECOND_MS: String(SECOND_MS), BILLETS_QR_TICK_MS: "250",
   // two processes run the queue at the same time (the lease of each number is in the database)
-  SINGLE_INSTANCE_LOCK: "false", HUMAN_TRANSCRIBE_MS: "86400000", CRM_WATCH: "off"
+  SINGLE_INSTANCE_LOCK: "false", HUMAN_TRANSCRIBE_MS: "86400000", CRM_WATCH: "off",
+  // the retention run (the PDFs of the slips past V + N, G-02) every second instead of every 30 minutes
+  DATA_RETENTION_MS: "1000"
 };
 const procs = {};
 let logs = "";
@@ -110,7 +112,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
     const dono = (await http.post("/auth/login", { email: "dono@x.com", password: "admin" })).data.token;
     const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
     const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
-    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    // while there are approvers of the slips, only an approver sets the e-mail of the system (G-01, R-1)
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(dono));
     let r = await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(admin));
     assert(r.status === 200, `area on: ${show(r)}`);
     // every day, all day (the window itself is proved by the unit tests with a simulated clock)
@@ -411,6 +414,28 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       await sleep(1500);
       assert(tries() === 3, "the removal went into a loop");
     });
+    await test("N-b: dois momentos do \"apagar para mim\" da mesma linha resolvidos juntos guardam as duas marcas", async () => {
+      // the same SQL as the server (dist), in two sessions at the same time: the first holds the row for a moment
+      const { SETTLE_TUTOR_COPY_SQL } = require(path.join(ROOT, "dist/services/BilletServices/TutorCopySql"));
+      const id = q1(`SELECT id FROM "BilletSends" WHERE "billetId" = ${S.A2.billetId}`);
+      const before = q1(`SELECT "tutorCopyTries"::text FROM "BilletSends" WHERE id = ${id}`);
+      q1(`UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || '{"nb_a":"tentando","nb_b":"tentando"}'::jsonb WHERE id = ${id}`);
+      const lit = (v) => (v === null ? "NULL" : `'${String(v).replace(/'/g, "''")}'`);
+      const sqlOf = (moment, result, error) => SETTLE_TUTOR_COPY_SQL.replace(/:moment/g, lit(moment)).replace(/:result/g, lit(result)).replace(/:error/g, lit(error)).replace(/:id/g, id);
+      const run = (sql) => new Promise((resolve, reject) => {
+        const p = spawn(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", DB, "-At", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+        p.on("exit", code => (code === 0 ? resolve() : reject(new Error(`psql ${code}`))));
+      });
+      const a = run(`BEGIN; ${sqlOf("nb_a", "erro", "nb_a:ERR_X")}; SELECT pg_sleep(0.8); COMMIT;`);
+      await sleep(200);
+      await Promise.all([a, run(sqlOf("nb_b", "erro", "nb_b:ERR_Y"))]);
+      const marks = q1(`SELECT ("tutorCopyTries"->>'nb_a') || '|' || ("tutorCopyTries"->>'nb_b') || '|' || ("tutorCopyTries"->>'entregue') FROM "BilletSends" WHERE id = ${id}`);
+      assert(marks === "erro|erro|ok", `marks: ${marks}`);
+      // ok keeps the other marks and clears the error
+      await run(sqlOf("nb_a", "ok", null));
+      assert(q1(`SELECT ("tutorCopyTries"->>'nb_a') || '|' || ("tutorCopyTries"->>'nb_b') || '|' || COALESCE("tutorCopyRemoveError", '-') || '|' || ("tutorCopyRemovedAt" IS NOT NULL)::text FROM "BilletSends" WHERE id = ${id}`) === "ok|erro|-|true", "ok");
+      q1(`UPDATE "BilletSends" SET "tutorCopyTries" = ${before ? `'${before.replace(/'/g, "''")}'::jsonb` : "NULL"} WHERE id = ${id}`);
+    });
     await test("C-04/R-01/R-02: PDF pela rota autenticada (consultor sem acesso 403/404, tutor 403); sem link assinado; encaminhar 403 para todos (14, 75, 77)", async () => {
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
       let x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, { ...as(admin), responseType: "arraybuffer" });
@@ -433,6 +458,25 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(x.status === 403, `media again: ${show(x)}`);
       assert(filesIn(PUBLIC).length === publicBefore, "a file reached the public folder");
     });
+    await test("B-4: pela conversa, a coordenação só abre o PDF de boleto do seu polo; o administrador abre os dois", async () => {
+      const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
+      const url = `/messages/${encodeURIComponent(msg)}/billet-pdf`;
+      // a conversation the coordination reads (given to it)
+      const owner = q1(`SELECT coalesce("userId"::text, 'NULL') FROM "Tickets" WHERE id = ${S.A1.ticket}`);
+      q1(`UPDATE "Tickets" SET "userId" = ${coord.id} WHERE id = ${S.A1.ticket}`);
+      try {
+        let x = await http.get(url, as(coord.token));
+        assert(x.status === 200, `coordination, slip of its polo: ${show(x)}`);
+        // the same conversation pointing to the slip of polo B
+        q1(`UPDATE "Messages" SET "financeBilletId" = ${S.P1.billetId} WHERE id = '${msg}'`);
+        x = await http.get(url, as(coord.token));
+        assert(x.status === 404, `coordination, slip of polo B: ${show(x)}`);
+        assert((await http.get(url, as(admin))).status === 200, "the administrator, slip of polo B");
+      } finally {
+        q1(`UPDATE "Messages" SET "financeBilletId" = ${S.A1.billetId} WHERE id = '${msg}'`);
+        q1(`UPDATE "Tickets" SET "userId" = ${owner} WHERE id = ${S.A1.ticket}`);
+      }
+    });
     await test("painel por tutor e a tela do tutor: só os próprios alunos, sem valor, vencimento, PDF ou telefone (67)", async () => {
       const p = await http.get(`/billets/batches/${batchA}/panel`, as(admin));
       const a = p.data.tutors.find(t => t.tutorId === tutors.A.id);
@@ -453,6 +497,80 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const ev = q1(`SELECT string_agg(action, ',' ORDER BY id) FROM "BilletBatchEvents" WHERE "batchId" = ${batchA}`);
       assert(/envio_iniciado/.test(ev), `events: ${ev}`);
       assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
+    });
+    await test("G-02: o PDF sai no dia max(vencimento, último envio, último anexo) + N; nunca enquanto espera envio; nunca além de último PDF salvo + 60 + N; RGM do PDF sai junto; arquivo sem boleto também sai (18, 26)", async () => {
+      let r = await http.put("/billet-settings", { pdfRetentionDays: 0 }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_RETENTION_DAYS", `0 days: ${show(r)}`);
+      assert((await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(coord.token))).status === 403, "the coordination sets the retention");
+      r = await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(admin));
+      assert(r.status === 200 && r.data.pdfRetentionDays === 7, `7 days: ${show(r)}`);
+      const fileOf = k => path.join(BILLETS_DIR, `${poloA}/${MONTH}/${S[k].billetId}.pdf`);
+      assert(fs.existsSync(fileOf("A1")) && fs.existsSync(fileOf("A3")), "the PDFs are not there before");
+      const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
+      r = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(admin));
+      assert(r.status === 200, `before: ${r.status}`);
+      const at = d => `'${addDays(today, d)} 12:00:00-03'`;
+      // charges (example data) of slips past due 30 days ago, their PDF attached 30 days ago; each one in one situation
+      const dir = path.join(BILLETS_DIR, `${poloA}/${MONTH}`);
+      const cases = {
+        X1: { due: addDays(today, -30), saved: -30, created: -30, batch: "aguardando" },    // in a batch waiting for approval: stays
+        X2: { due: addDays(today, -30), saved: -30, created: -30, send: ["na_fila", null] },  // in the queue: stays
+        X3: { due: addDays(today, -30), saved: -30, created: -30, send: ["enviado", -6] },    // sent 6 days ago: stays
+        X4: { due: addDays(today, -30), saved: -30, created: -30, send: ["enviado", -7] },    // sent 7 days ago: goes
+        X5: { due: addDays(today, -30), saved: -3, created: -30 },                            // attached 3 days ago: stays
+        X6: { due: "2030-01-10", saved: -67, created: -67 },                                  // due date typed far ahead, created 67 days ago: goes (B-2)
+        X7: { due: "2030-01-10", saved: -66, created: -66 },                                  // the same, created 66 days ago: stays
+        X8: { due: "2030-01-10", saved: -67, created: -67, batch: "aguardando" },             // past the ceiling, even in a batch: goes
+        X9: { due: addDays(today, -30), saved: -3, created: -100 }                            // an old charge with a new PDF: the normal term (stays)
+      };
+      const keys = ["D1", "D2", "D3", "E1", "E2", "E3", "G1", "G2", "G3"];
+      const sql = ["BEGIN", `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "createdAt", "updatedAt") VALUES (${cycleA}, ${poloA}, 'cobranca', 'aguardando', NOW(), NOW()), (${cycleA}, ${poloA}, 'cobranca', 'concluido', NOW(), NOW())`];
+      Object.entries(cases).forEach(([k, c], i) => {
+        const st = S[keys[i]];
+        fs.writeFileSync(path.join(dir, `${k}.pdf`), simplePdf(["Instituicao Ficticia", `Cobranca ${k}`]));
+        sql.push(`INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "pdfRgm", "pdfAmountCents", "pdfDueDate", "filePath", "pdfSavedAt", "createdAt", "updatedAt") VALUES (${cycleA}, ${poloA}, ${st.id}, 'cobranca', 'ok', '99${i}00000', 18000, '${c.due}', '${poloA}/${MONTH}/${k}.pdf', ${at(c.saved)}, ${at(c.created)}, NOW())`);
+        const bill = `(SELECT id FROM "Billets" WHERE "filePath" = '${poloA}/${MONTH}/${k}.pdf')`;
+        const batch = st => `(SELECT max(id) FROM "BilletBatches" WHERE "cycleId" = ${cycleA} AND kind = 'cobranca' AND status = '${st}')`;
+        if (c.batch) sql.push(`INSERT INTO "BilletBatchItems" ("batchId", "billetId", "createdAt", "updatedAt") VALUES (${batch(c.batch)}, ${bill}, NOW(), NOW())`);
+        if (c.send) sql.push(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", status, kind, "sentAt", "createdAt", "updatedAt") VALUES (${batch("concluido")}, ${bill}, ${st.id}, ${poloA}, '${c.send[0]}', 'cobranca', ${c.send[1] === null ? "NULL" : at(c.send[1])}, NOW(), NOW())`);
+      });
+      sql.push("COMMIT");
+      // files nobody points to: one 2 days old (goes), one just written (stays: it may be a write in progress), one 2 days old without the
+      // name of a slip (stays, E-3)
+      const old = new Date(Date.now() - 2 * 86400000);
+      fs.writeFileSync(path.join(dir, "990001.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto"]));
+      fs.utimesSync(path.join(dir, "990001.pdf"), old, old);
+      fs.writeFileSync(path.join(dir, "990002.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto novo"]));
+      fs.writeFileSync(path.join(dir, "leia-me.txt"), "nao e boleto");
+      fs.utimesSync(path.join(dir, "leia-me.txt"), old, old);
+      q1(sql.join(";\n"));
+      // the batch of A1 and A3 may still be "enviando"/"pausado" (numbers paused with slips in the queue), and a live batch holds its PDFs:
+      // it ends here, so only the dates count below
+      assert(q1(`SELECT "purgedAt" IS NULL FROM "Billets" WHERE id = ${S.A1.billetId}`) === "t", "A1 erased before the test");
+      q1(`UPDATE "BilletBatches" SET status = 'concluido' WHERE id IN (SELECT "batchId" FROM "BilletBatchItems" WHERE "billetId" IN (${S.A1.billetId}, ${S.A3.billetId}))`);
+      // A1 was sent 7 days ago and is on the day V+7; A3 is on V+6 (sent 7 days ago too)
+      q1(`UPDATE "BilletSends" SET "sentAt" = ${at(-7)} WHERE "billetId" IN (${S.A1.billetId}, ${S.A3.billetId})`);
+      q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -7)}' WHERE id = ${S.A1.billetId}`);
+      q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -6)}' WHERE id = ${S.A3.billetId}`);
+      await waitFor(() => q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE id = ${S.A1.billetId}`) === "t" && !fs.existsSync(path.join(dir, "990001.pdf")), 20000, "the purge");
+      await sleep(2500);
+      assert(!fs.existsSync(fileOf("A1")), "the PDF is still in the folder");
+      assert(q1(`SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${S.A1.billetId}`) === "", "the path is still there");
+      r = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(admin));
+      assert(r.status === 404, `message route after: ${show(r)}`);
+      r = await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(admin));
+      assert(r.status === 404, `area route after: ${show(r)}`);
+      assert(fs.existsSync(fileOf("A3")) && q1(`SELECT "purgedAt" IS NULL FROM "Billets" WHERE id = ${S.A3.billetId}`) === "t", "A3 was erased before its day");
+      const gone = { X1: false, X2: false, X3: false, X4: true, X5: false, X6: true, X7: false, X8: true, X9: false };
+      for (const [k, g] of Object.entries(gone)) {
+        const purged = q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE "studentId" = ${S[keys[Object.keys(cases).indexOf(k)]].id} AND kind = 'cobranca'`) === "t";
+        assert(purged === g && fs.existsSync(path.join(dir, `${k}.pdf`)) === !g, `${k}: purged ${purged}, expected ${g}`);
+        // E-2: the RGM read from the PDF goes with it
+        const rgm = q1(`SELECT coalesce("pdfRgm", '') FROM "Billets" WHERE "studentId" = ${S[keys[Object.keys(cases).indexOf(k)]].id} AND kind = 'cobranca'`);
+        assert((rgm === "") === g, `${k}: pdfRgm "${rgm}"`);
+      }
+      assert(fs.existsSync(path.join(dir, "990002.pdf")), "a file just written was erased");
+      assert(fs.existsSync(path.join(dir, "leia-me.txt")), "a file without the name of a slip was erased");
     });
     await test("LGPD: o log dos processos não tem nome nem telefone dos alunos (19)", async () => {
       Object.values(S).forEach(s => assert(!logs.includes(s.name) && !logs.includes(s.phone), `log shows ${s.name}`));

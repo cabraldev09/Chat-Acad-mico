@@ -135,6 +135,9 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
               Modelo: {b.templateName || "nenhum modelo dos boletos salvo"}{s.officialNumber === false ? " · o polo não tem número oficial (WhatsApp da Meta)" : ""}{s.mailConfigured === false ? " · o e-mail do sistema não está configurado" : ""}
             </div>
             {b.decisionNote && <div className={classes.hint}>Motivo da recusa: {b.decisionNote}</div>}
+            {me.admin && b.status === "rascunho" && b.items.length > 0 && !s.students && (
+              <div className={classes.hint} data-testid="batch-no-channel">Nenhum aluno deste lote tem canal de envio (WhatsApp ou e-mail): o lote não pode ir para aprovação. Confira o opt-in, o número do tutor e o e-mail dos alunos.</div>
+            )}
             {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
             {b.sample && b.sample.length > 0 && (
               <div style={{ display: "grid", gap: 6 }}>
@@ -170,7 +173,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
       </DialogContent>
       <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
         {b && me.admin && b.status === "rascunho" && (
-          <Button color="primary" variant="contained" disabled={busy || !b.items.length} onClick={async () => {
+          <Button color="primary" variant="contained" disabled={busy || !b.items.length || !s.students} onClick={async () => {
             if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}. Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
           }}>Enviar para aprovação</Button>
         )}
@@ -416,6 +419,7 @@ const Billets = () => {
                       <div key={x.id} className={classes.row}>
                         <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
                         <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                        {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
                       </div>
                     ))}
                   </Paper>

@@ -52,6 +52,14 @@ class Webhook extends Model<Webhook> {
   @Column
   lastAt: Date;
 
+  // the circuit breaker (WebhookServices/Breaker): failures in a row, and until when the deliveries wait
+  @Default(0)
+  @Column(DataType.INTEGER)
+  failStreak: number;
+
+  @Column(DataType.DATE)
+  pausedUntil: Date | null;
+
   toJSON(): any {
     const data: any = super.toJSON();
     data.secret = maskSecret(data.secret);

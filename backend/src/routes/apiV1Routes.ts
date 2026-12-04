@@ -1,6 +1,7 @@
 import express from "express";
 import isAuthApi from "../middleware/isAuthApi";
-import { canReadConnections, canReadContacts, canReadIndicators, canReadLeads, canReadTickets, canSendMessages, canWorkReadings, canWriteInsights, canWriteContacts, canWriteLeads } from "../middleware/apiScope";
+import { canReadConnections, canReadContacts, canReadIndicators, canReadLeads, canReadTickets, canSendMessages, canWorkReadings, canWriteInsights, canWriteContacts, canWriteLeads, canReadTasks, canWriteTasks, canReadNotes, canWriteNotes, canReadEvents } from "../middleware/apiScope";
+import * as Crm from "../controllers/ApiV1CrmController";
 import * as ApiV1 from "../controllers/ApiV1Controller";
 import rateLimit from "../middleware/rateLimit";
 
@@ -16,6 +17,9 @@ const perTokenIndicators = rateLimit({ windowMs: 60000, max: Number(process.env.
 // the recommendations of the OpenBot for the management: a few per hour (the panel holds at most 20 in force)
 const perTokenInsights = rateLimit({ windowMs: 3600000, max: Number(process.env.API_V1_INSIGHTS_RATE_MAX || 30), key: req => `api-v1-insights:${tokenKey(req)}` });
 
+// many leads at once: each call counts for up to 100 leads, so a few per minute
+const perTokenBatch = rateLimit({ windowMs: 60000, max: Number(process.env.API_V1_BATCH_RATE_MAX || 10), key: req => `api-v1-batch:${tokenKey(req)}` });
+
 // every route asks for its own scope of the token (docs/API-V1.md)
 const router = express.Router();
 
@@ -27,6 +31,15 @@ router.post("/contacts", isAuthApi, perToken, canWriteContacts, ApiV1.upsertCont
 router.get("/connections", isAuthApi, perToken, canReadConnections, ApiV1.connections);
 router.get("/leads", isAuthApi, perToken, canReadLeads, ApiV1.leads);
 router.post("/leads", isAuthApi, perToken, canWriteLeads, ApiV1.createLead);
+router.post("/leads/lote", isAuthApi, perToken, perTokenBatch, canWriteLeads, Crm.batch);
+router.patch("/leads/:id", isAuthApi, perToken, canWriteLeads, Crm.updateLead);
+router.post("/leads/:id/etapa", isAuthApi, perToken, canWriteLeads, Crm.moveStage);
+router.get("/leads/:id/tarefas", isAuthApi, perToken, canReadTasks, Crm.tasks);
+router.post("/leads/:id/tarefas", isAuthApi, perToken, canWriteTasks, Crm.addTask);
+router.post("/leads/:id/tarefas/:taskId/concluir", isAuthApi, perToken, canWriteTasks, Crm.doneTask);
+router.get("/leads/:id/notas", isAuthApi, perToken, canReadNotes, Crm.notes);
+router.post("/leads/:id/notas", isAuthApi, perToken, canWriteNotes, Crm.addNote);
+router.get("/eventos", isAuthApi, perToken, canReadEvents, Crm.events);
 // the queue of readings: an outside worker (OpenBot) takes masked conversations and gives back the codes (docs/API-V1.md)
 router.get("/leituras", isAuthApi, perToken, canWorkReadings, ApiV1.takeReadings);
 router.post("/leituras/:id", isAuthApi, perToken, canWorkReadings, ApiV1.answerReading);

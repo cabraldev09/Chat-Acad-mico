@@ -29,6 +29,13 @@ if (require.main === module) {
   (async () => {
     const email = String(process.argv[2] || "").trim().toLowerCase();
     if (!email) { console.error("Uso: node scripts/admin-invite-link.js <email>"); process.exit(2); }
+    // ESP-021 (G-01): the link of an approver of the slips never shows on a screen or a terminal: it goes only by e-mail, by the invite of
+    // another approver in the CRM (Equipe), or the person uses "Esqueci minha senha"
+    const { isApproverEmail } = require("../dist/services/BilletServices/Settings");
+    if (isApproverEmail(email)) {
+      console.error("Este e-mail é de um aprovador dos boletos (BILLET_APPROVER_EMAILS): o link não é gerado aqui. Use o convite de outro aprovador no CRM (Equipe), que vai só por e-mail, ou \"Esqueci minha senha\".");
+      process.exit(3);
+    }
     const sequelize = require("../dist/database").default;
     const User = require("../dist/models/User").default;
     try {

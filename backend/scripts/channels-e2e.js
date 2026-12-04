@@ -893,7 +893,8 @@ const postMeta = (id, payload, secret, badSig) => {
     });
     await test("webhook without App Secret configured is refused", async () => {
       const id = await createConnection("sem segredo", "messenger", { accessToken: "T" });
-      const r = await postMeta(id, { object: "page", entry: [] });
+      // signed as the Meta always does (an unsigned call is refused before, with 401, by the guard of the route)
+      const r = await postMeta(id, { object: "page", entry: [] }, "segredo-do-app-na-meta");
       assert(r.status === 403, `status ${r.status}`);
     });
 
@@ -1369,6 +1370,117 @@ const postMeta = (id, payload, secret, badSig) => {
 
     // -------------------------------------------------------------------- CRM
     console.log("\ncrm");
+    // the API v1 for the CRM (docs/API-V1.md): PATCH, etapa, tarefas, notas, lote and eventos; and the circuit breaker of the webhooks
+    await test("API v1 for the CRM: change a lead, move it, tasks, notes, many at once and the record of changes; a token of a polo never reaches another polo; a webhook that keeps failing pauses and comes back", async () => {
+      const api = (t, method, url, body) => http.request({ method, url, data: body, headers: { Authorization: `Bearer ${t}` } });
+      const mk = async body => { const r = await http.post("/api-tokens", body, auth()); assert(r.status === 201, `token ${r.status} ${JSON.stringify(r.data)}`); return r.data.token; };
+      const SC = ["leads:read", "leads:write", "tasks:read", "tasks:write", "notes:read", "notes:write", "events:read"];
+      const poloA = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('K9A', 'Polo K9 A', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const poloB = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('K9B', 'Polo K9 B', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 2`).split("\n").map(Number);
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      const lost = Number(sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`));
+      const adminId = Number(sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`));
+      const cons = (await http.post("/users", { name: "Consultor K9", email: "k9@api.test", password: "senha1234", role: "consultor" }, auth())).data;
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${poloA}, ${cons.id}, 'consultor', NOW(), NOW())`);
+      const ins = (name, phone, polo) => Number(sql(`INSERT INTO Leads (name, phone, source, stageId, poloId, isHistorical, createdAt, updatedAt) VALUES ('${name}', '${phone}', 'API', ${open[0]}, ${polo}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const la = ins("Lead K9 A", "5569955550001", poloA);
+      const lb = ins("Lead K9 B", "5569955550002", poloB);
+      // the integrations that hear the CRM: one that answers (to check the events) and one that keeps failing (circuit breaker)
+      const heard = []; let failures = 0;
+      const ok = express(); ok.use(express.json()); ok.post("/hook", (req, res) => { heard.push(req.body); res.json({ ok: true }); });
+      const bad = express(); bad.post("/hook", (req, res) => { failures += 1; res.status(500).end(); });
+      const okSrv = await new Promise(r => { const x = ok.listen(0, () => r(x)); });
+      const badSrv = await new Promise(r => { const x = bad.listen(0, () => r(x)); });
+      const hookOk = (await http.post("/webhooks-config", { name: "K9 escuta", url: `http://127.0.0.1:${okSrv.address().port}/hook`, events: ["task.created", "task.done", "note.created", "lead.updated"], active: true }, auth())).data;
+      const full = await mk({ name: "crm tudo", scopes: SC });
+      const ofA = await mk({ name: "crm polo A", scopes: SC, poloIds: [poloA] });
+      const reader = await mk({ name: "crm só leitura", scopes: ["leads:read"] });
+      let fieldK9 = null;
+      try {
+        // scopes
+        assert((await api(reader, "patch", `/api/v1/leads/${la}`, { source: "X" })).status === 403, "a read-only token changed a lead");
+        assert((await api(reader, "get", `/api/v1/leads/${la}/tarefas`)).status === 403, "a token without tasks:read read the tasks");
+        assert((await api(reader, "get", "/api/v1/eventos")).status === 403, "a token without events:read read the events");
+        // a lead of another polo answers as one that does not exist
+        for (const [m, u, b] of [["patch", `/api/v1/leads/${lb}`, { source: "X" }], ["post", `/api/v1/leads/${lb}/etapa`, { stageId: open[1] }], ["get", `/api/v1/leads/${lb}/tarefas`], ["get", `/api/v1/leads/${lb}/notas`], ["post", `/api/v1/leads/${lb}/notas`, { text: "x" }]]) {
+          const r = await api(ofA, m, u, b);
+          assert(r.status === 404 && r.data.error === "ERR_LEAD_NOT_FOUND", `polo A reached a lead of B: ${m} ${u} ${r.status}`);
+        }
+        assert(sql(`SELECT source FROM Leads WHERE id=${lb}`) === "API", "the lead of B was changed");
+        // PATCH: what may change, checked; the owner of a polo token is of its polos
+        assert((await api(full, "patch", `/api/v1/leads/${la}`, {})).data.error === "ERR_API_NOTHING_TO_CHANGE", "an empty change was accepted");
+        assert((await api(full, "patch", `/api/v1/leads/${la}`, { name: "  " })).status === 400, "an empty name was accepted");
+        assert((await api(ofA, "patch", `/api/v1/leads/${la}`, { ownerId: adminId })).status === 422, "a polo token gave the lead to someone out of its polos");
+        fieldK9 = (await http.post("/crm/lead-fields", { name: "Turno K9", type: "select", options: ["Manhã", "Noite"] }, auth())).data;
+        assert((await api(ofA, "patch", `/api/v1/leads/${la}`, { customFields: { turno_k9: "Madrugada" } })).status === 400, "an option outside the list was accepted");
+        const pat = await api(ofA, "patch", `/api/v1/leads/${la}`, { ownerId: cons.id, source: "Feira", customFields: { turno_k9: "Noite" }, cpf: "52998224725", phone: "5511000000000" });
+        assert(pat.status === 200 && pat.data.lead.ownerId === cons.id && pat.data.lead.source === "Feira" && pat.data.lead.customFields.turno_k9 === "Noite", `patch ${pat.status} ${JSON.stringify(pat.data)}`);
+        assert(sql(`SELECT COALESCE(cpf,'-') || '|' || phone FROM Leads WHERE id=${la}`) === "-|5569955550001", "the API changed the CPF or the phone");
+        // etapa: never to enrolled; lost asks for the reason; a key of the funnel works
+        assert((await api(full, "post", `/api/v1/leads/${la}/etapa`, { stageId: won })).data.error === "ERR_API_STAGE_NOT_ALLOWED", "the API enrolled a lead");
+        assert((await api(full, "post", `/api/v1/leads/${la}/etapa`, { stageId: lost })).data.error === "ERR_LOST_REASON_REQUIRED", "lost without a reason");
+        assert((await api(full, "post", `/api/v1/leads/${la}/etapa`, { chave: "inventada" })).data.error === "ERR_API_STAGE_REQUIRED", "an unknown key was accepted");
+        const mv = await api(ofA, "post", `/api/v1/leads/${la}/etapa`, { stageId: open[1] });
+        assert(mv.status === 200 && mv.data.lead.stageId === open[1], `move ${mv.status} ${JSON.stringify(mv.data)}`);
+        // tarefas: the owner of the lead by default, a person of the polos only, done once
+        const due = new Date(Date.now() + 86400000).toISOString();
+        assert((await api(ofA, "post", `/api/v1/leads/${la}/tarefas`, { title: "Ligar", dueAt: due, userId: adminId })).status === 422, "a task for someone out of the polos");
+        const tk = await api(ofA, "post", `/api/v1/leads/${la}/tarefas`, { title: "Ligar para confirmar", dueAt: due, type: "ligar" });
+        assert(tk.status === 201 && tk.data.userId === cons.id && tk.data.type === "ligar", `task ${tk.status} ${JSON.stringify(tk.data)}`);
+        const done = await api(full, "post", `/api/v1/leads/${la}/tarefas/${tk.data.id}/concluir`);
+        assert(done.status === 200 && done.data.doneAt, "the task was not done");
+        assert(!(await api(full, "get", `/api/v1/leads/${la}/tarefas?abertas=1`)).data.some(t => t.id === tk.data.id), "a done task is still open");
+        // notas
+        assert((await api(full, "post", `/api/v1/leads/${la}/notas`, { text: " " })).status === 400, "an empty note");
+        assert((await api(full, "post", `/api/v1/leads/${la}/notas`, { text: "x".repeat(2001) })).status === 400, "a note of 2001 characters");
+        assert((await api(ofA, "post", `/api/v1/leads/${la}/notas`, { text: "Pediu a grade por e-mail." })).status === 201, "the note was not saved");
+        assert((await api(full, "get", `/api/v1/leads/${la}/notas`)).data[0].text === "Pediu a grade por e-mail.", "the note does not come back");
+        // the webhooks heard the task, its end and the note
+        await waitFor(async () => ["task.created", "task.done", "note.created"].every(e => heard.some(h => h.event === e && Number(h.data.leadId) === la)), 20000, "the webhooks of tasks and notes");
+        // lote: at most 100; each item with its request_id; merged when it fell on a lead that already existed
+        assert((await api(full, "post", "/api/v1/leads/lote", { leads: [] })).data.error === "ERR_API_BATCH_EMPTY", "an empty batch");
+        assert((await api(full, "post", "/api/v1/leads/lote", { leads: Array.from({ length: 101 }, (_, i) => ({ name: `L${i}`, phone: `55699666${String(i).padStart(5, "0")}` })) })).data.error === "ERR_API_BATCH_TOO_LARGE", "101 leads in a batch");
+        const lot = await api(full, "post", "/api/v1/leads/lote", { leads: [{ request_id: "r1", name: "Lote K9", phone: "5569977770001" }, { request_id: "r2", name: "Lote K9", phone: "5569977770001" }, { request_id: "r3", name: "Sem contato" }] });
+        const by = Object.fromEntries(lot.data.results.map(x => [x.request_id, x]));
+        assert(by.r1.status === 201 && by.r1.merged === false && by.r2.status === 200 && by.r2.merged === true && by.r2.lead.id === by.r1.lead.id && by.r3.status === 400, `batch ${JSON.stringify(lot.data)}`);
+        const lotA = await api(ofA, "post", "/api/v1/leads/lote", { leads: [{ request_id: "x", name: "Outro polo", phone: "5569955550002" }] });
+        assert(JSON.stringify(lotA.data.results[0]) === JSON.stringify({ request_id: "x", status: 202, aceito: true }), `a polo token learned about a lead of B: ${JSON.stringify(lotA.data)}`);
+        // GET /leads with filters and pages
+        const list = await api(ofA, "get", `/api/v1/leads?etapa=${open[1]}&responsavel=${cons.id}&limite=1`);
+        assert(list.status === 200 && list.data.length === 1 && list.data[0].id === la && list.headers["x-total-count"] === "1" && list.data[0].customFields.turno_k9 === "Noite", `filtered list ${JSON.stringify(list.data)} ${list.headers["x-total-count"]}`);
+        assert((await api(full, "get", `/api/v1/leads?atualizadoDesde=${encodeURIComponent(new Date(Date.now() + 3600000).toISOString())}`)).data.length === 0, "changed since the future");
+        // eventos: the stage, the owner and the fields, by the API; a polo token only of its polos; a cursor
+        const ev = (await api(ofA, "get", "/api/v1/eventos?limite=500")).data;
+        const mine = ev.events.filter(e => e.leadId === la);
+        assert(mine.some(e => e.kind === "owner" && e.to === cons.id && e.by === "api"), `owner event ${JSON.stringify(mine)}`);
+        assert(mine.some(e => e.kind === "field" && e.field === "source" && e.to === "Feira") && mine.some(e => e.field === "customFields.turno_k9" && e.to === "Noite"), "field events");
+        assert(mine.some(e => e.kind === "stage" && e.from === open[0] && e.to === open[1]), "stage event");
+        assert(!ev.events.some(e => e.leadId === lb), "a polo token read the events of another polo");
+        const after = (await api(full, "get", `/api/v1/eventos?desde_id=${ev.next_desde_id}`)).data;
+        assert(after.events.every(e => e.id > ev.next_desde_id), "the cursor gave old events again");
+        // circuit breaker: 20 failures in a row pause the webhook for an hour (deliveries wait, the administration is told); "Retomar agora"
+        const hookBad = (await http.post("/webhooks-config", { name: "K9 quebrado", url: `http://127.0.0.1:${badSrv.address().port}/hook`, events: ["note.created"], active: true }, auth())).data;
+        for (let i = 0; i < 21; i += 1) await api(full, "post", `/api/v1/leads/${la}/notas`, { text: `Nota ${i}` });
+        await waitFor(async () => sql(`SELECT CASE WHEN pausedUntil > NOW() + INTERVAL '50 minutes' THEN 'p' ELSE 'n' END FROM Webhooks WHERE id=${hookBad.id}`) === "p", 30000, "the webhook paused");
+        assert(Number(sql(`SELECT failStreak FROM Webhooks WHERE id=${hookBad.id}`)) === 20 && failures === 20, `failures ${failures}`);
+        await sleep(6000);
+        assert(failures === 20, `a paused webhook was called again (${failures})`);
+        assert(sql(`SELECT COUNT(*) FROM Notifications WHERE kind='webhook_paused'`) !== "0", "the administration was not told");
+        const waiting = sql(`SELECT string_agg(status || ':' || n, ',' ORDER BY status) FROM (SELECT status, COUNT(*) AS n FROM WebhookDeliveries WHERE webhookId=${hookBad.id} GROUP BY status) x`);
+        assert(waiting === "pending:21", `deliveries were lost during the pause: ${waiting}`);
+        const listed = (await http.get("/webhooks-config", auth())).data;
+        const row = (listed.records || listed).find(h => h.id === hookBad.id);
+        assert(row && row.pausedUntil && row.failStreak === 20, `the screen does not show the pause ${JSON.stringify(row)}`);
+        const res = await http.post(`/webhooks-config/${hookBad.id}/resume`, {}, auth());
+        assert(res.status === 200 && sql(`SELECT failStreak || '|' || COALESCE(pausedUntil::text,'')  FROM Webhooks WHERE id=${hookBad.id}`) === "0|", "resume did not clear the pause");
+        await http.put(`/webhooks-config/${hookBad.id}`, { active: false }, auth());
+      } finally {
+        await http.put(`/webhooks-config/${hookOk.id}`, { active: false }, auth()).catch(() => undefined);
+        if (fieldK9 && fieldK9.id) await http.delete(`/crm/lead-fields/${fieldK9.id}`, auth()).catch(() => undefined);
+        okSrv.close(); badSrv.close();
+      }
+    });
     await test("CRM orders newest leads first, with the same order on the board and subsequent pages", async () => {
       const ids = [];
       try {
@@ -3298,6 +3410,30 @@ const postMeta = (id, payload, secret, badSig) => {
       // who did it is not told about their own analysis
       const mine = notices(Number(sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`)));
       assert(mine === 0, "the author was told about their own analysis");
+    });
+    await test("the coordination sends an analysis and hands the portal student only to a tutor of the team of its polos (a refused tutor saves nothing)", async () => {
+      const up = (route, bytes, fields, who) => {
+        const f = new FormData();
+        f.append("file", bytes, { filename: "doc.pdf", contentType: "application/pdf" });
+        Object.entries(fields).forEach(([k, v]) => f.append(k, String(v)));
+        return http.post(route, f, { headers: { ...f.getHeaders(), Authorization: `Bearer ${who}` } });
+      };
+      const polo = (await http.post("/polos", { name: "Polo da Coordenação Análise", code: "CAN1", state: "RO" }, auth())).data;
+      for (const [name, email, role] of [["Coordenação Análise", "coord-analise@x.com", "coordenacao"], ["Tutora da Equipe", "tutora-equipe@x.com", "tutor"], ["Tutora de Fora", "tutora-fora@x.com", "tutor"]]) {
+        await http.post("/users", { name, email, password: "senha123", role }, auth());
+      }
+      const idOf = email => Number(sql(`SELECT id FROM Users WHERE email='${email}'`));
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${polo.id}, ${idOf("coord-analise@x.com")}, 'coordenacao', NOW(), NOW()), (${polo.id}, ${idOf("tutora-equipe@x.com")}, 'tutoria', NOW(), NOW())`);
+      const coordTk = (await http.post("/auth/login", { email: "coord-analise@x.com", password: "senha123" })).data.token;
+      // a portal student of the polo, with no enrollment in the CRM (the tutor of the portal is set directly)
+      const st = Number(sql(`INSERT INTO Students (rgm, name, email, poloId, createdAt, updatedAt) VALUES ('880088', 'Aluna Coordenacao Analise', 'aluna.coord.analise@x.com', ${polo.id}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const analyses = () => sql(`SELECT COUNT(*) FROM AcademicAnalyses WHERE studentId=${st}`);
+      const before = analyses();
+      const refused = await up("/analysis/academic", academicPdfJs("880088"), { studentId: st, tutorId: idOf("tutora-fora@x.com") }, coordTk);
+      assert(refused.status === 403, `the coordination handed the student to a tutor of no team of its polos: ${refused.status} ${JSON.stringify(refused.data).slice(0, 200)}`);
+      assert(analyses() === before && !Number(sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE id=${st}`)), "a refused tutor saved the analysis or the tutor");
+      const ok = await up("/analysis/academic", academicPdfJs("880088"), { studentId: st, tutorId: idOf("tutora-equipe@x.com") }, coordTk);
+      assert(ok.status === 201 && Number(sql(`SELECT responsibleUserId FROM Students WHERE id=${st}`)) === idOf("tutora-equipe@x.com"), `the tutor of the team: ${ok.status} ${JSON.stringify(ok.data).slice(0, 200)}`);
     });
     await test("academic analysis: a cancelled enrollment cannot add subjects nor graduate, and the period is only suggested when the checks disagree", async () => {
       const tk = (await http.post("/auth/login", { email: "tutora-portal@x.com", password: "senha123" })).data.token;
@@ -8303,6 +8439,9 @@ const postMeta = (id, payload, secret, badSig) => {
       const tut = (await http.post("/users", { name: "Tutora Importação", email: "tutora-import@x.test", password: "senha123", role: "tutor" }, auth())).data;
       assert(tut && tut.id, "tutor");
       const ttok = (await http.post("/auth/login", { email: "tutora-import@x.test", password: "senha123" })).data.token;
+      // the tutor imports only inside her polos (here a single one, which a line with no Polo column takes)
+      const tpolo = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TIMP', 'Polo da Tutora Importação', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${tpolo}, ${tut.id}, 'tutoria', NOW(), NOW())`);
       const prospect = await mkLead("Prospect Importação", "5511955558801");
       const r = await http.post("/tutoria/students/import", { items: [{ name: "Prospect Importação", phone: "5511955558801" }, { name: "Aluno Novo Importação", phone: "5511955558802", rgm: "IMP0001" }] }, asUser(ttok));
       assert(r.status === 200 && r.data.rows[0].status === "error" && /funil/.test(r.data.rows[0].error) && r.data.rows[1].status === "new", `import ${JSON.stringify(r.data).slice(0, 300)}`);

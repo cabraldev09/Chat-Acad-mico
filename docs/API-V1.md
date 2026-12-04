@@ -24,7 +24,13 @@ Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token
 
 | Rota | Escopo | Com polos no token |
 |---|---|---|
-| `GET /leads` | `leads:read` | só leads desses polos |
+| `GET /leads?etapa=&funil=&responsavel=&atualizadoDesde=&pagina=&limite=` | `leads:read` | só leads desses polos; traz `customFields` (pelo código) e `pipelineId`; o total vem no cabeçalho `X-Total-Count` |
+| `PATCH /leads/:id` | `leads:write` | só lead desses polos (de outro polo: `404`, como se não existisse); `ownerId` só de quem está nesses polos |
+| `POST /leads/:id/etapa` | `leads:write` | só lead desses polos |
+| `POST /leads/lote` | `leads:write` | cada item segue a regra do `POST /leads` (resposta `202 {"aceito": true}` por item) |
+| `GET /leads/:id/tarefas`, `POST /leads/:id/tarefas`, `POST /leads/:id/tarefas/:taskId/concluir` | `tasks:read` / `tasks:write` | só lead desses polos; a tarefa só para quem está nesses polos |
+| `GET /leads/:id/notas`, `POST /leads/:id/notas` | `notes:read` / `notes:write` | só lead desses polos |
+| `GET /eventos?desde_id=&desde=&limite=` | `events:read` | só mudanças de leads desses polos |
 | `POST /leads` | `leads:write` | o lead nasce num dos polos do token (`poloId` no corpo; obrigatório se o token tem mais de um polo, `422 ERR_API_TOKEN_POLO_REQUIRED`; `poloId` fora dos polos `403`), já antes de qualquer aviso, webhook (`lead.created` traz `poloId`) ou fluxo; a cidade não muda esse polo; sem `ownerId`, o rodízio só usa consultores dos polos do token. `stageId` só de etapa aberta (`422 ERR_API_STAGE_NOT_ALLOWED`) e `ownerId` só de quem está nos polos do token (`422 ERR_API_OWNER_NOT_ALLOWED`). **A resposta é sempre `202 {"aceito": true}`**, seja pessoa nova, do próprio polo ou de outro polo (por telefone, e-mail ou CPF): o token não descobre quem existe. A pessoa de outro polo (ou sem polo) não é alterada, e a administração recebe o aviso "possível lead duplicado" |
 | `GET /contacts` | `contacts:read` | só contatos que são lead desses polos |
 | `POST /contacts` | `contacts:write` | cria contato novo; só altera contato que é lead dos polos do token (os outros não são alterados, e a administração é avisada); **a resposta é sempre `202 {"aceito": true}`** |
@@ -34,6 +40,35 @@ Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token
 | `GET /indicadores?de=&ate=&polo=` | `indicators:read` | só esses polos; `polo` fora deles: `403 ERR_API_TOKEN_POLO` |
 | `GET /leituras?limite=` e `POST /leituras/:id` | `readings:work` | só leituras de leads desses polos (as sem polo ficam para tokens de todos os polos) |
 | `POST /insights` | `insights:write` | grava para a gestão geral; **não é filtrada por polo** (veja "Recomendações do OpenBot") |
+
+### Trabalho no CRM pela API (alterar, mover, tarefas, notas, lote e eventos)
+
+Um lead de outro polo responde `404 ERR_LEAD_NOT_FOUND`, igual a um lead que não existe: o token não descobre quem existe fora dos seus polos.
+
+- **`PATCH /leads/:id`**: altera `name`, `email`, `source`, `courseId`, `ownerId`, `city`, `state`, `utm*` e `customFields`
+  (`{"codigo": valor}`, conferidos como na tela: opção fora da lista dá `400`). CPF e telefone não mudam pela API. Sem nenhum campo
+  conhecido: `400 ERR_API_NOTHING_TO_CHANGE`. Responde `{"lead": {...}}` e manda o webhook `lead.updated` com `changed`.
+- **`POST /leads/:id/etapa`**: `{"stageId": 12}` ou `{"chave": "proposal"}` (a chave da etapa dentro do funil do lead). Etapa de
+  perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não devolve um aluno para uma etapa aberta
+  (`422 ERR_API_STAGE_NOT_ALLOWED`): a matrícula é confirmada só no sistema. Campo obrigatório da etapa faltando:
+  `422 ERR_LEAD_FIELD_REQUIRED` com a lista dos campos.
+- **Tarefas**: `POST /leads/:id/tarefas` com `title`, `dueAt` (ISO), `type` (ligar, whatsapp, email, visita, proposta, documentos,
+  matricula, outro) e `userId` opcional (sem ele, o responsável do lead). `?abertas=1` lista só as abertas. Concluir:
+  `POST /leads/:id/tarefas/:taskId/concluir`.
+- **Notas**: `POST /leads/:id/notas` com `text` (até 2.000 caracteres). São as anotações do lead, nunca as notas internas das conversas.
+- **Lote**: `POST /leads/lote` com `{"leads": [{"request_id": "a1", "name": "...", "phone": "..."}, ...]}`, até 100 por vez (no
+  máximo 10 lotes por minuto). Cada item tem a sua resposta em `results`, na mesma ordem, com o seu `request_id`: `201` (criado),
+  `200` com `"merged": true` (caiu num lead que já existia) ou o erro do item. Um item com erro não para os outros.
+- **Eventos**: `GET /eventos` devolve as mudanças de etapa, de responsável e de campos (`kind`: `stage`, `owner`, `field`), com `from`,
+  `to`, `at` e `by` (`pessoa`, `api` ou `sistema`), das mais antigas para as mais novas. Leia de onde parou com
+  `?desde_id=` (o `next_desde_id` da resposta anterior); `more: true` quer dizer que há mais.
+
+### Webhooks: eventos novos e pausa automática
+
+Eventos novos: `task.created`, `task.done`, `note.created` (além de `lead.merged` e `ticket.closed`). Um webhook que falha
+**20 vezes seguidas** fica **pausado por 1 hora**: as entregas esperam (não se perdem e não gastam tentativas), a administração recebe
+um aviso e ele volta sozinho. Uma entrega que dá certo zera a contagem. Em Integrações > Webhooks aparece "Pausado até HH:MM" com o
+botão "Retomar agora".
 
 ### Rota antiga `POST /api/messages/send` (legado)
 

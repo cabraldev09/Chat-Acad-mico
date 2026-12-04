@@ -459,7 +459,8 @@ let backend;
     });
 
     console.log("\nParte 2: lote e aprovação");
-    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    // while there are approvers of the slips, only an approver sets the e-mail of the system (G-01, R-1)
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(dono));
     let batchId;
     await test("o lote leva só boletos conferidos de alunos ativos, com o canal de cada um", async () => {
       const r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
@@ -539,6 +540,120 @@ let backend;
       assert(r.status === 403 && r.data.error === "ERR_BILLET_SELF_APPROVAL", `self approval: ${show(r)}`);
       r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
+    });
+    await test("QA-B01/B03: lote só de alunos sem canal recusa com o motivo real; a lista dos polos conta o rascunho", async () => {
+      // S5: no opt-in and no e-mail; a charge of its own makes a batch where nobody has a way to receive it
+      let r = await http.post(`${cycleA}/charges`, { studentId: S5, amountCents: 12000, dueDate: "2027-02-12" }, as(dono));
+      assert(r.status === 200, `charge: ${show(r)}`);
+      const chargeId = r.data.id;
+      r = await upload(`/billets/items/${chargeId}/pdf`, [["s5.pdf", slip("10040004", "120,00", "12/02/2027")]], dono);
+      assert(r.status === 200, `charge pdf: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "cobranca" }, as(dono));
+      assert(r.status === 201, `batch: ${show(r)}`);
+      const id = r.data.id;
+      // the charge of S3 (e-mail) from the cancelled batch comes along: taken out, only S5 stays
+      let b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      for (const it of b.items.filter(x => x.studentId !== S5)) {
+        // eslint-disable-next-line no-await-in-loop
+        assert((await http.delete(`/billets/batches/${id}/items/${it.billetId}`, as(admin))).status === 200, "take a student out");
+      }
+      b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      assert(b.items.length === 1 && b.summary.students === 0 && b.summary.leftOut === 1, `summary: ${JSON.stringify(b.summary)}`);
+      r = await http.post(`/billets/batches/${id}/submit`, {}, as(dono));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BATCH_NO_CHANNEL", `no channel: ${show(r)}`);
+      assert((await http.get(`/billets/batches/${id}`, as(admin))).data.status === "rascunho", "the refused batch left the draft");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloA).draftBatches === 1 && r.data.polos.find(p => p.id === poloB).draftBatches === 0, `drafts: ${show(r)}`);
+      assert((await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin))).status === 200, "cancel");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === poloA).draftBatches === 0, `a cancelled batch counts as a draft: ${show(r)}`);
+    });
+    await test("G-02 (B): boleto com o PDF já apagado: a importação recusa; só o administrador reabre anexando um PDF novo, com registro de quem e quando", async () => {
+      const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));
+      const charge = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca' AND "cycleId" = (SELECT "cycleId" FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal')`));
+      const mensal = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal'`));
+      const adminId = psql(DB, `SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`);
+      // what the retention does on V + N: the file leaves the folder, the slip keeps purgedAt and loses its path and the RGM read
+      for (const id of [charge, mensal]) {
+        const rel = psql(DB, `SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${id}`);
+        if (rel) fs.rmSync(path.join(BILLETS_DIR, rel), { force: true });
+        psql(DB, `UPDATE "Billets" SET "purgedAt" = NOW() - interval '1 day', "filePath" = NULL, "pdfRgm" = NULL WHERE id = ${id}`);
+      }
+      const files = () => execFileSync("find", [BILLETS_DIR, "-type", "f"]).toString().trim().split("\n").filter(Boolean).sort().join(",");
+      const before = files();
+      // the import in bulk never reopens
+      let r = await upload(`${cycleA}/pdfs`, [["s6.pdf", slip("10050005", "99,00", "20/03/2027", ["de novo"])]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && r.data.refused.length === 1 && /apagado pelo prazo de guarda/.test(r.data.refused[0].reason), `import again: ${show(r)}`);
+      // the coordination never attaches
+      r = await upload(`/billets/items/${charge}/pdf`, [["c2.pdf", slip("10030003", "180,00", "10/02/2027", ["de novo"])]], coord.token);
+      assert(r.status === 403, `coordination attaches: ${show(r)}`);
+      assert(files() === before, `a file reached the folder: ${files()}`);
+      const row = id => psql(DB, `SELECT ("purgedAt" IS NULL)::text || '|' || coalesce("pdfReopenedBy"::text, '') || '|' || ("pdfReopenedAt" > NOW() - interval '1 minute')::text || '|' || ("pdfSavedAt" > NOW() - interval '1 minute')::text || '|' || coalesce("filePath", '') FROM "Billets" WHERE id = ${id}`);
+      // the administrator attaches a new PDF to the old charge: reopened, recorded, the file back with a new term
+      r = await upload(`/billets/items/${charge}/pdf`, [["c2.pdf", slip("10030003", "180,00", "10/02/2027", ["de novo"])]], admin);
+      assert(r.status === 200, `charge reopened: ${show(r)}`);
+      let [open, by, at, saved, rel] = row(charge).split("|");
+      assert(open === "true" && by === adminId && at === "true" && saved === "true" && rel && fs.existsSync(path.join(BILLETS_DIR, rel)), `charge after: ${row(charge)}`);
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["acordo3.pdf", simplePdf(["ACORDO DDM", "Vencimento: 20/03/2027", "Valor do documento: R$ 98,00"])]], admin);
+      assert(r.status === 200, `student pdf reopened: ${show(r)}`);
+      [open, by, at, saved, rel] = row(mensal).split("|");
+      assert(open === "true" && by === adminId && at === "true" && saved === "true" && rel && fs.existsSync(path.join(BILLETS_DIR, rel)), `mensal after: ${row(mensal)}`);
+    });
+
+    await test("G-01: administrador que não aprova não apaga nem convida aprovador; a conta do aprovador só sai por convite, com o link no e-mail dele", async () => {
+      const ids = () => psql(DB, `SELECT COUNT(*) FROM "Users" WHERE LOWER(email) = 'dono2@x.com'`);
+      // the approver who has no account yet: the administrator cannot invite (no account, no link)
+      let r = await http.post("/invites", { name: "Dono Dois", email: "dono2@x.com", role: "admin" }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT" && !r.data.link && ids() === "0", `admin invites: ${show(r)}`);
+      // another approver: never with a password typed by someone else
+      r = await http.post("/users", { name: "Dono Dois", email: "dono2@x.com", password: "senha123", role: "admin", profile: "admin" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE" && ids() === "0", `approver creates with a password: ${show(r)}`);
+      // by invite: the link goes only to the e-mail of the approver, never on the screen
+      const before = smtp.inbox.length;
+      r = await http.post("/invites", { name: "Dono Dois", email: "dono2@x.com", role: "admin" }, as(dono));
+      assert(r.status === 201 && !("link" in r.data) && r.data.mailed === true && ids() === "1", `approver invites: ${show(r)}`);
+      const dono2 = r.data.userId;
+      await waitFor(() => smtp.inbox.slice(before).some(m => /^To: .*dono2@x\.com/mi.test(m)), 15000, "the invite e-mail");
+      r = await http.post(`/invites/${dono2}/resend`, {}, as(admin));
+      assert(r.status === 403 && !r.data.link, `admin resends: ${show(r)}`);
+      r = await http.post(`/invites/${dono2}/resend`, {}, as(dono));
+      assert(r.status === 200 && !("link" in r.data), `approver resends: ${show(r)}`);
+      // the password and the e-mail of an approver: only the person
+      r = await http.put(`/users/${dono2}`, { password: "outrasenha1" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_OWN_ACCESS", `approver sets the other's password: ${show(r)}`);
+      // deleting: never by an administrator who does not approve; an approver may
+      r = await http.delete(`/users/${dono2}`, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT" && ids() === "1", `admin deletes: ${show(r)}`);
+      r = await http.delete(`/users/${dono2}`, as(dono));
+      assert(r.status === 200 && ids() === "0", `approver deletes: ${show(r)}`);
+      // the batch approved before by the other approver is still approved (the two-person approval is untouched)
+      const st = (await http.get(`/billets/batches/${batchId}`, as(admin))).data.status;
+      assert(["aprovado", "enviando", "concluido"].includes(st), `the approved batch changed: ${st}`);
+    });
+
+    await test("G-01 R-1/R-2: só um aprovador muda o e-mail do sistema; nenhuma conta passa a ter o e-mail de um aprovador por edição", async () => {
+      const host = () => psql(DB, `SELECT value FROM "Settings" WHERE key = 'mail_host'`);
+      let r = await http.put("/mail/settings", { host: "smtp.do-admin.example", port: 25 }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_MAIL" && host() === "127.0.0.1", `admin changes the e-mail: ${show(r)}`);
+      r = await http.put("/settings/mail_host", { value: "smtp.do-admin.example" }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_MAIL" && host() === "127.0.0.1", `admin by the generic route: ${show(r)}`);
+      // the approver writes by the generic route too (the same value: nothing changes for the rest of the run)
+      r = await http.put("/settings/mail_host", { value: "127.0.0.1" }, as(dono));
+      assert(r.status === 200 && host() === "127.0.0.1", `approver by the generic route: ${show(r)}`);
+      r = await http.put("/mail/settings", { fromName: "Teste" }, as(dono));
+      assert(r.status === 200 && host() === "127.0.0.1", `approver: ${show(r)}`);
+      // R-2: an account whose password someone knows never takes the e-mail of an approver who has no account yet
+      r = await http.post("/users", { name: "Conta Comum", email: "comum@x.com", password: "senha123", role: "consultor", profile: "user" }, as(dono));
+      assert(r.status === 200 && r.data.id, `common account: ${show(r)}`);
+      const y = r.data.id;
+      r = await http.put(`/users/${y}`, { email: "DONO2@x.com" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE" && psql(DB, `SELECT email FROM "Users" WHERE id = ${y}`) === "comum@x.com", `to an approver's e-mail: ${show(r)}`);
+      const donoId = psql(DB, `SELECT id FROM "Users" WHERE email = 'dono@x.com'`);
+      r = await http.put(`/users/${donoId}`, { email: "dono2@x.com" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE", `the approver's own account to another approver's e-mail: ${show(r)}`);
+      r = await http.put(`/users/${donoId}`, { name: "Dono Teste" }, as(dono));
+      assert(r.status === 200, `the approver edits its own name: ${show(r)}`);
+      assert((await http.delete(`/users/${y}`, as(dono))).status === 200, "clean up");
     });
 
     console.log("\n3A e 3C: modelos");
