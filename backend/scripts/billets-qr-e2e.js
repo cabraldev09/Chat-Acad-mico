@@ -1,0 +1,474 @@
+/* eslint-disable */
+// Boletos pelo número QR do tutor (ESP-021 2C, critérios 55–77) de ponta a ponta: o backend real em DOIS processos no mesmo banco (a fila é
+// do banco: um envio por vez por número entre processos), o provedor de teste do WhatsApp (WHATSAPP_PROVIDER=fake, com eco message_create,
+// tique de entregue e "apagar para mim" registrados em FAKE_PROVIDER_LOG), relógio da fila acelerado (BILLETS_QR_SECOND_MS, só NODE_ENV=test),
+// e-mail local. Todos os dados são fictícios. Uso (pasta backend, depois de `npm run build`): node scripts/billets-qr-e2e.js
+const { spawn, execFileSync } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const axios = require("axios");
+
+const ROOT = path.resolve(__dirname, "..");
+const PGBIN = process.env.PG_BIN || path.dirname(execFileSync("which", ["psql"]).toString().trim());
+const PGUSER = process.env.PGUSER || os.userInfo().username;
+const psql = (db, q) => execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", db, "-At", "-c", q]).toString().trim();
+const DB = `chat_billetsqr_${process.pid}_${crypto.randomBytes(4).toString("hex")}`;
+const [PORT, PORT2, SMTP_PORT] = require("./e2e-ports").freePorts(3);
+const API = `http://localhost:${PORT}`;
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), "boletos-qr-e2e-"));
+const BILLETS_DIR = path.join(WORK, "private-boletos");
+const PUBLIC = path.join(WORK, "public");
+const TMP = path.join(WORK, "tmp");
+const FAKE_LOG = path.join(WORK, "fake.log");
+const CONTROL = path.join(WORK, "control.json");
+[BILLETS_DIR, PUBLIC, TMP].forEach(d => fs.mkdirSync(d, { recursive: true }));
+const smtp = require("./e2e-smtp")(SMTP_PORT);
+const { simplePdf } = require(path.join(ROOT, "dist/services/BilletServices/SamplePdf"));
+
+// one "second" of the queue = 30 ms: the gap of 45–120 s becomes 1.35–3.6 s
+const SECOND_MS = 30;
+const GAP_MIN_MS = 45 * SECOND_MS;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, ms = 30000, label = "condition") => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (await fn()) return true; } catch (e) {} await sleep(100); }
+  throw new Error(`timeout waiting for ${label}`);
+};
+const assert = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
+const results = [];
+const test = async (name, fn) => {
+  try { await fn(); results.push([true, name]); console.log(`  ✓ ${name}`); }
+  catch (e) { results.push([false, `${name} -> ${e.message}`]); console.log(`  ✗ ${name}\n      ${e.message}`); }
+};
+const http = axios.create({ baseURL: API, validateStatus: () => true });
+const as = t => ({ headers: { Authorization: `Bearer ${t}` } });
+const show = r => `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`;
+const setControl = c => fs.writeFileSync(CONTROL, JSON.stringify(c));
+const fakeLog = () => (fs.existsSync(FAKE_LOG) ? fs.readFileSync(FAKE_LOG, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)) : []);
+const digits = to => String(to || "").split("@")[0].replace(/\D/g, "");
+const sendsTo = number => fakeLog().filter(e => e.call === "sendMedia" && digits(e.to) === number);
+const q1 = (sql) => psql(DB, sql);
+const filesIn = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => !f.startsWith(".")) : []);
+
+const env = {
+  ...process.env, DATABASE_URL: "", DATABASE_URL_POOL: "", DB_SSL: "false", NODE_ENV: "test", DB_NAME: DB, DB_HOST: "localhost", DB_USER: PGUSER, DB_PASS: process.env.PGPASSWORD || "", DB_PORT: "5432", DB_DIALECT: "postgres",
+  BACKEND_URL: "http://localhost", PUBLIC_URL: API, FRONTEND_URL: "http://localhost:3000",
+  JWT_SECRET: "e2e", JWT_REFRESH_SECRET: "e2e-r", LOGIN_RATE_MAX: "1000", SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", LOG_LEVEL: "warn", SETTINGS_CACHE_MS: "0",
+  BILLETS_DIR, UPLOAD_DIR: PUBLIC, BILLET_APPROVER_EMAILS: "dono@x.com",
+  WHATSAPP_PROVIDER: "fake", FAKE_PROVIDER_LOG: FAKE_LOG, FAKE_PROVIDER_CONTROL: CONTROL,
+  BILLETS_QR_SECOND_MS: String(SECOND_MS), BILLETS_QR_TICK_MS: "250",
+  // two processes run the queue at the same time (the lease of each number is in the database)
+  SINGLE_INSTANCE_LOCK: "false", HUMAN_TRANSCRIBE_MS: "86400000", CRM_WATCH: "off"
+};
+const procs = {};
+let logs = "";
+const start = (name, port) => {
+  const child = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PORT: String(port), TMPDIR: TMP }, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", d => (logs += d));
+  child.stderr.on("data", d => (logs += d));
+  child.exited = new Promise(r => child.on("exit", r));
+  procs[name] = child;
+};
+const stopAll = async () => { for (const p of Object.values(procs)) { p.kill("SIGTERM"); await Promise.race([p.exited, sleep(8000)]); if (p.exitCode === null) p.kill("SIGKILL"); } };
+
+// the month of the cycle: the current one (the due dates are 3 days ahead, so the batch starts as soon as it is approved)
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const MONTH = today.slice(0, 7);
+const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const DUE = addDays(today, 3);
+const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
+
+(async () => {
+  const cleanup = async () => {
+    await stopAll();
+    smtp.close();
+    if (process.env.E2E_KEEP_DB === "1") console.log(`E2E_KEEP_DB=1: banco ${DB}, pasta ${WORK}`);
+    else {
+      try { psql("postgres", `DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`); } catch (e) {}
+      try { fs.rmSync(WORK, { recursive: true, force: true }); } catch (e) {}
+    }
+  };
+  try {
+    await smtp.start();
+    setControl({ echo: true, sendDelayMs: 300 });
+    psql("postgres", `CREATE DATABASE ${DB}`);
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
+    start("one", PORT);
+    await waitFor(async () => (await http.post("/auth/login", { email: "admin@whaticket.com", password: "admin" })).status === 200, 40000, "backend up");
+    const admin = (await http.post("/auth/login", { email: "admin@whaticket.com", password: "admin" })).data.token;
+    const adminId = Number(q1(`SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`));
+    const mkUser = async (name, email, role, profile = "user") => {
+      const r = await http.post("/users", { name, email, password: "senha123", role, profile }, as(admin));
+      assert(r.status === 200, `create ${name}: ${show(r)}`);
+      return { id: r.data.id, token: (await http.post("/auth/login", { email, password: "senha123" })).data.token };
+    };
+    // the approver (BILLET_APPROVER_EMAILS) is another administrator
+    q1(`INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") SELECT 'Dono Teste', 'dono@x.com', "passwordHash", 'admin', 'admin', NOW(), NOW() FROM "Users" WHERE email = 'admin@whaticket.com'`);
+    const dono = (await http.post("/auth/login", { email: "dono@x.com", password: "admin" })).data.token;
+    const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
+    const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    let r = await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(admin));
+    assert(r.status === 200, `area on: ${show(r)}`);
+    // every day, all day (the window itself is proved by the unit tests with a simulated clock)
+    r = await http.put("/billet-settings/qr", { pace: { days: [0, 1, 2, 3, 4, 5, 6], start: "00:00", end: "23:59" } }, as(admin));
+    assert(r.status === 200, `pace: ${show(r)}`);
+
+    const poloA = Number(q1(`INSERT INTO "Polos" (name, active, "siaaCode", "createdAt", "updatedAt") VALUES ('Polo Centro Teste', true, '1893', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    const poloB = Number(q1(`INSERT INTO "Polos" (name, active, "siaaCode", "createdAt", "updatedAt") VALUES ('Polo Norte Teste', true, '1959', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    q1(`INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloA}, ${coord.id}, 'coordenacao', NOW(), NOW())`);
+    const cycleOf = polo => Number(q1(`INSERT INTO "BilletCycles" (month, "poloId", status, selected, "selectedBy", "selectedAt", term, "createdAt", "updatedAt") VALUES ('${MONTH}', ${polo}, 'aberto', true, ${adminId}, NOW(), '${MONTH.slice(0, 4)}/${Number(MONTH.slice(5)) <= 6 ? 1 : 2}', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    const cycleA = cycleOf(poloA);
+    const cycleB = cycleOf(poloB);
+
+    // the tutors and their QR numbers (connected, the tutor is the owner, paired an hour ago, 40 days old: warm-up 150 a day)
+    const tutors = {};
+    const conn = (name, owner, status = "CONNECTED") => Number(q1(`INSERT INTO "Whatsapps" (name, channel, status, "ownerId", "pairedNumber", "pairedAt", "connectedSince", "createdAt", "updatedAt") VALUES ('${name}', 'whatsapp', '${status}', ${owner || "NULL"}, '55690000${String(Math.floor(Math.random() * 90000) + 10000)}', NOW() - interval '1 hour', NOW() - interval '40 days', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    for (const k of ["A", "B", "C", "D", "E", "F", "G", "J", "K"]) {
+      const u = await mkUser(`Tutor ${k} Teste`, `tutor${k.toLowerCase()}@x.com`, "tutor");
+      const w = conn(`Número tutor ${k}`, k === "B" ? null : u.id, k === "C" ? "DISCONNECTED" : "CONNECTED");
+      q1(`UPDATE "Users" SET "whatsappId" = ${w} WHERE id = ${u.id}`);
+      tutors[k] = { ...u, w };
+    }
+    // the students (fictitious) and their conversation with the tutor's number (after the pairing)
+    let n = 0;
+    const students = {};
+    const student = (key, tutorKey, { polo = poloA, cycle = cycleA, talkTo = tutorKey, due = DUE } = {}) => {
+      n += 1;
+      const phone = `556998800${String(n).padStart(4, "0")}`;
+      const name = `Aluno ${key} Exemplo`;
+      const t = tutorKey ? tutors[tutorKey] : null;
+      const sid = Number(q1(`INSERT INTO "Students" (name, rgm, "poloId", phone, "responsibleUserId", "whatsappOptInAt", "whatsappOptInSource", "siaaStatusCode", "siaaStatusText", "siaaStatusMonth", "createdAt", "updatedAt") VALUES ('${name}', '9${String(n).padStart(7, "0")}', ${polo}, '${phone}', ${t ? t.id : "NULL"}, NOW(), 'matricula', '0', 'Em Curso', '${MONTH}', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cid = Number(q1(`INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('${name}', '${phone}', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const talk = talkTo ? tutors[talkTo] : null;
+      let ticket = null;
+      if (talk) {
+        ticket = Number(q1(`INSERT INTO "Tickets" ("contactId", "whatsappId", status, "createdAt", "updatedAt") VALUES (${cid}, ${talk.w}, 'pending', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        q1(`INSERT INTO "Messages" (id, body, "ticketId", "contactId", "fromMe", "createdAt", "updatedAt") VALUES ('IN_${key}_${n}', 'Olá', ${ticket}, ${cid}, false, NOW() - interval '10 minutes', NOW())`);
+      }
+      // the PDF of the slip in the private folder
+      const bid = Number(q1(`INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "pdfRgm", "pdfAmountCents", "pdfDueDate", "fileSha256", "createdAt", "updatedAt") VALUES (${cycle}, ${polo}, ${sid}, 'mensal', 'ok', '9${String(n).padStart(7, "0")}', 19900, '${due}', '${crypto.randomBytes(32).toString("hex")}', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const rel = `${polo}/${MONTH}/${bid}.pdf`;
+      fs.mkdirSync(path.join(BILLETS_DIR, `${polo}/${MONTH}`), { recursive: true });
+      fs.writeFileSync(path.join(BILLETS_DIR, rel), simplePdf(["Instituicao Ficticia", `RGM: 9${String(n).padStart(7, "0")}`, `Vencimento: ${due}`, "Valor: R$ 199,00"]));
+      q1(`UPDATE "Billets" SET "filePath" = '${rel}' WHERE id = ${bid}`);
+      students[key] = { id: sid, phone, name, contactId: cid, billetId: bid, ticket };
+      return students[key];
+    };
+    ["A1", "A2", "A3"].forEach(k => student(k, "A"));
+    student("N1", null, { talkTo: "A" });
+    student("B1", "B");
+    student("C1", "C");
+    student("A4", "A", { talkTo: "B" });
+    ["D1", "D2", "D3"].forEach(k => student(k, "D"));
+    ["E1", "E2", "E3"].forEach(k => student(k, "E"));
+    ["F1", "F2", "F3", "F4", "F5"].forEach(k => student(k, "F"));
+    ["G1", "G2", "G3"].forEach(k => student(k, "G"));
+    ["J1", "J2", "J3"].forEach(k => student(k, "J"));
+    ["K1", "K2", "K3", "K4", "K5"].forEach(k => student(k, "K"));
+    // polo B: a batch due in 30 days (it waits for its date: used for the channel and the variants after the approval)
+    student("P1", "A", { polo: poloB, cycle: cycleB, due: addDays(today, 30) });
+    const S = students;
+    // the phones that fail, that never get "delivered" and whose copy cannot be removed
+    // P-01/P-02: the echo of A2 comes as from another contact and with another file name (not recognized); a webhook listens to every event
+    q1(`INSERT INTO "Webhooks" (name, url, events, active, "createdAt", "updatedAt") VALUES ('e2e', 'http://127.0.0.1:9/hook', '["*"]', true, NOW(), NOW())`);
+    setControl({ echo: true, sendDelayMs: 300, failTo: ["E1", "E2", "E3"].map(k => S[k].phone), noAck: ["K1", "K2", "K3", "K4", "K5"].map(k => S[k].phone), deleteForMeFail: [S.K1.phone], echoOther: [S.A2.phone] });
+    const publicBefore = filesIn(PUBLIC).length;
+
+    console.log("\nCanal do ciclo e configurações");
+    await test("canal oficial sem número oficial do polo → 400; só o administrador escolhe (critério 58)", async () => {
+      r = await http.put(`/billets/cycles/${MONTH}/${poloA}/channel`, { channel: "oficial" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_NO_OFFICIAL", `oficial: ${show(r)}`);
+      assert((await http.put(`/billets/cycles/${MONTH}/${poloA}/channel`, { channel: "qr_tutor" }, as(coord.token))).status === 403, "the coordination chose");
+      const p = await http.get(`/billets/months/${MONTH}/polos`, as(admin));
+      const a = p.data.polos.find(x => x.id === poloA);
+      assert(a.channel === "qr_tutor" && a.officialAvailable === false, `polos: ${show(p)}`);
+    });
+    await test("ritmo e variantes: 20 s, mínimo ≥ máximo, 8 dígitos e primeira linha de cobrança → 400; coordenação 403 (59, 65)", async () => {
+      for (const pace of [{ gapMinS: 20 }, { gapMinS: 120, gapMaxS: 100 }]) {
+        r = await http.put("/billet-settings/qr", { pace }, as(admin));
+        assert(r.status === 400 && r.data.error === "ERR_BILLET_QR_GAP", `pace ${JSON.stringify(pace)}: ${show(r)}`);
+      }
+      const v = (await http.get("/billet-settings/qr", as(admin))).data.variants;
+      r = await http.put("/billet-settings/qr", { variants: [...v.slice(0, 2), "Olá {{nome}}\nlinha 12345678901"] }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_QR_VARIANT" && r.data.data.problem === "numero_longo", `8 digits: ${show(r)}`);
+      r = await http.put("/billet-settings/qr", { variants: [...v.slice(0, 2), "Débito em aberto, {{nome}}\nsegue"] }, as(admin));
+      assert(r.status === 400 && r.data.data.problem === "primeira_linha", `first line: ${show(r)}`);
+      assert((await http.get("/billet-settings/qr", as(coord.token))).status === 403, "the coordination reads the QR settings");
+    });
+
+    // the batch of polo A: made, sent for approval and approved by the API
+    r = await http.post(`/billets/cycles/${MONTH}/${poloA}/batches`, { kind: "mensal" }, as(admin));
+    assert(r.status === 201, `batch: ${show(r)}`);
+    const batchA = r.data.id;
+    r = await http.post(`/billets/cycles/${MONTH}/${poloB}/batches`, { kind: "mensal" }, as(admin));
+    assert(r.status === 201, `batch B: ${show(r)}`);
+    const batchB = r.data.id;
+
+    console.log("\nAntes da aprovação: plano, painel e prazo");
+    await test("sem canal: sem tutor, número que não é do tutor, desconectado e sem conversa com o número do tutor (critérios 56 e 71)", async () => {
+      const p = await http.get(`/billets/batches/${batchA}/panel`, as(admin));
+      assert(p.status === 200 && p.data.started === false, `panel: ${show(p)}`);
+      const reasons = Object.fromEntries(p.data.semCanal.map(x => [x.studentId, x.reason]));
+      assert(reasons[S.N1.id] === "sem_tutor" && reasons[S.B1.id] === "numero_nao_e_do_tutor" && reasons[S.C1.id] === "numero_desconectado" && reasons[S.A4.id] === "sem_conversa", `reasons: ${JSON.stringify(reasons)}`);
+      const a = p.data.tutors.find(t => t.tutorId === tutors.A.id);
+      assert(a && a.counts.pendente === 3 && a.estimate && a.estimate.days === 1 && a.estimate.late === false, `tutor A: ${JSON.stringify(a)}`);
+      assert(!p.data.tutors.some(t => t.counts.pendente && ![tutors.A, tutors.D, tutors.E, tutors.F, tutors.G, tutors.J, tutors.K].some(x => x.id === t.tutorId)), "a student without channel is pending");
+    });
+    await test("a coordenação vê o painel só do seu polo; o tutor não lê a área (67)", async () => {
+      assert((await http.get(`/billets/batches/${batchA}/panel`, as(coord.token))).status === 200, "coordination of polo A");
+      assert((await http.get(`/billets/batches/${batchB}/panel`, as(coord.token))).status === 404, "coordination reads polo B");
+      assert((await http.get(`/billets/batches/${batchA}/panel`, as(tutors.A.token))).status === 403, "a tutor reads the panel");
+      assert((await http.get(`/billets/batches/${batchA}`, as(tutors.A.token))).status === 403, "a tutor reads the batch");
+    });
+    const approve = async id => {
+      let x = await http.post(`/billets/batches/${id}/submit`, {}, as(admin));
+      assert(x.status === 200, `submit: ${show(x)}`);
+      x = await http.post(`/billets/batches/${id}/decision`, { approve: true }, as(dono));
+      assert(x.status === 200, `approve: ${show(x)}`);
+    };
+
+    await test("lote aprovado do polo B volta a rascunho quando as variantes mudam (critério 65)", async () => {
+      await approve(batchB);
+      const v = (await http.get("/billet-settings/qr", as(admin))).data.variants;
+      r = await http.put("/billet-settings/qr", { variants: [v[1], v[0], v[2]] }, as(admin));
+      assert(r.status === 200, `variants: ${show(r)}`);
+      assert(q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchB}`) === "rascunho", "the approved batch did not go back");
+      await http.put("/billet-settings/qr", { variants: v }, as(admin));
+    });
+    await test("lote aprovado volta a rascunho quando o canal do ciclo muda; oficial só com número oficial conectado (critério 58)", async () => {
+      await approve(batchB);
+      const queue = Number(q1(`INSERT INTO "Queues" (name, color, "poloId", "createdAt", "updatedAt") VALUES ('Fila Norte', '#000000', ${poloB}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cloud = Number(q1(`INSERT INTO "Whatsapps" (name, channel, status, "createdAt", "updatedAt") VALUES ('Oficial Norte', 'whatsapp_cloud', 'CONNECTED', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      q1(`INSERT INTO "WhatsappQueues" ("whatsappId", "queueId", "createdAt", "updatedAt") VALUES (${cloud}, ${queue}, NOW(), NOW())`);
+      r = await http.put(`/billets/cycles/${MONTH}/${poloB}/channel`, { channel: "oficial" }, as(admin));
+      assert(r.status === 200 && r.data.channel === "oficial", `oficial: ${show(r)}`);
+      assert(q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchB}`) === "rascunho", "the batch did not go back");
+      assert(q1(`SELECT "channelBy" FROM "BilletCycles" WHERE id = ${cycleB}`) === String(adminId), "who chose is not kept");
+    });
+
+    console.log("\nEnvio pela fila do número de cada tutor");
+    await approve(batchA);
+    // J3 answers SAIR while still in the queue (the "person" answers through the fake phone)
+    await waitFor(() => q1(`SELECT status FROM "BilletSends" WHERE "billetId" = ${S.J3.billetId}`) === "na_fila", 20000, "the queue of batch A");
+    await http.post(`/messages/${S.J3.ticket}`, { body: "/responder SAIR" }, as(admin));
+    // a second process of the queue on the same database, started after the first sends (no burst)
+    await waitFor(() => fakeLog().filter(e => e.call === "sendMedia").length >= 3, 30000, "first sends");
+    start("two", PORT2);
+    // G: another phone on the connection after the first slip (C-03); D: the number drops after the first slip
+    await waitFor(() => sendsTo(S.G1.phone).length === 1, 30000, "G1 sent");
+    q1(`UPDATE "Whatsapps" SET "pairedNumber" = '5569000077777', "pairedAt" = NOW() WHERE id = ${tutors.G.w}`);
+    await waitFor(() => sendsTo(S.D1.phone).length === 1, 30000, "D1 sent");
+    q1(`UPDATE "Whatsapps" SET status = 'DISCONNECTED' WHERE id = ${tutors.D.w}`);
+    // J1 answers SAIR to the slip
+    await waitFor(() => sendsTo(S.J1.phone).length === 1, 30000, "J1 sent");
+    // (the conversation went to the tutor with the slip: the test frees it so the administrator can send the test command)
+    q1(`UPDATE "Tickets" SET "userId" = NULL, status = 'pending' WHERE "contactId" = ${S.J1.contactId}`);
+    const sent = await http.post(`/messages/${S.J1.ticket}`, { body: "/responder SAIR" }, as(admin));
+    if (sent.status >= 300) console.log(`  (resposta de J1: ${show(sent)})`);
+    await waitFor(() => q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status IN ('na_fila','enviando')`) === "0" || q1(`SELECT COUNT(*) FROM "BilletSends" s JOIN "BilletSenders" n ON n."whatsappId" = s."whatsappId" WHERE s."batchId" = ${batchA} AND s.status = 'na_fila' AND n.state = 'ativo'`) === "0", 90000, "queue done");
+    await waitFor(() => sendsTo(S.K5.phone).length === 1 && sendsTo(S.F5.phone).length === 1, 30000, "K and F done");
+    await sleep(1500);
+    const log = fakeLog();
+    const st = key => q1(`SELECT status || '|' || coalesce(reason, '') FROM "BilletSends" WHERE "billetId" = ${S[key].billetId}`);
+
+    await test("pelo número do tutor, na conversa existente, com boleto-<mês>.pdf e uma das variantes; nenhuma chamada à Meta (55, 65)", async () => {
+      for (const k of ["A1", "A2", "A3"]) {
+        const s = sendsTo(S[k].phone);
+        assert(s.length === 1 && s[0].sessionId === tutors.A.w, `${k}: ${JSON.stringify(s)}`);
+        assert(s[0].displayName === `boleto-${MONTH}.pdf` && s[0].mimetype === "application/pdf" && s[0].size > 100, `${k} file: ${JSON.stringify(s[0])}`);
+        assert(VARIANT_HEADS.some(h => s[0].caption.startsWith(h)) && /tutor/.test(s[0].caption) && /benefici/.test(s[0].caption), `${k} text: ${s[0].caption}`);
+        assert(!/9\d{7}/.test(s[0].caption), `${k}: an RGM in the text`);
+        assert(/^(entregue|lido)\|/.test(st(k)), `${k}: ${st(k)}`);
+        assert(q1(`SELECT COUNT(*) FROM "Tickets" WHERE "contactId" = ${S[k].contactId}`) === "1", `${k}: a new conversation was opened`);
+      }
+      assert(!/graph\.facebook/.test(logs), "a call to the Meta");
+    });
+    await test("sem canal: nada sai por outro número (QR geral, outro tutor, oficial) (56)", async () => {
+      for (const k of ["N1", "B1", "C1", "A4"]) {
+        assert(sendsTo(S[k].phone).length === 0, `${k} received`);
+        assert(st(k).startsWith("sem_canal|"), `${k}: ${st(k)}`);
+      }
+    });
+    await test("C-01: eco sem arquivo na pasta pública; o PDF do boleto continua; a cópia temporária foi apagada; a mensagem aponta o boleto (70)", async () => {
+      assert(filesIn(PUBLIC).length === publicBefore, `public: ${filesIn(PUBLIC).join(",")}`);
+      assert(!filesIn(TMP).some(f => f.startsWith("boleto-qr-")), `tmp: ${filesIn(TMP).join(",")}`);
+      assert(fs.existsSync(path.join(BILLETS_DIR, `${poloA}/${MONTH}/${S.A1.billetId}.pdf`)), "the PDF of the Billet is gone");
+      const m = q1(`SELECT "financeBilletId" || '|' || coalesce("mediaUrl", '') || '|' || "fromMe" FROM "Messages" WHERE id = (SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId})`);
+      assert(m === `${S.A1.billetId}||true`, `message: ${m}`);
+    });
+    await test("P-01/P-02: eco não reconhecido não grava na pasta pública e vira o boleto; nenhum webhook leva mensagem de boleto", async () => {
+      const id = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A2.billetId}`);
+      const m = q1(`SELECT coalesce("financeBilletId"::text, '') || '|' || coalesce("mediaUrl", '') || '|' || "mediaType" FROM "Messages" WHERE id = '${id}'`);
+      assert(m === `${S.A2.billetId}||document`, `A2 message: ${m}`);
+      assert(filesIn(PUBLIC).length === publicBefore, `public: ${filesIn(PUBLIC).join(",")}`);
+      const ids = q1(`SELECT string_agg("providerMsgId", ',') FROM "BilletSends" WHERE "providerMsgId" IS NOT NULL`).split(",").filter(Boolean);
+      const payloads = q1(`SELECT string_agg(payload, E'\n') FROM "WebhookDeliveries"`).split("\n").filter(Boolean).map(p => JSON.parse(p));
+      assert(payloads.some(p => /^message\./.test(p.event)), `no message webhook at all: ${payloads.map(p => p.event).join(",")}`);
+      const leaked = payloads.filter(p => /^message\./.test(p.event) && (ids.includes(p.data.messageId) || /benefici/i.test(String(p.data.body || ""))));
+      assert(ids.length >= 3 && leaked.length === 0, `webhook of a slip: ${JSON.stringify(leaked.map(p => p.event))}`);
+    });
+    await test("um envio por vez por número entre os 2 processos; números diferentes em paralelo; intervalo ≥ 45 s simulado (59, 60, 63)", async () => {
+      const opens = log.filter(e => e.call === "sendMedia:start" || e.call === "sendMedia:end");
+      const pids = new Set(log.filter(e => e.call === "sendMedia:start").map(e => e.pid));
+      assert(pids.size === 2, `the two processes did not both send (${pids.size})`);
+      const bySession = {};
+      opens.forEach(e => (bySession[e.sessionId] = bySession[e.sessionId] || []).push(e));
+      let maxOpen = 0;
+      for (const list of Object.values(bySession)) {
+        let open = 0;
+        list.sort((a, b) => a.at - b.at || (a.call === "sendMedia:end" ? -1 : 1)).forEach(e => { open += e.call === "sendMedia:start" ? 1 : -1; maxOpen = Math.max(maxOpen, open); });
+        const starts = list.filter(e => e.call === "sendMedia:start").map(e => e.at);
+        for (let i = 1; i < starts.length; i += 1) assert(starts[i] - starts[i - 1] >= GAP_MIN_MS - 50, `gap of ${starts[i] - starts[i - 1]} ms on session ${list[0].sessionId}`);
+      }
+      assert(maxOpen === 1, `${maxOpen} open sends on one number`);
+      const all = opens.filter(e => e.call === "sendMedia:start");
+      const overlap = all.some(a => all.some(b => a.sessionId !== b.sessionId && b.at >= a.at && b.at < a.at + 300));
+      assert(overlap, "different numbers did not go in parallel");
+      // no student got the slip twice
+      const per = {};
+      log.filter(e => e.call === "sendMedia").forEach(e => (per[e.to] = (per[e.to] || 0) + 1));
+      assert(Object.values(per).every(v => v === 1), `repeated: ${JSON.stringify(per)}`);
+      const sender = q1(`SELECT ("nextAllowedAt" >= "lastSentAt" + interval '${GAP_MIN_MS} milliseconds')::text FROM "BilletSenders" WHERE "whatsappId" = ${tutors.F.w}`);
+      assert(sender === "true", `the gap is not kept in the database: ${sender}`);
+    });
+    await test("número desconecta no meio da fila: os restantes viram sem canal, sem troca de número; os outros seguem (57)", async () => {
+      assert(sendsTo(S.D1.phone).length === 1 && /^(entregue|lido|enviado)\|/.test(st("D1")), `D1 ${st("D1")}`);
+      for (const k of ["D2", "D3"]) assert(st(k) === "sem_canal|numero_desconectado" && sendsTo(S[k].phone).length === 0, `${k}: ${st(k)}`);
+      assert(sendsTo(S.F5.phone).length === 1, "another tutor stopped");
+    });
+    let pausedMailCount = 0;
+    await test("3 falhas seguidas → número pausado, aviso no sino e por e-mail sem dado de aluno (64)", async () => {
+      for (const k of ["E1", "E2", "E3"]) assert(st(k).startsWith("falhou|erro_envio"), `${k}: ${st(k)}`);
+      assert(q1(`SELECT state || '|' || "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.E.w}`) === "pausado|falhas", "E not paused");
+      const bell = q1(`SELECT string_agg(title || ' ' || coalesce(body, ''), ' // ') FROM "Notifications" WHERE kind = 'billet_sender_paused' AND "userId" = ${adminId}`);
+      assert(/Tutor E Teste/.test(bell), `bell: ${bell}`);
+      await waitFor(() => smtp.inbox.some(m => /Boletos pausados/.test(m) && /Tutor E Teste/.test(m)), 15000, "pause e-mail");
+      const mails = smtp.inbox.filter(m => /Boletos pausados/.test(m));
+      pausedMailCount = mails.length;
+      Object.values(S).forEach(s => {
+        assert(!bell.includes(s.name) && !bell.includes(s.phone), "a student in the bell");
+        mails.forEach(m => assert(!m.includes(s.name) && !m.includes(s.phone) && !m.includes(s.phone.slice(2)), "a student in the e-mail"));
+      });
+    });
+    await test("retomada: coordenação e tutor 403; sem motivo 400; o administrador com motivo retoma (64)", async () => {
+      const url = `/billets/senders/${tutors.E.w}/resume`;
+      assert((await http.post(url, { note: "conferido" }, as(coord.token))).status === 403, "coordination resumed");
+      assert((await http.post(url, { note: "conferido" }, as(tutors.E.token))).status === 403, "tutor resumed");
+      r = await http.post(url, { note: "" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_RESUME_REASON", `no reason: ${show(r)}`);
+      r = await http.post(url, { note: "número conferido pelo administrador" }, as(admin));
+      assert(r.status === 200 && r.data.senders.find(x => x.whatsappId === tutors.E.w).state === "ativo", `resume: ${show(r)}`);
+      assert(q1(`SELECT "resumedBy" || '|' || "resumeNote" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.E.w}`) === `${adminId}|número conferido pelo administrador`, "the resume is not recorded");
+    });
+    await test("C-03: outro número pareado → pausado e admin avisado; depois da confirmação, quem só conversou antes vira sem canal (72)", async () => {
+      assert(q1(`SELECT state || '|' || "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.G.w}`) === "pausado|numero_trocado", "G not paused");
+      assert(st("G2") === "na_fila|" && st("G3") === "na_fila|", `G waiting: ${st("G2")} ${st("G3")}`);
+      r = await http.post(`/billets/senders/${tutors.G.w}/resume`, { note: "aparelho novo do tutor conferido" }, as(admin));
+      assert(r.status === 200, `resume G: ${show(r)}`);
+      await waitFor(() => st("G2").startsWith("sem_canal") && st("G3").startsWith("sem_canal"), 20000, "G after the resume");
+      assert(st("G2") === "sem_canal|sem_conversa" && sendsTo(S.G2.phone).length === 0, `G2: ${st("G2")}`);
+    });
+    await test("opt-out: SAIR na fila cancela o boleto; SAIR em resposta ao boleto conta para a pausa do número (66, 74)", async () => {
+      assert(st("J3") === "cancelado|opt_out" && sendsTo(S.J3.phone).length === 0, `J3: ${st("J3")}`);
+      assert(q1(`SELECT state || '|' || "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.J.w}`) === "pausado|optout", "J not paused by the opt-out");
+      assert(q1(`SELECT ("optOutAt" IS NOT NULL)::text FROM "BilletSends" WHERE "billetId" = ${S.J1.billetId}`) === "true", "the answer to the slip is not counted");
+    });
+    await test("apagar para mim: uma vez depois da entrega; nunca apagar para todos; a mensagem do CRM fica (76)", async () => {
+      const del = log.filter(e => e.call === "deleteForMe");
+      for (const k of ["A1", "A2", "A3"]) {
+        const id = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S[k].billetId}`);
+        assert(del.filter(e => e.messageId === id).length === 1, `${k}: ${del.filter(e => e.messageId === id).length} tries`);
+        assert(q1(`SELECT ("tutorCopyRemovedAt" IS NOT NULL)::text || '|' || ("tutorCopyTries"->>'entregue') FROM "BilletSends" WHERE "billetId" = ${S[k].billetId}`) === "true|ok", `${k} not recorded`);
+        assert(q1(`SELECT COUNT(*) FROM "Messages" WHERE id = '${id}' AND NOT "isDeleted"`) === "1", `${k}: the CRM message changed`);
+      }
+      assert(!log.some(e => e.call === "deleteMessage"), "apagar para todos was called");
+    });
+    await test("sem entrega: 5 sem tique depois de 2 h → pausado; tentativas em 24 h, V+7 e antes de desconectar, uma por momento, falha registrada (74, 76)", async () => {
+      for (const k of ["K1", "K2", "K3", "K4", "K5"]) assert(st(k) === "enviado|", `${k}: ${st(k)}`);
+      // the clock: the 5 slips of K were sent one day ago
+      q1(`UPDATE "BilletSends" SET "sentAt" = NOW() - interval '1 day' WHERE "whatsappId" = ${tutors.K.w}`);
+      await waitFor(() => q1(`SELECT state FROM "BilletSenders" WHERE "whatsappId" = ${tutors.K.w}`) === "pausado", 15000, "K paused");
+      assert(q1(`SELECT "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.K.w}`) === "sem_entrega", "K reason");
+      const k1 = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.K1.billetId}`);
+      await waitFor(() => q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "whatsappId" = ${tutors.K.w} AND "tutorCopyTries" ? '24h' AND "tutorCopyTries"->>'24h' <> 'tentando'`) === "5", 15000, "the 24 h tries");
+      await sleep(1500);
+      const tries = () => fakeLog().filter(e => e.call === "deleteForMe" && e.messageId === k1).length;
+      assert(tries() === 1, `K1 tried ${tries()} times in 24 h`);
+      assert(q1(`SELECT "tutorCopyRemoveError" FROM "BilletSends" WHERE "billetId" = ${S.K1.billetId}`) === "24h:ERR_MESSAGE_NOT_ON_PHONE", "the failure is not recorded");
+      assert(st("K1") === "enviado|", "the failure of the removal changed the send");
+      // V+7
+      q1(`UPDATE "BilletSends" SET "dueDate" = '${addDays(today, -8)}' WHERE "whatsappId" = ${tutors.K.w}`);
+      await waitFor(() => tries() === 2, 15000, "the V+7 try");
+      // before the number leaves the CRM
+      r = await http.delete(`/whatsappsession/${tutors.K.w}`, as(admin));
+      assert(r.status === 200, `logout: ${show(r)}`);
+      assert(tries() === 3, `K1 tries: ${tries()}`);
+      assert(fakeLog().filter(e => e.call === "deleteForMe" && e.sessionId === tutors.K.w).length === 5 + 2, "removed copies were tried again");
+      await sleep(1500);
+      assert(tries() === 3, "the removal went into a loop");
+    });
+    await test("C-04/R-01/R-02: PDF pela rota autenticada (consultor sem acesso 403/404, tutor 403); sem link assinado; encaminhar 403 para todos (14, 75, 77)", async () => {
+      const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
+      let x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, { ...as(admin), responseType: "arraybuffer" });
+      assert(x.status === 200 && x.headers["content-type"] === "application/pdf" && Buffer.from(x.data).slice(0, 5).toString() === "%PDF-" && /no-store/.test(x.headers["cache-control"]), `admin pdf: ${x.status}`);
+      x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(tutors.A.token));
+      assert(x.status === 403 || x.status === 404, `tutor pdf: ${x.status}`);
+      x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(consultor.token));
+      assert(x.status === 403 || x.status === 404, `consultant without access: ${x.status}`);
+      assert((await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(tutors.A.token))).status === 403, "tutor by the area");
+      const list = await http.get(`/messages/${S.A1.ticket}`, as(admin));
+      const m = (list.data.messages || []).find(z => z.id === msg);
+      assert(m && m.mediaUrl === null && m.financeBilletId === S.A1.billetId, `message: ${JSON.stringify(m)}`);
+      for (const t of [admin, coord.token, consultor.token, tutors.A.token]) {
+        x = await http.post(`/messages/${encodeURIComponent(msg)}/forward`, { ticketIds: [S.A2.ticket] }, as(t));
+        assert(x.status === 403 || x.status === 404, `forward: ${show(x)}`);
+      }
+      x = await http.post(`/messages/forward-batch`, { messageIds: [msg], ticketIds: [S.A2.ticket] }, as(admin));
+      assert(x.status === 403, `forward batch: ${show(x)}`);
+      x = await http.post(`/messages/${encodeURIComponent(msg)}/media`, {}, as(admin));
+      assert(x.status === 403, `media again: ${show(x)}`);
+      assert(filesIn(PUBLIC).length === publicBefore, "a file reached the public folder");
+    });
+    await test("painel por tutor e a tela do tutor: só os próprios alunos, sem valor, vencimento, PDF ou telefone (67)", async () => {
+      const p = await http.get(`/billets/batches/${batchA}/panel`, as(admin));
+      const a = p.data.tutors.find(t => t.tutorId === tutors.A.id);
+      assert(p.data.started === true && a.counts.enviado === 3 && a.counts.sem_canal === 1, `A: ${JSON.stringify(a)}`);
+      const e = p.data.tutors.find(t => t.tutorId === tutors.E.id);
+      assert(e.counts.falhou === 3, `E: ${JSON.stringify(e)}`);
+      const mine = await http.get("/billets/mine", as(tutors.A.token));
+      assert(mine.status === 200, `mine: ${show(mine)}`);
+      const ids = mine.data.students.map(s => s.studentId).sort();
+      assert(JSON.stringify(ids) === JSON.stringify([S.A1.id, S.A2.id, S.A3.id, S.A4.id].sort()), `tutor A sees ${JSON.stringify(ids)}`);
+      const body = JSON.stringify(mine.data);
+      assert(!/amount|Cents|dueDate|venc|pdf|phone|5569988/i.test(body.replace(/"monthName":"[^"]*"/g, "")), `the tutor sees too much: ${body.slice(0, 300)}`);
+      assert(mine.data.number && mine.data.number.state === "ativo", `own number: ${JSON.stringify(mine.data.number)}`);
+      const other = await http.get("/billets/mine", as(tutors.E.token));
+      assert(!other.data.students.some(s => [S.A1.id, S.A2.id].includes(s.studentId)), "tutor E sees tutor A's students");
+    });
+    await test("o lote termina quando nada mais está na fila de números ativos; o histórico registra o início (63)", async () => {
+      const ev = q1(`SELECT string_agg(action, ',' ORDER BY id) FROM "BilletBatchEvents" WHERE "batchId" = ${batchA}`);
+      assert(/envio_iniciado/.test(ev), `events: ${ev}`);
+      assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
+    });
+    await test("LGPD: o log dos processos não tem nome nem telefone dos alunos (19)", async () => {
+      Object.values(S).forEach(s => assert(!logs.includes(s.name) && !logs.includes(s.phone), `log shows ${s.name}`));
+    });
+  } catch (e) {
+    console.error(e);
+    results.push([false, `setup -> ${e.message}`]);
+  } finally {
+    await cleanup();
+  }
+  const failed = results.filter(r => !r[0]);
+  console.log(`\n${results.length - failed.length}/${results.length} ok`);
+  if (failed.length) {
+    failed.forEach(f => console.log(`  ✗ ${f[1]}`));
+    if (logs && process.env.E2E_SHOW_LOG === "1") console.log(logs.slice(-6000));
+    process.exit(1);
+  }
+  process.exit(0);
+})();

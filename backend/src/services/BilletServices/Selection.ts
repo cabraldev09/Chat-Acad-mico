@@ -25,6 +25,9 @@ export const monthPolos = async (month: string, readable: number[] | null) => {
   const imports = cycles.length ? await BilletImport.findAll({ where: { cycleId: cycles.map(c => c.id) } as any, attributes: ["cycleId", "term", "fileSha256", "createdAt", "id"], order: [["id", "DESC"]] }) : [];
   const lastImport = new Map<number, BilletImport>();
   imports.forEach(i => { if (!lastImport.has(i.cycleId)) lastImport.set(i.cycleId, i); });
+  // 2C: the channel of each cycle and whether the polo has its official number connected (only then "oficial" may be chosen)
+  const { officialConnected } = await import("./QrPanel");
+  const official = new Map(await Promise.all(polos.map(async p => [p.id, await officialConnected(p.id)] as [number, boolean])));
   return {
     month,
     term: termOfMonth(month),
@@ -35,6 +38,7 @@ export const monthPolos = async (month: string, readable: number[] | null) => {
         id: p.id, name: p.name, siaaCode: p.siaaCode || "",
         selected: !!c?.selected, selectedBy: c?.selectedBy ?? null, selectedAt: c?.selectedAt ?? null, cycleId: c?.id ?? null,
         term: c ? termOfCycle(c) : termOfMonth(month), termLocked: !!imp,
+        channel: c?.channel || "qr_tutor", officialAvailable: !!official.get(p.id),
         imported: imp ? { term: imp.term, fileSha256: imp.fileSha256, at: imp.createdAt } : null
       };
     })
@@ -82,7 +86,7 @@ export const saveTerm = async (cycle: BilletCycle, termIn: unknown, userId: numb
   if (term !== own && term !== before) throw new AppError("ERR_BILLET_TERM_RANGE", 400, { allowed: [own, before] });
   if (await BilletImport.count({ where: { cycleId: cycle.id } as any })) throw new AppError("ERR_BILLET_TERM_LOCKED", 409);
   if (cycle.status !== "aberto") throw new AppError("ERR_BILLET_CYCLE_CLOSED", 409);
-  await cycle.update({ term } as any);
+  await cycle.update({ term, termSetBy: userId || null, termSetAt: new Date() } as any);
   logger.info(`billet cycle ${cycle.id}: semester set to ${term} by user ${userId}`);
   return cycle;
 };

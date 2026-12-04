@@ -18,6 +18,12 @@ export default class BilletCycle extends Model<BilletCycle> {
   @Column selectedAt: Date;
   // the semester of the cycle (AAAA/S): the relation of another semester is refused
   @Column term: string;
+  @Column termSetBy: number;
+  @Column termSetAt: Date;
+  // 2C: the channel of the WhatsApp of the slips of this polo and month: qr_tutor (the number of each student's tutor) | oficial
+  @Default("qr_tutor") @Column channel: string;
+  @Column channelBy: number;
+  @Column channelAt: Date;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

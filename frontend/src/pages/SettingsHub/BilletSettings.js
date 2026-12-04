@@ -7,10 +7,12 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, Fields, Fold, SaveBar } from "./ui";
+import BilletQrSettings from "./BilletQrSettings";
 
 // Configurações > Boletos (ESP-021, só o administrador). Tudo começa desligado. Aqui ficam a chave da área, as situações do SIAA
 // que contam como aluno ativo, como ler os PDFs, os modelos da Meta dos boletos, o termo de aceite da ficha e o registro do
-// opt-in dos alunos atuais pela matrícula. O envio em si (Parte 3) ainda não existe nesta versão.
+// opt-in dos alunos atuais pela matrícula, e o ritmo e as variantes do envio pelo número QR do tutor (2C). O envio pelo número oficial e o
+// e-mail (Parte 3) ainda não existem nesta versão.
 const hint = { fontSize: 12.5, opacity: 0.75 };
 const KIND_LABEL = { mensal: "Boleto do mês", lembrete: "Lembrete no vencimento", cobranca: "Mensalidade em aberto", confirmacao: "Confirmação do número" };
 
@@ -96,9 +98,9 @@ export default function BilletSettings() {
 
   return (
     <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
-      <SetCard title="Área de boletos" sub="Liga a tela Boletos no menu: importar a situação dos alunos e os PDFs, conferir e montar os lotes para a aprovação. O envio aos alunos ainda não existe nesta versão.">
+      <SetCard title="Área de boletos" sub="Liga a tela Boletos no menu: importar a situação dos alunos e os PDFs, conferir e montar os lotes para a aprovação. O lote aprovado sai pelo número QR do tutor de cada aluno, numa fila espaçada.">
         <Toggle label={sw.billets_enabled ? "Ligada" : "Desligada"} checked={sw.billets_enabled} disabled={busy}
-          onChange={(on) => setSwitch("billets_enabled", on, { title: "Ligar a área de boletos?", message: "A administração e a coordenação passam a ver a tela Boletos. Nada é enviado aos alunos.", confirmText: "Ligar" })} />
+          onChange={(on) => setSwitch("billets_enabled", on, { title: "Ligar a área de boletos?", message: "A administração e a coordenação passam a ver a tela Boletos. Nada é enviado aos alunos sem um lote aprovado.", confirmText: "Ligar" })} />
         <div style={hint}>Aprovadores configurados no servidor: {data.approvers}{data.approvers ? "" : " (sem aprovador, nenhum lote pode ser enviado para aprovação)"}. {data.iAmApprover ? "Você é um dos aprovadores." : ""}</div>
       </SetCard>
 
@@ -145,6 +147,8 @@ export default function BilletSettings() {
         <Toggle label={sw.billets_templates_enabled ? "Envio dos modelos dos boletos liberado" : "Envio dos modelos dos boletos travado"} checked={sw.billets_templates_enabled} disabled={busy}
           onChange={(on) => setSwitch("billets_templates_enabled", on, { title: "Liberar os modelos dos boletos?", message: "Libera só os modelos salvos acima, e só quando houver um envio aprovado. Os outros modelos continuam travados.", confirmText: "Liberar" })} />
       </SetCard>
+
+      <BilletQrSettings />
 
       <SetCard title="Termo de aceite na ficha" sub="O texto que a pessoa marca na ficha de matrícula para receber os boletos por WhatsApp e e-mail. Separado do aceite dos dados (LGPD).">
         {data.financeTerm.draft && <div style={hint}>O termo atual é o rascunho do sistema ({data.financeTerm.version}). Ele não vai para a ficha: salve a versão com o texto que o dono aprovou.</div>}

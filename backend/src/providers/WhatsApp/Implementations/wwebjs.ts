@@ -1654,6 +1654,15 @@ const deleteMessage = async (
   await message.delete(true);
 };
 
+// "apagar para mim" (whatsapp-web.js Message.delete(false) = Cmd.sendDeleteMsgs): the copy of a message this number sent leaves the history of
+// this number only; the person who received it keeps it, and the record of the CRM stays (only message_revoke_everyone is handled here)
+const deleteForMe = async (sessionId: number, chatId: string, messageId: string): Promise<void> => {
+  const wbot = getWbot(sessionId);
+  const message = await findMessage(wbot, chatId, messageId, true);
+  if (!message) throw new AppError("ERR_MESSAGE_NOT_ON_PHONE", 404);
+  await message.delete(false);
+};
+
 const editMessage = async (
   sessionId: number,
   chatId: string,
@@ -1913,6 +1922,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       clearReadyTimer(whatsapp.id);
       clearInitTimer(whatsapp.id);
       logger.info(`Session: ${sessionName} READY (${memoryNote()})`);
+      // ESP-021 2C (C-03): the number read from the phone (a new one pauses the slips of the connection)
+      import("../../../services/BilletServices/QrChannel").then(m => m.recordPairing(whatsapp.id, (wbot as any).info?.wid?.user)).catch(() => undefined);
       reconnectAttempts.set(whatsapp.id, 0);
       // "digitando…" of the lead for the team (best effort: see ChatState.ts)
       watchChatState(wbot, whatsapp.id).catch(() => undefined);
@@ -2226,6 +2237,7 @@ export const WhatsappWebJsProvider: WhatsappProvider = {
   sendMessage,
   sendMedia,
   deleteMessage,
+  deleteForMe,
   editMessage,
   checkNumber,
   getProfilePicUrl,

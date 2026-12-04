@@ -1,8 +1,9 @@
 # Boletos dos alunos (ESP-021)
 
 A área **Boletos** recebe os boletos de mensalidade que a instituição emite no SIAA, confere cada um e monta, por polo e mês, um lote
-que o dono aprova. **Nesta versão nada é enviado aos alunos**: o envio (Parte 3), a resposta da confirmação do número, o anexo no e-mail,
-os lembretes e a limpeza dos PDFs ficam para a próxima etapa. Tudo começa **desligado**.
+que o dono aprova. O lote aprovado sai **pelo número QR do tutor de cada aluno**, numa fila espaçada (2C, abaixo). O envio pelo número
+oficial do polo, o e-mail, a resposta da confirmação do número, os lembretes e a limpeza dos PDFs (Partes 3 e 4) ficam para a próxima
+etapa. Tudo começa **desligado**.
 
 ## Onde fica
 
@@ -13,6 +14,11 @@ os lembretes e a limpeza dos PDFs ficam para a próxima etapa. Tudo começa **de
 | Ver os boletos e os lotes | Menu Boletos | Administrador, coordenação (só os próprios polos) e aprovadores |
 | Aprovar ou recusar um lote | Menu Boletos, pelo link do aviso (`/boletos?lote=<id>`) | Só os aprovadores |
 | Criar e remover modelos na Meta | Configurações > Modelos da Meta | Só o administrador (antes, também a coordenação) |
+| Ritmo e variantes do envio pelo número do tutor | Configurações > Boletos dos alunos | Só o administrador |
+| Canal do ciclo de cada polo (número do tutor ou oficial) | Menu Boletos, cartão dos polos do mês | Só o administrador |
+| Números dos tutores: estado, pausa e retomada | Menu Boletos, "Números dos tutores" (`/boletos?numeros=1`) | Só o administrador retoma |
+| Painel do lote por tutor | Menu Boletos, no lote | Administrador, aprovador e coordenação (só o próprio polo) |
+| Envio dos próprios alunos (nome e estado) | Menu Boletos (`GET /billets/mine`) | O tutor, só os alunos com `responsibleUserId` = ele |
 
 As rotas estão em `backend/src/routes/billetRoutes.ts`. Toda rota que altera tem `isSystemAdmin`, menos a decisão do lote (`billetApprover`).
 Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
@@ -29,7 +35,7 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
    - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409).
    - Só o administrador marca; a coordenação lê só os próprios polos.
    - O semestre do ciclo vem do mês (01–06 = `aaaa/1`, 07–12 = `aaaa/2`). Enquanto nenhuma relação foi importada, o administrador
-     pode trocá-lo pelo semestre anterior ("Ajustar semestre"; `PUT /billets/cycles/:mes/:polo/term`).
+     pode trocá-lo pelo semestre anterior ("Ajustar semestre"; `PUT /billets/cycles/:mes/:polo/term`); o ciclo guarda quem ajustou e quando (`termSetBy`, `termSetAt`).
 1. **Relação do SIAA (WACDREL19, D1):** a planilha de cada polo é lida **no navegador** (módulo leitor da tela, do Construtor 2).
    Para o servidor vai só JSON: código do polo e semestre do título, SHA-256 do arquivo e, por aluno, linha, RGM, nome, celular,
    e-mail e situação. **O CPF nunca sai do navegador e nenhum arquivo é enviado** (`POST /billets/cycles/:mes/:polo/statuses`, só
@@ -87,6 +93,54 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
      aprovação antiga não vale.
    - Uma conta com e-mail de aprovador só é criada ou alterada por um aprovador.
 
+## Envio pelo número do tutor (2C)
+
+Decisão do dono (04/12): "cada tutor envie com o seu número, pois já conversa com o aluno, e na api oficial se o polo tiver". O canal de
+cada ciclo é `qr_tutor` (padrão) ou `oficial` (`BilletCycles.channel`, com quem e quando); `oficial` só com o número oficial do polo
+conectado (senão 400 `ERR_BILLET_NO_OFFICIAL`). Mudar o canal, as variantes ou o tutor/número de um aluno volta o lote aberto para
+rascunho (tudo entra no `contentHash`).
+
+- **Canal de cada aluno** (`services/BilletServices/QrChannel.ts`): o número QR do tutor (`Students.responsibleUserId` → `Users.whatsappId`),
+  só se a conexão é do próprio tutor (`Whatsapp.ownerId`), está conectada, não está pausada e o aluno já escreveu para ESSE número depois
+  do pareamento atual (`Whatsapp.pairedNumber`/`pairedAt`). Fora disso o aluno fica **sem canal** (lista da coordenação, não é falha):
+  sem tutor, tutor sem número, número que não é do tutor, desconectado, pausado, sem conversa, sem contato, tutor ou número mudou.
+  **Nunca** sai por outro número. Sem opt-in, nada pelo WhatsApp.
+- **Fila no banco** (`QrQueue.ts`, tarefa `startBilletQrQueue`, só no líder): `BilletSends` (um por boleto) e `BilletSenders` (um por número:
+  estado, intervalo guardado, contadores, trava). Um envio por vez por número, também entre processos (trava por `UPDATE` atômico);
+  números diferentes em paralelo. Reiniciar não manda nada a mais: o intervalo continua do último envio gravado. Só sai boleto de lote
+  `enviando`: em outro estado a linha volta para a fila.
+- **Ritmo** (Configurações; `billets_qr_pace`): intervalo aleatório 45–120 s (aceita 30–600), 60 por dia por número (10–150; vale o
+  menor com o aquecimento `SendGuard.dailyColdLimit`), 15 por hora (5–30), seg–sex 9h–18h no fuso da empresa e no horário do número. Os
+  limites somam os lotes de todos os polos e as campanhas do mesmo número, contados no banco.
+- **Texto:** 3 a 5 variantes (`billets_qr_variants`), sorteadas por aluno, aprovadas com o lote. Primeira linha neutra, sem 8 dígitos
+  seguidos, sem caractere invisível, só `{{nome}} {{mes}} {{valor}} {{vencimento}} {{polo}}`. O PDF vai como `boleto-<AAAA-MM>.pdf`.
+- **Pausa automática** (só dos boletos do número; o atendimento segue): falhas seguidas (padrão 3), 2 "SAIR"/"PARAR" no dia em
+  resposta aos boletos (ou mais de 5% do enviado), 5 envios sem entrega depois de 2 h, outro número lido do aparelho, logout,
+  bloqueio, disjuntor do `SendGuard` ou o número desconectado do CRM. O administrador recebe sino e e-mail só com contagens e o nome
+  do tutor. **Retomada só manual**, pelo administrador, com motivo (`POST /billets/senders/:whatsappId/resume`).
+- **Prazo:** antes da aprovação o painel mostra, por tutor, a estimativa de término em dias úteis e avisa quando passa de V−1. Boleto
+  mensal ainda na fila depois do dia V vira `nao_enviado: prazo`.
+- **Opt-out:** "SAIR" cancela o boleto do aluno que ainda está na fila (`cancelado: opt_out`).
+
+Segurança do PDF (C-01, C-04, R-01 a R-03):
+
+- O envio usa uma **cópia temporária** do PDF fora de `PUBLIC_DIR`, apagada no fim; o arquivo do boleto fica.
+- O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
+  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
+  403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
+- O eco **falha fechado**: se a conferência dá erro, ou se chega um arquivo que não é reconhecido enquanto um boleto sai pelo número, o
+  arquivo não é guardado e nenhum webhook sai. Ao marcar a mensagem como boleto, um arquivo público que exista é apagado e o
+  `mediaUrl` é zerado; o link assinado nunca é gerado para mensagem com `financeBilletId`.
+- Nenhum webhook (`message.sent` e afins) sai para mensagem de boleto: o texto (primeiro nome, valor, vencimento) fica no CRM.
+- O contexto da IA não lê mensagens de boleto, e nas 48 h depois de um boleto nenhum robô responde àquele contato naquele número
+  (resposta automática, lembretes da IA e o lembrete do agente). As respostas do aluno nessas 48 h ficam fora do histórico do agente
+  de IA e da leitura de pendências da tutoria.
+- **"Apagar para mim"** no aparelho do tutor (`Message.delete(false)` do whatsapp-web.js; nunca "para todos"): uma tentativa por
+  momento (entregue, 24 h sem entrega, V+7, antes de desconectar ou apagar o número, ou de apagar o tutor), resultado em `tutorCopyTries`/`tutorCopyRemovedAt`/
+  `tutorCopyRemoveError`. Não garante que o arquivo saia da galeria do celular: o tutor desliga o salvamento automático de mídia e,
+  quando sai, o número dele é desconectado do CRM.
+- **Fora deste PR (Parte 3):** envio pelo número oficial (modelo da Meta) e por e-mail. Um lote do canal `oficial` aprovado fica esperando.
+
 ## Opt-in (O-01)
 
 - **Alunos atuais:** o dono confirmou (04/12) que o aceite está nas cláusulas do contrato de matrícula.
@@ -127,5 +181,8 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
 
 ## Verificar
 
-- Unidade: `backend/tests/channels/billets.test.ts`, `frontend/src/__tests__/billets.test.js`.
-- Ponta a ponta: `npm run test:billets` (pasta `backend`), também no CI (`api-ponta-a-ponta (boletos dos alunos)`).
+- Unidade: `backend/tests/channels/billets.test.ts`, `backend/tests/channels/billets-qr.test.ts` (regras da fila com relógio simulado),
+  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`.
+- Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,
+  com o provedor de teste do WhatsApp e o relógio da fila acelerado por `BILLETS_QR_SECOND_MS`, só com `NODE_ENV=test`). Os dois rodam no
+  CI, no job `api-ponta-a-ponta (boletos dos alunos)`.
