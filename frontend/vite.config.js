@@ -2,7 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { siteHtml } from "./src/pages/Site/meta.js";
 import iconMap from "./src/icons/map.js";
 
 // Every `lucide-react` import (named, or one icon file) is served by the Phosphor duotone shim (src/icons/phosphor-shim.js): one place changes all the icons.
@@ -79,6 +81,18 @@ const versionFile = () => ({
   },
 });
 
+// /site gets its own copy of index.html with the title, description and image that link previews read (src/pages/Site/meta.js); the
+// address comes from SITE_URL, else from the production domain Vercel gives the build, else the image stays relative
+const siteBase = () => process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+const sitePage = () => ({
+  name: "site-page",
+  apply: "build",
+  writeBundle(opts) {
+    const dir = opts.dir || "build";
+    writeFileSync(join(dir, "site.html"), siteHtml(readFileSync(join(dir, "index.html"), "utf8"), siteBase()));
+  },
+});
+
 const previewHeaders = () => {
   try {
     const vercel = JSON.parse(readFileSync(new URL("./vercel.json", import.meta.url), "utf8"));
@@ -99,6 +113,7 @@ export default defineConfig({
   plugins: [
     phosphorForLucide(),
     versionFile(),
+    sitePage(),
     // the screens ported from the original analysis system use its Tailwind classes (see src/styles/orig.css)
     tailwindcss(),
     lucideForMaterialIcons(),

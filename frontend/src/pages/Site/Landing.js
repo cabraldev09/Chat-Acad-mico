@@ -4,6 +4,7 @@ import SiteShell, { useMeta } from "./Shell";
 import { SITE, contactHref } from "./config";
 import { WhatsAppBrand } from "../../icons/brands";
 import css from "./site.css.js";
+import { SITE_META } from "./meta";
 import { Count, reduced, useReveal } from "./motion";
 import Hero from "./sections/Hero";
 import Differentials from "./sections/Differentials";
@@ -34,7 +35,7 @@ const Stats = () => (
 );
 
 const Landing = () => {
-  useMeta("Chat Acadêmico — atendimento e CRM para instituições de ensino", "Reúna WhatsApp, Instagram, Messenger e Telegram em uma caixa de entrada, organize o funil de matrículas e atenda 24 horas com uma assistente virtual que passa para a equipe certa.");
+  useMeta(SITE_META.title, SITE_META.description);
   useReveal();
   return (
     <SiteShell overHero>

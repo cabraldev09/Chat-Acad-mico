@@ -51,6 +51,15 @@ describe("página pública de vendas (/site)", () => {
     expect(faq.some((q) => /quanto o aluno vai pagar/i.test(q))).toBe(true);
   });
 
+  it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem a palavra riscada", () => {
+    const { container } = page();
+    const dif = container.querySelector("#diferenciais");
+    const scenes = [...dif.querySelectorAll(".sl-dif-vis")];
+    expect(scenes).toHaveLength(4);
+    scenes.forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
+    expect(dif.querySelector(".sl-strike").getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("os botões de demonstração levam ao contato da empresa, e há o caminho para quem já tem acesso", () => {
     const { container } = page();
     const demo = [...container.querySelectorAll("a")].filter((a) => /Solicitar demonstração/.test(a.textContent));
