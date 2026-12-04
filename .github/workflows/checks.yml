@@ -41,8 +41,11 @@ jobs:
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
       - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
         run: |
-          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh deploy/vps/backup.sh deploy/vps/offsite.sh deploy/vps/backup-retention.test.sh; do bash -n "$f"; done
           bash deploy/vps/pull-image.test.sh
+          # the real rclone (only on the runner) proves the filters of the cleaning outside on a local folder
+          sudo apt-get install -y -qq rclone >/dev/null
+          bash deploy/vps/backup-retention.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js
