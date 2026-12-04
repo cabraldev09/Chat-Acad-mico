@@ -1,5 +1,8 @@
-// The icon of the browser tab and of the installed app: a rounded square in the color of the company with the rings of the brand
-// (BrandRings) in white. The same drawing is in public/favicon.svg (the default color); the app swaps it for the company color.
+import { ARROW, BALLOON, PRODUCT_AMBER } from "../components/ProductMark";
+
+// The icon of the browser tab and of the installed app: a rounded square in the color of the company with the mark of the product
+// (ProductMark: the white balloon, the arrow in the color of the company, the amber dot). The same drawing is in public/favicon.svg (the
+// default color); the app swaps it for the company color.
 export const brandIconSvg = (color = "#0B4279", { maskable = false } = {}) => {
   const pad = maskable ? 0 : 4;
   const radius = maskable ? 0 : 22;
@@ -7,12 +10,10 @@ export const brandIconSvg = (color = "#0B4279", { maskable = false } = {}) => {
   const t = (50 - 50 * s).toFixed(2);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">`
     + `<rect x="${pad}" y="${pad}" width="${100 - pad * 2}" height="${100 - pad * 2}" rx="${radius}" fill="${color}"/>`
-    + `<g transform="translate(${t} ${t}) scale(${s})" fill="none" stroke-linecap="round">`
-    + `<circle cx="50" cy="50" r="40" stroke="#fff" stroke-opacity=".28" stroke-width="5"/>`
-    + `<circle cx="50" cy="50" r="40" stroke="#fff" stroke-width="9" stroke-dasharray="80 252" transform="rotate(-150 50 50)"/>`
-    + `<circle cx="50" cy="50" r="22" stroke="#fff" stroke-opacity=".28" stroke-width="5"/>`
-    + `<circle cx="50" cy="50" r="22" stroke="#7cc4ff" stroke-width="9" stroke-dasharray="44 139" transform="rotate(30 50 50)"/>`
-    + `<circle cx="50" cy="50" r="7" fill="#fff" stroke="none"/>`
+    + `<g transform="translate(${t} ${t}) scale(${s})">`
+    + `<path d="${BALLOON}" fill="#fff"/>`
+    + `<path d="${ARROW}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<circle cx="73" cy="28" r="6" fill="${PRODUCT_AMBER}"/>`
     + `</g></svg>`;
 };
 

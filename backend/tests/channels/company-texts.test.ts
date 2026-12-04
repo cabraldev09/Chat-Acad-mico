@@ -25,7 +25,7 @@ describe("textos da empresa: instalação atual igual, instalação nova sem a m
   it("instalação nova, ainda sem nome: nada da operação atual em nenhum e-mail; o nome do produto e frases neutras", () => {
     useCompanyForTests({}, false);
     setInstitution("");
-    expect(brandName()).toBe("Chat Acadêmico");
+    expect(brandName()).toBe("Ingressa");
     expect(institutionName()).toBe("nossa instituição");
     for (const m of MAIL_CATALOG) {
       const mail = m.build();
@@ -45,6 +45,23 @@ describe("textos da empresa: instalação atual igual, instalação nova sem a m
     expect(welcome.html).toContain("background:#123abc");
     useCompanyForTests({ name: "Grupo X" }, false);
     expect(ofBrand()).toBe("de Grupo X");
+  });
+
+  it("o produto se chama Ingressa em todo e-mail (o nome antigo não aparece em nenhum), com a gramática do feminino", () => {
+    for (const company of [CURRENT, {}]) {
+      useCompanyForTests(company, false);
+      for (const m of MAIL_CATALOG) {
+        const mail = m.build();
+        expect(`${mail.subject} ${mail.html} ${mail.text}`, m.key).not.toMatch(/Chat Acad/i);
+      }
+    }
+    useCompanyForTests(CURRENT, true);
+    const reset = MAIL_CATALOG.find(m => m.key === "password-reset")!.build();
+    expect(reset.subject).toBe("Redefinir a sua senha da Ingressa");
+    expect(reset.text).toContain("sua conta na Ingressa");
+    const welcome = MAIL_CATALOG.find(m => m.key === "staff-welcome")!.build();
+    expect(welcome.subject).toBe("Boas-vindas à Ingressa");
+    expect(welcome.text).toContain("Uma conta foi criada para você na Ingressa, o sistema de atendimento e acompanhamento do Cruzeiro do Sul Virtual.");
   });
 
   it("feriados de Rondônia só no fuso de Rondônia", () => {

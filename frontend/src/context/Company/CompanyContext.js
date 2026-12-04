@@ -5,6 +5,7 @@ import axios from "axios";
 import { getBackendUrl } from "../../config";
 import { setAppTz } from "../../utils/appTime";
 import { applyBrandIcon } from "../../utils/brandIcon";
+import { PRODUCT_NAME } from "../../components/ProductMark";
 
 // The company of this installation (backend helpers/Company): name, brand, contacts and time zone. Read once when the app opens, with no
 // login (the login page shows the brand too), and kept in this browser so the next opening shows the brand at once. An installation that
@@ -71,5 +72,5 @@ export const companyLogoUrl = (company) => {
 };
 
 // the name to show where the brand goes (an installation not configured yet: the name of the product), and the line of the footer
-export const brandName = (company) => (company && company.name) || "Chat Acadêmico";
+export const brandName = (company) => (company && company.name) || PRODUCT_NAME;
 export const brandFooter = (company) => [brandName(company), company && company.footer].filter(Boolean).join(" · ");

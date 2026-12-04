@@ -4,6 +4,18 @@ Cada cliente que compra o sistema tem **uma instalação só dele**: o mesmo có
 da empresa são configurações simples (tabela `Settings`) e nada aqui mistura duas empresas: os leads, as conversas e as pessoas de um
 cliente ficam no banco dele e nunca aparecem na instalação de outro (LGPD: isolamento por banco separado, não por filtro).
 
+## O produto: Ingressa
+
+O sistema se chama **Ingressa** (antes, "Chat Acadêmico"). A marca do produto é diferente da marca da empresa de cada instalação:
+
+- **Nome do produto** (`PRODUCT_NAME`, backend `helpers/Company` e frontend `components/ProductMark`): aparece onde a empresa ainda não tem
+  nome, no título da aba, no app instalado e nos e-mails de conta (senha, convite, boas-vindas, teste). É feminino: "da Ingressa",
+  "na Ingressa", "à Ingressa" (`ofProduct`, `inProduct`, `toProduct`).
+- **Símbolo do produto** (`ProductMark`): o balão com a seta para cima e o ponto âmbar. É o ícone da aba e do app (`utils/brandIcon.js` e os
+  arquivos de `public/`), sempre no quadrado da cor da empresa. Na tela de entrada, o selo "Ingressa" mostra o produto ao lado do logo da empresa.
+- **Instalação sem empresa configurada:** o logo da Ingressa no lugar do nome.
+- A instalação que já existia guarda o próprio nome, logo e cores nas configurações; nada disso muda com a marca do produto.
+
 ## O que é configurável
 
 CRM → Configurações → **Empresa e marca** (só o administrador; `GET/PUT /company`):

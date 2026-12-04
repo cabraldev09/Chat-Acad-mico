@@ -1,6 +1,6 @@
 {
-	"short_name": "Chat Acadêmico",
-	"name": "Chat Acadêmico",
+	"short_name": "Ingressa",
+	"name": "Ingressa",
 	"icons": [
 		{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
 		{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png" },

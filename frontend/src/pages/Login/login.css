@@ -44,8 +44,9 @@
 .lg-copy { max-width: min(470px, 62%); animation: page-in .6s var(--ease-out, ease-out) both; }
 .lg-kicker {
   display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
-  font-size: 12.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
-  color: #cfe5ff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+  /* the product that runs this installation: its mark and its name, as in the logo (no capitals) */
+  font-size: 14px; font-weight: 700; letter-spacing: -0.01em;
+  color: #ffffff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
 }
 .lg-copy h1 { margin: 18px 0 0; font-size: clamp(32px, 3.4vw, 46px); line-height: 1.06; font-weight: 700; letter-spacing: -0.035em; }
 .lg-copy h1 span { display: block; background: linear-gradient(90deg, #9fd2ff, #ffffff 70%); -webkit-background-clip: text; background-clip: text; color: transparent; }

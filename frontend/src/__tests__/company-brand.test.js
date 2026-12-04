@@ -20,9 +20,11 @@ describe("marca da empresa (instalação nova e instalação atual)", () => {
     expect(container.innerHTML).not.toMatch(/cruzeiro/i);
   });
 
-  it("sem nome nenhum (nunca configurada): o nome do produto", () => {
-    withCompany({ configured: false }, <BrandLogo />);
-    expect(screen.getByText("Chat Acadêmico")).toBeTruthy();
+  it("sem nome nenhum (nunca configurada): a marca do produto, Ingressa", () => {
+    const { container } = withCompany({ configured: false }, <BrandLogo />);
+    expect(screen.getByRole("img", { name: "Ingressa" })).toBeTruthy();
+    expect(container.querySelector("svg")).not.toBeNull();
+    expect(container.innerHTML).not.toMatch(/Chat Acad/);
   });
 
   it("logo enviado pelo administrador: a imagem do servidor, com o nome da empresa no alt", () => {
