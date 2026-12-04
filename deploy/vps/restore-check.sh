@@ -8,7 +8,8 @@ set -uo pipefail
 cd /opt/chat-academico/deploy/vps 2>/dev/null || true
 
 env_of() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
-PASSPHRASE=$(env_of BACKUP_PASSPHRASE)
+# a client's backup has its own key (deploy/tenants/backup-cliente.sh passes it in RESTORE_PASSPHRASE, never as an argument)
+PASSPHRASE=${RESTORE_PASSPHRASE:-$(env_of BACKUP_PASSPHRASE)}
 IMAGE=$(env_of PG_DUMP_IMAGE); IMAGE=${IMAGE:-postgres:17-alpine}
 # its own monitor (HEALTHCHECK_URL_RESTORE): a test of the restore must never mark the nightly backup as good
 PING=$(env_of HEALTHCHECK_URL_RESTORE)

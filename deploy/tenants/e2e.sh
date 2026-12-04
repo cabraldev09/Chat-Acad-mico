@@ -156,7 +156,12 @@ check "a operação não foi tocada" test "$(version operacao.localhost)" = "v2"
 
 step "6. backup do cliente com teste de restauração"
 check "backup de A com restauração testada" sh_ "$REPO/deploy/tenants/backup-cliente.sh" escola-a --testar
-docker run --rm -v "$BACKUP_ROOT/escola-a:/b:ro" postgres:17-alpine sh -c 'pg_restore -f - /b/$(ls /b | grep "dump" | head -1)' > "$WORK/backup-a.sql" 2>/dev/null || true
+# ESP-019 C3: the backup of A is encrypted with A's own key (escola-a/backup.env); B's key and the operation's do not open it
+A_DUMP=$(ls -1t "$BACKUP_ROOT/escola-a"/banco-*.dump.enc | head -1)
+dec() { K=$(sed -n 's/^BACKUP_PASSPHRASE=//p' "$1") openssl enc -d -aes-256-cbc -pbkdf2 -pass env:K -in "$A_DUMP" -out "$2" 2>/dev/null; }
+check "o backup de A abre só com a senha de A (a de B não abre)" bash -c "$(declare -f dec); A_DUMP='$A_DUMP'; dec '$TENANTS_ROOT/escola-a/backup.env' '$WORK/a.dump' && ! dec '$TENANTS_ROOT/escola-b/backup.env' '$WORK/b-tentou.dump'"
+check "as senhas de backup de A e de B são diferentes e ficam fora do .env do contêiner" bash -c "! cmp -s '$TENANTS_ROOT/escola-a/backup.env' '$TENANTS_ROOT/escola-b/backup.env' && ! grep -q BACKUP_PASSPHRASE '$TENANTS_ROOT/escola-a/.env'"
+docker run --rm -v "$WORK:/w:ro" postgres:17-alpine pg_restore -f - /w/a.dump > "$WORK/backup-a.sql" 2>/dev/null || true
 check "o backup de A tem o lead de A e não o da operação" bash -c "grep -q 'Lead da Escola A' '$WORK/backup-a.sql' && ! grep -q 'Lead da Operacao' '$WORK/backup-a.sql'"
 
 step "7. memória e CPU por ambiente"
@@ -176,8 +181,8 @@ bash "$REPO/deploy/tenants/capacidade.sh" --json | tee -a "$OUT" >/dev/null || t
 
 step "segredos"
 LEAK=0
-for f in "$TENANTS_ROOT"/*/.env; do
-  for s in $(grep -E '^(DB_PASS|JWT_SECRET|JWT_REFRESH_SECRET|API_PSEUDONYM_SECRET|RESELLER_METRICS_TOKEN)=' "$f" | cut -d= -f2); do
+for f in "$TENANTS_ROOT"/*/.env "$TENANTS_ROOT"/*/backup.env; do
+  for s in $(grep -E '^(DB_PASS|JWT_SECRET|JWT_REFRESH_SECRET|API_PSEUDONYM_SECRET|RESELLER_METRICS_TOKEN|BACKUP_PASSPHRASE)=' "$f" | cut -d= -f2); do
     grep -q "$s" "$OUT" && LEAK=1
     docker logs cliente-escola-a-api 2>&1 | grep -q "$s" && LEAK=1
   done
