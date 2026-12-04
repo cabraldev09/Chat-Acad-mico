@@ -36,36 +36,73 @@ export const markConnectionFailure = (res: Response, key: string, name?: string)
   res.locals.metaConnectionFailure = { key, name } as FailedConnection;
 };
 
-// a path blocked by the failures of a connection: in the log and in the bell of the administration (no secret, only which connection)
-export type BlockHandler = (connection: FailedConnection) => void;
-const notifyBlocked: BlockHandler = ({ key, name }) => {
-  const label = key === "app" ? "do app da Meta (Conexões › App da Meta)" : `da conexão ${name ? `"${String(name).slice(0, 60)}" (#${key})` : `#${key}`}`;
-  logger.warn(`Meta webhook: entregas ${label} bloqueadas por falhas de assinatura seguidas (App Secret não confere)`);
+// a path blocked by the failures of a connection: in the log and in the bell of the administration (no secret, only which connection).
+// Anyone who knows the URL can send a forged signature to /meta/<id of a connection>: the notice must not say that the App Secret is
+// wrong (that would lead someone to change a right secret), only that the deliveries did not match, and how many addresses failed.
+export type BlockedConnection = FailedConnection & { addresses: number };
+export type BlockHandler = (connection: BlockedConnection) => void;
+
+export const blockedNotice = ({ key, name, addresses }: BlockedConnection): { title: string; body: string; log: string } => {
+  const who = key === "app" ? "o app da Meta (Conexões › App da Meta)" : `a conexão ${name ? `"${String(name).slice(0, 60)}" (#${key})` : `#${key}`}`;
+  const many = addresses === 1 ? "1 endereço" : `${addresses} endereços diferentes`;
+  return {
+    title: `Webhook da Meta: ${who} recebeu entregas com assinatura que não confere`,
+    body:
+      "Se o App Secret no CRM está igual ao do app da Meta, pode ser tentativa externa — confira antes de trocar. " +
+      `Falharam na última hora, até este aviso: ${many} (os bloqueios seguintes do dia vão só para o log, com a contagem). As entregas desse caminho ficam pausadas por alguns minutos; a Meta tenta de novo depois.`,
+    log: `Meta webhook: ${who} bloqueada por assinaturas que não conferem (${many} na última hora; App Secret errado ou tentativa externa)`
+  };
+};
+
+const notifyBlocked: BlockHandler = connection => {
+  const notice = blockedNotice(connection);
+  logger.warn(notice.log);
   import("../services/NotificationServices/Notify")
     .then(async ({ notify, adminIds }) =>
       notify(await adminIds(), {
         kind: "meta_webhook",
         level: "warning",
-        title: `Webhook da Meta: o App Secret ${label} não confere`,
-        body: "As entregas da Meta para essa conexão estão sendo recusadas (assinatura errada) e foram pausadas por alguns minutos. Confira o App Secret salvo na conexão: a Meta tenta de novo depois.",
+        title: notice.title,
+        body: notice.body,
         link: "/connections",
-        dedupeKey: `meta-secret:${key}:${new Date().toISOString().slice(0, 10)}`
+        dedupeKey: `meta-secret:${connection.key}:${new Date().toISOString().slice(0, 10)}`
       })
     )
     .catch(err => logger.warn(`Meta webhook: aviso não enviado (${(err as Error).message})`));
 };
+
+// the addresses that failed for each connection in the last hour (only counted, never shown); a few per connection, capped
+const ADDRESS_WINDOW_MS = 60 * 60 * 1000;
+const ADDRESSES_MAX = 1000;
 
 export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; windowMs?: number; onBlock?: BlockHandler }) => {
   const onBlock = opts.onBlock || notifyBlocked;
   const windowMs = opts.windowMs || 60 * 1000;
   const ceiling = rateLimit({ windowMs, max: opts.rateMax });
   const failures = new Map<string, { count: number; resetAt: number }>();
+  const addressesOf = new Map<string, Map<string, number>>();
   setInterval(() => {
     const now = Date.now();
     failures.forEach((v, k) => {
       if (v.resetAt <= now) failures.delete(k);
     });
+    addressesOf.forEach((ips, k) => {
+      ips.forEach((until, ip) => {
+        if (until <= now) ips.delete(ip);
+      });
+      if (!ips.size) addressesOf.delete(k);
+    });
   }, windowMs).unref();
+  const noteAddress = (connection: string, ip: string, at: number): number => {
+    const ips = addressesOf.get(connection) || new Map<string, number>();
+    if (ips.has(ip) || ips.size < ADDRESSES_MAX) ips.set(ip, at + ADDRESS_WINDOW_MS);
+    addressesOf.set(connection, ips);
+    let live = 0;
+    ips.forEach(until => {
+      if (until > at) live += 1;
+    });
+    return live;
+  };
 
   return (req: Request, res: Response, next: NextFunction): void => {
     ceiling(req, res, () => {
@@ -89,11 +126,12 @@ export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; w
         // on the sum of the address, only the signs of an attack (not a connection set wrong, not our own 5xx)
         const counted = connection || res.statusCode >= 500 ? keys.slice(0, 1) : keys;
         const at = Date.now();
+        const addresses = connection ? noteAddress(connection.key, ip, at) : 0;
         for (const [key, max] of counted) {
           const cur = failures.get(key);
           if (cur && cur.resetAt > at) cur.count += 1;
           else failures.set(key, { count: 1, resetAt: at + windowMs });
-          if (connection && key === keys[0][0] && failures.get(key)!.count === max) onBlock(connection);
+          if (connection && key === keys[0][0] && failures.get(key)!.count === max) onBlock({ ...connection, addresses });
         }
       });
       if (req.method === "POST" && !SIGNATURE.test(String(req.headers["x-hub-signature-256"] || ""))) {
