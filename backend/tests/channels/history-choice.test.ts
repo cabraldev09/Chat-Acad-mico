@@ -20,6 +20,9 @@ describe("WhatsApp por QR: escolha do histórico por número (ESP-016)", () => {
     expect(parseChoice({ mode: "none", days: 90, aiReading: true })).toEqual({ mode: "none", days: null, aiReading: false });
     expect(parseChoice({ mode: "days", days: 30, aiReading: true })).toEqual({ mode: "days", days: 30, aiReading: true });
     expect(parseChoice({ mode: "days", days: "7" })).toEqual({ mode: "days", days: 7, aiReading: false });
+    // "Todo o histórico": 0 dias = sem limite (o número fica idêntico ao celular)
+    expect(parseChoice({ mode: "days", days: 0 })).toEqual({ mode: "days", days: 0, aiReading: false });
+    expect(parseChoice({ mode: "days", days: "0", aiReading: true })).toEqual({ mode: "days", days: 0, aiReading: true });
     for (const bad of [{}, { mode: "days" }, { mode: "days", days: 15 }, { mode: "tudo" }]) expect(() => parseChoice(bad)).toThrow("ERR_HISTORY_CHOICE_INVALID");
   });
   it("sem escolha ou com 'só mensagens novas' nada antigo é copiado; com dias, a janela é a escolhida", () => {
@@ -34,6 +37,7 @@ describe("WhatsApp por QR: escolha do histórico por número (ESP-016)", () => {
     expect(choiceText({ historyMode: "none" })).toBe("Só mensagens novas");
     expect(choiceText({ historyMode: "days", historyDays: 30, historyAiReading: false })).toBe("Últimos 30 dias, sem leitura da IA");
     expect(choiceText({ historyMode: "days", historyDays: 90, historyAiReading: true })).toBe("Últimos 90 dias, a IA lê");
+    expect(choiceText({ historyMode: "days", historyDays: 0, historyAiReading: false })).toBe("Todo o histórico, sem leitura da IA");
   });
   it("a primeira escolha é do dono ou da gestão do polo; mudar é só da administração e da coordenação do polo do dono", async () => {
     const owner = { id: 7, role: "consultor", profile: "user" };

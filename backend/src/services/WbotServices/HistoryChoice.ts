@@ -8,10 +8,11 @@ import WhatsappHistoryChoice from "../../models/WhatsappHistoryChoice";
 
 // ESP-016 — WHAT A WHATSAPP NUMBER BY QR CODE BRINGS FROM THE PHONE, chosen for each number:
 //   "none": only the new messages (nothing old comes in; the default of a number created from now on)
-//   "days": the conversations with activity in the last 7, 30 or 90 days (and only those days of each one)
+//   "days": the conversations with activity in the last 7, 30 or 90 days (and only those days of each one); 0 = every conversation of the
+//           phone ("Todo o histórico"), so the list looks like the phone
 // and whether the AI reads what was copied. With no choice registered, nothing old is copied (the new messages come in as always).
 // The global switch of Conexões (whatsapp_copy_enabled) stays above everything: off, nothing is copied.
-export const HISTORY_DAY_OPTIONS = [7, 30, 90];
+export const HISTORY_DAY_OPTIONS = [0, 7, 30, 90];
 export type HistoryMode = "none" | "days";
 export interface HistoryChoice { mode: HistoryMode; days: number | null; aiReading: boolean }
 export type ChoiceOrigin = "conectar" | "trazer" | "alterar";
