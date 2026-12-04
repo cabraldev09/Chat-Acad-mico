@@ -64,6 +64,8 @@ export const addActivity = async (
   });
   // a person's work on a lead (or an enrollment) changes their numbers on every open screen
   touchAnalytics(userId);
+  // an annotation on the lead goes to the integrations that listen to it (never the internal notes of a conversation)
+  if (type === "note") await dispatchWebhook("note.created", { id: activity.id, leadId, text: body, userId: userId || null, createdAt: activity.createdAt }).catch(err => logger.warn(`Webhook note.created: ${err.message}`));
   return activity;
 };
 
