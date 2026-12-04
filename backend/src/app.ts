@@ -26,15 +26,18 @@ import efiWebhookRoutes from "./routes/efiWebhookRoutes";
 import resendWebhookRoutes from "./routes/resendWebhookRoutes";
 import securityHeaders from "./middleware/securityHeaders";
 import rateLimit from "./middleware/rateLimit";
+import { isMetaWebhookPath, metaBodyLimit, metaWebhookGuard } from "./middleware/metaWebhookGuard";
 import { staleWorkers } from "./helpers/WorkerBeat";
 import { redactUrl } from "./helpers/Redact";
 import { INTERNAL_HEADER, internalSecret, safeEqual, secretIsValid } from "./internal/secret";
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  // the secret of the Efí webhook is part of its address: it never goes to Sentry
+  // the secrets in an address (the Efí webhook, the verify token of the Meta) never go to Sentry
   beforeSend: event => {
     if (event.request?.url) event.request.url = redactUrl(event.request.url);
+    // the query goes apart too (the verify token of the Meta)
+    if (typeof event.request?.query_string === "string") event.request.query_string = redactUrl(event.request.query_string);
     return event;
   }
 });
@@ -85,8 +88,8 @@ const loginPerAccount = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(proces
 const loginPerNetwork = rateLimit({ windowMs: 15 * 60 * 1000, max: (Number(process.env.LOGIN_RATE_MAX) || 10) * 6, failuresOnly: true });
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
-// the Meta sends its statuses in bursts (a campaign) and every delivery is signed: it is not limited by address, and a batch can be large
-const metaWebhook = (req: Request) => /^\/meta(\/|$)/.test(req.path);
+// the Meta sends its statuses in bursts (a campaign) and every delivery is signed: it has its own guard (middleware/metaWebhookGuard), and a batch can be large
+const metaWebhook = (req: Request) => isMetaWebhookPath(req.path);
 app.use("/auth/login", express.json({ limit: "20kb" }), loginPerNetwork, loginPerAccount);
 // recovery by e-mail: few tries per address and per network (the service also limits each person per hour)
 app.use("/auth/forgot", rateLimit({ windowMs: 15 * 60 * 1000, max: 6 }));
@@ -112,15 +115,17 @@ app.use("/p", publicLimiter, proposalPublicRoutes);
 app.use("/ficha-publica", cors({ origin: corsOrigin() }), publicLimiter, enrollmentFormPublicRoutes);
 // where Instagram sends the person back after the login (signed state; no cookie needed)
 app.use("/oauth/instagram/callback", publicLimiter, (req, res, next) => ChannelOAuth.callback(req, res).catch(next));
+const keepRaw = (req: any, _res: Response, buf: Buffer) => {
+  req.rawBody = buf;
+};
+const webhookJson = express.json({ limit: "5mb", verify: keepRaw });
+const metaJson = express.json({ limit: metaBodyLimit(), verify: keepRaw });
 app.use(
   "/webhooks",
-  (req: Request, res: Response, next: any) => (metaWebhook(req) ? next() : webhookLimiter(req, res, next)),
-  express.json({
-    limit: "5mb",
-    verify: (req: any, _res, buf) => {
-      req.rawBody = buf;
-    }
-  }),
+  (req: Request, res: Response, next: any) => (metaWebhook(req) ? metaWebhookGuard(req, res, next) : webhookLimiter(req, res, next)),
+  // the body of the Meta has its own ceiling, the size of its largest delivery (W-2): a forged signature in the right format makes the
+  // server read at most that, never the 5 MB of the other webhooks
+  (req: Request, res: Response, next: any) => (metaWebhook(req) ? metaJson(req, res, next) : webhookJson(req, res, next)),
   express.urlencoded({ extended: false }),
   metaWebhookRoutes,
   efiWebhookRoutes,
