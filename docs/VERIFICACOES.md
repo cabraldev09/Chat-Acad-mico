@@ -12,6 +12,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Estatísticas e Centro de Gestão Comercial (mesmos números nas duas telas, permissões, tempo real) e o CRM por polo (coordenação e relacionamento só nos seus polos) | `NODE_ENV=test npm run test:analytics` | `backend` |
 | Bloqueio de publicação (conferência dos testes e do rótulo `publicar`) | `node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js` | raiz |
 | Ambientes por cliente (ESP-017): scripts sem Docker | `node --test deploy/tenants/tenants.test.js` | raiz |
+| Cópia dos arquivos para fora do servidor (ESP-019 C): anexos, sessões do QR, senha por cliente, restauração por hash | `node --test deploy/vps/copia-horaria.test.js` (precisa de `rclone` e `openssl`; destino numa pasta local) | raiz |
 | Ambientes por cliente com Docker: imagem, operação, 2 clientes, isolamento, painel, atualização, backup e memória (nunca no servidor) | `sudo -E bash deploy/tenants/e2e.sh` | raiz |
 | Cobrança da revenda (ESP-018): taxa da plataforma no split, a faturar, estornos, apuração, fatura do dono, atraso, com a Efí simulada | `NODE_ENV=test npm run test:billing` | `backend` |
 | Troca da chave de proteção (`SEAL_KEY`) num Postgres de verdade: banco descartável, `--dry-run`, troca, segunda rodada, valor que não abre (rode depois de `npm run build`; apaga o próprio banco) | `PGUSER=postgres PGHOST=localhost node scripts/seal-rotation-e2e.js` | `backend` |

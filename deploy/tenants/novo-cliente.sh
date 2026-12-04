@@ -102,6 +102,8 @@ if [ "$EXISTS" = "0" ]; then
     date -u +%FT%TZ > "$DIR/criado"
   fi
 fi
+# the key of the client's own backups (ESP-019 C3): made once, kept outside the .env of its container, never shown
+ensure_backup_key "$SLUG"
 env_val() { grep -E "^$1=" "$DIR/.env" | head -1 | cut -d= -f2-; }
 
 # 2) its database and user; the SQL goes by stdin (the password never appears in a process list or a log); nobody else may connect to it

@@ -112,6 +112,38 @@ server_mem_pct() {
 
 secret() { openssl rand -hex "${1:-32}"; }
 
+# ESP-019 C3 (Segurança S-R6): the backups of each client are encrypted with a key of its own, in <cliente>/backup.env (600, root's). Not in the
+# client's .env: its container never needs it, so a client whose API is broken into still cannot open its copies; and the key of the operation
+# opens none of them. Never printed. Running again keeps the key (a new one would leave the old copies unreadable).
+backup_key_file() { echo "$(tenant_dir "$1")/backup.env"; }
+ensure_backup_key() {
+  local f; f=$(backup_key_file "$1")
+  if [ -s "$f" ] && grep -qE '^BACKUP_PASSPHRASE=.+' "$f"; then return 0; fi
+  if [ "$DRY_RUN" = "1" ]; then echo "[simulação] senha de backup própria do cliente $1 em $f (600, não é mostrada)"; return 0; fi
+  ( umask 077; printf 'BACKUP_PASSPHRASE=%s\n' "$(secret 32)" > "$f" ) && chmod 600 "$f"
+}
+backup_key_of() { grep -E '^BACKUP_PASSPHRASE=' "$(backup_key_file "$1")" 2>/dev/null | head -1 | cut -d= -f2-; }
+# ESP-019 C5: a key that lives only on the server is lost with it, and with it every copy of the client. So it also goes out, to
+# <remote>/clientes/<cliente>/chave-de-backup.rsa, encrypted with the owner's RECOVERY public key (BACKUP_RECOVERY_PUBKEY in deploy/vps/.env,
+# a PEM file; the private half never comes to the server). Only that private key opens it: neither the server nor the key of the operation.
+# Sent again only when the key or the public key change (<cliente>/backup.env.custodia keeps a hash of both).
+escrow_backup_key() { # <cliente> <remote> <public key file>
+  local slug=$1 remote=$2 pub=$3 mark h tmp rc
+  if [ -z "$pub" ] || [ ! -s "$pub" ]; then
+    echo "ERRO: $slug: falta a chave pública de recuperação (BACKUP_RECOVERY_PUBKEY no deploy/vps/.env): sem ela, perder o servidor perderia a senha dos backups do cliente (docs/RECUPERACAO.md)" >&2
+    return 1
+  fi
+  mark="$(tenant_dir "$slug")/backup.env.custodia"
+  h=$( { cat "$pub"; backup_key_of "$slug"; } | openssl dgst -sha256 | awk '{print $NF}')
+  if [ -f "$mark" ] && [ "$(cat "$mark")" = "$h" ]; then return 0; fi
+  tmp=$(mktemp)
+  backup_key_of "$slug" | tr -d '\n' | openssl pkeyutl -encrypt -pubin -inkey "$pub" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -out "$tmp" 2>/dev/null &&
+    rclone copyto "$tmp" "$remote/clientes/$slug/chave-de-backup.rsa" --quiet
+  rc=$?; rm -f "$tmp"
+  if [ "$rc" = 0 ]; then echo "$h" > "$mark"; chmod 600 "$mark"; else echo "ERRO: $slug: a senha de backup não foi guardada fora do servidor" >&2; fi
+  return $rc
+}
+
 # docker compose of one client (project cliente-<slug>). Its compose.env alone decides the values: compose prefers the shell's variables to
 # the --env-file, so the ones that compose.env carries are removed from the shell (a GIT_SHA=v3 of an update that went back would win)
 compose_tenant() {

@@ -7,6 +7,7 @@ import { CalendarClock, CheckCheck, Clock, Eye, FileText, Inbox, MessageSquare, 
 
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
+import { useUniversities } from "../../hooks/useUniversities";
 import toastError from "../../errors/toastError";
 import NumberTicker from "../NumberTicker";
 import "../../styles/dash.css";
@@ -163,26 +164,6 @@ export const useDefinitions = () => {
     api.get("/analytics/definitions").then(({ data }) => { defsCache = Object.fromEntries(data.kpis.map((k) => [k.key, k])); setDefs(defsCache); }).catch(() => undefined);
   }, []);
   return defs || {};
-};
-
-// the universities of the group, read once per page load: with two or more, the screens can be filtered by one of them
-let universitiesLoad = null;
-const loadUniversities = () => {
-  if (!universitiesLoad) {
-    universitiesLoad = api.get("/institutions")
-      .then(({ data }) => (Array.isArray(data) ? data : []).filter((i) => i.active !== false))
-      .catch(() => { universitiesLoad = null; return []; });
-  }
-  return universitiesLoad;
-};
-const useUniversities = () => {
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    loadUniversities().then((l) => { if (alive) setList(l); });
-    return () => { alive = false; };
-  }, []);
-  return list;
 };
 
 // the same picker as the boards (Hoje, Semana, Mês, Período, Ciclo, and which one), with the university when the group has more than one
