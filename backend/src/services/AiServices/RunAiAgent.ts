@@ -30,6 +30,7 @@ import { burstOf, textOfMessage } from "./Media";
 import { isVoiceNote, transcribeMessage } from "./Transcribe";
 import { splitIntoBlocks } from "../CommercialServices/Blocks";
 import { MEC_CORE_BLOCK } from "../CommercialServices/MecKnowledge";
+import { mecRulesOn } from "../../helpers/Company";
 import { askRules, signed, styleOf, styleRules } from "./Style";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { unsupportedFact } from "../CommercialServices/Guards";
@@ -378,7 +379,7 @@ const commercialStatic = (agent: AiAgent, stage: StageData, training = "", catal
     stageBlock(stage),
     catalog || null,
     training || null,
-    MEC_CORE_BLOCK,
+    mecRulesOn() ? MEC_CORE_BLOCK : null,
     COMMERCIAL_RULES
   ]
     .filter(Boolean)

@@ -18,6 +18,7 @@ import api from "../../services/api";
 import { ErrorState, SkeletonCards } from "../../components/ui";
 import toastError from "../../errors/toastError";
 import { appTz } from "../../utils/appTime";
+import { useCompany } from "../../context/Company/CompanyContext";
 
 const SHARE_WIDTH = 640;
 const WORK_DAYS = [[5, "Segunda a sexta"], [6, "Segunda a sábado"], [7, "Todos os dias"]];
@@ -69,7 +70,7 @@ const monthRange = (key, goal) => {
 };
 
 // the table the administration already keeps in the spreadsheet (Código, Polo, Meta, Realizado, Cancelados/transferidos)
-const SHEET = [
+const LEGACY_SHEET = [
   ["1893", "Buritis - Setor 02 - RO", 70, 11, 0],
   ["1959", "Cerejeiras - Jardim Liberdade - RO", 60, 41, 4],
   ["2027", "Alto Alegre dos Parecis - Centro - RO", 50, 31, 4],
@@ -425,6 +426,9 @@ const parseSheet = (text) =>
 
 const ImportDialog = ({ open, onClose, goal, onSaved }) => {
   const classes = useStyles();
+  // the table of the current operation comes filled in (it is the one its administration keeps); another company starts empty
+  const { company } = useCompany();
+  const SHEET = company.legacy ? LEGACY_SHEET : "";
   const [text, setText] = useState(SHEET);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -633,7 +637,7 @@ const PoloGoals = () => {
                   {totals.pct !== null && ` · ${totals.pct >= pace ? `${brDecimal(totals.pct - pace, 0)} pontos à frente do ritmo` : `${brDecimal(pace - totals.pct, 0)} pontos atrás do ritmo`}`}
                 </div>
                 <div className={classes.facts}>
-                  <span className={classes.fact} title="Sem fins de semana, feriados nacionais e de Rondônia e os dias sem expediente do período"><span className={classes.factN}>{daysLeft}</span>dias úteis restantes</span>
+                  <span className={classes.fact} title={appTz() === "America/Porto_Velho" ? "Sem fins de semana, feriados nacionais e de Rondônia e os dias sem expediente do período" : "Sem fins de semana, feriados nacionais e os dias sem expediente do período"}><span className={classes.factN}>{daysLeft}</span>dias úteis restantes</span>
                   <span className={classes.fact}><span className={classes.factN}>{perDayLabel(totals.perDay)}</span>matrículas por dia</span>
                   {month ? (
                     <span className={classes.fact}><span className={classes.factN}>{data.totals.done}<span style={{ fontSize: 12, fontWeight: 500 }}> / {data.totals.target}</span></span>no semestre</span>

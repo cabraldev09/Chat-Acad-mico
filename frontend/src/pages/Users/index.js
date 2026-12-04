@@ -291,6 +291,8 @@ const Users = () => {
                           <EditIcon />
                         </IconButton>
 
+                        {/* deleting someone for good is the administrator's alone (the server refuses it to the coordination too) */}
+                        {isStrictAdmin(me) && (
                         <IconButton aria-label="Excluir"
                           size="small"
                           onClick={(e) => {
@@ -300,6 +302,7 @@ const Users = () => {
                         >
                           <DeleteOutlineIcon />
                         </IconButton>
+                        )}
                       </>
                     )}
                   </TableCell>

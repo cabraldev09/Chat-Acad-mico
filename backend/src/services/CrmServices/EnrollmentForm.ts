@@ -212,6 +212,8 @@ export const staffView = (form: EnrollmentForm | null) => {
     fields: FIELDS,
     files: files.map(f => ({ kind: f.kind, label: FILE_KINDS[f.kind]?.label || f.kind, name: f.name, mime: f.mime, size: f.size, at: f.at })),
     consentAt: form.consentAt,
+    financeCommsConsentAt: form.financeCommsConsentAt || null,
+    financeCommsTermVersion: form.financeCommsTermVersion || null,
     submittedAt: form.submittedAt,
     lastSavedAt: form.lastSavedAt,
     sentAt: form.sentAt,
@@ -269,14 +271,27 @@ export const publicView = async (form: EnrollmentForm, lead: Lead) => {
     consent: !!form.consentAt,
     consentText: CONSENT_TEXT,
     ...state,
+    // ESP-021, O-01 (a): the financial consent, its own box (only with finance_consent_in_form on and an approved term; off = as before)
+    ...(await financeView(form, state)),
     submittedAt: form.submittedAt,
     // an enrolled student may also fill or correct the form (the team sends it after the enrollment too)
     locked: false
   };
 };
 
+const financeView = async (form: EnrollmentForm, state: FormState) => {
+  const { financeConsentOfForm } = await import("../BilletServices/OptIn");
+  const f = await financeConsentOfForm();
+  if (!f.required) return {};
+  const given = !!form.financeCommsConsentAt;
+  return {
+    financeConsent: { text: f.text, version: f.version, given },
+    ...(given ? {} : { missing: [...state.missing, "Aceite de boletos e avisos financeiros"], ready: false })
+  };
+};
+
 // a change kept at once (only the known fields; a field sent empty is cleared)
-export const saveDraft = async (form: EnrollmentForm, lead: Lead, patch: Record<string, unknown>, consent?: boolean) => {
+export const saveDraft = async (form: EnrollmentForm, lead: Lead, patch: Record<string, unknown>, consent?: boolean, financeConsent?: boolean) => {
   const data = dataOf(form);
   for (const f of FIELDS) {
     if (patch && Object.prototype.hasOwnProperty.call(patch, f.key)) {
@@ -288,7 +303,10 @@ export const saveDraft = async (form: EnrollmentForm, lead: Lead, patch: Record<
   const files = filesOf(form);
   const consentAt = consent === undefined ? form.consentAt : consent ? form.consentAt || new Date() : null;
   const state = stateOf(data, files, !!consentAt);
-  form.set({ data: sealSecret(JSON.stringify(data)), progress: state.progress, consentAt, lastSavedAt: new Date() } as any);
+  const finance = financeConsent === undefined ? {} : await (await import("../BilletServices/OptIn")).financeConsentPatch(financeConsent);
+  // ticking the box again keeps the first date of the same version
+  if (financeConsent === true && form.financeCommsConsentAt && form.financeCommsTermVersion === (finance as any).financeCommsTermVersion) delete (finance as any).financeCommsConsentAt;
+  form.set({ data: sealSecret(JSON.stringify(data)), progress: state.progress, consentAt, lastSavedAt: new Date(), ...finance } as any);
   await form.save();
   return publicView(form, lead);
 };
@@ -371,6 +389,7 @@ export const submitForm = async (form: EnrollmentForm, lead: Lead) => {
   const files = filesOf(form);
   const state = stateOf(data, files, !!form.consentAt);
   if (!state.ready) throw new AppError("ERR_FORM_INCOMPLETE", 400);
+  if ((await (await import("../BilletServices/OptIn")).financeConsentOfForm()).required && !form.financeCommsConsentAt) throw new AppError("ERR_FORM_FINANCE_CONSENT", 400);
   const first = !form.submittedAt;
   form.set({ submittedAt: new Date() } as any);
   await form.save();

@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
-import { Button, CircularProgress, MenuItem, TextField } from "@material-ui/core";
+import { Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, TextField } from "@material-ui/core";
 import { RefreshCw, Send, Plus, Trash2, X } from "lucide-react";
 
 import api from "../../services/api";
@@ -8,6 +8,8 @@ import openSocket from "../../services/socket-io";
 import toastError from "../../errors/toastError";
 import IconAction from "../../components/IconAction";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 
 // Configurações → Modelos da Meta: the templates of the official WhatsApp account by department, with their status (updated live), the
 // recommended pack (written as notices for Utility, the cheapest paid category; the Meta may still move one to Marketing), and a form to create a new one with its
@@ -74,7 +76,9 @@ const paramsIn = (body) => {
   const nums = (String(body || "").match(/\{\{(\d+)\}\}/g) || []).map((m) => Number(m.replace(/\D/g, "")));
   return nums.length ? Math.max(...nums) : 0;
 };
-const EMPTY = { name: "", body: "", examples: [], department: "atendimento", use: "campanha", purpose: "", buttons: [] };
+const EMPTY = { name: "", body: "", examples: [], department: "atendimento", use: "campanha", purpose: "", buttons: [], billet: false, footer: "", approvedText: "", approvedBy: "", approvedAt: "" };
+// ESP-021: the templates of the slips (MODELOS.md v2, Comercial). Only a draft to start from: it is submitted with the text the owner approved.
+const BILLET_KINDS = [["mensal", "Boleto do mês"], ["lembrete", "Vence hoje"], ["cobranca", "Mensalidade em aberto"], ["confirmacao", "Confirmação do número (sem PDF)"]];
 
 // where each approved template is used by the system (filled by itself when a pack template is approved; can be changed here)
 const IN_USE = [
@@ -86,6 +90,10 @@ const IN_USE = [
 ];
 
 export default function MetaTemplates({ values, save }) {
+  const { user } = useContext(AuthContext) || {};
+  // ESP-021, 3C: only the administrator creates, submits and removes templates on the official account; the coordination reads the list
+  const admin = isStrictAdmin(user);
+  const [billetDrafts, setBilletDrafts] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   // an automatic refresh that failed: the list on screen may be old (said, with "try again")
@@ -157,7 +165,8 @@ export default function MetaTemplates({ values, save }) {
     setSending(true);
     quiet.current = true;
     try {
-      await api.post("/meta/templates", { ...draft, examples, buttons: draft.buttons.filter((b) => b.trim()) });
+      const { billet, footer, approvedText, approvedBy, approvedAt, ...rest } = draft;
+      await api.post("/meta/templates", { ...rest, examples, buttons: draft.buttons.filter((b) => b.trim()), ...(billet ? { billet: true, footer, approvedText, approvedBy, approvedAt, header: draft.header || null, buttons: [] } : {}) });
       toast.success("Modelo enviado para análise da Meta, na categoria Utilidade.");
       setDraft(EMPTY);
       await load(true);
@@ -199,9 +208,11 @@ export default function MetaTemplates({ values, save }) {
           <div style={{ fontWeight: 700, flex: "1 1 220px" }}>Pacote recomendado</div>
           {checkedAt && <span style={{ fontSize: 12, color: "var(--text-2)" }}>Conferido às {checkedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
           <Button size="small" variant="outlined" onClick={() => load(false, true)} disabled={busy || sending} startIcon={<RefreshCw size={14} className={busy ? "ui-spin" : undefined} />}>{busy ? "Atualizando..." : "Atualizar"}</Button>
-          <Button size="small" variant="contained" color="primary" onClick={sendPack} disabled={sending || !missing.length} startIcon={sending ? <CircularProgress size={14} color="inherit" /> : <Send size={14} />}>
-            {sending ? `Enviando ${missing.length}...` : missing.length ? `Enviar ${missing.length} para a Meta` : "Todos enviados"}
-          </Button>
+          {admin && (
+            <Button size="small" variant="contained" color="primary" onClick={sendPack} disabled={sending || !missing.length} startIcon={sending ? <CircularProgress size={14} color="inherit" /> : <Send size={14} />}>
+              {sending ? `Enviando ${missing.length}...` : missing.length ? `Enviar ${missing.length} para a Meta` : "Todos enviados"}
+            </Button>
+          )}
         </div>
         {sending && <div role="status" style={{ ...hint, marginBottom: 8, color: "var(--accent)" }}>Enviando para a Meta. Leva alguns segundos; o resultado de cada modelo aparece abaixo.</div>}
         <div style={hint}>
@@ -250,7 +261,8 @@ export default function MetaTemplates({ values, save }) {
         </div>
       )}
 
-      <div style={card}>
+      {!admin && <div style={{ ...card, ...hint }}>Só o administrador cria, envia e remove modelos na conta oficial. Aqui você acompanha a lista e o status de cada um.</div>}
+      {admin && <div style={card}>
         <div style={{ fontWeight: 700, marginBottom: 6 }}>Criar modelo</div>
         <div style={hint}>Um aviso sobre algo que a pessoa já tem com a instituição (matrícula, solicitação, documento, boleto, prazo), sem oferta nem desconto: é o que a Meta aceita como Utilidade. Use {"{{1}}"}, {"{{2}}"}... para o que muda de pessoa para pessoa e dê um exemplo de cada.</div>
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginTop: 12, alignItems: "start" }}>
@@ -263,6 +275,30 @@ export default function MetaTemplates({ values, save }) {
                 {Object.entries(USE).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
               </TextField>
             </div>
+            <FormControlLabel style={{ margin: 0 }} control={<Checkbox color="primary" size="small" checked={!!draft.billet} onChange={async (e) => {
+              const on = e.target.checked;
+              setDraft({ ...draft, billet: on, buttons: on ? [] : draft.buttons });
+              if (on && !billetDrafts) { try { const { data: d } = await api.get("/billet-settings"); setBilletDrafts(d.templateDrafts || {}); } catch (err) { setBilletDrafts({}); } }
+            }} />} label="Modelo de boleto (área Boletos): com o texto aprovado pelo dono" />
+            {draft.billet && (
+              <div style={{ display: "grid", gap: 8, padding: 10, border: "1px dashed var(--line-strong)", borderRadius: 10 }}>
+                <div style={hint}>Comece de um rascunho do setor de boletos. A Meta pede um PDF de exemplo no cabeçalho: o CRM manda um boleto <b>fictício</b>, nunca o de um aluno.</div>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {BILLET_KINDS.map(([k, label]) => {
+                    const d = billetDrafts && billetDrafts[k];
+                    return <Button key={k} size="small" variant="outlined" disabled={!d} onClick={() => setDraft({ ...draft, name: { mensal: "boleto_mensalidade_v1", lembrete: "boleto_vence_hoje_v1", cobranca: "mensalidade_em_aberto_v1", confirmacao: "confirmacao_contato_financeiro_v1" }[k], body: d.body, examples: d.examples, footer: d.footer || "", header: k === "confirmacao" ? null : "DOCUMENT", department: "atendimento", use: "aviso", purpose: `Boletos: ${label}` })}>{label}</Button>;
+                  })}
+                </div>
+                <div style={hint}>Cabeçalho: {draft.header === "DOCUMENT" ? "documento (PDF do boleto)" : "nenhum"}</div>
+                <TextField size="small" variant="outlined" label="Rodapé (até 60 letras)" value={draft.footer} inputProps={{ maxLength: 60 }} onChange={(e) => setDraft({ ...draft, footer: e.target.value })} />
+                <TextField multiline minRows={3} variant="outlined" label="Texto aprovado pelo dono (igual ao texto do modelo)" value={draft.approvedText} onChange={(e) => setDraft({ ...draft, approvedText: e.target.value })} />
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <TextField size="small" variant="outlined" label="Aprovado por" value={draft.approvedBy} onChange={(e) => setDraft({ ...draft, approvedBy: e.target.value.slice(0, 120) })} style={{ flex: "1 1 180px" }} />
+                  <TextField size="small" variant="outlined" type="date" label="Aprovado em" InputLabelProps={{ shrink: true }} value={draft.approvedAt} onChange={(e) => setDraft({ ...draft, approvedAt: e.target.value })} style={{ flex: "1 1 160px" }} />
+                </div>
+                {draft.approvedText.trim() && draft.approvedText.replace(/\s+/g, " ").trim() !== draft.body.replace(/\s+/g, " ").trim() && <div style={{ ...hint, color: "#b91c1c" }}>O texto do modelo precisa ser exatamente o texto aprovado pelo dono.</div>}
+              </div>
+            )}
             <TextField size="small" variant="outlined" label="Nome (letras minúsculas e _)" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} />
             <TextField size="small" variant="outlined" label="Para que serve (só para a equipe)" value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value.slice(0, 120) })} />
             <TextField multiline minRows={3} variant="outlined" label="Texto" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder="Sobre a sua solicitação, {{1}}: o curso {{2}} continua em aberto. Para seguir, é só responder." />
@@ -282,13 +318,13 @@ export default function MetaTemplates({ values, save }) {
                   <IconAction title="Remover botão" onClick={() => setDraft({ ...draft, buttons: draft.buttons.filter((_, k) => k !== i) })}><X size={15} /></IconAction>
                 </span>
               ))}
-              {draft.buttons.length < 3 && <Button size="small" variant="text" color="primary" startIcon={<Plus size={14} />} onClick={() => setDraft({ ...draft, buttons: [...draft.buttons, ""] })}>{draft.buttons.length ? "Outro botão" : "Adicionar botões de resposta"}</Button>}
+              {!draft.billet && draft.buttons.length < 3 && <Button size="small" variant="text" color="primary" startIcon={<Plus size={14} />} onClick={() => setDraft({ ...draft, buttons: [...draft.buttons, ""] })}>{draft.buttons.length ? "Outro botão" : "Adicionar botões de resposta"}</Button>}
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span style={hint}>Utilidade · português (Brasil)</span>
               <span style={{ flex: 1 }} />
               <Button size="small" variant="contained" color="primary" startIcon={<Send size={14} />} onClick={create}
-                disabled={sending || edge || !draft.name.trim() || !draft.body.trim() || examples.some((x) => !x.trim())}>{sending ? "Enviando..." : "Enviar para análise"}</Button>
+                disabled={sending || edge || !draft.name.trim() || !draft.body.trim() || examples.some((x) => !x.trim()) || (draft.billet && (!draft.approvedText.trim() || !draft.approvedBy.trim() || !draft.approvedAt || draft.approvedText.replace(/\s+/g, " ").trim() !== draft.body.replace(/\s+/g, " ").trim()))}>{sending ? "Enviando..." : "Enviar para análise"}</Button>
             </div>
           </div>
           <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
@@ -299,7 +335,7 @@ export default function MetaTemplates({ values, save }) {
             {/(desconto|promo|oferta|gr[áa]tis|imperd[íi]vel|últimas vagas)/i.test(draft.body) && <div style={{ ...hint, color: "#b91c1c" }}>Palavras de oferta fazem a Meta recusar como Utilidade.</div>}
           </div>
         </div>
-      </div>
+      </div>}
 
       <div style={card}>
         <div style={{ fontWeight: 700, marginBottom: 6 }}>Todos os modelos da conta</div>
@@ -307,13 +343,13 @@ export default function MetaTemplates({ values, save }) {
           {byDept.map(([d, items]) => items.length > 0 && (
             <div key={d} style={{ display: "grid", gap: 8 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em" }}>{departments[d] || d}</div>
-              {items.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={packNames.has(t.name) ? null : remove} />)}
+              {items.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={!admin || packNames.has(t.name) ? null : remove} />)}
             </div>
           ))}
           {others.length > 0 && (
             <div style={{ display: "grid", gap: 8 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em" }}>Sem departamento (modelos antigos)</div>
-              {others.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={remove} />)}
+              {others.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={admin ? remove : null} />)}
             </div>
           )}
           {!(data.templates || []).length && <div style={hint}>Nenhum modelo na conta ainda.</div>}

@@ -239,6 +239,10 @@ class Lead extends Model<Lead> {
   // the funnel the lead is in (null = the default funnel); it follows the column the lead is moved to
   @Column(DataType.INTEGER)
   pipelineId: number | null;
+  // the values of the fields the management added (LeadFieldDefs), by their code
+  @Default({})
+  @Column(DataType.JSONB)
+  customFields: Record<string, any>;
 
   @ForeignKey(() => Course)
   @Column

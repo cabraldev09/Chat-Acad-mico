@@ -1,0 +1,49 @@
+import os from "os";
+import { Router } from "express";
+import multer from "multer";
+
+import isAuth from "../middleware/isAuth";
+import isSystemAdmin from "../middleware/isSystemAdmin";
+import { uploadCapacity } from "../middleware/uploadCapacity";
+import { billetApprover, billetReader, billetsArea } from "../services/BilletServices/Access";
+import { MAX_FILES_PER_IMPORT } from "../services/BilletServices/Parse";
+import * as Billets from "../controllers/BilletController";
+
+// Área "Boletos" (ESP-021). Every route of /billets answers 404 while the area is off (billets_enabled). Reading: the administrator, the
+// coordination (its polos) and the approver; consultant and tutor 403. Importing, checking, "cobrar" and the batches: only the administrator
+// (isSystemAdmin, never isAdmin or isManager, which let the coordination in). Approving: only BILLET_APPROVER_EMAILS. The settings stay
+// outside the switch (the administrator turns the area on there). The PDFs only by the screen, never by the token of the API (B-14).
+const r = Router();
+// PDFs of up to 2 MB (checked again one by one) or a .zip; on disk, never in memory, and erased right after the import
+const pdfUpload = multer({ dest: os.tmpdir(), limits: { fileSize: 200 * 1024 * 1024, files: MAX_FILES_PER_IMPORT } });
+
+r.get("/billet-settings", isAuth, isSystemAdmin, Billets.settings);
+r.put("/billet-settings", isAuth, isSystemAdmin, Billets.saveSettings);
+r.put("/billet-settings/templates", isAuth, isSystemAdmin, Billets.saveTemplates);
+r.post("/billet-settings/consent-term", isAuth, isSystemAdmin, Billets.saveTerm);
+r.post("/billet-settings/current-students-opt-in", isAuth, isSystemAdmin, Billets.currentStudentsOptIn);
+r.put("/billet-settings/polo-codes", isAuth, isSystemAdmin, Billets.savePoloCodes);
+
+r.get("/billets", isAuth, billetsArea, billetReader, Billets.overview);
+r.get("/billets/months/:month/polos", isAuth, billetsArea, billetReader, Billets.monthPolos);
+r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);
+r.put("/billets/cycles/:month/:poloId/term", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleTerm);
+r.get("/billets/cycles/:month/:poloId", isAuth, billetsArea, billetReader, Billets.showCycle);
+r.post("/billets/cycles/:month/:poloId/statuses", isAuth, billetsArea, isSystemAdmin, Billets.importStatuses);
+r.post("/billets/cycles/:month/:poloId/pdfs", isAuth, billetsArea, isSystemAdmin, uploadCapacity(1024 * 1024 * 1024), pdfUpload.array("files", MAX_FILES_PER_IMPORT), Billets.importPdfs);
+r.post("/billets/cycles/:month/:poloId/charges", isAuth, billetsArea, isSystemAdmin, Billets.charge);
+r.post("/billets/cycles/:month/:poloId/batches", isAuth, billetsArea, isSystemAdmin, Billets.createBatch);
+r.put("/billets/cycles/:month/:poloId/students/:studentId/no-billet", isAuth, billetsArea, isSystemAdmin, Billets.noBillet);
+r.post("/billets/cycles/:month/:poloId/students/:studentId/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.studentPdf);
+r.put("/billets/students/:studentId/active", isAuth, billetsArea, isSystemAdmin, Billets.adjustStudent);
+r.put("/billets/students/:studentId/opt-in", isAuth, billetsArea, isSystemAdmin, Billets.optIn);
+r.get("/billets/items/:id/pdf", isAuth, billetsArea, billetReader, Billets.pdf);
+r.put("/billets/items/:id/confirm", isAuth, billetsArea, isSystemAdmin, Billets.confirm);
+r.post("/billets/items/:id/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.chargePdf);
+r.delete("/billets/items/:id", isAuth, billetsArea, isSystemAdmin, Billets.remove);
+r.get("/billets/batches/:id", isAuth, billetsArea, billetReader, Billets.showBatch);
+r.delete("/billets/batches/:id/items/:billetId", isAuth, billetsArea, isSystemAdmin, Billets.removeFromBatch);
+r.post("/billets/batches/:id/submit", isAuth, billetsArea, isSystemAdmin, Billets.submitBatch);
+r.post("/billets/batches/:id/cancel", isAuth, billetsArea, isSystemAdmin, Billets.cancelBatch);
+r.post("/billets/batches/:id/decision", isAuth, billetsArea, billetApprover, Billets.decideBatch);
+export default r;

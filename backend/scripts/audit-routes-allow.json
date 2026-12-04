@@ -49,5 +49,6 @@
   { "method": "DELETE", "path": "/quickAnswers/:quickAnswerId", "reason": "só quem criou ou a gestão (QuickAnswerController.mayChange)" },
   { "method": "PUT", "path": "/settings/:settingKey", "reason": "só a gestão; a coordenação só as chaves da lista permitida e segredos nunca por aqui (SettingController.update)" },
   { "method": "PUT", "path": "/tickets/read-all", "reason": "marca como lidas só as conversas da própria pessoa; a coordenação só as dos seus polos (TicketController.readAll)" },
-  { "method": "POST", "path": "/tickets", "reason": "abre a conversa no nome de quem pede, só em contato livre ou que a pessoa já alcança (TicketController.store)" }
+  { "method": "POST", "path": "/tickets", "reason": "abre a conversa no nome de quem pede, só em contato livre ou que a pessoa já alcança (TicketController.store)" },
+  { "method": "POST", "path": "/lead-tasks/bulk", "reason": "cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)" }
 ]
