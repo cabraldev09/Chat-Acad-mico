@@ -29,7 +29,7 @@ const WEB = `http://localhost:${WEB_PORT}`;
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "journey-"));
 const KEEP = process.env.KEEP === "1";
 // the brand of the current operation: none of it may show in a new installation
-const MENTION = /sested|cruzeiro|porto velho|porto_velho|rond[oô]nia/gi;
+const MENTION = /sested|cruzeiro|porto velho|porto_velho|vilhena|rond[oô]nia/gi;
 const PASS = { owner: "Senha-da-dona-2026", team: "Senha-da-equipe-2026" };
 
 const psql = q => execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", DB, "-At", "-c", q]).toString().trim();
@@ -242,6 +242,20 @@ const createPassword = async (page, link, password) => {
     for (const m of (await axios.get(`${API}/mail/templates`, auth)).data) { const p = (await axios.get(`${API}/mail/templates/${m.key}/preview`, auth)).data; scan(`e-mail ${m.key}`, `${p.subject} ${p.html}`); }
     // the ready AI agents, with their keys (PM-04: the key of the commercial one named the current operation)
     scan("agentes de IA prontos (com as chaves)", JSON.stringify((await axios.get(`${API}/ai-agent-templates`, auth)).data));
+
+    console.log("\nRegras do MEC ligadas (R07)");
+    // the owner turns on "Regras do MEC" and makes a commercial agent: it learns the rules, the norms and the formats; none of them may
+    // name the polos, the state or the brand of the current operation (QA-R07: "polos de Porto Velho e Vilhena")
+    await axios.put(`${API}/company`, { mecRules: true }, auth);
+    const mecAgent = (await axios.post(`${API}/ai-agents/from-template`, { template: "graduacao_comercial", name: "Agente com as Regras do MEC", createFunnel: false }, auth)).data;
+    const mecKb = psql(`SELECT COALESCE(string_agg(title || ' ' || content, ' '), '') FROM "KbDocuments" WHERE "agentId" = ${Number(mecAgent.agentId)}`);
+    scan("base do agente com as Regras do MEC ligadas", mecKb);
+    scan("texto do agente com as Regras do MEC ligadas", psql(`SELECT COALESCE("systemPrompt", '') FROM "AiAgents" WHERE id = ${Number(mecAgent.agentId)}`));
+    check(/Portaria MEC 378\/2025/.test(mecKb) && /polos liberados para isso/.test(mecKb), "R07: com as Regras do MEC ligadas, o agente aprende as regras com os polos liberados da empresa, sem cidade da operação atual");
+    check(!new RegExp(MENTION.source, "i").test(psql(`SELECT COALESCE(string_agg(title || ' ' || content, ' '), '') FROM "KbDocuments"`)), "R07: nenhum documento dos agentes cita a marca, os polos ou o estado da operação atual", (mecKb.match(MENTION) || []).join(", "));
+    // back as it was: the rest of the journey is the one of a new installation (rules off)
+    await axios.delete(`${API}/ai-agents/${Number(mecAgent.agentId)}`, auth);
+    await axios.put(`${API}/company`, { mecRules: false }, auth);
 
     console.log("\nUsuários: convites pendentes (PM-02)");
     const owner = page;

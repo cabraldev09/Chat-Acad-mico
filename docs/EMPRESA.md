@@ -42,6 +42,9 @@ Os trechos fixos com o nome da operação atual passaram a vir da configuração
 `mec_rules_enabled` (Configurações → Empresa e marca, chave "Regras do MEC e conteúdo educacional pronto"): ligado na instalação que já
 existia, desligado numa nova. Ligado: o agente comercial recebe as regras do MEC e os textos da operação (polos, taxas, calendário), o catálogo
 padrão pode ser carregado e as grades que acompanham o sistema são importadas. Desligado: nada disso aparece (`ERR_CATALOG_NOT_AVAILABLE`).
+Numa instalação que não é a operação atual, os textos das regras que o agente recebe saem neutros: "os polos liberados para isso" no
+lugar das cidades da operação atual, sem o estado e sem a marca (`CommercialServices/OperationText.ts`, QA-R07). A operação atual recebe
+os textos como sempre.
 
 ## Dados da operação atual
 
@@ -119,7 +122,8 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
   jeito real (banco vazio, migrações, administrador por convite, API em modo de produção sem as chaves de teste, build de produção das telas):
   senha pelo convite, assistente nos 5 passos, número QR com a escolha do histórico (ESP-016), convidados entrando, Prontidão igual ao
   assistente, varredura do menu do administrador, do `/site` e da Central do Afiliado (textos, títulos e **imagens**, inclusive a hashtag das
-  legendas), prévia dos e-mails, modelos de agente de IA (com as chaves) e dados do banco sem nenhuma menção à operação atual; na tela Usuários, o
+  legendas), prévia dos e-mails, modelos de agente de IA (com as chaves), um agente comercial criado com as Regras do MEC ligadas (QA-R07) e
+  dados do banco sem nenhuma menção à operação atual; na tela Usuários, o
   administrador reenvia um convite pendente e vê o link novo (o antigo deixa de valer), a coordenação convida no seu polo sem ver o link (o
   convite chega por e-mail, num servidor de e-mail de teste), reenvia, e com todos dentro não sobra nenhum "Reenviar convite". Tudo descartável.
 - `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
