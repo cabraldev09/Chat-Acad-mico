@@ -1,6 +1,6 @@
-# Rotas da API (746)
+# Rotas da API (751)
 
-Públicas: 43 · logado (qualquer perfil): 370 · gestão: 215 · admin: 89 · internas (porta interna, só com o segredo): 8
+Públicas: 43 · logado (qualquer perfil): 371 · gestão: 219 · admin: 89 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -181,6 +181,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
 - PUT /notifications/:id/read (extraRoutes.ts): ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)
 - POST /lead-tasks/bulk (extraRoutes.ts): cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)
+- PUT /lead-tasks/:taskId/routine-done (extraRoutes.ts): só tarefas da rotina (sem lead) e só a própria pessoa a quem a tarefa foi dada (LeadController.setRoutineDone)
 - POST /tutoria/students/import (extraRoutes.ts): só gestão e tutoria; o tutor importa para si e não toma aluno de outro tutor (TutoriaController.importStudents, ImportStudents)
 - POST /tutoria/students/:leadId/conversation (extraRoutes.ts): só gestão e tutoria; o tutor só abre a conversa dos seus alunos e a coordenação só dos seus polos (TutoriaController.openConversation)
 - POST /proposals/preview (extraRoutes.ts): não grava; o lead passa por assertLead (ProposalController.targetOf)

@@ -65,6 +65,7 @@ import LeadTask from "../models/LeadTask";
 import Pipeline from "../models/Pipeline";
 import StageAutomation from "../models/StageAutomation";
 import StageAutomationRun from "../models/StageAutomationRun";
+import TaskTemplate from "../models/TaskTemplate";
 import LeadFieldDef from "../models/LeadFieldDef";
 import CrmListItem from "../models/CrmListItem";
 import LeadEnrollment from "../models/LeadEnrollment";
@@ -201,6 +202,7 @@ const models = [
   Pipeline,
   StageAutomation,
   StageAutomationRun,
+  TaskTemplate,
   LeadFieldDef,
   CrmListItem,
   LeadEnrollment,

@@ -2961,7 +2961,7 @@ CREATE TABLE public."LeadTasks" (
     "dueAt" timestamp with time zone NOT NULL,
     "doneAt" timestamp with time zone,
     "notifiedAt" timestamp with time zone,
-    "leadId" integer NOT NULL,
+    "leadId" integer,
     "userId" integer,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
@@ -2971,7 +2971,8 @@ CREATE TABLE public."LeadTasks" (
     priority character varying(10) DEFAULT 'normal'::character varying NOT NULL,
     "ticketId" integer,
     "createdById" integer,
-    "closedReason" character varying(40)
+    "closedReason" character varying(40),
+    note text
 );
 
 
@@ -4430,6 +4431,47 @@ ALTER SEQUENCE public."Tags_id_seq" OWNED BY public."Tags".id;
 
 
 --
+-- Name: TaskTemplates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TaskTemplates" (
+    id integer NOT NULL,
+    title character varying(160) NOT NULL,
+    note text,
+    type character varying(20) DEFAULT 'outro'::character varying NOT NULL,
+    priority character varying(10) DEFAULT 'normal'::character varying NOT NULL,
+    "dueTime" character varying(5) DEFAULT '09:00'::character varying NOT NULL,
+    roles jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "userIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "poloIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TaskTemplates_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TaskTemplates_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TaskTemplates_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TaskTemplates_id_seq" OWNED BY public."TaskTemplates".id;
+
+
+--
 -- Name: TemplateSubmissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5677,6 +5719,13 @@ ALTER TABLE ONLY public."Tags" ALTER COLUMN id SET DEFAULT nextval('public."Tags
 
 
 --
+-- Name: TaskTemplates id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TaskTemplates" ALTER COLUMN id SET DEFAULT nextval('public."TaskTemplates_id_seq"'::regclass);
+
+
+--
 -- Name: TemplateSubmissions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6791,6 +6840,14 @@ ALTER TABLE ONLY public."Tags"
 
 ALTER TABLE ONLY public."Tags"
     ADD CONSTRAINT "Tags_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: TaskTemplates TaskTemplates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TaskTemplates"
+    ADD CONSTRAINT "TaskTemplates_pkey" PRIMARY KEY (id);
 
 
 --
@@ -10375,6 +10432,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

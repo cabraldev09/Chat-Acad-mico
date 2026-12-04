@@ -104,6 +104,13 @@ export const dayBounds = (day?: string | Date, tz = getAppTz()): { start: Date; 
   };
 };
 
+// the UTC instant of an hour ("HH:MM") of a civil day ("YYYY-MM-DD") in the company timezone
+export const atTimeOn = (day: string, hhmm: string, tz = getAppTz()): Date => {
+  const [y, mo, d] = day.slice(0, 10).split("-").map(Number);
+  const [h, mi] = String(hhmm).split(":").map(Number);
+  return zonedToUtc(y, mo, d, h || 0, mi || 0, 0, 0, tz);
+};
+
 export const startOfTodayApp = (): Date => dayBounds().start;
 
 // today as YYYY-MM-DD in the timezone of the company
