@@ -27,6 +27,8 @@ const processOptOut = async (ticketId: number, body: string): Promise<boolean> =
     });
 
     await ticket.update({ aiActive: !wantsOut });
+    // ESP-021 2C: the slips of the contact still in the queue are cancelled; an answer to a slip counts for the pause of the number
+    if (wantsOut) await import("../BilletServices/QrQueue").then(m => m.onOptOut(contact.id, ticket.whatsappId)).catch(() => undefined);
     await SendWhatsAppMessage({
       body:
         BOT_MARK +

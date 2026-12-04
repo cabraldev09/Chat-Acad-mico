@@ -31,10 +31,13 @@ interface MessageData {
 }
 interface Request {
   messageData: MessageData;
+  // the echo of a slip of the tutor's QR number (ESP-021 2C, P-02): no webhook goes out of the CRM
+  noWebhook?: boolean;
 }
 
 const CreateMessageService = async ({
-  messageData
+  messageData,
+  noWebhook = false
 }: Request): Promise<Message> => {
   // the same message is processed more than once (media upload + create); a later pass must not lower the ticks
   // (a message the system stores right after sending, and then again when the connection reports it, is the same message: the second pass changes the screens, not the counters, lessons and webhooks)
@@ -183,6 +186,8 @@ const CreateMessageService = async ({
     });
 
   if (already && message.fromMe) return message;
+  // a slip (ESP-021 2C, R-01/P-02): its text (first name, amount, due date) never leaves the CRM by a webhook
+  if (noWebhook || (message as any).financeBilletId) return message;
   dispatchWebhook(message.fromMe ? "message.sent" : "message.received", {
     messageId: message.id,
     ticketId: message.ticketId,

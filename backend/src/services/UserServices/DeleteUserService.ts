@@ -21,6 +21,16 @@ const DeleteUserService = async (id: string | number): Promise<void> => {
     UpdateDeletedUserOpenTicketsStatus(userOpenTickets);
   }
 
+  // ESP-021 2C (P-04): a tutor who leaves: the copies of the slips still on the phones of the tutor's QR numbers are removed ("apagar para
+  // mim", one try each) and the slips of those numbers pause, while the numbers are still connected
+  await import("../BilletServices/QrQueue")
+    .then(async m => {
+      const { default: Whatsapp } = await import("../../models/Whatsapp");
+      const own = await Whatsapp.findAll({ where: { ownerId: user.id, channel: "whatsapp" } as any, attributes: ["id"] });
+      for (const w of own) await m.beforeDisconnect(w.id); // eslint-disable-line no-await-in-loop
+    })
+    .catch(() => undefined);
+
   await user.destroy();
   disconnectUser(user.id);
 };

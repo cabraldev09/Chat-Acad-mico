@@ -23,6 +23,9 @@ r.put("/billet-settings/templates", isAuth, isSystemAdmin, Billets.saveTemplates
 r.post("/billet-settings/consent-term", isAuth, isSystemAdmin, Billets.saveTerm);
 r.post("/billet-settings/current-students-opt-in", isAuth, isSystemAdmin, Billets.currentStudentsOptIn);
 r.put("/billet-settings/polo-codes", isAuth, isSystemAdmin, Billets.savePoloCodes);
+// 2C: the pace and the 3 to 5 variants of the text on the tutors' QR numbers
+r.get("/billet-settings/qr", isAuth, isSystemAdmin, Billets.qrSettings);
+r.put("/billet-settings/qr", isAuth, isSystemAdmin, Billets.saveQrSettings);
 
 // the side menu only asks whether the area is open to this person (the same checks, no data): 204, or the 404/403 of the checks
 r.get("/billets/area", isAuth, billetsArea, billetReader, (_req, res) => res.status(204).end());
@@ -31,6 +34,8 @@ r.get("/billets/months/:month/polos", isAuth, billetsArea, billetReader, Billets
 r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);
 r.put("/billets/cycles/:month/:poloId/term", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleTerm);
 r.get("/billets/cycles/:month/:poloId", isAuth, billetsArea, billetReader, Billets.showCycle);
+// 2C: the channel of the cycle (qr_tutor | oficial, only with the official number of the polo connected)
+r.put("/billets/cycles/:month/:poloId/channel", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleChannel);
 r.post("/billets/cycles/:month/:poloId/statuses", isAuth, billetsArea, isSystemAdmin, Billets.importStatuses);
 r.post("/billets/cycles/:month/:poloId/pdfs", isAuth, billetsArea, isSystemAdmin, uploadCapacity(1024 * 1024 * 1024), pdfUpload.array("files", MAX_FILES_PER_IMPORT), Billets.importPdfs);
 r.post("/billets/cycles/:month/:poloId/charges", isAuth, billetsArea, isSystemAdmin, Billets.charge);
@@ -48,4 +53,10 @@ r.delete("/billets/batches/:id/items/:billetId", isAuth, billetsArea, isSystemAd
 r.post("/billets/batches/:id/submit", isAuth, billetsArea, isSystemAdmin, Billets.submitBatch);
 r.post("/billets/batches/:id/cancel", isAuth, billetsArea, isSystemAdmin, Billets.cancelBatch);
 r.post("/billets/batches/:id/decision", isAuth, billetsArea, billetApprover, Billets.decideBatch);
+// 2C: the panel of a batch by tutor; the numbers of the tutors (only the administrator resumes a paused one, with a reason)
+r.get("/billets/batches/:id/panel", isAuth, billetsArea, billetReader, Billets.batchPanel);
+r.get("/billets/senders", isAuth, billetsArea, isSystemAdmin, Billets.senders);
+r.post("/billets/senders/:whatsappId/resume", isAuth, billetsArea, isSystemAdmin, Billets.resumeSender);
+// 2C (C-07): the tutor's own students and their state (filtered by responsibleUserId on the server; no amount, due date, PDF or phone)
+r.get("/billets/mine", isAuth, billetsArea, Billets.mine);
 export default r;
