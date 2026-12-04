@@ -73,7 +73,7 @@ export const runProcessEval = async (agent: AiAgent): Promise<ProcessReport> => 
   const semi = courses.find(c => /semi/i.test(String(c.modality || "")));
   const poloRows = await Polo.findAll({ where: { active: true, city: { [Op.ne]: null } } as any, attributes: ["id", "name", "city"], limit: 50 });
   const polos = poloRows.map(p => ({ id: p.id, name: p.name, city: String(p.city || "") })).filter(p => p.city);
-  const city = polos[0] ? polos[0].city : "Porto Velho";
+  const city = polos[0] ? polos[0].city : "Centro";
   if (!course) {
     report.error = "Não há cursos ativos no cadastro: a avaliação precisa de pelo menos um.";
     await setSetting(keyOf(agent.id), JSON.stringify(report));

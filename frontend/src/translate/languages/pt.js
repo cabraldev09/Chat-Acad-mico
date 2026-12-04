@@ -648,6 +648,8 @@ const messages = {
         ERR_COMPANY_PHONE: "Informe o telefone de suporte com DDD (10 a 13 números).",
         ERR_COMPANY_LOGO: "Envie o logo em PNG, JPG ou WebP.",
         ERR_COMPANY_LOGO_SIZE: "O logo pode ter no máximo 1 MB.",
+        ERR_COMPANY_ARTICLE: "Escolha como o nome da empresa aparece nos textos: com \"a\", com \"o\" ou sem artigo.",
+        ERR_CATALOG_NOT_AVAILABLE: "O catálogo padrão é de outra operação e não está disponível nesta instalação. Importe o seu catálogo pela planilha.",
         ERR_INVALID_SETTING: "Valor inválido para esta configuração.",
         ERR_INVALID_ROLE: "Função inválida para este usuário.",
         ERR_TICKET_NO_WHATSAPP: "Esta conversa não tem conexão ativa. Escolha uma conexão e tente de novo.",

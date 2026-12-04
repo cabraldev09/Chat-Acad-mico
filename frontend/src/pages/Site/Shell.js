@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { SITE, contactHref, hasContact } from "./config";
+import { SITE, contactHref, hasContact, setCompany } from "./config";
+import { useCompany } from "../../context/Company/CompanyContext";
 
 export const css = `
 .st-root{min-height:100vh;background:#fff;color:#0f1d33;font-family:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;line-height:1.55}
@@ -69,7 +70,12 @@ const useScrolled = () => {
 };
 
 const SiteShell = ({ children, overHero = false }) => {
+  // who is behind the site: the company of the installation (pages/Site/config.js); nothing is shown before it is known, so a new
+  // installation never shows, even for a moment, the data of another one
+  const { company, loaded } = useCompany();
+  setCompany(company);
   const scrolled = useScrolled();
+  if (!loaded && !company.name) return null;
   return (
   <div className="st-root">
     <style>{css}</style>

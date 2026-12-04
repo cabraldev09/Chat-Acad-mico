@@ -166,7 +166,7 @@ export default function Tutoria() {
         templateName="modelo-alunos-tutoria"
         columns={manager ? [...STUDENT_COLUMNS, { key: "tutor", label: "Tutor", hint: "Nome ou e-mail do tutor (ou escolha o tutor no filtro antes de importar)." }] : STUDENT_COLUMNS}
         extraBody={manager && tutorId && tutorId !== "none" ? { tutorId } : {}}
-        examples={[{ name: "Maria Souza", phone: "69999990000", rgm: "12345678", course: "Pedagogia", polo: "Vilhena", email: "maria@email.com", enrolledAt: "10/02/2026" }]}
+        examples={[{ name: "Maria Souza", phone: "69999990000", rgm: "12345678", course: "Pedagogia", polo: "Polo Centro", email: "maria@email.com", enrolledAt: "10/02/2026" }]}
         instructions={[
           manager ? "Cada linha diz de qual tutor é o aluno (coluna Tutor), ou todos vão para o tutor escolhido no filtro." : "Os alunos entram como seus: aparecem em Meus alunos e nos disparos para os seus alunos.",
           "Quem já está no sistema (pelo RGM, telefone ou e-mail) é atualizado, não duplicado. Aluno de outro tutor só muda pela coordenação.",
