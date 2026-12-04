@@ -12,6 +12,7 @@ import sequelize from "./database";
 import uploadConfig from "./config/upload";
 import AppError from "./errors/AppError";
 import routes from "./routes";
+import { planGuard } from "./helpers/Plan";
 import { logger } from "./utils/logger";
 import webchatRoutes from "./routes/webchatRoutes";
 import enrollmentFormPublicRoutes from "./routes/enrollmentFormPublicRoutes";
@@ -48,6 +49,8 @@ if (process.env.TRUST_PROXY) {
   app.set("trust proxy", /^\d+$/.test(value) ? Number(value) : value === "true" ? true : value === "false" ? false : value);
 }
 app.use(securityHeaders);
+// the modules that are not in the plan of this installation (resale, helpers/Plan) answer 404, public pages included (affiliates, aproveitamento)
+app.use(planGuard);
 
 // Railway/Docker health check: answers only when the database does too
 app.get("/health", async (req: Request, res: Response) => {

@@ -9,7 +9,7 @@ import { setAppTz } from "../../utils/appTime";
 // login (the login page shows the brand too), and kept in this browser so the next opening shows the brand at once. An installation that
 // was never configured has no brand of anybody: the screens show neutral texts and the setup assistant.
 const STORAGE_KEY = "company";
-const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", article: "", timezone: "", logo: "", mecRules: false, legacy: false };
+const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", article: "", timezone: "", logo: "", mecRules: false, legacy: false, modules: null };
 
 const fromStorage = () => {
   try { const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null"); return v && typeof v === "object" ? { ...EMPTY, ...v } : null; } catch (e) { return null; }

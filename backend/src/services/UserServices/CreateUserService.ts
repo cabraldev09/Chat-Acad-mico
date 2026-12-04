@@ -5,6 +5,7 @@ import * as Yup from "yup";
 import { col, fn, where } from "sequelize";
 
 import AppError from "../../errors/AppError";
+import { assertRoom } from "../../helpers/Plan";
 import { normalizePhone } from "../../helpers/Phone";
 import { SerializeUser } from "../../helpers/SerializeUser";
 import User from "../../models/User";
@@ -80,6 +81,8 @@ const CreateUserService = async ({
   if (whatsappId && !(await Whatsapp.findByPk(Number(whatsappId), { attributes: ["id"] }))) throw new AppError("ERR_NO_WAPP_FOUND", 404);
   // the role decides the permission level: only "admin" is an administrator
   const finalRole = role || (profile === "admin" ? "admin" : "consultor");
+  // the accounts of the plan (resale, MAX_USUARIOS): the screen and the invite both come here
+  await assertRoom("users", () => User.count());
 
   const user = await User.create(
     {
