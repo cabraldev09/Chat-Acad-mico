@@ -60,7 +60,9 @@ const env = {
   WHATSAPP_PROVIDER: "fake", FAKE_PROVIDER_LOG: FAKE_LOG, FAKE_PROVIDER_CONTROL: CONTROL,
   BILLETS_QR_SECOND_MS: String(SECOND_MS), BILLETS_QR_TICK_MS: "250",
   // two processes run the queue at the same time (the lease of each number is in the database)
-  SINGLE_INSTANCE_LOCK: "false", HUMAN_TRANSCRIBE_MS: "86400000", CRM_WATCH: "off"
+  SINGLE_INSTANCE_LOCK: "false", HUMAN_TRANSCRIBE_MS: "86400000", CRM_WATCH: "off",
+  // the retention run (the PDFs of the slips past V + N, G-02) every second instead of every 30 minutes
+  DATA_RETENTION_MS: "1000"
 };
 const procs = {};
 let logs = "";
@@ -453,6 +455,30 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const ev = q1(`SELECT string_agg(action, ',' ORDER BY id) FROM "BilletBatchEvents" WHERE "batchId" = ${batchA}`);
       assert(/envio_iniciado/.test(ev), `events: ${ev}`);
       assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
+    });
+    await test("G-02: depois de V+N o PDF sai da pasta, o boleto fica com purgedAt e sem caminho, e o download dá 404; antes do prazo fica (18, 26)", async () => {
+      let r = await http.put("/billet-settings", { pdfRetentionDays: 0 }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_RETENTION_DAYS", `0 days: ${show(r)}`);
+      assert((await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(coord.token))).status === 403, "the coordination sets the retention");
+      r = await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(admin));
+      assert(r.status === 200 && r.data.pdfRetentionDays === 7, `7 days: ${show(r)}`);
+      const fileOf = k => path.join(BILLETS_DIR, `${poloA}/${MONTH}/${S[k].billetId}.pdf`);
+      assert(fs.existsSync(fileOf("A1")) && fs.existsSync(fileOf("A3")), "the PDFs are not there before");
+      const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
+      r = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(admin));
+      assert(r.status === 200, `before: ${r.status}`);
+      // A1 is on the day V+7; A3 on V+6
+      q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -7)}' WHERE id = ${S.A1.billetId}`);
+      q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -6)}' WHERE id = ${S.A3.billetId}`);
+      await waitFor(() => q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE id = ${S.A1.billetId}`) === "t", 20000, "the purge");
+      await sleep(1500);
+      assert(!fs.existsSync(fileOf("A1")), "the PDF is still in the folder");
+      assert(q1(`SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${S.A1.billetId}`) === "", "the path is still there");
+      r = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(admin));
+      assert(r.status === 404, `message route after: ${show(r)}`);
+      r = await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(admin));
+      assert(r.status === 404, `area route after: ${show(r)}`);
+      assert(fs.existsSync(fileOf("A3")) && q1(`SELECT "purgedAt" IS NULL FROM "Billets" WHERE id = ${S.A3.billetId}`) === "t", "A3 was erased before its day");
     });
     await test("LGPD: o log dos processos não tem nome nem telefone dos alunos (19)", async () => {
       Object.values(S).forEach(s => assert(!logs.includes(s.name) && !logs.includes(s.phone), `log shows ${s.name}`));

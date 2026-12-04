@@ -325,6 +325,7 @@ export const settings = async (req: Request, res: Response): Promise<Response> =
     currentStudentsWithoutOptIn: await OptIn.currentStudentsCount(),
     currentStudentsDoc: OptIn.CURRENT_STUDENTS_DOC,
     defaultActiveStatuses: Settings.DEFAULT_ACTIVE_STATUSES,
+    pdfRetentionDays: await Settings.pdfRetentionDays(),
     polos: (await Polo.findAll({ where: { active: true } as any, attributes: ["id", "name", "siaaCode"], order: [["name", "ASC"]] })).map(p => ({ id: p.id, name: p.name, siaaCode: p.siaaCode || "" }))
   });
 };
@@ -348,6 +349,7 @@ export const saveSettings = async (req: Request, res: Response): Promise<Respons
   }
   if (body.activeStatuses !== undefined) await Settings.saveActiveStatuses(body.activeStatuses);
   if (body.parseRules !== undefined) await Settings.saveParseRules(body.parseRules);
+  if (body.pdfRetentionDays !== undefined) await Settings.savePdfRetentionDays(body.pdfRetentionDays);
   return settings(req, res);
 };
 

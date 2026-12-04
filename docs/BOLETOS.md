@@ -125,6 +125,11 @@ rascunho (tudo entra no `contentHash`).
 Segurança do PDF (C-01, C-04, R-01 a R-03):
 
 - O envio usa uma **cópia temporária** do PDF fora de `PUBLIC_DIR`, apagada no fim; o arquivo do boleto fica.
+- **Guarda do PDF** (Parte 4, item 4; critérios 18 e 26): no dia V + N (`billet_pdf_retention_days`, padrão 7, de 1 a 60, em
+  Configurações, só o administrador do sistema) o PDF sai da pasta privada e, portanto, das cópias de segurança seguintes. O boleto
+  fica com `purgedAt` e sem `filePath`, e as rotas do PDF (`/billets/items/:id/pdf` e `/messages/:id/billet-pdf`) dão 404. Valor,
+  vencimento e histórico ficam. Sem vencimento lido, vale o último dia do mês do ciclo. A limpeza roda a cada rodada da retenção
+  (`workers/DataRetention.ts`, a cada 30 min), não só de madrugada.
 - O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
   assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
   403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
