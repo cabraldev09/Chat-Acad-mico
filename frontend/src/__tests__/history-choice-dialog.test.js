@@ -14,11 +14,19 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const number = { id: 4, name: "WhatsApp da Ana", ownerId: 7, status: "CONNECTED", historyMode: null };
 
 describe("escolha do histórico do WhatsApp por QR (ESP-016)", () => {
-  it("abre em 'só mensagens novas', mostra o aviso de dados pessoais e salva sem trazer nada", async () => {
+  it("um número sem escolha abre no padrão de 30 dias e não oferece 7 dias", async () => {
+    api.get.mockResolvedValue({ data: { connected: true, conversations: 3, estimatedTokens: null } });
+    render(<HistoryChoiceDialog open whatsapp={number} onClose={() => undefined} />);
+    expect(screen.getByLabelText("Histórico dos últimos 30 dias").checked).toBe(true);
+    expect(screen.queryByLabelText("Histórico dos últimos 7 dias")).toBeNull();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/whatsapp/4/history-preview", { params: { days: 30 } }));
+  });
+
+  it("'só mensagens novas' mostra o aviso de dados pessoais e salva sem trazer nada", async () => {
     api.put.mockResolvedValueOnce({ data: { choice: { mode: "none" }, text: "Só mensagens novas", started: false } });
     const onSaved = vi.fn();
     const onClose = vi.fn();
-    render(<HistoryChoiceDialog open whatsapp={number} onClose={onClose} onSaved={onSaved} />);
+    render(<HistoryChoiceDialog open whatsapp={{ ...number, historyMode: "none" }} onClose={onClose} onSaved={onSaved} />);
     expect(screen.getByLabelText("Só mensagens novas", { exact: false }).checked).toBe(true);
     expect(screen.getByText(/Dados pessoais \(LGPD\)/)).toBeTruthy();
     expect(screen.queryByText(/A IA lê o histórico/)).toBeNull();
@@ -57,8 +65,9 @@ describe("escolha do histórico do WhatsApp por QR (ESP-016)", () => {
 
   it("diz a escolha do número em uma frase", () => {
     expect(historyChoiceText({ historyMode: "days", historyDays: 0, historyAiReading: false })).toBe("Todo o histórico, sem leitura da IA");
-    expect(historyChoiceText({})).toBe("Ainda não escolhido");
+    expect(historyChoiceText({})).toBe("Últimos 30 dias (padrão), sem leitura da IA");
     expect(historyChoiceText({ historyMode: "none" })).toBe("Só mensagens novas");
-    expect(historyChoiceText({ historyMode: "days", historyDays: 7, historyAiReading: false })).toBe("Últimos 7 dias, sem leitura da IA");
+    // um número que tinha 7 dias passa a valer 30 (o mínimo)
+    expect(historyChoiceText({ historyMode: "days", historyDays: 7, historyAiReading: false })).toBe("Últimos 30 dias, sem leitura da IA");
   });
 });

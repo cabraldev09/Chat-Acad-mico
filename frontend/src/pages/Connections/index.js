@@ -1,5 +1,5 @@
 import { AuthContext } from "../../context/Auth/AuthContext";
-import React, { useState, useCallback, useContext, useEffect, useRef } from "react";
+import React, { useState, useCallback, useContext, useEffect } from "react";
 import openSocket from "../../services/socket-io";
 import ChannelIcon from "../../components/ChannelIcon";
 import { toast } from "react-toastify";
@@ -227,15 +227,15 @@ const Connections = () => {
 			toastError(err);
 		}
 	};
-	// ESP-016: what each QR number brings from the phone is chosen for that number (only new messages, or 7/30/90 days; the AI reads it or not).
+	// ESP-016: what each QR number brings from the phone is chosen for that number (only new messages, 30 or 90 days or all; the AI reads it or not).
 	// The management (and the owner, for the first choice) chooses in the dialog; the owner of a number already chosen copies again with the same choice.
 	const [histDialog, setHistDialog] = useState({ open: false, whatsApp: null });
 	const handleCopyHistory = async whatsApp => {
-		if (isAdmin || !whatsApp.historyMode) {
+		if (isAdmin) {
 			setHistDialog({ open: true, whatsApp });
 			return;
 		}
-		if (whatsApp.historyMode !== "days") {
+		if (whatsApp.historyMode === "none") {
 			toast.info("Este número traz só mensagens novas. Para trazer o histórico, peça à gestão para mudar a escolha.");
 			return;
 		}
@@ -247,15 +247,7 @@ const Connections = () => {
 			toastError(err);
 		}
 	};
-	// a QR number that connected with no choice yet: the question comes by itself, once per page (nothing old is copied until it is answered)
-	const asked = useRef(new Set());
-	useEffect(() => {
-		if (histDialog.open) return;
-		const pending = (whatsApps || []).find(w => (!w.channel || w.channel === "whatsapp") && w.status === "CONNECTED" && !w.historyMode && canManage(w) && !asked.current.has(w.id));
-		if (!pending) return;
-		asked.current.add(pending.id);
-		setHistDialog({ open: true, whatsApp: pending });
-	}, [whatsApps, histDialog.open]); // eslint-disable-line react-hooks/exhaustive-deps
+	// no question on connecting: a number with no choice copies the last 30 days by itself (decision of the owner, 04/12)
 	const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
 	const [qrModalOpen, setQrModalOpen] = useState(false);
 	const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
@@ -418,7 +410,7 @@ const Connections = () => {
 					</>
 				)}
 				{(!whatsApp.channel || whatsApp.channel === "whatsapp") && (
-					<Typography variant="caption" display="block" style={{ margin: "2px 0 2px", color: whatsApp.historyMode ? undefined : "#b45309" }}>
+					<Typography variant="caption" display="block" style={{ margin: "2px 0 2px" }}>
 						Histórico: {historyChoiceText(whatsApp)}
 					</Typography>
 				)}
