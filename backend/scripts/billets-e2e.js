@@ -576,7 +576,10 @@ let backend;
       let r = await http.put("/mail/settings", { host: "smtp.do-admin.example", port: 25 }, as(admin));
       assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_MAIL" && host() === "127.0.0.1", `admin changes the e-mail: ${show(r)}`);
       r = await http.put("/settings/mail_host", { value: "smtp.do-admin.example" }, as(admin));
-      assert(r.status === 403 && host() === "127.0.0.1", `admin by the generic route: ${show(r)}`);
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_MAIL" && host() === "127.0.0.1", `admin by the generic route: ${show(r)}`);
+      // the approver writes by the generic route too (the same value: nothing changes for the rest of the run)
+      r = await http.put("/settings/mail_host", { value: "127.0.0.1" }, as(dono));
+      assert(r.status === 200 && host() === "127.0.0.1", `approver by the generic route: ${show(r)}`);
       r = await http.put("/mail/settings", { fromName: "Teste" }, as(dono));
       assert(r.status === 200 && host() === "127.0.0.1", `approver: ${show(r)}`);
       // R-2: an account whose password someone knows never takes the e-mail of an approver who has no account yet

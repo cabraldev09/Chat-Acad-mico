@@ -4,6 +4,8 @@ import { getIO } from "../libs/socket";
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { SEALED_SETTINGS } from "../helpers/SecretSettings";
+import User from "../models/User";
+import { approverEmails, isApproverEmail } from "../services/BilletServices/Settings";
 
 import UpdateSettingService, { CREATABLE, CREATABLE_PREFIX } from "../services/SettingServices/UpdateSettingService";
 import ListSettingsService from "../services/SettingServices/ListSettingsService";
@@ -34,8 +36,12 @@ export const update = async (
   }
   // secrets have their own routes (sealed at rest); writing them here would store them in plain text
   if (key === "consultant_copilot" || key === "mail_pass" || SEALED_SETTINGS.includes(key)) throw new AppError("ERR_NO_PERMISSION", 403);
-  // the e-mail of the system is set only on its own screen (PUT /mail/settings), which keeps the rule of the approvers of the slips (G-01)
-  if (key.startsWith("mail_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the e-mail of the system, while there are approvers of the slips, is changed only by an approver (G-01, R-1: the same rule of
+  // PUT /mail/settings; else this route would be the way around it)
+  if (key.startsWith("mail_") && approverEmails().length) {
+    const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+    if (!isApproverEmail(actor?.email)) throw new AppError("ERR_BILLET_APPROVER_MAIL", 403);
+  }
   // the API token is the administrator's alone (it authenticates the external integrations)
   if (key === "userApiToken" && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the retention of conversations and voice notes deletes content: only through its own route (administrator, validated days)
