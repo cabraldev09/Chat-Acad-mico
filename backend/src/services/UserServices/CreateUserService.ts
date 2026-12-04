@@ -9,6 +9,7 @@ import { normalizePhone } from "../../helpers/Phone";
 import { SerializeUser } from "../../helpers/SerializeUser";
 import User from "../../models/User";
 import { COORD_AREAS, ROLES } from "../../helpers/Roles";
+import { assertApproverAccount } from "../BilletServices/Settings";
 
 interface Request {
   email: string;
@@ -20,6 +21,8 @@ interface Request {
   whatsappId?: number;
   coordArea?: string;
   phone?: string;
+  // ESP-021: the e-mail of who is creating the account (undefined = the system itself, never a request)
+  actorEmail?: string | null;
 }
 
 interface Response {
@@ -38,7 +41,8 @@ const CreateUserService = async ({
   role,
   whatsappId,
   coordArea,
-  phone
+  phone,
+  actorEmail
 }: Request): Promise<Response> => {
   const schema = Yup.object().shape({
     name: Yup.string().trim().required("ERR_NAME_REQUIRED").min(2, "ERR_USER_NAME_SHORT"),
@@ -69,6 +73,9 @@ const CreateUserService = async ({
   if (role !== undefined && !(ROLES as readonly string[]).includes(role)) {
     throw new AppError("ERR_INVALID_ROLE", 400);
   }
+  // ESP-021: an account with the e-mail of an approver of the slips is made only by an approver (else an administrator would approve
+  // its own batches through it)
+  assertApproverAccount(email, actorEmail);
   // the number the person uses must exist (a typo or a deleted connection would leave their sends without a number)
   if (whatsappId && !(await Whatsapp.findByPk(Number(whatsappId), { attributes: ["id"] }))) throw new AppError("ERR_NO_WAPP_FOUND", 404);
   // the role decides the permission level: only "admin" is an administrator

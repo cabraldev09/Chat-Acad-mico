@@ -14,7 +14,7 @@ import { format, parseISO } from "date-fns";
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
 import { AuthContext } from "../../context/Auth/AuthContext";
-import { isManager } from "../../utils/access";
+import { isManager, isStrictAdmin } from "../../utils/access";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
@@ -26,6 +26,7 @@ import PaymentTab from "./PaymentTab";
 import EnrollmentsList from "./EnrollmentsList";
 import DocumentsTab from "./DocumentsTab";
 import NotALead from "./NotALead";
+import LinkLead from "./LinkLead";
 import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials } from "./shared";
 import { onColor, tint } from "../../utils/color";
 import AiBrief from "../../components/AiBrief";
@@ -316,7 +317,8 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                   title="O aluno já é matriculado: registra mais uma matrícula (outro curso) que conta de novo para você e para o polo">Nova matrícula</Button>
               )}
               {!lead.enrolledAt && <NotALead lead={lead} onDone={() => { changed(); onClose(); }} />}
-              {!lead.enrolledAt && !lead.wonAt && me && isManager(me) && (
+              <LinkLead lead={lead} onDone={() => { changed(); onClose(); }} />
+              {!lead.enrolledAt && !lead.wonAt && me && isStrictAdmin(me) && (
                 <Button size="small" variant="outlined" startIcon={<Trash2 size={15} />} onClick={() => setDeleteOpen(true)} style={{ color: "#dc2626", borderColor: "rgba(220,38,38,.4)" }}
                   title="Apaga o lead do CRM (a conversa e o contato continuam)">Excluir lead</Button>
               )}

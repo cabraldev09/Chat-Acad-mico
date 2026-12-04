@@ -78,7 +78,8 @@ export const historyPreview = async (req: Request, res: Response): Promise<Respo
   if (!HISTORY_DAY_OPTIONS.includes(days)) throw new AppError("ERR_HISTORY_CHOICE_INVALID", 400);
   const out: any = { connected: whatsapp.status === "CONNECTED", days, conversations: null, estimatedTokens: null, choice: choiceOf(whatsapp), text: choiceText(whatsapp) };
   if (out.connected && whatsappProvider.countChatsSince) {
-    out.conversations = await whatsappProvider.countChatsSince(whatsapp.id, Math.floor(Date.now() / 1000) - days * 86400).catch(() => null);
+    // 0 days = the whole history: every chat of the phone counts
+    out.conversations = await whatsappProvider.countChatsSince(whatsapp.id, days ? Math.floor(Date.now() / 1000) - days * 86400 : 0).catch(() => null);
     if (out.conversations !== null) {
       const { readingsSummary } = await import("../services/ReadingServices/Queue");
       const avg = (await readingsSummary().catch(() => ({ avgTokens: 0 }))).avgTokens;

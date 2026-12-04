@@ -4,6 +4,7 @@ import express from "express";
 import * as TicketNoteController from "../controllers/TicketNoteController";
 import isAuth from "../middleware/isAuth";
 import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket, canSendTicket, canClaimTicket } from "../middleware/canAccessTicket";
 
 import * as CopilotController from "../controllers/CopilotController";
@@ -74,6 +75,6 @@ ticketRoutes.post("/tickets/:ticketId/typing", isAuth, canWriteTicket, TicketCon
 
 ticketRoutes.put("/tickets/:ticketId", isAuth, canWriteTicket, TicketController.update);
 
-ticketRoutes.delete("/tickets/:ticketId", isAuth, isAdmin, canWriteTicket, TicketController.remove);
+ticketRoutes.delete("/tickets/:ticketId", isAuth, isSystemAdmin, canWriteTicket, TicketController.remove);
 
 export default ticketRoutes;

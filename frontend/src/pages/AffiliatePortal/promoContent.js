@@ -2,14 +2,14 @@
 // the phrases of the art. Nothing here names a price, a discount or a promise of the institution (the portal never
 // shows values): it only invites the person to leave their data and talk to a consultant.
 //
-// A text can use {{nome}} (the first name of the affiliate), {{link}} (her referral link) and {{curso}} (the course
-// she chose). A part written between [[ and ]] only stays when it has a course: "[[Estou de olho em {{curso}}.]]".
+// A text can use {{nome}} (the first name of the affiliate), {{link}} (her referral link), {{curso}} (the course
+// she chose) and {{instituicao}} (the name of the company of the installation, Configurações → Empresa). A part written between [[ and ]] only stays when it has a course: "[[Estou de olho em {{curso}}.]]".
 
-export const fill = (template, { nome = "", link = "", curso = "" } = {}) => {
+export const fill = (template, { nome = "", link = "", curso = "", instituicao = "" } = {}) => {
   const withCourse = curso
     ? template.replace(/\[\[([\s\S]+?)\]\]/g, "$1")
     : template.replace(/\s*\[\[([\s\S]+?)\]\]/g, "");
-  return withCourse.replace(/\{\{nome\}\}/g, nome).replace(/\{\{link\}\}/g, link).replace(/\{\{curso\}\}/g, curso).replace(/[ \t]+\n/g, "\n").trim();
+  return withCourse.replace(/\{\{nome\}\}/g, nome).replace(/\{\{link\}\}/g, link).replace(/\{\{curso\}\}/g, curso).replace(/\{\{instituicao\}\}/g, instituicao).replace(/[ \t]+\n/g, "\n").trim();
 };
 
 // the days start on Sunday, like Date#getDay
@@ -17,7 +17,7 @@ export const IDEAS = [
   {
     key: "familia", day: "domingo", title: "Convite no grupo da família",
     channel: "WhatsApp", why: "Domingo é o dia em que a família conversa. Quem confia em você escuta a sua dica.",
-    text: "Pessoal, uma dica para quem quer estudar sem largar a rotina: a Cruzeiro do Sul Virtual tem cursos a distância.[[ Estou de olho em {{curso}}.]] Quem tiver interesse (ou conhecer alguém) é só deixar os dados por aqui, que um consultor chama: {{link}}",
+    text: "Pessoal, uma dica para quem quer estudar sem largar a rotina: a {{instituicao}} tem cursos a distância.[[ Estou de olho em {{curso}}.]] Quem tiver interesse (ou conhecer alguém) é só deixar os dados por aqui, que um consultor chama: {{link}}",
   },
   {
     key: "recomeco", day: "segunda", title: "Segunda de recomeço",
@@ -32,9 +32,9 @@ export const IDEAS = [
   {
     key: "curso", day: "quarta", title: "Curso em destaque",
     channel: "Feed ou status", why: "Falar de um curso específico é mais convincente do que falar de estudar em geral.",
-    text: "Você já pensou em estudar {{curso}}? Posso te indicar para um consultor da Cruzeiro do Sul Virtual tirar todas as suas dúvidas, sem compromisso: {{link}}",
+    text: "Você já pensou em estudar {{curso}}? Posso te indicar para um consultor da {{instituicao}} tirar todas as suas dúvidas, sem compromisso: {{link}}",
     // when the list of courses is empty
-    fallback: "Você já pensou em voltar a estudar? Posso te indicar para um consultor da Cruzeiro do Sul Virtual tirar todas as suas dúvidas, sem compromisso: {{link}}",
+    fallback: "Você já pensou em voltar a estudar? Posso te indicar para um consultor da {{instituicao}} tirar todas as suas dúvidas, sem compromisso: {{link}}",
     needsCourse: true,
   },
   {
@@ -50,7 +50,7 @@ export const IDEAS = [
   {
     key: "historia", day: "sábado", title: "Por que eu indico",
     channel: "Feed ou story", why: "Uma história sua pesa mais do que qualquer texto pronto. Complete a frase com a sua experiência.",
-    text: "Eu indico a Cruzeiro do Sul Virtual porque (conte aqui, em uma frase, o que você acha bom). Se você também quer estudar, deixa seus dados por aqui: {{link}}",
+    text: "Eu indico a {{instituicao}} porque (conte aqui, em uma frase, o que você acha bom). Se você também quer estudar, deixa seus dados por aqui: {{link}}",
   },
 ];
 
@@ -59,23 +59,23 @@ export const ideaOfDay = (date = new Date()) => IDEAS[date.getDay()];
 export const MESSAGES = [
   {
     key: "primeiro", title: "Primeiro contato", where: "Conversa direta",
-    text: "Oi! Tudo bem? Aqui é {{nome}}. Lembrei de você: a Cruzeiro do Sul Virtual tem cursos a distância[[, como {{curso}}]]. Se tiver interesse, deixa seus dados neste link que um consultor entra em contato: {{link}}",
+    text: "Oi! Tudo bem? Aqui é {{nome}}. Lembrei de você: a {{instituicao}} tem cursos a distância[[, como {{curso}}]]. Se tiver interesse, deixa seus dados neste link que um consultor entra em contato: {{link}}",
   },
   {
     key: "grupo", title: "Grupo de WhatsApp", where: "Grupos",
-    text: "Pessoal, passando para compartilhar uma oportunidade: cursos a distância da Cruzeiro do Sul Virtual[[, inclusive {{curso}}]]. Quem quiser saber mais é só deixar os dados no link e um consultor chama: {{link}}",
+    text: "Pessoal, passando para compartilhar uma oportunidade: cursos a distância da {{instituicao}}[[, inclusive {{curso}}]]. Quem quiser saber mais é só deixar os dados no link e um consultor chama: {{link}}",
   },
   {
     key: "instagram", title: "Legenda para Instagram", where: "Feed e reels",
-    text: "Estudar cabe na sua rotina.[[ Já pensou em {{curso}}?]] Fale com um consultor da Cruzeiro do Sul Virtual e tire suas dúvidas. Link na bio ou direto aqui: {{link}}\n\n#estudaradistancia #cruzeirodosulvirtual #educacao #graduacao",
+    text: "Estudar cabe na sua rotina.[[ Já pensou em {{curso}}?]] Fale com um consultor da {{instituicao}} e tire suas dúvidas. Link na bio ou direto aqui: {{link}}\n\n#estudaradistancia #cruzeirodosulvirtual #educacao #graduacao",
   },
   {
     key: "retorno", title: "Retorno a quem pediu informação", where: "Conversa direta",
-    text: "Oi! Aqui é {{nome}}. Você tinha me perguntado sobre estudar[[ {{curso}}]]. Deixa seus dados neste link que um consultor da Cruzeiro do Sul Virtual te explica tudo com calma: {{link}}",
+    text: "Oi! Aqui é {{nome}}. Você tinha me perguntado sobre estudar[[ {{curso}}]]. Deixa seus dados neste link que um consultor da {{instituicao}} te explica tudo com calma: {{link}}",
   },
   {
     key: "amiga", title: "Indicação para uma amiga", where: "Conversa direta",
-    text: "Oi, amiga! Lembrei de você: se ainda quer estudar[[ ({{curso}})]], olha essa opção da Cruzeiro do Sul Virtual. Deixa seus dados no link e um consultor fala com você: {{link}}",
+    text: "Oi, amiga! Lembrei de você: se ainda quer estudar[[ ({{curso}})]], olha essa opção da {{instituicao}}. Deixa seus dados no link e um consultor fala com você: {{link}}",
   },
 ];
 

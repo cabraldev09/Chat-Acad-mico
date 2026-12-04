@@ -27,6 +27,13 @@ export const assertRgmFree = async (rgm: string, leadId: number): Promise<void> 
 
 // the student of the portal for this enrollment: created with the RGM, or the one already there (registered by hand before) linked to the lead
 export const studentForEnrollment = async (input: { lead: Lead; rgm: string; courseName: string | null; poloId: number | null; tutorId: number | null }): Promise<Student> => {
+  const student = await studentOf(input);
+  // ESP-021, O-01 (b): who accepted the financial consent on the enrollment form gets the WhatsApp of the slips from this confirmation on
+  await (await import("../BilletServices/OptIn")).optInFromEnrollment(input.lead, student);
+  return student;
+};
+
+const studentOf = async (input: { lead: Lead; rgm: string; courseName: string | null; poloId: number | null; tutorId: number | null }): Promise<Student> => {
   const { lead, rgm } = input;
   const existing = await Student.findOne({ where: { rgm } });
   if (existing) {

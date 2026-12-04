@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Paper, Checkbox, makeStyles, FormControlLabel, Switch, Menu, MenuItem } from "@material-ui/core";
 import { useHistory, useLocation } from "react-router-dom";
-import { ArrowLeft, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList, GraduationCap, Undo2 } from "lucide-react";
+import { ArrowLeft, List as ListIcon, KanbanSquare, CalendarDays, CheckSquare, Check, X as XIcon, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList, GraduationCap, Undo2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { format, parseISO, formatDistanceToNowStrict, isToday, isTomorrow, startOfDay } from "date-fns";
 import ptBR from "date-fns/locale/pt-BR";
@@ -20,6 +20,7 @@ import { fetchAllUsers } from "../../utils/fetchAllUsers";
 import { isManager } from "../../utils/access";
 import EnrollDialog from "./EnrollDialog";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { TaskBoard, TaskCalendar } from "./TaskViews";
 
 // Tarefas de acompanhamento: the next contacts combined with each lead. Urgent ones first, each row with what to do right away (open the
 // conversation, reschedule, hand to someone, conclude). The automatic tasks close by themselves when what they ask for happens.
@@ -56,6 +57,14 @@ const useStyles = makeStyles((theme) => ({
     background: "var(--surface, transparent)", color: "inherit", padding: "0 10px", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
   },
   chip: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 700, padding: "1px 8px", borderRadius: 99 },
+  views: { display: "inline-flex", borderRadius: 8, border: "1px solid var(--line-strong, rgba(148,163,184,.5))", overflow: "hidden", flex: "none" },
+  viewBtn: { display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", color: "inherit", font: "inherit", fontSize: 13, height: 32, padding: "0 12px", cursor: "pointer" },
+  viewOn: { background: "var(--accent, #0b4279)", color: "#fff", fontWeight: 700 },
+  // the bar of the selected tasks: stays at the bottom of the list while the person scrolls
+  bulk: {
+    position: "sticky", bottom: 0, zIndex: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: theme.spacing(1, 1.5),
+    background: "var(--surface, #fff)", borderTop: "1px solid var(--line, rgba(148,163,184,.35))", boxShadow: "0 -6px 16px rgba(15,23,42,.08)",
+  },
   empty: { padding: 40, textAlign: "center", color: "var(--text-2, #64748b)", fontSize: 14 },
 }));
 
@@ -130,6 +139,13 @@ const Tasks = () => {
   const [kind, setKind] = useState(null);
   const [enrolling, setEnrolling] = useState(null);
   const pick = useRef(null);
+  // how the tasks are seen (list, board, calendar), remembered on this device
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem("tasks:view") || "list"; } catch (e) { return "list"; } });
+  const setView = (v) => { setViewState(v); setSelecting(false); setPicked({}); try { localStorage.setItem("tasks:view", v); } catch (e) { /* private window */ } };
+  // several tasks at once: the checkbox of each row selects instead of concluding while "Selecionar" is on
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState({});
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => { if (manager) fetchAllUsers().then((list) => setTeam(list || [])).catch(() => undefined); }, [manager]);
 
   const params = useCallback(() => ({ scope: all ? "all" : "mine", userId: onlyPerson === null ? undefined : onlyPerson }), [all, onlyPerson]);
@@ -138,11 +154,12 @@ const Tasks = () => {
   }, [params]);
   const load = useCallback(() => {
     setFailed(false);
-    api.get("/lead-tasks", { params: { status: TABS[tab][0], ...params() } })
+    if (view === "calendar") { setReloadKey((k) => k + 1); loadCounts(); return; }
+    api.get("/lead-tasks", { params: { status: view === "board" ? "open" : TABS[tab][0], ...params() } })
       .then(({ data }) => { setRows(data); setTicked({}); })
       .catch(() => setFailed(true));
     loadCounts();
-  }, [tab, params, loadCounts]);
+  }, [tab, params, loadCounts, view]);
   useEffect(() => { setRows(null); load(); }, [load]);
   // a task of mine changed elsewhere (given to me, closed by the system, moved by the sweep): the list follows
   useEffect(() => {
@@ -196,19 +213,34 @@ const Tasks = () => {
     try { await api.post(`/leads/${t.leadId}/not-enrollment`); toast.success("Lead de volta ao funil.", { autoClose: 2500 }); changed(); } catch (err) { toastError(err); }
   };
 
+  const chosen = Object.keys(picked).filter((id) => picked[id]).map(Number);
+  const bulk = async (action, extra = {}) => {
+    setMenu(null);
+    try {
+      const { data } = await api.post("/lead-tasks/bulk", { ids: chosen, action, ...extra });
+      const what = action === "done" ? "concluídas" : action === "postpone" ? "adiadas" : "passadas";
+      toast.success(`${data.changed} ${data.changed === 1 ? "tarefa" : "tarefas"} ${what}${data.skipped ? `; ${data.skipped} sem mudança (já concluídas ou de outra pessoa)` : ""}.`, { autoClose: 3500 });
+      setPicked({});
+      setSelecting(false);
+      changed();
+    } catch (err) { toastError(err); }
+  };
   const countOf = (key) => (counts && key !== "done" ? counts[key] : null);
   return (
     <MainContainer>
       <MainHeader>
         <button type="button" onClick={() => (history.length > 1 ? history.goBack() : history.push(manager ? "/estatisticas" : "/tickets"))} aria-label="Voltar" style={{ display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "6px 8px 6px 0" }}><ArrowLeft size={18} />Voltar</button>
         <Title>Tarefas de acompanhamento</Title>
-        {manager && (
-          <MainHeaderButtonsWrapper>
-            <FormControlLabel control={<Switch color="primary" checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Mostrar de todos" />
-          </MainHeaderButtonsWrapper>
-        )}
+        <MainHeaderButtonsWrapper>
+          <span className={classes.views} role="group" aria-label="Como ver as tarefas">
+            {[["list", "Lista", ListIcon], ["board", "Quadro", KanbanSquare], ["calendar", "Calendário", CalendarDays]].map(([k, l, Icon]) => (
+              <button key={k} type="button" aria-pressed={view === k} className={`${classes.viewBtn} ${view === k ? classes.viewOn : ""}`} onClick={() => setView(k)}><Icon size={15} aria-hidden="true" />{l}</button>
+            ))}
+          </span>
+          {manager && <FormControlLabel control={<Switch color="primary" checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Mostrar de todos" />}
+        </MainHeaderButtonsWrapper>
       </MainHeader>
-      <Paper variant="outlined" style={{ marginBottom: 8 }}>
+      {view === "list" && <Paper variant="outlined" style={{ marginBottom: 8 }}>
         <div className={classes.tabs} role="tablist" aria-label="Situação das tarefas">
           {TABS.map(([k, l], i) => {
             const n = countOf(k);
@@ -218,8 +250,13 @@ const Tasks = () => {
               </button>
             );
           })}
+          {TABS[tab][0] !== "done" && (
+            <button type="button" className={`${classes.tab} ${selecting ? classes.tabOn : ""}`} style={{ marginLeft: "auto" }} aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setPicked({}); }}>
+              <CheckSquare size={15} aria-hidden="true" /> {selecting ? "Cancelar seleção" : "Selecionar"}
+            </button>
+          )}
         </div>
-      </Paper>
+      </Paper>}
       {onlyPerson !== null && (
         <Paper variant="outlined" style={{ marginBottom: 8, padding: "8px 14px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ fontSize: 14 }}>{onlyPerson === 0 ? <>Mostrando as tarefas <b>sem responsável</b>. Escolha quem assume cada uma em "Passar para".</> : <>Mostrando só as tarefas de <b>{personName || "esta pessoa"}</b>.</>}</span>
@@ -227,7 +264,15 @@ const Tasks = () => {
           <button type="button" className={classes.action} onClick={() => setOnlyPerson(null)}>Mostrar de todos</button>
         </Paper>
       )}
-      <Paper variant="outlined" className={classes.list}>
+      {view === "board" && (
+        <TaskBoard rows={rows === null ? null : byPerson} failed={failed} onRetry={load} onToggle={toggle} onOpen={openChat} onMove={(t, when) => reschedule(t, when)} showOwner={all} />
+      )}
+      {view === "calendar" && (
+        <Paper variant="outlined" className={classes.list} style={{ padding: 8, display: "flex", flexDirection: "column" }}>
+          <TaskCalendar params={params()} reloadKey={reloadKey} onToggle={toggle} onOpen={openChat} showOwner={all} />
+        </Paper>
+      )}
+      {view === "list" && <Paper variant="outlined" className={classes.list}>
         {failed ? <ErrorState title="Não foi possível carregar as tarefas" text="Confira a conexão e tente de novo." onRetry={load} compact /> : rows === null ? (
           <div className={classes.empty}>Carregando as tarefas...</div>
         ) : shown.length === 0 ? (
@@ -255,7 +300,9 @@ const Tasks = () => {
             <React.Fragment key={t.id}>
             {newDay && <div className={classes.dayHead} role="heading" aria-level={3}>{day}</div>}
             <div className={classes.row} style={{ borderLeftColor: URGENCY[urgencyOf(t, done)] }}>
-              <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />
+              {selecting && !done
+                ? <Checkbox color="secondary" checked={!!picked[t.id]} onChange={() => setPicked((cur) => ({ ...cur, [t.id]: !cur[t.id] }))} inputProps={{ "aria-label": "Selecionar a tarefa" }} />
+                : <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />}
               <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600, textDecoration: done ? "line-through" : "none", opacity: done ? 0.6 : 1, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -287,8 +334,20 @@ const Tasks = () => {
             </React.Fragment>
           );
         })}
+        {selecting && (
+          <div className={classes.bulk} role="region" aria-label="Tarefas selecionadas">
+            <b style={{ marginRight: 6 }}>{chosen.length} {chosen.length === 1 ? "selecionada" : "selecionadas"}</b>
+            <button type="button" className={classes.action} onClick={() => setPicked(Object.fromEntries(shown.filter((t) => !isDone(t)).slice(0, 100).map((t) => [t.id, true])))}>Selecionar todas</button>
+            <span style={{ flex: 1 }} />
+            <button type="button" className={`${classes.action} ${classes.actionMain}`} disabled={!chosen.length} onClick={() => bulk("done")}><Check size={14} /> Concluir</button>
+            <button type="button" className={classes.action} disabled={!chosen.length} onClick={() => bulk("postpone", { days: 1 })}><Clock size={14} /> Adiar 1 dia</button>
+            <button type="button" className={classes.action} disabled={!chosen.length} onClick={() => bulk("postpone", { days: 7 })}>Adiar 1 semana</button>
+            {manager && <button type="button" className={classes.action} disabled={!chosen.length} onClick={(e) => setMenu({ anchor: e.currentTarget, kind: "bulkWho" })}><UserCheck size={14} /> Passar para</button>}
+            <button type="button" className={classes.action} aria-label="Cancelar a seleção" onClick={() => { setSelecting(false); setPicked({}); }}><XIcon size={14} /></button>
+          </div>
+        )}
         </>}
-      </Paper>
+      </Paper>}
       {enrolling && (
         <EnrollDialog open={!!enrolling} lead={{ ...(enrolling.lead || {}), id: enrolling.leadId }} onClose={() => setEnrolling(null)} onDone={() => { setEnrolling(null); changed(); }} />
       )}
@@ -304,6 +363,10 @@ const Tasks = () => {
               <button type="button" className={classes.action} onClick={() => pick.current && reschedule(menu.task, pick.current.value)}>Salvar</button>
             </span>
           </MenuItem>,
+        ]}
+        {menu && menu.kind === "bulkWho" && [
+          ...team.map((u) => <MenuItem key={u.id} onClick={() => bulk("assign", { userId: u.id })}>{u.name}</MenuItem>),
+          <MenuItem key="none" onClick={() => bulk("assign", { userId: null })}>Deixar sem responsável</MenuItem>,
         ]}
         {menu && menu.kind === "who" && [
           ...team.filter((u) => !menu.task.user || u.id !== menu.task.user.id).map((u) => <MenuItem key={u.id} onClick={() => assign(menu.task, u.id)}>{u.name}</MenuItem>),

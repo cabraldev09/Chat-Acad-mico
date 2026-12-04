@@ -71,7 +71,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   // people are created by the administration only (there is no public sign-up)
   await assertMayManage(req, { role, profile });
 
-  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone });
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone, actorEmail: actor?.email || "" });
 
   notify(user.email, staffWelcomeMail(user.name, ROLE_LABEL[String(role || "")] || "Equipe", user.email, `${frontBase()}/login`), "staff welcome");
 
@@ -121,7 +122,8 @@ export const update = async (
     if (!me || !(await me.checkPassword(String(req.body.currentPassword || "")))) throw new AppError("ERR_CURRENT_PASSWORD", 400);
   }
   if (userData && typeof userData === "object") delete userData.currentPassword;
-  const user = await UpdateUserService({ userData, userId });
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await UpdateUserService({ userData, userId, actorEmail: actor?.email || "" });
 
   const io = getIO();
   io.emit("user", {

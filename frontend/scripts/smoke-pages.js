@@ -86,9 +86,9 @@ const ROUTES = [
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
   "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/integrations", "/crm/propostas", "/estatisticas/captacao",
   "/users", "/polos", "/Queues", "/tags", "/configuracoes", "/crm/retencao",
-  "/grades", "/analise-curricular", "/analise-academica", "/alunos",
+  "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros", "backup"];
+const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros", "backup", "boletos"];
 const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)

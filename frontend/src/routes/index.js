@@ -54,8 +54,10 @@ const CrmBoard = lazy(() => import("../pages/CRM/Board"));
 const CrmPanel = lazy(() => import("../pages/CRM/Panel"));
 const CrmResults = lazy(() => import("../pages/CRM/Results"));
 const CrmTasks = lazy(() => import("../pages/CRM/Tasks"));
+const CrmDuplicates = lazy(() => import("../pages/CRM/Duplicates"));
 const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
+const Billets = lazy(() => import("../pages/Billets"));
 const Goals = lazy(() => import("../pages/Goals"));
 const PoloGoals = lazy(() => import("../pages/PoloGoals"));
 const Retention = lazy(() => import("../pages/Retention"));
@@ -152,6 +154,8 @@ const Routes = () => {
                 <Route exact path="/contacts" component={Contacts} isPrivate />
                 <Route exact path="/users" component={Users} isPrivate managerOnly />
                 <Route exact path="/polos" component={Polos} isPrivate managerOnly />
+                {/* the area answers 404 when off and 403 to who does not read it (the approver may not be a manager) */}
+                <Route exact path="/boletos" component={Billets} isPrivate />
                 <Route exact path="/ambientacao" component={Onboarding} isPrivate />
                 <Route exact path="/meus-alunos" component={Tutoria} isPrivate academicOnly />
                 <Route exact path="/quickAnswers" component={QuickAnswers} isPrivate />
@@ -182,6 +186,7 @@ const Routes = () => {
                 <Route exact path="/crm" component={CrmBoard} isPrivate />
                 <Route exact path="/crm/painel" component={CrmPanel} isPrivate />
                 <Route exact path="/crm/tarefas" component={CrmTasks} isPrivate />
+                <Route exact path="/crm/duplicados" component={CrmDuplicates} isPrivate />
                 {/* Recuperação left the screens (the enrollments to confirm stay in the funnel and in Tarefas): the old address goes to the funnel */}
                 <Route exact path="/crm/recuperacao" component={() => <Redirect to="/crm" />} isPrivate />
                 <Route exact path="/crm/propostas" component={CrmProposals} isPrivate salesOnly />

@@ -6,6 +6,7 @@ import NumberTicker from "../../components/NumberTicker";
 import { CopyButton } from "./shared";
 import { ArtCanvas } from "./ArtMaker";
 import { PHRASES } from "./promoContent";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -49,6 +50,7 @@ const QrSheet = ({ link, nome, onClose }) => {
 
 // the link, with every way to pass it on
 export const ShareBar = ({ link, nome }) => {
+  const { company } = useCompany();
   const [qr, setQr] = useState(false);
   const text = `Quer estudar com a gente? Peça informações por este link: ${link}`;
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -59,7 +61,7 @@ export const ShareBar = ({ link, nome }) => {
         <CopyButton text={link} label="Copiar link" ok="Link copiado!" />
         <a className="ca-btn is-wa" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> Enviar no WhatsApp</a>
         {canShare && (
-          <button type="button" className="ca-btn" onClick={() => { navigator.share({ title: "Cruzeiro do Sul Virtual", text: "Quer estudar com a gente?", url: link }).catch(() => undefined); }}><Share2 size={16} /> Compartilhar</button>
+          <button type="button" className="ca-btn" onClick={() => { navigator.share({ title: brandName(company), text: "Quer estudar com a gente?", url: link }).catch(() => undefined); }}><Share2 size={16} /> Compartilhar</button>
         )}
         <button type="button" className="ca-btn" onClick={() => setQr(true)}><QrCode size={16} /> QR Code</button>
       </div>
