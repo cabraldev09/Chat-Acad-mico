@@ -890,6 +890,7 @@ const messages = {
         ERR_BILLET_KIND: "Só a mensalidade em aberto recebe um PDF depois.",
         ERR_BILLET_BATCH_KIND: "Tipo de lote inválido.",
         ERR_BILLET_BATCH_EMPTY: "Nenhum boleto conferido de aluno ativo para este lote.",
+        ERR_BILLET_BATCH_NO_CHANNEL: "Nenhum aluno deste lote tem canal de envio (WhatsApp ou e-mail). Confira o opt-in, o número do tutor e o e-mail dos alunos.",
         ERR_BILLET_BATCH_NOT_DRAFT: "Só um lote em rascunho pode ser alterado ou enviado para aprovação.",
         ERR_BILLET_BATCH_NOT_WAITING: "Este lote não está aguardando aprovação.",
         ERR_BILLET_BATCH_NOT_OPEN: "Este lote não pode mais ser cancelado.",

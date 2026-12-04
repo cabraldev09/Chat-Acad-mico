@@ -283,11 +283,13 @@ export const planImport = ({ files = [], polos = [], selectedPoloIds = [], term 
       notices.push({ poloId: p.id, code: "repeated_polo", message: `Há ${list.length} planilhas diferentes do polo ${p.name} neste envio: escolha só uma. Nenhuma foi importada.` });
       return { ...base, status: "repetido" };
     }
+    // no spreadsheet chosen now: the relation already imported in the month is the polo's spreadsheet (the same as the list of the polos above)
+    const none = p.imported ? "carregada" : "sem_planilha";
     if (!base.selected) {
       if (one) notices.push({ fileName: one.fileName, poloId: p.id, code: "polo_not_selected", message: `O polo ${p.name} não está marcado para envio neste mês: a planilha não será importada.` });
-      return { ...base, status: one ? "nao_selecionado" : "sem_planilha" };
+      return { ...base, status: one ? "nao_selecionado" : none };
     }
-    if (!one) return { ...base, status: "sem_planilha" };
+    if (!one) return { ...base, status: none };
     uploads.push({ poloId: p.id, fileName: one.fileName, body: payloadOf(one) });
     return { ...base, status: "pronto" };
   });
