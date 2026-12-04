@@ -85,6 +85,22 @@ describe("tela dos polos do mês e da importação das relações do SIAA", () =
   });
 });
 
+describe("recusa do servidor", () => {
+  it("polo desmarcado depois que a tela abriu: 400 ERR_BILLET_POLO_NOT_SELECTED vira uma mensagem clara, e a tela lê as marcas de novo", async () => {
+    server([1]);
+    api.post.mockImplementation(() => Promise.reject({ response: { status: 400, data: { error: "ERR_BILLET_POLO_NOT_SELECTED" } } }));
+    render(<RelacaoSiaaImport month="2027-03" canEdit />);
+    await waitFor(() => expect(screen.getByTestId("polo-1")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("siaa-files"), { target: { files: [fileOf("WACDREL19-1_04122026-090000.xlsx")] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Importar 1 polo/ }).disabled).toBe(false));
+    const reads = api.get.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /Importar 1 polo/ }));
+    await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/não importado: o polo não está marcado neste mês/)).toBeTruthy());
+    expect(screen.getByTestId("polo-1").textContent).not.toMatch(/ERR_/);
+    expect(api.get.mock.calls.length).toBeGreaterThan(reads);
+  });
+});
+
 describe("marcação salva em MonthPolos", () => {
   it("o cartão lê de novo as marcas quando elas mudam (reloadKey)", async () => {
     server([]);

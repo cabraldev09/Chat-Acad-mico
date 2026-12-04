@@ -40,6 +40,16 @@ const STATUS_TEXT = {
   repetido: "mais de uma planilha: escolha só uma",
 };
 
+// the refusals of the import the admin can act on (contract, "Erros"); any other shows its code
+const REFUSAL_TEXT = {
+  ERR_BILLET_POLO_NOT_SELECTED: "o polo não está marcado neste mês (marque o polo acima e importe de novo)",
+  ERR_BILLET_POLO_NO_SIAA_CODE: "o polo não tem código do SIAA",
+  ERR_BILLET_IMPORT_POLO: "a planilha é de outro polo",
+  ERR_BILLET_IMPORT_TERM_CYCLE: "o semestre da planilha não é o do ciclo",
+  ERR_BILLET_IMPORT_REPEATED: "esta planilha ou este semestre já foram importados",
+  ERR_BILLET_CYCLE_CLOSED: "o ciclo do polo está fechado",
+};
+
 const linesText = (list) => list.slice(0, 20).map((x) => x.line).join(", ") + (list.length > 20 ? "..." : "");
 
 const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) => {
@@ -159,7 +169,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) =>
                         {r.warnings.length ? ` · ${r.warnings.length} com ressalva: ${linesText(r.warnings)}` : ""}
                       </span>
                     )}
-                    {r && !r.ok && <span className={classes.err}>não importado{r.code ? ` (${r.code})` : ""}</span>}
+                    {r && !r.ok && <span className={classes.err}>não importado{REFUSAL_TEXT[r.code] ? `: ${REFUSAL_TEXT[r.code]}` : r.code ? ` (${r.code})` : ""}</span>}
                   </td>
                 </tr>
               );
