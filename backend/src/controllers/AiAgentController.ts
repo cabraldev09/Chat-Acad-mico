@@ -1,3 +1,5 @@
+import { mecRulesOn } from "../helpers/Company";
+import { operationTopics } from "../services/CommercialServices/Template";
 import { Request, Response } from "express";
 import { asksCourseList, FOLDER_CAPTION } from "../services/CommercialServices/CourseFolder";
 import AiAgent from "../models/AiAgent";
@@ -277,8 +279,10 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const institutionId = await resolveAgentInstitutionId(req.body?.institutionId, (await defaultInstitution())?.id || null, async id =>
     Institution.findOne({ where: { id, active: true } as any, attributes: ["id"] })
   );
-  const t = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
-  if (!t) throw new AppError("ERR_NOT_FOUND", 404);
+  const found = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
+  if (!found) throw new AppError("ERR_NOT_FOUND", 404);
+  // the passages of the current operation (rules of the MEC as it applies them, its polos, fees and calendar) only where they are on
+  const t = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
   // one name on the screen: the commercial agent is known inside the system by the name it introduces itself with
   const presented = String(req.body?.assistantName || "").trim().slice(0, 40);
   const name = String(req.body?.name || (presented ? `${t.name} – ${presented}` : t.name)).trim().slice(0, 80) || t.name;

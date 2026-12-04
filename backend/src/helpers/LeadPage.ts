@@ -1,5 +1,6 @@
 import Course from "../models/Course";
 import { logoBytes } from "../services/MailServices/Logo";
+import { brandFooter, brandName, companyLogoBytes, companyNow } from "./Company";
 import { CRM_OPTIONS } from "../services/CrmServices/crmOptions";
 
 // The public page of capture (the form of the site and the link of an affiliate): who we are, what we offer (distance learning
@@ -39,8 +40,8 @@ export const renderLeadPage = (o: LeadPageOptions): string => {
       ? `<img class="logo" src="${o.brand.logo}" alt="${esc(o.brand.name)}" style="max-height:65px;width:auto;max-width:276px">`
       : `<strong class="logo-text">${esc(o.brand.name)}</strong>`
     : logo
-    ? `<img class="logo" src="data:image/png;base64,${logo.toString("base64")}" width="276" height="65" alt="Cruzeiro do Sul Virtual">`
-    : `<strong class="logo-text">Cruzeiro do Sul Virtual</strong>`;
+    ? `<img class="logo" src="data:${companyLogoBytes()?.type || "image/png"};base64,${logo.toString("base64")}" width="276" height="65" alt="${esc(brandName())}"${companyNow().logo === "builtin" ? "" : ' style="max-height:65px;width:auto;max-width:276px"'}>`
+    : `<strong class="logo-text">${esc(brandName())}</strong>`;
 
   // the courses by modality (EAD and blended first), each one a button that picks it in the form
   const groups = new Map<string, Course[]>();
@@ -215,7 +216,7 @@ ${courseGroups ? `<section class="section" style="padding-top:0"><div class="wra
 </div></section>
 </main>
 
-<footer><div class="wrap">Cruzeiro do Sul Virtual · Educação a distância</div></footer>
+<footer><div class="wrap">${esc(brandFooter())}</div></footer>
 <div class="sticky" id="sticky"><a href="#falar">Falar com um consultor</a></div>
 <script>
 var q=new URLSearchParams(location.search);
