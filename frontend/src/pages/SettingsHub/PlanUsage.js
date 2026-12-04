@@ -4,6 +4,7 @@ import { Button, Typography } from "@material-ui/core";
 import api from "../../services/api";
 import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
+import InstallPlan from "./InstallPlan";
 
 // Configurações → Plano e uso (the administrator): what the plan of this installation allows and what is in use. Read only: the plan is set
 // by who provides the system (backend helpers/Plan, docs/PLANOS.md).
@@ -67,6 +68,7 @@ const PlanUsage = () => {
         </div>
         <Button size="small" onClick={load} style={{ marginTop: 12, textTransform: "none" }}>Atualizar</Button>
       </SetCard>
+      <InstallPlan contracted={data.modules} />
     </>
   );
 };
