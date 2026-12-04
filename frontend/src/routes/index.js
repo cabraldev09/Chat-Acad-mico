@@ -92,11 +92,13 @@ const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
 const AproveitamentoRoute = inPage(Aproveitamento);
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
+import { isSiteHost } from "../pages/Site/config";
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
 const SitePrivacyLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Privacy })));
 const SiteTermsLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Terms })));
 const SiteDeletionLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.DataDeletion })));
 const SiteLanding = inPage(SiteLandingLazy);
+const onSiteHost = () => typeof window !== "undefined" && isSiteHost(window.location.hostname);
 const SitePrivacy = inPage(SitePrivacyLazy);
 const SiteTerms = inPage(SiteTermsLazy);
 const SiteDeletion = inPage(SiteDeletionLazy);
@@ -147,6 +149,7 @@ const Routes = () => {
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
+            {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
             <Route exact path="/termos" component={SiteTerms} publicPage />
