@@ -5,19 +5,49 @@ As definições de cada indicador estão em `definitions.ts` e saem em `GET /ana
 
 | Ambiente | Tela | API | Quem acessa |
 |---|---|---|---|
-| Estatísticas (gestão) | `/estatisticas` com as abas Visão geral, Consultores, Polos e metas e Treinamento (`?aba=`), mais Captação, Atendimento e Tutoria | `GET /analytics/team`, `/analytics/commercial`, `/analytics/process`, `/analytics/consultant/:id`, `/analytics/team/export.csv`, `GET/PUT /analytics/config`, `GET /dashboard` e `GET /stats/overview` (o período de atendimento) | administração (todos) e coordenação (consultores dos seus polos; sem polo vinculado, nenhum) |
+| Estatísticas (gestão) | `/estatisticas` com as abas Visão geral, Mais relatórios, Consultores, Polos e metas e Treinamento (`?aba=`), mais Captação, Atendimento e Tutoria | `GET /analytics/team`, `/analytics/commercial`, `/analytics/process`, `/analytics/consultant/:id`, `/analytics/team/export.csv`, `GET/PUT /analytics/config`, `GET /dashboard` e `GET /stats/overview` (o período de atendimento) | administração (todos) e coordenação (consultores dos seus polos; sem polo vinculado, nenhum) |
 | Meu desempenho (consultor) | `/meu-desempenho` | `GET /analytics/me`, `/analytics/me/overview` | cada consultor, **somente os próprios números** (a rota ignora `userId` em URL, query ou cabeçalho) |
 | Metas dos polos | Visão geral, Polos e metas e Meu desempenho | `GET /dashboard/polos-progress` | todos os logados: só meta, feito e ritmo de cada polo, sem pessoas; marca os polos de quem vê |
 
-**Visão geral (gestão)** é a tela principal, de cima para baixo:
-1. **Resultado do período:** matrículas, conversas atendidas, pessoas contatadas e mensagens enviadas, cada uma com a linha dia a
-   dia (soma dos consultores que a pessoa pode ver), e os cartões de conversão, primeiro contato, espera, tarefas e propostas.
-2. **Agora:** quem está trabalhando, WhatsApp desconectado, alertas e tarefas sem responsável.
-3. **Progresso dos polos:** meta do semestre, ritmo esperado e previsão de cada polo.
-4. **Atendimento:** leitura do período, atendimentos, mensagens, matrículas, tempo até finalizar, fila agora e gráficos
-   (o mesmo bloco de Atendimento, embutido como `ConversationsOverview`).
-5. **Comercial:** pessoas contatadas, matrículas dos consultores, leads parados, onde os leads param, objeções, cidades e etapas
-   puladas.
+**Visão geral (gestão)** é a tela principal, enxuta (`frontend/src/pages/Statistics/Overview.js`), de cima para baixo:
+1. **Filtro:** Este mês, Mês passado ou 90 dias, e o polo (e a universidade, quando há mais de uma).
+2. **Seis números**, cada um com a variação contra o período anterior de mesma duração (`GET /analytics/team?compare=1` traz
+   `previous.totals` e `previous.polos`): Leads novos, Matrículas, Conversão (em pontos), Taxa paga, Mensalidade contratada (com o aviso
+   "estimada" quando veio do curso) e 1ª resposta (cair é bom).
+3. **Um gráfico:** matrículas (barras) e taxa paga (linha, em reais) por semana, começando na segunda.
+4. **Consultores:** ranking com Matrículas, Conversão, Taxa paga, Mensalidade, 1ª resposta e Nota da IA (média das cinco notas da
+   leitura das conversas, `GET /analytics/reading-coaching`). O clique abre o detalhe do consultor.
+5. **Polos:** matrículas, taxa paga e conversão de cada polo; o clique filtra.
+
+Tudo o que a visão geral mostrava antes (Resultado do período, Agora, Progresso dos polos, Atendimento e Comercial) está na aba
+**Mais relatórios** (`?aba=mais`).
+
+**Detalhe do consultor** (`components/analytics/ConsultantDetail.js`, de `GET /analytics/consultant/:id`, campo `detail`), em quatro blocos:
+- **Resultado:** matrículas, taxa paga, mensalidade contratada e a meta, quando há.
+- **Funil dele:** em cada etapa, leads que entraram (barra escura) ao lado da média por consultor da equipe (barra clara), quantos ele perdeu
+  ali, a perda dele e a da equipe, e os motivos de perda do CRM (`Leads.lostReason`, pela etapa de onde o lead saiu para a perdida). A etapa
+  onde ele mais perde (mais leads perdidos; empate, maior perda) fica em vermelho. Mesmas mudanças de etapa do Win-Loss
+  (`AnalyticsServices/ConsultantFunnel.ts`). A equipe é quem a gestão vê; no Meu desempenho, todos os consultores (só a média sai).
+- **Como trabalha:** 1ª resposta, resposta ao lead (mediana e no prazo), retorno ao lead (da leitura das conversas), propostas enviadas e
+  abertas, processo seguido e as etapas que mais pula.
+- **O que treinar:** os 3 pontos a melhorar mais frequentes com o "como fazer", onde perde (até 3 etapas com os motivos) e onde matricula,
+  com o que fez nas conversas que viraram matrícula (enviou a proposta, a grade, fez o retorno). A etapa vem do CRM (a etapa de onde o lead
+  saiu para perdido ou matriculado; senão, a atual), nunca da IA.
+
+O Meu desempenho mostra os blocos Resultado, Funil e O que treinar do próprio consultor (`GET /analytics/me/overview`, campo `detail`).
+
+## Dinheiro: taxa paga e mensalidade contratada (`AnalyticsServices/Revenue.ts`)
+- **Taxa paga** (`feePaid`): soma de `Payments` com `kind = 'matricula'`, `status = 'paid'` e `paidAt` dentro do período, pelo valor pago
+  (`paidAmount`, senão `amount`: `CommissionRules.grossOf`), para o dono do lead (`Leads.ownerId`). Em aberto, cancelada, vencida ou paga
+  fora do período não conta. Somada centavo por centavo.
+- **Mensalidade contratada** (`monthlyContracted`): para cada matrícula do período (a mesma regra de Matrículas: `Leads.wonAt` no curso do
+  lead, mais cada curso extra de `LeadEnrollments.enrolledAt`, sem contar duas vezes), a `firstMonthly` da última proposta aceita daquele
+  curso, senão a última enviada (rascunho e recusada não contam). Sem proposta, a `monthlyFee` do curso, contada em `monthlyEstimated`.
+- **Leads novos** (`newLeads`): leads da pessoa que chegaram no período (`helpers/LeadOrigin`), sem a carteira importada.
+- Os três entram em `Metrics`, nos totais da equipe e de cada polo e na exportação; `series` ganha `feePaid` por dia.
+
+**Treino semanal:** o aviso do consultor traz também "Estudar: <ponto a melhorar mais frequente>" e "Treinar na etapa: <etapa onde mais
+perdeu>", com números do banco.
 
 **Meu desempenho (consultor)**, de cima para baixo: resultados do período com a linha dia a dia e a comparação com o período
 anterior; a meta em anel; o que foi feito hoje; o que fazer agora; os demais resultados; os leads no funil; as orientações.

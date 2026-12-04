@@ -85,7 +85,10 @@ export const SHORT = {
 export const num = (v) => Number(v || 0).toLocaleString("pt-BR");
 // minutes become "12 min", "3 h 20 min" or "2 d": a number that is read at a glance
 export const minutesText = (v) => (v < 60 ? `${Math.round(v)} min` : v < 1440 ? `${Math.floor(v / 60)} h${Math.round(v % 60) ? ` ${Math.round(v % 60)} min` : ""}` : `${Math.round((v / 1440) * 10) / 10} d`.replace(".", ","));
-export const fmt = (v, unit) => (v === null || v === undefined ? "—" : unit === "percent" ? `${String(v).replace(".", ",")}%` : unit === "minutes" ? minutesText(v) : num(v));
+// money in reais, the Brazilian way, to the cent (R$ 1.234,50)
+const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+export const brl = (v) => BRL.format(Number(v || 0)).replace(/\u00a0/g, " ");
+export const fmt = (v, unit) => (v === null || v === undefined ? "—" : unit === "percent" ? `${String(v).replace(".", ",")}%` : unit === "minutes" ? minutesText(v) : unit === "money" ? brl(v) : num(v));
 
 // one signal from the server (no numbers inside) makes the screen read the numbers again, through the same API that applies the permissions.
 // Every block of a screen that reads the same address shares one request, and the whole screen shares one socket and one timer.
@@ -175,7 +178,7 @@ const loadUniversities = () => {
   }
   return universitiesLoad;
 };
-const useUniversities = () => {
+export const useUniversities = () => {
   const [list, setList] = useState([]);
   useEffect(() => {
     let alive = true;
