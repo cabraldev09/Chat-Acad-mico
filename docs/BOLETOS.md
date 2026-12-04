@@ -28,6 +28,8 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
      nem link.
    - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409).
    - Só o administrador marca; a coordenação lê só os próprios polos.
+   - O semestre do ciclo vem do mês (01–06 = `aaaa/1`, 07–12 = `aaaa/2`). Enquanto nenhuma relação foi importada, o administrador
+     pode trocá-lo pelo semestre anterior ("Ajustar semestre"; `PUT /billets/cycles/:mes/:polo/term`).
 1. **Relação do SIAA (WACDREL19, D1):** a planilha de cada polo é lida **no navegador** (módulo leitor da tela, do Construtor 2).
    Para o servidor vai só JSON: código do polo e semestre do título, SHA-256 do arquivo e, por aluno, linha, RGM, nome, celular,
    e-mail e situação. **O CPF nunca sai do navegador e nenhum arquivo é enviado** (`POST /billets/cycles/:mes/:polo/statuses`, só
