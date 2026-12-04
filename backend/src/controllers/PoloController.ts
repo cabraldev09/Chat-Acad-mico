@@ -21,6 +21,9 @@ import Course from "../models/Course";
 import PoloCourseOffer from "../models/PoloCourseOffer";
 import { OFFER_MODALITIES } from "../services/PoloServices/Offers";
 
+// the Wallet ID of the polo's Efí account stays out of every polo screen (Configurações → Pagamentos shows it masked)
+const HIDDEN = { exclude: ["efiPayeeCode"] };
+
 const withDetails = [
   {
     model: PoloMember,
@@ -45,7 +48,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const polos = await Polo.findAll({
     order: [["name", "ASC"]],
     ...(admin
-      ? { include: withDetails }
+      ? { include: withDetails, attributes: HIDDEN }
       : { attributes: ["id", "code", "name", "city", "state", "active"] })
   });
   if (!admin) return res.json(polos);
@@ -71,7 +74,7 @@ const clean = (b: any) => {
   };
 };
 
-const reload = (id: number) => Polo.findByPk(id, { include: withDetails });
+const reload = (id: number) => Polo.findByPk(id, { include: withDetails, attributes: HIDDEN });
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const data = clean(req.body);

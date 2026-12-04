@@ -3537,7 +3537,10 @@ CREATE TABLE public."Payments" (
     "reminderTaskId" integer,
     "commissionSettledAt" timestamp with time zone,
     "commissionSettledBy" integer,
-    "commissionNote" text
+    "commissionNote" text,
+    "poloId" integer,
+    "poloCode" character varying(255),
+    "poloPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -3730,7 +3733,9 @@ CREATE TABLE public."Polos" (
     "enrollsSemipresencial" boolean DEFAULT false NOT NULL,
     "enrollPoloId" integer,
     "financeContact" character varying(120),
-    "siaaCode" character varying(20)
+    "siaaCode" character varying(20),
+    "efiPayeeCode" character varying(255),
+    "efiSplitPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -10375,6 +10380,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-polo-fee-split.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

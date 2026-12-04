@@ -2761,6 +2761,64 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(/não aceitou o Wallet ID/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${e.id} AND body LIKE '%Wallet ID%' LIMIT 1`)), "the team was not told");
       sql(`UPDATE Users SET efiPayeeCode='A1b2C3d4E5f6' WHERE id=${bolixConsultantId}`);
     });
+    await test("the polo gets its part of the enrollment fee in its own Efí account: only the administration sets it, the sum fits in 100% and a refused polo does not stop the charge", async () => {
+      const due = ymdPlus(2);
+      const callsOf = () => billet.calls.filter(c => c.method === "POST" && !c.refused);
+      const polo = (await http.post("/polos", { name: "Polo Repasse", code: "REP1", city: "Ariquemes", state: "RO" }, auth())).data;
+      try {
+      // the seller has 100% of the fee: no room for the polo until the management lowers it
+      const over = await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "P0lo12345678", pct: 20 }, auth());
+      assert(over.status === 400 && over.data.error === "ERR_EFI_SPLIT_OVER_100", `the sum above 100% was accepted ${over.status} ${JSON.stringify(over.data)}`);
+      assert((await http.put("/payments/efi/settings", { consultantPct: 70 }, auth())).status === 200, "the seller's share was not lowered");
+      const saved = await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "P0lo12345678", pct: 20 }, auth());
+      assert(saved.status === 200 && saved.data.informed && saved.data.pct === 20 && saved.data.masked.endsWith("5678"), `polo wallet ${saved.status} ${JSON.stringify(saved.data)}`);
+      // the code never goes back whole: not in the list of Pagamentos, not in the polo screens
+      assert(!JSON.stringify((await http.get("/payments/efi/polo-wallets", auth())).data).includes("P0lo1234"), "the polo's Wallet ID leaked in Pagamentos");
+      assert(!JSON.stringify((await http.get("/polos", auth())).data).includes("P0lo1234"), "the polo's Wallet ID leaked in the polo screens");
+      // only the administration: a consultant cannot read nor change it, and the polo screen does not change it
+      assert((await http.get("/payments/efi/polo-wallets", asUser(bolixConsultantToken))).status === 403, "a consultant read the polos' wallets");
+      assert((await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "OutraConta99", pct: 50 }, asUser(bolixConsultantToken))).status === 403, "a consultant changed a polo's wallet");
+      await http.put(`/polos/${polo.id}`, { name: "Polo Repasse", efiPayeeCode: "OutraConta99", efiSplitPct: 90 }, auth());
+      assert(sql(`SELECT CONCAT(efiPayeeCode,'|',efiSplitPct) FROM Polos WHERE id=${polo.id}`) === "P0lo12345678|20", "the polo screen changed the repasse");
+      // raising the seller's share above what the polo leaves is refused
+      const high = await http.put("/payments/efi/settings", { consultantPct: 90 }, auth());
+      assert(high.status === 400 && high.data.error === "ERR_EFI_SPLIT_OVER_100", `the seller's share passed 100% with the polo ${high.status}`);
+
+      // the charge: 70% to the seller, 20% to the polo, the institution keeps 10%
+      const a = await mkLead("Aluno Repasse Polo", "5511955578801", { ownerId: bolixConsultantId });
+      sql(`UPDATE Leads SET poloId=${polo.id} WHERE id=${a.id}`);
+      await http.put(`/leads/${a.id}`, { cpf: cpfFor(923456780) }, auth());
+      const ra = await http.post(`/leads/${a.id}/payments`, { dueDate: due, amount: "100" }, auth());
+      assert(ra.status === 201 && ra.data.status === "pending", `charge with the polo ${ra.status} ${JSON.stringify(ra.data).slice(0, 200)}`);
+      const lastA = callsOf().pop();
+      assert(lastA && lastA.body.items[0].marketplace, `no split on the charge with the polo: ${JSON.stringify(billet.calls.slice(-4).map(c => [c.refused ? "recusada" : "ok", (c.body.items[0].marketplace || {}).repasses]))} payment ${sql(`SELECT CONCAT(COALESCE(recipientCode,'-'),'|',splitPct,'|',COALESCE(poloId,0),'|',COALESCE(poloCode,'-'),'|',poloPct) FROM Payments WHERE id=${ra.data.id}`)} lead polo ${sql(`SELECT COALESCE(poloId,0) FROM Leads WHERE id=${a.id}`)}`);
+      const rep = lastA.body.items[0].marketplace.repasses;
+      assert(JSON.stringify(rep) === JSON.stringify([{ payee_code: "A1b2C3d4E5f6", percentage: 7000 }, { payee_code: "P0lo12345678", percentage: 2000 }]), `repasses ${JSON.stringify(rep)}`);
+      assert(sql(`SELECT CONCAT(recipientCode,'|',splitPct,'|',poloId,'|',poloCode,'|',poloPct) FROM Payments WHERE id=${ra.data.id}`) === `A1b2C3d4E5f6|70|${polo.id}|P0lo12345678|20`, "the shares were not kept on the payment");
+      assert(/repasse ao consultor e ao polo/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${a.id} AND body LIKE 'Boleto com Pix%' LIMIT 1`)), "the activity does not tell the polo's repasse");
+
+      // Efí refuses the polo's Wallet ID: the charge goes with the seller's repasse only, and the team is told
+      sql(`UPDATE Polos SET efiPayeeCode='RECUSADOPOLO1' WHERE id=${polo.id}`);
+      const b = await mkLead("Aluno Polo Recusado", "5511955578802", { ownerId: bolixConsultantId });
+      sql(`UPDATE Leads SET poloId=${polo.id} WHERE id=${b.id}`);
+      await http.put(`/leads/${b.id}`, { cpf: cpfFor(923456781) }, auth());
+      const rb = await http.post(`/leads/${b.id}/payments`, { dueDate: due }, auth());
+      assert(rb.status === 201 && rb.data.status === "pending", `refused polo ${rb.status} ${JSON.stringify(rb.data).slice(0, 200)}`);
+      const lastB = callsOf().pop();
+      assert(lastB && lastB.body.items[0].marketplace, `no split after the polo was refused: ${JSON.stringify(billet.calls.slice(-4).map(c => [c.refused ? "recusada" : "ok", (c.body.items[0].marketplace || {}).repasses]))}`);
+      const repB = lastB.body.items[0].marketplace.repasses;
+      assert(JSON.stringify(repB) === JSON.stringify([{ payee_code: "A1b2C3d4E5f6", percentage: 7000 }]), `after the refusal ${JSON.stringify(repB)}`);
+      assert(sql(`SELECT CONCAT(recipientCode,'|',COALESCE(poloCode,'-'),'|',poloPct) FROM Payments WHERE id=${rb.data.id}`) === "A1b2C3d4E5f6|-|0", "the refused polo stayed on the payment");
+      assert(/não aceitou o Wallet ID do polo/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${b.id} AND body LIKE '%Wallet ID%' LIMIT 1`)), "the team was not told about the polo");
+
+      } finally {
+        // back as it was for the next tests, even when a check above failed: no polo repasse, the seller with 100%
+        await http.delete(`/payments/efi/polo-wallets/${polo.id}`, auth());
+        await http.put("/payments/efi/settings", { consultantPct: 100 }, auth());
+        sql(`UPDATE Users SET efiPayeeCode='A1b2C3d4E5f6' WHERE id=${bolixConsultantId}`);
+      }
+      assert(sql(`SELECT COALESCE(efiPayeeCode,'-') FROM Polos WHERE id=${polo.id}`) === "-", "the polo's repasse was not removed");
+    });
     await test("a Bolix payment is confirmed only after Efí itself says so", async () => {
       const secret = (await http.get("/payments/efi/settings", auth())).data.webhookUrl.split("/").pop();
       const chargeId = sql(`SELECT chargeId FROM Payments WHERE id=${bolix.id}`);
