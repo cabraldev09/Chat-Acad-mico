@@ -430,6 +430,8 @@ export const messagePdf = async (req: Request, res: Response): Promise<void> => 
   const message = await Message.findByPk(String(req.params.messageId), { attributes: ["id", "financeBilletId"] });
   if (!message || !message.financeBilletId) throw new AppError("ERR_NOT_FOUND", 404);
   const b = await Billet.findByPk(message.financeBilletId);
+  // Segurança B-4: the coordination reads only the slips of its polos, also through a conversation it can read
+  if (b && roleOf(req.user as any) === "coordenacao") await assertPolo(req, b.poloId);
   const full = b ? Cycle.pdfOf(b) : null;
   if (!full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
   res.setHeader("Content-Type", "application/pdf");

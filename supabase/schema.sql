@@ -1154,7 +1154,8 @@ CREATE TABLE public."Billets" (
     "purgedAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pdfSavedAt" timestamp with time zone
 );
 
 
@@ -10363,6 +10364,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js'
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

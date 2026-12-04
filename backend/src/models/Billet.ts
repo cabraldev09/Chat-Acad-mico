@@ -25,6 +25,8 @@ export default class Billet extends Model<Billet> {
   @Column chargedBy: number;
   @Column chargedAt: Date;
   @Column purgedAt: Date;
+  // when the file was last saved (G-02: the PDF goes N days after max(due date, last send, this))
+  @Column pdfSavedAt: Date;
   @Column createdBy: number;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;

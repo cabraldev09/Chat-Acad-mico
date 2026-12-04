@@ -1,25 +1,38 @@
 import { describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-// ESP-021 Parte 4, item 4 (G-02): the PDF of a slip is erased N days after its due date
+// ESP-021 Parte 4, item 4 (G-02): the PDF of a slip is erased N days after max(due date, last send, last file saved), never while it waits
+// to be sent, never later than its creation + 60 + N; the files of the folder without a slip go too
+const dir = vi.hoisted(() => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const d = require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "billets-purge-"));
+  process.env.BILLETS_DIR = d;
+  return d as string;
+});
 vi.mock("../../src/database", () => ({ default: { query: vi.fn(), getDialect: () => "postgres", transaction: vi.fn() } }));
+vi.mock("../../src/models/Billet", () => ({ default: { findAll: vi.fn(async () => [{ filePath: "1/2027-01/5.pdf" }]), update: vi.fn() } }));
 
-import { dueOf, purgeDayOf } from "../../src/services/BilletServices/Purge";
+import { CAP_DAYS, DUE_SQL, ORPHAN_MIN_AGE_MS, eraseOrphans } from "../../src/services/BilletServices/Purge";
 
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, "../..", p), "utf8");
+const flat = DUE_SQL.replace(/\s+/g, " ");
 
 describe("prazo do PDF do boleto (G-02)", () => {
-  it("vence no dia lido do PDF; sem ele, no último dia do mês do ciclo", () => {
-    expect(dueOf("2027-01-10", "2027-01")).toBe("2027-01-10");
-    expect(dueOf(null, "2027-02")).toBe("2027-02-28");
-    expect(dueOf(null, "2028-02")).toBe("2028-02-29");
-    expect(dueOf(null, "2027-12")).toBe("2027-12-31");
-    expect(dueOf(null, null)).toBe(null);
+  it("o dia é max(vencimento, último envio, último anexo) + N, filtrado no banco (não os primeiros por id)", () => {
+    expect(flat).toMatch(/GREATEST\( COALESCE\(b\."pdfDueDate", \(to_date\(c\.month, 'YYYY-MM'\) \+ interval '1 month - 1 day'\)::date\), \(b\."pdfSavedAt" AT TIME ZONE :tz\)::date, \(SELECT MAX\(s\."sentAt" AT TIME ZONE :tz\)::date FROM "BilletSends" s WHERE s\."billetId" = b\.id\) \) \+ :days <= CAST\(:today AS date\)/);
+    expect(flat).toMatch(/ORDER BY b\.id LIMIT 500$/);
+    expect(flat).not.toMatch(/LIMIT 5000/);
   });
-  it("apaga a partir do dia V + N", () => {
-    expect(purgeDayOf("2027-01-10", 7)).toBe("2027-01-17");
-    expect(purgeDayOf("2027-01-28", 7)).toBe("2027-02-04");
+  it("nunca apaga o que espera envio: envio na fila ou enviando, lote aguardando, aprovado, enviando ou pausado", () => {
+    expect(flat).toMatch(/NOT EXISTS \(SELECT 1 FROM "BilletSends" s WHERE s\."billetId" = b\.id AND s\.status IN \('na_fila', 'enviando'\)\)/);
+    expect(flat).toMatch(/NOT EXISTS \( SELECT 1 FROM "BilletBatchItems" i JOIN "BilletBatches" t ON t\.id = i\."batchId" WHERE i\."billetId" = b\.id AND t\.status IN \('aguardando', 'aprovado', 'enviando', 'pausado'\) \)/);
+  });
+  it("teto absoluto (B-2): criação + 60 + N, seja qual for o vencimento; só um envio em andamento segura", () => {
+    expect(CAP_DAYS).toBe(60);
+    expect(flat).toMatch(/\(b\."createdAt" AT TIME ZONE :tz\)::date \+ :cap \+ :days <= CAST\(:today AS date\) OR \(/);
+    expect(flat).toMatch(/AND NOT EXISTS \(SELECT 1 FROM "BilletSends" s WHERE s\."billetId" = b\.id AND s\.status = 'enviando'\) AND \( \(b\."createdAt"/);
   });
   it("roda a cada rodada da retenção, grava purgedAt, zera o caminho e só conta a linha que ainda não estava apagada", () => {
     const p = read("src/services/BilletServices/Purge.ts");
@@ -28,9 +41,46 @@ describe("prazo do PDF do boleto (G-02)", () => {
     const w = read("src/workers/DataRetention.ts");
     expect(w.indexOf("purgeExpiredBilletPdfs()")).toBeLessThan(w.indexOf("if (hour < 3 || hour > 5"));
   });
-  it("as rotas do PDF dão 404 quando o boleto foi apagado", () => {
+  it("as rotas do PDF dão 404 quando o boleto foi apagado; a da conversa confere o polo da coordenação (B-4)", () => {
     expect(read("src/services/BilletServices/Cycle.ts")).toMatch(/export const pdfOf = \(b: Billet\): string \| null => \(b\.purgedAt \? null :/);
     const c = read("src/controllers/BilletController.ts");
     expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \(!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
+    expect(c).toMatch(/if \(b && roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\);\n\s+const full = b \? Cycle\.pdfOf\(b\) : null;/);
+  });
+  it("um boleto apagado nunca recebe o PDF de novo (B): anexo da cobrança, anexo do aluno e importação recusam", () => {
+    const c = read("src/services/BilletServices/Cycle.ts");
+    expect(c.match(/if \((?:billet|existing && existing)\.purgedAt\) throw new AppError\("ERR_BILLET_PURGED", 410\)/g)?.length).toBe(3);
+    expect(c).toMatch(/if \(existing && existing\.purgedAt\) \{ out\.refused\.push\(/);
+    expect(c.match(/pdfSavedAt: new Date\(\)/g)?.length).toBe(3);
+  });
+});
+
+describe("arquivos sem boleto na pasta (B-3)", () => {
+  const put = (rel: string, ageMs: number) => {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, "%PDF-1.4 ficticio");
+    const t = new Date(Date.now() - ageMs);
+    fs.utimesSync(full, t, t);
+    return full;
+  };
+  it("apaga o arquivo antigo que nenhum boleto vivo aponta; guarda o do boleto, o recente e o que está fora da pasta", async () => {
+    const day = ORPHAN_MIN_AGE_MS;
+    const live = put("1/2027-01/5.pdf", 3 * day);
+    const orphan = put("1/2027-01/6.pdf", 2 * day);
+    const fresh = put("1/2027-01/7.pdf", 60 * 1000);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "billets-outside-"));
+    const target = path.join(outside, "x.pdf");
+    fs.writeFileSync(target, "fora");
+    const t = new Date(Date.now() - 3 * day);
+    fs.utimesSync(target, t, t);
+    fs.symlinkSync(outside, path.join(dir, "link"));
+    expect(await eraseOrphans(new Date())).toBe(1);
+    expect(fs.existsSync(live)).toBe(true);
+    expect(fs.existsSync(orphan)).toBe(false);
+    expect(fs.existsSync(fresh)).toBe(true);
+    expect(fs.existsSync(target)).toBe(true);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   });
 });

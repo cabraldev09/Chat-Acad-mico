@@ -538,6 +538,29 @@ let backend;
       r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
     });
+    await test("G-02 (B): boleto com o PDF já apagado pelo prazo não recebe PDF de novo (anexo da cobrança, do aluno e importação → 410/recusado; nada na pasta)", async () => {
+      const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));
+      const charge = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca' AND "cycleId" = (SELECT "cycleId" FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal')`));
+      const mensal = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal'`));
+      // what the retention does on V + N: the file leaves the folder, the slip keeps purgedAt and loses its path
+      for (const id of [charge, mensal]) {
+        const rel = psql(DB, `SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${id}`);
+        if (rel) fs.rmSync(path.join(BILLETS_DIR, rel), { force: true });
+        psql(DB, `UPDATE "Billets" SET "purgedAt" = NOW(), "filePath" = NULL WHERE id = ${id}`);
+      }
+      const files = () => execFileSync("find", [BILLETS_DIR, "-type", "f"]).toString().trim().split("\n").filter(Boolean).sort().join(",");
+      const before = files();
+      let r = await upload(`/billets/items/${charge}/pdf`, [["c2.pdf", slip("10030003", "180,00", "10/02/2027", ["de novo"])]], admin);
+      assert(r.status === 410 && r.data.error === "ERR_BILLET_PURGED", `charge pdf again: ${show(r)}`);
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["acordo3.pdf", simplePdf(["ACORDO DDM", "Vencimento: 20/03/2027", "Valor do documento: R$ 98,00"])]], admin);
+      assert(r.status === 410 && r.data.error === "ERR_BILLET_PURGED", `student pdf again: ${show(r)}`);
+      r = await upload(`${cycleA}/pdfs`, [["s6.pdf", slip("10050005", "99,00", "20/03/2027", ["de novo"])]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && r.data.refused.length === 1 && /apagado pelo prazo de guarda/.test(r.data.refused[0].reason), `import again: ${show(r)}`);
+      assert(files() === before, `a file reached the folder: ${files()}`);
+      assert(psql(DB, `SELECT count(*) FROM "Billets" WHERE id IN (${charge}, ${mensal}) AND "purgedAt" IS NOT NULL AND "filePath" IS NULL`) === "2", "the slips changed");
+      // back as before the test (without a PDF), so the next tests see the same rows
+      psql(DB, `UPDATE "Billets" SET "purgedAt" = NULL WHERE id IN (${charge}, ${mensal})`);
+    });
 
     console.log("\n3A e 3C: modelos");
     await test("modelos dos boletos: sem número oficial nada é salvo; criar modelo na Meta é só do administrador", async () => {
