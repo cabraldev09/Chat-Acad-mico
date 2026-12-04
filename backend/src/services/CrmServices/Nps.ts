@@ -1,3 +1,4 @@
+import { institutionName } from "../../helpers/Institution";
 import { poloSql } from "../../helpers/PoloScope";
 import { Op, QueryTypes } from "sequelize";
 
@@ -26,7 +27,8 @@ import { isRelationshipConnection } from "../RelationshipServices/Relationship";
 // turns it on and chooses the moments (right after the onboarding, and 30 and 90 days after the enrollment).
 export const DETRACTOR_LABEL = { name: "Detrator NPS", color: "#DC2626" };
 export const NPS_KINDS = ["onboarding", "d30", "d90"] as const;
-export const DEFAULT_QUESTION = "Olá, {{nome}}! De 0 a 10, o quanto você recomendaria a Cruzeiro do Sul Virtual para um amigo? Responda só com o número.";
+// the question without one written by the administration: with the name of the institution of the installation
+export const defaultQuestion = (): string => `Olá, {{nome}}! De 0 a 10, o quanto você recomendaria a ${institutionName()} para um amigo? Responda só com o número.`;
 const THANKS = "Obrigado pela nota! Se quiser, conte em uma frase o motivo: isso nos ajuda a melhorar.";
 
 // NPS of a list of answered surveys: % of promoters minus % of detractors
@@ -76,7 +78,7 @@ export const readNpsConfig = async (): Promise<NpsConfig> => {
   return {
     enabled: (await getSetting("nps_enabled", "false")) === "true",
     moments,
-    question: (await getSetting("nps_question", DEFAULT_QUESTION)) || DEFAULT_QUESTION,
+    question: (await getSetting("nps_question", defaultQuestion())) || defaultQuestion(),
     buttons: (await getSetting("nps_buttons", "true")) !== "false",
     templateName: await getSetting("nps_template", ""),
     templateLanguage: (await getSetting("nps_template_language", "pt_BR")) || "pt_BR"

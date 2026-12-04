@@ -311,10 +311,14 @@ const issueBolix = async (payment: Payment, lead: Lead): Promise<Payment> => {
 };
 
 // Where the lead goes once the fee is in (configurable, default: first stage called "matrícula")
-const targetStage = async (): Promise<LeadStage | null> => {
+// (in the lead's funnel: the column chosen in the setting when it is of that funnel, else the first called "matrícula" in it)
+const targetStage = async (pipelineId?: number | null): Promise<LeadStage | null> => {
+  const { stagesOf, pipelineOfStage, defaultPipelineId } = await import("../CrmServices/Pipelines");
   const configured = Number(await getSetting("efi_move_stage", "0"));
-  if (configured) return LeadStage.findByPk(configured);
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
+  const chosen = configured ? await LeadStage.findByPk(configured) : null;
+  const funnel = Number(pipelineId) || (await defaultPipelineId());
+  if (chosen && Number(await pipelineOfStage(chosen)) === Number(funnel)) return chosen;
+  const stages = await LeadStage.findAll({ where: await stagesOf(funnel), order: [["position", "ASC"]] });
   return stages.find(s => s.type === "open" && /matr[ií]cula/i.test(s.name)) || null;
 };
 
@@ -356,7 +360,7 @@ const markPaidCore = async (
     { paymentId: payment.id }
   );
 
-  const target = await targetStage();
+  const target = await targetStage(lead.pipelineId);
   const current = await LeadStage.findByPk(lead.stageId);
   // a payment never makes an enrollment: "Matriculado" needs the RGM and the tutor (the enrollment dialog). When the setting points there,
   // the lead stays where it is and the consultant gets the task of confirming the enrollment.

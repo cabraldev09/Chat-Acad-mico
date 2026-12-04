@@ -1,19 +1,27 @@
 import { Request, Response } from "express";
 
 import AppError from "../errors/AppError";
-import { companyLogoFile, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
+import { contractedModules } from "../helpers/Plan";
+import { planUsage } from "../services/PlanServices/Usage";
+import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
 // GET /company/public: the brand and the contacts (no login: the login page and the public pages read it)
 export const showPublic = async (_req: Request, res: Response): Promise<Response> => {
   res.setHeader("Cache-Control", "public, max-age=60");
-  return res.json(publicCompany(await readCompany()));
+  // mecRules: whether the educational content of the current operation is on (the screens hide what depends on it)
+  // legacy: the installation that existed before (its slogan and its public pages keep what they always showed)
+  // modules: the modules of the plan of this installation (null = all; helpers/Plan): the menu hides the others
+  return res.json({ ...publicCompany(await readCompany()), mecRules: mecRulesOn(), legacy: companyIsCurrentOperation(), modules: contractedModules() });
 };
 
+// GET /company/plan (administrator): the plan of this installation and what is in use (read only; the reseller changes it in the .env)
+export const plan = async (_req: Request, res: Response): Promise<Response> => res.json(await planUsage());
+
 // GET /company (administrator): everything the screen edits
-export const show = async (_req: Request, res: Response): Promise<Response> => res.json(await readCompany());
+export const show = async (_req: Request, res: Response): Promise<Response> => res.json({ ...(await readCompany()), mecRules: mecRulesOn() });
 
 // PUT /company (administrator)
-export const update = async (req: Request, res: Response): Promise<Response> => res.json(await saveCompany(req.body));
+export const update = async (req: Request, res: Response): Promise<Response> => res.json({ ...(await saveCompany(req.body)), mecRules: mecRulesOn() });
 
 // POST /company/logo (administrator, one PNG, JPEG or WebP up to 1 MB) and DELETE /company/logo
 export const uploadLogo = async (req: Request, res: Response): Promise<Response> => {

@@ -1,6 +1,7 @@
 import React from "react";
 import { TextField, MenuItem, Chip, makeStyles } from "@material-ui/core";
 import { CpfField, PhoneField, EmailField, NameField, CityField } from "../../components/MaskedFields";
+import { CustomFieldInput } from "./CustomFields";
 
 const useStyles = makeStyles((theme) => ({
   section: { marginBottom: theme.spacing(2.5) },
@@ -95,10 +96,33 @@ const LeadFields = ({ lead, onChange, options, courses, users, tags }) => {
         </div>
       </div>
 
+      {(options.leadFields || []).length > 0 && (() => {
+        // the fields the management added, by group (no group = "Mais informações")
+        const groups = [];
+        (options.leadFields || []).forEach((d) => {
+          const name = d.group || "Mais informações";
+          const g = groups.find((x) => x.name === name);
+          if (g) g.defs.push(d); else groups.push({ name, defs: [d] });
+        });
+        const values = lead.customFields || {};
+        return groups.map((g) => (
+          <div key={g.name} className={classes.section}>
+            <div className={classes.head}>{g.name}</div>
+            <div className={classes.grid}>
+              {g.defs.map((d) => (
+                <div key={d.code} className={d.type === "text" || d.type === "multi" ? classes.full : undefined}>
+                  <CustomFieldInput def={d} value={values[d.code]} onChange={(v) => onChange({ ...lead, customFields: { ...values, [d.code]: v } })} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ));
+      })()}
+
       <div className={classes.section}>
         <div className={classes.head}>Origem e responsável</div>
         <div className={classes.grid}>
-          <Select label="Origem" value={lead.source} onChange={set("source")} allowEmpty={false} items={list(options.sources)} />
+          <Select label="Origem" value={lead.source} onChange={set("source")} allowEmpty={false} items={list([...new Set([...(options.sources || []), ...(lead.source ? [lead.source] : [])])])} />
           <Select label="Responsável" value={lead.ownerId} onChange={set("ownerId")} items={users.map((u) => ({ value: u.id, label: u.name }))} />
           {tags.length > 0 && (
             <div className={classes.full}>

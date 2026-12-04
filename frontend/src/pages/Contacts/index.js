@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useReducer, useContext } from "react";
+import React, { useState, useEffect, useReducer, useContext, useRef } from "react";
 import { accessLevel, isStrictAdmin } from "../../utils/access";
 import { promptDialog } from "../../components/ConfirmDialog";
 import openSocket from "../../services/socket-io";
@@ -120,26 +120,33 @@ const Contacts = () => {
     setPageNumber(1);
   }, [searchParam]);
 
+  // only the typed search waits for the person to stop typing; the first load, the next page and a reload ask at once
+  const lastSearch = useRef(searchParam);
   useEffect(() => {
     setLoading(true);
+    const typing = lastSearch.current !== searchParam;
+    lastSearch.current = searchParam;
+    let current = true;
     const delayDebounceFn = setTimeout(() => {
       const fetchContacts = async () => {
         try {
           const { data } = await api.get("/contacts/", {
             params: { searchParam, pageNumber },
           });
+          if (!current) return;
           dispatch({ type: "LOAD_CONTACTS", payload: data.contacts });
           setHasMore(data.hasMore);
           setTotal(data.count);
           setLoading(false);
         } catch (err) {
+          if (!current) return;
           toastError(err);
           setLoading(false);
         }
       };
       fetchContacts();
-    }, 500);
-    return () => clearTimeout(delayDebounceFn);
+    }, typing ? 400 : 0);
+    return () => { current = false; clearTimeout(delayDebounceFn); };
   }, [searchParam, pageNumber, reloadKey]);
 
   useEffect(() => {

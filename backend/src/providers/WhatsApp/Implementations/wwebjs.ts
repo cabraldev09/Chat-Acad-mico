@@ -20,6 +20,8 @@ const ClientInfo = require("whatsapp-web.js/src/structures/ClientInfo");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const InterfaceController = require("whatsapp-web.js/src/util/InterfaceController");
 import { applyReaction } from "../../../services/MessageServices/MessageActions";
+import { isMissingHelpers, needsHeal } from "../../../helpers/SessionHeal";
+import { needsTimeFix } from "../../../helpers/ChatMirror";
 import { WWEBJS_AUTH_DIR } from "../../../config/paths";
 import fs from "fs";
 import path from "path";
@@ -285,7 +287,7 @@ const syncCommunities = async (wbot: Session): Promise<number> => {
 // What the phone shows, the list shows the same: the chats pinned at the top, and the pictures of the chats that have
 // none yet. Reads the chats once (it is a local read inside WhatsApp Web) and only writes what changed.
 const photoTried = new Map<string, number>();
-const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: boolean, number: string) => string): Promise<void> => {
+const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: boolean, number: string) => string, readAt: number = Date.now()): Promise<void> => {
   const times = new Map<string, number>();
   for (const c of chats) {
     const seconds = Number(c.timestamp) || 0;
@@ -314,9 +316,37 @@ const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: bo
     await Ticket.update({ waChatTimestamp: new Date(at) } as any, { where: { id: t.id }, silent: true } as any);
     changed += 1;
   }
+  // the time and the preview of each conversation as WhatsApp has them: a time of ours newer than the chat's last activity (an old
+  // reaction replayed on connecting, for one) goes back to WhatsApp's, with the last real message as the preview (ChatMirror)
+  const shown: Ticket[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    // eslint-disable-next-line no-await-in-loop
+    shown.push(...(await Ticket.findAll({
+      where: { whatsappId, contactId: { [Op.in]: ids.slice(i, i + 500) }, lastMessageAt: { [Op.ne]: null } } as any,
+      attributes: ["id", "contactId", "lastMessageAt", "lastMessageType"]
+    })));
+  }
+  for (const t of shown) {
+    const chatTime = byContact.get(t.contactId) as number;
+    const ours = t.lastMessageAt ? new Date(t.lastMessageAt).getTime() : null;
+    if (!needsTimeFix({ lastMessageAt: ours, lastMessageType: (t as any).lastMessageType || null, chatTime, readAt })) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const real = await Message.findOne({
+      where: { ticketId: t.id, createdAt: { [Op.lte]: new Date(chatTime + 60000) } } as any,
+      attributes: ["id", "body", "fromMe", "mediaType", "ack"],
+      order: [["createdAt", "DESC"]]
+    });
+    const preview = real
+      ? { lastMessage: String(real.body || "").slice(0, 1000), lastMessageId: real.id, lastMessageFromMe: !!real.fromMe, lastMessageAck: real.ack || 0, lastMessageType: real.mediaType || "chat", lastMessageAuthor: null }
+      : {};
+    // eslint-disable-next-line no-await-in-loop
+    await Ticket.update({ lastMessageAt: new Date(chatTime), ...preview } as any, { where: { id: t.id }, silent: true } as any);
+    changed += 1;
+  }
   if (changed) getIO().emit("ticketsReorder", { whatsappId });
 };
 const syncChatState = async (wbot: Session, whatsappId: number): Promise<void> => {
+  const readAt = Date.now();
   const chats: any[] = await wbot.getChats();
   const key = (isGroup: boolean, number: string) => `${isGroup ? "g" : "p"}:${number}`;
   const pinned = new Set<string>();
@@ -340,7 +370,7 @@ const syncChatState = async (wbot: Session, whatsappId: number): Promise<void> =
   if (turnOn.length || turnOff.length) getIO().emit("ticketPins", { whatsappId, pinned: turnOn, unpinned: turnOff });
 
   // the time WhatsApp gives each chat: the list is ordered like the phone's (only what differs is written)
-  await syncChatTimes(chats, whatsappId, key).catch(err => logger.warn(`chat times (${whatsappId}) failed: ${err}`));
+  await syncChatTimes(chats, whatsappId, key, readAt).catch(err => logger.warn(`chat times (${whatsappId}) failed: ${err}`));
 
   // pictures: the most recent chats first, a few per round, and a chat without a picture is not asked again for hours
   const recent = [...chats].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 120).filter(c => c.id?.user);
@@ -879,8 +909,8 @@ export const sessionHealth = async (): Promise<SessionHealth[]> => {
     // eslint-disable-next-line no-await-in-loop
     const injected = await withTimeout(wbot.pupPage!.evaluate(() => typeof (window as any).WWebJS !== "undefined"), 15000).catch(() => null);
     out.push({ id, registered: sessions.some(s => s.id === id), ready: readySeen.has(id), state: state ? String(state) : null, injected });
-    // connected but never "ready": the repair runs (it logs each step)
-    if (state === "CONNECTED" && !readySeen.has(id) && !initTimers.has(id) && !retrying.has(id)) healInjection(id, wbot).catch(() => undefined);
+    // connected but never "ready", or ready but the page reloaded and lost the helpers: the repair runs (it logs each step)
+    if (needsHeal({ state: state ? String(state) : null, ready: readySeen.has(id), injected, starting: initTimers.has(id) || retrying.has(id) })) healInjection(id, wbot).catch(() => undefined);
   }
   return out;
 };
@@ -889,9 +919,12 @@ export const sessionHealth = async (): Promise<SessionHealth[]> => {
 // whatsapp-web.js are done here one by one (each one logged with its error), so the log says which one breaks and the session still comes up when it can.
 // Once every 4 minutes per number.
 const healInjection = async (id: number, wbot: Session): Promise<void> => {
-  if (readySeen.has(id) || Date.now() - (healTried.get(id) || 0) < 4 * 60000) return;
-  healTried.set(id, Date.now());
+  if (Date.now() - (healTried.get(id) || 0) < 4 * 60000) return;
   const page = wbot.pupPage!;
+  const wasReady = readySeen.has(id);
+  // a ready page keeps working while its helpers are there: only a reload that lost them needs the repair
+  if (wasReady && await withTimeout(page.evaluate(() => typeof (window as any).WWebJS !== "undefined"), 15000).catch(() => null) !== false) return;
+  healTried.set(id, Date.now());
   const step = async (name: string, fn: () => Promise<unknown>): Promise<void> => {
     try {
       await withTimeout(fn(), 60000);
@@ -914,6 +947,11 @@ const healInjection = async (id: number, wbot: Session): Promise<void> => {
     });
     await step("interface", async () => { (wbot as any).interface = new InterfaceController(wbot as any); });
     await step("eventos de mensagem", () => (wbot as any).attachEventListeners());
+    if (wasReady) {
+      // the session was already up: the helpers and the listeners are back; a second "ready" would start everything again
+      logger.warn(`Session ${id}: a página recarregou e perdeu as ferramentas de envio; recarregadas à mão`);
+      return;
+    }
     logger.warn(`Session ${id}: a página estava conectada sem o "ready"; os recursos foram carregados à mão e o "ready" foi disparado`);
     (wbot as any).emit("ready");
   } catch (err) {
@@ -961,6 +999,34 @@ export const reconcileStatuses = async (): Promise<void> => {
 // forwarded the same way WhatsApp marks it, so the phone of the contact shows "Encaminhada"
 const FORWARDED = { isForwarded: true, forwardingScore: 1 };
 
+// the page lost the helpers of whatsapp-web.js (a reload of WhatsApp Web): nothing reached WhatsApp, so the send is refused
+// (it may be tried again once the watchdog repairs the page), never "uncertain"
+// and the repair starts right away, instead of waiting for the watchdog
+const refuseWithoutHelpers = (sessionId: number) => (err: unknown): never => {
+  if (isMissingHelpers(err)) {
+    const wbot = clients.get(sessionId);
+    if (wbot) healInjection(sessionId, wbot).catch(() => undefined);
+    throw new AppError("ERR_WAPP_NOT_INITIALIZED", 409);
+  }
+  throw err;
+};
+
+// WhatsApp Web reloads its own page now and then (often right after a number is connected). whatsapp-web.js injects its helpers again,
+// but that can stop half way: the page stays CONNECTED with nothing to read or send. A minute and a half after each reload of a ready
+// page the helpers are checked and, when missing, put back (healInjection does nothing when they are there).
+const reloadWatched = new WeakSet<object>();
+const watchReload = (id: number, wbot: Session): void => {
+  const page = wbot.pupPage;
+  if (!page || reloadWatched.has(page)) return;
+  reloadWatched.add(page);
+  page.on("framenavigated", frame => {
+    if (frame.parentFrame() !== null || !readySeen.has(id)) return;
+    setTimeout(() => {
+      if (clients.get(id) === wbot) healInjection(id, wbot).catch(() => undefined);
+    }, 90000).unref?.();
+  });
+};
+
 const sendMessage = async (
   sessionId: number,
   to: string,
@@ -981,7 +1047,7 @@ const sendMessage = async (
     quotedMessageId: quotedMsgSerializedId,
     linkPreview: options?.linkPreview,
     ...(options?.forwarded ? { extra: FORWARDED } : {})
-  } as any);
+  } as any).catch(refuseWithoutHelpers(sessionId));
 
   return convertToProviderMessage(sentMessage);
 };
@@ -1034,7 +1100,7 @@ const sendMedia = async (
   }
 
   if (options?.forwarded) (mediaOptions as any).extra = FORWARDED;
-  const sentMessage = await wbot.sendMessage(to, messageMedia, mediaOptions);
+  const sentMessage = await wbot.sendMessage(to, messageMedia, mediaOptions).catch(refuseWithoutHelpers(sessionId));
   return convertToProviderMessage(sentMessage);
 };
 
@@ -1588,6 +1654,15 @@ const deleteMessage = async (
   await message.delete(true);
 };
 
+// "apagar para mim" (whatsapp-web.js Message.delete(false) = Cmd.sendDeleteMsgs): the copy of a message this number sent leaves the history of
+// this number only; the person who received it keeps it, and the record of the CRM stays (only message_revoke_everyone is handled here)
+const deleteForMe = async (sessionId: number, chatId: string, messageId: string): Promise<void> => {
+  const wbot = getWbot(sessionId);
+  const message = await findMessage(wbot, chatId, messageId, true);
+  if (!message) throw new AppError("ERR_MESSAGE_NOT_ON_PHONE", 404);
+  await message.delete(false);
+};
+
 const editMessage = async (
   sessionId: number,
   chatId: string,
@@ -1842,10 +1917,13 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
 
     wbot.on("ready", async () => {
       readySeen.add(whatsapp.id);
+      watchReload(whatsapp.id, wbot);
       clearQrWatcher(whatsapp.id);
       clearReadyTimer(whatsapp.id);
       clearInitTimer(whatsapp.id);
       logger.info(`Session: ${sessionName} READY (${memoryNote()})`);
+      // ESP-021 2C (C-03): the number read from the phone (a new one pauses the slips of the connection)
+      import("../../../services/BilletServices/QrChannel").then(m => m.recordPairing(whatsapp.id, (wbot as any).info?.wid?.user)).catch(() => undefined);
       reconnectAttempts.set(whatsapp.id, 0);
       // "digitando…" of the lead for the team (best effort: see ChatState.ts)
       watchChatState(wbot, whatsapp.id).catch(() => undefined);
@@ -1907,7 +1985,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
         }, 5 * 60 * 1000);
         // the conversations of the phone, copied silently while they never were (the first QR Code, or a copy that did not finish)
         // and the names of the phone, on every connection (a contact saved on the phone since the last one gets its name)
-        afterConnection(whatsapp, firstConnection || !whatsapp.historyImportedAt);
+        // (on every connection: autoImportHistory itself decides whether the last 30 days still need copying)
+        afterConnection(whatsapp, true);
         // the communities of this number, a little after WhatsApp Web finished loading and then every 15 minutes
         scheduleCommunitySync(wbot, whatsapp.id, 30000);
         // the pins and pictures as the phone has them: a little after loading, then every 3 minutes
@@ -2043,7 +2122,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
           const c: any = await withTimeout(wbot.getContactById(sender), 5000).catch(() => null);
           shown = c ? String(c.pushname || c.name || c.shortName || "").trim() || null : null;
         }
-        await applyReaction(reaction.msgId?.id, reaction.reaction || "", mine, mine ? "me" : sender, shown);
+        const at = Number(reaction.timestamp) > 0 ? new Date(Number(reaction.timestamp) * 1000) : null;
+        await applyReaction(reaction.msgId?.id, reaction.reaction || "", mine, mine ? "me" : sender, shown, at);
       } catch (err) {
         logger.error(err, "Error on whatsapp reaction event");
       }
@@ -2157,6 +2237,7 @@ export const WhatsappWebJsProvider: WhatsappProvider = {
   sendMessage,
   sendMedia,
   deleteMessage,
+  deleteForMe,
   editMessage,
   checkNumber,
   getProfilePicUrl,

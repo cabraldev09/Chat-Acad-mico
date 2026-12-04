@@ -13,20 +13,65 @@ import {
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { onColor, tint } from "../../utils/color";
 
+// The CRM screens (board, list, funnels, lead card) all need the same lists. They are kept for the tab: a screen opens
+// with the last copy at once and asks again in the background when it is older than 30 seconds. Any change to these
+// lists or to the login drops the copy.
+const CRM_FRESH_MS = 30000;
+let crmCache = null; // { at, data: { options, courses, stages, users, tags, pipelines }, promise }
+export const clearCrmOptionsCache = () => { crmCache = null; };
+if (api.interceptors) {
+  api.interceptors.request.use((config) => {
+    const method = String(config.method || "get").toLowerCase();
+    if (method !== "get" && /^\/?(crm|courses|lead-stages|tags|users|auth)\b/.test(String(config.url || ""))) clearCrmOptionsCache();
+    return config;
+  });
+}
+
+const loadCrmOptions = () => {
+  const soft = (p, pick) => p.then(pick).catch(() => undefined);
+  return Promise.all([
+    soft(api.get("/crm/options"), ({ data }) => data),
+    soft(api.get("/courses"), ({ data }) => data),
+    soft(api.get("/lead-stages"), ({ data }) => data),
+    soft(fetchAllUsersPage(), ({ data }) => data.users || []),
+    soft(api.get("/tags"), ({ data }) => data),
+    soft(api.get("/crm/pipelines"), ({ data }) => data || []),
+  ]).then(([options, courses, stages, users, tags, pipelines]) => ({ options, courses, stages, users, tags, pipelines }));
+};
+
 export const useCrmOptions = () => {
-  const [options, setOptions] = useState({});
-  const [courses, setCourses] = useState([]);
-  const [stages, setStages] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [tags, setTags] = useState([]);
+  const start = (crmCache && crmCache.data) || {};
+  const [options, setOptions] = useState(start.options || {});
+  const [courses, setCourses] = useState(start.courses || []);
+  const [stages, setStages] = useState(start.stages || []);
+  const [users, setUsers] = useState(start.users || []);
+  const [tags, setTags] = useState(start.tags || []);
+  const [pipelines, setPipelines] = useState(start.pipelines || []);
   useEffect(() => {
-    api.get("/crm/options").then(({ data }) => setOptions(data)).catch(() => {});
-    api.get("/courses").then(({ data }) => setCourses(data)).catch(() => {});
-    api.get("/lead-stages").then(({ data }) => setStages(data)).catch(() => {});
-    fetchAllUsersPage().then(({ data }) => setUsers(data.users || [])).catch(() => {});
-    api.get("/tags").then(({ data }) => setTags(data)).catch(() => {});
+    let alive = true;
+    if (!crmCache || Date.now() - crmCache.at >= CRM_FRESH_MS) {
+      const entry = { at: Date.now(), data: crmCache && crmCache.data, promise: null };
+      entry.promise = loadCrmOptions().then((fresh) => {
+        // a list that failed keeps the last copy
+        const data = { ...(entry.data || {}) };
+        Object.keys(fresh).forEach((k) => { if (fresh[k] !== undefined) data[k] = fresh[k]; });
+        entry.data = data;
+        return data;
+      });
+      crmCache = entry;
+    }
+    crmCache.promise.then((d) => {
+      if (!alive) return;
+      if (d.options) setOptions(d.options);
+      if (d.courses) setCourses(d.courses);
+      if (d.stages) setStages(d.stages);
+      if (d.users) setUsers(d.users);
+      if (d.tags) setTags(d.tags);
+      if (d.pipelines) setPipelines(d.pipelines);
+    });
+    return () => { alive = false; };
   }, []);
-  return { options, courses, stages, users, tags };
+  return { options, courses, stages, users, tags, pipelines };
 };
 
 const SOURCE_ICONS = {

@@ -38,6 +38,9 @@ export interface WhatsappProvider {
     messageId: string,
     fromMe: boolean
   ): Promise<void>;
+  // "apagar para mim": removes a message sent by this number from THIS number's own history (the phone of the tutor), never from the
+  // person who received it (ESP-021 2C, R-03; whatsapp-web.js Message.delete(false)). QR Code only.
+  deleteForMe?(sessionId: number, chatId: string, messageId: string): Promise<void>;
   // changes the text of a message already sent (WhatsApp allows it for about 15 minutes)
   editMessage?(
     sessionId: number,
@@ -122,11 +125,13 @@ const ALL_METHODS = [
   "getContacts", "getPhoneNames", "sendSeen", "sendTyping", "sendRecording", "listGroups", "importChats", "sendPoll", "getGroupInfo", "getMessageAck",
   "forwardMessage", "getMessageInfo", "getChatUnreadCount", "downloadMessageMedia", "sendReaction", "fetchChatMessages",
   // ESP-016: how many chats of the phone have a message since a date (the preview of the choice of the history)
-  "countChatsSince"
+  "countChatsSince",
+  // ESP-021 2C: "apagar para mim" of a slip on the tutor's phone
+  "deleteForMe"
 ];
 const BASIC_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "fetchChatMessages"];
 // "fake": a provider that talks to nobody, only for the automated tests (Implementations/fake.ts); it does not exist outside NODE_ENV=test
-const FAKE_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "sendTyping", "importChats", "fetchChatMessages"];
+const FAKE_METHODS = ["init", "removeSession", "logout", "sendMessage", "sendMedia", "deleteMessage", "deleteForMe", "checkNumber", "getProfilePicUrl", "getContacts", "sendSeen", "sendTyping", "importChats", "fetchChatMessages"];
 export const PROVIDER_METHODS: Record<string, string[]> = { wwebjs: ALL_METHODS, zapo: BASIC_METHODS, whaileys: BASIC_METHODS, ...(process.env.NODE_ENV === "test" ? { fake: FAKE_METHODS } : {}) };
 
 const providersMap: Record<string, WhatsappProvider> = {

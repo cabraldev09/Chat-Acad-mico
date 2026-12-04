@@ -54,19 +54,24 @@ export const lostReasonOf = (slots: Record<string, any>): string => {
 export const dbPorts = (lead: Lead, state: CommercialState, ctx: { agentId?: number | null; flowId?: number | null } = {}): CommercialPorts => {
   const audit: AuditLine[] = [];
   const names = async (): Promise<Map<number, string>> => new Map((await LeadStage.findAll({ attributes: ["id", "name"] })).map(s => [s.id, s.name]));
+  // the funnel the lead is in now (it may have been moved to another one during the conversation)
+  const funnel = async (): Promise<number | null> => {
+    const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "pipelineId"] });
+    return fresh ? fresh.pipelineId : lead.pipelineId;
+  };
   return {
     state,
     audit,
     async stageKeyNow() {
-      const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "stageId"] });
-      return keyOfStage(await effectiveMap(), fresh ? fresh.stageId : lead.stageId);
+      const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "stageId", "pipelineId"] });
+      return keyOfStage(await effectiveMap(fresh ? fresh.pipelineId : lead.pipelineId), fresh ? fresh.stageId : lead.stageId);
     },
     async moveStage(key, reason) {
       if (OFFICIAL_ONLY.includes(key)) {
         audit.push({ kind: "crm", text: `“${STAGE_SPECS[key].name}” só muda com a matrícula confirmada pelo sistema: o agente não move para lá.` });
         return false;
       }
-      const id = ((await effectiveMap())[key] ?? null) as number | null;
+      const id = ((await effectiveMap(await funnel()))[key] ?? null) as number | null;
       if (!id) {
         audit.push({ kind: "crm", text: `Sem coluna mapeada para “${STAGE_SPECS[key].name}”: o lead fica onde está.` });
         return false;
@@ -124,7 +129,7 @@ export const dbPorts = (lead: Lead, state: CommercialState, ctx: { agentId?: num
     },
     async stageName(key) {
       if (!key) return null;
-      const id = (await effectiveMap())[key as StageKey];
+      const id = (await effectiveMap(await funnel()))[key as StageKey];
       return id ? (await names()).get(id) || STAGE_SPECS[key as StageKey].name : STAGE_SPECS[key as StageKey]?.name || null;
     }
   };

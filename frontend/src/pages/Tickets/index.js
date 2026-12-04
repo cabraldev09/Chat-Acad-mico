@@ -9,6 +9,8 @@ import LockOutlined from "@material-ui/icons/LockOutlined";
 import TicketsManager from "../../components/TicketsManager/";
 import Ticket from "../../components/Ticket/";
 import { wa } from "../../components/chat/chatTheme";
+import { QueueRunBar } from "../CRM/CardKit";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -62,7 +64,7 @@ const useStyles = makeStyles((theme) => {
       color: c.accent,
       "& svg": { fontSize: 44 },
     },
-    emptyTitle: { color: c.text, fontSize: 30, fontWeight: 300, letterSpacing: "-0.01em" },
+    emptyTitle: { color: c.text, fontSize: 30, fontWeight: 300, letterSpacing: "-0.01em", maxWidth: "100%", overflowWrap: "anywhere" },
     emptyText: { maxWidth: 420, fontSize: 14, lineHeight: 1.5 },
     emptyNote: {
       marginTop: theme.spacing(6),
@@ -76,6 +78,7 @@ const useStyles = makeStyles((theme) => {
 });
 
 const Chat = () => {
+  const { company } = useCompany();
   const classes = useStyles();
   const { ticketId } = useParams();
   const history = useHistory();
@@ -128,13 +131,17 @@ const Chat = () => {
       </aside>
       <section className={clsx(classes.right, !ticketId && classes.rightHidden)}>
         {ticketId ? (
-          <Ticket />
+          <>
+            {/* "Próximo da fila": while a saved queue of the CRM is being worked, the next lead is one tap away */}
+            <QueueRunBar />
+            <div style={{ flex: 1, minHeight: 0 }}><Ticket /></div>
+          </>
         ) : (
           <div className={classes.empty}>
             <div className={classes.emptyIcon}>
               <ChatBubbleOutline />
             </div>
-            <div className={classes.emptyTitle}>Chat Acadêmico</div>
+            <div className={classes.emptyTitle}>{brandName(company)}</div>
             <div className={classes.emptyText}>
               Selecione uma conversa à esquerda para começar a atender. Novas mensagens dos candidatos aparecem aqui em tempo
               real, de todos os canais.

@@ -5,6 +5,8 @@ import MetaWebhookEvent from "../../models/MetaWebhookEvent";
 import Whatsapp from "../../models/Whatsapp";
 import { getConfig } from "../../channels/types";
 import { logger } from "../../utils/logger";
+import { limiter } from "../../helpers/Concurrency";
+import { beat } from "../../helpers/WorkerBeat";
 
 // The webhooks of the Meta are stored before the 200 (see the routes) and processed here: right away, and again every few seconds for
 // what failed or was left behind by a restart. Up to 5 tries, waiting longer each time; a message already saved is skipped by its id.
@@ -76,11 +78,16 @@ export const processEvent = async (id: number): Promise<void> => {
   }
 };
 
+// at most META_WEBHOOK_CONCURRENCY (4) deliveries processed at the same time: a burst of the Meta (a campaign's statuses) waits in line
+// instead of taking every connection of the database; each one is already stored, so nothing is lost while it waits
+const runLimited = limiter(Number(process.env.META_WEBHOOK_CONCURRENCY) || 4);
+
 // processes now, without waiting for the sweep (the route calls this after the 200)
 export const kickWebhook = (id: number): void => {
-  processEvent(id).catch(err => logger.error(`Meta webhook ${id}: ${err}`));
+  runLimited(() => processEvent(id)).catch(err => logger.error(`Meta webhook ${id}: ${err}`));
 };
 
+const SWEEP_MS = Number(process.env.META_WEBHOOK_SWEEP_MS) || 10000;
 let running = false;
 export const sweepWebhooks = async (): Promise<void> => {
   if (running) return;
@@ -91,8 +98,10 @@ export const sweepWebhooks = async (): Promise<void> => {
     const due = await MetaWebhookEvent.findAll({ where: { status: "pending", nextAt: { [Op.lte]: new Date() } } as any, order: [["id", "ASC"]], limit: 20, attributes: ["id"] });
     for (const row of due) {
       // eslint-disable-next-line no-await-in-loop
-      await processEvent(row.id);
+      await runLimited(() => processEvent(row.id));
     }
+    // a sweep that ended: the sign of life of this task (one that hangs or fails before here shows as stopped in /health?deep=1)
+    beat("webhooks-meta", SWEEP_MS);
   } catch (err) {
     logger.error(`Meta webhook sweep: ${err}`);
   } finally {
@@ -102,5 +111,5 @@ export const sweepWebhooks = async (): Promise<void> => {
 
 export const startMetaWebhookQueue = (): void => {
   sweepWebhooks().catch(() => undefined);
-  setInterval(sweepWebhooks, Number(process.env.META_WEBHOOK_SWEEP_MS) || 10000);
+  setInterval(sweepWebhooks, SWEEP_MS);
 };

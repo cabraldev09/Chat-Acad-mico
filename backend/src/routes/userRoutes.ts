@@ -1,7 +1,7 @@
 import { Router } from "express";
 
 import isAuth from "../middleware/isAuth";
-import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import isManager from "../middleware/isManager";
 import canEditUser from "../middleware/canEditUser";
 import * as UserController from "../controllers/UserController";
@@ -17,6 +17,6 @@ userRoutes.put("/users/:userId", isAuth, canEditUser, UserController.update);
 
 userRoutes.get("/users/:userId", isAuth, UserController.show);
 
-userRoutes.delete("/users/:userId", isAuth, isAdmin, UserController.remove);
+userRoutes.delete("/users/:userId", isAuth, isSystemAdmin, UserController.remove);
 
 export default userRoutes;

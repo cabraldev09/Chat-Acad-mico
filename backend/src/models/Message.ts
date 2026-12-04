@@ -45,6 +45,8 @@ class Message extends Model<Message> {
 
   @Column(DataType.TEXT)
   get mediaUrl(): string | null {
+    // a slip (ESP-021 2C, P-01) never has a signed link: its PDF opens only by the authenticated route
+    if ((this as any).getDataValue("financeBilletId")) return null;
     if (this.getDataValue("mediaUrl")) {
       return signedFileUrl(String(this.getDataValue("mediaUrl")), this.id);
     }
@@ -98,6 +100,10 @@ class Message extends Model<Message> {
   @UpdatedAt
   @Column(DataType.DATE(6))
   updatedAt: Date;
+
+  // ESP-021 2C: a slip sent by the system (the PDF opens only by the authenticated route of the Billet, never a signed link; never forwarded)
+  @Column
+  financeBilletId: number;
 
   @ForeignKey(() => Message)
   @Column

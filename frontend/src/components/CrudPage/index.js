@@ -210,7 +210,8 @@ const CrudPage = ({
       if (f.type === "datetime" && payload[f.name]) {
         payload[f.name] = new Date(payload[f.name]).toISOString();
       }
-      if (f.type === "number" && payload[f.name] !== "") {
+      // (an empty number stays empty: a field that had no value never turns into 0)
+      if (f.type === "number" && payload[f.name] !== "" && payload[f.name] !== null && payload[f.name] !== undefined) {
         payload[f.name] = Number(payload[f.name]);
       }
       // money in reais: a number, or null when the field was left empty (never "")

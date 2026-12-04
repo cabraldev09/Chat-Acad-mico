@@ -20,7 +20,9 @@ export const COMPANY_KEYS = {
   colorAccent: "company_color_accent",
   footer: "company_footer",
   supportEmail: "support_email",
-  supportPhone: "support_phone"
+  supportPhone: "support_phone",
+  // the article of the name in the texts: "a" (da Rede X), "o" (do Grupo X) or "" (de Rede X)
+  article: "company_article"
 } as const;
 export type CompanyField = keyof typeof COMPANY_KEYS;
 
@@ -38,6 +40,7 @@ export interface Company {
   footer: string;
   supportEmail: string;
   supportPhone: string;
+  article: string;
   timezone: string;
 }
 
@@ -50,6 +53,47 @@ export const readCompany = async (): Promise<Company> => {
   out.timezone = getAppTz();
   return out as Company;
 };
+
+// The company kept in memory for the texts written without waiting (e-mails, pages, messages): loaded when the server starts and after
+// every change made through the system (saveCompany, the logo).
+const EMPTY: Company = { name: "", legalName: "", cnpj: "", logo: "", color: "", colorAccent: "", footer: "", supportEmail: "", supportPhone: "", article: "", timezone: "" };
+// COMPANY_PROFILE=atual (the test suites, without a database to read): the company starts as the installation that existed before
+const CURRENT_PROFILE: Company = { ...EMPTY, name: "Cruzeiro do Sul Virtual", footer: "Educação a distância", logo: BUILTIN_LOGO, article: "o" };
+let snapshot: Company = process.env.COMPANY_PROFILE === "atual" ? CURRENT_PROFILE : EMPTY;
+let mecOn = process.env.COMPANY_PROFILE === "atual";
+export const loadCompany = async (): Promise<Company> => {
+  try {
+    snapshot = await readCompany();
+    mecOn = (await getSetting("mec_rules_enabled", "false")) === "true";
+    currentOperation = (await getSetting("company_profile", "")) === "atual";
+  } catch (e) { /* the settings table may not exist yet */ }
+  return snapshot;
+};
+// the rules of the MEC and the other educational content of the current operation (its polos, fees, calendar): only where the setting
+// mec_rules_enabled is "true" (written for the installation that existed before; a new installation starts without them)
+export const mecRulesOn = (): boolean => mecOn;
+// the installation that existed before this setting (company_profile "atual", migration 20270212000002): only it gets the data of the
+// spreadsheets of the current operation (polos, goals, cities) and keeps its public pages as they were
+let currentOperation = process.env.COMPANY_PROFILE === "atual";
+export const companyIsCurrentOperation = (): boolean => currentOperation;
+export const setMecRules = async (on: boolean): Promise<void> => {
+  await setSetting("mec_rules_enabled", on ? "true" : "false");
+  mecOn = on;
+};
+export const companyNow = (): Company => snapshot;
+// for the unit tests, which run without a database: the company they check
+export const useCompanyForTests = (c: Partial<Company>, mec = false): void => {
+  snapshot = { ...EMPTY, ...c };
+  mecOn = mec;
+};
+// the name to show where the brand of the company goes; an installation not configured yet shows the name of the product
+export const PRODUCT_NAME = "Chat Acadêmico";
+export const brandName = (): string => snapshot.name || PRODUCT_NAME;
+// the name with its preposition: ofBrand() "da Rede X" / "do Grupo X" / "de Rede X"; inBrand() "na Rede X" / "no Grupo X" / "em Rede X"
+export const ofBrand = (): string => `${snapshot.article === "a" ? "da" : snapshot.article === "o" ? "do" : "de"} ${brandName()}`;
+export const inBrand = (): string => `${snapshot.article === "a" ? "na" : snapshot.article === "o" ? "no" : "em"} ${brandName()}`;
+// "Cruzeiro do Sul Virtual · Educação a distância": the name and the line of the footer, when there is one
+export const brandFooter = (): string => [brandName(), snapshot.footer].filter(Boolean).join(" · ");
 
 // configured = the administrator already said who the company is (the setup assistant shows while it is not)
 export const companyConfigured = (c: Pick<Company, "name">): boolean => !!c.name;
@@ -65,6 +109,7 @@ export const publicCompany = (c: Company) => ({
   colorAccent: c.colorAccent,
   supportEmail: c.supportEmail,
   supportPhone: c.supportPhone,
+  article: c.article,
   timezone: c.timezone,
   // "builtin": the screens show the logo they ship; "custom": GET /company/logo; "": no logo (the name is shown)
   logo: c.logo === BUILTIN_LOGO ? "builtin" : c.logo ? "custom" : ""
@@ -123,6 +168,11 @@ export const cleanCompanyInput = (body: any): Record<string, string> => {
     if (v && (v.length < 10 || v.length > 13)) throw new AppError("ERR_COMPANY_PHONE", 400);
     out[COMPANY_KEYS.supportPhone] = v;
   }
+  if (has("article")) {
+    const v = clean(b.article, 1).toLowerCase();
+    if (!["", "a", "o"].includes(v)) throw new AppError("ERR_COMPANY_ARTICLE", 400);
+    out[COMPANY_KEYS.article] = v;
+  }
   if (has("timezone")) {
     const v = clean(b.timezone, 64);
     if (!v || !isValidTz(v)) throw new AppError("ERR_INVALID_TIMEZONE", 400);
@@ -133,12 +183,13 @@ export const cleanCompanyInput = (body: any): Record<string, string> => {
 
 export const saveCompany = async (body: any): Promise<Company> => {
   const values = cleanCompanyInput(body);
+  if (body && typeof body.mecRules === "boolean") await setMecRules(body.mecRules);
   for (const [key, value] of Object.entries(values)) {
     // eslint-disable-next-line no-await-in-loop
     await setSetting(key, value);
   }
   if (values.appTimezone) setAppTz(values.appTimezone);
-  return readCompany();
+  return loadCompany();
 };
 
 // ------------------------------------------------------------------ the logo
@@ -160,13 +211,31 @@ export const saveCompanyLogo = async (buf: Buffer | undefined): Promise<void> =>
   fs.writeFileSync(path.join(PUBLIC_DIR, name), buf);
   const before = await getSetting(COMPANY_KEYS.logo, "");
   await setSetting(COMPANY_KEYS.logo, name);
+  await loadCompany();
   // the previous uploaded logo is removed (never the shipped one)
   if (before && before !== BUILTIN_LOGO && before !== name) fs.promises.unlink(path.join(PUBLIC_DIR, path.basename(before))).catch(() => undefined);
 };
 export const removeCompanyLogo = async (): Promise<void> => {
   const before = await getSetting(COMPANY_KEYS.logo, "");
   await setSetting(COMPANY_KEYS.logo, "");
+  await loadCompany();
   if (before && before !== BUILTIN_LOGO) fs.promises.unlink(path.join(PUBLIC_DIR, path.basename(before))).catch(() => undefined);
+};
+
+// the logo as bytes, for the e-mails and the pages that carry it inside (a PNG or JPEG: the mail apps do not all show SVG or WebP). The
+// shipped logo of the installation that existed before has its own PNG (assets/mail/logo.png).
+const MAIL_LOGO = path.join(__dirname, "..", "..", "assets", "mail", "logo.png");
+export const companyLogoBytes = (): { bytes: Buffer; type: string; ext: string } | null => {
+  const logo = snapshot.logo;
+  try {
+    if (logo === BUILTIN_LOGO) return { bytes: fs.readFileSync(MAIL_LOGO), type: "image/png", ext: "png" };
+    if (!logo) return null;
+    const ext = path.extname(logo).slice(1).toLowerCase();
+    if (ext !== "png" && ext !== "jpg") return null;
+    return { bytes: fs.readFileSync(path.join(PUBLIC_DIR, path.basename(logo))), type: ext === "jpg" ? "image/jpeg" : "image/png", ext };
+  } catch (e) {
+    return null;
+  }
 };
 
 // the file to serve at GET /company/logo (null: no logo)

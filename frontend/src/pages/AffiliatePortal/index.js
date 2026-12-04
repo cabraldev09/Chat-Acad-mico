@@ -7,8 +7,9 @@ import {
 } from "lucide-react";
 
 import { getBackendUrl } from "../../config";
-import logo from "../../assets/logo-cruzeiro-color.svg";
-import BrandStar from "../../components/BrandStar";
+import BrandLogo from "../../components/BrandLogo";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
+import BrandRings from "../../components/BrandRings";
 import { CopyButton } from "./shared";
 import PromoPanel, { Messages } from "./PromoPanel";
 import ArtLibrary from "./ArtLibrary";
@@ -177,6 +178,7 @@ const readHash = () => {
 };
 
 const AffiliatePortal = ({ match }) => {
+  const { company } = useCompany();
   const token = match.params.token;
   const [data, setData] = useState(null);
   const [state, setState] = useState("loading");
@@ -245,7 +247,7 @@ const AffiliatePortal = ({ match }) => {
       <div className="ca-root">
         <div className="ca-center">
           <div>
-            <BrandStar variant="emblem" size={92} float shine style={{ marginBottom: 10 }} />
+            <BrandRings size={96} tone="light" style={{ margin: "0 auto 14px" }} />
             <h1 className="ca-h2">{state === "invalid" ? "Este link não está disponível" : "Não conseguimos abrir agora"}</h1>
             <p className="ca-lead" style={{ margin: "12px auto" }}>
               {state === "invalid" ? "Ele pode ter sido trocado ou pausado. Peça um link novo ao seu consultor." : "Confira sua internet e tente de novo em instantes."}
@@ -576,8 +578,8 @@ const AffiliatePortal = ({ match }) => {
     <div className="ca-root">
       <header className="ca-top">
         <div className="ca-wrap">
-          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label="Cruzeiro do Sul Virtual, início">
-            <img src={logo} alt="Cruzeiro do Sul Virtual" draggable={false} />
+          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label={`${brandName(company)}, início`}>
+            <BrandLogo height={30} />
             <small>{String(data.title || "Central do Afiliado").toUpperCase()}</small>
           </button>
           <nav className="ca-nav" aria-label="Menu principal">

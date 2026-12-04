@@ -93,14 +93,17 @@ export const rereadNumber = async (whatsappId: number): Promise<number> => {
 };
 
 // the column of the enrollments the reading found (always to be confirmed by a person): right after "Matrícula em andamento"
-const confirmStage = async (): Promise<LeadStage> => {
-  const found = await LeadStage.findOne({ where: { name: CONFIRM_STAGE } });
+// (in the lead's funnel)
+const confirmStage = async (pipelineId?: number | null): Promise<LeadStage> => {
+  const { stagesOf, defaultPipelineId } = await import("../CrmServices/Pipelines");
+  const scope = await stagesOf(pipelineId);
+  const found = await LeadStage.findOne({ where: { [Op.and]: [scope, { name: CONFIRM_STAGE }] } as any });
   if (found) return found;
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
+  const stages = await LeadStage.findAll({ where: scope, order: [["position", "ASC"]] });
   const after = stages.find(s => /matr[ií]cula em andamento/i.test(s.name)) || stages.filter(s => s.type === "open").pop();
   const position = after ? after.position + 1 : stages.length + 1;
-  await LeadStage.increment("position", { by: 1, where: { position: { [Op.gte]: position } } as any });
-  return LeadStage.create({ name: CONFIRM_STAGE, type: "open", color: "#0f766e", position } as any);
+  await LeadStage.increment("position", { by: 1, where: { [Op.and]: [scope, { position: { [Op.gte]: position } }] } as any });
+  return LeadStage.create({ name: CONFIRM_STAGE, type: "open", color: "#0f766e", position, pipelineId: Number(pipelineId) || (await defaultPipelineId()) } as any);
 };
 
 export interface ImportOutcome { action: "nao_lead" | "andamento" | "confirmar" | "recuperar" | "nada"; leadId: number | null }
@@ -210,7 +213,7 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
   if (answer.situation === "em_andamento") {
     // the column of the stage; a funnel with no column for it uses the nearest one before it (never a later one). No stage (nobody of the
     // team ever answered): the lead stays where it is
-    const map = await effectiveMap();
+    const map = await effectiveMap(lead.pipelineId);
     const key = answer.stage ? nearestStageKey(answer.stage, k => !!map[k as keyof typeof map]) : null;
     const to = key ? await LeadStage.findByPk(map[key]!) : null;
     // only forward (a stage the consultant already passed is kept); a lead in a column of a situation ("Sem resposta", "Follow-up") that the
@@ -247,7 +250,7 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
       if (hit) suggested.poloId = hit.id;
     }
     await lead.update(suggested);
-    const stage = await confirmStage();
+    const stage = await confirmStage(lead.pipelineId);
     if (!current || current.id !== stage.id) await changeStage(lead.id, stage.id, null).catch(() => undefined);
     await addActivity(lead.id, null, "system", rgm
       ? `A leitura do WhatsApp indica que a matrícula foi feita. RGM sugerido pela conversa: ${rgm}. Confirme na tela de matrícula, com o comprovante.`
@@ -263,10 +266,10 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
   // stopped answering, or gave up: the column of the funnel (and the reason of the loss)
   const reason = lostReasonFor(answer.objection, answer.situation);
   if (answer.situation === "sem_resposta") {
-    const target = await resolveStage("no_response");
+    const target = await resolveStage("no_response", lead.pipelineId);
     if (target && (!current || current.id !== target)) await changeStage(lead.id, target, null).catch(() => undefined);
   } else {
-    const target = await resolveStage("no_interest");
+    const target = await resolveStage("no_interest", lead.pipelineId);
     if (target && (!current || current.id !== target)) await changeStage(lead.id, target, null, { lostReason: reason, lostNote: answer.reason || undefined }).catch(() => undefined);
   }
   return { action: "recuperar", leadId: lead.id };
@@ -285,7 +288,8 @@ export const undoReadingTraces = async (lead: Lead): Promise<void> => {
   if (Object.keys(patch).length) await lead.update(patch);
   const stage = await LeadStage.findByPk(lead.stageId);
   if (stage && stage.name === CONFIRM_STAGE) {
-    const first = await LeadStage.findOne({ where: { type: "open", id: { [Op.ne]: stage.id } } as any, order: [["position", "ASC"]] });
+    const { openStagesOf } = await import("../CrmServices/Pipelines");
+    const first = (await openStagesOf(lead.pipelineId, stage.id))[0];
     if (first) {
       const { changeStage } = await import("../CrmServices/LeadCore");
       await changeStage(lead.id, first.id, null).catch(err => logger.warn(`Leitura: etapa do lead ${lead.id}: ${err}`));

@@ -1,5 +1,5 @@
 import { AuthContext } from "../../context/Auth/AuthContext";
-import React, { useState, useCallback, useContext, useEffect, useRef } from "react";
+import React, { useState, useCallback, useContext, useEffect } from "react";
 import openSocket from "../../services/socket-io";
 import ChannelIcon from "../../components/ChannelIcon";
 import { toast } from "react-toastify";
@@ -48,7 +48,7 @@ import QrcodeModal from "../../components/QrcodeModal";
 import { i18n } from "../../translate/i18n";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import toastError from "../../errors/toastError";
-import { canOperateRetention, isManager, isOwnQrNumber } from "../../utils/access";
+import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles(theme => ({
 	tiles: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", padding: theme.spacing(0, 2, 1.5) },
@@ -114,14 +114,21 @@ const CustomToolTip = ({ title, content, children }) => {
 };
 
 // the report of the last full copy of a QR number (saved by the server): "Trazidas 312 de 312 conversas do celular"
-const copyReportOf = (whatsApp) => {
+export const copyReportOf = (whatsApp) => {
 	let r = null;
 	try { r = whatsApp && whatsApp.historyReport ? JSON.parse(whatsApp.historyReport) : null; } catch (_) { r = null; }
 	if (!r || r.considered === undefined) return null;
 	const all = r.chats >= r.considered;
-	const why = [r.empty ? `${r.empty} sem mensagem` : "", r.failed ? `${r.failed} com erro` : ""].filter(Boolean).join(", ");
+	const why = [
+		r.empty ? `${r.empty} sem mensagem` : "",
+		r.old ? `${r.old} mais antigas que ${r.days || 90} dias` : "",
+		r.failed ? `${r.failed} com erro` : "",
+	].filter(Boolean).join(", ");
+	// the warning color only when something failed or the numbers do not add up (left out on purpose is not an error)
+	const explained = r.chats + (r.empty || 0) + (r.old || 0) >= r.considered;
 	return {
 		all,
+		alert: !!r.failed || !explained,
 		text: all ? `Trazidas ${r.chats} de ${r.considered} conversas do celular` : `Trazidas ${r.chats} de ${r.considered} conversas do celular${why ? `: ${why}` : ""}`,
 		when: r.finishedAt ? new Date(r.finishedAt).toLocaleString("pt-BR") : null,
 	};
@@ -220,15 +227,15 @@ const Connections = () => {
 			toastError(err);
 		}
 	};
-	// ESP-016: what each QR number brings from the phone is chosen for that number (only new messages, or 7/30/90 days; the AI reads it or not).
+	// ESP-016: what each QR number brings from the phone is chosen for that number (only new messages, 30 or 90 days or all; the AI reads it or not).
 	// The management (and the owner, for the first choice) chooses in the dialog; the owner of a number already chosen copies again with the same choice.
 	const [histDialog, setHistDialog] = useState({ open: false, whatsApp: null });
 	const handleCopyHistory = async whatsApp => {
-		if (isAdmin || !whatsApp.historyMode) {
+		if (isAdmin) {
 			setHistDialog({ open: true, whatsApp });
 			return;
 		}
-		if (whatsApp.historyMode !== "days") {
+		if (whatsApp.historyMode === "none") {
 			toast.info("Este número traz só mensagens novas. Para trazer o histórico, peça à gestão para mudar a escolha.");
 			return;
 		}
@@ -240,15 +247,7 @@ const Connections = () => {
 			toastError(err);
 		}
 	};
-	// a QR number that connected with no choice yet: the question comes by itself, once per page (nothing old is copied until it is answered)
-	const asked = useRef(new Set());
-	useEffect(() => {
-		if (histDialog.open) return;
-		const pending = (whatsApps || []).find(w => (!w.channel || w.channel === "whatsapp") && w.status === "CONNECTED" && !w.historyMode && canManage(w) && !asked.current.has(w.id));
-		if (!pending) return;
-		asked.current.add(pending.id);
-		setHistDialog({ open: true, whatsApp: pending });
-	}, [whatsApps, histDialog.open]); // eslint-disable-line react-hooks/exhaustive-deps
+	// no question on connecting: a number with no choice copies the last 30 days by itself (decision of the owner, 04/12)
 	const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
 	const [qrModalOpen, setQrModalOpen] = useState(false);
 	const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
@@ -411,12 +410,12 @@ const Connections = () => {
 					</>
 				)}
 				{(!whatsApp.channel || whatsApp.channel === "whatsapp") && (
-					<Typography variant="caption" display="block" style={{ margin: "2px 0 2px", color: whatsApp.historyMode ? undefined : "#b45309" }}>
+					<Typography variant="caption" display="block" style={{ margin: "2px 0 2px" }}>
 						Histórico: {historyChoiceText(whatsApp)}
 					</Typography>
 				)}
 				{(!whatsApp.channel || whatsApp.channel === "whatsapp") && copyReportOf(whatsApp) && !copying[whatsApp.id] && (
-					<Typography variant="caption" display="block" style={{ margin: "2px 0 6px", color: copyReportOf(whatsApp).all ? undefined : "#b45309" }}
+					<Typography variant="caption" display="block" style={{ margin: "2px 0 6px", color: copyReportOf(whatsApp).alert ? "#b45309" : undefined }}
 						title={copyReportOf(whatsApp).when ? `Última cópia: ${copyReportOf(whatsApp).when}` : undefined}>
 						{copyReportOf(whatsApp).text}
 					</Typography>
@@ -550,7 +549,7 @@ const Connections = () => {
 			<InstagramDialog
 				open={igDialog.open}
 				whatsApp={igDialog.whatsApp}
-				canConfigure={isAdmin}
+				canConfigure={isStrictAdmin(user)}
 				onClose={() => setIgDialog({ open: false, whatsApp: null })}
 			/>
 			<WhatsAppModal

@@ -1,0 +1,26 @@
+/* the ring: a quiet track and an arc in the company color that runs (rotation) and breathes (length) at once */
+.bl-ring { display: block; flex: none; animation: bl-turn 1.1s linear infinite; }
+.bl-track { fill: none; stroke: var(--company-brand, #0B4279); stroke-opacity: .14; stroke-width: 4.5; }
+.bl-arc { fill: none; stroke: var(--company-brand, #0B4279); stroke-width: 4.5; stroke-linecap: round;
+  stroke-dasharray: 90 126; stroke-dashoffset: 0; transform-origin: 24px 24px; animation: bl-breathe 1.6s ease-in-out infinite; }
+@keyframes bl-turn { to { transform: rotate(360deg); } }
+@keyframes bl-breathe {
+  0% { stroke-dasharray: 8 126; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 80 126; stroke-dashoffset: -22; }
+  100% { stroke-dasharray: 8 126; stroke-dashoffset: -118; }
+}
+:root[data-theme="dark"] .bl-track { stroke: #93c5fd; stroke-opacity: .16; }
+:root[data-theme="dark"] .bl-arc { stroke: #60a5fa; }
+@media (prefers-reduced-motion: reduce) {
+  .bl-ring { animation: none; }
+  .bl-arc { animation: bl-dim 1.6s ease-in-out infinite; stroke-dasharray: 60 126; }
+  @keyframes bl-dim { 50% { stroke-opacity: .45; } }
+}
+
+.bl-inline { display: inline-flex; vertical-align: middle; }
+.bl-block { display: flex; align-items: center; justify-content: center; padding: 28px 0; width: 100%; }
+/* the whole screen: the background of the app (no black curtain), the ring in the middle, after a short moment so a fast load never blinks */
+.bl-screen { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center; justify-content: center;
+  background: #f0f2f5; animation: bl-show .2s ease-out .15s both; }
+:root[data-theme="dark"] .bl-screen { background: #111212; }
+@keyframes bl-show { from { opacity: 0; } to { opacity: 1; } }

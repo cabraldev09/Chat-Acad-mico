@@ -3,6 +3,7 @@ import { forwardBodyOf } from "./ForwardBody";
 import { bodyOfMedia } from "../../helpers/MediaLabel";
 import { Op } from "sequelize";
 import { fire } from "../../helpers/Fire";
+import { isFreshReaction } from "../../helpers/ReactionFreshness";
 import { chatIdOf } from "../../helpers/ChatId";
 import { previewOf } from "../../helpers/MessagePreview";
 import Contact from "../../models/Contact";
@@ -68,7 +69,7 @@ export const toggleStar = async (id: string, starred: boolean): Promise<Message>
 
 // Stores one reaction per sender (an empty emoji removes it). `sender` is the
 // WhatsApp id of the person, or "me" for the agent.
-export const applyReaction = async (id: string, emoji: string, fromMe: boolean, sender: string, shownName: string | null = null): Promise<Message | null> => {
+export const applyReaction = async (id: string, emoji: string, fromMe: boolean, sender: string, shownName: string | null = null, at: Date | null = null): Promise<Message | null> => {
   const message = await loadFull(id);
   if (!message) return null;
   // my own reaction comes back from WhatsApp with my phone id: it is the same person as "me", never a second reaction
@@ -82,7 +83,8 @@ export const applyReaction = async (id: string, emoji: string, fromMe: boolean, 
   broadcast(message);
 
   // somebody reacted to a message: the list says so ("Reagiu com ❤️ a “texto”") without opening the conversation
-  if (emoji && !fromMe && message.ticket) {
+  // a reaction replayed from the history (connecting a number) is saved on the message but leaves the list alone
+  if (emoji && !fromMe && message.ticket && isFreshReaction(at)) {
     fire("message.reaction", { ticketId: message.ticket.id, contactId: message.ticket.contactId, emoji });
     await announceReaction(message, emoji, sender, shownName);
   }
@@ -176,6 +178,8 @@ export const reactToMessage = async (id: string, emoji: string): Promise<Message
 export const forwardMessage = async (req: Request, id: string, ticketIds: number[]): Promise<number> => {
   const message = await Message.findByPk(id);
   if (!message || message.isDeleted) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  // ESP-021 R-02: a slip is never forwarded to another conversation, by anyone
+  if (message.financeBilletId) throw new AppError("ERR_BILLET_NO_FORWARD", 403);
   const ids = [...new Set(ticketIds.map(Number))].filter(Boolean).slice(0, 10);
   if (!ids.length) throw new AppError("ERR_FORWARD_NO_TARGET", 400);
 
@@ -260,6 +264,7 @@ export const forwardBatch = async (req: Request, messageIds: string[], ticketIds
   // keep the order the person selected them in
   const ordered = mids.map(id => byId.get(id)).filter((m): m is Message => !!m && !m.isDeleted);
   if (!ordered.length) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
+  if (ordered.some(m => m.financeBilletId)) throw new AppError("ERR_BILLET_NO_FORWARD", 403);
   ordered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   // the person must be allowed to read where the messages come from
   const sources = new Map<number, Ticket>();
@@ -448,6 +453,8 @@ export const loadMessageMedia = async (id: string): Promise<Message> => {
   const message = await loadFull(id);
   if (!message) throw new AppError("ERR_NO_MESSAGE_FOUND", 404);
   if (message.getDataValue("mediaUrl")) return message;
+  // ESP-021 C-01: the file of a slip is never brought from the phone into the public folder (it opens only by the route of the Billet)
+  if (message.financeBilletId) throw new AppError("ERR_BILLET_MEDIA_ROUTE", 403);
   // the retention policy deleted this file on purpose: it is not brought back from the phone
   if (message.mediaPurgedAt || message.bodyPurgedAt) throw new AppError("ERR_MEDIA_PURGED", 410);
   const { ticket } = message;

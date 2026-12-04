@@ -47,7 +47,8 @@ export const ymdOf = (d: Date): string => localDay(d).ymd;
 export const todayLine = (now: Date = new Date()): string => {
   const weekday = new Intl.DateTimeFormat("pt-BR", { timeZone: getAppTz(), weekday: "long" }).format(now);
   const [y, m, d] = localDay(now).ymd.split("-");
-  return `Hoje é ${weekday}, ${d}/${m}/${y} (fuso de Porto Velho). Datas sempre como AAAA-MM-DD.`;
+  // "fuso de Porto Velho", "fuso de Sao Paulo": the city of the time zone of the company
+  return `Hoje é ${weekday}, ${d}/${m}/${y} (fuso de ${String(getAppTz().split("/").pop() || "").replace(/_/g, " ")}). Datas sempre como AAAA-MM-DD.`;
 };
 
 const NINE = 9 * 60 * 60000;

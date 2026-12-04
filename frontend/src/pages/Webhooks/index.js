@@ -35,6 +35,7 @@ import api from "../../services/api";
 import { getBackendUrl } from "../../config";
 import { publicApiBase } from "../../utils/publicApiBase";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   wrap: { display: "flex", flexDirection: "column", flex: 1, overflowY: "auto", overflowX: "hidden", gap: theme.spacing(2) },
@@ -150,7 +151,7 @@ const ApiTokens = () => {
           Não foi possível carregar os tokens. <Button size="small" onClick={load}>Tentar de novo</Button>
         </Typography>
       ) : tokens === null ? (
-        <Typography variant="body2" color="textSecondary" style={{ marginTop: 12 }}>Carregando…</Typography>
+        <BrandLoader size={28} />
       ) : !tokens.length ? (
         <Typography variant="body2" color="textSecondary" style={{ marginTop: 12 }}>Nenhum token criado.</Typography>
       ) : (
@@ -363,9 +364,21 @@ const Webhooks = () => {
                     ? `${format(parseISO(r.lastAt), "dd/MM HH:mm")} · ${r.lastError ? `erro (${r.lastError})` : `HTTP ${r.lastStatus}`}`
                     : "—",
               },
-              { header: "Ativo", render: (r) => (r.active ? "Sim" : "Não") },
+              {
+                header: "Ativo",
+                render: (r) => (r.active && r.pausedUntil && new Date(r.pausedUntil) > new Date()
+                  ? <span style={{ color: "#b45309", fontWeight: 600 }} title={`Falhou ${r.failStreak} vezes seguidas: as entregas esperam e ele volta sozinho.`}>Pausado até {format(parseISO(r.pausedUntil), "HH:mm")}</span>
+                  : r.active ? "Sim" : "Não"),
+              },
             ]}
             rowActions={(r, reload) => (
+              <>
+              {r.pausedUntil && new Date(r.pausedUntil) > new Date() && (
+                <Button size="small" style={{ textTransform: "none" }} onClick={async () => {
+                  try { await api.post(`/webhooks-config/${r.id}/resume`); toast.success("Webhook retomado: as entregas que esperavam saem agora."); } catch (err) { toastError(err); }
+                  reload();
+                }}>Retomar agora</Button>
+              )}
               <IconButton
                 size="small"
                 title="Enviar evento de teste"
@@ -381,6 +394,7 @@ const Webhooks = () => {
               >
                 <PlayArrow />
               </IconButton>
+              </>
             )}
           />
         </div>

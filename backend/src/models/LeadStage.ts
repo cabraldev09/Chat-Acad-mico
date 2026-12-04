@@ -14,6 +14,7 @@ import {
   BelongsToMany,
   HasMany
 } from "sequelize-typescript";
+import Pipeline from "./Pipeline";
 
 @Table
 class LeadStage extends Model<LeadStage> {
@@ -38,6 +39,19 @@ class LeadStage extends Model<LeadStage> {
   @Default(0)
   @Column
   position: number;
+
+  // the funnel this column belongs to (null = the default funnel)
+  @ForeignKey(() => Pipeline)
+  @Column(DataType.INTEGER)
+  pipelineId: number | null;
+
+  // what to do in this column (shown on the board, on the lead and to the commercial AI)
+  @Column(DataType.TEXT)
+  guide: string | null;
+
+  // days a lead of this column may go without contact before it shows as cooling down (null = 3, 0 = never)
+  @Column(DataType.INTEGER)
+  staleDays: number | null;
 
   @CreatedAt
   createdAt: Date;

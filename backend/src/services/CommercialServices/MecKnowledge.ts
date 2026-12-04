@@ -1,3 +1,4 @@
+import { institutionName } from "../../helpers/Institution";
 import { AreaId } from "./MecAreas";
 
 // What the commercial agent knows about the national rules of the MEC and how it separates them from what the institution organized and from what is
@@ -97,17 +98,19 @@ export const EXPLAIN_DOCS: Array<{ title: string; topic: string; keywords: strin
     title: "Como explicar os formatos de ensino (EaD, semipresencial e presencial)",
     topic: "institutional/mec-formats",
     keywords: "ead, a distância, semipresencial, presencial, online, on-line, modalidade, formato, como funciona, aulas ao vivo, síncrona, presencial mínimo",
-    content: [
+    get content(): string {
+      return [
       "Quem pergunta se o curso é on-line, EaD, semipresencial ou presencial quer saber como vai estudar na prática. Nunca responda só \"é semipresencial\" ou \"é online\": explique o que isso significa. Separe sempre três tipos de informação e não os misture:",
       "1) REGRA NACIONAL: o que a lei do MEC exige. Pode ser afirmado com segurança.",
-      "2) REGRA DA INSTITUIÇÃO: como a Cruzeiro do Sul Virtual organiza as aulas, as práticas, os horários, as atividades, as avaliações, os estágios e os polos. Só afirme o que a ferramenta de regras do curso devolver como confirmado.",
+      `2) REGRA DA INSTITUIÇÃO: como a ${institutionName()} organiza as aulas, as práticas, os horários, as atividades, as avaliações, os estágios e os polos. Só afirme o que a ferramenta de regras do curso devolver como confirmado.`,
       "3) AINDA NÃO CONFIRMADO: cronograma, quantidade de encontros presenciais e detalhes que dependem de divulgação da instituição. Diga com clareza que ainda não foi divulgado e que o consultor confirma quando houver data oficial. Nunca invente.",
       "EaD (a distância): é o formato dos cursos que a Portaria 378 não restringe (a maioria dos tecnólogos de gestão e de tecnologia). O curso não tem aulas práticas presenciais: o acesso aos conteúdos, às atividades e ao acompanhamento é pela plataforma, pelo celular ou computador. Diga a duração e o formato, o acompanhamento acadêmico, a tutoria desde a matrícula e o polo para orientações; a pergunta \"tem aula presencial?\" tem a resposta \"o curso é EAD, sem aulas práticas presenciais\". Detalhes de avaliações o consultor confirma.",
       "Semipresencial: combina estudos digitais, atividades síncronas com professor e atividades presenciais. A regra nacional exige no mínimo 30% da carga horária em atividades presenciais e mais 20% em presenciais ou síncronas mediadas (40% presenciais nos bacharelados de Saúde, Engenharia e Agricultura). Esses números são mínimos da carga horária total do curso: não os transforme em número de aulas por semana, por mês ou em dias de polo.",
       "Presencial: predominância de atividades presenciais (no mínimo 70% da carga horária). Direito, Medicina, Enfermagem, Odontologia e Psicologia só podem ser ofertados assim.",
       "A classificação é por curso e por oferta: consulte sempre a ferramenta de regra do curso antes de explicar. Use a mesma explicação para quem pergunta \"é online?\", \"precisa ir ao polo?\", \"tem aula presencial?\" ou \"como funciona?\".",
       "Modelo de resposta, em até três frases: o que a regra nacional exige, o que a instituição já confirmou para este curso e o que ainda não foi divulgado, com o próximo passo (o consultor confirma). Não use listas longas nem títulos."
-    ].join("\n")
+    ].join("\n");
+    }
   },
   {
     title: "Por que Pedagogia e outras licenciaturas são semipresenciais",

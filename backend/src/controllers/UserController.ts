@@ -73,7 +73,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   await assertMayManage(req, { role, profile });
   await assertMayChangeAccount(Number(req.user.id), null, email);
 
-  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone });
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone, actorEmail: actor?.email || "" });
 
   notify(user.email, staffWelcomeMail(user.name, ROLE_LABEL[String(role || "")] || "Equipe", user.email, `${frontBase()}/login`), "staff welcome");
 
@@ -125,7 +126,8 @@ export const update = async (
   if (userData && typeof userData === "object") delete userData.currentPassword;
   // the owner of the resale (RESELLER_OWNER_EMAILS): their account is theirs to change, and their e-mail goes on no other account
   await assertMayChangeAccount(Number(req.user.id), target, userData?.email);
-  const user = await UpdateUserService({ userData, userId });
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await UpdateUserService({ userData, userId, actorEmail: actor?.email || "" });
 
   const io = getIO();
   io.emit("user", {
@@ -147,7 +149,8 @@ export const remove = async (
   await assertMayManage(req, {}, target);
   await assertMayChangeAccount(Number(req.user.id), target);
 
-  await DeleteUserService(userId);
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  await DeleteUserService(userId, actor?.email || "");
 
   const io = getIO();
   io.emit("user", {
