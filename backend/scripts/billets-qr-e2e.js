@@ -112,7 +112,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
     const dono = (await http.post("/auth/login", { email: "dono@x.com", password: "admin" })).data.token;
     const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
     const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
-    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    // while there are approvers of the slips, only an approver sets the e-mail of the system (G-01, R-1)
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(dono));
     let r = await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(admin));
     assert(r.status === 200, `area on: ${show(r)}`);
     // every day, all day (the window itself is proved by the unit tests with a simulated clock)

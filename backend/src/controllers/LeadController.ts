@@ -9,7 +9,7 @@ import { fire } from "../helpers/Fire";
 import { Request, Response } from "express";
 import { getBusinessConfig, normalizeBusiness, resetBusinessCache, businessMinutes, standardWeek } from "../helpers/BusinessTime";
 import { dayBounds, shiftDays } from "../helpers/AppTime";
-import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, reqRole, crmPolosOf, poloSql } from "../middleware/scope";
+import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, reqRole, crmPolosOf, poloSql, tutorPoloIdsOf } from "../middleware/scope";
 import { redactQueueLead } from "../helpers/LeadQueue";
 import claimLead from "../services/CrmServices/ClaimLead";
 import { portable, nowSql, nowMinus, diffMinutes, diffHours, dayOf, countIf } from "../helpers/sqlDialect";
@@ -1361,8 +1361,11 @@ export const enroll = async (req: Request, res: Response): Promise<Response> => 
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   if (!req.body.poloId) throw new AppError("ERR_FIELD_REQUIRED_poloId");
   const { default: enrollLead } = await import("../services/CrmServices/EnrollLead");
+  // the coordination enrolls only into its polos and with a tutor of their team (the administration and the consultants: as before)
+  const coordPolos = await crmPolosOf(req);
   const result: any = await enrollLead(lead, uid(req), {
       poloId: Number(req.body.poloId),
+      limit: coordPolos ? { polos: coordPolos, coordination: true } : null,
       tutorId: req.body.tutorId,
       note: req.body.note,
       fee: req.body.fee,
@@ -1421,7 +1424,10 @@ export const editOnboarding = async (req: Request, res: Response): Promise<Respo
   const b = req.body || {};
   const status = ["pending", "started", "done"].includes(b.status) ? b.status : undefined;
   const tutorId = b.tutorId === "auto" ? "auto" : b.tutorId === null ? null : b.tutorId ? Number(b.tutorId) : undefined;
-  return res.json(await edit(lead, uid(req), { status, tutorId, poloId: b.poloId ? Number(b.poloId) : undefined }));
+  // only the administration moves a student to any polo; the coordination (with a tutor of its team) and the tutor, only among their polos
+  const role = reqRole(req);
+  const limit = role === "admin" ? null : role === "coordenacao" ? { polos: (await crmPolosOf(req)) || [], coordination: true } : { polos: await tutorPoloIdsOf(uid(req)), coordination: false };
+  return res.json(await edit(lead, uid(req), { status, tutorId, poloId: b.poloId ? Number(b.poloId) : undefined }, limit));
 };
 
 // The access of the student: what the tutor informs (the academic e-mail the institution created) and what goes to the student by the tutor's WhatsApp.
