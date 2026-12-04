@@ -60,8 +60,10 @@ export interface ChannelAdapter {
   sendTemplate?(
     whatsapp: Whatsapp,
     contact: Contact,
-    template: { name: string; language: string; params: string[] }
+    template: { name: string; language: string; params: string[]; header?: { type: "document"; mediaId: string; filename: string } }
   ): Promise<{ id: string }>;
+  // ESP-021, 3A: uploads a file to the Meta and gives back its id (the PDF of a slip, sent later in the header of a template)
+  uploadMedia?(whatsapp: Whatsapp, media: OutboundMedia): Promise<string>;
 }
 
 export const getConfig = (whatsapp: Whatsapp): Record<string, any> => {

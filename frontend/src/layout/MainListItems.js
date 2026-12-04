@@ -38,6 +38,7 @@ import LibraryIcon from "lucide-react/dist/esm/icons/library";
 import BookOpenCheckIcon from "lucide-react/dist/esm/icons/book-open-check";
 import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
+import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 
 import api from "../services/api";
 import openSocket from "../services/socket-io";
@@ -270,6 +271,14 @@ const MainListItems = (props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
 
+  // Boletos (ESP-021): only when the area is on and the person reads it (administrator, coordination, approver); 404 or 403 hide it
+  const [billetsArea, setBilletsArea] = useState(false);
+  useEffect(() => {
+    if (!user || !user.id || !(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
+    api.get("/billets").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user && user.id]);
+
   // answers the team gave that the owner has not reviewed yet
   useEffect(() => {
     if (!isManager(user)) return undefined;
@@ -396,6 +405,9 @@ const MainListItems = (props) => {
       )}
       {canOperateRetention(user) && (
         <ListItemLink to="/crm/retencao" primary="Retenção" icon={<HeartPulseIcon className="ico" />} collapsed={collapsed} />
+      )}
+      {billetsArea && (
+        <ListItemLink to="/boletos" primary="Boletos" icon={<BanknoteIcon className="ico" />} collapsed={collapsed} />
       )}
       {(isManager(user) || ["tutor", "academico"].includes(user.role)) && (
         <>
