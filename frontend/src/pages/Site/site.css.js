@@ -396,6 +396,16 @@ const css = `
 @keyframes sl-g5{0%,56%{opacity:0;transform:translateY(10px)}62%,88%{opacity:1;transform:none}95%,100%{opacity:0}}
 @media(max-width:860px){.sl-dif-head{grid-template-columns:1fr;gap:28px}.sl-seal{width:124px;height:124px}.sl-dif-row{grid-template-columns:1fr;gap:30px;margin-top:72px}.sl-dif-row.rev .sl-dif-txt{order:0}}
 @media(max-width:640px){.sl-ribbons{height:112px;margin:-60px 0 24px}.sl-ribbon{padding:12px 0}.sl-dsc{padding:20px;min-height:0;border-radius:22px}.sl-split{margin-left:22%;margin-right:22%}.sl-acct{padding:12px;font-size:12.5px}.sl-paid{right:12px;bottom:10px}.sl-barcode{max-width:110px}.sl-proj-g{height:170px}}
+
+/* Quem usa (sections/Proof.js): only with real, authorized content */
+.sl-proof-logos{list-style:none;margin:40px auto 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:20px 44px;max-width:980px}
+.sl-proof-logos img{display:block;height:44px;width:auto;max-width:180px;object-fit:contain;filter:grayscale(1);opacity:.75;transition:filter .3s,opacity .3s}
+.sl-proof-logos li:hover img{filter:none;opacity:1}
+.sl-proof-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px;margin-top:44px}
+.sl-proof-card{margin:0;border-radius:22px;padding:28px;background:#fff;border:1px solid #e4e9f0;display:flex;flex-direction:column;gap:20px}
+.sl-proof-card blockquote{margin:0;font-size:17px;line-height:1.6;color:#1b2a3d}
+.sl-proof-card figcaption{display:flex;flex-direction:column;gap:2px;margin-top:auto;font-size:14px;color:#4a5b70}
+.sl-proof-card figcaption b{color:#0b1b2e;font-size:15px}
 `;
 
 export default css;

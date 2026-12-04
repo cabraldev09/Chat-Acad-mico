@@ -51,6 +51,16 @@ describe("página pública de vendas (/site)", () => {
     expect(faq.some((q) => /quanto o aluno vai pagar/i.test(q))).toBe(true);
   });
 
+  it("a galeria mostra a tela real da proposta, com dados de exemplo", () => {
+    const { container } = page();
+    const tabs = [...container.querySelectorAll("#produto [role=tab]")].map((t) => t.textContent);
+    expect(tabs[1]).toMatch(/^Proposta/);
+    const img = [...container.querySelectorAll("#produto img")].find((i) => /proposta/i.test(i.getAttribute("alt")));
+    expect(img).toBeTruthy();
+    fireEvent.click(container.querySelectorAll("#produto [role=tab]")[1]);
+    expect(container.querySelector("#produto .sl-gal-cap").textContent).toMatch(/dados de exemplo/i);
+  });
+
   it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem a palavra riscada", () => {
     const { container } = page();
     const dif = container.querySelector("#diferenciais");

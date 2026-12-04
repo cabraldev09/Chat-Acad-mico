@@ -8,6 +8,7 @@ import { SITE_META } from "./meta";
 import { Count, reduced, useReveal } from "./motion";
 import Hero from "./sections/Hero";
 import Differentials from "./sections/Differentials";
+import Proof from "./sections/Proof";
 import ForWho from "./sections/ForWho";
 import Modules from "./sections/Modules";
 import How from "./sections/How";
@@ -43,6 +44,7 @@ const Landing = () => {
       <main className={`sl ${reduced() ? "sl-still" : ""}`}>
         <Hero />
         <Differentials />
+        <Proof />
         <ForWho />
         <Modules />
         <How />
