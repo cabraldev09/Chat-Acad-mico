@@ -1,12 +1,15 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { approved, isCurrentMainSha, mergedPullFor, sameTree } = require('./check-ci');
-const required = ['verificar', 'api-ponta-a-ponta (canais e conversas)', 'api-ponta-a-ponta (responsabilidade pela conversa)', 'api-ponta-a-ponta (estatísticas e gestão comercial)', 'api-ponta-a-ponta (fila comum e carteira)', 'telas'];
+const required = ['verificar', 'api-ponta-a-ponta (canais e conversas)', 'api-ponta-a-ponta (responsabilidade pela conversa)', 'api-ponta-a-ponta (estatísticas e gestão comercial)', 'api-ponta-a-ponta (fila comum e carteira)', 'api-ponta-a-ponta (instalação nova e empresa)', 'api-ponta-a-ponta (boletos dos alunos)', 'telas'];
 const good = name => ({ name, status: 'completed', conclusion: 'success' });
 test('deploy waits for build/unit and integration jobs', () => {
   assert.equal(approved([]), false);
   assert.equal(approved([good('verificar')]), false);
   assert.equal(approved(required.map(good)), true);
+  // the jobs of the new installation and of the slips are required too (auditoria #316)
+  assert.equal(approved(required.filter(n => n !== 'api-ponta-a-ponta (boletos dos alunos)').map(good)), false);
+  assert.equal(approved(required.filter(n => n !== 'api-ponta-a-ponta (instalação nova e empresa)').map(good)), false);
   assert.equal(approved([good('verificar'), { name: required[1], status: 'completed', conclusion: 'failure' }]), false);
   assert.equal(approved([good('verificar'), { name: required[1], status: 'in_progress' }]), false);
 });

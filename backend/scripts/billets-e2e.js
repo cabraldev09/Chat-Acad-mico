@@ -189,8 +189,10 @@ let backend;
     ]);
     const countOf = table => psql(DB, `SELECT COUNT(*) FROM "${table}"`);
     await test("o código SIAA de cada polo: só o administrador, só dígitos, sem repetir; sem ele a relação não entra", async () => {
+      // a polo without the code cannot be selected, so its relation never enters; the refusal writes nothing (not even an empty cycle)
       let r = await http.post(`${cycleA}/statuses`, relA, as(admin));
-      assert(r.status === 409 && r.data.error === "ERR_BILLET_POLO_NO_SIAA_CODE", `without a code: ${show(r)}`);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `without a code: ${show(r)}`);
+      assert(countOf("BilletCycles") === "0", "a refused import made a cycle");
       assert((await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893" } }, as(coord.token))).status === 403, "the coordination sets a code");
       r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "18a3" } }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_CODE", `letters: ${show(r)}`);
@@ -223,6 +225,7 @@ let backend;
       r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `batch not selected: ${show(r)}`);
       assert(before === `${countOf("Students")}|${countOf("BilletImports")}|${countOf("Billets")}`, "a polo not selected wrote something");
+      assert(countOf("BilletCycles") === "0", "a refused call made an empty cycle (auditoria final #316, item 2)");
       assert(tmpFiles().length === 0, `uploads left in the temporary folder: ${tmpFiles().join(", ")}`);
       // the polo without the code of the SIAA cannot be selected; an unknown polo neither; nothing is written
       r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloC] }, as(admin));
@@ -596,6 +599,32 @@ let backend;
       r = await http.get(`/billets/months/${month}/polos`, as(admin));
       assert(r.data.polos.find(p => p.id === more[0]).imported && !r.data.polos.find(p => p.id === more[1]).imported, `imported marks: ${show(r)}`);
       psql(DB, `UPDATE "Polos" SET active = false WHERE id IN (${more.join(",")}, ${poloC})`);
+    });
+
+    await test("semestre do ciclo: janeiro vem como /1 e o administrador ajusta para o semestre anterior enquanto não há relação", async () => {
+      const month = "2027-01";
+      assert((await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA] }, as(admin))).status === 200, "select");
+      const url = `/billets/cycles/${month}/${poloA}`;
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === poloA).term === "2027/1" && r.data.polos.find(p => p.id === poloA).termLocked === false, `default: ${show(r)}`);
+      const rel = term => ({ ...relation("1893", [row(4, "10010001", NAMES[0], "", "", "0", "Em Curso")], `jan-${term}`), term });
+      // the relation of the semester before is refused until the administrator adjusts the cycle
+      r = await http.post(`${url}/statuses`, rel("2026/2"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM_CYCLE" && r.data.data.expected === "2027/1", `before the adjustment: ${show(r)}`);
+      assert((await http.put(`${url}/term`, { term: "2026/2" }, as(coord.token))).status === 403, "the coordination adjusts the semester");
+      r = await http.put(`${url}/term`, { term: "2025/2" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_TERM_RANGE", `far semester: ${show(r)}`);
+      r = await http.put(`${url}/term`, { term: "2026/2" }, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloA).term === "2026/2", `adjust: ${show(r)}`);
+      r = await http.post(`${url}/statuses`, rel("2026/2"), as(admin));
+      assert(r.status === 200 && r.data.updated === 1, `the relation of the semester before: ${show(r)}`);
+      // after a relation came, the semester is fixed
+      r = await http.put(`${url}/term`, { term: "2027/1" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_TERM_LOCKED", `after the import: ${show(r)}`);
+      // a polo not selected: no cycle is made to refuse it
+      const cycles = countOf("BilletCycles");
+      r = await http.put(`/billets/cycles/${month}/${poloB}/term`, { term: "2026/2" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED" && countOf("BilletCycles") === cycles, `not selected: ${show(r)}`);
     });
 
     await test("cliente com 1 polo: a lista tem 1 polo, que só entra marcado", async () => {

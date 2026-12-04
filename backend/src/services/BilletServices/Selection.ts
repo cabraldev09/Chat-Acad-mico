@@ -5,7 +5,8 @@ import BilletBatch from "../../models/BilletBatch";
 import BilletCycle from "../../models/BilletCycle";
 import BilletImport from "../../models/BilletImport";
 import Polo from "../../models/Polo";
-import { isMonth, termOfMonth } from "./Cycle";
+import { logger } from "../../utils/logger";
+import { isMonth, termOfCycle, termOfMonth } from "./Cycle";
 
 // ESP-021 2B (owner, 03/12: "deve ler quantos polos tem e selecionar quais irao enviar"): the client has 1 polo or many; the administrator
 // selects, month by month, which polos enter the sending. Kept in the cycle of each polo (selected, by whom, when). Nothing is selected at
@@ -33,6 +34,7 @@ export const monthPolos = async (month: string, readable: number[] | null) => {
       return {
         id: p.id, name: p.name, siaaCode: p.siaaCode || "",
         selected: !!c?.selected, selectedBy: c?.selectedBy ?? null, selectedAt: c?.selectedAt ?? null, cycleId: c?.id ?? null,
+        term: c ? termOfCycle(c) : termOfMonth(month), termLocked: !!imp,
         imported: imp ? { term: imp.term, fileSha256: imp.fileSha256, at: imp.createdAt } : null
       };
     })
@@ -67,4 +69,20 @@ export const saveSelection = async (month: string, poloIdsIn: unknown, userId: n
     // eslint-disable-next-line no-await-in-loop
     if (!c.selected) await c.update({ selected: true, selectedBy: userId, selectedAt: now } as any);
   }
+};
+
+// the semester of the cycle, adjusted by the administrator only while no relation was imported in it (then the relation fixed it); the
+// semester of the month or the one before (e.g. January still in the second semester of the year before)
+export const saveTerm = async (cycle: BilletCycle, termIn: unknown, userId: number): Promise<BilletCycle> => {
+  const term = String(termIn ?? "").trim();
+  if (!/^20[0-9]{2}\/[12]$/.test(term)) throw new AppError("ERR_BILLET_IMPORT_TERM", 400);
+  const own = termOfMonth(cycle.month);
+  const [y, sem] = own.split("/").map(Number);
+  const before = sem === 1 ? `${y - 1}/2` : `${y}/1`;
+  if (term !== own && term !== before) throw new AppError("ERR_BILLET_TERM_RANGE", 400, { allowed: [own, before] });
+  if (await BilletImport.count({ where: { cycleId: cycle.id } as any })) throw new AppError("ERR_BILLET_TERM_LOCKED", 409);
+  if (cycle.status !== "aberto") throw new AppError("ERR_BILLET_CYCLE_CLOSED", 409);
+  await cycle.update({ term } as any);
+  logger.info(`billet cycle ${cycle.id}: semester set to ${term} by user ${userId}`);
+  return cycle;
 };

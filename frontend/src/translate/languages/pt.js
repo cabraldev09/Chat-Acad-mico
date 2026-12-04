@@ -808,6 +808,8 @@ const messages = {
         ERR_BILLET_POLO_NOT_SELECTED: "Este polo não está marcado para o envio deste mês. Marque-o em \"Polos que entram no envio\".",
         ERR_BILLET_SELECT_NO_SIAA_CODE: "Um polo sem código do SIAA não pode entrar no envio. Informe o código em Configurações > Boletos dos alunos.",
         ERR_BILLET_SELECT_POLO: "Polo inexistente ou inativo na seleção.",
+        ERR_BILLET_TERM_RANGE: "O semestre do ciclo só pode ser o do mês ou o anterior.",
+        ERR_BILLET_TERM_LOCKED: "A relação deste ciclo já foi importada: o semestre não muda mais.",
         ERR_BILLET_SELECT_LIVE_BATCH: "Não é possível tirar do envio um polo com lote aguardando aprovação, aprovado ou em envio.",
         ERR_BILLET_IMPORT_SHA: "A identificação do arquivo não é válida. Leia a planilha de novo.",
         ERR_BILLET_IMPORT_REPEATED: "Esta relação já foi importada neste mês (mesmo arquivo ou mesmo polo e semestre). Para trocar, use “substituir a importação anterior”.",
