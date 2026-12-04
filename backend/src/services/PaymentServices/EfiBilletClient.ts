@@ -79,10 +79,11 @@ export const testBilletConnection = async (cfg: EfiConfig): Promise<void> => {
   }
 };
 
-// One-step boleto charge. `repass` routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
-// account by its "payee_code" (the Wallet ID, the only thing needed); whatever is not routed stays with the account that
-// owns the credentials. `feeMode` says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each
-// receiving account in proportion to what it gets (the default of Efí).
+// One-step boleto charge. Each repasse routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
+// account by its "payee_code" (the Wallet ID, the only thing needed): the consultant and the polo (helpers/FeeSplit). Whatever is not
+// routed stays with the account that owns the credentials; the sum may not pass 100% and one account may not appear twice. `feeMode`
+// says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each receiving account in proportion to what it gets
+// (the default of Efí).
 // Docs: https://dev.efipay.com.br/en/docs/api-cobrancas/split-de-pagamento/
 export const createBolix = async (
   cfg: EfiConfig,
@@ -95,8 +96,9 @@ export const createBolix = async (
     dueDate: string; // YYYY-MM-DD
     description: string;
     notificationUrl?: string;
-    repass?: { payeeCode: string; percentage: number; feeMode?: 1 | 2 } | null;
-    // ESP-018: more than one receiver (the consultant and the platform); the shares never pass 10000 together
+    // the split of the enrollment fee (helpers/FeeSplit: the consultant, the polo and the platform): the receivers and who pays the Efí fee
+    repass?: { repasses: Array<{ payeeCode: string; percentage: number }>; feeMode?: 1 | 2 } | null;
+    // the same, flat (the monthly invoice of a client of the reseller, ESP-018); the shares never pass 10000 together
     repasses?: Array<{ payeeCode: string; percentage: number }>;
     feeMode?: 1 | 2;
     // a company paying (the monthly invoice of a client of the reseller): name and CNPJ instead of a person's CPF
@@ -104,9 +106,7 @@ export const createBolix = async (
   }
 ): Promise<BilletCharge> => {
   const item: any = { name: p.description.slice(0, 255), value: p.amountCents, amount: 1 };
-  const list = p.repasses && p.repasses.length
-    ? p.repasses
-    : p.repass ? [{ payeeCode: p.repass.payeeCode, percentage: p.repass.percentage }] : [];
+  const list = p.repasses && p.repasses.length ? p.repasses : p.repass && p.repass.repasses.length ? p.repass.repasses : [];
   if (list.length) {
     let left = 10000;
     const repasses = list.map(r => {

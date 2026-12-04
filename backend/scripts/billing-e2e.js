@@ -218,6 +218,39 @@ const boot = async (db, port, extra) => {
       assert(!/Aluno|Matriculado/.test(JSON.stringify(st)), "a student in the statement");
     });
 
+    console.log("\nAmbiente do cliente: taxa da plataforma junto com o repasse ao polo");
+    // the lead of a polo that registered its Wallet ID and a share (20%): consultant 50% + polo 20% + platform 5% in the same charge. When Efí
+    // refuses the Wallet ID of the polo, the platform goes out first (its fee is "a faturar"), then the polo; the student still gets the charge.
+    const poloId = q(DB_T, `INSERT INTO "Polos" (code, name, active, "efiPayeeCode", "efiSplitPct", "createdAt", "updatedAt") VALUES ('PS${tag}', 'Polo do split', true, 'POLO000001', 20, NOW(), NOW()) RETURNING id`).split("\n")[0];
+    const chargeOfPolo = async () => {
+      seq += 1;
+      const lead = (await T.http.post("/leads", { name: `Aluno ${seq}`, phone: `55119555${String(seq).padStart(5, "0")}`, source: "Outro", ownerId: cT.id }, T.as())).data.lead;
+      await T.http.put(`/leads/${lead.id}`, { cpf: cpfFor(200000000 + seq) }, T.as());
+      q(DB_T, `UPDATE "Leads" SET "poloId"=${poloId} WHERE id=${lead.id}`);
+      const due = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+      const r = await T.http.post(`/leads/${lead.id}/payments`, { method: "bolix", dueDate: due, amount: "100" }, T.as());
+      assert(r.status === 201, `charge ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+      return r.data;
+    };
+    await test("consultor, polo e plataforma: os três recebedores no mesmo split, a soma dentro de 100%", async () => {
+      const p = await chargeOfPolo();
+      const rep = billet.calls[billet.calls.length - 1].body.items[0].marketplace.repasses;
+      assert(JSON.stringify(rep) === JSON.stringify([{ payee_code: "CONSULTOR01", percentage: 5000 }, { payee_code: "POLO000001", percentage: 2000 }, { payee_code: OWNER_WALLET, percentage: 500 }]), `repasses ${JSON.stringify(rep)}`);
+      assert(row(DB_T, p.id) === "pending|5.00|5.00|split|CONSULTOR01", row(DB_T, p.id));
+      assert(q(DB_T, `SELECT CONCAT("poloCode",'|',"poloPct") FROM "Payments" WHERE id=${p.id}`) === "POLO000001|20", "the polo share was not saved");
+    });
+    await test("a Efí recusa o Wallet do polo: sai a plataforma, depois o polo; a cobrança sai com o consultor e a taxa fica a faturar", async () => {
+      billet.refuse.add("POLO000001");
+      const before = billet.calls.length;
+      const p = await chargeOfPolo();
+      billet.refuse.delete("POLO000001");
+      const calls = billet.calls.slice(before);
+      const shape = calls.map(c => (c.body.items[0].marketplace ? c.body.items[0].marketplace.repasses.map(r => r.payee_code).join("+") : "-") + (c.refused ? "!" : ""));
+      assert(JSON.stringify(shape) === JSON.stringify(["CONSULTOR01+POLO000001+" + OWNER_WALLET + "!", "CONSULTOR01+POLO000001!", "CONSULTOR01"]), `tries ${JSON.stringify(shape)}`);
+      assert(row(DB_T, p.id) === "pending|5.00|5.00|fatura|CONSULTOR01", row(DB_T, p.id));
+      assert(q(DB_T, `SELECT COALESCE("poloCode",'-') FROM "Payments" WHERE id=${p.id}`) === "-", "the polo that Efí refused stayed on the charge");
+    });
+
     console.log("\nInstalação do revendedor: mensalidade, apuração e fatura");
     let inv;
     await test("mensalidade por polo, apuração do mês e CSV, sem dados de alunos", async () => {

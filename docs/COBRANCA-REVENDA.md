@@ -7,9 +7,12 @@ de faturas ficam desligadas por padrão. Ligar em produção envolve dinheiro: A
 ## No ambiente de cada cliente: a taxa da plataforma
 - Definida só pelo revendedor, no `.env` do cliente (criado por `deploy/tenants/novo-cliente.sh` a partir do `config.env` dos clientes):
   `PLATFORM_FEE_PCT` (padrão 5; vazio ou 0 = desligada) e `PLATFORM_PAYEE_CODE` (Wallet ID da Efí do dono). O cliente vê, não altera.
-- Em toda cobrança de taxa de matrícula (boleto com Pix), o split da Efí leva **o consultor e a plataforma** (`helpers/PlatformFee.ts`):
-  - a soma nunca passa de 100% (um consultor com 100% fica com 95%);
-  - se a Efí recusar (4xx), tenta só o consultor, e os 5% ficam **"a faturar"**; se recusar de novo, sai sem split (como antes);
+- Em toda cobrança de taxa de matrícula (boleto com Pix), o split da Efí leva **o consultor, o polo (quando tem conta e percentual) e a
+  plataforma**, num plano só (`helpers/FeeSplit.ts`; a regra do consultor mais a plataforma sozinhos está em `helpers/PlatformFee.ts`):
+  - a soma nunca passa de 100%. Quem reserva primeiro é a plataforma, depois o consultor (um consultor com 100% fica com 95%) e o polo
+    fica com o que sobrar (30% de consultor, 20% de polo e 5% de plataforma saem como 30, 20 e 5; consultor 60%, polo 50%: o polo cai para 35%);
+  - se a Efí recusar (4xx), a ordem do que sai é: **primeiro a plataforma** (os 5% ficam **"a faturar"**), **depois o polo**, **depois o
+    consultor**, e por fim sai sem split (como antes). Recusa do Wallet ID do polo: a cobrança sai só com o consultor e os 5% ficam "a faturar";
   - o aluno **nunca** fica sem cobrança;
   - Pix simples ou cliente sem Wallet ID da plataforma: os 5% ficam "a faturar".
 - O pagamento guarda `platformFeePct`, `platformFeeAmount` e `platformFeeMode` (`split` | `fatura`).

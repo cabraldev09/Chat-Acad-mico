@@ -631,6 +631,10 @@ r.post("/payments/efi/webhook", isAuth, isSystemAdmin, Payment.registerWebhook);
 r.get("/payments/efi/wallets", isAuth, isSystemAdmin, Payment.listWallets);
 r.put("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.saveUserWallet);
 r.delete("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.clearUserWallet);
+// the polos' part of the enrollment fee: only the administration (the coordination edits its polos and could redirect the money)
+r.get("/payments/efi/polo-wallets", isAuth, isSystemAdmin, Payment.listPoloWallets);
+r.put("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.savePoloWallet);
+r.delete("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.clearPoloWallet);
 r.get("/me/efi", isAuth, Payment.myEfi);
 r.put("/me/efi", isAuth, Payment.saveMyEfi);
 r.delete("/me/efi", isAuth, Payment.clearMyEfi);

@@ -16,6 +16,8 @@ export const platformFeeOf = (env: NodeJS.ProcessEnv = process.env): PlatformFee
 
 export const feeAmount = (amount: number, pct: number): number => Math.round(Number(amount) * pct) / 100;
 
+// NOTE: the enrollment fee is now issued through helpers/FeeSplit (the consultant, the polo and this platform fee in one plan, with the order of
+// what is dropped when Efí refuses a Wallet ID). splitWays below is kept, with its tests, as the rule of the consultant plus the platform alone.
 // The ways to issue one charge, in order (Efí basis points: 10000 = all of it). The shares never pass 100%: the platform keeps its percentage
 // and the consultant's share is what is left of their configured one. When Efí refuses a split (4xx), the next way is tried:
 //   both → consultant only (the platform fee becomes "a faturar") → nobody (the consultant's share is paid by hand, as before)

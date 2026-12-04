@@ -102,6 +102,17 @@ class Payment extends Model<Payment> {
   @Column
   splitPct: number;
 
+  // the polo's repasse sent to Efí with this charge (none: 0 and null)
+  @Column
+  poloId: number;
+
+  @Column
+  poloCode: string;
+
+  @Default(0)
+  @Column
+  poloPct: number;
+
   @Column
   reminderTaskId: number;
 
