@@ -484,8 +484,11 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   const safeTraining = forProvider(training);
   const staticText = forProvider(commercial ? commercialStatic(agent, stage as StageData, safeTraining, catalog) : staticPrompt(agent, stage, safeTraining, catalog));
   const progress = stage ? stepsProgress(stage, opts.stepsDone || [], opts.stepsHeld) : "";
+  // what the management wrote for the column the lead is in (CRM > Automatizar, "Guia da etapa")
+  const columnGuide = opts.leadId ? await stageGuideOf(Number(opts.leadId)).catch(() => null) : null;
   const dynamicText = [
     opts.resume || null,
+    columnGuide,
     commercial
       ? commercialDynamic(promptSlots(opts.commercial?.slots || {}), opts.summary || null, passages.map(forProvider), stage as StageData)
       : dynamicPrompt(agent, opts.summary || null, promptSlots(collected), passages.map(forProvider), slots, stage),
@@ -655,6 +658,14 @@ export const respond = async (agent: AiAgent, opts: RespondOptions): Promise<AiR
 
 // What the agent needs to resume when the person comes back after a while: how long it was, whether the attendance before was finished,
 // where the funnel is and the last subject. Null when it is not a return (or the conversation is new).
+// the guide of the column of the lead, as a line of the prompt (none = nothing)
+const stageGuideOf = async (leadId: number): Promise<string | null> => {
+  const lead = await Lead.findByPk(leadId, { attributes: ["id", "stageId"], include: [{ model: LeadStage, as: "stage", attributes: ["name", "guide"] }] });
+  const st = (lead as any)?.stage;
+  const guide = String(st?.guide || "").replace(/\s+/g, " ").trim();
+  return guide ? `Orientação da gestão para a etapa do funil em que o lead está ("${st.name}"): ${guide.slice(0, 600)}` : null;
+};
+
 export const resumeContextOf = async (ticket: Ticket, summary?: string | null): Promise<string | null> => {
   const lastAnswer = await Message.findOne({ where: { ticketId: ticket.id, fromMe: true, isDeleted: false }, order: [["createdAt", "DESC"]], attributes: ["body", "createdAt"] });
   if (!lastAnswer) return null;

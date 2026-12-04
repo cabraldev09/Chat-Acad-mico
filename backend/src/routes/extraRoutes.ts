@@ -19,6 +19,9 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import * as Pipelines from "../controllers/PipelineController";
+import * as StageAutomations from "../controllers/StageAutomationController";
+import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -133,6 +136,8 @@ r.get("/analytics/process/skipped", isAuth, analyticsInstitution, isManager, Ana
 r.get("/analytics/process/:userId", isAuth, analyticsInstitution, Analytics.processConsultant);
 // everyone logged in: the management sees the consultants it may see, anybody else only their own numbers (decided in the controller)
 r.get("/analytics/commercial", isAuth, analyticsInstitution, Analytics.commercial);
+r.get("/analytics/win-loss", isAuth, isManager, analyticsInstitution, Analytics.winLoss);
+r.get("/analytics/win-loss/leads", isAuth, isManager, analyticsInstitution, Analytics.winLossLeads);
 // training suggested by the daily review of the AI: the management reads it; only an administrator runs a reading on demand (it spends)
 r.get("/analytics/coaching", isAuth, analyticsInstitution, isManager, Analytics.coaching);
 r.post("/analytics/coaching/text", isAuth, isManager, Analytics.coachingText);
@@ -379,9 +384,38 @@ r.get("/marketing/cost-per-enrollment", isAuth, isManager, Marketing.costPerEnro
 
 // ------------------------------------------------------------------- CRM
 r.get("/crm/options", isAuth, cached(), Lead.options);
+// the funnels: everyone reads (the board picks one), the management changes
+r.get("/crm/pipelines", isAuth, Pipelines.index);
+r.post("/crm/pipelines", isAuth, isManager, Pipelines.store);
+r.put("/crm/pipelines/:id", isAuth, isManager, Pipelines.update);
+r.delete("/crm/pipelines/:id", isAuth, isManager, Pipelines.remove);
+// the queues of the team on the board ("Filas"): everyone reads, the management changes
+r.get("/crm/views", isAuth, Pipelines.views);
+r.put("/crm/views", isAuth, isManager, Pipelines.saveViews);
+// the triggers of each column ("Automatizar"): management only
+r.get("/crm/stage-automations", isAuth, isManager, StageAutomations.index);
+r.post("/crm/stage-automations", isAuth, isManager, StageAutomations.store);
+r.put("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.update);
+r.delete("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.remove);
+r.post("/crm/stage-automations/:id/apply", isAuth, isManager, StageAutomations.apply);
+r.get("/crm/stage-automations/:id/runs", isAuth, isManager, StageAutomations.runs);
+// the fields of the lead and the lists (reasons of loss, sources): everyone reads, the management changes
+r.get("/crm/lead-fields", isAuth, LeadField.index);
+r.post("/crm/lead-fields", isAuth, isManager, LeadField.store);
+r.put("/crm/lead-fields/:id", isAuth, isManager, LeadField.update);
+r.delete("/crm/lead-fields/:id", isAuth, isManager, LeadField.remove);
+r.get("/crm/lists", isAuth, LeadField.lists);
+r.post("/crm/lists/:list", isAuth, isManager, LeadField.addItem);
+r.put("/crm/list-items/:id", isAuth, isManager, LeadField.updateItem);
+r.delete("/crm/list-items/:id", isAuth, isManager, LeadField.removeItem);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);
+// duplicated leads: the groups (management), the twins of one lead, joining up to 5 (management) and the consultant's request to join
+r.get("/leads/duplicates", isAuth, isManager, Lead.duplicatesIndex);
+r.post("/leads/merge", isAuth, isManager, Lead.merge);
+r.get("/leads/:id/duplicates", isAuth, canAccessLead, Lead.duplicatesOf);
+r.post("/leads/:id/merge-request", isAuth, canAccessLead, Lead.mergeRequest);
 // "Não é matrícula" (Tarefas): the enrollment a reading suggested did not happen, the lead goes back to the funnel
 r.post("/leads/:id/not-enrollment", isAuth, canAccessLead, Readings.notEnrollment);
 // the readings of conversations (who reads them, the counts): the administration sees; only the administrator (not the coordination)

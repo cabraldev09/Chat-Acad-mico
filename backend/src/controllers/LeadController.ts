@@ -63,7 +63,10 @@ import {
 } from "../services/CrmServices/LeadCore";
 import dispatchWebhook from "../services/WebhookServices/DispatchWebhook";
 import makeCrud from "./crudFactory";
+import { stagesOf, leadsOf } from "../services/CrmServices/Pipelines";
 import { syncHandoffTasks } from "../services/CrmServices/HandoffTasks";
+import { staleSql, cardOf } from "../services/CrmServices/Stale";
+import Pipeline from "../models/Pipeline";
 import { runTaskSweep } from "../workers/TaskSweep";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 // one rule for when a lead arrived and whether it is new (not the imported portfolio)
@@ -102,6 +105,17 @@ const buildWhere = (q: any) => {
     const { start, end } = dayBounds();
     where.nextFollowUpAt = { [Op.between]: [start, end] };
   }
+  // the saved queues of the board ("Filas"): each condition is a subquery on the lead (LEAD_ID), always in an open column
+  const conds: string[] = [];
+  if (q.nextStep === "none") conds.push(`x.nextFollowUpAt IS NULL AND NOT EXISTS (SELECT 1 FROM LeadTasks t WHERE t.leadId = x.id AND t.doneAt IS NULL)`);
+  if (q.stale === "1") conds.push(staleSql("x", "s"));
+  if (q.proposal === "viewed_no_reply") conds.push(`EXISTS (SELECT 1 FROM Proposals p WHERE p.leadId = x.id AND p.viewedAt IS NOT NULL AND (x.lastInboundAt IS NULL OR x.lastInboundAt < p.viewedAt))`);
+  if (["hot", "warm", "cold"].includes(String(q.temperature))) conds.push(`EXISTS (SELECT 1 FROM LeadCommercials c WHERE c.leadId = x.id AND c.temperature = '${q.temperature}')`);
+  if (q.formPending === "1") conds.push(`EXISTS (SELECT 1 FROM EnrollmentForms f WHERE f.leadId = x.id AND f.sentAt IS NOT NULL AND f.submittedAt IS NULL)`);
+  if (conds.length) {
+    const inner = portable(`EXISTS (SELECT 1 FROM Leads x JOIN LeadStages s ON s.id = x.stageId WHERE x.id = LEAD_ID AND s.type = 'open' AND x.wonAt IS NULL AND ${conds.join(" AND ")})`);
+    where[Op.and] = [...(where[Op.and] || []), literal(inner.replace(/\bLEAD_ID\b/g, '"Lead"."id"'))];
+  }
   return where;
 };
 
@@ -113,6 +127,24 @@ const withTag = (tagId?: string, ready?: string) =>
     return i;
   });
 
+// what the card of the funnel shows besides the lead itself: the next open task, the latest proposal and enrollment form, and (only when the
+// funnel shows it) the last message of the person's latest conversation. A queue card (redactQueueLead) keeps none of them.
+const cardExtras = (withMessage: boolean): any[] => {
+  const one = (sql: string, as: string) => [literal(`(${portable(sql).replace(/\bLEAD\./g, '"Lead".')})`), as];
+  const out = [
+    one(`SELECT MIN(t.dueAt) FROM LeadTasks t WHERE t.leadId = LEAD.id AND t.doneAt IS NULL`, "nextTaskAt"),
+    one(`SELECT p.status FROM Proposals p WHERE p.leadId = LEAD.id ORDER BY p.createdAt DESC, p.id DESC LIMIT 1`, "proposalStatus"),
+    one(`SELECT p.viewedAt FROM Proposals p WHERE p.leadId = LEAD.id ORDER BY p.createdAt DESC, p.id DESC LIMIT 1`, "proposalViewedAt"),
+    one(`SELECT f.sentAt FROM EnrollmentForms f WHERE f.leadId = LEAD.id ORDER BY f.id DESC LIMIT 1`, "formSentAt"),
+    one(`SELECT f.submittedAt FROM EnrollmentForms f WHERE f.leadId = LEAD.id ORDER BY f.id DESC LIMIT 1`, "formSubmittedAt")
+  ];
+  if (withMessage) {
+    out.push(one(`SELECT t.lastMessage FROM Tickets t WHERE t.contactId = LEAD.contactId ORDER BY t.lastMessageAt DESC NULLS LAST, t.id DESC LIMIT 1`, "lastMessage"));
+    out.push(one(`SELECT t.lastMessageAt FROM Tickets t WHERE t.contactId = LEAD.contactId ORDER BY t.lastMessageAt DESC NULLS LAST, t.id DESC LIMIT 1`, "lastMessageAt"));
+  }
+  return out;
+};
+
 // a consultant reads the leads of the common queue only as a card (name, phone, course, city, origin): CPF, documents, notes and the rest
 // come after "Assumir" (the lead of someone else never reaches them: the scope already left it out)
 const queueCards = (req: Request, rows: Lead[]): any[] =>
@@ -121,9 +153,12 @@ const queueCards = (req: Request, rows: Lead[]): any[] =>
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const limit = Math.min(Number(req.query.limit) || 50, 500);
   const offset = Number(req.query.offset) || 0;
+  // ?pipelineId= keeps the leads of one funnel (none = all the funnels: "Todos os leads")
+  const funnel = req.query.pipelineId ? await leadsOf(Number(req.query.pipelineId)) : {};
   const { rows, count } = await Lead.findAndCountAll({
-    where: await withLeadReadScope(req, buildWhere(req.query)),
+    where: { [Op.and]: [await withLeadReadScope(req, buildWhere(req.query)), funnel] },
     include: withTag(req.query.tagId as string, req.query.ready as string),
+    attributes: { include: cardExtras(req.query.lastMessage === "1") },
     // The board, list and next pages share a stable newest-first order, independent of score and later edits.
     order: [["createdAt", "DESC"], ["id", "DESC"]],
     limit,
@@ -134,16 +169,24 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 };
 
 export const board = async (req: Request, res: Response): Promise<Response> => {
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
+  // the columns of one funnel (?pipelineId=, none = the default funnel)
+  const stages = await LeadStage.findAll({ where: await stagesOf(Number(req.query.pipelineId) || null), order: [["position", "ASC"]] });
   const where = await withLeadReadScope(req, buildWhere({ ...req.query, stageId: undefined }));
   const include = withTag(req.query.tagId as string, req.query.ready as string);
   const perStage = Math.min(Number(req.query.perStage) || 30, 100);
+  // the card of the funnel shown: the last message comes only when the funnel shows it
+  const { defaultPipelineId } = await import("../services/CrmServices/Pipelines");
+  const pid = Number(req.query.pipelineId) || (await defaultPipelineId());
+  const pipeline = pid ? await Pipeline.findByPk(pid, { attributes: ["id", "card"] }) : null;
+  const card = cardOf(pipeline?.card);
+  const attributes = { include: cardExtras(card.lastMessage) };
 
   const out = await Promise.all(
     stages.map(async stage => {
       const { rows, count } = await Lead.findAndCountAll({
         where: { [Op.and]: [where, { stageId: stage.id }] },
         include,
+        attributes,
         order: [["createdAt", "DESC"], ["id", "DESC"]],
         limit: perStage,
         distinct: true
@@ -151,7 +194,7 @@ export const board = async (req: Request, res: Response): Promise<Response> => {
       return { ...stage.toJSON(), count, leads: queueCards(req, rows) };
     })
   );
-  return res.json({ stages: out });
+  return res.json({ stages: out, card });
 };
 
 export const show = async (req: Request, res: Response): Promise<Response> => {
@@ -225,6 +268,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (patch.phone !== undefined) patch.phone = normalizePhone(patch.phone);
   if (patch.email !== undefined) patch.email = normalizeEmail(patch.email);
   if (patch.name === null) throw new AppError("ERR_FIELD_REQUIRED_name");
+  if (req.body.customFields !== undefined) {
+    const { activeDefs, mergeCustomFields } = await import("../services/CrmServices/CustomFields");
+    patch.customFields = mergeCustomFields(lead.customFields, req.body.customFields, await activeDefs());
+  }
 
   // only the management reassigns a lead to someone else; a non-manager may keep it with themselves, not hand it off
   if (patch.ownerId !== undefined && !isManagerRole(reqRole(req)) && Number(patch.ownerId) !== uid(req)) {
@@ -237,6 +284,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const courseChanged = patch.courseId !== undefined && Number(patch.courseId || 0) !== Number(lead.courseId || 0);
   const previousCourse = lead.courseId;
   await lead.update(patch);
+  if (courseChanged && patch.courseId) {
+    const { followCourseFunnel } = await import("../services/CrmServices/FunnelFollow");
+    if (await followCourseFunnel(lead.id, uid(req))) await lead.reload();
+  }
   if (courseChanged && patch.courseId) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "course", courseId: Number(patch.courseId), fromCourseId: previousCourse || null });
   // the polo follows the city and the course; without a city, the wallet of whoever owns the lead
   if (placeChanged || courseChanged || ownerChanged) {
@@ -320,6 +371,18 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
       throw new AppError("ERR_ENROLL_REQUIRED", 409);
     }
   }
+  // a field the management made required for this stage: the move is refused with the fields that are missing (the screen asks for them)
+  {
+    const { activeDefs, missingForStage } = await import("../services/CrmServices/CustomFields");
+    const defs = await activeDefs();
+    if (defs.some(d => (d.requiredStageIds || []).length)) {
+      const current = await Lead.findByPk(req.params.id, { attributes: ["id", "stageId", "customFields"] });
+      if (current && Number(current.stageId) !== Number(stageId)) {
+        const missing = missingForStage(current.customFields, Number(stageId), defs);
+        if (missing.length) throw new AppError("ERR_LEAD_FIELD_REQUIRED", 400, { fields: missing, stageId: Number(stageId) });
+      }
+    }
+  }
   // an enrolled student taken back to an open column: the enrollment is undone (asked first; it used to leave the lead in the open funnel
   // still saying "Matrícula confirmada", with no way to confirm it again)
   if (target && target.type === "open") {
@@ -334,6 +397,7 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
     const lead = await changeStage(req.params.id, Number(stageId), uid(req), { lostReason, lostNote });
     return res.json(lead);
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw new AppError(err.message || "ERR_STAGE_CHANGE");
   }
 };
@@ -721,11 +785,32 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
 // ------------------------------------------------------- stages / courses / opts
 const stageCrud = makeCrud(LeadStage, {
   event: "leadStage",
-  fields: ["name", "color", "type", "position"],
+  fields: ["name", "color", "type", "position", "pipelineId", "guide", "staleDays"],
   required: ["name", "color"],
-  order: [["position", "ASC"]],
-  beforeSave: data => {
+  order: [["position", "ASC"], ["id", "ASC"]],
+  // ?pipelineId= the columns of one funnel; none = every column (each with its pipelineId)
+  where: async req => (req.query.pipelineId ? stagesOf(Number(req.query.pipelineId)) : undefined),
+  beforeSave: async (data, _req, existing) => {
     if (data.type && !["open", "won", "lost"].includes(data.type)) throw new AppError("ERR_INVALID_STAGE_TYPE");
+    // the guide of the column: short, plain text (it also goes to the commercial AI)
+    if (data.guide !== undefined) data.guide = String(data.guide || "").trim().slice(0, 600) || null;
+    // the days before a lead of the column shows as cooling down: empty = 3, 0 = never
+    if (data.staleDays !== undefined) {
+      if (data.staleDays === null || data.staleDays === "") data.staleDays = null;
+      else {
+        const n = Number(data.staleDays);
+        if (!Number.isInteger(n) || n < 0 || n > 90) throw new AppError("ERR_STAGE_STALE_DAYS");
+        data.staleDays = n;
+      }
+    }
+    if (data.pipelineId !== undefined || !existing) {
+      const { allPipelines, defaultPipelineId } = await import("../services/CrmServices/Pipelines");
+      const id = Number(data.pipelineId) || (existing ? Number(existing.pipelineId) || (await defaultPipelineId()) : await defaultPipelineId());
+      if (id && !(await allPipelines()).some(p => p.id === id)) throw new AppError("ERR_PIPELINE_NOT_FOUND", 404);
+      // a column with leads stays in its funnel (the leads would change funnel without anyone moving them)
+      if (existing && (Number(existing.pipelineId) || (await defaultPipelineId())) !== id && (await Lead.count({ where: { stageId: existing.id } }))) throw new AppError("ERR_STAGE_FUNNEL_HAS_LEADS");
+      data.pipelineId = id || null;
+    }
     return data;
   }
 });
@@ -915,7 +1000,10 @@ export const options = async (_req: Request, res: Response): Promise<Response> =
   const { goalTerm } = await import("../helpers/EntryTerm");
   const goals = await Goal.findAll({ where: { kind: "polo", status: "active" }, attributes: ["entryTerm", "title"] });
   const goalTerms = [...new Set(goals.map(g => goalTerm(g)).filter(Boolean) as string[])].sort();
-  return res.json({ ...CRM_OPTIONS, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
+  const { listValues, activeDefs } = await import("../services/CrmServices/CustomFields");
+  const [lostReasons, sources, defs] = await Promise.all([listValues("lostReasons"), listValues("sources"), activeDefs()]);
+  const leadFields = defs.map(d => ({ id: d.id, code: d.code, name: d.name, type: d.type, options: d.options, group: d.group, requiredStageIds: d.requiredStageIds }));
+  return res.json({ ...CRM_OPTIONS, lostReasons, sources, leadFields, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
 };
 
 export const getSettings = async (_req: Request, res: Response): Promise<Response> =>
@@ -1033,22 +1121,24 @@ export const triageList = async (req: Request, res: Response): Promise<Response>
 };
 
 // ------------------------------------------------------------------ metrics
-const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: number | null) => {
+// sp: the columns of the funnel shown (Pipelines.stagesSql)
+const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: number | null, sp = "") => {
   const funnel = await q(`
     SELECT s.id, s.name, s.color, s.type, s.position, COUNT(l.id) AS total
     FROM LeadStages s LEFT JOIN Leads l ON l.stageId = s.id ${f}
+    WHERE 1 = 1 ${sp}
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
   const byOwner = await q(`
     SELECT COALESCE(u.name,'Sem responsável') AS name, u.id AS ownerId, COUNT(*) AS open,
       ${countIf(`l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, "HOUR")}`)} AS waiting,
-      ${countIf(`${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, "DAY")}`)} AS stale
+      ${countIf(`${LIVE} AND ${staleSql()}`)} AS stale
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Users u ON u.id = l.ownerId
     WHERE s.type = 'open' ${f} GROUP BY u.id, u.name ORDER BY waiting DESC, open DESC`);
   const [attention] = await q(`
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND ${staleSql()} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
@@ -1098,7 +1188,10 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
 
   // the Painel do CRM is "what to do now": the funnel as it is today, who is waiting and the points of attention, with no period
   // (the results of a period live in Estatísticas → Captação, from the same endpoint without "now")
-  if (req.query.now) return res.json(await crmNow(q, f, lane));
+  // the funnel block shows the columns of one funnel (?pipelineId=, none = the default funnel)
+  const { stagesSql } = await import("../services/CrmServices/Pipelines");
+  const sp = await stagesSql(Number(req.query.pipelineId) || null, "s");
+  if (req.query.now) return res.json(await crmNow(q, f, lane, sp));
 
   const [kpi] = await q(`
     SELECT COUNT(*) AS leads,
@@ -1128,6 +1221,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
     SELECT s.id, s.name, s.color, s.type, s.position, COUNT(l.id) AS total
     FROM LeadStages s
     LEFT JOIN Leads l ON l.stageId = s.id AND ${ARRIVED} BETWEEN :from AND :to AND ${LIVE} ${f}
+    WHERE 1 = 1 ${sp}
     GROUP BY s.id, s.name, s.color, s.type, s.position ORDER BY s.position`);
 
   const bySource = await q(`
@@ -1195,7 +1289,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND ${staleSql()} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
@@ -1558,4 +1652,77 @@ export const remindDocs = async (req: Request, res: Response): Promise<Response>
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   const sent = await remindDocuments(lead, uid(req));
   return res.json({ ok: true, missing: sent });
+};
+
+// ------------------------------------------------------------------ duplicates and merge
+// the details a person needs to choose which lead stays and which value of each field (the CPF only says whether there is one: it is sealed)
+const mergeCard = (l: any) => ({
+  id: l.id, name: l.name, phone: l.phone || null, email: l.email || null, hasCpf: !!l.cpfHash, city: l.city || null, state: l.state || null,
+  courseId: l.courseId || null, course: l.course ? l.course.name : null, ownerId: l.ownerId || null, owner: l.owner ? l.owner.name : null,
+  stageId: l.stageId, stage: l.stage ? { name: l.stage.name, color: l.stage.color, type: l.stage.type } : null, poloId: l.poloId || null,
+  source: l.source || null, modality: l.modality || null, shift: l.shift || null, entryTerm: l.entryTerm || null,
+  createdAt: l.createdAt, enrolledAt: l.enrolledAt || null
+});
+const visibleLeads = async (req: Request, ids: number[]) =>
+  ids.length
+    ? Lead.findAll({
+        where: await withLeadReadScope(req, { id: { [Op.in]: ids } }),
+        include: [
+          { model: Course, as: "course", attributes: ["id", "name"] },
+          { model: LeadStage, as: "stage", attributes: ["name", "color", "type"] },
+          { model: User, as: "owner", attributes: ["id", "name"] }
+        ] as any
+      })
+    : Promise.resolve([] as Lead[]);
+const dupScopeSql = async (req: Request) => poloSql(await crmPolosOf(req), 'l."poloId"');
+
+// the management: every group of leads that look like the same person (phone with or without the ninth digit, e-mail, CPF)
+export const duplicatesIndex = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const groups = (await duplicateGroups(await dupScopeSql(req))).slice(0, 60);
+  const leads = await visibleLeads(req, [...new Set(groups.flat())]);
+  const byId = new Map(leads.map(l => [l.id, mergeCard(l)]));
+  const out = groups.map(g => g.map(id => byId.get(id)).filter(Boolean)).filter(g => g.length > 1);
+  return res.json({ groups: out, total: out.length });
+};
+
+// the leads that look like this one (to link a new lead to the one that already exists): only the ones the person sees
+export const duplicatesOf = async (req: Request, res: Response): Promise<Response> => {
+  const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const id = Number(req.params.id);
+  const ids = [...new Set((await duplicateGroups(await dupScopeSql(req), {}, id)).flat())].filter(x => x !== id);
+  return res.json((await visibleLeads(req, ids)).map(mergeCard));
+};
+
+// joins up to 5 leads into one (the management; every lead must be in reach of the person)
+export const merge = async (req: Request, res: Response): Promise<Response> => {
+  const { mergeLeads, MAX_MERGE } = await import("../services/CrmServices/Merge");
+  const keepId = Number(req.body?.keepId);
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+  const all = [...new Set([keepId, ...ids])].filter(n => Number.isInteger(n) && n > 0);
+  if (all.length < 2) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  if (all.length > MAX_MERGE) throw new AppError("ERR_MERGE_TOO_MANY");
+  if ((await Lead.count({ where: await withLeadReadScope(req, { id: { [Op.in]: all } }) })) !== all.length) throw new AppError("ERR_NO_PERMISSION", 403);
+  const lead = await mergeLeads({ keepId, ids: all.filter(x => x !== keepId), choices: req.body?.choices || {}, actorId: uid(req) });
+  return res.json(lead);
+};
+
+// a consultant who finds a duplicate asks the management to join (the management of the lead's polo is told)
+export const mergeRequest = async (req: Request, res: Response): Promise<Response> => {
+  const lead = await Lead.findByPk(req.params.id);
+  const otherId = Number(req.body?.otherId);
+  if (!lead || !otherId || otherId === lead.id) throw new AppError("ERR_MERGE_NEEDS_TWO");
+  const other = await Lead.findOne({ where: await withLeadReadScope(req, { id: otherId }) });
+  if (!other) throw new AppError("ERR_NO_PERMISSION", 403);
+  const { notify, managerIdsOfPolos } = await import("../services/NotificationServices/Notify");
+  const me = await User.findByPk(uid(req), { attributes: ["name"] });
+  await notify(await managerIdsOfPolos([lead.poloId, other.poloId]), {
+    kind: "lead_merge",
+    title: "Pedido para juntar leads",
+    body: `${me?.name || "Um consultor"} pede para juntar ${lead.name} com ${other.name}.`,
+    link: `/crm/duplicados?ids=${Math.min(lead.id, other.id)},${Math.max(lead.id, other.id)}`,
+    dedupeKey: `merge:${Math.min(lead.id, other.id)}:${Math.max(lead.id, other.id)}`
+  });
+  await addActivity(lead.id, uid(req), "system", `Pedido para juntar com ${other.name} (#${other.id}) enviado à gestão.`);
+  return res.json({ ok: true });
 };

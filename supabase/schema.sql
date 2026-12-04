@@ -2026,6 +2026,42 @@ ALTER SEQUENCE public."Courses_id_seq" OWNED BY public."Courses".id;
 
 
 --
+-- Name: CrmListItems; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."CrmListItems" (
+    id integer NOT NULL,
+    list character varying(20) NOT NULL,
+    value character varying(80) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    system boolean DEFAULT false NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."CrmListItems_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."CrmListItems_id_seq" OWNED BY public."CrmListItems".id;
+
+
+--
 -- Name: CurricularAnalyses; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2669,6 +2705,45 @@ ALTER SEQUENCE public."LeadEnrollments_id_seq" OWNED BY public."LeadEnrollments"
 
 
 --
+-- Name: LeadFieldDefs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadFieldDefs" (
+    id integer NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(80) NOT NULL,
+    type character varying(16) DEFAULT 'text'::character varying NOT NULL,
+    options jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "group" character varying(60),
+    "position" integer DEFAULT 0 NOT NULL,
+    "requiredStageIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadFieldDefs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadFieldDefs_id_seq" OWNED BY public."LeadFieldDefs".id;
+
+
+--
 -- Name: LeadMagnetSubmissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2749,7 +2824,10 @@ CREATE TABLE public."LeadStages" (
     type character varying(255) DEFAULT 'open'::character varying NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pipelineId" integer,
+    guide text,
+    "staleDays" integer
 );
 
 
@@ -2911,7 +2989,9 @@ CREATE TABLE public."Leads" (
     "adSourceType" character varying(40),
     "ctwaClid" character varying(255),
     "adAt" timestamp with time zone,
-    "cpfHash" character varying(64)
+    "cpfHash" character varying(64),
+    "customFields" jsonb DEFAULT '{}'::jsonb NOT NULL,
+    "pipelineId" integer
 );
 
 
@@ -3391,6 +3471,43 @@ CREATE SEQUENCE public."Payments_id_seq"
 --
 
 ALTER SEQUENCE public."Payments_id_seq" OWNED BY public."Payments".id;
+
+
+--
+-- Name: Pipelines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."Pipelines" (
+    id integer NOT NULL,
+    name character varying(60) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "isDefault" boolean DEFAULT false NOT NULL,
+    "courseLevels" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    card jsonb
+);
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."Pipelines_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."Pipelines_id_seq" OWNED BY public."Pipelines".id;
 
 
 --
@@ -4016,6 +4133,84 @@ CREATE TABLE public."Settings" (
 
 
 --
+-- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomationRuns" (
+    id integer NOT NULL,
+    "automationId" integer NOT NULL,
+    "leadId" integer NOT NULL,
+    "dueAt" timestamp with time zone NOT NULL,
+    status character varying(12) DEFAULT 'pending'::character varying NOT NULL,
+    note character varying(200),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomationRuns_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomationRuns_id_seq" OWNED BY public."StageAutomationRuns".id;
+
+
+--
+-- Name: StageAutomations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomations" (
+    id integer NOT NULL,
+    "stageId" integer NOT NULL,
+    "when" character varying(16) DEFAULT 'enter'::character varying NOT NULL,
+    "delayMinutes" integer DEFAULT 0 NOT NULL,
+    conditions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    action character varying(24) NOT NULL,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    "runCount" integer DEFAULT 0 NOT NULL,
+    "lastRunAt" timestamp with time zone,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomations_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomations_id_seq" OWNED BY public."StageAutomations".id;
+
+
+--
 -- Name: StudentTokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4225,6 +4420,43 @@ CREATE SEQUENCE public."TicketEvents_id_seq"
 --
 
 ALTER SEQUENCE public."TicketEvents_id_seq" OWNED BY public."TicketEvents".id;
+
+
+--
+-- Name: TicketNotes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TicketNotes" (
+    id integer NOT NULL,
+    "ticketId" integer NOT NULL,
+    "leadId" integer,
+    "userId" integer,
+    body text NOT NULL,
+    mentions text,
+    "pinnedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TicketNotes_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TicketNotes_id_seq" OWNED BY public."TicketNotes".id;
 
 
 --
@@ -4982,6 +5214,13 @@ ALTER TABLE ONLY public."Courses" ALTER COLUMN id SET DEFAULT nextval('public."C
 
 
 --
+-- Name: CrmListItems id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems" ALTER COLUMN id SET DEFAULT nextval('public."CrmListItems_id_seq"'::regclass);
+
+
+--
 -- Name: CurricularAnalyses id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5084,6 +5323,13 @@ ALTER TABLE ONLY public."LeadDocuments" ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public."LeadEnrollments" ALTER COLUMN id SET DEFAULT nextval('public."LeadEnrollments_id_seq"'::regclass);
+
+
+--
+-- Name: LeadFieldDefs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs" ALTER COLUMN id SET DEFAULT nextval('public."LeadFieldDefs_id_seq"'::regclass);
 
 
 --
@@ -5192,6 +5438,13 @@ ALTER TABLE ONLY public."Payments" ALTER COLUMN id SET DEFAULT nextval('public."
 
 
 --
+-- Name: Pipelines id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines" ALTER COLUMN id SET DEFAULT nextval('public."Pipelines_id_seq"'::regclass);
+
+
+--
 -- Name: PoloCourseOffers id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5290,6 +5543,20 @@ ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: StageAutomationRuns id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomationRuns_id_seq"'::regclass);
+
+
+--
+-- Name: StageAutomations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomations_id_seq"'::regclass);
+
+
+--
 -- Name: StudentTokens id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5322,6 +5589,13 @@ ALTER TABLE ONLY public."TemplateSubmissions" ALTER COLUMN id SET DEFAULT nextva
 --
 
 ALTER TABLE ONLY public."TicketEvents" ALTER COLUMN id SET DEFAULT nextval('public."TicketEvents_id_seq"'::regclass);
+
+
+--
+-- Name: TicketNotes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes" ALTER COLUMN id SET DEFAULT nextval('public."TicketNotes_id_seq"'::regclass);
 
 
 --
@@ -5837,6 +6111,14 @@ ALTER TABLE ONLY public."Courses"
 
 
 --
+-- Name: CrmListItems CrmListItems_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems"
+    ADD CONSTRAINT "CrmListItems_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: CurricularAnalyses CurricularAnalyses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5978,6 +6260,22 @@ ALTER TABLE ONLY public."LeadDocuments"
 
 ALTER TABLE ONLY public."LeadEnrollments"
     ADD CONSTRAINT "LeadEnrollments_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_code_key" UNIQUE (code);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6138,6 +6436,14 @@ ALTER TABLE ONLY public."Payments"
 
 ALTER TABLE ONLY public."Payments"
     ADD CONSTRAINT "Payments_txid_key" UNIQUE (txid);
+
+
+--
+-- Name: Pipelines Pipelines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines"
+    ADD CONSTRAINT "Pipelines_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6325,6 +6631,22 @@ ALTER TABLE ONLY public."Settings"
 
 
 --
+-- Name: StageAutomationRuns StageAutomationRuns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: StageAutomations StageAutomations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: StudentTokens StudentTokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6370,6 +6692,14 @@ ALTER TABLE ONLY public."TemplateSubmissions"
 
 ALTER TABLE ONLY public."TicketEvents"
     ADD CONSTRAINT "TicketEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: TicketNotes TicketNotes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6986,6 +7316,13 @@ CREATE INDEX course_regulations_course_id_intake_term ON public."CourseRegulatio
 
 
 --
+-- Name: crm_list_items_list_value; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_list_items_list_value ON public."CrmListItems" USING btree (list, value);
+
+
+--
 -- Name: curricular_analyses_lead_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7098,6 +7435,13 @@ CREATE INDEX lead_activities_lead ON public."LeadActivities" USING btree ("leadI
 
 
 --
+-- Name: lead_activities_type_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_activities_type_created ON public."LeadActivities" USING btree (type, "createdAt");
+
+
+--
 -- Name: lead_activities_type_user_created; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7186,6 +7530,13 @@ CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USI
 --
 
 CREATE INDEX lead_reminder_logs_lead_id_key_created_at ON public."LeadReminderLogs" USING btree ("leadId", key, "createdAt");
+
+
+--
+-- Name: lead_stages_pipeline_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_stages_pipeline_position ON public."LeadStages" USING btree ("pipelineId", "position");
 
 
 --
@@ -7316,6 +7667,13 @@ CASE
     WHEN (((phone)::text ~~ '55%'::text) AND (length((phone)::text) = ANY (ARRAY[12, 13]))) THEN ((substr((phone)::text, 3, 2) || "right"((phone)::text, 8)))::character varying
     ELSE phone
 END));
+
+
+--
+-- Name: leads_pipeline_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX leads_pipeline_idx ON public."Leads" USING btree ("pipelineId");
 
 
 --
@@ -7704,6 +8062,27 @@ CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("use
 
 
 --
+-- Name: stage_automation_runs_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automation_runs_due_idx ON public."StageAutomationRuns" USING btree (status, "dueAt");
+
+
+--
+-- Name: stage_automation_runs_pending_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stage_automation_runs_pending_uq ON public."StageAutomationRuns" USING btree ("automationId", "leadId") WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: stage_automations_stage_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automations_stage_idx ON public."StageAutomations" USING btree ("stageId", active);
+
+
+--
 -- Name: student_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7729,6 +8108,20 @@ CREATE UNIQUE INDEX students_rgm ON public."Students" USING btree (rgm);
 --
 
 CREATE INDEX ticket_events_ticket_created_idx ON public."TicketEvents" USING btree ("ticketId", "createdAt");
+
+
+--
+-- Name: ticket_notes_lead; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_lead ON public."TicketNotes" USING btree ("leadId");
+
+
+--
+-- Name: ticket_notes_ticket; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_ticket ON public."TicketNotes" USING btree ("ticketId", "createdAt");
 
 
 --
@@ -8538,6 +8931,14 @@ ALTER TABLE ONLY public."LeadReminderLogs"
 
 
 --
+-- Name: LeadStages LeadStages_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadStages"
+    ADD CONSTRAINT "LeadStages_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
 -- Name: LeadTags LeadTags_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8623,6 +9024,14 @@ ALTER TABLE ONLY public."Leads"
 
 ALTER TABLE ONLY public."Leads"
     ADD CONSTRAINT "Leads_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: Leads Leads_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Leads"
+    ADD CONSTRAINT "Leads_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -9002,6 +9411,38 @@ ALTER TABLE ONLY public."SendReleases"
 
 
 --
+-- Name: StageAutomationRuns StageAutomationRuns_automationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_automationId_fkey" FOREIGN KEY ("automationId") REFERENCES public."StageAutomations"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomationRuns StageAutomationRuns_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomations StageAutomations_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: StageAutomations StageAutomations_stageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_stageId_fkey" FOREIGN KEY ("stageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: StudentTokens StudentTokens_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9039,6 +9480,30 @@ ALTER TABLE ONLY public."TemplateSubmissions"
 
 ALTER TABLE ONLY public."TicketEvents"
     ADD CONSTRAINT "TicketEvents_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: TicketNotes TicketNotes_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: TicketNotes TicketNotes_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: TicketNotes TicketNotes_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -9668,8 +10133,14 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000003-staff-invites.js') ON
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270215000001-ticket-notes.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-billets.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-lead-fields-and-lists.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000002-billet-cycle-selection.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

@@ -34,8 +34,9 @@ export const standaloneToCrm = async (p: Proposal, actorId: number, opts: { cont
   await addActivity(lead.id, actorId, "system", `Proposta avulsa #${p.id} gerada (${p.courseName || "curso"})${created ? ": lead criado a partir dela" : ""}`);
   if (opts.sent) void markMilestone(lead.id, "proposal_sent");
   // to the column of the proposal when the lead is earlier in the funnel (the same rule as a proposal sent from the CRM)
-  const stages = await LeadStage.findAll({ order: [["position", "ASC"]] });
-  const proposalStageId = await resolveStage("proposal");
+  const { stagesOf } = await import("../CrmServices/Pipelines");
+  const stages = await LeadStage.findAll({ where: await stagesOf(lead.pipelineId), order: [["position", "ASC"]] });
+  const proposalStageId = await resolveStage("proposal", lead.pipelineId);
   const target = stages.find(s => s.id === proposalStageId && s.type === "open")
     || stages.find(s => s.type === "open" && /proposta/i.test(s.name) && !/pronto/i.test(s.name));
   const fresh = await lead.reload();

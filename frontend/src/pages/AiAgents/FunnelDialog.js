@@ -10,22 +10,33 @@ const FunnelDialog = ({ open, onClose }) => {
   const [data, setData] = useState(null);
   const [map, setMap] = useState({});
   const [busy, setBusy] = useState(false);
+  // with more than one funnel in the CRM, each funnel has its own map (the agent moves a lead inside the lead's funnel)
+  const [funnels, setFunnels] = useState([]);
+  const [pipelineId, setPipelineId] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setData(null);
-    api.get("/crm-funnel").then(({ data: d }) => { setData(d); setMap(d.keys.reduce((o, k) => ({ ...o, [k.key]: k.stageId || "" }), {})); }).catch(toastError);
+    api.get("/crm/pipelines").then(({ data: d }) => {
+      const list = (d || []).filter((p) => p.active);
+      setFunnels(list);
+      setPipelineId((cur) => cur || ((list.find((p) => p.isDefault) || list[0] || {}).id || ""));
+    }).catch(() => setFunnels([]));
   }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setData(null);
+    api.get("/crm-funnel", { params: { pipelineId: pipelineId || undefined } }).then(({ data: d }) => { setData(d); setMap(d.keys.reduce((o, k) => ({ ...o, [k.key]: k.stageId || "" }), {})); }).catch(toastError);
+  }, [open, pipelineId]);
 
   const save = async () => {
     setBusy(true);
-    try { const { data: d } = await api.put("/crm-funnel", { map }); setData(d); toast.success("Funil salvo."); onClose(); } catch (e) { toastError(e); }
+    try { const { data: d } = await api.put("/crm-funnel", { map, pipelineId: pipelineId || undefined }); setData(d); toast.success("Funil salvo."); onClose(); } catch (e) { toastError(e); }
     setBusy(false);
   };
   const create = async () => {
     setBusy(true);
     try {
-      const { data: d } = await api.post("/crm-funnel/create", {});
+      const { data: d } = await api.post("/crm-funnel/create", { pipelineId: pipelineId || undefined });
       setData(d);
       setMap(d.keys.reduce((o, k) => ({ ...o, [k.key]: k.stageId || "" }), {}));
       toast.success(d.created.length ? `Colunas criadas: ${d.created.join(", ")}.` : "Todas as colunas já existem.");
@@ -38,6 +49,11 @@ const FunnelDialog = ({ open, onClose }) => {
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth scroll="paper">
       <DialogTitle>Funil do CRM para os agentes</DialogTitle>
       <DialogContent dividers>
+        {funnels.length > 1 && (
+          <TextField select fullWidth size="small" variant="outlined" margin="dense" label="Funil" value={pipelineId} onChange={(e) => setPipelineId(e.target.value)} helperText="Cada funil tem as suas colunas. O agente usa o funil em que o lead está.">
+            {funnels.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
+          </TextField>
+        )}
         {!data && <CircularProgress size={22} />}
         {data && (
           <>

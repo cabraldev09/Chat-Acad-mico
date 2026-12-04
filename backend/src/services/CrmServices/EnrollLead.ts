@@ -126,7 +126,9 @@ const enrollLeadCore = async (lead: Lead, actorId: number, input: EnrollInput) =
     if (!tutor) warnings.push("O polo não tem tutor cadastrado: a conversa ficou aguardando na fila de tutoria.");
   }
 
-  const won = await LeadStage.findOne({ where: { type: "won" }, order: [["position", "ASC"]] });
+  // the won column of the lead's funnel
+  const { firstStageOfType } = await import("./Pipelines");
+  const won = await firstStageOfType(lead.pipelineId, "won");
   if (!won) throw new AppError("ERR_STAGE_NOT_FOUND", 400);
 
   const { contact, whatsapp: salesConn } = await resolveLeadTarget(lead, actorId, input.whatsappId || null);

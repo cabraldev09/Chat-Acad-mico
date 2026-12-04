@@ -43,7 +43,8 @@ export const LEADER_TASKS = [
   "startOutboundWorker",
   "startCadences",
   "startFlowSchedules",
-  "startKbEmbeddings"
+  "startKbEmbeddings",
+  "startStageAutomations"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

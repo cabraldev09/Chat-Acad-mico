@@ -350,3 +350,34 @@ export const dismissInsight = async (req: Request, res: Response): Promise<Respo
   await user.save();
   return res.json({ key, dismissed: req.body?.undo !== true });
 };
+
+// ---------------------------------------------------------------- Win-Loss by column of the funnel (Estatísticas > Funil)
+const winLossScope = async (req: Request) => {
+  if (!isManagerRole(roleOf(req.user))) throw new AppError("ERR_NO_PERMISSION", 403);
+  const users = await commercialUsers(req);
+  // the leads nobody took yet are the administration's, and only with no filter of consultant or polo
+  const unowned = roleOf(req.user) === "admin" && !Number(req.query.userId) && !Number(req.query.poloId);
+  return { ids: users.map(u => u.id), unowned };
+};
+
+export const winLoss = async (req: Request, res: Response): Promise<Response> => {
+  const scope = await winLossScope(req);
+  const p = resolvePeriod(req.query);
+  const pipelineId = Number(req.query.pipelineId) || null;
+  const key = `analytics-winloss:${req.user.id}:${p.from}:${p.to}:${pipelineId || 0}:${scope.ids.join(",")}:${scope.unowned ? 1 : 0}:${analyticsInstitutionId() || 0}`;
+  return res.json(await remember(key, Number(process.env.DASHBOARD_CACHE_MS ?? 10000), async () => {
+    const { winLoss: build } = await import("../services/AnalyticsServices/WinLoss");
+    return { period: period(req), ...(await build(scope, p, pipelineId)) };
+  }));
+};
+
+export const winLossLeads = async (req: Request, res: Response): Promise<Response> => {
+  const scope = await winLossScope(req);
+  const kind = String(req.query.kind || "");
+  if (!["now", "entered", "advanced", "lost"].includes(kind)) throw new AppError("ERR_INVALID_PARAMETER");
+  const stageId = Number(req.query.stageId);
+  if (!Number.isInteger(stageId) || stageId <= 0) throw new AppError("ERR_INVALID_PARAMETER");
+  const { winLossLeads: list } = await import("../services/AnalyticsServices/WinLoss");
+  const rows = await list(scope, resolvePeriod(req.query), stageId, kind as any);
+  return res.json(rows.map((r: any) => ({ id: Number(r.id), name: r.name, owner: r.owner || null, stage: r.stage || null, at: r.at || null })));
+};

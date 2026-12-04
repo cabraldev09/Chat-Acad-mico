@@ -3,9 +3,9 @@ import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
   Button, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogActions,
-  Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery,
+  Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery, Tooltip,
 } from "@material-ui/core";
-import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal, Zap, Info, Save, Pin, Play, Settings2, Eye, ClipboardList, MapPin, X, Copy } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
 import MainContainer from "../../components/MainContainer";
@@ -14,6 +14,7 @@ import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper"
 import Title from "../../components/Title";
 import api from "../../services/api";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { isManager as isManagerUser } from "../../utils/access";
 import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import LeadDrawer, { LostDialog } from "./LeadDrawer";
@@ -21,16 +22,21 @@ import LeadFields from "./LeadFields";
 import EnrollDialog from "./EnrollDialog";
 import ImportDialog from "./ImportDialog";
 import StandaloneProposals from "./StandaloneProposals";
+import { activePipelines, defaultPipeline, usePipelineChoice } from "./pipelines";
 import { useCrmOptions, SourceIcon, ScoreRing, OwnerAvatar, StagePill, ago, short, isOverdue, burst } from "./shared";
 import { tint } from "../../utils/color";
 import { NEXT_LABEL, TEMP_COLOR, TEMP_LABEL } from "../../utils/commercial";
 import { putStage } from "./moveStage";
 import CourseSelect from "../../components/CourseSelect";
+import {
+  cardOf, staleDaysOf, LeadPhoto, LastMessage, NextStepChip, QuickTaskDialog, SaveQueueDialog, ManageQueuesDialog, PRESET_QUEUES, QUEUE_KEYS, queueFilters, sameFilters, startRun,
+} from "./CardKit";
 
 // 2026-11-01 → 01/11/2026
 const brDay = (v) => (v ? String(v).split("-").reverse().join("/") : "");
 
 const useStyles = makeStyles((theme) => ({
+  funnelSelect: { "& .MuiOutlinedInput-root": { height: 36, borderRadius: 10 }, [theme.breakpoints.down("xs")]: { minWidth: "0 !important", flex: "1 1 140px" } },
   filters: { display: "flex", gap: theme.spacing(1), flexWrap: "wrap", marginBottom: theme.spacing(1.5) },
   // on the phone: the search and a "Filtros" button on one line; the filters open in a sheet from the bottom
   periodRow: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: theme.spacing(1), marginBottom: theme.spacing(1), fontSize: 13.5, color: theme.palette.text.secondary },
@@ -106,17 +112,31 @@ const useStyles = makeStyles((theme) => ({
   },
   dropChipOver: { transform: "scale(1.06)", borderColor: theme.palette.accent.main, boxShadow: `0 0 0 3px ${theme.palette.accent.main}30` },
   cardMenu: { marginRight: -6, marginTop: -4, padding: 4, color: theme.palette.text.secondary },
+  // the saved queues ("Filas"): one line of chips that slides sideways when it does not fit
+  queues: { display: "flex", alignItems: "center", gap: 6, overflowX: "auto", margin: theme.spacing(0, 0, 1), paddingBottom: 2, scrollbarWidth: "thin" },
+  queueChip: {
+    flex: "none", display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 12px", borderRadius: 999, font: "inherit", fontSize: 12.5, fontWeight: 600,
+    color: theme.palette.text.primary, background: theme.palette.cards.background, border: theme.border.divider, cursor: "pointer", whiteSpace: "nowrap",
+    "&[aria-pressed=true]": { color: "#fff", background: theme.palette.accent.main, borderColor: theme.palette.accent.main },
+    "&:focus-visible": { outline: `2px solid ${theme.palette.accent.main}`, outlineOffset: 2 },
+  },
+  queueLabel: { flex: "none", fontSize: 12, fontWeight: 600, color: theme.palette.text.secondary, marginRight: 2 },
+  queueAction: { flex: "none", minHeight: 32, textTransform: "none", fontWeight: 600, borderRadius: 999, whiteSpace: "nowrap" },
   tableWrap: { flex: 1, overflowY: "auto", overflowX: "auto", ...theme.scrollbarStyles, "& table": { minWidth: 760 } },
 }));
 
-const LeadCard = ({ lead, stage, onOpen, onDragStart, onDragEnd, dragging, onMenu, onClaim }) => {
+const LeadCard = ({ lead, stage, card, onOpen, onDragStart, onDragEnd, dragging, onMenu, onClaim, onSchedule }) => {
   const classes = useStyles();
-  const color = (stage && stage.color) || (lead.stage && lead.stage.color) || null;
+  const show = (key) => card.fields.includes(key);
+  const stale = staleDaysOf(lead, stage);
+  const proposal = lead.proposalStatus ? (lead.proposalViewedAt ? "Proposta vista" : "Proposta enviada") : null;
+  const form = lead.formSubmittedAt ? "Ficha preenchida" : lead.formSentAt ? "Ficha enviada" : null;
   return (
     <div className={`${classes.card} ${dragging ? classes.cardDragging : ""}`}  draggable={!lead.inQueue} role="button" tabIndex={0} aria-label={`Abrir o lead ${lead.name}`}
       onClick={() => onOpen(lead.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(lead.id); } }}
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", String(lead.id)); e.dataTransfer.effectAllowed = "move"; setTimeout(() => onDragStart(lead), 0); }} onDragEnd={onDragEnd}>
       <div className={classes.cardTop}>
+        <LeadPhoto lead={lead} card={card} />
         <div className={classes.cardName}>{lead.name}</div>
         <ScoreRing value={lead.score} />
         {onMenu && !lead.inQueue && (
@@ -133,36 +153,34 @@ const LeadCard = ({ lead, stage, onOpen, onDragStart, onDragEnd, dragging, onMen
             onClick={(e) => { e.stopPropagation(); onClaim(lead); }} onDragStart={(e) => e.preventDefault()}>Assumir</Button>}
         </div>
       )}
-      {lead.city && lead.inQueue && <div className={classes.cardCourse}>{lead.city}{lead.state ? `/${lead.state}` : ""}</div>}
-      {lead.course && <div className={classes.cardCourse}>{lead.course.name}{lead.course.modality ? ` · ${lead.course.modality}` : ""}</div>}
-      {lead.tags && lead.tags.length > 0 && (
+      {card.lastMessage && !lead.inQueue && <LastMessage lead={lead} />}
+      {lead.city && (lead.inQueue || show("city")) && <div className={classes.cardCourse}><MapPin size={12} style={{ verticalAlign: -2, marginRight: 4 }} />{lead.city}{lead.state ? `/${lead.state}` : ""}</div>}
+      {show("course") && lead.course && <div className={classes.cardCourse}>{lead.course.name}{lead.course.modality ? ` · ${lead.course.modality}` : ""}</div>}
+      {show("tags") && lead.tags && lead.tags.length > 0 && (
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           {lead.tags.slice(0, 3).map((t) => (<span key={t.id} className={classes.chip} style={{ background: t.color, color: "#fff" }}>{t.name}</span>))}
         </div>
       )}
       <div className={classes.cardFoot}>
         {/* an enrolled student is past "where did it come from" and "wants to enrol": only what still matters is shown */}
-        {!lead.wonAt && <span className={classes.chip} title={`Origem: ${lead.source}`}><SourceIcon source={lead.source} size={12} />{lead.source}</span>}
-        {lead.commercial && lead.commercial.temperature && (
+        {show("source") && !lead.wonAt && <span className={classes.chip} title={`Origem: ${lead.source}`}><SourceIcon source={lead.source} size={12} />{lead.source}</span>}
+        {show("temperature") && lead.commercial && lead.commercial.temperature && (
           <span className={classes.chip} style={{ background: `${TEMP_COLOR[lead.commercial.temperature]}22`, color: TEMP_COLOR[lead.commercial.temperature] }}
             title={`Agente de IA: lead ${(TEMP_LABEL[lead.commercial.temperature] || "").toLowerCase()}, pontuação ${lead.commercial.commercialScore}${lead.commercial.nextAction ? `. Próxima ação: ${NEXT_LABEL[lead.commercial.nextAction] || lead.commercial.nextAction}` : ""}`}>
             <Flame size={12} />{TEMP_LABEL[lead.commercial.temperature]} · {lead.commercial.commercialScore}
           </span>
         )}
+        {show("proposal") && proposal && <span className={classes.chip} title={lead.proposalViewedAt ? `O lead abriu a proposta em ${format(parseISO(lead.proposalViewedAt), "dd/MM HH:mm")}` : "Proposta enviada, ainda não aberta"}><Eye size={12} />{proposal}</span>}
+        {show("form") && form && <span className={`${classes.chip} ${lead.formSubmittedAt ? classes.chipPaid : ""}`} title="Ficha de matrícula"><ClipboardList size={12} />{form}</span>}
         {lead.commercial && lead.commercial.readyForProposal && !lead.wonAt && <span className={`${classes.chip} ${classes.chipHot}`} title="O agente de IA já levantou tudo: falta a proposta do consultor">Pronto para proposta</span>}
         {lead.commercial && lead.commercial.readyForConsultant && !lead.commercial.readyForProposal && !lead.wonAt && <span className={`${classes.chip} ${classes.chipHot}`} title="Qualificado pelo agente de IA, com as dúvidas respondidas: o consultor pode chamar">Pronto para o consultor</span>}
         {lead.affiliate && <span className={`${classes.chip} ${classes.chipHot}`} title={`Indicado pelo afiliado ${lead.affiliate.name}`}>Afiliado: {String(lead.affiliate.name || "").split(" ")[0]}</span>}
-        {(() => {
-          // a lead of an open stage without contact for days is going cold (the same rule as "Leads esfriando" of the Painel): the card says it
-          if (!stage || stage.type !== "open" || lead.wonAt) return null;
-          const days = Math.floor((Date.now() - new Date(lead.lastContactAt || lead.createdAt).getTime()) / 86400000);
-          if (!(days >= 3)) return null;
-          return (
-            <span className={`${classes.chip} ${days >= 7 ? classes.chipLate : ""}`} style={days >= 7 ? undefined : { background: "rgba(217,119,6,.14)", color: "#b45309" }} title={`Sem contato há ${days} dias: retome a conversa`}>
-              <Hourglass size={12} />Parado há {days} dias
-            </span>
-          );
-        })()}
+        {/* a lead of an open column without contact for the days of the column, and nothing planned, is cooling down (the same rule as the Painel) */}
+        {stale && (
+          <span className={`${classes.chip} ${stale.late ? classes.chipLate : ""}`} style={stale.late ? undefined : { background: "rgba(217,119,6,.14)", color: "#b45309" }} title={`Sem contato há ${stale.days} dias (esta etapa esfria em ${stale.limit}): retome a conversa`}>
+            <Hourglass size={12} />Parado há {stale.days} dias
+          </span>
+        )}
         {lead.slaAlertedAt && !lead.firstContactAt && (
           <span className={`${classes.chip} ${classes.chipLate}`} title="Este lead novo passou do tempo de resposta e ainda não foi atendido">
             <Hourglass size={12} />Sem resposta
@@ -179,11 +197,8 @@ const LeadCard = ({ lead, stage, onOpen, onDragStart, onDragEnd, dragging, onMen
             <MonitorCheck size={12} />{{ pending: "Aguarda tutor", started: "Em ambientação", done: "Ambientado" }[lead.onboardingStatus]}
           </span>
         )}
-        {lead.nextFollowUpAt && (
-          <span className={`${classes.chip} ${isOverdue(lead.nextFollowUpAt) ? classes.chipLate : ""}`} title="Próximo contato">
-            <Calendar size={12} />{format(parseISO(lead.nextFollowUpAt), "dd/MM HH:mm")}
-          </span>
-        )}
+        {/* the next step: every lead of an open column has one, or the card asks for it */}
+        {!lead.inQueue && stage && stage.type === "open" && !lead.wonAt && <NextStepChip lead={lead} onSchedule={onSchedule} />}
         <span style={{ flex: 1 }} />
         <span title={`Último contato ${ago(lead.lastContactAt || lead.createdAt)}`} style={{ whiteSpace: "nowrap" }}>{short(lead.lastContactAt || lead.createdAt)}</span>
         <OwnerAvatar owner={lead.owner} />
@@ -222,17 +237,30 @@ const Board = () => {
   const location = useLocation();
   const ctx = useCrmOptions();
   const { user } = useContext(AuthContext);
+  // the funnel shown (the board shows one; the list may show all of them)
+  const funnels = activePipelines(ctx.pipelines);
+  const [pipelineId, setPipelineId] = usePipelineChoice(ctx.pipelines);
   // a period in the address opens the list (the leads of that period, newest first)
   const [view, setView] = useState(() => (new URLSearchParams(location.search).get("from") ? "list" : "board"));
   const phone = useMediaQuery((t) => t.breakpoints.down("xs"));
   const [sheet, setSheet] = useState(false);
   const [current, setCurrent] = useState(null);
+  // every filter comes from the address, so a link (or a saved queue) opens the same leads; from/to: the leads that came in a period
   const [filters, setFilters] = useState(() => {
     const q = new URLSearchParams(location.search);
-    // from/to: the leads that came in a period (the "Ver leads" of the Painel do CRM)
+    const out = {};
+    QUEUE_KEYS.forEach((k) => { out[k] = q.get(k) || ""; });
     const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");
-    return { search: "", ownerId: "", courseId: "", source: "", affiliate: "", tagId: q.get("tagId") || "", ready: "", followUp: q.get("followUp") || "", from: day(q.get("from")), to: day(q.get("to")) };
+    return { ...out, from: day(out.from), to: day(out.to) };
   });
+  const [card, setCard] = useState(cardOf(null));
+  const [scheduleFor, setScheduleFor] = useState(null);
+  // the saved queues: the person's own (preferences) and the team's (shared by the management)
+  const [mine, setMine] = useState([]);
+  const [team, setTeam] = useState([]);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const manager = isManagerUser(user);
   const [board, setBoard] = useState(null);
   const [list, setList] = useState({ leads: [], count: 0 });
   const [openId, setOpenId] = useState(Number(new URLSearchParams(location.search).get("lead")) || null);
@@ -254,14 +282,16 @@ const Board = () => {
   const params = useCallback(() => {
     const p = {};
     Object.entries(filters).forEach(([k, v]) => { if (v) p[k] = v; });
+    if (pipelineId) p.pipelineId = pipelineId;
     return p;
-  }, [filters]);
+  }, [filters, pipelineId]);
 
   const load = useCallback(async () => {
     try {
       if (view === "board") {
         const { data } = await api.get("/crm/board", { params: params() });
         setBoard(data.stages);
+        setCard(cardOf(data.card));
       } else {
         const { data } = await api.get("/leads", { params: { ...params(), limit: 100 } });
         setList(data);
@@ -295,6 +325,43 @@ const Board = () => {
         dropFromScreen(lead.id);
       } else toastError(err);
     } finally { setClaiming(false); }
+  };
+
+  // the filters stay in the address (the open lead too), so the page can be shared or reloaded as it is
+  useEffect(() => {
+    const q = new URLSearchParams(queueFilters(filters));
+    if (openId) q.set("lead", String(openId));
+    const search = q.toString() ? `?${q}` : "";
+    if (search !== location.search) history.replace({ pathname: location.pathname, search });
+  }, [filters, openId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loadQueues = useCallback(() => {
+    api.get("/me/preferences").then(({ data }) => setMine(Array.isArray(data.savedFilters) ? data.savedFilters : [])).catch(() => {});
+    api.get("/crm/views").then(({ data }) => setTeam(Array.isArray(data) ? data : [])).catch(() => {});
+  }, []);
+  useEffect(() => { loadQueues(); }, [loadQueues]);
+
+  const applyQueue = (q) => {
+    const base = {};
+    QUEUE_KEYS.forEach((k) => { base[k] = ""; });
+    setFilters((cur) => (sameFilters(cur, q.filters) ? base : { ...base, ...q.filters }));
+  };
+  const saveMine = async (list) => {
+    try { const { data } = await api.put("/me/preferences", { savedFilters: list }); setMine(data.savedFilters || []); } catch (err) { toastError(err); }
+  };
+  const saveTeam = async (list) => {
+    try { const { data } = await api.put("/crm/views", { views: list }); setTeam(data || []); } catch (err) { toastError(err); }
+  };
+  const saveQueue = async (name, shared) => {
+    const item = { id: `q${Date.now().toString(36)}`, name, filters: queueFilters(filters) };
+    if (shared) await saveTeam([...team, item]); else await saveMine([...mine, item]);
+    toast.success(shared ? "Fila compartilhada com a equipe." : "Fila salva.", { autoClose: 2500 });
+  };
+  // "Atender a fila": the conversation of each lead of the queue, one after the other (the leads on the screen, in their order)
+  const workQueue = async (name) => {
+    const leads = view === "board" ? (board || []).filter((st) => st.type === "open").flatMap((st) => st.leads) : list.leads;
+    const ok = await startRun(history, name, leads.filter((l) => !l.inQueue).slice(0, 100));
+    if (!ok) toast.info("Nenhum lead desta fila tem uma conversa para abrir.");
   };
 
   // A change of a lead that is on the board and stays in the same column updates only its card. Anything else (a new lead, a change of
@@ -402,7 +469,10 @@ const Board = () => {
     setBoard((prev) => prev.map((s) => (s.id === stage.id ? { ...s, leads: [...s.leads, ...data.leads] } : s)));
   };
 
-  const activeFilters = ["ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from"].filter((k) => filters[k]).length;
+  const activeFilters = ["ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from", "nextStep", "stale", "proposal", "temperature", "formPending"].filter((k) => filters[k]).length;
+  const queues = [...PRESET_QUEUES, ...team.map((q) => ({ ...q, team: true })), ...[...mine].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))];
+  const activeQueue = queues.find((q) => sameFilters(filters, q.filters));
+  const hasFilter = Object.keys(queueFilters(filters)).length > 0;
   // the leads of the common queue on the screen (only a consultant gets them as cards)
   const queueCount = view === "board" ? (board || []).reduce((a, s) => a + s.leads.filter((l) => l.inQueue).length, 0) : (list.leads || []).filter((l) => l.inQueue).length;
   const totalOpen = board ? board.filter((s) => s.type === "open").reduce((a, s) => a + s.count, 0) : 0;
@@ -447,10 +517,21 @@ const Board = () => {
           <Button variant="contained" color="primary" disabled={claiming} onClick={() => claim(queueFor)}>{claiming ? "Assumindo..." : "Assumir"}</Button>
         </DialogActions>
       </Dialog>
-      <LeadDrawer leadId={openId} ctx={ctx} onClose={() => { setOpenId(null); if (location.search) history.replace("/crm"); }} onChanged={load} />
+      <LeadDrawer leadId={openId} ctx={ctx} onClose={() => setOpenId(null)} onChanged={load} />
+      <QuickTaskDialog lead={scheduleFor} onClose={() => setScheduleFor(null)} onDone={load} />
+      <SaveQueueDialog open={saveOpen} manager={manager} onClose={() => setSaveOpen(false)} onSave={saveQueue} />
+      <ManageQueuesDialog open={manageOpen} mine={mine} team={team} manager={manager} onClose={() => setManageOpen(false)} onMine={saveMine} onTeam={saveTeam} />
 
       <MainHeader>
         <Title>Funil de captação</Title>
+        {funnels.length > 1 && (
+          <TextField select size="small" variant="outlined" value={pipelineId || (view === "list" ? "" : (defaultPipeline(ctx.pipelines) || {}).id || "")}
+            onChange={(e) => { const v = e.target.value; setPipelineId(v); }} SelectProps={{ displayEmpty: true }}
+            inputProps={{ "aria-label": "Funil" }} style={{ minWidth: 170 }} className={classes.funnelSelect}>
+            {view === "list" && <MenuItem value="">Todos os funis</MenuItem>}
+            {funnels.map((f) => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+          </TextField>
+        )}
         {board && <Chip size="small" label={`${totalOpen} em andamento`} />}
         {queueCount > 0 && <Chip size="small" color="primary" clickable onClick={() => setFilters((f) => ({ ...f, ownerId: f.ownerId === "none" ? "" : "none" }))} label={`${queueCount} na fila comum`} title="Leads novos que ninguém assumiu ainda: clique para filtrar" />}
         <MainHeaderButtonsWrapper>
@@ -461,14 +542,18 @@ const Board = () => {
           </ButtonGroup>
           {phone ? (
             <>
+              {isManagerUser(user) && <IconButton size="small" aria-label="Automatizar o funil" title="Automatizar" onClick={() => history.push("/crm/automatizar")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Zap size={18} /></IconButton>}
               <IconButton size="small" aria-label="Importar leads" onClick={() => setImportOpen(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Upload size={18} /></IconButton>
               <IconButton size="small" aria-label="Proposta avulsa" title="Proposta avulsa" onClick={() => setAvulsas(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><FilePlus2 size={18} /></IconButton>
+              {isManagerUser(user) && <IconButton size="small" aria-label="Leads duplicados" title="Leads duplicados" onClick={() => history.push("/crm/duplicados")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Copy size={18} /></IconButton>}
               <Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)} style={{ minHeight: 40 }}>Novo</Button>
             </>
           ) : (
             <>
+              {isManagerUser(user) && <Button variant="outlined" startIcon={<Zap size={16} />} onClick={() => history.push("/crm/automatizar")}>Automatizar</Button>}
               <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar</Button>
               <Button variant="outlined" startIcon={<FilePlus2 size={16} />} onClick={() => setAvulsas(true)}>Proposta avulsa</Button>
+              {isManagerUser(user) && <Button variant="outlined" startIcon={<Copy size={16} />} onClick={() => history.push("/crm/duplicados")}>Duplicados</Button>}
               <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)}>Novo lead</Button>
             </>
           )}
@@ -494,7 +579,7 @@ const Board = () => {
           <Drawer anchor="bottom" open={sheet} onClose={() => setSheet(false)} PaperProps={{ className: classes.sheet, role: "dialog", "aria-label": "Filtros do funil" }}>
             <div className={classes.sheetHead}>
               <h2>Filtros</h2>
-              {activeFilters > 0 && <Button size="small" onClick={() => setFilters((f) => ({ ...f, ownerId: "", courseId: "", source: "", affiliate: "", tagId: "", ready: "", followUp: "", from: "", to: "" }))}>Limpar</Button>}
+              {activeFilters > 0 && <Button size="small" onClick={() => setFilters((f) => ({ ...f, ownerId: "", courseId: "", source: "", affiliate: "", tagId: "", ready: "", followUp: "", from: "", to: "", nextStep: "", stale: "", proposal: "", temperature: "", formPending: "" }))}>Limpar</Button>}
             </div>
             <TextField select size="small" variant="outlined" label="Responsável" value={filters.ownerId} onChange={(e) => setFilters({ ...filters, ownerId: e.target.value })} style={phone ? { width: "100%" } : { minWidth: 160 }}>
           <MenuItem value="">Todos</MenuItem>
@@ -561,6 +646,20 @@ const Board = () => {
         </div>
       )}
 
+      <div className={classes.queues} role="toolbar" aria-label="Filas salvas">
+        <span className={classes.queueLabel}>Filas</span>
+        {queues.map((q) => (
+          <button key={q.id} type="button" className={classes.queueChip} aria-pressed={!!activeQueue && activeQueue.id === q.id} onClick={() => applyQueue(q)}
+            title={q.team ? "Fila da equipe" : undefined}>
+            {q.pinned && <Pin size={12} />}{q.name}{q.team ? " · equipe" : ""}
+          </button>
+        ))}
+        {hasFilter && !activeQueue && <Button size="small" variant="outlined" className={classes.queueAction} startIcon={<Save size={14} />} onClick={() => setSaveOpen(true)}>Salvar filtro</Button>}
+        {activeQueue && <Button size="small" variant="contained" color="primary" disableElevation className={classes.queueAction} startIcon={<Play size={14} />} onClick={() => workQueue(activeQueue.name)}>Atender a fila</Button>}
+        {activeQueue && <Button size="small" className={classes.queueAction} startIcon={<X size={14} />} onClick={() => applyQueue(activeQueue)}>Limpar</Button>}
+        {(mine.length > 0 || (manager && team.length > 0)) && <Button size="small" className={classes.queueAction} startIcon={<Settings2 size={14} />} onClick={() => setManageOpen(true)}>Gerenciar</Button>}
+      </div>
+
       {phone && view === "board" && board && (
         <div className={classes.stageChips} role="tablist" aria-label="Etapas do funil">
           {board.map((stage) => (
@@ -595,11 +694,14 @@ const Board = () => {
               <div className={classes.colHead}>
                 <span className={classes.dot} style={{ background: stage.color }} />
                 <span className={classes.colName} title={stage.name}>{stage.name}</span>
+                {stage.guide ? (
+                  <Tooltip title={<span style={{ whiteSpace: "pre-wrap" }}>{stage.guide}</span>}><span role="img" aria-label={`O que fazer em ${stage.name}: ${stage.guide}`} tabIndex={0} style={{ display: "inline-flex", color: "var(--text-2, #64748b)" }}><Info size={15} /></span></Tooltip>
+                ) : null}
                 <span className={classes.count} style={{ color: stage.color, borderColor: tint(stage.color, 0.5) }}>{stage.count}</span>
               </div>
               <div className={classes.colBody} data-colbody="1">
                 {stage.leads.map((l) => (
-                  <LeadCard key={l.id} lead={l} stage={stage} onOpen={() => (l.inQueue ? setQueueFor(l) : setOpenId(l.id))} onClaim={claim} dragging={drag && drag.id === l.id} onMenu={(lead, el) => setMoveMenu({ lead, el })}
+                  <LeadCard key={l.id} lead={l} stage={stage} card={card} onSchedule={setScheduleFor} onOpen={() => (l.inQueue ? setQueueFor(l) : setOpenId(l.id))} onClaim={claim} dragging={drag && drag.id === l.id} onMenu={(lead, el) => setMoveMenu({ lead, el })}
                     onDragStart={setDrag} onDragEnd={() => { setDrag(null); setOver(null); }} />
                 ))}
                 {stage.count === 0 && <div className={classes.empty}>{phone ? "Nenhum lead nesta etapa" : "Arraste um lead para cá"}</div>}

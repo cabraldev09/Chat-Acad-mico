@@ -5,6 +5,7 @@ import React from "react";
 import {
   Alarm as PhAlarm,
   Archive as PhArchive,
+  At as PhAt,
   ArrowBendUpLeft as PhArrowBendUpLeft,
   ArrowCounterClockwise as PhArrowCounterClockwise,
   ArrowDown as PhArrowDown,
@@ -402,6 +403,7 @@ export const Square = /*#__PURE__*/ make(PhSquare, "Square", "regular");
 export const Star = /*#__PURE__*/ make(PhStar, "Star", "duotone");
 export const Sticker = /*#__PURE__*/ make(PhSticker, "Sticker", "duotone");
 export const StickyNote = /*#__PURE__*/ make(PhNote, "StickyNote", "duotone");
+export const AtSign = /*#__PURE__*/ make(PhAt, "AtSign", "duotone");
 export const Sun = /*#__PURE__*/ make(PhSun, "Sun", "duotone");
 export const Table2 = /*#__PURE__*/ make(PhTable, "Table2", "duotone");
 export const Tag = /*#__PURE__*/ make(PhTag, "Tag", "duotone");
