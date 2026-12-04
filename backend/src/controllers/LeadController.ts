@@ -901,6 +901,8 @@ export const importCourses = async (req: Request, res: Response): Promise<Respon
 
 // Loads the catalogue shipped with the system (admin button on the courses tab)
 export const loadDefaultCourses = async (req: Request, res: Response): Promise<Response> => {
+  // the catalogue shipped with the system is the one of the current operation: only where its educational content is on
+  if (!(await import("../helpers/Company")).mecRulesOn()) throw new AppError("ERR_CATALOG_NOT_AVAILABLE", 409);
   const { loadDefaultCatalog } = await import("../services/CrmServices/CatalogLoader");
   return res.json(await loadDefaultCatalog({ force: Boolean(req.body?.force) }));
 };

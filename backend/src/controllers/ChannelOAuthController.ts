@@ -26,8 +26,6 @@ import {
   signState
 } from "../helpers/MetaApp";
 
-const isManagerReq = (req: Request): boolean => isManagerRole(roleOf(req.user));
-
 const providerReason = (err: any): string =>
   err?.response?.data?.error_message || err?.response?.data?.error?.message || err?.message || "falha desconhecida";
 
@@ -61,7 +59,8 @@ export const putApp = async (req: Request, res: Response): Promise<Response> => 
 // what any signed-in person needs to know to show the "Conectar meu Instagram" button
 export const status = async (req: Request, res: Response): Promise<Response> => {
   const app = await getMetaApp();
-  return res.json({ configured: isMetaAppReady(app), canConfigure: isManagerReq(req) });
+  // the Meta app is the administrator's (C-01): coordination connects Instagram accounts, but never changes the app
+  return res.json({ configured: isMetaAppReady(app), canConfigure: roleOf(req.user) === "admin" });
 };
 
 // ------------------------------------------------------------------ Instagram login

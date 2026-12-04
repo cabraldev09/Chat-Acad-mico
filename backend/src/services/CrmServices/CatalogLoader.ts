@@ -1,3 +1,4 @@
+import { getSetting } from "../../helpers/AppSettings";
 import { findCatalogCourse } from "../../helpers/Institution";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -75,6 +76,8 @@ export const loadDefaultCatalog = async (opts: { force?: boolean } = {}): Promis
 
 // First start of an environment: only fills an empty catalogue
 export const loadCatalogIfEmpty = async (): Promise<CatalogResult | null> => {
+  // the shipped catalogue is the one of the current operation: a new installation (its educational content off) registers its own
+  if ((await getSetting("mec_rules_enabled", "false")) !== "true") return null;
   if (await Course.count()) return null;
   return loadDefaultCatalog();
 };

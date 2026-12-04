@@ -1,13 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import api from "../../services/api";
+import axios from "axios";
+
+import { getBackendUrl } from "../../config";
 import { setAppTz } from "../../utils/appTime";
 
 // The company of this installation (backend helpers/Company): name, brand, contacts and time zone. Read once when the app opens, with no
 // login (the login page shows the brand too), and kept in this browser so the next opening shows the brand at once. An installation that
 // was never configured has no brand of anybody: the screens show neutral texts and the setup assistant.
 const STORAGE_KEY = "company";
-const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", timezone: "", logo: "" };
+const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", article: "", timezone: "", logo: "", mecRules: false, legacy: false };
 
 const fromStorage = () => {
   try { const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null"); return v && typeof v === "object" ? { ...EMPTY, ...v } : null; } catch (e) { return null; }
@@ -32,7 +34,8 @@ export const CompanyProvider = ({ children }) => {
 
   const reload = useCallback(async () => {
     try {
-      const { data } = await api.get("/company/public");
+      // a plain client: no login is needed, and the public pages (course, affiliate) do not load the one of the system
+      const { data } = await axios.create({ baseURL: getBackendUrl() }).get("/company/public");
       const next = { ...EMPTY, ...(data || {}) };
       setAppTz(next.timezone);
       setCompany(next);
@@ -55,6 +58,10 @@ export const useCompany = () => useContext(CompanyContext);
 
 // the address of the uploaded logo (GET /company/logo); a version in the address makes the browser read a new one after a change
 export const companyLogoUrl = (company) => {
-  const base = String(api.defaults.baseURL || "").replace(/\/$/, "");
+  const base = String(getBackendUrl() || "").replace(/\/$/, "");
   return `${base}/company/logo?v=${encodeURIComponent(`${company.logo}-${company.name}`)}`;
 };
+
+// the name to show where the brand goes (an installation not configured yet: the name of the product), and the line of the footer
+export const brandName = (company) => (company && company.name) || "Chat Acadêmico";
+export const brandFooter = (company) => [brandName(company), company && company.footer].filter(Boolean).join(" · ");
