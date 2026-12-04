@@ -41,8 +41,9 @@ jobs:
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
       - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
         run: |
-          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh deploy/vps/backup.sh deploy/vps/offsite.sh deploy/vps/backup-retention.test.sh; do bash -n "$f"; done
           bash deploy/vps/pull-image.test.sh
+          bash deploy/vps/backup-retention.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js

@@ -11,8 +11,10 @@
 #   PG_DUMP_IMAGE       image with a pg_dump at least as new as the database server (default postgres:17-alpine)
 set -uo pipefail
 umask 077
-cd /opt/chat-academico/deploy/vps
-mkdir -p /opt/backups
+# (the folders can be pointed elsewhere only by the test, deploy/vps/backup-retention.test.sh)
+cd "${DEPLOY_DIR:-/opt/chat-academico/deploy/vps}"
+BACKUP_DIR=${BACKUP_DIR:-/opt/backups}
+mkdir -p "$BACKUP_DIR"
 
 env_of() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
 PASSPHRASE=$(env_of BACKUP_PASSPHRASE)
@@ -25,8 +27,8 @@ ping_monitor() { [ -n "$PING" ] && curl -fsS -m 10 --retry 2 "$PING$1" >/dev/nul
 ping_monitor "/start"
 
 STAMP=$(date +%F-%H%M%S)
-ARCHIVE="/opt/backups/dados-$STAMP.tar.gz"
-DUMP="/opt/backups/banco-$STAMP.dump"
+ARCHIVE="$BACKUP_DIR/dados-$STAMP.tar.gz"
+DUMP="$BACKUP_DIR/banco-$STAMP.dump"
 FAILED=0
 trap 'rm -f "$ARCHIVE.partial" "$DUMP.partial"' EXIT
 
@@ -78,6 +80,13 @@ fi
 if [ -n "$REMOTE" ] && [ "$FAILED" = "0" ]; then
   if command -v rclone >/dev/null 2>&1; then
     rclone copy "$DUMP$SUFFIX" "$REMOTE" --quiet && { [ "${BACKUP_ONLY:-}" = "db" ] || rclone copy "$ARCHIVE$SUFFIX" "$REMOTE" --quiet; } && OFFSITE_OK=1 || { echo "$(date '+%F %T') ERRO: a cópia para $REMOTE falhou" >&2; FAILED=1; }
+    # the copy outside keeps what the local one keeps (KEEP_DAYS, Segurança B-1, LGPD): "rclone copy" never erases, so without this a PDF
+    # of a slip erased on the server, the conversations and the sessions stayed there for ever. Only the files of this backup (dados-*,
+    # banco-*), and only after today's copy worked. If the cleaning fails, the monitor is told (as a backup without its copy outside).
+    if [ "$OFFSITE_OK" = "1" ] && ! rclone delete "$REMOTE" --min-age "${KEEP_DAYS}d" --include 'dados-*' --include 'banco-*' --quiet; then
+      echo "$(date '+%F %T') ERRO: a limpeza das cópias antigas em $REMOTE falhou (elas ficam além de $KEEP_DAYS dias)" >&2
+      OFFSITE_OK=0
+    fi
   else
     echo "$(date '+%F %T') AVISO: BACKUP_RCLONE_REMOTE definido, mas o rclone não está instalado" >&2
     FAILED=1
@@ -87,7 +96,7 @@ fi
 # S3-compatible encrypted offsite backup (credentials stay on the server).
 if [ "$FAILED" = "0" ]; then
   if [ -f .backup.env ] && grep -Eq '^RESTIC_REPOSITORY=.+$' .backup.env; then
-    bash ./offsite.sh backup && OFFSITE_OK=1 || FAILED=1
+    BACKUP_DIR="$BACKUP_DIR" KEEP_DAYS="$KEEP_DAYS" bash ./offsite.sh backup && OFFSITE_OK=1 || FAILED=1
   elif [ "$OFFSITE_OK" = "0" ]; then
     echo 'AVISO: cópia somente local; configure .backup.env para o backup externo criptografado.' >&2
   fi
@@ -95,8 +104,8 @@ fi
 
 # 4) old copies (kept KEEP_DAYS days; never removes the most recent ones when the backup failed today)
 if [ "$FAILED" = "0" ]; then
-  find /opt/backups -name 'dados-*' -mtime +"$KEEP_DAYS" -delete
-  find /opt/backups -name 'banco-*' -mtime +"$KEEP_DAYS" -delete
+  find "$BACKUP_DIR" -name 'dados-*' -mtime +"$KEEP_DAYS" -delete
+  find "$BACKUP_DIR" -name 'banco-*' -mtime +"$KEEP_DAYS" -delete
 fi
 
 if [ "$FAILED" = "0" ]; then
