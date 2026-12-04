@@ -125,6 +125,7 @@ import {
   Monitor as PhMonitor,
   Moon as PhMoon,
   Note as PhNote,
+  Package as PhPackage,
   Palette as PhPalette,
   PaperPlaneRight as PhPaperPlaneRight,
   PaperPlaneTilt as PhPaperPlaneTilt,
@@ -358,6 +359,7 @@ export const Moon = /*#__PURE__*/ make(PhMoon, "Moon", "duotone");
 export const MoreHorizontal = /*#__PURE__*/ make(PhDotsThree, "MoreHorizontal", "regular");
 export const MoreVertical = /*#__PURE__*/ make(PhDotsThreeVertical, "MoreVertical", "regular");
 export const MoveRight = /*#__PURE__*/ make(PhArrowRight, "MoveRight", "regular");
+export const Package = /*#__PURE__*/ make(PhPackage, "Package", "duotone");
 export const Palette = /*#__PURE__*/ make(PhPalette, "Palette", "duotone");
 export const PanelLeftClose = /*#__PURE__*/ make(PhSidebarSimple, "PanelLeftClose", "duotone");
 export const PanelRight = /*#__PURE__*/ make(PhSidebar, "PanelRight", "duotone");
