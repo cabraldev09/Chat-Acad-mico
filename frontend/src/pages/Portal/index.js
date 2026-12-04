@@ -14,6 +14,7 @@ import { NAVY, SKY } from "../Analysis/visual";
 import {
   AcademicDashboardOverview, AcademicPeriodJourney, Button as OButton, ConclusionPath, PendingDistribution, Portal as BodyPortal, cn, completionOf, formatDay, readableName,
 } from "../Analysis/orig";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 // The Portal do Aluno: the student signs in with the RGM (or e-mail) and the password chosen from the invitation, sees
 // where they are in the course, what is pending and when the course ends, and can send a newer extract.
@@ -105,6 +106,7 @@ const say = (err) => {
 // over the navy and a glass card with what the portal gives (after the "Split Sign In Form" of 21st.dev). The graduate stays
 // the same picture as before (assets/brand/estudante-ondas.webp).
 const AuthShell = ({ title, subtitle, children }) => {
+  const { company } = useCompany();
   const c = useStyles();
   return (
     <div className={c.page}>
@@ -122,7 +124,7 @@ const AuthShell = ({ title, subtitle, children }) => {
               {children}
             </div>
           </div>
-          <span className={c.foot}>Cruzeiro do Sul Virtual · acesso só do aluno</span>
+          <span className={c.foot}>{brandName(company)} · acesso só do aluno</span>
         </div>
         <div className={c.photoSide}>
           <div className={c.photo}>
@@ -580,6 +582,7 @@ const StudentAnalysisView = ({ cur }) => {
 };
 
 const Portal = () => {
+  const { company } = useCompany();
   const history = useHistory();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -668,7 +671,7 @@ const Portal = () => {
           {data.versions.length === 0 && <p className="mt-4 text-sm text-slate-500">As atualizações aparecerão após sua primeira análise.</p>}
         </section>
 
-        <footer className="pb-3 pt-2 text-center text-xs text-slate-400">Cruzeiro do Sul Virtual · Portal Acadêmico</footer>
+        <footer className="pb-3 pt-2 text-center text-xs text-slate-400">{brandName(company)} · Portal Acadêmico</footer>
       </main>
 
       <SettingsSheet open={settings} onClose={() => setSettings(false)} student={data.student} onChangePassword={changePassword} />

@@ -10,9 +10,11 @@ export interface MailBody {
 
 import { getAppTz } from "../../helpers/AppTime";
 import { LOGO_CID } from "./Logo";
+import { brandFooter, brandName, companyNow, ofBrand } from "../../helpers/Company";
 
-const BRAND = "Cruzeiro do Sul Virtual";
-const BLUE = "#0B4279";
+// the brand of the company of the installation (Configurações → Empresa): its name, its footer line and its color
+const BRAND = (): string => brandName();
+const BLUE = (): string => companyNow().color || "#0B4279";
 const INK = "#17202b";
 const MUTED = "#5b6877";
 const LINE = "#dfe6ef";
@@ -68,8 +70,8 @@ const build = (subject: string, l: Layout): MailBody => {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px">${esc(l.preheader)}&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7"><tr><td align="center" style="padding:28px 12px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-    <tr><td style="background:${BLUE};border-radius:14px 14px 0 0;padding:22px 28px">
-      <img src="cid:${LOGO_CID}" width="230" height="54" alt="${esc(BRAND)}" style="display:block;border:0;outline:none;text-decoration:none;width:230px;height:auto;max-width:100%;font-family:${FONT};font-size:19px;font-weight:700;color:#ffffff">
+    <tr><td style="background:${BLUE()};border-radius:14px 14px 0 0;padding:22px 28px">
+      <img src="cid:${LOGO_CID}" width="230" height="54" alt="${esc(BRAND())}" style="display:block;border:0;outline:none;text-decoration:none;width:230px;height:auto;max-width:100%;font-family:${FONT};font-size:19px;font-weight:700;color:#ffffff">
       <div style="font-family:${FONT};font-size:13px;color:#b9d2ee;margin-top:10px">${esc(l.area)}</div>
     </td></tr>
     <tr><td style="background:#ffffff;border:1px solid ${LINE};border-top:0;border-radius:0 0 14px 14px;padding:30px 28px 18px;font-family:${FONT}">
@@ -81,12 +83,12 @@ const build = (subject: string, l: Layout): MailBody => {
         <p style="margin:0;font-size:12px;line-height:1.5;color:${MUTED}">Esta é uma mensagem automática; não responda a este e-mail.</p>
       </div>
     </td></tr>
-    <tr><td align="center" style="padding:16px 8px 4px;font-family:${FONT};font-size:12px;color:#8693a3">${esc(BRAND)} · Educação a distância · © ${year}</td></tr>
+    <tr><td align="center" style="padding:16px 8px 4px;font-family:${FONT};font-size:12px;color:#8693a3">${esc(brandFooter())} · © ${year}</td></tr>
   </table>
 </td></tr></table></body></html>`;
 
   const text = [
-    `${BRAND} — ${l.area}`,
+    `${BRAND()} — ${l.area}`,
     "",
     l.title,
     "",
@@ -143,10 +145,23 @@ export const staffWelcomeMail = (name: string, roleLabel: string, email: string,
     area: "Chat Acadêmico",
     title: "Sua conta está pronta",
     name,
-    paragraphs: ["Uma conta foi criada para você no Chat Acadêmico, o sistema de atendimento e acompanhamento do Cruzeiro do Sul Virtual.", "A senha de acesso foi definida por quem criou a sua conta e não é enviada por e-mail. Se ainda não a recebeu, use “Esqueci minha senha” na tela de entrada para criar a sua."],
+    paragraphs: [`Uma conta foi criada para você no Chat Acadêmico, o sistema de atendimento e acompanhamento ${ofBrand()}.`, "A senha de acesso foi definida por quem criou a sua conta e não é enviada por e-mail. Se ainda não a recebeu, use “Esqueci minha senha” na tela de entrada para criar a sua."],
     facts: [["Perfil", roleLabel], ["Usuário", email]],
     button: { label: "Entrar no sistema", link: loginLink },
     reason: "Você recebeu este e-mail porque uma conta foi criada com o seu endereço."
+  });
+
+// ESP-021: a batch of slips waits for the approver. Only the polo, the month, how many students and the total: no name, no PDF.
+export const billetApprovalMail = (name: string, polo: string, month: string, students: number, total: string, link: string): MailBody =>
+  build(`Lote de boletos do polo ${polo} (${month}) aguardando aprovação`, {
+    preheader: `${students} aluno(s), ${total}. Nada é enviado antes da sua aprovação.`,
+    area: "Chat Acadêmico",
+    title: "Lote de boletos aguardando aprovação",
+    name,
+    paragraphs: [`O lote de boletos do polo ${polo} (${month}) está pronto e aguarda a sua aprovação.`, "Abra o lote no CRM para ver a amostra das mensagens e aprovar ou recusar. Nada é enviado antes da aprovação."],
+    facts: [["Polo", polo], ["Mês", month], ["Alunos", String(students)], ["Total", total]],
+    button: { label: "Abrir o lote", link },
+    reason: "Você recebeu este e-mail porque está na lista de quem aprova os lotes de boletos."
   });
 
 export const testMail = (): MailBody =>
@@ -231,9 +246,9 @@ export const affiliateWelcomeMail = (name: string, link: string): MailBody =>
     area: "Central do Afiliado",
     title: "Bem-vindo à Central do Afiliado",
     name,
-    paragraphs: ["Você agora faz parte do programa de indicação do Cruzeiro do Sul Virtual. Na Central do Afiliado você acompanha as pessoas que indicou, vê as campanhas em andamento e baixa os materiais de divulgação.", "O acesso é feito pelo link abaixo, que é só seu. Não o compartilhe."],
+    paragraphs: [`Você agora faz parte do programa de indicação ${ofBrand()}. Na Central do Afiliado você acompanha as pessoas que indicou, vê as campanhas em andamento e baixa os materiais de divulgação.`, "O acesso é feito pelo link abaixo, que é só seu. Não o compartilhe."],
     button: { label: "Abrir a Central do Afiliado", link },
-    reason: "Você recebeu este e-mail porque foi cadastrado como afiliado do Cruzeiro do Sul Virtual."
+    reason: `Você recebeu este e-mail porque foi cadastrado como afiliado ${ofBrand()}.`
   });
 
 // a person was referred (by the affiliate's portal or by the affiliate's link): the consultant and the administration know at once
@@ -289,5 +304,6 @@ export const MAIL_CATALOG: MailTemplateInfo[] = [
   { key: "follow-up", title: "Retorno de matrícula (24 h)", audience: "Equipe", trigger: "Quando o resultado de uma análise curricular continua sem resposta 24 h depois da entrega; repete nos dias úteis, de manhã e à tarde.", automatic: true, build: () => followUpMail("Maria Souza", [{ id: 1, student: "Raimunda Exemplo", course: "CST em Gestão Pública", businessDays: 1 }, { id: 2, student: "João Pereira", course: "Pedagogia (Licenciatura)", businessDays: 3 }], SAMPLE_LINK) },
   { key: "affiliate-welcome", title: "Boas-vindas ao afiliado", audience: "Afiliado", trigger: "Enviado manualmente pelo botão “Enviar acesso por e-mail” do afiliado.", automatic: false, build: () => affiliateWelcomeMail("Carlos Lima", SAMPLE_LINK) },
   { key: "affiliate-referral", title: "Nova indicação de afiliado", audience: "Consultor e administração", trigger: "Quando um afiliado indica alguém pela Central do Afiliado ou pelo link de indicação.", automatic: true, build: () => affiliateReferralMail("Maria Souza", { affiliate: "Carlos Lima", person: "Ana Pereira", phone: "+55 (69) 99999-0000", course: "Pedagogia (Licenciatura)", consultant: "Maria Souza", alreadyKnown: false }, SAMPLE_LINK, true) },
+  { key: "billet-approval", title: "Lote de boletos aguardando aprovação", audience: "Aprovador dos boletos", trigger: "Quando o administrador envia um lote de boletos para aprovação (área Boletos). Só contagens e o total, sem nomes.", automatic: true, build: () => billetApprovalMail("Maria Souza", "Centro", "janeiro de 2027", 120, "R$ 23.880,00", SAMPLE_LINK) },
   { key: "mail-test", title: "E-mail de teste", audience: "Administração", trigger: "Botão “Enviar e-mail de teste” em Configurações > E-mail.", automatic: false, build: () => testMail() }
 ];

@@ -14,19 +14,21 @@ import { format, parseISO } from "date-fns";
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
 import { AuthContext } from "../../context/Auth/AuthContext";
-import { isManager } from "../../utils/access";
+import { isManager, isStrictAdmin } from "../../utils/access";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import { WhatsAppBrand } from "../../icons/brands";
 import LeadFields from "./LeadFields";
 import { activePipelines, defaultPipeline, stagesIn } from "./pipelines";
+import { customFieldsPayload } from "./CustomFields";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import ProposalStudio from "./ProposalStudio";
 import PaymentTab from "./PaymentTab";
 import EnrollmentsList from "./EnrollmentsList";
 import DocumentsTab from "./DocumentsTab";
 import NotALead from "./NotALead";
+import LinkLead from "./LinkLead";
 import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials } from "./shared";
 import { onColor, tint } from "../../utils/color";
 import AiBrief from "../../components/AiBrief";
@@ -169,6 +171,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
         entryTerm: d.entryTerm, educationLevel: d.educationLevel, cpf: d.cpf || null, admissionType: d.admissionType,
         entrySemester: d.entrySemester || 1, extraSemesters: d.extraSemesters || 0, decisionTimeline: d.decisionTimeline, motivation: d.motivation,
         enemScore: d.admissionType === "ENEM" ? d.enemScore : null, source: d.source, notes: d.notes, ownerId: d.ownerId, tagIds: d.tagIds,
+        ...((options.leadFields || []).length ? { customFields: customFieldsPayload(options.leadFields, d.customFields) } : {}),
       });
       toast.success("Lead atualizado");
       setDraft(null);
@@ -333,7 +336,8 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                   title="O aluno já é matriculado: registra mais uma matrícula (outro curso) que conta de novo para você e para o polo">Nova matrícula</Button>
               )}
               {!lead.enrolledAt && <NotALead lead={lead} onDone={() => { changed(); onClose(); }} />}
-              {!lead.enrolledAt && !lead.wonAt && me && isManager(me) && (
+              <LinkLead lead={lead} onDone={() => { changed(); onClose(); }} />
+              {!lead.enrolledAt && !lead.wonAt && me && isStrictAdmin(me) && (
                 <Button size="small" variant="outlined" startIcon={<Trash2 size={15} />} onClick={() => setDeleteOpen(true)} style={{ color: "#dc2626", borderColor: "rgba(220,38,38,.4)" }}
                   title="Apaga o lead do CRM (a conversa e o contato continuam)">Excluir lead</Button>
               )}

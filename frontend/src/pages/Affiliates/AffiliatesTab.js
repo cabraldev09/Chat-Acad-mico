@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { isManager } from "../../utils/access";
+import { isManager, isStrictAdmin } from "../../utils/access";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
@@ -127,7 +127,7 @@ const ReferralDialog = ({ open, affiliate, courses, onClose, onDone }) => {
   );
 };
 
-const AffiliateDrawer = ({ id, canOwner, isAdmin, users, polos, courses, onClose, onChanged }) => {
+const AffiliateDrawer = ({ id, canOwner, isAdmin, canDelete, users, polos, courses, onClose, onChanged }) => {
   const classes = useStyles();
   const history = useHistory();
   const [data, setData] = useState(null);
@@ -261,7 +261,7 @@ const AffiliateDrawer = ({ id, canOwner, isAdmin, users, polos, courses, onClose
               })}
             </div>
 
-            {isAdmin && (
+            {canDelete && (
               <Button size="small" startIcon={<Trash2 size={15} />} style={{ color: "#dc2626" }} onClick={() => setRemove(true)}>Excluir afiliado</Button>
             )}
           </div>
@@ -407,7 +407,7 @@ const AffiliatesTab = () => {
 
       <AffiliateForm open={form} affiliate={null} users={users} polos={polos} canOwner={canOwner} isAdmin={isAdmin}
         onClose={() => setForm(false)} onSaved={(a) => { setForm(false); load(); setOpenId(a.id); }} />
-      <AffiliateDrawer id={openId} canOwner={canOwner} isAdmin={isAdmin} users={users} polos={polos} courses={courses}
+      <AffiliateDrawer id={openId} canOwner={canOwner} isAdmin={isAdmin} canDelete={isStrictAdmin(user)} users={users} polos={polos} courses={courses}
         onClose={() => setOpenId(null)} onChanged={load} />
     </div>
   );

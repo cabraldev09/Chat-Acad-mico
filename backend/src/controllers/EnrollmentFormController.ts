@@ -89,7 +89,7 @@ export const publicShow = async (req: Request, res: Response): Promise<Response>
 export const publicSave = async (req: Request, res: Response): Promise<Response> => {
   const { form, lead } = await Form.formByToken(req.params.token);
   const body = req.body || {};
-  return res.json(await Form.saveDraft(form, lead, body.data || {}, typeof body.consent === "boolean" ? body.consent : undefined));
+  return res.json(await Form.saveDraft(form, lead, body.data || {}, typeof body.consent === "boolean" ? body.consent : undefined, typeof body.financeConsent === "boolean" ? body.financeConsent : undefined));
 };
 
 export const publicFile = async (req: Request, res: Response): Promise<Response> => {

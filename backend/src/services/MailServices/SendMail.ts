@@ -1,3 +1,4 @@
+import { brandName } from "../../helpers/Company";
 import { randomUUID } from "crypto";
 import nodemailer from "nodemailer";
 import { Resend, type CreateEmailOptions } from "resend";
@@ -28,7 +29,8 @@ export interface MailConfig {
   replyTo: string;
 }
 
-export const DEFAULT_MAIL = { host: "smtp.gmail.com", port: 465, secure: true, user: "", fromName: "Cruzeiro do Sul Virtual" };
+// the sender's name without one chosen in Configurações → E-mail: the name of the company of the installation
+export const DEFAULT_MAIL = { host: "smtp.gmail.com", port: 465, secure: true, user: "", get fromName(): string { return brandName(); } };
 
 export const readMailConfig = async (): Promise<MailConfig> => {
   const port = Number(await getSetting("mail_port", String(DEFAULT_MAIL.port))) || DEFAULT_MAIL.port;

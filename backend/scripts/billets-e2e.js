@@ -1,0 +1,658 @@
+/* eslint-disable */
+// Boletos (ESP-021, Partes 1 e 2, opt-in, 3A e 3C) end to end with the real backend: a throw-away database, synthetic PDFs (fictitious
+// students), a local mail server, the approver in BILLET_APPROVER_EMAILS. Nothing goes to a student: there is no sending in this version.
+// Usage (folder backend, after `npm run build`): node scripts/billets-e2e.js   (npm run test:billets)
+const { spawn, execFileSync } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const axios = require("axios");
+const FormData = require("form-data");
+const JSZip = require("jszip");
+
+const ROOT = path.resolve(__dirname, "..");
+const PGBIN = process.env.PG_BIN || path.dirname(execFileSync("which", ["psql"]).toString().trim());
+const PGUSER = process.env.PGUSER || os.userInfo().username;
+const psql = (db, q) => execFileSync(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", db, "-At", "-c", q]).toString().trim();
+const DB = `chat_billets_${process.pid}_${crypto.randomBytes(4).toString("hex")}`;
+const [PORT, SMTP_PORT] = require("./e2e-ports").freePorts(2);
+const API = `http://localhost:${PORT}`;
+const BILLETS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "boletos-e2e-"));
+// the temporary folder of the backend (multer writes the uploads there): it must stay empty after every route, even one that fails (D)
+const UPLOAD_TMP = fs.mkdtempSync(path.join(os.tmpdir(), "boletos-e2e-tmp-"));
+// (only the files multer leaves at the top; the folders other parts of the backend make there, e.g. grade-uploads, are not uploads of here)
+const tmpFiles = () => fs.readdirSync(UPLOAD_TMP).filter(f => !f.startsWith(".") && fs.statSync(path.join(UPLOAD_TMP, f)).isFile());
+const smtp = require("./e2e-smtp")(SMTP_PORT);
+const { simplePdf } = require(path.join(ROOT, "dist/services/BilletServices/SamplePdf"));
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, ms = 12000, label = "condition") => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (await fn()) return true; } catch (e) {} await sleep(200); }
+  throw new Error(`timeout waiting for ${label}`);
+};
+const assert = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
+const results = [];
+const test = async (name, fn) => {
+  try { await fn(); results.push([true, name]); console.log(`  ✓ ${name}`); }
+  catch (e) { results.push([false, `${name} -> ${e.message}`]); console.log(`  ✗ ${name}\n      ${e.message}`); }
+};
+const http = axios.create({ baseURL: API, validateStatus: () => true });
+const as = t => ({ headers: { Authorization: `Bearer ${t}` } });
+const show = r => `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`;
+const upload = (url, files, tok) => {
+  const f = new FormData();
+  files.forEach(([name, buf, type]) => f.append("files", buf, { filename: name, contentType: type || "application/pdf" }));
+  return http.post(url, f, { headers: { ...f.getHeaders(), Authorization: `Bearer ${tok}` }, maxBodyLength: Infinity });
+};
+
+// the month of the cycle and the synthetic slips (example data only)
+const MONTH = "2027-03";
+const slip = (rgm, amount, due, extra = []) => simplePdf(["Instituicao Ficticia de Ensino", `RGM: ${rgm}`, `Vencimento: ${due}`, `Valor do documento: R$ ${amount}`, ...extra]);
+const NAMES = ["Aluna Um Exemplo", "Aluno Dois Exemplo", "Aluna Tres Exemplo", "Aluno Quatro Exemplo", "Aluna Cinco Exemplo", "Aluno Seis Exemplo", "Aluna Sete Exemplo"];
+// the relation of the SIAA (WACDREL19) as the reader of the screen sends it: JSON only, never a file or a CPF (example data only)
+const sha = v => crypto.createHash("sha256").update(v).digest("hex");
+const row = (line, rgm, name, phone, email, statusCode, statusText) => ({ line, rgm, name, phone, email, statusCode, statusText });
+// the month 2027-03 is in the semester 2027/1 (the cycle refuses the relation of another semester)
+const relation = (siaaCode, rows, tag = "", term = "2027/1") => ({ siaaCode, term, fileSha256: sha(`${siaaCode}|${term}|${tag}|${JSON.stringify(rows)}`), rows });
+
+const env = {
+  ...process.env, DATABASE_URL: "", DATABASE_URL_POOL: "", DB_SSL: "false", NODE_ENV: "test", DB_NAME: DB, DB_HOST: "localhost", DB_USER: PGUSER, DB_PASS: process.env.PGPASSWORD || "", DB_PORT: "5432", DB_DIALECT: "postgres",
+  PORT: String(PORT), PROXY_PORT: String(PORT), BACKEND_URL: "http://localhost", PUBLIC_URL: API, FRONTEND_URL: "http://localhost:3000",
+  JWT_SECRET: "e2e", JWT_REFRESH_SECRET: "e2e-r", LOGIN_RATE_MAX: "1000", SKIP_WHATSAPP_SESSIONS: "1", SKIP_DEFAULT_DATA: "1", LOG_LEVEL: "warn", SETTINGS_CACHE_MS: "0",
+  BILLETS_DIR, BILLET_APPROVER_EMAILS: "dono@x.com, dono2@x.com"
+};
+const backendEnv = { ...env, TMPDIR: UPLOAD_TMP };
+
+let backend;
+(async () => {
+  const cleanup = () => {
+    if (backend) backend.kill();
+    smtp.close();
+    try { psql("postgres", `DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`); } catch (e) {}
+    try { fs.rmSync(BILLETS_DIR, { recursive: true, force: true }); } catch (e) {}
+    try { fs.rmSync(UPLOAD_TMP, { recursive: true, force: true }); } catch (e) {}
+  };
+  try {
+    await smtp.start();
+    psql("postgres", `CREATE DATABASE ${DB}`);
+    execFileSync("npx", ["sequelize", "db:migrate"], { cwd: ROOT, env, stdio: "ignore" });
+    execFileSync("npx", ["sequelize", "db:seed:all"], { cwd: ROOT, env, stdio: "ignore" });
+    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: backendEnv, stdio: ["ignore", "pipe", "pipe"] });
+    let log = "";
+    backend.stdout.on("data", d => (log += d));
+    backend.stderr.on("data", d => (log += d));
+    global.__backendLog = () => log;
+    await waitFor(async () => (await axios.post(`${API}/auth/login`, { email: "admin@whaticket.com", password: "admin" }, { validateStatus: () => true })).status === 200, 30000, "backend up");
+    const admin = (await http.post("/auth/login", { email: "admin@whaticket.com", password: "admin" })).data.token;
+    const mkUser = async (name, email, role) => {
+      const r = await http.post("/users", { name, email, password: "senha123", role, profile: "user" }, as(admin));
+      assert(r.status === 200, `create ${name}: ${show(r)}`);
+      return { id: r.data.id, token: (await http.post("/auth/login", { email, password: "senha123" })).data.token };
+    };
+    const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
+    const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
+    // two polos; the coordination is a member of the first only
+    const poloA = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Centro Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    const poloB = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Norte Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    // a third polo, without the code of the SIAA (it can never enter the sending)
+    const poloC = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Sul Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    psql(DB, `INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloA}, ${coord.id}, 'coordenacao', NOW(), NOW())`);
+    // the students (fictitious): RGM, polo, phone, e-mail
+    const student = (name, rgm, polo, phone, email) => Number(psql(DB, `INSERT INTO "Students" (name, rgm, "poloId", phone, email, "createdAt", "updatedAt") VALUES ('${name}', '${rgm}', ${polo}, ${phone ? `'${phone}'` : "NULL"}, ${email ? `'${email}'` : "NULL"}, NOW() - interval '30 days', NOW()) RETURNING id`).split("\n")[0]);
+    const S1 = student(NAMES[0], "10010001", poloA, "5569999990001", "um@exemplo.com");
+    const S2 = student(NAMES[1], "10020002", poloA, null, "dois@exemplo.com");
+    const S3 = student(NAMES[2], "10030003", poloA, null, "tres@exemplo.com");
+    const S4 = student(NAMES[3], "20010001", poloB, null, "quatro@exemplo.com");
+    const S5 = student(NAMES[4], "10040004", poloA, null, null);
+    // the contact of the number of S1 exists (it never wrote to us: the first message would be the confirmation, D3)
+    psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('${NAMES[0]}', '5569999990001', NOW(), NOW())`);
+    const cycleA = `/billets/cycles/${MONTH}/${poloA}`;
+    const cycleB = `/billets/cycles/${MONTH}/${poloB}`;
+    const noNames = (label, text) => NAMES.forEach(n => assert(!String(text).includes(n), `${label} shows the name of a student`));
+
+    console.log("\nÁrea desligada e configurações");
+    await test("a área começa desligada: 404 para todos; as configurações são só do administrador", async () => {
+      for (const t of [admin, coord.token, consultor.token]) assert((await http.get("/billets", as(t))).status === 404, "the area answered while off");
+      const s = await http.get("/billet-settings", as(admin));
+      assert(s.status === 200 && Object.values(s.data.switches).every(v => v === false), `switches: ${show(s)}`);
+      assert(s.data.financeTerm.draft === true && s.data.currentStudentsDoc === "contrato de matrícula" && s.data.approvers === 2, `settings: ${show(s)}`);
+      assert(JSON.stringify(s.data.activeStatuses) === '["0"]' && JSON.stringify(s.data.defaultActiveStatuses) === '["0"]', `active by default: ${show(s)}`);
+      assert((await http.get("/billet-settings", as(coord.token))).status === 403 && (await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(coord.token))).status === 403, "the coordination reads or changes the settings");
+      assert((await http.get("/billet-settings", as(consultor.token))).status === 403, "a consultant reads the settings");
+    });
+
+    await test("nunca por QR Code; o termo em rascunho não vai para a ficha; o termo aprovado vai", async () => {
+      let r = await http.put("/billet-settings", { switches: { billets_qr_fallback: true } }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_QR_FALLBACK", `qr: ${show(r)}`);
+      r = await http.put("/billet-settings", { switches: { finance_consent_in_form: true } }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_CONSENT_TERM_DRAFT", `draft term: ${show(r)}`);
+      r = await http.post("/billet-settings/consent-term", { version: "1", text: "curto" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_CONSENT_TERM", `short text: ${show(r)}`);
+      r = await http.post("/billet-settings/consent-term", { version: "1", text: "Texto de exemplo do termo de aceite dos boletos, para o teste." }, as(admin));
+      assert(r.status === 200 && r.data.version === "1", `term: ${show(r)}`);
+      r = await http.post("/billet-settings/consent-term", { version: "1", text: "Outro texto de exemplo do termo de aceite dos boletos." }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_CONSENT_TERM_VERSION_EXISTS", `same version: ${show(r)}`);
+      r = await http.put("/billet-settings", { switches: { finance_consent_in_form: true, billets_enabled: true }, activeStatuses: ["0", "0", " "] }, as(admin));
+      assert(r.status === 200 && r.data.switches.finance_consent_in_form && r.data.switches.billets_enabled && JSON.stringify(r.data.activeStatuses) === '["0"]', `on: ${show(r)}`);
+      assert(r.data.financeTerm.version === "1" && r.data.financeTerm.draft === false, "the approved term is not the current one");
+    });
+
+    await test("ficha de matrícula: o aceite dos boletos é uma caixa própria, com a versão e o hash do termo", async () => {
+      const lead = await http.post("/leads", { name: "Lead Ficha Exemplo", email: "lead.ficha@exemplo.com" }, as(admin));
+      assert([200, 201].includes(lead.status) && lead.data.lead, `lead: ${show(lead)}`);
+      const leadId = lead.data.lead.id;
+      const made = await http.post(`/leads/${leadId}/enrollment-form`, {}, as(admin));
+      const token = String(made.data.link || "").split("/ficha/")[1];
+      assert(token, `form: ${show(made)}`);
+      let v = (await http.get(`/ficha-publica/${token}`)).data;
+      assert(v.financeConsent && v.financeConsent.version === "1" && v.financeConsent.given === false && /boletos/i.test(v.financeConsent.text), `public view: ${JSON.stringify(v.financeConsent)}`);
+      assert(v.ready === false && v.missing.includes("Aceite de boletos e avisos financeiros"), `missing: ${JSON.stringify(v.missing)}`);
+      // the consent of the data (LGPD) does not give the financial one
+      v = (await http.put(`/ficha-publica/${token}`, { consent: true })).data;
+      assert(v.financeConsent.given === false, "the LGPD agreement gave the financial consent");
+      v = (await http.put(`/ficha-publica/${token}`, { financeConsent: true })).data;
+      assert(v.financeConsent.given === true && !v.missing.includes("Aceite de boletos e avisos financeiros"), `after the box: ${JSON.stringify(v.financeConsent)}`);
+      const row = psql(DB, `SELECT "financeCommsTermVersion" || '|' || length("financeCommsTermHash") || '|' || ("financeCommsConsentAt" IS NOT NULL) FROM "EnrollmentForms" WHERE "leadId" = ${leadId}`);
+      assert(row === "1|64|true", `kept: ${row}`);
+      const staff = (await http.get(`/leads/${leadId}/enrollment-form`, as(admin))).data;
+      assert(staff.financeCommsTermVersion === "1" && staff.financeCommsConsentAt, `staff view: ${JSON.stringify(staff).slice(0, 200)}`);
+      // with the switch off the form is as before
+      await http.put("/billet-settings", { switches: { finance_consent_in_form: false } }, as(admin));
+      assert(!("financeConsent" in (await http.get(`/ficha-publica/${token}`)).data), "the box shows with the switch off");
+    });
+
+    await test("conta de aprovador só por aprovador (criar e trocar o e-mail)", async () => {
+      let r = await http.post("/users", { name: "Dono", email: "dono@x.com", password: "senha123", role: "admin", profile: "admin" }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT", `create approver: ${show(r)}`);
+      r = await http.put(`/users/${consultor.id}`, { email: "DONO2@x.com" }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT", `email to an approver's: ${show(r)}`);
+      assert(psql(DB, `SELECT email FROM "Users" WHERE id = ${consultor.id}`) === "consultor@x.com", "the e-mail changed");
+    });
+    // the owner's account, made by the system (the path of the installation, not of a request)
+    psql(DB, `INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") SELECT 'Dono Teste', 'dono@x.com', "passwordHash", 'admin', 'admin', NOW(), NOW() FROM "Users" WHERE email = 'admin@whaticket.com'`);
+    const dono = (await http.post("/auth/login", { email: "dono@x.com", password: "admin" })).data.token;
+    assert(dono, "the approver cannot log in");
+
+    console.log("\nParte 1: situação do SIAA e PDFs");
+    const relA = relation("1893", [
+      row(4, "10010001", NAMES[0], "11900000099", "um@exemplo.com", "0", "Em Curso"),
+      row(5, "10020002", NAMES[1], "69999990002.0", "dois@exemplo.com", "3", "Trancado"),
+      row(6, "10030003", NAMES[2], "", "tres@exemplo.com", "0", "Em Curso"),
+      row(7, "10040004", NAMES[4], "", "", "0", "Em Curso"),
+      row(8, "10050005", NAMES[5], "5511900000006", "seis@exemplo.com", "0", "Em Curso"),
+      row(9, "10060006", NAMES[6], "11900000007", "sete@exemplo.com", "", "Formado"),
+      row(10, "", "Sem RGM Exemplo", "11900000010", "", "0", "Em Curso"),
+      row(11, "10050005", NAMES[5], "5511900000006", "seis@exemplo.com", "0", "Em Curso"),
+      row(12, "10070007", "", "11900000012", "", "0", "Em Curso")
+    ]);
+    const countOf = table => psql(DB, `SELECT COUNT(*) FROM "${table}"`);
+    await test("o código SIAA de cada polo: só o administrador, só dígitos, sem repetir; sem ele a relação não entra", async () => {
+      // a polo without the code cannot be selected, so its relation never enters; the refusal writes nothing (not even an empty cycle)
+      let r = await http.post(`${cycleA}/statuses`, relA, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `without a code: ${show(r)}`);
+      assert(countOf("BilletCycles") === "0", "a refused import made a cycle");
+      assert((await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893" } }, as(coord.token))).status === 403, "the coordination sets a code");
+      r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "18a3" } }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_CODE", `letters: ${show(r)}`);
+      r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893", [poloB]: "1893" } }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_POLO_CODE_TAKEN", `the same code twice: ${show(r)}`);
+      r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1959", [poloB]: "1893" } }, as(admin));
+      assert(r.status === 200, `codes: ${show(r)}`);
+      // a swap of codes between two polos (the unique index never trips)
+      r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893", [poloB]: "1959" } }, as(admin));
+      const code = id => (r.data.polos.find(p => p.id === id) || {}).siaaCode;
+      assert(r.status === 200 && code(poloA) === "1893" && code(poloB) === "1959", `swap: ${show(r)}`);
+    });
+
+    const monthUrl = `/billets/months/${MONTH}`;
+    await test("2B: seleção dos polos do mês: nada marcado de início, só o administrador marca, polo sem código fica fora; polo não marcado não importa", async () => {
+      let r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.status === 200 && r.data.term === "2027/1" && r.data.polos.length === 3 && r.data.polos.every(p => p.selected === false && p.imported === null), `start: ${show(r)}`);
+      assert(r.data.polos.find(p => p.id === poloC).siaaCode === "", "the polo without a code");
+      // the coordination reads only its polo and never selects
+      r = await http.get(`${monthUrl}/polos`, as(coord.token));
+      assert(r.status === 200 && r.data.polos.length === 1 && r.data.polos[0].id === poloA, `coordination reads: ${show(r)}`);
+      assert((await http.put(`${monthUrl}/selection`, { poloIds: [poloA] }, as(coord.token))).status === 403, "the coordination selects");
+      assert((await http.get(`${monthUrl}/polos`, as(consultor.token))).status === 403, "a consultant reads the polos");
+      // a polo not selected: the relation, the PDFs and the batch are refused, nothing is written (the upload is erased)
+      const before = `${countOf("Students")}|${countOf("BilletImports")}|${countOf("Billets")}`;
+      r = await http.post(`${cycleA}/statuses`, relA, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `import not selected: ${show(r)}`);
+      r = await upload(`${cycleA}/pdfs`, [["a.pdf", slip("10010001", "199,00", "10/03/2027")]], admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `pdfs not selected: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `batch not selected: ${show(r)}`);
+      assert(before === `${countOf("Students")}|${countOf("BilletImports")}|${countOf("Billets")}`, "a polo not selected wrote something");
+      assert(countOf("BilletCycles") === "0", "a refused call made an empty cycle (auditoria final #316, item 2)");
+      assert(tmpFiles().length === 0, `uploads left in the temporary folder: ${tmpFiles().join(", ")}`);
+      // the polo without the code of the SIAA cannot be selected; an unknown polo neither; nothing is written
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloC] }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_SELECT_NO_SIAA_CODE" && JSON.stringify(r.data.data.poloIds) === JSON.stringify([poloC]), `no code: ${show(r)}`);
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, 999999] }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_SELECT_POLO", `unknown polo: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected`) === "0", "a refused selection was kept");
+      // selected, with who and when
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloB] }, as(admin));
+      const sel = id => r.data.polos.find(p => p.id === id);
+      assert(r.status === 200 && sel(poloA).selected && sel(poloB).selected && !sel(poloC).selected && sel(poloA).selectedAt && sel(poloA).selectedBy, `select: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected AND "selectedBy" IS NOT NULL AND "selectedAt" IS NOT NULL AND term = '2027/1'`) === "2", "the selection is not recorded");
+    });
+
+    await test("relação do SIAA (JSON): situação, contato e alunos novos; resumo só com contagens e linhas", async () => {
+      const mailsBefore = smtp.inbox.length;
+      const r = await http.post(`${cycleA}/statuses`, relA, as(admin));
+      assert(r.status === 200, `import: ${show(r)}`);
+      const d = r.data;
+      assert(d.read === 6 && d.ignored === 3 && d.active === 4 && d.created === 2 && d.updated === 4 && d.invalidPhone === 2 && d.noEmail === 1 && d.replaced === false, `summary: ${show(r)}`);
+      assert(d.byStatus["0 - Em Curso"] === 4 && d.byStatus["3 - Trancado"] === 1 && d.byStatus.Formado === 1, `by status: ${JSON.stringify(d.byStatus)}`);
+      assert(JSON.stringify(d.divergences) === '[{"line":4,"field":"celular"}]', `divergences: ${JSON.stringify(d.divergences)}`);
+      // the contract (Shared/tecnologia/contrato_importacao_boletos.md): lines refused in "errors", lines written with a remark in
+      // "warnings", each one with the line the reader sent and a code, never a value
+      assert(JSON.stringify(d.errors) === JSON.stringify([{ line: 10, code: "rgm_invalido" }, { line: 11, code: "rgm_repetido" }, { line: 12, code: "rgm_novo_sem_nome" }]), `errors: ${JSON.stringify(d.errors)}`);
+      assert(JSON.stringify(d.warnings) === JSON.stringify([{ line: 6, code: "celular_invalido" }, { line: 7, code: "celular_invalido" }]), `warnings: ${JSON.stringify(d.warnings)}`);
+      assert(d.movedPolo === 0 && !("lines" in d), `old fields: ${show(r)}`);
+      noNames("the summary", JSON.stringify(d));
+      assert(!/1190000|exemplo\.com|100[0-9]000[0-9]/.test(JSON.stringify(d)), "the summary shows a mobile, an e-mail or an RGM");
+      // the mobile of the CRM is kept (the difference is listed); an empty one is filled; a number of Excel keeps every digit
+      assert(psql(DB, `SELECT phone FROM "Students" WHERE id = ${S1}`) === "5569999990001", "the mobile of the CRM changed");
+      assert(psql(DB, `SELECT phone FROM "Students" WHERE id = ${S2}`) === "+5569999990002", "the empty mobile was not filled");
+      assert(psql(DB, `SELECT "siaaStatusCode" || '|' || "siaaStatusText" || '|' || "siaaTerm" FROM "Students" WHERE id = ${S2}`) === "3|Trancado|2027/1", "the status of the SIAA");
+      // the new students: in the polo, with no access to the portal sent and no e-mail
+      assert(psql(DB, `SELECT COUNT(*) FROM "Students" WHERE rgm IN ('10050005', '10060006') AND "poloId" = ${poloA} AND "accessSentAt" IS NULL`) === "2", "the new students");
+      assert(psql(DB, `SELECT COUNT(*) FROM "Students" WHERE rgm = '10070007' OR name = 'Sem RGM Exemplo'`) === "0", "an ignored line became a student");
+      await sleep(500);
+      assert(smtp.inbox.length === mailsBefore, "the import sent an e-mail");
+      assert(psql(DB, `SELECT COUNT(*) || '|' || MAX(term) || '|' || MAX("siaaCode") FROM "BilletImports"`) === "1|2027/1|1893", "the import is not recorded");
+      assert((await http.post(`${cycleB}/statuses`, relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso")]), as(admin))).data.active === 1, "polo B");
+      const v = await http.get(cycleA, as(admin));
+      assert(v.status === 200 && v.data.counts.active === 4, `counts: ${JSON.stringify(v.data.counts)}`);
+      assert(v.data.students.find(s => s.id === S2).active === false, "a locked student counts as active");
+      assert(v.data.pending.some(p => p.studentId === S3 && p.reason === "celular inválido ou vazio"), `pending: ${JSON.stringify(v.data.pending)}`);
+    });
+
+    await test("relação recusada inteira: outro polo, cópia, mesmo semestre, campo a mais (CPF), arquivo; substituir fica registrado", async () => {
+      const before = `${countOf("Students")}|${countOf("BilletImports")}|${psql(DB, `SELECT COALESCE(SUM(length(phone)), 0) FROM "Students"`)}`;
+      let r = await http.post(`${cycleB}/statuses`, relA, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_POLO" && r.data.data.detail === "a planilha é do polo 1893", `another polo: ${show(r)}`);
+      r = await http.post(`${cycleA}/statuses`, relA, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_IMPORT_REPEATED", `the same file: ${show(r)}`);
+      r = await http.post(`${cycleA}/statuses`, relation("1893", relA.rows.slice(0, 3), "outro"), as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_IMPORT_REPEATED", `the same semester: ${show(r)}`);
+      r = await http.post(`${cycleA}/statuses`, { ...relation("1893", relA.rows, "x"), term: "2026/3" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM", `term: ${show(r)}`);
+      // C: the relation of another semester (right format) would rewrite the status of everybody: refused whole
+      const statusesBefore = psql(DB, `SELECT string_agg(coalesce("siaaStatusCode", '') || coalesce("siaaTerm", ''), ',' ORDER BY id) FROM "Students"`);
+      r = await http.post(`${cycleA}/statuses`, { ...relation("1893", relA.rows, "velha", "2026/2"), replace: true }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM_CYCLE" && r.data.data.expected === "2027/1", `another semester: ${show(r)}`);
+      assert(statusesBefore === psql(DB, `SELECT string_agg(coalesce("siaaStatusCode", '') || coalesce("siaaTerm", ''), ',' ORDER BY id) FROM "Students"`), "another semester rewrote the statuses");
+      // B: a key outside the contract (the old "semester") refuses the body
+      const { term: _t, ...noTerm } = relation("1893", relA.rows, "sem");
+      r = await http.post(`${cycleA}/statuses`, { ...noTerm, semester: "2027/1" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_FIELDS" && r.data.data.detail === "semester", `semester: ${show(r)}`);
+      r = await http.post(`${cycleA}/statuses`, { ...relA, fileSha256: "abc" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_SHA", `sha: ${show(r)}`);
+      r = await http.post(`${cycleA}/statuses`, relation("1893", [{ ...relA.rows[0], cpf: "01234567891" }], "cpf"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_FIELDS" && r.data.data.detail === "cpf" && !JSON.stringify(r.data).includes("01234567891"), `cpf: ${show(r)}`);
+      const f = new FormData();
+      f.append("files", Buffer.from("RGM;Situacao"), { filename: "WACDREL19-1.csv", contentType: "text/csv" });
+      r = await http.post(`${cycleA}/statuses`, f, { headers: { ...f.getHeaders(), Authorization: `Bearer ${admin}` } });
+      assert(r.status === 415 && r.data.error === "ERR_BILLET_IMPORT_JSON", `a file: ${show(r)}`);
+      const after = `${countOf("Students")}|${countOf("BilletImports")}|${psql(DB, `SELECT COALESCE(SUM(length(phone)), 0) FROM "Students"`)}`;
+      assert(before === after, `a refused relation wrote something: ${before} -> ${after}`);
+      assert(!psql(DB, `SELECT string_agg(t::text, '') FROM "Students" t`).includes("01234567891"), "the CPF was kept");
+      // "substituir": the same polo and semester again, recorded with the one it replaces
+      r = await http.post(`${cycleA}/statuses`, { ...relation("1893", relA.rows, "v2"), replace: true }, as(admin));
+      assert(r.status === 200 && r.data.replaced === true && r.data.created === 0 && r.data.updated === 6, `replace: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletImports" b JOIN "BilletImports" p ON p.id = b."replacesId" WHERE b."cycleId" = p."cycleId"`) === "1", "the replacement is not recorded");
+    });
+
+    await test("a coordenação só lê o próprio polo; o consultor não entra", async () => {
+      assert((await http.get(cycleA, as(coord.token))).status === 200, "coordination reads its polo");
+      assert((await http.get(cycleB, as(coord.token))).status === 404, "coordination reads another polo");
+      assert((await http.post(`${cycleA}/statuses`, relA, as(coord.token))).status === 403, "coordination imports");
+      assert((await http.post(`${cycleA}/statuses`, relA, as(consultor.token))).status === 403, "a consultant imports");
+      assert((await http.get("/billets", as(consultor.token))).status === 403 && (await http.get(cycleA, as(consultor.token))).status === 403, "a consultant enters");
+      const ov = await http.get("/billets", as(coord.token));
+      assert(ov.status === 200 && ov.data.polos.length === 1 && ov.data.polos[0].id === poloA && ov.data.me.admin === false, `overview: ${show(ov)}`);
+    });
+
+    const P1 = slip("10010001", "199,00", "10/03/2027");
+    let ids = {};
+    await test("PDFs: conferidos, para conferir, bloqueados e recusados (um .zip também)", async () => {
+      const zip = new JSZip();
+      zip.file("lote/10040004.pdf", slip("10040004", "199,00", "10/03/2027"));
+      zip.file("__MACOSX/lote/._10040004.pdf", "lixo");
+      const zbuf = await zip.generateAsync({ type: "nodebuffer" });
+      const r = await upload(`${cycleA}/pdfs`, [
+        ["a.pdf", P1], ["b.pdf", slip("10020002", "199,00", "10/03/2027")], ["a-copia.pdf", P1], ["10030003.pdf", simplePdf([], { drawOnly: true })],
+        ["outro-polo.pdf", slip("20010001", "199,00", "10/03/2027")], ["js.pdf", Buffer.from("%PDF-1.4\n1 0 obj<</S/JavaScript/JS(app.alert(1))>>endobj\n%%EOF")],
+        ["texto.pdf", Buffer.from("não é PDF")], ["lote.zip", zbuf, "application/zip"]
+      ], admin);
+      assert(r.status === 200 && r.data.accepted === 6 && r.data.refused.length === 2, `import: ${show(r)}`);
+      assert(r.data.byStatus.ok === 2 && r.data.byStatus.conferir === 2 && r.data.byStatus.bloqueado === 2, `by status: ${JSON.stringify(r.data.byStatus)} ${JSON.stringify((await http.get(cycleA, as(admin))).data.billets.map(b => [b.studentId, b.check, b.reason, b.rgm, b.amountCents, b.dueDate]))}`);
+      const v = (await http.get(cycleA, as(admin))).data;
+      const of = sid => v.billets.find(b => b.studentId === sid && b.kind === "mensal");
+      ids = { p1: of(S1).id, p2: of(S2).id, img: of(S3).id, zip: of(S5).id, blocked: v.billets.filter(b => b.check === "bloqueado").map(b => b.id) };
+      assert(of(S1).check === "ok" && of(S1).amountCents === 19900 && of(S1).dueDate === "2027-03-10", `S1: ${JSON.stringify(of(S1))}`);
+      assert(of(S2).check === "conferir" && /ativos/.test(of(S2).reason), `S2: ${JSON.stringify(of(S2))}`);
+      assert(of(S3).check === "conferir" && of(S3).rgm === null, `the PDF without text: ${JSON.stringify(of(S3))}`);
+      assert(of(S5).check === "ok", "the PDF of the zip");
+      assert(ids.blocked.length === 2 && v.billets.filter(b => b.check === "bloqueado").every(b => b.studentId === null), "a blocked PDF belongs to somebody");
+      // kept outside the public folder, readable only by the owner of the process
+      const files = execFileSync("find", [BILLETS_DIR, "-type", "f"]).toString().trim().split("\n").filter(Boolean);
+      assert(files.length === 6, `files on disk: ${files.length}`);
+      files.forEach(f => assert((fs.statSync(f).mode & 0o777) === 0o600, `mode of ${f}: ${(fs.statSync(f).mode & 0o777).toString(8)}`));
+      assert(!files.some(f => /\/public\//.test(f)), "a PDF in the public folder");
+    });
+
+    await test("D: PDFs enviados numa chamada que falha antes da leitura não ficam na pasta temporária", async () => {
+      const pdfFile = [["x.pdf", slip("10010001", "199,00", "10/03/2027")]];
+      assert(tmpFiles().length === 0, `the temporary folder is not empty before: ${tmpFiles().join(", ")}`);
+      let r = await upload(`/billets/cycles/2027-13/${poloA}/pdfs`, pdfFile, admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_MONTH", `bad month: ${show(r)}`);
+      r = await upload(`${cycleA}/students/999999/pdf`, pdfFile, admin);
+      assert(r.status === 404, `unknown student: ${show(r)}`);
+      r = await upload("/billets/items/999999/pdf", pdfFile, admin);
+      assert(r.status === 404, `unknown slip: ${show(r)}`);
+      r = await upload(`/billets/cycles/${MONTH}/${poloC}/pdfs`, pdfFile, admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `polo not selected: ${show(r)}`);
+      await sleep(200);
+      assert(tmpFiles().length === 0, `uploads left in the temporary folder: ${tmpFiles().join(", ")}`);
+    });
+
+    await test("zip: o tamanho real do PDF é medido ao abrir, não o que o zip declara", async () => {
+      // a "PDF" of 3 MB that compresses to almost nothing, with the sizes of the zip changed to say 1 KB
+      const big = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(3 * 1024 * 1024, 0x20), Buffer.from("\n%%EOF")]);
+      const z = new JSZip();
+      z.file("10020002.pdf", big, { compression: "DEFLATE" });
+      const buf = await z.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+      // local header (offset 22) and central directory (offset 24) of the only entry: uncompressed size → 1024
+      buf.writeUInt32LE(1024, 22);
+      const cd = buf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      buf.writeUInt32LE(1024, cd + 24);
+      const before = countOf("Billets");
+      const r = await upload(`${cycleA}/pdfs`, [["bomba.zip", buf, "application/zip"]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && r.data.refused.length === 1 && /2 MB/.test(r.data.refused[0].reason), `zip: ${show(r)}`);
+      assert(countOf("Billets") === before, "the big PDF was kept");
+      assert(tmpFiles().length === 0, "the zip stayed in the temporary folder");
+    });
+
+    await test("o PDF só com login e do polo, nunca em cache", async () => {
+      const r = await http.get(`/billets/items/${ids.p1}/pdf`, { ...as(admin), responseType: "arraybuffer" });
+      assert(r.status === 200 && r.headers["content-type"] === "application/pdf" && /no-store/.test(r.headers["cache-control"]) && Buffer.from(r.data).equals(P1), `pdf: ${r.status} ${r.headers["content-type"]} ${r.headers["cache-control"]}`);
+      assert((await http.get(`/billets/items/${ids.p1}/pdf`)).status === 401, "without login");
+      for (const u of ["/billets/items/x/pdf", "/billets/batches/undefined", "/billets/items/1.5/pdf"]) assert((await http.get(u, as(admin))).status === 404, `a bad id: ${u}`);
+      assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(consultor.token))).status === 403, "a consultant");
+      assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(coord.token))).status === 200, "the coordination of the polo");
+      const b = await upload(`${cycleB}/pdfs`, [["n.pdf", slip("20010001", "150,00", "10/03/2027")]], admin);
+      assert(b.status === 200 && b.data.byStatus.ok === 1, `polo B: ${show(b)}`);
+      const idB = (await http.get(cycleB, as(admin))).data.billets[0].id;
+      assert((await http.get(`/billets/items/${idB}/pdf`, as(coord.token))).status === 404, "the coordination reads the PDF of another polo");
+    });
+
+    await test("conferir à mão e ajustar o aluno (sempre com motivo)", async () => {
+      let r = await http.put(`/billets/items/${ids.img}/confirm`, { rgm: "10030003", amountCents: 15000, dueDate: "2027-03-15" }, as(admin));
+      assert(r.status === 200, `confirm: ${show(r)}`);
+      r = await http.put(`/billets/items/${ids.blocked[0]}/confirm`, { rgm: "10030003", amountCents: 15000, dueDate: "2027-03-15" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BLOCKED", `blocked: ${show(r)}`);
+      r = await http.put(`/billets/items/${ids.p2}/confirm`, { rgm: "20010001", amountCents: 19900, dueDate: "2027-03-10" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_OTHER_POLO", `other polo: ${show(r)}`);
+      r = await http.put(`/billets/items/${ids.p2}/confirm`, { rgm: "10020002", amountCents: 19900, dueDate: "2027-03-10" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_NOT_ACTIVE", `not active: ${show(r)}`);
+      assert((await http.put(`/billets/items/${ids.img}/confirm`, { rgm: "10030003", amountCents: 15000, dueDate: "2027-03-15" }, as(coord.token))).status === 403, "the coordination confirms");
+      r = await http.put(`/billets/students/${S2}/active`, { active: true, note: "ok" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_ADJUST_NOTE", `short note: ${show(r)}`);
+      const v = (await http.get(cycleA, as(admin))).data;
+      assert(v.billets.find(b => b.id === ids.img).check === "ok" && v.billets.find(b => b.id === ids.img).confirmed, "the confirmed slip");
+    });
+
+    await test("sem boleto com motivo; PDF do acordo anexado à mão: sem RGM para conferir, com o RGM de outro aluno bloqueado", async () => {
+      const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));
+      let v = (await http.get(cycleA, as(admin))).data;
+      assert(v.counts.semBoleto === 1 && v.pending.some(p => p.studentId === S6 && p.reason === "sem boleto"), `before: ${JSON.stringify(v.counts)}`);
+      const url = `${cycleA}/students/${S6}/no-billet`;
+      let r = await http.put(url, {}, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_NO_BILLET_REASON", `no reason: ${show(r)}`);
+      r = await http.put(url, { reason: "outro", note: "x" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_NO_BILLET_REASON", `other without a note: ${show(r)}`);
+      assert((await http.put(url, { reason: "acordo_sem_2a_via" }, as(coord.token))).status === 403, "the coordination marks");
+      r = await http.put(url, { reason: "acordo_sem_2a_via" }, as(admin));
+      assert(r.status === 200, `mark: ${show(r)}`);
+      v = (await http.get(cycleA, as(admin))).data;
+      const mine = () => v.billets.find(b => b.studentId === S6 && b.kind === "mensal");
+      assert(mine().check === "sem_boleto" && mine().noBilletReason === "acordo_sem_2a_via" && v.counts.semBoletoMarcado === 1, `marked: ${JSON.stringify(mine())}`);
+      assert(v.pending.some(p => p.studentId === S6 && p.reason === "sem boleto: acordo sem 2ª via"), `pending: ${JSON.stringify(v.pending.filter(p => p.studentId === S6))}`);
+      assert((await http.put(`/billets/items/${mine().id}/confirm`, { rgm: "10050005", amountCents: 9900, dueDate: "2027-03-20" }, as(admin))).data.error === "ERR_BILLET_NO_PDF", "a slip without a PDF confirmed");
+      // the agreement (ACORDO DDM) without a readable RGM stays with the student, to check
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["acordo.pdf", simplePdf(["ACORDO DDM", "Vencimento: 20/03/2027", "Valor do documento: R$ 99,00"])]], admin);
+      assert(r.status === 200 && r.data.check === "conferir", `agreement: ${show(r)}`);
+      // with the RGM of another student: blocked, and the row of S6 stays as it was
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["acordo2.pdf", slip("10010001", "99,00", "20/03/2027", ["ACORDO"])]], admin);
+      assert(r.status === 200 && r.data.check === "bloqueado", `another's RGM: ${show(r)}`);
+      v = (await http.get(cycleA, as(admin))).data;
+      assert(mine().check === "conferir" && mine().noBilletReason === null && v.billets.find(b => b.id === r.data.id).studentId === null, `after: ${JSON.stringify(mine())}`);
+      r = await http.put(url, { reason: "nao_existem_boletos" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_HAS_PDF", `no billet over a PDF: ${show(r)}`);
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["x.pdf", Buffer.from("não é PDF")]], admin);
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_FILE", `not a PDF: ${show(r)}`);
+    });
+
+    console.log("\nOpt-in");
+    await test("alunos atuais pelo contrato de matrícula: conta, confere o número visto e registra a origem", async () => {
+      let r = await http.post("/billet-settings/current-students-opt-in", { confirm: false }, as(admin));
+      assert(r.status === 200 && r.data.count === 7, `count: ${show(r)}`);
+      r = await http.post("/billet-settings/current-students-opt-in", { confirm: true, expected: 6 }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_OPTIN_COUNT_CHANGED", `wrong count: ${show(r)}`);
+      assert((await http.post("/billet-settings/current-students-opt-in", { confirm: true, expected: 7 }, as(coord.token))).status === 403, "the coordination registers");
+      r = await http.post("/billet-settings/current-students-opt-in", { confirm: true, expected: 7 }, as(admin));
+      assert(r.status === 200 && r.data.registered === 7, `register: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Students" WHERE "whatsappOptInSource" = 'matricula_confirmada_dono_2026-12-04' AND "whatsappOptInDocRef" = 'contrato de matrícula' AND "whatsappOptInAt" IS NOT NULL`) === "7", "origin or document not recorded");
+      assert((await http.post("/billet-settings/current-students-opt-in", { confirm: false }, as(admin))).data.count === 0, "a second run would register again");
+      r = await http.put(`/billets/students/${S5}/opt-in`, { revoke: true }, as(admin));
+      assert(r.status === 200 && psql(DB, `SELECT "whatsappOptInRevokedAt" IS NOT NULL FROM "Students" WHERE id = ${S5}`) === "t", "revoke");
+      r = await http.put(`/billets/students/${S5}/opt-in`, { source: "admin", note: "" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_OPTIN_NOTE", `manual without a note: ${show(r)}`);
+    });
+
+    console.log("\nParte 2: lote e aprovação");
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    let batchId;
+    await test("o lote leva só boletos conferidos de alunos ativos, com o canal de cada um", async () => {
+      const r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
+      assert(r.status === 201, `create: ${show(r)}`);
+      batchId = r.data.id;
+      const b = (await http.get(`/billets/batches/${batchId}`, as(admin))).data;
+      assert(b.status === "rascunho" && b.items.length === 3, `items: ${JSON.stringify(b.items)}`);
+      const it = sid => b.items.find(i => i.studentId === sid);
+      assert(it(S1).whatsapp === "confirmacao" && it(S1).email === true, `S1: ${JSON.stringify(it(S1))}`);
+      assert(it(S3).whatsapp === null && it(S3).email === true, `S3: ${JSON.stringify(it(S3))}`);
+      assert(!it(S5).whatsapp && !it(S5).email && it(S5).reason, `S5: ${JSON.stringify(it(S5))}`);
+      assert(!b.items.some(i => i.studentId === S2), "a student not active is in the batch");
+      assert(b.summary.students === 2 && b.summary.totalCents === 34900 && b.summary.leftOut === 1 && b.summary.confirmacao === 1 && b.summary.mailConfigured === true && b.summary.officialNumber === false, `summary: ${JSON.stringify(b.summary)}`);
+      const again = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
+      assert(again.status === 409 && again.data.error === "ERR_BILLET_BATCH_EMPTY", `a second batch with the same slips: ${show(again)}`);
+      assert((await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(coord.token))).status === 403, "the coordination makes a batch");
+      const cb = (await http.get(`/billets/batches/${batchId}`, as(coord.token))).data;
+      assert(cb.sample.length === 0, "the coordination sees the sample");
+    });
+
+    await test("só o aprovador decide; aviso no sino e por e-mail só com contagens", async () => {
+      let r = await http.post(`/billets/batches/${batchId}/decision`, { approve: true }, as(dono));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BATCH_NOT_WAITING", `before submit: ${show(r)}`);
+      assert((await http.post(`/billets/batches/${batchId}/submit`, {}, as(coord.token))).status === 403, "the coordination submits");
+      r = await http.post(`/billets/batches/${batchId}/submit`, {}, as(admin));
+      assert(r.status === 200, `submit: ${show(r)}`);
+      r = await http.post(`/billets/batches/${batchId}/decision`, { approve: true }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_NOT_APPROVER", `admin decides: ${show(r)}`);
+      assert((await http.post(`/billets/batches/${batchId}/decision`, { approve: true }, as(coord.token))).status === 403, "the coordination decides");
+      r = await http.post(`/billets/batches/${batchId}/decision`, { approve: false, note: "x" }, as(dono));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_REJECT_REASON", `reject without a reason: ${show(r)}`);
+      await waitFor(() => smtp.inbox.some(m => /^To: .*dono@x\.com/mi.test(m)), 15000, "the approval e-mail");
+      const mail = smtp.inbox.find(m => /^To: .*dono@x\.com/mi.test(m));
+      assert(mail.includes(`/boletos?lote=${batchId}`), "the e-mail has no link to the batch");
+      noNames("the approval e-mail", mail);
+      assert(!smtp.inbox.some(m => /^To: .*(admin@whaticket|coord@x|consultor@x)/mi.test(m)), "the e-mail went to someone who does not approve");
+      const bell = psql(DB, `SELECT title || ' ' || coalesce(link, '') FROM "Notifications" WHERE "userId" = (SELECT id FROM "Users" WHERE email = 'dono@x.com')`);
+      assert(bell.includes(`/boletos?lote=${batchId}`), `bell: ${bell}`);
+      noNames("the bell", bell);
+    });
+
+    await test("mudou depois do envio para aprovação: a aprovação não vale e o lote volta para rascunho", async () => {
+      // the opt-in of S1 is withdrawn: the destination changes, so the approval would be for another content
+      await http.put(`/billets/students/${S1}/opt-in`, { revoke: true }, as(admin));
+      let r = await http.post(`/billets/batches/${batchId}/decision`, { approve: true }, as(dono));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BATCH_CHANGED", `changed content approved: ${show(r)}`);
+      let b = (await http.get(`/billets/batches/${batchId}`, as(admin))).data;
+      assert(b.status === "rascunho" && b.history.some(h => h.action === "voltou_para_rascunho"), `status ${b.status}`);
+      // a new PDF of a student in the batch also takes it back
+      await http.put(`/billets/students/${S1}/opt-in`, { source: "admin", note: "Pediu por escrito no atendimento" }, as(admin));
+      assert((await http.post(`/billets/batches/${batchId}/submit`, {}, as(admin))).status === 200, "submit again");
+      r = await upload(`${cycleA}/pdfs`, [["a2.pdf", slip("10010001", "209,00", "10/03/2027")]], admin);
+      assert(r.status === 200 && r.data.byStatus.ok === 1, `new PDF: ${show(r)}`);
+      b = (await http.get(`/billets/batches/${batchId}`, as(admin))).data;
+      assert(b.status === "rascunho" && b.summary.totalCents === 35900, `after a new PDF: ${b.status} ${b.summary.totalCents}`);
+      assert((await http.post(`/billets/batches/${batchId}/submit`, {}, as(admin))).status === 200, "submit a third time");
+      r = await http.post(`/billets/batches/${batchId}/decision`, { approve: true }, as(dono));
+      assert(r.status === 200 && r.data.status === "aprovado", `approve: ${show(r)}`);
+      b = (await http.get(`/billets/batches/${batchId}`, as(admin))).data;
+      assert(b.history.some(h => h.action === "aprovado" && h.by === "Dono Teste"), "the approval is not in the history");
+      assert((await http.delete(`/billets/batches/${batchId}/items/${ids.p1}`, as(admin))).data.error === "ERR_BILLET_BATCH_NOT_DRAFT", "an approved batch changed");
+    });
+
+    await test("quem enviou para aprovação não aprova (aprovador que também é administrador)", async () => {
+      let r = await http.post(`${cycleA}/charges`, { studentId: S3, amountCents: 18000, dueDate: "2027-02-10" }, as(dono));
+      assert(r.status === 200, `charge: ${show(r)}`);
+      const chargeId = r.data.id;
+      r = await upload(`/billets/items/${chargeId}/pdf`, [["c.pdf", slip("10030003", "180,00", "10/02/2027")]], dono);
+      assert(r.status === 200, `charge pdf: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "cobranca" }, as(dono));
+      assert(r.status === 201, `charge batch: ${show(r)}`);
+      const id = r.data.id;
+      assert((await http.post(`/billets/batches/${id}/submit`, {}, as(dono))).status === 200, "submit");
+      r = await http.post(`/billets/batches/${id}/decision`, { approve: true }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_SELF_APPROVAL", `self approval: ${show(r)}`);
+      r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
+      assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
+    });
+
+    console.log("\n3A e 3C: modelos");
+    await test("modelos dos boletos: sem número oficial nada é salvo; criar modelo na Meta é só do administrador", async () => {
+      let r = await http.put("/billet-settings/templates", { templates: { mensal: "boleto_mensalidade_v1" } }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_TEMPLATES_UNSUPPORTED", `templates: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key = 'billet_templates'`) === "0", "templates saved");
+      for (const [m, u] of [["post", "/meta/templates"], ["post", "/meta/templates/pack"], ["delete", "/meta/templates/x"]]) {
+        r = await http[m](u, ...(m === "post" ? [{ name: "x", body: "y" }, as(coord.token)] : [as(coord.token)]));
+        assert(r.status === 403, `${m} ${u} by the coordination: ${r.status}`);
+      }
+      assert((await http.get("/billet-settings", as(admin))).data.switches.billets_templates_enabled === false, "the templates switch turned on by itself");
+    });
+
+    console.log("\n2B: seleção com lotes, mudança de polo e clientes de 1 e de 8 polos");
+    await test("desmarcar polo com lote aprovado é recusado; polo sem lote sai; fora da seleção nada importa nem vira lote", async () => {
+      let r = await http.put(`${monthUrl}/selection`, { poloIds: [poloB] }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_SELECT_LIVE_BATCH" && JSON.stringify(r.data.data.poloIds) === JSON.stringify([poloA]), `busy polo: ${show(r)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletCycles" WHERE selected AND month = '${MONTH}'`) === "2", "a refused unselection was kept");
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA] }, as(admin));
+      assert(r.status === 200 && !r.data.polos.find(p => p.id === poloB).selected, `polo B out: ${show(r)}`);
+      for (const [label, call] of [
+        ["relation", () => http.post(`${cycleB}/statuses`, { ...relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso")], "fora"), replace: true }, as(admin))],
+        ["pdfs", () => upload(`${cycleB}/pdfs`, [["n2.pdf", slip("20010001", "150,00", "10/03/2027")]], admin)],
+        ["charge", () => http.post(`${cycleB}/charges`, { studentId: S4, amountCents: 1000, dueDate: "2027-02-10" }, as(admin))],
+        ["batch", () => http.post(`${cycleB}/batches`, { kind: "mensal" }, as(admin))]
+      ]) {
+        // eslint-disable-next-line no-await-in-loop
+        const x = await call();
+        assert(x.status === 400 && x.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `${label} of a polo out: ${show(x)}`);
+      }
+      assert(tmpFiles().length === 0, "uploads left in the temporary folder");
+      r = await http.put(`${monthUrl}/selection`, { poloIds: [poloA, poloB] }, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloB).selected, "polo B back");
+      assert((await http.get(cycleB, as(admin))).data.cycle.selected === true, "the cycle does not show the selection");
+    });
+
+    await test("G: o RGM de outro polo passa para o polo da relação com aviso, nunca em silêncio", async () => {
+      const S7 = student("Aluno Oito Exemplo", "10080008", poloA, null, null);
+      const r = await http.post(`${cycleB}/statuses`, { ...relation("1959", [row(4, "20010001", NAMES[3], "", "quatro@exemplo.com", "0", "Em Curso"), row(5, "10080008", "Aluno Oito Exemplo", "", "", "0", "Em Curso")], "g"), replace: true }, as(admin));
+      assert(r.status === 200 && r.data.movedPolo === 1 && r.data.warnings.some(w => w.line === 5 && w.code === "mudou_de_polo"), `moved: ${show(r)}`);
+      assert(!JSON.stringify(r.data).includes("Oito"), "the answer shows the name");
+      assert(psql(DB, `SELECT "poloId" FROM "Students" WHERE id = ${S7}`) === String(poloB), "the student did not move");
+    });
+
+    await test("cliente com 8 polos, 3 marcados: só os 3 importam; planilha de polo alheio é recusada", async () => {
+      const more = [];
+      for (let i = 0; i < 5; i += 1) more.push(Number(psql(DB, `INSERT INTO "Polos" (name, active, "siaaCode", "createdAt", "updatedAt") VALUES ('Polo Extra ${i} Teste', true, '${3000 + i}', NOW(), NOW()) RETURNING id`).split("\n")[0]));
+      psql(DB, `UPDATE "Polos" SET "siaaCode" = '2999' WHERE id = ${poloC}`);
+      const month = "2027-04";
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.length === 8 && r.data.polos.every(p => !p.selected), `8 polos: ${show(r)}`);
+      r = await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA, more[0], more[1]] }, as(admin));
+      assert(r.status === 200 && r.data.polos.filter(p => p.selected).length === 3, `3 selected: ${show(r)}`);
+      const rel = (code, tag) => ({ ...relation(code, [row(4, `9${code}01`, "Aluno Extra Exemplo", "", "", "0", "Em Curso")], tag), term: "2027/1" });
+      assert((await http.post(`/billets/cycles/${month}/${more[0]}/statuses`, rel("3000", "a"), as(admin))).status === 200, "a selected polo imports");
+      r = await http.post(`/billets/cycles/${month}/${more[2]}/statuses`, rel("3002", "b"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED", `a polo not selected: ${show(r)}`);
+      // the spreadsheet of a polo that is not this one (another client's code) is refused whole
+      r = await http.post(`/billets/cycles/${month}/${more[1]}/statuses`, rel("7777", "c"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_POLO", `another's polo: ${show(r)}`);
+      r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === more[0]).imported && !r.data.polos.find(p => p.id === more[1]).imported, `imported marks: ${show(r)}`);
+      psql(DB, `UPDATE "Polos" SET active = false WHERE id IN (${more.join(",")}, ${poloC})`);
+    });
+
+    await test("semestre do ciclo: janeiro vem como /1 e o administrador ajusta para o semestre anterior enquanto não há relação", async () => {
+      const month = "2027-01";
+      assert((await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA] }, as(admin))).status === 200, "select");
+      const url = `/billets/cycles/${month}/${poloA}`;
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === poloA).term === "2027/1" && r.data.polos.find(p => p.id === poloA).termLocked === false, `default: ${show(r)}`);
+      const rel = term => ({ ...relation("1893", [row(4, "10010001", NAMES[0], "", "", "0", "Em Curso")], `jan-${term}`), term });
+      // the relation of the semester before is refused until the administrator adjusts the cycle
+      r = await http.post(`${url}/statuses`, rel("2026/2"), as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_IMPORT_TERM_CYCLE" && r.data.data.expected === "2027/1", `before the adjustment: ${show(r)}`);
+      assert((await http.put(`${url}/term`, { term: "2026/2" }, as(coord.token))).status === 403, "the coordination adjusts the semester");
+      r = await http.put(`${url}/term`, { term: "2025/2" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_TERM_RANGE", `far semester: ${show(r)}`);
+      r = await http.put(`${url}/term`, { term: "2026/2" }, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloA).term === "2026/2", `adjust: ${show(r)}`);
+      r = await http.post(`${url}/statuses`, rel("2026/2"), as(admin));
+      assert(r.status === 200 && r.data.updated === 1, `the relation of the semester before: ${show(r)}`);
+      // after a relation came, the semester is fixed
+      r = await http.put(`${url}/term`, { term: "2027/1" }, as(admin));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_TERM_LOCKED", `after the import: ${show(r)}`);
+      // a polo not selected: no cycle is made to refuse it
+      const cycles = countOf("BilletCycles");
+      r = await http.put(`/billets/cycles/${month}/${poloB}/term`, { term: "2026/2" }, as(admin));
+      assert(r.status === 400 && r.data.error === "ERR_BILLET_POLO_NOT_SELECTED" && countOf("BilletCycles") === cycles, `not selected: ${show(r)}`);
+    });
+
+    await test("cliente com 1 polo: a lista tem 1 polo, que só entra marcado", async () => {
+      psql(DB, `UPDATE "Polos" SET active = false WHERE id = ${poloB}`);
+      const month = "2027-05";
+      let r = await http.get(`/billets/months/${month}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.length === 1 && r.data.polos[0].id === poloA && !r.data.polos[0].selected, `1 polo: ${show(r)}`);
+      const rel = { ...relation("1893", [row(4, "10010001", NAMES[0], "", "", "0", "Em Curso")], "um"), term: "2027/1" };
+      assert((await http.post(`/billets/cycles/${month}/${poloA}/statuses`, rel, as(admin))).data.error === "ERR_BILLET_POLO_NOT_SELECTED", "imported before the selection");
+      assert((await http.put(`/billets/months/${month}/selection`, { poloIds: [poloA] }, as(admin))).status === 200, "select the only polo");
+      r = await http.post(`/billets/cycles/${month}/${poloA}/statuses`, rel, as(admin));
+      assert(r.status === 200 && r.data.updated === 1, `import: ${show(r)}`);
+      psql(DB, `UPDATE "Polos" SET active = true WHERE id = ${poloB}`);
+    });
+
+    await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
+      assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
+      assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");
+    });
+  } catch (err) {
+    results.push([false, `setup -> ${err.stack || err.message}`]);
+    console.log(`  ✗ setup\n      ${err.stack || err.message}`);
+  } finally {
+    cleanup();
+  }
+  const failed = results.filter(r => !r[0]);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  failed.forEach(f => console.log(`  FAILED: ${f[1]}`));
+  if (failed.length && global.__backendLog) console.log("--- backend log tail ---\n" + global.__backendLog().slice(-2500));
+  process.exit(failed.length ? 1 : 0);
+})();

@@ -14,6 +14,7 @@ import toastError from "../../errors/toastError";
 import { downloadFile } from "../../utils/saveBlob";
 import { useCrmOptions, SourceIcon, ago } from "./shared";
 import NotALead from "./NotALead";
+import LinkLead from "./LinkLead";
 import CostPerEnrollment from "./CostPerEnrollment";
 import "../../styles/dash.css";
 import StatsHubBar from "../../components/StatsHub";
@@ -337,6 +338,7 @@ const Panel = ({ mode = "now" }) => {
                             </small>
                           </div>
                           <Button size="small" variant="outlined" onClick={() => history.push(`/crm?lead=${t.id}`)}>Abrir</Button>
+                          <LinkLead lead={t} compact onDone={reload} />
                           <NotALead lead={t} compact onDone={reload} />
                         </div>
                       ))}

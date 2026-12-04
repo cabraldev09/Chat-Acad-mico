@@ -5,7 +5,7 @@ import {
   Button, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogActions,
   Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery,
 } from "@material-ui/core";
-import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal, Copy } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
 import MainContainer from "../../components/MainContainer";
@@ -14,6 +14,7 @@ import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper"
 import Title from "../../components/Title";
 import api from "../../services/api";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { isManager as isManagerUser } from "../../utils/access";
 import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import LeadDrawer, { LostDialog } from "./LeadDrawer";
@@ -477,12 +478,14 @@ const Board = () => {
             <>
               <IconButton size="small" aria-label="Importar leads" onClick={() => setImportOpen(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Upload size={18} /></IconButton>
               <IconButton size="small" aria-label="Proposta avulsa" title="Proposta avulsa" onClick={() => setAvulsas(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><FilePlus2 size={18} /></IconButton>
+              {isManagerUser(user) && <IconButton size="small" aria-label="Leads duplicados" title="Leads duplicados" onClick={() => history.push("/crm/duplicados")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Copy size={18} /></IconButton>}
               <Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)} style={{ minHeight: 40 }}>Novo</Button>
             </>
           ) : (
             <>
               <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar</Button>
               <Button variant="outlined" startIcon={<FilePlus2 size={16} />} onClick={() => setAvulsas(true)}>Proposta avulsa</Button>
+              {isManagerUser(user) && <Button variant="outlined" startIcon={<Copy size={16} />} onClick={() => history.push("/crm/duplicados")}>Duplicados</Button>}
               <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)}>Novo lead</Button>
             </>
           )}
