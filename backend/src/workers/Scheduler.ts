@@ -11,6 +11,8 @@ import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
 import { stepsOf } from "../helpers/CampaignText";
 import { withButtons } from "../helpers/QuickButtons";
+import * as Sentry from "@sentry/node";
+import { beat } from "../helpers/WorkerBeat";
 
 let busy = false;
 
@@ -77,8 +79,10 @@ export const tick = async (): Promise<void> => {
       }
       getIO().emit("schedule", { action: "update", row: schedule });
     }
+    beat("agendamentos", 15000);
   } catch (err) {
     logger.error(`Scheduler tick error: ${err}`);
+    Sentry.captureException(err);
   } finally {
     busy = false;
   }

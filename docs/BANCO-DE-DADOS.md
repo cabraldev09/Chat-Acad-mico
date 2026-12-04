@@ -53,6 +53,10 @@ Por que a API não pode ficar no Supabase: as Edge Functions do Supabase são fu
      no arquivo e o motivo escrito ao lado.
 - O `node scripts/check-migrations.js` (pasta `backend`, também no CI em "verificar") recusa as migrações depois de
   `20270203000001` que fazem isso no `up` sem o marcador. O `down` pode remover o que o `up` criou.
+- Também não pode **travar tabela movimentada** (`Messages`, `Tickets`, `Leads`, `Contacts`, `OutboundDeliveries`): índice novo nelas
+  usa `CONCURRENTLY` (`addIndex(..., { concurrently: true })` ou `CREATE INDEX CONCURRENTLY`, numa migração sem transação) e `UPDATE`
+  nelas sempre tem `WHERE`. O `check-migrations.js` confere isso nas migrações depois de `20270216000002`; uma exceção revisada leva o
+  comentário `// migracao-trava-aprovada`.
 - As migrações rodam pela `DATABASE_URL` (conexão de sessão) e sem limite de tempo por consulta; o limite de 30 s
   (`DB_STATEMENT_TIMEOUT_MS`) vale só para as consultas da API.
 

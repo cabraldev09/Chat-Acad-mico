@@ -86,7 +86,7 @@ export const handleInbound = async (rawBody: string, headers: InboundHeaders): P
   let eml: Buffer | null = null;
   if (original.raw?.download_url) {
     try {
-      const r = await fetch(original.raw.download_url);
+      const r = await fetch(original.raw.download_url, { signal: AbortSignal.timeout(30000) });
       if (r.ok) eml = Buffer.from(await r.arrayBuffer());
     } catch (err) {
       logger.warn(`inbound e-mail ${emailId}: raw content not downloaded: ${(err as Error).message}`);
