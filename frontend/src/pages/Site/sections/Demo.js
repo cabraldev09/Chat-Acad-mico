@@ -43,10 +43,10 @@ const Demo = () => {
     }
   };
   return (
-    <section id="demonstracao" className="sl-sec sl-demo">
-      <div className="sl-wrap sl-demo-g">
+    <section id="demonstracao" className="sl-demo">
+      <div className="st-wrap sl-demo-g">
         <div className="sl-rv">
-          <span className="sl-eb">Demonstração</span>
+          <span className="sl-eb left">Demonstração</span>
           <h2 className="sl-h2">Veja o sistema com os seus cursos e os seus polos</h2>
           <p className="sl-sub">Deixe o contato e a equipe chama você no WhatsApp para marcar a demonstração.</p>
         </div>

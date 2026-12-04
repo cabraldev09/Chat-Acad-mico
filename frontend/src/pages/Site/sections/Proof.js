@@ -9,9 +9,9 @@ const Proof = ({ testimonials = TESTIMONIALS, logos = LOGOS }) => {
   const marks = usable(logos);
   if (!quotes.length && !marks.length) return null;
   return (
-    <section id="prova" className="sl-sec sl-proof">
-      <div className="sl-wrap">
-        <div className="sl-rv sl-center">
+    <section id="prova" className="sl-proof">
+      <div className="st-wrap">
+        <div className="sl-rv sl-head">
           <span className="sl-eb">Quem usa</span>
           <h2 className="sl-h2">Instituições que já atendem com o Chat Acadêmico</h2>
         </div>

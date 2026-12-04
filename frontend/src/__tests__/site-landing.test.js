@@ -33,7 +33,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "diferenciais", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "demonstracao", "perguntas", "comecar"]);
+    expect(ids).toEqual(["inicio", "assistente", "integracoes", "diferenciais", "recursos", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -46,9 +46,10 @@ describe("página pública de vendas (/site)", () => {
     expect(titles[1]).toMatch(/fim do curso/i);
     expect(titles[2]).toMatch(/taxa de matrícula/i);
     expect(titles[3]).toMatch(/grade/i);
-    // the split goes to the consultant's own account (the polo has no account of its own in the system)
+    // the split goes to the consultant's own account and to the polo's, and the rest stays with the institution
     expect(dif.textContent).toMatch(/conta do consultor/i);
-    expect(dif.textContent).not.toMatch(/conta do polo/i);
+    expect(dif.textContent).toMatch(/conta do polo/i);
+    expect(dif.textContent).toMatch(/conta da instituição/i);
     expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
     const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
     expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);
@@ -65,13 +66,15 @@ describe("página pública de vendas (/site)", () => {
     expect(container.querySelector("#produto .sl-gal-cap").textContent).toMatch(/dados de exemplo/i);
   });
 
-  it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem a palavra riscada", () => {
+  it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem os cartões repetidos da faixa", () => {
     const { container } = page();
     const dif = container.querySelector("#diferenciais");
     const scenes = [...dif.querySelectorAll(".sl-dif-vis")];
     expect(scenes).toHaveLength(4);
     scenes.forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
-    expect(dif.querySelector(".sl-strike").getAttribute("aria-hidden")).toBe("true");
+    // the strips that only repeat words are hidden from the reader, and the copy of the examples that closes the loop too
+    expect(container.querySelector("#integracoes .sl-marq").getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("#na-pratica .sl-tst-copy").getAttribute("aria-hidden")).toBe("true");
   });
 
   it("o pedido de demonstração vai pelo formulário, com o aceite da privacidade, e a página conta a visita e o clique", async () => {

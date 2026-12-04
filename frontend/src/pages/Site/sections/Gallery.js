@@ -26,9 +26,9 @@ const Gallery = () => {
   const tilt = useTilt(5);
   const still = reduced();
   return (
-    <section id="produto" className="sl-sec sl-gal-sec" ref={ref}>
-      <div className="sl-wrap">
-        <div className="sl-rv sl-center">
+    <section id="produto" className="sl-gal-sec" ref={ref}>
+      <div className="st-wrap">
+        <div className="sl-rv sl-head">
           <span className="sl-eb">Por dentro</span>
           <h2 className="sl-h2">Do primeiro contato à matrícula, na mesma tela</h2>
         </div>
