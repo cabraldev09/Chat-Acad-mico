@@ -3997,6 +3997,23 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.get("/channels/instagram/status", auth())).data.canConfigure === true, "the administrator lost the Meta app on the screen");
       assert((await http.get("/channels/instagram/app", auth())).status === 200, "the administrator lost the Meta app");
 
+      // ...nor the own key of an AI agent: it beats the global key, so the conversations and the cost would go to the coordination's account
+      const agent = await http.post("/ai-agents", { name: "Agente com chave do admin", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-do-admin", active: false }, auth());
+      assert(agent.status === 200 || agent.status === 201, `the administrator cannot create an agent with its key: ${agent.status}`);
+      const keyBefore = sql(`SELECT apiKey FROM AiAgents WHERE id=${Number(agent.data.id)}`);
+      assert(keyBefore, "the agent's key was not saved");
+      denied(await http.put(`/ai-agents/${agent.data.id}`, { apiKey: "sk-ant-da-coordenacao" }, as), "the coordination changed the key of an agent");
+      denied(await http.post("/ai-agents", { name: "Agente da coordenação", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-da-coordenacao", active: false }, as), "the coordination created an agent with its own key");
+      assert(sql(`SELECT apiKey FROM AiAgents WHERE id=${Number(agent.data.id)}`) === keyBefore, "the agent's key changed");
+      assert(!Number(sql("SELECT COUNT(*) FROM AiAgents WHERE name='Agente da coordenação'")), "the agent with the coordination's key was saved");
+      // the rest of the agent stays with the coordination (the masked key, as the screen sends it back, changes nothing)
+      const shown = (await http.get(`/ai-agents/${agent.data.id}`, as)).data;
+      assert((await http.put(`/ai-agents/${agent.data.id}`, { name: "Agente renomeado pela coordenação", apiKey: shown.apiKey }, as)).status === 200, "the coordination cannot edit the rest of an agent");
+      assert((await http.put(`/ai-agents/${agent.data.id}`, { name: "Agente sem chave", apiKey: "" }, as)).status === 200, "an empty key from the form was refused");
+      assert(sql(`SELECT apiKey FROM AiAgents WHERE id=${Number(agent.data.id)}`) === keyBefore, "the agent's key changed through the form");
+      assert((await http.put(`/ai-agents/${agent.data.id}`, { apiKey: "sk-ant-outra-do-admin" }, auth())).status === 200, "the administrator cannot change the agent's key");
+      assert([200, 204].includes((await http.delete(`/ai-agents/${agent.data.id}`, auth())).status), "agent not removed");
+
       // C-02: an address outside the CRM in a flow (a webhook block, an external tool of an AI stage) is the administrator's
       const graphTo = url => ({ nodes: [{ id: "st", type: "start", data: {} }, { id: "w", type: "webhook", data: { url } }, { id: "fim", type: "end", data: {} }], edges: [{ id: "e1", source: "st", target: "w" }, { id: "e2", source: "w", target: "fim" }] });
       const plain = { nodes: [{ id: "st", type: "start", data: {} }, { id: "fim", type: "end", data: {} }], edges: [{ id: "e1", source: "st", target: "fim" }] };

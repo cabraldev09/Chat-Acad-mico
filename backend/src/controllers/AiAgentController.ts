@@ -13,6 +13,7 @@ import { Op, fn, col, QueryTypes } from "sequelize";
 import sequelize from "../database";
 import { aiError } from "../services/AiServices/Provider";
 import AppError from "../errors/AppError";
+import { roleOf } from "../helpers/Roles";
 import KbDocument from "../models/KbDocument";
 import KbChunk from "../models/KbChunk";
 import AiUsage from "../models/AiUsage";
@@ -122,6 +123,12 @@ const crud = makeCrud(AiAgent, {
     }
 
     if (isMasked(data.apiKey)) delete data.apiKey;
+    // The agent's own key beats the global one: whoever sets it receives the conversations and the cost in their account. Like the global
+    // AI keys, it is the administrator's alone; the coordination edits the rest of the agent (an empty key from the form changes nothing).
+    if (data.apiKey !== undefined && roleOf((req as any).user || {}) !== "admin") {
+      if (String(data.apiKey || "").trim()) throw new AppError("ERR_NO_PERMISSION", 403);
+      delete data.apiKey;
+    }
     // what the administrator adjusted for the commercial attendance: only known keys, each cleaned
     if (data.persona && typeof data.persona === "object" && data.persona.commercial !== undefined) data.persona = { ...data.persona, commercial: cleanCommercial(data.persona.commercial) };
     if (data.reviewNumber !== undefined) {
