@@ -45,7 +45,7 @@ export const leadInclude = [
 
 export const loadLead = (id: number | string) => Lead.findByPk(id, { include: leadInclude as any });
 
-const emitLead = (action: string, lead: Lead) =>
+export const emitLead = (action: string, lead: Lead) =>
   getIO().emit("lead", { action, lead });
 
 export const addActivity = async (

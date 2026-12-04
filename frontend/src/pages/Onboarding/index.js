@@ -492,7 +492,7 @@ const OnboardingBoard = ({ embedded = false }) => {
               <Typography variant="body2" color="textSecondary" gutterBottom>
                 {accessFor.lead.name} · RGM {accessFor.lead.rgm || (accessFor.lead.student && accessFor.lead.student.rgm)}. O aluno já está no portal com o RGM: informe o e-mail acadêmico que a instituição criou para ele e envie o acesso pela sua conversa.
               </Typography>
-              <TextField fullWidth autoFocus variant="outlined" margin="dense" type="email" label="E-mail acadêmico de acesso" placeholder="nome.sobrenome@cs.cruzeirodosul.edu.br" value={accessFor.email} onChange={(e) => setAccessFor({ ...accessFor, email: e.target.value })} />
+              <TextField fullWidth autoFocus variant="outlined" margin="dense" type="email" label="E-mail acadêmico de acesso" placeholder="nome.sobrenome@instituicao.edu.br" value={accessFor.email} onChange={(e) => setAccessFor({ ...accessFor, email: e.target.value })} />
               <Typography variant="caption" color="textSecondary">A mensagem leva o RGM, o e-mail acadêmico e o link para o aluno criar a senha do portal (vale por 7 dias). Fica registrado na ficha do aluno.</Typography>
             </>
           )}

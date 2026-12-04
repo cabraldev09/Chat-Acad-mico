@@ -1,8 +1,10 @@
 import * as PhoneAction from "../controllers/PhoneActionController";
 import rateLimit from "../middleware/rateLimit";
 import express from "express";
+import * as TicketNoteController from "../controllers/TicketNoteController";
 import isAuth from "../middleware/isAuth";
 import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket, canSendTicket, canClaimTicket } from "../middleware/canAccessTicket";
 
 import * as CopilotController from "../controllers/CopilotController";
@@ -19,6 +21,13 @@ ticketRoutes.post("/tickets/:ticketId/phone", isAuth, canSendTicket, phoneLimite
 
 // the chip counters of the conversations screen, in one request (same visibility rules as the list)
 ticketRoutes.get("/tickets/counts", isAuth, TicketController.counts);
+// internal notes of the team (never sent to the client): read with the conversation, written by who can change it
+ticketRoutes.get("/tickets/:ticketId/notes", isAuth, canReadTicket, TicketNoteController.index);
+ticketRoutes.get("/tickets/:ticketId/notes/mentionable", isAuth, canReadTicket, TicketNoteController.mentionable);
+ticketRoutes.get("/tickets/:ticketId/notes/context", isAuth, canReadTicket, TicketNoteController.context);
+ticketRoutes.post("/tickets/:ticketId/notes", isAuth, canReadTicket, TicketNoteController.store);
+ticketRoutes.put("/tickets/:ticketId/notes/:noteId", isAuth, canReadTicket, TicketNoteController.update);
+ticketRoutes.delete("/tickets/:ticketId/notes/:noteId", isAuth, canReadTicket, TicketNoteController.remove);
 ticketRoutes.get("/tickets", isAuth, TicketController.index);
 
 ticketRoutes.put("/tickets/read-all", isAuth, TicketController.readAll);
@@ -66,6 +75,6 @@ ticketRoutes.post("/tickets/:ticketId/typing", isAuth, canWriteTicket, TicketCon
 
 ticketRoutes.put("/tickets/:ticketId", isAuth, canWriteTicket, TicketController.update);
 
-ticketRoutes.delete("/tickets/:ticketId", isAuth, isAdmin, canWriteTicket, TicketController.remove);
+ticketRoutes.delete("/tickets/:ticketId", isAuth, isSystemAdmin, canWriteTicket, TicketController.remove);
 
 export default ticketRoutes;

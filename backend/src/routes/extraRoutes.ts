@@ -21,6 +21,7 @@ import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
 import * as StageAutomations from "../controllers/StageAutomationController";
+import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -95,7 +96,7 @@ r.get("/affiliates/polos", isAuth, affiliateStaff, Aff.polos);
 r.post("/affiliates", isAuth, affiliateStaff, Aff.store);
 r.get("/affiliates/:id", isAuth, affiliateStaff, canAccessAffiliate, Aff.show);
 r.put("/affiliates/:id", isAuth, affiliateStaff, canAccessAffiliate, Aff.update);
-r.delete("/affiliates/:id", isAuth, isAdmin, Aff.remove);
+r.delete("/affiliates/:id", isAuth, isSystemAdmin, Aff.remove);
 r.get("/affiliates/:id/summary", isAuth, affiliateStaff, canAccessAffiliate, Aff.summary);
 r.post("/affiliates/:id/rotate-token", isAuth, affiliateStaff, canAccessAffiliate, Aff.rotateToken);
 r.post("/affiliates/:id/referrals", isAuth, affiliateStaff, canAccessAffiliate, Aff.addReferral);
@@ -349,8 +350,10 @@ r.get("/channels", isAuth, Channel.index);
 r.get("/channels/instagram/status", isAuth, ChannelOAuth.status);
 // only the management connects an Instagram account (Conexões)
 r.get("/channels/instagram/authorize", isAuth, isManager, ChannelOAuth.authorize);
-r.get("/channels/instagram/app", isAuth, isManager, ChannelOAuth.getApp);
-r.put("/channels/instagram/app", isAuth, isManager, ChannelOAuth.putApp);
+// the Meta app (App ID and App Secret) is an integration secret: whoever changes it signs webhooks and receives the tokens of every
+// Instagram connected by the login (C-01). The administrator's alone, like the other credentials.
+r.get("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.getApp);
+r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
@@ -393,9 +396,23 @@ r.put("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.update);
 r.delete("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.remove);
 r.post("/crm/stage-automations/:id/apply", isAuth, isManager, StageAutomations.apply);
 r.get("/crm/stage-automations/:id/runs", isAuth, isManager, StageAutomations.runs);
+// the fields of the lead and the lists (reasons of loss, sources): everyone reads, the management changes
+r.get("/crm/lead-fields", isAuth, LeadField.index);
+r.post("/crm/lead-fields", isAuth, isManager, LeadField.store);
+r.put("/crm/lead-fields/:id", isAuth, isManager, LeadField.update);
+r.delete("/crm/lead-fields/:id", isAuth, isManager, LeadField.remove);
+r.get("/crm/lists", isAuth, LeadField.lists);
+r.post("/crm/lists/:list", isAuth, isManager, LeadField.addItem);
+r.put("/crm/list-items/:id", isAuth, isManager, LeadField.updateItem);
+r.delete("/crm/list-items/:id", isAuth, isManager, LeadField.removeItem);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);
+// duplicated leads: the groups (management), the twins of one lead, joining up to 5 (management) and the consultant's request to join
+r.get("/leads/duplicates", isAuth, isManager, Lead.duplicatesIndex);
+r.post("/leads/merge", isAuth, isManager, Lead.merge);
+r.get("/leads/:id/duplicates", isAuth, canAccessLead, Lead.duplicatesOf);
+r.post("/leads/:id/merge-request", isAuth, canAccessLead, Lead.mergeRequest);
 // "Não é matrícula" (Tarefas): the enrollment a reading suggested did not happen, the lead goes back to the funnel
 r.post("/leads/:id/not-enrollment", isAuth, canAccessLead, Readings.notEnrollment);
 // the readings of conversations (who reads them, the counts): the administration sees; only the administrator (not the coordination)
@@ -444,7 +461,7 @@ r.get("/leads/:id/enrollment-form", isAuth, canAccessLead, EnrollmentForm.show);
 r.post("/leads/:id/enrollment-form", isAuth, canAccessLead, EnrollmentForm.create);
 r.post("/leads/:id/enrollment-form/send", isAuth, canAccessLead, EnrollmentForm.send);
 r.get("/leads/:id/enrollment-form/files/:kind", isAuth, canAccessLead, EnrollmentForm.file);
-r.delete("/leads/:id/enrollment-form", isAuth, isAdmin, canAccessLead, EnrollmentForm.erase);
+r.delete("/leads/:id/enrollment-form", isAuth, isSystemAdmin, canAccessLead, EnrollmentForm.erase);
 r.post("/tickets/:ticketId/enrollment-form", isAuth, canWriteTicket, EnrollmentForm.sendFromTicket);
 r.get("/lead-stages", isAuth, cached(), Lead.stages.index);
 r.post("/lead-stages", isAuth, isManager, Lead.stages.store);
@@ -472,7 +489,7 @@ r.post("/leads/from-contact/:contactId", isAuth, Lead.fromContact);
 r.get("/leads/:id", isAuth, canReadLead, Lead.show);
 r.post("/leads/:id/claim", isAuth, canClaimLead, Lead.claim);
 r.put("/leads/:id", isAuth, canAccessLead, Lead.update);
-r.delete("/leads/:id", isAuth, canAccessLead, isAdmin, Lead.remove);
+r.delete("/leads/:id", isAuth, isSystemAdmin, canAccessLead, Lead.remove);
 r.put("/leads/:id/stage", isAuth, canAccessLead, Lead.setStage);
 r.post("/leads/:id/relation", isAuth, canAccessLead, Lead.classify);
 r.get("/leads/:id/activities", isAuth, canAccessLead, Lead.activities);
@@ -490,6 +507,8 @@ r.put("/notifications/:id/read", isAuth, Notifications.read);
 r.get("/lead-tasks", isAuth, Lead.tasksIndex);
 // the numbers of the tabs and of the menu badge (the same filters as the list)
 r.get("/lead-tasks/counts", isAuth, Lead.tasksCounts);
+// several tasks at once: conclude, postpone, hand over (hand over only for the management, checked inside)
+r.post("/lead-tasks/bulk", isAuth, Lead.tasksBulk);
 r.post("/lead-tasks/release-unreachable", isAuth, isManager, Lead.releaseUnreachable);
 r.get("/onboarding", isAuth, Lead.onboardingList);
 r.get("/onboarding/rules", isAuth, Lead.onboardingRules);
@@ -552,9 +571,10 @@ r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {
   logger.warn(`Afiliados tirados do funil por ${req.user.id}: ${leads.map(l => `#${l.id}`).join(", ") || "nenhum"}`);
   return res.json({ removed: leads.length });
 });
-r.post("/meta/templates", isAuth, isManager, MetaTemplates.store);
-r.post("/meta/templates/pack", isAuth, isManager, MetaTemplates.pack);
-r.delete("/meta/templates/:name", isAuth, isManager, MetaTemplates.remove);
+// ESP-021, 3C (SEGURANCA O-03): only the administrator creates, submits and removes templates on the official account; the coordination still reads the list
+r.post("/meta/templates", isAuth, isSystemAdmin, MetaTemplates.store);
+r.post("/meta/templates/pack", isAuth, isSystemAdmin, MetaTemplates.pack);
+r.delete("/meta/templates/:name", isAuth, isSystemAdmin, MetaTemplates.remove);
 r.post("/tutoria/students/:leadId/conversation", isAuth, Tutoria.openConversation);
 r.put("/leads/:id/onboarding/access", isAuth, canAccessOnboarding, Lead.onboardingAccessSave);
 r.post("/leads/:id/onboarding/access/send", isAuth, canAccessOnboarding, Lead.onboardingAccessSend);

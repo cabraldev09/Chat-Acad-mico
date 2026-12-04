@@ -23,6 +23,8 @@ import { dayDefault } from "../../utils/workWeek";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import Funnels from "./Funnels";
+import FieldsAndLists from "./FieldsAndLists";
+import { useCompany } from "../../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => ({
   formHead: { fontSize: 12.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: theme.palette.text.secondary, marginTop: theme.spacing(1.5), paddingTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}` },
@@ -521,6 +523,7 @@ const ActiveToggle = ({ row: course, endpoint = "/courses", label = "curso" }) =
 };
 
 const CrmSettings = () => {
+  const { company } = useCompany();
   const classes = useStyles();
   const [tab, setTab] = useState(0);
   const [options, setOptions] = useState({});
@@ -547,7 +550,7 @@ const CrmSettings = () => {
       <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
       <Paper variant="outlined" style={{ marginBottom: 8 }}>
         <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" />
+          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
         </Tabs>
       </Paper>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -617,7 +620,7 @@ const CrmSettings = () => {
               ]}
               headerExtra={(
                 <>
-                  <Tooltip arrow title="Carrega os cursos, formatos e mensalidades sem bolsa que acompanham o sistema. Cursos já cadastrados não são alterados.">
+                  {company.mecRules && <Tooltip arrow title="Carrega os cursos, formatos e mensalidades sem bolsa que acompanham o sistema. Cursos já cadastrados não são alterados.">
                     <Button variant="outlined" startIcon={<Library size={16} />} onClick={async () => {
                       try {
                         const { data } = await api.post("/courses/load-default");
@@ -625,7 +628,7 @@ const CrmSettings = () => {
                         setReload((r) => r + 1);
                       } catch (err) { toastError(err); }
                     }}>Carregar catálogo padrão</Button>
-                  </Tooltip>
+                  </Tooltip>}
                   <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar catálogo</Button>
                   <Tooltip arrow title="Envie uma planilha com curso, duração, formato e grau: só esses campos mudam, com prévia antes de gravar.">
                     <Button variant="outlined" startIcon={<RefreshCw size={16} />} onClick={() => setUpdateOpen(true)}>Atualizar pela planilha</Button>
@@ -661,7 +664,7 @@ const CrmSettings = () => {
             emptyText="Cadastre cada universidade do grupo: nome, logo e marca. A padrão vale para tudo que não disser outra."
             fields={[
               { name: "name", label: "Nome da universidade", required: true },
-              { name: "shortName", label: "Nome curto", helper: "Como a IA e as mensagens chamam a universidade. Ex.: Cruzeiro do Sul Virtual." },
+              { name: "shortName", label: "Nome curto", helper: "Como a IA e as mensagens chamam a universidade. Ex.: Universidade Exemplo." },
               { name: "cnpj", label: "CNPJ" },
               { name: "slug", label: "Endereço das páginas públicas", helper: "Só letras, números e hífen. Vazio: gerado pelo nome." },
               { name: "logoFile", label: "Logo (PNG, JPG ou SVG)", type: "file" },
@@ -688,6 +691,7 @@ const CrmSettings = () => {
             ]} />
         )}
         {tab === 4 && <Funnels levels={[...new Set([...COURSE_LEVELS, ...(options.courseLevels || [])])]} />}
+        {tab === 5 && <FieldsAndLists />}
         {tab === 3 && (
           <CrudPage embedded title="Modelos de proposta" endpoint="/proposal-templates" addLabel="Novo modelo" socketEvent="proposalTemplate" dialogWidth="md"
             emptyText="Nenhum modelo." reloadKey={reload}

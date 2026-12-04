@@ -262,7 +262,7 @@ const List = () => {
   return (
     <div className="orig mx-auto w-full max-w-[1440px] flex-1 space-y-6 overflow-y-auto p-4 pb-8 sm:p-6 md:space-y-8" style={{ minHeight: 0 }}>
       <section className="relative isolate overflow-hidden rounded-2xl bg-brand-navy shadow-sm md:rounded-3xl">
-        <img src={heroImage} alt="Estudante da Cruzeiro do Sul Virtual" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />
+        <img src={heroImage} alt="Estudante" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-brand-navy via-brand-navy/90 to-brand-navy/20" />
         <div className="max-w-xl px-6 py-10 text-white sm:px-10 sm:py-14 lg:px-14 lg:py-14">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-gold">Nova análise</p>

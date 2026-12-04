@@ -5,7 +5,7 @@ import {
   Button, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogActions,
   Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery, Tooltip,
 } from "@material-ui/core";
-import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal, Zap, Info } from "lucide-react";
+import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal, Zap, Info, Copy } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
 import MainContainer from "../../components/MainContainer";
@@ -479,6 +479,7 @@ const Board = () => {
               {isManagerUser(user) && <IconButton size="small" aria-label="Automatizar o funil" title="Automatizar" onClick={() => history.push("/crm/automatizar")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Zap size={18} /></IconButton>}
               <IconButton size="small" aria-label="Importar leads" onClick={() => setImportOpen(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Upload size={18} /></IconButton>
               <IconButton size="small" aria-label="Proposta avulsa" title="Proposta avulsa" onClick={() => setAvulsas(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><FilePlus2 size={18} /></IconButton>
+              {isManagerUser(user) && <IconButton size="small" aria-label="Leads duplicados" title="Leads duplicados" onClick={() => history.push("/crm/duplicados")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Copy size={18} /></IconButton>}
               <Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)} style={{ minHeight: 40 }}>Novo</Button>
             </>
           ) : (
@@ -486,6 +487,7 @@ const Board = () => {
               {isManagerUser(user) && <Button variant="outlined" startIcon={<Zap size={16} />} onClick={() => history.push("/crm/automatizar")}>Automatizar</Button>}
               <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar</Button>
               <Button variant="outlined" startIcon={<FilePlus2 size={16} />} onClick={() => setAvulsas(true)}>Proposta avulsa</Button>
+              {isManagerUser(user) && <Button variant="outlined" startIcon={<Copy size={16} />} onClick={() => history.push("/crm/duplicados")}>Duplicados</Button>}
               <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)}>Novo lead</Button>
             </>
           )}

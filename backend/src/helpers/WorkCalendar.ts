@@ -1,3 +1,4 @@
+import { getAppTz } from "./AppTime";
 // The working-day calendar of the company (Rondônia): weekends plus the national holidays, the holidays of the state and the optional days
 // that nobody works (Carnaval and Corpus Christi), plus any day the administration adds. Pure: tested without a database.
 export interface Holiday {
@@ -34,9 +35,11 @@ const shift = (isoDate: string, days: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
-export const holidaysOfYear = (year: number): Holiday[] => {
+// the state holidays of Rondônia only where the company works in its time zone (America/Porto_Velho covers Rondônia alone)
+export const holidaysOfYear = (year: number, tz: string = getAppTz()): Holiday[] => {
   const easter = easterOf(year);
-  return [
+  const rondonia = tz === "America/Porto_Velho";
+  return ([
     { date: iso(year, 1, 1), name: "Confraternização Universal", kind: "feriado" },
     { date: iso(year, 1, 4), name: "Criação do Estado de Rondônia", kind: "feriado" },
     { date: shift(easter, -48), name: "Carnaval (segunda)", kind: "facultativo" },
@@ -52,7 +55,7 @@ export const holidaysOfYear = (year: number): Holiday[] => {
     { date: iso(year, 11, 15), name: "Proclamação da República", kind: "feriado" },
     { date: iso(year, 11, 20), name: "Consciência Negra", kind: "feriado" },
     { date: iso(year, 12, 25), name: "Natal", kind: "feriado" }
-  ];
+  ] as Holiday[]).filter(h => rondonia || !/Rondônia/.test(h.name));
 };
 
 // "29/05/2026", "2026-05-29", one per line or separated by comma/semicolon
@@ -79,7 +82,7 @@ export const holidaysBetween = (from: string, to: string, extra: string[] = []):
   for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)) && years.length < 10; y += 1) years.push(y);
   const byDate = new Map<string, Holiday>();
   extra.forEach(date => byDate.set(date, { date, name: "Dia sem expediente", kind: "extra" }));
-  years.flatMap(holidaysOfYear).forEach(h => { if (!byDate.has(h.date)) byDate.set(h.date, h); });
+  years.flatMap(y => holidaysOfYear(y)).forEach(h => { if (!byDate.has(h.date)) byDate.set(h.date, h); });
   return [...byDate.values()].filter(h => h.date >= from && h.date <= to).sort((a, b) => a.date.localeCompare(b.date));
 };
 
