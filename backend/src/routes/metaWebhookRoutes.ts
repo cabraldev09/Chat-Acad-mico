@@ -8,6 +8,7 @@ import { logger } from "../utils/logger";
 import { getMetaApp } from "../helpers/MetaApp";
 import { safeEqual } from "../helpers/SafeEqual";
 import { describeCloudBody, noteWebhook } from "../channels/WebhookLog";
+import { markConnectionFailure } from "../middleware/metaWebhookGuard";
 
 const router = express.Router();
 const validId = (v: string): boolean => /^[1-9]\d{0,9}$/.test(String(v)) && Number(v) <= 2147483647;
@@ -25,12 +26,16 @@ router.get("/meta", async (req: Request, res: Response) => {
 
 router.post("/meta", async (req: Request, res: Response) => {
   const app = await getMetaApp();
-  if (!app.appSecret) return res.sendStatus(403);
+  if (!app.appSecret) {
+    markConnectionFailure(res, "app");
+    return res.sendStatus(403);
+  }
   const signature = String(req.headers["x-hub-signature-256"] || "");
   const raw: Buffer | undefined = (req as any).rawBody;
   const expected = `sha256=${createHmac("sha256", app.appSecret).update(raw || Buffer.alloc(0)).digest("hex")}`;
   if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
     logger.warn("Meta app webhook signature mismatch");
+    markConnectionFailure(res, "app");
     return res.sendStatus(401);
   }
   // stored before the 200: a restart or an error while processing no longer loses what the Meta delivered
@@ -75,6 +80,7 @@ router.post("/meta/:whatsappId", async (req: Request, res: Response) => {
     // unsigned deliveries could be forged by anyone who finds the URL
     logger.warn(`Meta webhook for connection ${whatsapp.id} rejected: App Secret not set`);
     noteWebhook(whatsapp.id, "sem_app_secret", "a conexão não tem App Secret salvo");
+    markConnectionFailure(res, String(whatsapp.id), whatsapp.name);
     return res.sendStatus(403);
   }
 
@@ -90,6 +96,7 @@ router.post("/meta/:whatsappId", async (req: Request, res: Response) => {
     if (!ok) {
       logger.warn(`Meta webhook signature mismatch for connection ${whatsapp.id}`);
       noteWebhook(whatsapp.id, "assinatura_invalida", "o App Secret da conexão não é o do app da Meta");
+      markConnectionFailure(res, String(whatsapp.id), whatsapp.name);
       return res.sendStatus(401);
     }
   }

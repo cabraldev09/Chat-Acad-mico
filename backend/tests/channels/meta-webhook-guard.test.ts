@@ -3,7 +3,7 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import { isMetaWebhookPath, makeMetaWebhookGuard, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
+import { FailedConnection, isMetaWebhookPath, makeMetaWebhookGuard, markConnectionFailure, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
 import { redactUrl } from "../../src/helpers/Redact";
 
 // Segurança G-05: /webhooks/meta is guarded BEFORE its body (up to 5 MB) is read
@@ -11,9 +11,10 @@ const SECRET = "segredo";
 const sign = (body: string) => `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
 const appOf = (opts: { rateMax: number; failMax: number }) => {
   const seen = { parsed: 0 };
+  const blocked: FailedConnection[] = [];
   const app = express();
   app.set("trust proxy", false);
-  const guard = makeMetaWebhookGuard(opts);
+  const guard = makeMetaWebhookGuard({ ...opts, onBlock: c => blocked.push(c) });
   const other = { limited: 0 };
   // the same composition as app.ts: the Meta (any case) by its guard and its body limit, the other webhooks by theirs
   app.use(
@@ -21,14 +22,19 @@ const appOf = (opts: { rateMax: number; failMax: number }) => {
     (req, res, next) => (isMetaWebhookPath(req.path) ? guard(req, res, next) : (other.limited += 1, next())),
     (req, res, next) => express.json({ limit: isMetaWebhookPath(req.path) ? metaBodyLimit() : "5mb", verify: (r: any, _res, buf) => { seen.parsed += 1; r.rawBody = buf; } })(req, res, next)
   );
-  // the route as the real one: a wrong signature is 401, a right one 200 (answered a moment later, like the real insert)
+  // the route as the real one: the connections 1 to 8 (and the app) exist, another id is 404, the 9 fails on our side (500);
+  // a wrong signature on a connection that exists is 401 marked as its failure, a right one 200 (a moment later, like the real insert)
   app.post(["/webhooks/meta", "/webhooks/meta/:id"], (req: any, res) => {
+    const id = req.params.id ? Number(req.params.id) : 0;
+    if (id > 9) return res.sendStatus(404);
     const ok = sign(req.rawBody.toString()) === req.headers["x-hub-signature-256"];
-    setTimeout(() => res.sendStatus(ok ? 200 : 401), 20);
+    if (id === 9) return setTimeout(() => res.sendStatus(500), 5);
+    if (!ok) markConnectionFailure(res, id ? String(id) : "app", id ? `Polo ${id}` : undefined);
+    return setTimeout(() => res.sendStatus(ok ? 200 : 401), 20);
   });
   app.get("/webhooks/meta", (req, res) => res.sendStatus(req.query["hub.verify_token"] === "ok" ? 200 : 403));
   app.use((err: any, _req: any, res: any, _next: any) => res.sendStatus(err.statusCode || 500));
-  return { app, seen, other };
+  return { app, seen, other, blocked };
 };
 
 describe("guarda do webhook da Meta (G-05)", () => {
@@ -63,13 +69,62 @@ describe("guarda do webhook da Meta (G-05)", () => {
     expect((await request(app).get("/webhooks/meta?hub.verify_token=ok")).status).toBe(200);
   });
   it("W-3: as falhas de uma conexão (App Secret errado) não barram as entregas boas das outras conexões do mesmo endereço", async () => {
-    const { app } = appOf({ rateMax: 1000, failMax: 3 });
+    const { app, blocked } = appOf({ rateMax: 1000, failMax: 3 });
     const forged = `sha256=${"0".repeat(64)}`;
     for (let i = 0; i < 3; i += 1) expect((await request(app).post("/webhooks/meta/7").set("Content-Type", "application/json").set("X-Hub-Signature-256", forged).send("{}")).status).toBe(401); // eslint-disable-line no-await-in-loop
     expect((await request(app).post("/webhooks/meta/7").set("Content-Type", "application/json").set("X-Hub-Signature-256", forged).send("{}")).status).toBe(429);
     const body = JSON.stringify({ entry: [] });
     expect((await request(app).post("/webhooks/meta/8").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body)).status).toBe(200);
     expect((await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body)).status).toBe(200);
+    // the block of the connection 7 goes to the log and to the bell, once (no secret: only which connection)
+    expect(blocked).toEqual([{ key: "7", name: "Polo 7" }]);
+  });
+  it("W-3b: 5 conexões existentes com App Secret errado, acima do limite cada, não barram a entrega assinada de outra conexão do mesmo endereço", async () => {
+    const { app, blocked } = appOf({ rateMax: 100000, failMax: 120 });
+    const forged = `sha256=${"0".repeat(64)}`;
+    const post = (path: string, sig: string, body = "{}") => request(app).post(path).set("Content-Type", "application/json").set("X-Hub-Signature-256", sig).send(body);
+    for (const id of [1, 2, 3, 4, 5]) {
+      // 130 deliveries with the wrong signature: 120 are 401 (the Meta's retries), then the path of that connection is 429
+      const statuses: number[] = [];
+      for (let k = 0; k < 130; k += 10) {
+        // eslint-disable-next-line no-await-in-loop
+        const rs = await Promise.all(Array.from({ length: 10 }, () => post(`/webhooks/meta/${id}`, forged)));
+        statuses.push(...rs.map(r => r.status));
+      }
+      expect(statuses.filter(st => st === 401).length).toBe(120);
+      expect(statuses.filter(st => st === 429).length).toBe(10);
+    }
+    // 600 failures of the address, more than 4 × 120: the good delivery of another connection still passes, and the app's too
+    const body = JSON.stringify({ entry: [] });
+    expect((await post("/webhooks/meta/6", sign(body), body)).status).toBe(200);
+    expect((await post("/webhooks/meta", sign(body), body)).status).toBe(200);
+    expect(blocked.map(b => b.key)).toEqual(["1", "2", "3", "4", "5"]);
+    // and the sum of the address was not spent: forged ids that are no connection still have the whole 4 × 120, then 429
+    const forgedIds: number[] = [];
+    for (let k = 0; k < 480; k += 40) {
+      // eslint-disable-next-line no-await-in-loop
+      const rs = await Promise.all(Array.from({ length: 40 }, (_, j) => post(`/webhooks/meta/${1000 + k + j}`, forged)));
+      forgedIds.push(...rs.map(r => r.status));
+    }
+    expect(forgedIds.every(st => st === 404)).toBe(true);
+    expect((await post("/webhooks/meta/5000", forged)).status).toBe(429);
+  });
+  it("W-3c: um erro nosso (5xx) conta só no caminho dele, não no endereço; e o verify token errado conta no endereço", async () => {
+    const { app, blocked } = appOf({ rateMax: 100000, failMax: 3 });
+    const body = JSON.stringify({ entry: [] });
+    const post = (path: string, sig: string) => request(app).post(path).set("Content-Type", "application/json").set("X-Hub-Signature-256", sig).send(body);
+    const fives: number[] = [];
+    for (let i = 0; i < 20; i += 1) fives.push((await post("/webhooks/meta/9", sign(body))).status); // eslint-disable-line no-await-in-loop
+    expect(fives.slice(0, 3)).toEqual([500, 500, 500]);
+    expect(fives.slice(3).every(st => st === 429)).toBe(true);
+    expect(blocked).toEqual([]);
+    expect((await post("/webhooks/meta/2", sign(body))).status).toBe(200);
+    // the signs of an attack fill the sum of the address (4 × 3): 6 wrong verify tokens (3 per path), 6 ids that are no connection
+    for (const p of ["/webhooks/meta", "/webhooks/meta/"]) {
+      for (let i = 0; i < 3; i += 1) expect((await request(app).get(`${p}?hub.verify_token=nope`)).status).toBe(403); // eslint-disable-line no-await-in-loop
+    }
+    for (let i = 0; i < 6; i += 1) expect((await post(`/webhooks/meta/${2001 + i}`, sign(body))).status).toBe(404); // eslint-disable-line no-await-in-loop
+    expect((await post("/webhooks/meta/2", sign(body))).status).toBe(429);
   });
   it("W-1: /META, /Meta/1 e outras caixas passam pela mesma guarda (401 sem ler o corpo; nunca o limitador comum)", async () => {
     const { app, seen, other } = appOf({ rateMax: 1000, failMax: 1000 });
@@ -92,15 +147,16 @@ describe("guarda do webhook da Meta (G-05)", () => {
     const ok = JSON.stringify({ x: "a".repeat(3.5 * 1024 * 1024) });
     expect((await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(ok)).send(ok)).status).toBe(200);
   });
-  it("W-7: trocar de caminho (/meta/1, /meta/2...) não dá cota nova: o endereço todo tem teto de 4 × o limite", async () => {
+  it("W-7: trocar de caminho (/meta/1001, /meta/1002...) não dá cota nova: o endereço todo tem teto de 4 × o limite", async () => {
     const { app } = appOf({ rateMax: 100000, failMax: 3 });
     const forged = `sha256=${"0".repeat(64)}`;
     const statuses: number[] = [];
-    for (let i = 1; i <= 200; i += 1) {
+    for (let i = 1001; i <= 1200; i += 1) {
       // eslint-disable-next-line no-await-in-loop
       statuses.push((await request(app).post(`/webhooks/meta/${i}`).set("Content-Type", "application/json").set("X-Hub-Signature-256", forged).send("{}")).status);
     }
-    expect(statuses.filter(s => s === 401).length).toBe(12);
+    // ids that are no connection (404): a sign of an attack, on the sum of the address
+    expect(statuses.filter(s => s === 404).length).toBe(12);
     expect(statuses.slice(12).every(s => s === 429)).toBe(true);
     // a signed delivery of the same address is held too while it is blocked (the Meta tries again later)
     const body = JSON.stringify({ entry: [] });

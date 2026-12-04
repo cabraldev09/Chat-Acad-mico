@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 
 import AppError from "../errors/AppError";
 import rateLimit from "./rateLimit";
+import { logger } from "../utils/logger";
 
 // /webhooks/meta (Segurança G-05): the Meta sends its statuses in bursts and every delivery is signed, so it is not held by the limit of the
 // other webhooks; but the route reads the body before the signature can be checked. Three cheap guards come BEFORE the body is read:
@@ -9,7 +10,8 @@ import rateLimit from "./rateLimit";
 //  - the answers that FAILED (bad signature, wrong verify token, unknown connection) are limited per address and per webhook address, so a
 //    stranger cannot keep making the server read bodies. A failure counts only once its answer is known (Auditor R2): a burst of signed
 //    deliveries of a campaign, answered 200, never counts, however many arrive together; and the failures of one connection with a wrong
-//    App Secret (W-3) block only that connection's address, not the good deliveries of the others that come from the same Meta servers;
+//    App Secret (W-3) block only that connection's address, not the good deliveries of the others that come from the same Meta servers
+//    (see markConnectionFailure; the administration is told in the bell);
 //  - a generous ceiling per address, far above a campaign's burst of real deliveries.
 const SIGNATURE = /^sha256=[0-9a-f]{64}$/i;
 
@@ -24,7 +26,37 @@ export const metaBodyLimit = (): string => process.env.META_WEBHOOK_BODY_LIMIT |
 // the failures of one address, all its paths together, may reach this many times the limit of one path
 export const IP_FACTOR = 4;
 
-export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; windowMs?: number }) => {
+// A failure of a connection that exists (its App Secret is not the Meta app's, or it has none) is a mistake of configuration, not an attack:
+// the route marks it, and it counts only on the path of that connection. With several connections wrong, the sum per address would block
+// the good deliveries of the others, which come from the same servers of the Meta (and the Meta retries for days: hours late, out of order).
+// The sum per address counts only the signs of an attack: the 401 of this guard (no signature, or a malformed one), a 400 (an id that is
+// not a number), a 404 (an id that is no connection) and a wrong verify token. A 5xx is our own fault: only on its path.
+export type FailedConnection = { key: string; name?: string };
+export const markConnectionFailure = (res: Response, key: string, name?: string): void => {
+  res.locals.metaConnectionFailure = { key, name } as FailedConnection;
+};
+
+// a path blocked by the failures of a connection: in the log and in the bell of the administration (no secret, only which connection)
+export type BlockHandler = (connection: FailedConnection) => void;
+const notifyBlocked: BlockHandler = ({ key, name }) => {
+  const label = key === "app" ? "do app da Meta (Conexões › App da Meta)" : `da conexão ${name ? `"${String(name).slice(0, 60)}" (#${key})` : `#${key}`}`;
+  logger.warn(`Meta webhook: entregas ${label} bloqueadas por falhas de assinatura seguidas (App Secret não confere)`);
+  import("../services/NotificationServices/Notify")
+    .then(async ({ notify, adminIds }) =>
+      notify(await adminIds(), {
+        kind: "meta_webhook",
+        level: "warning",
+        title: `Webhook da Meta: o App Secret ${label} não confere`,
+        body: "As entregas da Meta para essa conexão estão sendo recusadas (assinatura errada) e foram pausadas por alguns minutos. Confira o App Secret salvo na conexão: a Meta tenta de novo depois.",
+        link: "/connections",
+        dedupeKey: `meta-secret:${key}:${new Date().toISOString().slice(0, 10)}`
+      })
+    )
+    .catch(err => logger.warn(`Meta webhook: aviso não enviado (${(err as Error).message})`));
+};
+
+export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; windowMs?: number; onBlock?: BlockHandler }) => {
+  const onBlock = opts.onBlock || notifyBlocked;
   const windowMs = opts.windowMs || 60 * 1000;
   const ceiling = rateLimit({ windowMs, max: opts.rateMax });
   const failures = new Map<string, { count: number; resetAt: number }>();
@@ -51,13 +83,17 @@ export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; w
         }
       }
       res.on("finish", () => {
-        // our own 429 does not count (it would keep the block alive); every other error answer does
+        // our own 429 does not count (it would keep the block alive); every other error answer does, on its path
         if (res.statusCode < 400 || res.statusCode === 429) return;
+        const connection: FailedConnection | undefined = res.locals.metaConnectionFailure;
+        // on the sum of the address, only the signs of an attack (not a connection set wrong, not our own 5xx)
+        const counted = connection || res.statusCode >= 500 ? keys.slice(0, 1) : keys;
         const at = Date.now();
-        for (const [key] of keys) {
+        for (const [key, max] of counted) {
           const cur = failures.get(key);
           if (cur && cur.resetAt > at) cur.count += 1;
           else failures.set(key, { count: 1, resetAt: at + windowMs });
+          if (connection && key === keys[0][0] && failures.get(key)!.count === max) onBlock(connection);
         }
       });
       if (req.method === "POST" && !SIGNATURE.test(String(req.headers["x-hub-signature-256"] || ""))) {
