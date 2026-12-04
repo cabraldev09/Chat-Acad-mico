@@ -17,6 +17,7 @@
     "format": "prettier --write \"src/**/*.ts\"",
     "test:assign": "npm run build && node scripts/assign-e2e.js",
     "test:queue": "npm run build && node scripts/queue-e2e.js",
+    "test:billing": "npm run build && node scripts/billing-e2e.js",
     "test:company": "npm run build && node scripts/company-e2e.js",
     "test:billets": "npm run build && node scripts/billets-e2e.js",
     "test:billets-qr": "npm run build && node scripts/billets-qr-e2e.js",

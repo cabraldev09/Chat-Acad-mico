@@ -50,7 +50,7 @@ const setup = () => {
   // the lock of processar-pedidos.sh (util-linux; not on every machine that runs these tests): one run at a time here anyway
   fs.writeFileSync(path.join(bin, "flock"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
   fs.mkdirSync(tenants);
-  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
+  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\nPLATFORM_PAYEE_CODE=DONOWALLET01\n");
   // the server's memory (server_mem_pct): 50% in use unless a test says otherwise; never the real machine's
   const meminfo = path.join(fake, "meminfo");
   fs.writeFileSync(meminfo, "MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    8000000 kB\n");
@@ -91,7 +91,7 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   assert.strictEqual(mode(envFile), "600");
   assert.strictEqual(mode(path.join(t.tenants, ".db.env")), "600");
   const env = fs.readFileSync(envFile, "utf8");
-  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo"]) {
+  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo", "PLATFORM_FEE_PCT=5", "PLATFORM_PAYEE_CODE=DONOWALLET01"]) {
     assert.ok(env.includes(`${line}\n`), `faltou ${line}`);
   }
   assert.ok(!/ADMIN_PASSWORD/.test(env), "o administrador não veio por convite");

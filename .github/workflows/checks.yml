@@ -107,6 +107,8 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: cobrança da revenda
+            script: billing-e2e.js
           - nome: instalação nova e empresa
             script: company-e2e.js
           - nome: boletos dos alunos
