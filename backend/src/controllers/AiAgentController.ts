@@ -60,6 +60,15 @@ import { kbDocumentBelongsToAgent } from "../services/AiServices/KnowledgeBaseSc
 import { textOfZip } from "../services/AiServices/TrainZip";
 import { resolveAgentInstitutionId } from "../services/AiServices/AgentInstitution";
 
+// The agent's own AI key is the administrator's: while the agent has it, only the administrator changes its provider, or another provider would
+// receive that key (Anthropic's key sent to OpenAI). The same provider (another model of it) stays with the coordination; an agent without its
+// own key uses the global keys. The ONE place of this rule: the save (beforeSave) and the restore of an earlier version both call it.
+const assertProviderChange = (agent: any, provider: any, user: any): void => {
+  if (provider === undefined || provider === null || provider === agent.provider) return;
+  if (roleOf(user || {}) === "admin") return;
+  if (String(agent.getDataValue("apiKey") || "").trim()) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+
 const crud = makeCrud(AiAgent, {
   fields: [
     "name",
@@ -131,6 +140,8 @@ const crud = makeCrud(AiAgent, {
       if (String(data.apiKey || "").trim()) throw new AppError("ERR_NO_PERMISSION", 403);
       delete data.apiKey;
     }
+    // ...and while the agent has that key, its provider stays (assertProviderChange, also on a restore of an earlier version)
+    if (existing) assertProviderChange(existing, data.provider, (req as any).user);
     // what the administrator adjusted for the commercial attendance: only known keys, each cleaned
     if (data.persona && typeof data.persona === "object" && data.persona.commercial !== undefined) data.persona = { ...data.persona, commercial: cleanCommercial(data.persona.commercial) };
     if (data.reviewNumber !== undefined) {
@@ -1035,6 +1046,7 @@ export const historyList = async (req: Request, res: Response): Promise<Response
 
 export const historyRestore = async (req: Request, res: Response): Promise<Response> => {
   const agent = await loadAgent(req.params.id);
-  await restoreRevision(agent, Number(req.params.revisionId), Number(req.user.id));
+  // a version with another provider is refused (nothing written) to whoever may not change it
+  await restoreRevision(agent, Number(req.params.revisionId), Number(req.user.id), snap => assertProviderChange(agent, snap.provider, req.user));
   return res.json({ ok: true });
 };
