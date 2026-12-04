@@ -16,3 +16,7 @@
 
 	reverse_proxy api:8080
 }
+
+# Os clientes (ESP-017, deploy/tenants): um arquivo por cliente, <cliente>.<BASE_DOMAIN>, escrito por novo-cliente.sh. A pasta sempre tem um
+# arquivo só com comentário, então sem cliente nenhum nada muda aqui.
+import /etc/caddy/clientes/*.caddy

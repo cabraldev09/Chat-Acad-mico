@@ -43,6 +43,7 @@ import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import Title from "../../components/Title";
 import api from "../../services/api";
+import { universityFilters, useUniversities } from "../../hooks/useUniversities";
 import toastError from "../../errors/toastError";
 import { downloadFile } from "../../utils/saveBlob";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -549,6 +550,7 @@ const Campaigns = () => {
   // the tutor sends only to their own students, through the tutoring number
   const tutor = !!user && !isManager(user) && ["tutor", "academico"].includes(user.role);
   const [tab, setTab] = useState(0);
+  const universities = useUniversities();
   const [lists, setLists] = useState([]);
   const [connections, setConnections] = useState([]);
   const [listDialog, setListDialog] = useState(null);
@@ -774,6 +776,7 @@ const Campaigns = () => {
                 ]} />
               </>
             )}
+            filters={universityFilters(universities)}
           />
         ) : (
           <CrudPage

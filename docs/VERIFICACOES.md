@@ -11,6 +11,8 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Fila comum + carteira (lead sem dono visível a todos os consultores, "Assumir" com um só vencedor, concorrência, avisos, desempenho) | `NODE_ENV=test npm run test:queue` | `backend` |
 | Estatísticas e Centro de Gestão Comercial (mesmos números nas duas telas, permissões, tempo real) e o CRM por polo (coordenação e relacionamento só nos seus polos) | `NODE_ENV=test npm run test:analytics` | `backend` |
 | Bloqueio de publicação (conferência dos testes e do rótulo `publicar`) | `node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js` | raiz |
+| Ambientes por cliente (ESP-017): scripts sem Docker | `node --test deploy/tenants/tenants.test.js` | raiz |
+| Ambientes por cliente com Docker: imagem, operação, 2 clientes, isolamento, painel, atualização, backup e memória (nunca no servidor) | `sudo -E bash deploy/tenants/e2e.sh` | raiz |
 | Troca da chave de proteção (`SEAL_KEY`) num Postgres de verdade: banco descartável, `--dry-run`, troca, segunda rodada, valor que não abre (rode depois de `npm run build`; apaga o próprio banco) | `PGUSER=postgres PGHOST=localhost node scripts/seal-rotation-e2e.js` | `backend` |
 | Imagem pronta da VPS (baixar do GitHub com volta para o build local, com docker falso) | `bash -n deploy/vps/update.sh deploy/vps/pull-image.sh && bash deploy/vps/pull-image.test.sh` | raiz |
 | Separação dos contêineres (APP_ROLE): lista de operações do provedor, reemissor de avisos de tela (rode depois do build) | `npm run test:separation` | `backend` |
