@@ -12,6 +12,7 @@ import sequelize from "./database";
 import uploadConfig from "./config/upload";
 import AppError from "./errors/AppError";
 import routes from "./routes";
+import { planGuard } from "./helpers/Plan";
 import { logger } from "./utils/logger";
 import webchatRoutes from "./routes/webchatRoutes";
 import enrollmentFormPublicRoutes from "./routes/enrollmentFormPublicRoutes";
@@ -26,8 +27,21 @@ import efiWebhookRoutes from "./routes/efiWebhookRoutes";
 import resendWebhookRoutes from "./routes/resendWebhookRoutes";
 import securityHeaders from "./middleware/securityHeaders";
 import rateLimit from "./middleware/rateLimit";
+import { isMetaWebhookPath, metaBodyLimit, metaWebhookGuard } from "./middleware/metaWebhookGuard";
+import { staleWorkers } from "./helpers/WorkerBeat";
+import { redactUrl } from "./helpers/Redact";
+import { INTERNAL_HEADER, internalSecret, safeEqual, secretIsValid } from "./internal/secret";
 
-Sentry.init({ dsn: process.env.SENTRY_DSN });
+Sentry.init({
+  dsn: process.env.SENTRY_DSN,
+  // the secrets in an address (the Efí webhook, the verify token of the Meta) never go to Sentry
+  beforeSend: event => {
+    if (event.request?.url) event.request.url = redactUrl(event.request.url);
+    // the query goes apart too (the verify token of the Meta)
+    if (typeof event.request?.query_string === "string") event.request.query_string = redactUrl(event.request.query_string);
+    return event;
+  }
+});
 
 const app = express();
 
@@ -38,11 +52,23 @@ if (process.env.TRUST_PROXY) {
   app.set("trust proxy", /^\d+$/.test(value) ? Number(value) : value === "true" ? true : value === "false" ? false : value);
 }
 app.use(securityHeaders);
+// the modules that are not in the plan of this installation (resale, helpers/Plan) answer 404, public pages included (affiliates, aproveitamento)
+app.use(planGuard);
 
 // Railway/Docker health check: answers only when the database does too
-app.get("/health", async (_req: Request, res: Response) => {
+app.get("/health", async (req: Request, res: Response) => {
   try {
     await sequelize.query("SELECT 1");
+    // ?deep=1: also the background tasks (sends, schedules, campaigns, Meta webhooks, WhatsApp watchdog). One without a sign of life for
+    // more than 3 of its intervals answers 503, so an external monitor sees it; which ones, only with the internal secret
+    if (req.query.deep) {
+      const stopped = staleWorkers();
+      if (stopped.length) {
+        const insider = secretIsValid(internalSecret()) && safeEqual(String(req.headers[INTERNAL_HEADER] || ""), internalSecret());
+        res.status(503).json({ ok: false, workersStopped: stopped.length, ...(insider ? { workers: stopped } : {}) });
+        return;
+      }
+    }
     // version: the commit that is running, so a deploy can be checked from outside (nothing else about the server is told to an anonymous caller)
     res.json({
       ok: true,
@@ -65,6 +91,8 @@ const loginPerAccount = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(proces
 const loginPerNetwork = rateLimit({ windowMs: 15 * 60 * 1000, max: (Number(process.env.LOGIN_RATE_MAX) || 10) * 6, failuresOnly: true });
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
+// the Meta sends its statuses in bursts (a campaign) and every delivery is signed: it has its own guard (middleware/metaWebhookGuard), and a batch can be large
+const metaWebhook = (req: Request) => isMetaWebhookPath(req.path);
 app.use("/auth/login", express.json({ limit: "20kb" }), loginPerNetwork, loginPerAccount);
 // recovery by e-mail: few tries per address and per network (the service also limits each person per hour)
 app.use("/auth/forgot", rateLimit({ windowMs: 15 * 60 * 1000, max: 6 }));
@@ -90,14 +118,17 @@ app.use("/p", publicLimiter, proposalPublicRoutes);
 app.use("/ficha-publica", cors({ origin: corsOrigin() }), publicLimiter, enrollmentFormPublicRoutes);
 // where Instagram sends the person back after the login (signed state; no cookie needed)
 app.use("/oauth/instagram/callback", publicLimiter, (req, res, next) => ChannelOAuth.callback(req, res).catch(next));
+const keepRaw = (req: any, _res: Response, buf: Buffer) => {
+  req.rawBody = buf;
+};
+const webhookJson = express.json({ limit: "5mb", verify: keepRaw });
+const metaJson = express.json({ limit: metaBodyLimit(), verify: keepRaw });
 app.use(
   "/webhooks",
-  webhookLimiter,
-  express.json({
-    verify: (req: any, _res, buf) => {
-      req.rawBody = buf;
-    }
-  }),
+  (req: Request, res: Response, next: any) => (metaWebhook(req) ? metaWebhookGuard(req, res, next) : webhookLimiter(req, res, next)),
+  // the body of the Meta has its own ceiling, the size of its largest delivery (W-2): a forged signature in the right format makes the
+  // server read at most that, never the 5 MB of the other webhooks
+  (req: Request, res: Response, next: any) => (metaWebhook(req) ? metaJson(req, res, next) : webhookJson(req, res, next)),
   express.urlencoded({ extended: false }),
   metaWebhookRoutes,
   efiWebhookRoutes,
@@ -159,24 +190,24 @@ app.use(async (err: Error, req: Request, res: Response, _: NextFunction) => {
   // mistake: answer 400, not a server error
   const code = (err as any)?.parent?.code;
   if (code === "22P02" || code === "22003" || code === "22007") {
-    logger.warn({ request: `${req.method} ${req.originalUrl}`, message: err.message });
+    logger.warn({ request: `${req.method} ${redactUrl(req.originalUrl)}`, message: err.message });
     return res.status(400).json({ error: "ERR_INVALID_PARAMETER" });
   }
 
   // an id that is not a number reaches the query as NaN ("column nan does not exist"): nothing is there to find
   if (code === "42703" && /column "nan" does not exist/i.test(err.message)) {
-    logger.warn({ request: `${req.method} ${req.originalUrl}`, message: err.message });
+    logger.warn({ request: `${req.method} ${redactUrl(req.originalUrl)}`, message: err.message });
     return res.status(404).json({ error: "ERR_NOT_FOUND" });
   }
   // a reference to a record that does not exist (insert) is a missing thing; deleting what is still in use is a conflict
   if (code === "23503") {
-    logger.warn({ request: `${req.method} ${req.originalUrl}`, message: err.message });
+    logger.warn({ request: `${req.method} ${redactUrl(req.originalUrl)}`, message: err.message });
     return /^update or delete/i.test(err.message) ? res.status(409).json({ error: "ERR_IN_USE" }) : res.status(404).json({ error: "ERR_NOT_FOUND" });
   }
 
   // a second record with the same unique value (a tag or a queue with a name that exists): the person changes the name, not a server error
   if (code === "23505" || err.name === "SequelizeUniqueConstraintError") {
-    logger.warn({ request: `${req.method} ${req.originalUrl}`, message: err.message });
+    logger.warn({ request: `${req.method} ${redactUrl(req.originalUrl)}`, message: err.message });
     return res.status(409).json({ error: "ERR_DUPLICATED" });
   }
 
@@ -184,7 +215,7 @@ app.use(async (err: Error, req: Request, res: Response, _: NextFunction) => {
   Sentry.captureException(err);
   // never the whole object: a database error carries the SQL and its parameters (names, phones, CPF of the request)
   const parent: any = (err as any).parent;
-  logger.error({ request: `${req.method} ${req.originalUrl}`, message: err.message, name: err.name, dbCode: parent?.code, stack: err.stack });
+  logger.error({ request: `${req.method} ${redactUrl(req.originalUrl)}`, message: err.message, name: err.name, dbCode: parent?.code, stack: err.stack });
   return res.status(500).json({ error: "Internal server error" });
 });
 

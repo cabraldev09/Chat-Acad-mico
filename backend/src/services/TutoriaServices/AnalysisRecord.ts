@@ -5,7 +5,8 @@ import Lead from "../../models/Lead";
 import Student from "../../models/Student";
 import AppError from "../../errors/AppError";
 import { addActivity } from "../CrmServices/LeadCore";
-import { editOnboarding } from "../CrmServices/EnrollLead";
+import { assertTutorLimit, editOnboarding, PoloLimit } from "../CrmServices/EnrollLead";
+import { inTeamOfPolos } from "../../helpers/PoloAccess";
 import { notify } from "../NotificationServices/Notify";
 import { logger } from "../../utils/logger";
 
@@ -21,14 +22,24 @@ export const leadOfAnalysis = async (leadId?: number | null, studentId?: number 
 };
 
 /** The management sets the tutor of the student while sending the analysis (the same change the Ambientação screen makes). */
-export const assignTutor = async (actorId: number, input: { leadId?: number | null; studentId?: number | null; tutorId: number | "auto" | null }): Promise<void> => {
+// the same rule as assignTutor, checked BEFORE the analysis is saved (a refused tutor saves nothing)
+export const assertTutorChoice = async (input: { leadId?: number | null; studentId?: number | null; tutorId: number | "auto" | null }, limit: PoloLimit | null): Promise<void> => {
+  if (!limit || typeof input.tutorId !== "number") return;
+  const lead = await leadOfAnalysis(input.leadId, input.studentId);
+  if (lead && lead.onboardingStatus !== "none") { if (lead.poloId) await assertTutorLimit(limit, lead.poloId, input.tutorId); return; }
+  if (limit.coordination && !(await inTeamOfPolos(limit.polos, input.tutorId))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+
+// `limit`: the coordination hands the student only to a tutor of the team of its polos (null: the administration)
+export const assignTutor = async (actorId: number, input: { leadId?: number | null; studentId?: number | null; tutorId: number | "auto" | null }, limit: PoloLimit | null = null): Promise<void> => {
   const lead = await leadOfAnalysis(input.leadId, input.studentId);
   if (lead && lead.onboardingStatus !== "none") {
-    await editOnboarding(lead, actorId, { tutorId: input.tutorId });
+    await editOnboarding(lead, actorId, { tutorId: input.tutorId }, limit);
     return;
   }
   // a portal student without an enrollment in the CRM: the tutor of the portal is set directly
   if (input.studentId && typeof input.tutorId === "number") {
+    if (limit?.coordination && !(await inTeamOfPolos(limit.polos, input.tutorId))) throw new AppError("ERR_NO_PERMISSION", 403);
     await Student.update({ responsibleUserId: input.tutorId } as any, { where: { id: input.studentId } as any });
     return;
   }

@@ -19,6 +19,7 @@ import { brPhoneVariants } from "../../helpers/PhoneVariants";
 import { memoryItems, serverMemory } from "./ServerMemory";
 import { sealSummary, unreadableText } from "./SealCheck";
 import { memoryOfSessions, roleReport } from "../../internal/Health";
+import { cappedDailyUsd } from "../../helpers/Plan";
 
 // Configurações → Prontidão do sistema: what still has to be set before the team works on the system, each item with what is missing and
 // where to fix it. Read-only: nothing here changes a setting.
@@ -33,6 +34,13 @@ export const minutesAgo = (at: number): string => {
 export const readiness = async (): Promise<ReadinessItem[]> => {
   const out: ReadinessItem[] = [];
   const add = (key: string, label: string, ok: boolean, level: ReadinessItem["level"], detail: string, where: string) => out.push({ key, label, ok, level, detail, where });
+
+  // the setup of a new installation (the setup assistant): the company, a polo, the team and a connection
+  const setup = await (await import("./SetupStatus")).setupStatus();
+  add("company", "Dados da empresa", setup.steps.company, "required", setup.steps.company ? `${setup.company.name}.` : "Sem o nome da empresa, as telas, os e-mails e as páginas não mostram a sua marca.", "Configurações → Empresa e marca (ou o assistente de implantação)");
+  add("polos", "Polos cadastrados", setup.steps.polos, "required", setup.steps.polos ? `${setup.polos} polo(s) ativo(s).` : "Cadastre pelo menos um polo para distribuir os leads e as metas.", "Equipe e cadastros → Polos (ou o assistente)");
+  add("team", "Equipe convidada", setup.steps.team, "required", setup.steps.team ? `${setup.team.total} pessoa(s) na equipe${setup.team.invited ? `, ${setup.team.invited} ainda sem criar a senha` : ""}.` : "Convide pelo menos uma pessoa da equipe (coordenação, consultor ou tutor).", "Assistente de implantação → Funcionários");
+  add("connections", "Conexão de atendimento", setup.steps.whatsapp, "required", setup.steps.whatsapp ? `${setup.connections.length} conexão(ões) cadastrada(s).` : "Conecte pelo menos um número (oficial ou QR) ou outro canal.", "Conexões");
 
   const ai = (await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY;
   add("ai", "Chave de IA", !!ai, "required", ai ? "Configurada." : "Sem chave, o agente e o copiloto não respondem.", "Agentes de IA → Chaves");
@@ -70,7 +78,7 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
 
   // a cap of the AI spending: without one, a loop or a flood of messages is only noticed on the bill
   const [aiDay, aiMonth] = await Promise.all([getSetting("ai_daily_usd_cap", "0"), getSetting("ai_monthly_budget_usd", "0")]);
-  const aiCapped = Number(aiDay) > 0 || Number(aiMonth) > 0;
+  const aiCapped = cappedDailyUsd(Number(aiDay) || 0) > 0 || Number(aiMonth) > 0;
   add("ai_cap", "Teto de gasto da IA", aiCapped, "recommended", aiCapped ? "Definido: a gestão é avisada aos 80% e a IA para ao chegar no teto." : "Sem teto, um excesso de mensagens só aparece na fatura.", "Configurações → Limites e orçamento");
 
   // errors of the server reported to Sentry (an e-mail when something breaks), besides the log of the server

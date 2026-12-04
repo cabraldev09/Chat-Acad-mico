@@ -45,6 +45,8 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
     await whatsapp.update({ status: "DISCONNECTED" });
     getIO().emit("whatsappSession", { action: "update", session: whatsapp });
   } else {
+    // ESP-021 2C (R-03): before the number of a tutor leaves, the copies of the slips on the phone are removed and its slips pause
+    await import("../services/BilletServices/QrQueue").then(m => m.beforeDisconnect(whatsapp.id)).catch(() => undefined);
     await whatsappProvider.logout(whatsapp.id);
   }
 

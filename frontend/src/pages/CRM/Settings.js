@@ -22,6 +22,10 @@ import toastError from "../../errors/toastError";
 import { dayDefault } from "../../utils/workWeek";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import Funnels from "./Funnels";
+import FieldsAndLists from "./FieldsAndLists";
+import { useCompany } from "../../context/Company/CompanyContext";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   formHead: { fontSize: 12.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: theme.palette.text.secondary, marginTop: theme.spacing(1.5), paddingTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}` },
@@ -176,7 +180,7 @@ export const EfiSettings = ({ stages }) => {
   const load = () => { setFailed(false); return api.get("/payments/efi/settings").then(({ data }) => { setSaved(data); setV(data); setSecret(data.clientSecret); }).catch((e) => { setFailed(true); toastError(e); }); };
   useEffect(() => { load(); }, []);
   if (failed) return <SetCard title="Não foi possível carregar os pagamentos"><Button variant="outlined" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></SetCard>;
-  if (!v) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!v) return <BrandLoader size={28} />;
   const dirty = secret !== saved.clientSecret || EFI_KEYS.some((k) => String(v[k] ?? "") !== String(saved[k] ?? ""));
   const connected = !!saved.clientId && !!saved.clientSecret;
   const set = (k) => (e) => { const value = e.target.value; setV((cur) => ({ ...cur, [k]: value })); };
@@ -258,7 +262,7 @@ export const HoursAndAlerts = ({ s, save }) => {
   const [busy, setBusy] = useState(false);
   const reset = () => { if (s.businessHours) setHours(s.businessHours); if (s.slaMinutes !== undefined) setSla(String(s.slaMinutes)); };
   useEffect(reset, [s.businessHours, s.slaMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!hours) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!hours) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(hours) !== JSON.stringify(s.businessHours) || String(sla) !== String(s.slaMinutes ?? "");
 
   const setDay = (d, patch) => {
@@ -520,6 +524,7 @@ const ActiveToggle = ({ row: course, endpoint = "/courses", label = "curso" }) =
 };
 
 const CrmSettings = () => {
+  const { company } = useCompany();
   const classes = useStyles();
   const [tab, setTab] = useState(0);
   const [options, setOptions] = useState({});
@@ -528,9 +533,11 @@ const CrmSettings = () => {
   const [updateOpen, setUpdateOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const [categories, setCategories] = useState(["Graduação", "Pós-graduação", "Segunda graduação", "Técnico", "Extensão", "Livre"]);
+  const [funnels, setFunnels] = useState([]);
 
   useEffect(() => {
     api.get("/crm/options").then(({ data }) => setOptions(data));
+    api.get("/crm/pipelines").then(({ data }) => setFunnels(data || [])).catch(() => {});
     api.get("/institutions").then(({ data }) => setInstitutions(data)).catch(() => {});
     api.get("/courses").then(({ data }) => {
       const rows = Array.isArray(data) ? data : data.rows || data.courses || [];
@@ -543,8 +550,8 @@ const CrmSettings = () => {
     <MainContainer>
       <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
       <Paper variant="outlined" style={{ marginBottom: 8 }}>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)}>
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" />
+        <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
         </Tabs>
       </Paper>
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -556,14 +563,22 @@ const CrmSettings = () => {
               { name: "type", label: "Tipo", type: "select", required: true, default: "open",
                 helper: "Matriculado e Perdido encerram o lead e alimentam as métricas.",
                 options: [{ value: "open", label: "Em andamento" }, { value: "won", label: "Matriculado (ganho)" }, { value: "lost", label: "Perdido" }] },
-              { name: "position", label: "Posição na ordem", type: "number", default: 1 },
+              { name: "position", label: "Posição na ordem", type: "number", default: 1, helper: funnels.length > 1 ? "A ordem é dentro do funil." : undefined },
               { name: "color", label: "Cor", type: "color", default: "#0693E3", required: true },
+              { name: "staleDays", label: "Dias até esfriar", type: "number", default: "",
+                helper: "Sem contato por esses dias e sem tarefa marcada, o cartão avisa que o lead está parado. Vazio: 3 dias. 0: a etapa não esfria." },
+              ...(funnels.length > 1 ? [{ name: "pipelineId", label: "Funil", type: "select", required: true, default: (funnels.find((f) => f.isDefault) || funnels[0]).id,
+                helper: "Uma etapa com leads fica no funil dela.", options: funnels.map((f) => ({ value: f.id, label: f.name })) }] : []),
             ]}
             columns={[
               { header: "Ordem", field: "position" },
               { header: "Etapa", render: (r) => (<span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: r.color }} />{r.name}</span>) },
               { header: "Tipo", render: (r) => ({ open: "Em andamento", won: "Matriculado", lost: "Perdido" }[r.type]) },
-            ]} />
+              { header: "Esfria em", render: (r) => (r.type !== "open" ? "-" : Number(r.staleDays) === 0 && r.staleDays !== null && r.staleDays !== undefined ? "Não esfria" : `${r.staleDays || 3} dias`) },
+              ...(funnels.length > 1 ? [{ header: "Funil", render: (r) => (funnels.find((f) => f.id === Number(r.pipelineId)) || funnels.find((f) => f.isDefault) || {}).name }] : []),
+            ]}
+            filters={funnels.length > 1 ? [{ key: "pipelineId", label: "Funil", options: funnels.map((f) => ({ value: f.id, label: f.name })),
+              match: (r, v) => (Number(r.pipelineId) || (funnels.find((f) => f.isDefault) || {}).id) === Number(v) }] : []} />
         )}
         {tab === 1 && (
           <>
@@ -609,7 +624,7 @@ const CrmSettings = () => {
               ]}
               headerExtra={(
                 <>
-                  <Tooltip arrow title="Carrega os cursos, formatos e mensalidades sem bolsa que acompanham o sistema. Cursos já cadastrados não são alterados.">
+                  {company.mecRules && <Tooltip arrow title="Carrega os cursos, formatos e mensalidades sem bolsa que acompanham o sistema. Cursos já cadastrados não são alterados.">
                     <Button variant="outlined" startIcon={<Library size={16} />} onClick={async () => {
                       try {
                         const { data } = await api.post("/courses/load-default");
@@ -617,7 +632,7 @@ const CrmSettings = () => {
                         setReload((r) => r + 1);
                       } catch (err) { toastError(err); }
                     }}>Carregar catálogo padrão</Button>
-                  </Tooltip>
+                  </Tooltip>}
                   <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar catálogo</Button>
                   <Tooltip arrow title="Envie uma planilha com curso, duração, formato e grau: só esses campos mudam, com prévia antes de gravar.">
                     <Button variant="outlined" startIcon={<RefreshCw size={16} />} onClick={() => setUpdateOpen(true)}>Atualizar pela planilha</Button>
@@ -653,7 +668,7 @@ const CrmSettings = () => {
             emptyText="Cadastre cada universidade do grupo: nome, logo e marca. A padrão vale para tudo que não disser outra."
             fields={[
               { name: "name", label: "Nome da universidade", required: true },
-              { name: "shortName", label: "Nome curto", helper: "Como a IA e as mensagens chamam a universidade. Ex.: Cruzeiro do Sul Virtual." },
+              { name: "shortName", label: "Nome curto", helper: "Como a IA e as mensagens chamam a universidade. Ex.: Universidade Exemplo." },
               { name: "cnpj", label: "CNPJ" },
               { name: "slug", label: "Endereço das páginas públicas", helper: "Só letras, números e hífen. Vazio: gerado pelo nome." },
               { name: "logoFile", label: "Logo (PNG, JPG ou SVG)", type: "file" },
@@ -679,6 +694,8 @@ const CrmSettings = () => {
               { header: "Ativa", render: (r) => <ActiveToggle key={r.id} row={r} endpoint="/institutions" /> },
             ]} />
         )}
+        {tab === 4 && <Funnels levels={[...new Set([...COURSE_LEVELS, ...(options.courseLevels || [])])]} />}
+        {tab === 5 && <FieldsAndLists />}
         {tab === 3 && (
           <CrudPage embedded title="Modelos de proposta" endpoint="/proposal-templates" addLabel="Novo modelo" socketEvent="proposalTemplate" dialogWidth="md"
             emptyText="Nenhum modelo." reloadKey={reload}

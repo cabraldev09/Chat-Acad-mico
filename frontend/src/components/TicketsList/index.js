@@ -184,6 +184,20 @@ const reducer = (state, action) => {
 	if (action.type === "RESET") {
 		return [];
 	}
+
+	// the first page read from the server, or the last copy of this tab: the list becomes exactly this
+	if (action.type === "REPLACE") {
+		return [...action.payload].sort(byActivity);
+	}
+};
+
+// The last list of each tab, kept while the app is open: going back to a tab shows it at once and the server's answer
+// replaces it a moment later. Only lists without a typed search, and at most 30 tabs/filters.
+const lastLists = new Map();
+const keepList = (key, list) => {
+	lastLists.delete(key);
+	lastLists.set(key, list.slice(0, 60));
+	if (lastLists.size > 30) lastLists.delete(lastLists.keys().next().value);
 };
 
 	const TicketsList = (props) => {
@@ -193,14 +207,16 @@ const reducer = (state, action) => {
 	const [pageNumber, setPageNumber] = useState(1);
 	// bumped when the live connection came back after a gap: the list is read again from the start
 	const [reloadKey, setReloadKey] = useState(0);
-	const [ticketsList, dispatch] = useReducer(reducer, []);
 	const { user } = useContext(AuthContext);
+	const listKey = searchParam ? null : JSON.stringify([user && user.id, status, showAll, selectedQueueIds, withUnreadMessages, groups, communities, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila]);
+	const [ticketsList, dispatch] = useReducer(reducer, null, () => (listKey && lastLists.get(listKey)) ? [...lastLists.get(listKey)] : []);
 	// the links to Conexões only for whoever can open it (the management, or the owner of a QR Code number)
 	const { whatsApps } = useContext(WhatsAppsContext);
 	const connectionsOk = canSeeConnections(user, whatsApps);
 
 	useEffect(() => {
-		dispatch({ type: "RESET" });
+		const saved = listKey && lastLists.get(listKey);
+		dispatch(saved ? { type: "REPLACE", payload: saved } : { type: "RESET" });
 		setPageNumber(1);
 	}, [status, searchParam, dispatch, showAll, selectedQueueIds, withUnreadMessages, groups, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila]);
 
@@ -226,11 +242,16 @@ const reducer = (state, action) => {
 
 	useEffect(() => {
 		if (!status && !searchParam && !withUnreadMessages && !groups && !communities && !archived && !historical && !everything) return;
+		// the first page replaces the list (it may be the last copy of this tab); the next pages are added to it
 		dispatch({
-			type: "LOAD_TICKETS",
+			type: pageNumber === 1 ? "REPLACE" : "LOAD_TICKETS",
 			payload: tickets,
 		});
 	}, [tickets]);
+
+	useEffect(() => {
+		if (listKey && !loading && !error) keepList(listKey, ticketsList);
+	}, [ticketsList, listKey, loading, error]);
 
 	useEffect(() => {
 		// the lists of each status join their own room: only the lists of the same status share a connection

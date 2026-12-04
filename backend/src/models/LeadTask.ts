@@ -1,5 +1,7 @@
 import Model from "./BaseModel";
 import {
+  AfterCreate,
+  AfterUpdate,
   AfterSave,
   AfterDestroy,
   Table,
@@ -98,6 +100,24 @@ class LeadTask extends Model<LeadTask> {
   static async syncFollowUp(task: LeadTask, options: any): Promise<void> {
     const { syncLeadFollowUp } = await import("../services/CrmServices/Tasks");
     await syncLeadFollowUp(task.leadId, options?.transaction);
+  }
+
+  // the integrations hear of a new task and of a task done (webhooks task.created / task.done), whatever created or closed it
+  @AfterCreate
+  static async webhookCreated(task: LeadTask): Promise<void> {
+    const { default: dispatchWebhook } = await import("../services/WebhookServices/DispatchWebhook");
+    await dispatchWebhook("task.created", LeadTask.payloadOf(task)).catch(() => undefined);
+  }
+
+  @AfterUpdate
+  static async webhookDone(task: LeadTask): Promise<void> {
+    if (!task.changed("doneAt") || !task.doneAt || task.previous("doneAt")) return;
+    const { default: dispatchWebhook } = await import("../services/WebhookServices/DispatchWebhook");
+    await dispatchWebhook("task.done", LeadTask.payloadOf(task)).catch(() => undefined);
+  }
+
+  static payloadOf(task: LeadTask): Record<string, any> {
+    return { id: task.id, leadId: task.leadId, title: task.title, type: task.type, kind: task.kind, dueAt: task.dueAt, doneAt: task.doneAt || null, userId: task.userId || null, closedReason: task.closedReason || null };
   }
 
   @CreatedAt

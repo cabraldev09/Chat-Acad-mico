@@ -309,6 +309,8 @@ export const remove = async (
 
   const existing = await ShowWhatsAppService(whatsappId);
   if (!(await coordinationReachesConnection(req, existing.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  // ESP-021 2C (P-04): before a QR number is deleted, the copies of the slips on the phone are removed and its slips pause
+  if (existing.channel === "whatsapp") await import("../services/BilletServices/QrQueue").then(m => m.beforeDisconnect(existing.id)).catch(() => undefined);
   await DeleteWhatsAppService(whatsappId);
   if (existing.channel !== "whatsapp") {
     await stopChannel(existing);

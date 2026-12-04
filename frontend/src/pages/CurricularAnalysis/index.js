@@ -15,6 +15,7 @@ import SectionBoundary from "../../components/SectionBoundary";
 import { EnrollmentBanner, FollowUpPanel, ProposalCard } from "./FollowUp";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { matchesSearch } from "../../utils/search";
+import BrandLoader from "../../components/BrandLoader";
 
 // "Análise curricular", as in the original system: the PDF of the candidate's curricular analysis (SIAA) becomes the
 // forecast of the entry, semester by semester, with the text ready for WhatsApp. The numbers come from the academic
@@ -262,7 +263,7 @@ const List = () => {
   return (
     <div className="orig mx-auto w-full max-w-[1440px] flex-1 space-y-6 overflow-y-auto p-4 pb-8 sm:p-6 md:space-y-8" style={{ minHeight: 0 }}>
       <section className="relative isolate overflow-hidden rounded-2xl bg-brand-navy shadow-sm md:rounded-3xl">
-        <img src={heroImage} alt="Estudante da Cruzeiro do Sul Virtual" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />
+        <img src={heroImage} alt="Estudante" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-brand-navy via-brand-navy/90 to-brand-navy/20" />
         <div className="max-w-xl px-6 py-10 text-white sm:px-10 sm:py-14 lg:px-14 lg:py-14">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-gold">Nova análise</p>
@@ -291,7 +292,7 @@ const List = () => {
           <label>Até<Input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} className="mt-1 h-10 w-40 bg-white" /></label>
           {(filters.userId || filters.poloId || filters.enrollment || filters.from || filters.to) && <Button variant="outline" className="h-10" onClick={() => setFilters({ userId: "", poloId: "", enrollment: "", from: "", to: "" })}>Limpar filtros</Button>}
         </div>
-        {rows === null ? <p className="text-sm text-slate-500">Carregando…</p> : rows.filter((r) => !onlyDue || (r.enrollment && r.enrollment.due)).length === 0 ? (
+        {rows === null ? <BrandLoader size={28} /> : rows.filter((r) => !onlyDue || (r.enrollment && r.enrollment.due)).length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">{rows.length > 0 && onlyDue ? <p className="font-medium text-slate-800">Nenhum retorno vencido.</p> : <><p className="font-medium text-slate-800">Nenhuma análise curricular ainda.</p><p className="mt-1 text-sm text-slate-500">Envie o PDF do candidato acima: o sistema lê a grade, calcula quantas disciplinas faltam e mostra, semestre a semestre, quando ele termina o curso.</p></>}</div>
         ) : (
           <Card className="overflow-hidden">
@@ -620,7 +621,7 @@ const describe = (v) => (v ? Object.entries(v).map(([k, x]) => `${({ name: "nome
 const History = ({ id, refresh }) => {
   const [events, setEvents] = useState(null);
   useEffect(() => { api.get(`/analysis/curricular/${id}/events`).then(({ data }) => setEvents(data.events || [])).catch(() => setEvents([])); }, [id, refresh]);
-  if (events === null) return <p className="text-sm text-slate-500">Carregando…</p>;
+  if (events === null) return <BrandLoader size={28} />;
   if (!events.length) return <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Nenhuma alteração manual: a análise está como foi lida do documento.</div>;
   return (
     <ul className="divide-y rounded-xl border bg-card">
@@ -701,7 +702,7 @@ const Detail = ({ id }) => {
       </div>
     );
   }
-  if (!a) return <div className="orig flex-1 p-8 text-sm text-slate-500">Carregando…</div>;
+  if (!a) return <BrandLoader size={28} />;
   const r = a.result || {};
   const subjects = a.subjects || [];
   const warningsCount = (r.warnings || []).length;

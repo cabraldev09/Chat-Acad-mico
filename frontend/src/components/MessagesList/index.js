@@ -26,6 +26,7 @@ import ForwardDialog from "../chat/ForwardDialog";
 import InsertDriveFile from "@material-ui/icons/InsertDriveFile";
 
 import openSocket from "../../services/socket-io";
+import { NoteCard } from "../TicketNotes";
 import MarkdownWrapper from "../MarkdownWrapper";
 import VcardPreview from "../VcardPreview";
 import LocationPreview from "../LocationPreview";
@@ -38,6 +39,7 @@ import Audio from "../Audio";
 import FileCard from "../FileCard";
 import LinkCard, { hasLink } from "../LinkCard";
 import MediaPlaceholder, { needsMedia } from "../MediaPlaceholder";
+import BilletCard from "../BilletCard";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import whatsBackground from "../../assets/wa-background.png";
@@ -252,6 +254,7 @@ const useStyles = makeStyles((theme) => {
     mediaBubble: {
       padding: 3,
       width: 336,
+      maxWidth: "100%",
       boxSizing: "border-box",
       "& > $sender, & > $forwarded": { margin: "2px 6px 3px" },
       "& > $quote": { margin: "0 0 3px" },
@@ -266,7 +269,8 @@ const useStyles = makeStyles((theme) => {
     ackRead: { fontSize: 16, color: c.tick },
     media: { margin: "-2px -3px 4px -4px", position: "relative", borderRadius: 6, overflow: "hidden", lineHeight: 0 },
     videoBox: { position: "relative", width: "100%", borderRadius: 6, overflow: "hidden", background: "#000", cursor: "pointer" },
-    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block", background: "#000" },
+    // a vertical or very wide video is shown whole (black around it), never cropped
+    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" },
     videoPlay: {
       position: "absolute", left: "50%", top: "50%", width: 52, height: 52, margin: "-26px 0 0 -26px", borderRadius: "50%", border: 0, padding: 0,
       display: "grid", placeItems: "center", color: "#fff", background: "rgba(11,20,26,.55)", cursor: "pointer", zIndex: 1,
@@ -512,7 +516,7 @@ const VideoThumb = ({ m, classes, overlay, onOpen }) => {
   );
 };
 
-const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex = 0, onMatches, live = false }) => {
+const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex = 0, onMatches, live = false, notes = [], setNotes }) => {
   const classes = useStyles();
   const dark = useTheme().palette.type === "dark";
   const [messagesList, dispatch] = useReducer(reducer, []);
@@ -815,6 +819,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   // meta: the time and the ticks, for the parts that place them themselves (audio, contact, location); overlay: the same over a
   // picture or a video without caption
   const renderMedia = (m, { meta, overlay } = {}) => {
+    // a slip sent by the system (ESP-021 2C): never a file of the message; the PDF opens only by the route of the slip
+    if (m.financeBilletId) return <BilletCard message={m} />;
     // the retention policy deleted the file on purpose (Configurações > Retenção de dados): nothing to bring back from the phone
     if (!m.mediaUrl && m.mediaPurgedAt) {
       return (
@@ -922,8 +928,19 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   const colorSlot = new Map();
   if (isGroup) messagesList.forEach((m) => { if (!m.fromMe && !colorSlot.has(senderKey(m, true))) colorSlot.set(senderKey(m, true), colorSlot.size); });
   const colorOfSender = (m, darkMode) => senderColor(colorSlot.has(senderKey(m, true)) ? colorSlot.get(senderKey(m, true)) : senderKey(m, true), darkMode);
+  // the team's internal notes go into the timeline by their time (never sent to the client; see components/TicketNotes)
+  const sortedNotes = [...notes].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  let noteAt = 0;
+  const pushNotesUntil = (when) => {
+    while (noteAt < sortedNotes.length && (when === null || new Date(sortedNotes[noteAt].createdAt) <= new Date(when))) {
+      const n = sortedNotes[noteAt];
+      items.push(<NoteCard key={`note-${n.id}`} note={n} ticketId={ticketId} setNotes={setNotes} />);
+      noteAt += 1;
+    }
+  };
   messagesList.forEach((m, i) => {
     const prev = messagesList[i - 1];
+    if (!String(m.id).startsWith("local-")) pushNotesUntil(m.createdAt);
     const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
     // a new person (in a group, each participant; elsewhere, you or them) or a new day starts a new sequence of bubbles
     const newSender = !prev || senderKey(prev, isGroup) !== senderKey(m, isGroup) || newDay || m.id === firstUnreadId;
@@ -946,7 +963,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     // stickers (webp) show alone, without a bubble, like on WhatsApp
     const isSticker = m.mediaType === "image" && /\.webp(\?|$)/i.test(m.mediaUrl || "");
     const filePurged = !m.mediaUrl && !!m.mediaPurgedAt;
-    const hasMedia = m.mediaUrl || filePurged || needsMedia(m) || m.mediaType === "location" || m.mediaType === "vcard";
+    const hasMedia = m.mediaUrl || filePurged || needsMedia(m) || !!m.financeBilletId || m.mediaType === "location" || m.mediaType === "vcard";
     const mediaOnly = hasMedia && (m.mediaType === "image" || m.mediaType === "video") && isOnlyFileName(m);
     const showText = !m.isDeleted && !m.bodyPurgedAt && !(hasMedia && (isOnlyFileName(m) || filePurged || m.mediaType === "vcard" || m.mediaType === "location" || m.mediaType === "audio"));
     const live = !m.isDeleted && !m.bodyPurgedAt;
@@ -974,7 +991,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
         key={m.id}
         data-mid={m.id}
         className={clsx(classes.row, classes.rowHover, mine ? classes.rowOut : classes.rowIn, newSender && classes.rowFirst, picked && !m.isDeleted && classes.pickRow, picked && picked.includes(m.id) && classes.pickRowOn)}
-        onClick={picked && !m.isDeleted ? (e) => togglePick(m.id, e.shiftKey) : undefined}
+        onClick={picked && !m.isDeleted && !m.financeBilletId ? (e) => togglePick(m.id, e.shiftKey) : undefined}
       >
         {mine && !picked && !m.isDeleted && !m.pending && (REACTIONS[channel] || REACTIONS.whatsapp).length > 0 && (
           <ReactionBar message={m} channel={channel} className={classes.reactBtn} />
@@ -1067,6 +1084,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
       </div>
     );
   });
+
+  pushNotesUntil(null);
 
   return (
     <div className={classes.wrapper}>

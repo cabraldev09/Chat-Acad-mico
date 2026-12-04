@@ -1,6 +1,6 @@
-# Rotas da API (668)
+# Rotas da API (753)
 
-Públicas: 44 · logado (qualquer perfil): 347 · gestão: 191 · admin: 66 · internas (porta interna, só com o segredo): 8
+Públicas: 44 · logado (qualquer perfil): 370 · gestão: 215 · admin: 95 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -181,6 +181,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/from-contact/:contactId (extraRoutes.ts): contato livre ou que a pessoa já alcança e lead de outra carteira recusado (LeadController.fromContact)
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
 - PUT /notifications/:id/read (extraRoutes.ts): ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)
+- POST /lead-tasks/bulk (extraRoutes.ts): cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)
 - POST /tutoria/students/import (extraRoutes.ts): só gestão e tutoria; o tutor importa para si e não toma aluno de outro tutor (TutoriaController.importStudents, ImportStudents)
 - POST /tutoria/students/:leadId/conversation (extraRoutes.ts): só gestão e tutoria; o tutor só abre a conversa dos seus alunos e a coordenação só dos seus polos (TutoriaController.openConversation)
 - POST /proposals/preview (extraRoutes.ts): não grava; o lead passa por assertLead (ProposalController.targetOf)
@@ -199,6 +200,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 ## Alteram dados com checagem de escopo
 
 - POST /grades → gradeBatchLimit
+- POST /billets/batches/:id/decision → billetsArea, billetApprover
 - PUT /contacts/:contactId → canAccessContact
 - PUT /contacts/:contactId/no-reply → canAccessContact
 - PUT /contacts/:contactId/staff → canAccessContact
@@ -239,6 +241,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
+- POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
 - POST /retention/run → loadCrmPolos, isRetentionOperator
@@ -301,6 +304,9 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /messages/:messageId/react → canWriteMessage
 - POST /messages/:messageId/forward → canWriteMessage
 - POST /tickets/:ticketId/phone → canSendTicket, phoneLimiter
+- POST /tickets/:ticketId/notes → canReadTicket
+- PUT /tickets/:ticketId/notes/:noteId → canReadTicket
+- DELETE /tickets/:ticketId/notes/:noteId → canReadTicket
 - PUT /tickets/:ticketId/copilot/progress → canWriteTicket
 - POST /tickets/:ticketId/suggest-reply → canSendTicket
 - POST /tickets/:ticketId/handoff-team → canSendTicket

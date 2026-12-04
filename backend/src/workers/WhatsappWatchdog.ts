@@ -7,6 +7,8 @@ import { reconcileStatuses, sessionHealth, sessionWatch } from "../providers/Wha
 import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSession";
 import { logger } from "../utils/logger";
 import { alertAdmins } from "./CloudHealth";
+import { oneAtATime } from "../helpers/Concurrency";
+import { beat } from "../helpers/WorkerBeat";
 
 // The last line of defence of "always receiving": the provider retries on its own (see wwebjs.ts), and this looks at the database every few
 // minutes for what slipped through (a process that lost its timers, a session that gave up long ago while its login is still saved):
@@ -78,7 +80,14 @@ const tick = async (): Promise<void> => {
 };
 
 export const startWhatsappWatchdog = (): void => {
-  setInterval(tick, Number(process.env.WHATSAPP_WATCHDOG_MS) || 3 * 60000);
+  const every = Number(process.env.WHATSAPP_WATCHDOG_MS) || 3 * 60000;
+  // reopening a number can take longer than the interval: a round still running is never started again on top of it (two openings of
+  // the same number kick each other off)
+  const round = oneAtATime(async () => {
+    await tick();
+    beat("whatsapp-vigia", every);
+  });
+  setInterval(round, every);
   // right after the server starts the sessions come back one by one: look once early, so a recovered number does not show as fallen for minutes
   setTimeout(() => reconcileStatuses().catch(() => undefined), 45000);
 };

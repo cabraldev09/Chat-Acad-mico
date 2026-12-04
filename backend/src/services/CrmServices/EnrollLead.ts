@@ -1,4 +1,5 @@
-import { canTutorPolo, tutorsOfPolo } from "../PoloServices/TutorsOfPolo";
+import { canTutorPolo, isOwnTutorOfPolo, tutorsOfPolo } from "../PoloServices/TutorsOfPolo";
+import { inTeamOfPolos } from "../../helpers/PoloAccess";
 import UserQueue from "../../models/UserQueue";
 import { roleOf } from "../../helpers/Roles";
 import sequelize from "../../database";
@@ -36,7 +37,7 @@ import { addActivity, changeStage, loadLead, resolveLeadTarget } from "./LeadCor
 import { markMilestone } from "../CommercialServices/Milestones";
 import { tutorConnectionFor } from "../TicketServices/TutorNumber";
 import Student from "../../models/Student";
-import { assertRgmFree, handoverNote, portalAccessAtEnrollment, rgmOf, studentForEnrollment } from "./EnrollStudent";
+import { assertRgmFree, assertRgmNew, handoverNote, portalAccessAtEnrollment, rgmOf, studentForEnrollment } from "./EnrollStudent";
 import { notifyOnboarding, notifyTaskAssigned } from "./TaskNotify";
 
 
@@ -54,8 +55,21 @@ const processAtEnroll = async (leadId: number, contactId: number, actorId?: numb
   }
 };
 
+// Who is not the administration moves and hands students only inside their polos (null = no limit): the polo of destination is one of
+// `polos`; the coordination also hands a student only to a tutor of the team of its polos who already works the polo's tutoring (it
+// never puts a tutor of somewhere else into a polo's tutoring queue). Checked before anything is written.
+export interface PoloLimit { polos: number[]; coordination: boolean }
+const assertPoloLimit = (limit: PoloLimit | null | undefined, poloId: number): void => {
+  if (limit && !limit.polos.includes(Number(poloId))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+export const assertTutorLimit = async (limit: PoloLimit | null | undefined, poloId: number, tutorId: number): Promise<void> => {
+  if (!limit || !limit.coordination) return;
+  if (!(await inTeamOfPolos(limit.polos, tutorId)) || !(await isOwnTutorOfPolo(poloId, tutorId))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+
 export interface EnrollInput {
   poloId: number;
+  limit?: PoloLimit | null;
   tutorId?: number | "auto" | null;
   note?: string;
   // "exempt": the consultant informs that there is no fee to charge (no charge, label "Matrícula isenta")
@@ -96,7 +110,7 @@ const chosenTutor = async (polo: Polo, tutorId: number, warnings: string[]): Pro
 const enrollLeadCore = async (lead: Lead, actorId: number, input: EnrollInput) => {
   const warnings: string[] = [];
   const rgm = rgmOf(input.rgm);
-  await assertRgmFree(rgm, lead.id);
+  await assertRgmFree(rgm, lead.id, input.limit, actorId);
   // the course confirmed in the dialog (the lead's own when nothing else was chosen)
   let course: Course | null = input.courseId ? await Course.findByPk(Number(input.courseId)) : null;
   if (input.courseId && !course) throw new AppError("ERR_COURSE_NOT_FOUND", 404);
@@ -104,6 +118,8 @@ const enrollLeadCore = async (lead: Lead, actorId: number, input: EnrollInput) =
 
   const polo = await Polo.findByPk(input.poloId);
   if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  assertPoloLimit(input.limit, polo.id);
+  if (input.tutorId && input.tutorId !== "auto") await assertTutorLimit(input.limit, polo.id, Number(input.tutorId));
   let queue = await Queue.findOne({
     where: { poloId: polo.id, role: "tutoria" },
     include: [{ model: User, as: "users", attributes: ["id", "name"] }]
@@ -126,7 +142,9 @@ const enrollLeadCore = async (lead: Lead, actorId: number, input: EnrollInput) =
     if (!tutor) warnings.push("O polo não tem tutor cadastrado: a conversa ficou aguardando na fila de tutoria.");
   }
 
-  const won = await LeadStage.findOne({ where: { type: "won" }, order: [["position", "ASC"]] });
+  // the won column of the lead's funnel
+  const { firstStageOfType } = await import("./Pipelines");
+  const won = await firstStageOfType(lead.pipelineId, "won");
   if (!won) throw new AppError("ERR_STAGE_NOT_FOUND", 400);
 
   const { contact, whatsapp: salesConn } = await resolveLeadTarget(lead, actorId, input.whatsappId || null);
@@ -301,10 +319,11 @@ const enrollAdditional = async (lead: Lead, actorId: number, input: EnrollInput)
   // each course has its own registration number
   const rgm = rgmOf(input.rgm);
   if (rgm === lead.rgm) throw new AppError("Este é o RGM da primeira matrícula. A nova matrícula tem outro número.", 409);
-  if (await Student.findOne({ where: { rgm } })) throw new AppError("Já existe um aluno com este RGM.", 409);
-  if (await LeadEnrollment.findOne({ where: { rgm } })) throw new AppError("Este RGM já está em outra matrícula.", 409);
+  await assertRgmNew(rgm, input.limit, actorId);
   const polo = await Polo.findByPk(input.poloId);
   if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  assertPoloLimit(input.limit, polo.id);
+  if (input.tutorId && input.tutorId !== "auto") await assertTutorLimit(input.limit, polo.id, Number(input.tutorId));
   let queue = await Queue.findOne({ where: { poloId: polo.id, role: "tutoria" }, include: [{ model: User, as: "users", attributes: ["id", "name"] }] });
   if (!queue) {
     await syncPoloQueues(polo);
@@ -494,7 +513,7 @@ export interface EditOnboardingInput {
   poloId?: number | null;
 }
 
-export const editOnboarding = async (lead: Lead, actorId: number, input: EditOnboardingInput) => {
+export const editOnboarding = async (lead: Lead, actorId: number, input: EditOnboardingInput, limit: PoloLimit | null = null) => {
   if (lead.onboardingStatus === "none") throw new AppError("ERR_ONBOARDING_NOT_STARTED", 400);
   const notes: string[] = [];
 
@@ -505,6 +524,8 @@ export const editOnboarding = async (lead: Lead, actorId: number, input: EditOnb
     const poloId = changesPolo ? Number(input.poloId) : lead.poloId;
     const polo = poloId ? await Polo.findByPk(poloId) : null;
     if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+    if (changesPolo) assertPoloLimit(limit, polo.id);
+    if (input.tutorId && input.tutorId !== "auto") await assertTutorLimit(limit, polo.id, Number(input.tutorId));
     let queue = await Queue.findOne({ where: { poloId: polo.id, role: "tutoria" } });
     if (!queue) {
       await syncPoloQueues(polo);

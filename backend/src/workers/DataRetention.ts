@@ -42,17 +42,24 @@ export const RULES: Rule[] = [
 ];
 
 const BATCH = 2000;
-const MAX_BATCHES = 25;
+// each table is trimmed until it is done, within a time limit (a campaign day can leave far more than one batch round): what is left is
+// told in the log and tried again in the next run
+const TABLE_BUDGET_MS = Number(process.env.RETENTION_TABLE_MS) || 15 * 60000;
 
-export const prune = async (rule: Rule): Promise<number> => {
+export const prune = async (rule: Rule, budgetMs = TABLE_BUDGET_MS): Promise<number> => {
   const where = rule.where.replace("{days}", String(Math.max(1, Math.round(rule.days))));
+  const until = Date.now() + budgetMs;
   let total = 0;
-  for (let i = 0; i < MAX_BATCHES; i += 1) {
+  for (;;) {
     // eslint-disable-next-line no-await-in-loop
     const [, meta]: any = await sequelize.query(`DELETE FROM "${rule.table}" WHERE id IN (SELECT id FROM "${rule.table}" WHERE ${where} LIMIT ${BATCH})`, { type: QueryTypes.RAW });
     const n = Number(meta?.rowCount ?? 0);
     total += n;
     if (n < BATCH) break;
+    if (Date.now() > until) {
+      logger.warn(`Data retention ${rule.table}: o tempo da limpeza acabou com linhas ainda por apagar; continua na próxima rodada`);
+      break;
+    }
     // eslint-disable-next-line no-await-in-loop
     await new Promise(resolve => setTimeout(resolve, 200));
   }
@@ -76,6 +83,10 @@ export const runRetention = async (): Promise<{ trimmed: Record<string, number>;
 };
 
 const tick = async (): Promise<void> => {
+  // the PDFs of the slips past V + N (ESP-021, G-02): on every run, not only at night (a day late would keep the payer's data a day more)
+  await import("../services/BilletServices/Purge")
+    .then(m => m.purgeExpiredBilletPdfs())
+    .catch(err => logger.warn(`Retenção dos PDFs de boleto falhou: ${err}`));
   try {
     // once a day, in the small hours of the company's time zone (not the server's clock); the date is saved only once it worked, so a
     // failure is tried again in the next half hour and a restart does not run it twice

@@ -33,7 +33,8 @@ const start = (userId) => {
   clearInterval(shared.timer);
   shared.timer = setInterval(() => { if (document.visibilityState === "visible") loadShared(); }, 2 * 60 * 1000);
   window.addEventListener("tasks:changed", loadShared);
-  window.addEventListener("focus", loadShared);
+  // coming back to the tab reads again, but at most once a minute (switching windows back and forth asked 3 times each time)
+  window.addEventListener("focus", () => { if (Date.now() - (shared.focusAt || 0) >= 60000) { shared.focusAt = Date.now(); loadShared(); } });
   if (!shared.socket) {
     shared.socket = openSocket();
     // a task of mine changed somewhere (given to me, closed by the system, moved by the sweep)

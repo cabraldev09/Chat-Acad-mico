@@ -12,6 +12,10 @@ const card = { border: "1px solid var(--line-strong)", borderRadius: 12, backgro
 
 // where each item is fixed: the button goes straight there
 const FIX = {
+  company: ["/implantacao", "Abrir o assistente de implantação"],
+  polos: ["/implantacao", "Cadastrar os polos"],
+  team: ["/implantacao", "Convidar a equipe"],
+  connections: ["/connections", "Abrir Conexões"],
   ai: ["/ai-agents?abrir=chave", "Cadastrar a chave"],
   numbers: ["/connections", "Abrir Conexões"],
   webhook: ["/connections", "Corrigir a chave secreta"],

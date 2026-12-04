@@ -15,6 +15,7 @@ import { ConversationsOverview } from "../Reports";
 import { Team, Alerts, OpenbotInsights, Detail, ConfigPanel, PoloBoard, supervisorPeriod } from "../CommercialCenter";
 import { Leads, mins } from "../CommercialCenter/ProcessTab";
 import Sends from "./Sends";
+import WinLoss from "./WinLoss";
 import { TeamReadingCoaching } from "../../components/analytics/ReadingCoaching";
 import { appTz } from "../../utils/appTime";
 
@@ -532,11 +533,12 @@ export const Tutoring = ({ params }) => {
 
 // Estatísticas: one page with the tabs of the management (the tab comes in ?aba=, so the hub bar and a link open the right one). A tab
 // already opened stays mounted when the person moves to another one, so going back is instant and nothing blinks.
-const TABS = ["geral", "consultores", "polos", "treinamento", "disparos"];
-const TITLES = { geral: "Estatísticas", consultores: "Estatísticas: consultores", polos: "Estatísticas: polos e metas", treinamento: "Estatísticas: treinamento", disparos: "Estatísticas: disparos" };
+const TABS = ["geral", "consultores", "funil", "polos", "treinamento", "disparos"];
+const TITLES = { geral: "Estatísticas", consultores: "Estatísticas: consultores", funil: "Estatísticas: funil", polos: "Estatísticas: polos e metas", treinamento: "Estatísticas: treinamento", disparos: "Estatísticas: disparos" };
 const LEADS = {
   geral: "O resultado do período, o que acontece agora, as metas dos polos, o atendimento e o comercial.",
   consultores: "Cada consultor no período: conversas, matrículas, resposta, o processo e o que cada um vende.",
+  funil: "Win-Loss por etapa: quantos leads entram, avançam e se perdem em cada etapa do funil, e quanto tempo ficam nela.",
   polos: "As metas do semestre, os números de cada polo e os horários e metas diárias da equipe.",
   treinamento: "Como cada consultor atende, pela leitura das conversas do WhatsApp, e o que a revisão diária da IA encontrou repetindo.",
   disparos: "Os pedidos de liberação de disparos e o que cada pessoa enviou e gastou com a Meta e a IA no período.",
@@ -562,7 +564,7 @@ export default function Statistics() {
   if (tutor) return <Redirect to="/estatisticas/tutoria" />;
   // a consultant has their own place (Meu desempenho); the statistics of the team are the management's
   if (!manager) return <Redirect to="/meu-desempenho" />;
-  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <><ProcessByConsultant params={params} /><TeamReadingCoaching params={params} /><Training params={params} /></>, disparos: <Sends params={params} /> };
+  const view = { geral: <Overview params={params} period={period} />, consultores: <Consultants params={params} />, funil: <WinLoss params={params} />, polos: <PolosAndGoals params={params} period={period} />, treinamento: <><ProcessByConsultant params={params} /><TeamReadingCoaching params={params} /><Training params={params} /></>, disparos: <Sends params={params} /> };
   return (
     <div className={`${c.page} dash-scope gv-plain`}>
       <StatsHubBar />

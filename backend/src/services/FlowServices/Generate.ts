@@ -1,3 +1,4 @@
+import { institutionName } from "../../helpers/Institution";
 import axios from "axios";
 
 import AppError from "../../errors/AppError";
@@ -15,7 +16,7 @@ import { autoLayout } from "./Templates";
 const ANTHROPIC_URL = () => process.env.ANTHROPIC_API_URL || "https://api.anthropic.com";
 const DEFAULT_MODEL = "claude-sonnet-5-5";
 
-const SYSTEM = `Você desenha fluxos de atendimento por WhatsApp para uma instituição de ensino superior (Cruzeiro do Sul Virtual). Responda APENAS com um JSON, sem texto antes ou depois.
+const SYSTEM_TEXT = `Você desenha fluxos de atendimento por WhatsApp para uma instituição de ensino superior (__INSTITUICAO__). Responda APENAS com um JSON, sem texto antes ou depois.
 
 Formato:
 {"name": "nome curto do fluxo", "entry": {"type": "first_message" | "keyword" | "any", "keywords": ["palavra"]}, "nodes": [...], "edges": [...]}
@@ -38,6 +39,8 @@ Blocos (campo "type"); todo bloco tem "key" único (texto curto sem espaços):
 Ligações: {"from": "key", "to": "key", "option"?: "texto da opção, da condição ou do ramo, ou 'senão' / 'outra resposta'"}. Todo bloco que não encerra precisa de ligação de saída; em buttons, condition e random cada opção precisa da sua ligação.
 
 Regras: textos em português do Brasil, curtos e simpáticos, sem prometer valores, bolsas ou mensalidade fixa. Use buttons sempre que a pessoa escolher entre poucas opções. Antes de passar para uma pessoa, colete o necessário e use crm/send_to_crm quando houver interesse em matrícula. Não passe de 20 blocos.`;
+// the name of the institution of the installation (Configurações → Geral), read when the flow is drawn
+const SYSTEM = (): string => SYSTEM_TEXT.replace("__INSTITUICAO__", institutionName());
 
 const idLike = (s: string) => String(s || "").replace(/[^\w-]/g, "").slice(0, 40) || "n";
 
@@ -166,7 +169,7 @@ export const generateFlow = async (description: string): Promise<{ name: string;
   try {
     ({ data } = await axios.post(
       `${ANTHROPIC_URL()}/v1/messages`,
-      { model, max_tokens: 4000, system: SYSTEM, messages: [{ role: "user", content: `${context}\n\nDescrição do fluxo:\n${String(description).slice(0, 3000)}` }] },
+      { model, max_tokens: 4000, system: SYSTEM(), messages: [{ role: "user", content: `${context}\n\nDescrição do fluxo:\n${String(description).slice(0, 3000)}` }] },
       { headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" }, timeout: 90000 }
     ));
   } catch (err) {
