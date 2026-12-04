@@ -41,6 +41,12 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
    e-mail e situação. **O CPF nunca sai do navegador e nenhum arquivo é enviado** (`POST /billets/cycles/:mes/:polo/statuses`, só
    `application/json`; arquivo = 415). O formato exato (corpo, respostas e erros) está em
    `Shared/tecnologia/contrato_importacao_boletos.md`, combinado com o leitor da tela.
+   - O leitor é `frontend/src/pages/Billets/siaaRelacao.js`. Ele aceita `.xlsx`, `.xlsm` (só os valores, nunca a macro) e HTML salvo como `.xls`, e reconhece o tipo
+     pelo conteúdo. O polo e o semestre vêm do título; título e cabeçalho são procurados nas 10 primeiras linhas; a linha `Total` é obrigatória. O CPF serve só para
+     avisar, pelas linhas, o mesmo aluno com 2 RGMs. Os avisos trazem só o número da linha.
+   - **Várias planilhas de uma vez** (cartão "Relações do SIAA dos polos marcados"): cada planilha acha o seu polo pelo título. Só os polos marcados são enviados,
+     um JSON por polo. Não entram, e aparecem com aviso: planilha de polo que não é do cliente (o aviso não diz qual), duas planilhas do mesmo polo (uma cópia
+     idêntica é descartada), outro semestre, polo já importado, 0 alunos, polo sem código e polo não marcado. A coordenação vê os polos e as marcas, sem importar.
    - O servidor confere tudo de novo e recusa a relação **inteira** (nada é gravado) quando: há chave fora da lista (ex.: `cpf`),
      o polo não tem código SIAA, o polo não está marcado no mês, o código da planilha é de outro polo, o semestre não é o do ciclo
      (meses 01–06 = `aaaa/1`, 07–12 = `aaaa/2`), falta o SHA-256, ou

@@ -158,6 +158,15 @@ jobs:
           # não repete deixa evidência. O repositório é público e artefatos podem ser baixados por qualquer conta do GitHub; ficam 3 dias.
           E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: node scripts/${{ matrix.script }}
+      # a relação do SIAA lida pelo LEITOR DA TELA (frontend/src/pages/Billets/siaaRelacao.js) e enviada ao servidor de verdade: 8 polos, 3 marcados,
+      # polo de outro cliente, repetida e outro semestre (planilhas fictícias do QA); precisa do frontend instalado só para o pacote xlsx
+      - name: Relação do SIAA com o leitor da tela (8 polos, 3 marcados)
+        if: matrix.script == 'billets-e2e.js'
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: |
+          (cd frontend && npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts)
+          cd backend && node scripts/billets-relation-e2e.js
       # dois processos de verdade (APP_ROLE=api e APP_ROLE=whatsapp) no mesmo banco, com o provedor de teste: roda junto da suíte mais curta
       - name: Separação dos contêineres api e whatsapp (dois processos)
         if: matrix.script == 'queue-e2e.js'

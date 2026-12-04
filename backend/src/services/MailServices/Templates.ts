@@ -151,6 +151,18 @@ export const staffWelcomeMail = (name: string, roleLabel: string, email: string,
     reason: "Você recebeu este e-mail porque uma conta foi criada com o seu endereço."
   });
 
+// a person invited to the team (setup assistant, Equipe): the single-use link to create the password
+export const staffInviteMail = (name: string, roleLabel: string, link: string, days: number): MailBody =>
+  build(`Convite para a equipe ${ofBrand()}`, {
+    preheader: "Crie a sua senha para entrar no sistema.",
+    area: "Chat Acadêmico",
+    title: "Você foi convidado para a equipe",
+    name,
+    paragraphs: [`Você foi convidado para o Chat Acadêmico, o sistema de atendimento e acompanhamento ${ofBrand()}, como **${roleLabel}**.`, `Crie a sua senha pelo link abaixo. Ele vale por **${days} dias** e só pode ser usado uma vez.`],
+    button: { label: "Criar a minha senha", link },
+    reason: "Você recebeu este e-mail porque a administração cadastrou você na equipe. Se não esperava este convite, ignore esta mensagem."
+  });
+
 // ESP-021: a batch of slips waits for the approver. Only the polo, the month, how many students and the total: no name, no PDF.
 export const billetApprovalMail = (name: string, polo: string, month: string, students: number, total: string, link: string): MailBody =>
   build(`Lote de boletos do polo ${polo} (${month}) aguardando aprovação`, {
@@ -310,6 +322,7 @@ export const MAIL_CATALOG: MailTemplateInfo[] = [
   { key: "password-reset", title: "Redefinir a senha", audience: "Equipe", trigger: "Quando a pessoa pede “Esqueci minha senha” na tela de entrada.", automatic: true, build: () => resetPasswordMail("Maria Souza", SAMPLE_LINK, 30) },
   { key: "password-changed", title: "Senha alterada", audience: "Equipe", trigger: "Logo depois que a pessoa cria a nova senha pelo link do e-mail.", automatic: true, build: () => passwordChangedMail("Maria Souza", SAMPLE_LINK) },
   { key: "staff-welcome", title: "Boas-vindas à equipe", audience: "Equipe", trigger: "Quando um administrador cria uma conta nova com e-mail.", automatic: true, build: () => staffWelcomeMail("Maria Souza", "Consultor", "maria.souza@exemplo.edu.br", SAMPLE_LINK) },
+  { key: "staff-invite", title: "Convite para a equipe", audience: "Equipe", trigger: "Quando a administração convida uma pessoa (assistente de implantação ou Equipe).", automatic: true, build: () => staffInviteMail("Maria Souza", "Consultor", "https://exemplo.com/redefinir-senha/abc", 7) },
   { key: "student-invite", title: "Convite do Portal do Aluno", audience: "Aluno", trigger: "Quando a equipe envia o convite pela tela Alunos do portal.", automatic: true, build: () => studentLinkMail("invite", "João Pereira", SAMPLE_LINK, "7 dias") },
   { key: "student-reset", title: "Nova senha do Portal do Aluno", audience: "Aluno", trigger: "Quando o aluno pede a recuperação da senha no portal, ou a equipe reenvia o acesso.", automatic: true, build: () => studentLinkMail("reset", "João Pereira", SAMPLE_LINK, "1 hora") },
   { key: "student-activated", title: "Acesso do aluno ativado", audience: "Aluno", trigger: "Quando o aluno cria a senha pelo convite.", automatic: true, build: () => studentActivatedMail("João Pereira", "44868774", SAMPLE_LINK) },
