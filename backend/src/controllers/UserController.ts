@@ -143,7 +143,8 @@ export const remove = async (
   // the administration removes anyone; the coordination removes the team, never an administrator
   await assertMayManage(req, {}, await User.findByPk(userId));
 
-  await DeleteUserService(userId);
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  await DeleteUserService(userId, actor?.email || "");
 
   const io = getIO();
   io.emit("user", {

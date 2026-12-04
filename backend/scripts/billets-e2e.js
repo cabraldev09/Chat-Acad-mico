@@ -539,6 +539,37 @@ let backend;
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
     });
 
+    await test("G-01: administrador que não aprova não apaga nem convida aprovador; a conta do aprovador só sai por convite, com o link no e-mail dele", async () => {
+      const ids = () => psql(DB, `SELECT COUNT(*) FROM "Users" WHERE LOWER(email) = 'dono2@x.com'`);
+      // the approver who has no account yet: the administrator cannot invite (no account, no link)
+      let r = await http.post("/invites", { name: "Dono Dois", email: "dono2@x.com", role: "admin" }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT" && !r.data.link && ids() === "0", `admin invites: ${show(r)}`);
+      // another approver: never with a password typed by someone else
+      r = await http.post("/users", { name: "Dono Dois", email: "dono2@x.com", password: "senha123", role: "admin", profile: "admin" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE" && ids() === "0", `approver creates with a password: ${show(r)}`);
+      // by invite: the link goes only to the e-mail of the approver, never on the screen
+      const before = smtp.inbox.length;
+      r = await http.post("/invites", { name: "Dono Dois", email: "dono2@x.com", role: "admin" }, as(dono));
+      assert(r.status === 201 && !("link" in r.data) && r.data.mailed === true && ids() === "1", `approver invites: ${show(r)}`);
+      const dono2 = r.data.userId;
+      await waitFor(() => smtp.inbox.slice(before).some(m => /^To: .*dono2@x\.com/mi.test(m)), 15000, "the invite e-mail");
+      r = await http.post(`/invites/${dono2}/resend`, {}, as(admin));
+      assert(r.status === 403 && !r.data.link, `admin resends: ${show(r)}`);
+      r = await http.post(`/invites/${dono2}/resend`, {}, as(dono));
+      assert(r.status === 200 && !("link" in r.data), `approver resends: ${show(r)}`);
+      // the password and the e-mail of an approver: only the person
+      r = await http.put(`/users/${dono2}`, { password: "outrasenha1" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_OWN_ACCESS", `approver sets the other's password: ${show(r)}`);
+      // deleting: never by an administrator who does not approve; an approver may
+      r = await http.delete(`/users/${dono2}`, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_ACCOUNT" && ids() === "1", `admin deletes: ${show(r)}`);
+      r = await http.delete(`/users/${dono2}`, as(dono));
+      assert(r.status === 200 && ids() === "0", `approver deletes: ${show(r)}`);
+      // the batch approved before by the other approver is still approved (the two-person approval is untouched)
+      const st = (await http.get(`/billets/batches/${batchId}`, as(admin))).data.status;
+      assert(["aprovado", "enviando", "concluido"].includes(st), `the approved batch changed: ${st}`);
+    });
+
     console.log("\n3A e 3C: modelos");
     await test("modelos dos boletos: sem número oficial nada é salvo; criar modelo na Meta é só do administrador", async () => {
       let r = await http.put("/billet-settings/templates", { templates: { mensal: "boleto_mensalidade_v1" } }, as(admin));

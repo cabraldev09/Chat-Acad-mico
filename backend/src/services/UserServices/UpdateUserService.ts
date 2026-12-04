@@ -1,5 +1,5 @@
 import Whatsapp from "../../models/Whatsapp";
-import { assertApproverAccount } from "../BilletServices/Settings";
+import { assertApproverAccount, isApproverEmail } from "../BilletServices/Settings";
 import { MIN_PASSWORD } from "../../helpers/Passwords";
 import { joinRelationshipQueue, leaveRelationshipQueue } from "../RelationshipServices/Relationship";
 import * as Yup from "yup";
@@ -80,6 +80,12 @@ const UpdateUserService = async ({
   // change its password or e-mail would approve its own batches through it
   assertApproverAccount(user.email, actorEmail);
   if (cleanEmail !== undefined) assertApproverAccount(cleanEmail, actorEmail);
+  // G-01: the password and the e-mail of an approver are changed only by the person (or by "Esqueci minha senha", to that e-mail): another
+  // approver who set them would sign in as the second approver of its own batch
+  const own = String(actorEmail || "").trim().toLowerCase() === String(user.email || "").trim().toLowerCase();
+  if (actorEmail !== undefined && isApproverEmail(user.email) && !own && (password !== undefined || (cleanEmail !== undefined && cleanEmail !== String(user.email).toLowerCase()))) {
+    throw new AppError("ERR_BILLET_APPROVER_OWN_ACCESS", 403);
+  }
   if (cleanEmail && cleanEmail !== String(user.email).toLowerCase()) {
     const taken = await User.findOne({ where: where(fn("LOWER", col("email")), cleanEmail), attributes: ["id"] });
     if (taken && taken.id !== user.id) throw new AppError("ERR_USER_EMAIL_EXISTS", 409);
