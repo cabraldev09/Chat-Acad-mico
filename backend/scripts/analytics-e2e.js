@@ -1620,6 +1620,26 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       ex(await http.post("/students", { rgm: "F3NEW1", name: "Aluno de fora", poloId: Number(pB) }, as(cA)), "create a student in polo B");
       assert((await http.post("/students", { rgm: "F3NEW2", name: "Aluno do A", poloId: Number(pA) }, as(cA))).status === 201, "coordination A cannot create a student in its polo");
       assert((await http.get("/students", as(tutor))).status === 200 && (await http.get("/students", as(joao))).status === 403, "tutor/consultant regression");
+      // N-2 (LGPD): a RGM or e-mail of a student the coordination does not see gets the generic words of the import preview, never
+      // "Já existe um aluno com este RGM/e-mail"; one it sees keeps the precise 409; the administration is unchanged
+      {
+        const rgmOf = id => sql(`SELECT rgm FROM Students WHERE id=${id}`), mailOf = id => sql(`SELECT email FROM Students WHERE id=${id}`);
+        const outside = "Fora dos seus polos: só a administração altera este aluno";
+        for (const id of [stB, stN]) {
+          for (const body of [{ rgm: rgmOf(id), name: "Sondagem" }, { rgm: `N2X${id}`, name: "Sondagem", email: mailOf(id) }, { rgm: ` ${rgmOf(id)} `, name: "Sondagem", email: mailOf(id).toUpperCase() }]) {
+            const r = await http.post("/students", { ...body, poloId: Number(pA) }, as(cA));
+            assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+          }
+        }
+        const pe = await http.put(`/students/${stA}`, { email: mailOf(stB) }, as(cA));
+        assert(pe.status === 403 && pe.data.error === outside, `N-2 PUT e-mail of polo B: ${pe.status} ${JSON.stringify(pe.data)}`);
+        assert(sql(`SELECT email FROM Students WHERE id=${stA}`) === "stuf3a@exemplo.com", "N-2: the e-mail changed");
+        const own = await http.post("/students", { rgm: rgmOf(stA), name: "Repetido", poloId: Number(pA) }, as(cA));
+        assert(own.status === 409 && /Já existe um aluno com este RGM/.test(own.data.error), `N-2 own polo keeps the 409: ${own.status} ${JSON.stringify(own.data)}`);
+        const adm = await http.post("/students", { rgm: rgmOf(stB), name: "Repetido" }, as(admin));
+        assert(adm.status === 409 && /Já existe um aluno com este RGM/.test(adm.data.error), `N-2 administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name='Sondagem'`) === "0", "N-2: a probe created a student");
+      }
 
       // ---- connections
       const mkConn = (name, owner) => Number(sql(`INSERT INTO Whatsapps (name, status, channel, ownerId, qrcode, isDefault, createdAt, updatedAt) VALUES ('${name}', 'QRCODE', 'whatsapp', ${owner || "NULL"}, 'QR-SEGREDO-${name.replace(/\W/g, "")}', false, NOW(), NOW()) RETURNING id`).split("\n")[0]);

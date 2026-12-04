@@ -3,7 +3,7 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import { BlockedConnection, blockedNotice, isMetaWebhookPath, makeMetaWebhookGuard, markConnectionFailure, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
+import { BlockedConnection, blockedDedupeKey, blockedNotice, isMetaWebhookPath, makeMetaWebhookGuard, markConnectionFailure, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
 import { redactUrl } from "../../src/helpers/Redact";
 
 // Segurança G-05: /webhooks/meta is guarded BEFORE its body (up to 5 MB) is read
@@ -136,6 +136,16 @@ describe("guarda do webhook da Meta (G-05)", () => {
       { key: "4", name: "Polo 4", addresses: 2 },
       { key: "4", name: "Polo 4", addresses: 3 }
     ]);
+  });
+  it("o aviso é um por conexão por dia da empresa (fuso dela, não UTC)", () => {
+    // 22 h em Brasília de 04/12 já é 05/12 em UTC: continua o dia 04 (antes virava às 21 h)
+    expect(blockedDedupeKey("7", new Date("2026-12-05T01:00:00Z"), "America/Sao_Paulo")).toBe("meta-secret:7:2026-12-04");
+    expect(blockedDedupeKey("7", new Date("2026-12-05T03:00:00Z"), "America/Sao_Paulo")).toBe("meta-secret:7:2026-12-05");
+    expect(blockedDedupeKey("app", new Date("2026-12-05T01:00:00Z"), "America/Manaus")).toBe("meta-secret:app:2026-12-04");
+    expect(blockedDedupeKey("7", new Date("2026-12-05T01:00:00Z"), "UTC")).toBe("meta-secret:7:2026-12-05");
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../../src/middleware/metaWebhookGuard.ts"), "utf8");
+    expect(src).toMatch(/dedupeKey: blockedDedupeKey\(connection\.key, new Date\(\), getAppTz\(\)\)/);
+    expect(src).not.toMatch(/toISOString\(\)\.slice\(0, 10\)/);
   });
   it("W-3c: um erro nosso (5xx) conta só no caminho dele, não no endereço; e o verify token errado conta no endereço", async () => {
     const { app, blocked } = appOf({ rateMax: 100000, failMax: 3 });
