@@ -58,11 +58,15 @@ const useStyles = makeStyles(theme => ({
   ask: {
     display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", margin: "8px 12px", padding: "10px 12px", borderRadius: 12,
     background: theme.palette.type === "dark" ? "rgba(245,158,11,.10)" : "#fffbeb", border: "1px solid rgba(245,158,11,.35)", borderLeft: "4px solid #f59e0b",
-    [theme.breakpoints.down("xs")]: { margin: "6px 8px", gap: 10 }
+    // on the phone one compact row (the question and the two buttons): the conversation keeps the height of the screen
+    [theme.breakpoints.down("xs")]: { margin: "6px 8px", gap: 8, padding: "6px 8px", flexWrap: "nowrap" }
   },
-  askIcon: { width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none", color: "#b45309", background: "rgba(245,158,11,.18)" },
-  askText: { flex: "1 1 220px", minWidth: 0, display: "grid", gap: 2, "& b": { fontSize: 13.5, color: "var(--text-1, #0f172a)" }, "& span": { fontSize: 12.5, color: "var(--text-2, #475569)" } },
-  askActions: { display: "flex", gap: 8, flex: "none", [theme.breakpoints.down("xs")]: { flex: "1 1 100%", "& > *": { flex: 1 } } },
+  askIcon: { width: 32, height: 32, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none", color: "#b45309", background: "rgba(245,158,11,.18)", [theme.breakpoints.down("xs")]: { display: "none" } },
+  askText: {
+    flex: "1 1 220px", minWidth: 0, display: "grid", gap: 2, "& b": { fontSize: 13.5, color: "var(--text-1, #0f172a)" }, "& span": { fontSize: 12.5, color: "var(--text-2, #475569)" },
+    [theme.breakpoints.down("xs")]: { flex: "1 1 auto", "& b": { fontSize: 12.5, lineHeight: 1.25 }, "& span": { display: "none" } }
+  },
+  askActions: { display: "flex", gap: 8, flex: "none", [theme.breakpoints.down("xs")]: { gap: 6, "& > *": { padding: "0 10px" } } },
   askButton: { height: 32, borderRadius: 8, textTransform: "none", fontWeight: 600, fontSize: 13, padding: "0 14px", boxShadow: "none", "&:hover": { boxShadow: "none" } }
 }));
 

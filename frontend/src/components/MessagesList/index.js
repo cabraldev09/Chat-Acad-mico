@@ -254,6 +254,7 @@ const useStyles = makeStyles((theme) => {
     mediaBubble: {
       padding: 3,
       width: 336,
+      maxWidth: "100%",
       boxSizing: "border-box",
       "& > $sender, & > $forwarded": { margin: "2px 6px 3px" },
       "& > $quote": { margin: "0 0 3px" },
@@ -268,7 +269,8 @@ const useStyles = makeStyles((theme) => {
     ackRead: { fontSize: 16, color: c.tick },
     media: { margin: "-2px -3px 4px -4px", position: "relative", borderRadius: 6, overflow: "hidden", lineHeight: 0 },
     videoBox: { position: "relative", width: "100%", borderRadius: 6, overflow: "hidden", background: "#000", cursor: "pointer" },
-    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block", background: "#000" },
+    // a vertical or very wide video is shown whole (black around it), never cropped
+    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" },
     videoPlay: {
       position: "absolute", left: "50%", top: "50%", width: 52, height: 52, margin: "-26px 0 0 -26px", borderRadius: "50%", border: 0, padding: 0,
       display: "grid", placeItems: "center", color: "#fff", background: "rgba(11,20,26,.55)", cursor: "pointer", zIndex: 1,

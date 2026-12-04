@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, Megaphone, Users } from "lucide-react";
 
 import { wa } from "../chat/chatTheme";
 import { stamp } from "../TicketListItem";
+import BrandLoader from "../BrandLoader";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -57,7 +58,7 @@ const CommunitiesList = ({ communities }) => {
   const { ticketId } = useParams();
   const [open, setOpen] = useState({});
 
-  if (!communities) return <div className={classes.empty}>Carregando...</div>;
+  if (!communities) return <BrandLoader size={28} />;
   if (communities.length === 0) {
     return (
       <div className={classes.empty}>

@@ -33,12 +33,22 @@ const useStyles = makeStyles(theme => ({
 // the conversation, a refresh) takes its final size at once and the conversation does not move.
 const ratios = new Map();
 const keyOf = (url) => String(url || "").split("?")[0];
-// like WhatsApp: very tall or very wide pictures are cropped in the bubble (the full one opens in the gallery)
+// the box of the bubble keeps a proportion between 3:4 and 1.9:1; a picture taller or wider than that (a phone screenshot, a banner)
+// is shown whole inside the box ("contain"), never cropped: what matters in it (a slip, a document) stays readable
 const clampRatio = (r) => Math.min(1.9, Math.max(0.75, r));
+const real = new Map();
 export const imageRatio = (url) => ratios.get(keyOf(url));
 export const rememberRatio = (url, w, h) => {
-	if (w > 0 && h > 0) ratios.set(keyOf(url), clampRatio(w / h));
+	if (w > 0 && h > 0) {
+		ratios.set(keyOf(url), clampRatio(w / h));
+		real.set(keyOf(url), w / h);
+	}
 	return ratios.get(keyOf(url));
+};
+// true when the picture does not fit the box's proportion (it is drawn whole, with the box's background around it)
+export const outOfBox = (url) => {
+	const r = real.get(keyOf(url));
+	return r !== undefined && Math.abs(r - clampRatio(r)) > 0.01;
 };
 
 // A picture in a bubble: it fills the bubble edge to edge and keeps its space while it loads (4:3 until the real size is known)
@@ -62,7 +72,7 @@ export const BubbleImage = ({ url, onOpen, overlay, alt = "imagem" }) => {
 			) : (
 				<img
 					className={classes.img}
-					style={{ opacity: loaded ? 1 : 0 }}
+					style={{ opacity: loaded ? 1 : 0, objectFit: loaded && outOfBox(url) ? "contain" : "cover" }}
 					src={url}
 					loading="lazy"
 					decoding="async"

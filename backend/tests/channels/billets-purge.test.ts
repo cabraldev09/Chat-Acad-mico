@@ -15,6 +15,7 @@ vi.mock("../../src/database", () => ({ default: { query: vi.fn(), getDialect: ()
 vi.mock("../../src/models/Billet", () => ({ default: { findAll: vi.fn(async () => [{ filePath: "1/2027-01/5.pdf" }]), update: vi.fn() } }));
 
 import { CAP_DAYS, DUE_SQL, ORPHAN_MIN_AGE_MS, QR_COPY_MIN_AGE_MS, eraseOrphans, eraseStaleQrCopies } from "../../src/services/BilletServices/Purge";
+import { SETTLE_TUTOR_COPY_SQL } from "../../src/services/BilletServices/TutorCopySql";
 
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, "../..", p), "utf8");
 const flat = DUE_SQL.replace(/\s+/g, " ");
@@ -120,5 +121,14 @@ describe("apagar para mim: uma tentativa por momento, também com 2 processos", 
     expect(body.replace(/\s+/g, " ")).toMatch(/WHERE id = :id AND "providerMsgId" IS NOT NULL AND "tutorCopyRemovedAt" IS NULL AND NOT jsonb_exists\(COALESCE\("tutorCopyTries", '\{\}'::jsonb\), CAST\(:moment AS text\)\) RETURNING id/);
     expect(body).toMatch(/if \(!claimed\.length\) return;/);
     expect(body).not.toMatch(/if \(tries\[moment\]\) return;/);
+  });
+  it("N-b: o resultado (ok/erro) entra na marca do banco, sem regravar o objeto lido antes", () => {
+    const q = read("src/services/BilletServices/QrQueue.ts");
+    const body = q.slice(q.indexOf("export const removeTutorCopy"), q.indexOf("// ---- the signals from the conversations"));
+    expect(body).not.toMatch(/tutorCopyTries: \{/);
+    expect(body).not.toMatch(/fresh\.update\(/);
+    expect(body).toMatch(/settleTutorCopy\(row\.id, moment, "ok"\)/);
+    expect(body).toMatch(/settleTutorCopy\(row\.id, moment, "erro", /);
+    expect(SETTLE_TUTOR_COPY_SQL.replace(/\s+/g, " ")).toMatch(/SET "tutorCopyTries" = COALESCE\("tutorCopyTries", '\{\}'::jsonb\) \|\| jsonb_build_object\(CAST\(:moment AS text\), CAST\(:result AS text\)\)/);
   });
 });

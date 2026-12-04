@@ -72,12 +72,16 @@ export const isSealed = (value: unknown): boolean => typeof value === "string" &
 // keys of a setting that hold a credential (AI keys, e-mail password, Efí, Meta, Resend, tokens) or the login of an account
 const SECRET_KEY = /(key|secret|token|pass|password|credential|client_id)/i;
 const SECRET_KEYS = new Set(["mail_user"]);
+// the e-mail of the system (server, port, provider, sender, forward): it carries the links of "Esqueci minha senha" and the invites of the
+// approvers of the slips, so it is changed only on its own screen, and only by an approver when there are approvers (G-01, R-1). The
+// catalog never exports, creates or changes any of it (Segurança R-3: an import could create mail_host where it was not saved).
+const MAIL_KEY = /^mail_/i;
 // the state of a routine (counters, last run, "already seeded" marks): belongs to the database that ran it, not to the catalog
 const STATE_KEY = /(_day|_last|_last_run|_last_stop|_count|_used|_used_at|_usage|_seeded|_seen|_v\d+|_version)$/i;
 // ids of people or connections that do not exist in the other database
 const LOCAL_KEYS = new Set(["crm_owner_ids", "tutoria_whatsapp_id", "crm_rr_last"]);
 
-export const isSecretSettingKey = (key: string): boolean => SECRET_KEY.test(key) || SECRET_KEYS.has(key);
+export const isSecretSettingKey = (key: string): boolean => SECRET_KEY.test(key) || SECRET_KEYS.has(key) || MAIL_KEY.test(key);
 
 export type SettingVerdict = "export" | "secret" | "state";
 export const settingVerdict = (key: string, value: unknown): SettingVerdict => {

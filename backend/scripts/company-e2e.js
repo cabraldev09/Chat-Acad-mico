@@ -339,7 +339,7 @@ let backend;
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
       assert((await http.get("/company", as(consultor))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(consultor))).status === 403, "a consultant changed the company");
       const pub = await http.get("/company/public");
-      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "name", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
       assert(pub.data.legacy === false && pub.data.mecRules === false, "a new installation is marked as the current operation, or with its educational content on");
     });
 
@@ -396,6 +396,44 @@ let backend;
       assert(!require("fs").existsSync(path.join(ROOT, "public", first)), "the replaced logo stayed on the disk");
       const removed = await http.delete("/company/logo", as(admin));
       assert(removed.status === 200 && removed.data.logo === "" && (await http.get("/company/logo")).status === 404, "the logo was not removed");
+    });
+
+    // ------------------------------------------------------------ the plan of the installation (resale, helpers/Plan)
+    console.log("\nPlano da instalação (revenda)");
+    backend.kill("SIGTERM");
+    await new Promise(r => backend.once("exit", r));
+    const users = Number(psql(DB, `SELECT COUNT(*) FROM "Users"`));
+    const polos = Number(psql(DB, `SELECT COUNT(*) FROM "Polos"`));
+    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PLANO: "Essencial", MAX_USUARIOS: String(users), MAX_POLOS: String(polos), MAX_OFICIAIS: "1", MODULOS: "campanhas", IA_TETO_DIARIO_USD: "2" }, stdio: ["ignore", "pipe", "pipe"] });
+    backend.stdout.on("data", d => (log += d));
+    backend.stderr.on("data", d => (log += d));
+    await waitFor(async () => (await axios.get(`${API}/health`, { validateStatus: () => true })).status === 200, 30000, "backend up with the plan");
+    const admin2 = (await http.post("/auth/login", { email: "admin@whaticket.com", password: "admin" })).data.token;
+    await test("the limits of the plan: no user, polo or official number past them; the error says it is the plan", async () => {
+      const inv = await http.post("/invites", { name: "Além do plano", email: "alem@x.com", role: "consultor", poloId: poloA }, as(admin2));
+      assert(inv.status === 403 && inv.data.error === "ERR_PLAN_USERS_LIMIT", `invite past the plan: ${inv.status} ${JSON.stringify(inv.data)}`);
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Users"`)) === users, "a user was created past the plan");
+      const polo = await http.post("/polos", { name: "Polo Extra", city: "Natal", state: "RN" }, as(admin2));
+      assert(polo.status === 403 && polo.data.error === "ERR_PLAN_POLOS_LIMIT", `polo past the plan: ${polo.status} ${JSON.stringify(polo.data)}`);
+      const imp = await http.post("/polos/import", { items: [{ name: "Polo Importado", city: "Natal", state: "RN" }] }, as(admin2));
+      assert(imp.status !== 200 || (imp.data.created === 0 && imp.data.errors === 1), `polo import past the plan: ${imp.status} ${JSON.stringify(imp.data).slice(0, 200)}`);
+      const wa = await http.post("/whatsapp", { name: "Oficial 2", channel: "whatsapp_cloud", isDefault: false, queueIds: [], config: JSON.stringify({ phoneNumberId: "1", accessToken: "x" }) }, as(admin2));
+      assert(wa.status === 403 && wa.data.error === "ERR_PLAN_OFFICIAL_LIMIT", `official number past the plan: ${wa.status} ${JSON.stringify(wa.data)}`);
+    });
+    await test("modules out of the plan answer 404 and are not offered; the core and the contracted ones work", async () => {
+      const pub = (await http.get("/company/public")).data;
+      assert(JSON.stringify(pub.modules) === JSON.stringify(["campanhas"]), `public modules: ${JSON.stringify(pub.modules)}`);
+      const off = await http.get("/billets", as(admin2));
+      assert(off.status === 404 && off.data.error === "ERR_PLAN_MODULE_OFF", `billets off: ${off.status}`);
+      assert((await http.get("/affiliate-portal/x")).status === 404, "a public page of a module out of the plan answered");
+      assert((await http.get("/campaigns", as(admin2))).status === 200, "a contracted module stopped");
+      assert((await http.get("/tickets", as(admin2))).status === 200, "the core stopped");
+    });
+    await test("Plano e uso: the administrator reads the plan and the use; nobody else", async () => {
+      const r = await http.get("/company/plan", as(admin2));
+      assert(r.status === 200 && r.data.plan === "Essencial" && r.data.usage.users.limit === users && r.data.usage.users.used === users && r.data.ai.resellerCapUsd === 2, `plan: ${JSON.stringify(r.data)}`);
+      assert(r.data.modules.find(m => m.key === "boletos").on === false && r.data.modules.find(m => m.key === "campanhas").on === true, "modules of the plan");
+      assert((await http.get("/company/plan", as(coord))).status === 403, "the coordination read the plan");
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);

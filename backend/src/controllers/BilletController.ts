@@ -23,6 +23,8 @@ import * as QrQueue from "../services/BilletServices/QrQueue";
 import * as QrSettings from "../services/BilletServices/QrSettings";
 import Message from "../models/Message";
 import { roleOf } from "../helpers/Roles";
+import { currentPlan } from "../helpers/InstallPlan";
+import { getIO } from "../libs/socket";
 
 // Área "Boletos" (ESP-021): the routes are in routes/billetRoutes.ts with their guards; here every id is checked against the polos the caller
 // reads (another polo = 404). Nothing here sends a message: a batch is only made, sent for approval and decided.
@@ -311,8 +313,12 @@ export const optIn = async (req: Request, res: Response): Promise<Response> => {
 export const settings = async (req: Request, res: Response): Promise<Response> => {
   const term = await OptIn.ensureDraftTerm();
   const switches = Object.fromEntries(await Promise.all(Settings.BILLET_SWITCHES.map(async k => [k, await Settings.switchOn(k)])));
+  const switchSources = Object.fromEntries(await Promise.all(Settings.BILLET_SWITCHES.map(async k => [k, await Settings.switchSource(k)])));
+  const plan = currentPlan();
   return res.json({
     switches,
+    switchSources,
+    plan: { id: plan.id, label: plan.label, known: plan.known },
     activeStatuses: await Settings.activeStatuses(),
     parseRules: await Settings.parseRules(),
     defaultParseRules: Settings.DEFAULT_PARSE_RULES,
@@ -333,6 +339,7 @@ export const settings = async (req: Request, res: Response): Promise<Response> =
 export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
   const body = req.body || {};
   const { setSetting } = await import("../helpers/AppSettings");
+  const areaBefore = await Settings.billetsOn();
   if (body.switches && typeof body.switches === "object") {
     for (const k of Settings.BILLET_SWITCHES) {
       if (typeof body.switches[k] !== "boolean") continue;
@@ -350,6 +357,10 @@ export const saveSettings = async (req: Request, res: Response): Promise<Respons
   if (body.activeStatuses !== undefined) await Settings.saveActiveStatuses(body.activeStatuses);
   if (body.parseRules !== undefined) await Settings.saveParseRules(body.parseRules);
   if (body.pdfRetentionDays !== undefined) await Settings.savePdfRetentionDays(body.pdfRetentionDays);
+  // the side menu of everyone logged in checks the area again (no data in the event: each one asks /billets/area with its own access)
+  if ((await Settings.billetsOn()) !== areaBefore) {
+    try { getIO().emit("billets", { action: "area" }); } catch (e) { /* no socket (a test): the menu checks again on the next load */ }
+  }
   return settings(req, res);
 };
 

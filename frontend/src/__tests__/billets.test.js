@@ -118,6 +118,55 @@ describe("tela Boletos", () => {
     await waitFor(() => expect(api.put).toHaveBeenCalledWith(expect.stringMatching(/^\/billets\/months\/[0-9-]+\/selection$/), { poloIds: [1] }));
   });
 
+  it("QA-B03: desmarcar um polo com lote em rascunho salva com aviso de sucesso e avisa que o rascunho fica parado", async () => {
+    const { toast } = await import("react-toastify");
+    const withDraft = { ...monthPolos, polos: [{ ...monthPolos.polos[0], selected: true, draftBatches: 1 }, monthPolos.polos[1]] };
+    api.get.mockImplementation((url) => (/^\/billets\/months\/[0-9-]+\/polos$/.test(url) ? Promise.resolve({ data: withDraft }) : routeGets({ admin: true, approver: false, coordination: false })(url)));
+    api.put.mockResolvedValue({ data: { ...withDraft, polos: [{ ...withDraft.polos[0], selected: false }, withDraft.polos[1]] } });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enviar o polo Polo Exemplo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar seleção" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Seleção salva."));
+    expect(toast.warn).toHaveBeenCalledWith(expect.stringMatching(/^Polo Exemplo: o polo saiu do envio; o rascunho do lote fica parado/));
+    await waitFor(() => expect(screen.getByText("rascunho de lote parado: o polo está fora do envio")).toBeTruthy());
+  });
+
+  it("QA-B03: marcar um polo só confirma o salvamento, sem aviso de rascunho", async () => {
+    const { toast } = await import("react-toastify");
+    api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
+    api.put.mockResolvedValue({ data: { ...monthPolos, polos: [{ ...monthPolos.polos[0], selected: true }, monthPolos.polos[1]] } });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enviar o polo Polo Exemplo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar seleção" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Seleção salva."));
+    expect(toast.warn).not.toHaveBeenCalled();
+  });
+
+  it("QA-B01: lote em rascunho sem nenhum aluno com canal: o botão fica desligado e a tela diz o motivo real", async () => {
+    const noChannel = { ...batch, status: "rascunho", summary: { ...batch.summary, students: 0, totalCents: 0, whatsapp: 0, email: 0, leftOut: 2 }, items: [{ ...batch.items[0], whatsapp: null, email: false, reason: "sem opt-in" }, { ...batch.items[0], billetId: 22, studentId: 10, whatsapp: null, email: false, reason: "sem opt-in" }] };
+    api.get.mockImplementation((url) => (url === "/billets/batches/5" ? Promise.resolve({ data: noChannel }) : routeGets({ admin: true, approver: false, coordination: false })(url)));
+    mount("/boletos?lote=5");
+    await waitFor(() => expect(screen.getByTestId("batch-no-channel")).toBeTruthy());
+    expect(screen.getByTestId("batch-no-channel").textContent).toMatch(/Nenhum aluno deste lote tem canal de envio/);
+    expect(screen.getByRole("button", { name: "Enviar para aprovação" }).disabled).toBe(true);
+    cleanup();
+
+    // with a student who has a channel the button is on and nothing is said
+    api.get.mockImplementation((url) => (url === "/billets/batches/5" ? Promise.resolve({ data: { ...batch, status: "rascunho" } }) : routeGets({ admin: true, approver: false, coordination: false })(url)));
+    mount("/boletos?lote=5");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviar para aprovação" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Enviar para aprovação" }).disabled).toBe(false);
+    expect(screen.queryByTestId("batch-no-channel")).toBeNull();
+  });
+
+  it("QA-B01: a recusa do servidor por falta de canal tem texto próprio", async () => {
+    const pt = (await import("../translate/languages/pt")).messages.pt.translations.backendErrors;
+    expect(pt.ERR_BILLET_BATCH_NO_CHANNEL).toMatch(/canal de envio/);
+    expect(pt.ERR_BILLET_BATCH_NO_CHANNEL).not.toBe(pt.ERR_BILLET_BATCH_EMPTY);
+  });
+
   it("2B: a coordenação não vê a seleção dos polos", async () => {
     api.get.mockImplementation(routeGets({ admin: false, approver: false, coordination: true }));
     mount();

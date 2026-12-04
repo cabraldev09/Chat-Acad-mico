@@ -3,7 +3,9 @@
 A área **Boletos** recebe os boletos de mensalidade que a instituição emite no SIAA, confere cada um e monta, por polo e mês, um lote
 que o dono aprova. O lote aprovado sai **pelo número QR do tutor de cada aluno**, numa fila espaçada (2C, abaixo). O envio pelo número
 oficial do polo, o e-mail, a resposta da confirmação do número, os lembretes e a limpeza dos PDFs (Partes 3 e 4) ficam para a próxima
-etapa. Tudo começa **desligado**.
+etapa. A chave da área (`billets_enabled`) segue o **plano da instalação** enquanto o administrador nunca a salvou: no plano `completo`
+(o padrão, `INSTALL_PLAN` ausente) a área já vem **ligada** (docs/PLANOS.md). As outras chaves (modelos pelo número oficial, termo na
+ficha) começam **desligadas**. Nada é enviado aos alunos sem um lote aprovado.
 
 ## Onde fica
 
@@ -32,7 +34,9 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
    - Nada vem marcado. Polo sem código SIAA não pode ser marcado (fica fora, com aviso).
    - Polo não marcado não importa relação, PDFs nem cobrança e não vira lote (400 `ERR_BILLET_POLO_NOT_SELECTED`): nenhuma mensagem
      nem link.
-   - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409).
+   - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409). Com lote em **rascunho**, o polo sai e a tela
+     avisa que o rascunho fica parado até o polo ser marcado de novo (a lista dos polos traz `draftBatches`, e o lote aparece como
+     "parado").
    - Só o administrador marca; a coordenação lê só os próprios polos.
    - O semestre do ciclo vem do mês (01–06 = `aaaa/1`, 07–12 = `aaaa/2`). Enquanto nenhuma relação foi importada, o administrador
      pode trocá-lo pelo semestre anterior ("Ajustar semestre"; `PUT /billets/cycles/:mes/:polo/term`); o ciclo guarda quem ajustou e quando (`termSetBy`, `termSetAt`).
@@ -87,6 +91,8 @@ Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
 5. **Aprovação:** os aprovadores são os e-mails da variável `BILLET_APPROVER_EMAILS` (no servidor; vazio = nenhum lote vai para
    aprovação).
    - Recebem o aviso no sino e por e-mail, só com contagens e o link.
+   - Um lote em que nenhum aluno tem canal (sem WhatsApp e sem e-mail) não vai para aprovação: o botão fica desligado com o motivo,
+     e o servidor responde 409 `ERR_BILLET_BATCH_NO_CHANNEL` (`ERR_BILLET_BATCH_EMPTY` fica para o lote sem boleto).
    - Quem enviou o lote não aprova.
    - Recusar pede motivo.
    - Se o conteúdo muda depois do envio para aprovação (PDF novo, conferência, opt-in retirado...), o lote volta para rascunho e a

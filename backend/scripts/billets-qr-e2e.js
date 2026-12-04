@@ -42,7 +42,9 @@ const test = async (name, fn) => {
   try { await fn(); results.push([true, name]); console.log(`  ✓ ${name}`); }
   catch (e) { results.push([false, `${name} -> ${e.message}`]); console.log(`  ✗ ${name}\n      ${e.message}`); }
 };
-const http = axios.create({ baseURL: API, validateStatus: () => true });
+// one connection per request: the setup blocks this process for seconds (execFileSync psql), and a kept-alive connection the server closed
+// in the meantime (5 s idle) was reused without the client noticing ("socket hang up" on the first test once the area comes on by the plan)
+const http = axios.create({ baseURL: API, validateStatus: () => true, httpAgent: new (require("http").Agent)({ keepAlive: false }) });
 const as = t => ({ headers: { Authorization: `Bearer ${t}` } });
 const show = r => `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`;
 const setControl = c => fs.writeFileSync(CONTROL, JSON.stringify(c));
@@ -413,6 +415,28 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(fakeLog().filter(e => e.call === "deleteForMe" && e.sessionId === tutors.K.w).length === 5 + 2, "removed copies were tried again");
       await sleep(1500);
       assert(tries() === 3, "the removal went into a loop");
+    });
+    await test("N-b: dois momentos do \"apagar para mim\" da mesma linha resolvidos juntos guardam as duas marcas", async () => {
+      // the same SQL as the server (dist), in two sessions at the same time: the first holds the row for a moment
+      const { SETTLE_TUTOR_COPY_SQL } = require(path.join(ROOT, "dist/services/BilletServices/TutorCopySql"));
+      const id = q1(`SELECT id FROM "BilletSends" WHERE "billetId" = ${S.A2.billetId}`);
+      const before = q1(`SELECT "tutorCopyTries"::text FROM "BilletSends" WHERE id = ${id}`);
+      q1(`UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || '{"nb_a":"tentando","nb_b":"tentando"}'::jsonb WHERE id = ${id}`);
+      const lit = (v) => (v === null ? "NULL" : `'${String(v).replace(/'/g, "''")}'`);
+      const sqlOf = (moment, result, error) => SETTLE_TUTOR_COPY_SQL.replace(/:moment/g, lit(moment)).replace(/:result/g, lit(result)).replace(/:error/g, lit(error)).replace(/:id/g, id);
+      const run = (sql) => new Promise((resolve, reject) => {
+        const p = spawn(`${PGBIN}/psql`, ["-X", "-U", PGUSER, "-d", DB, "-At", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+        p.on("exit", code => (code === 0 ? resolve() : reject(new Error(`psql ${code}`))));
+      });
+      const a = run(`BEGIN; ${sqlOf("nb_a", "erro", "nb_a:ERR_X")}; SELECT pg_sleep(0.8); COMMIT;`);
+      await sleep(200);
+      await Promise.all([a, run(sqlOf("nb_b", "erro", "nb_b:ERR_Y"))]);
+      const marks = q1(`SELECT ("tutorCopyTries"->>'nb_a') || '|' || ("tutorCopyTries"->>'nb_b') || '|' || ("tutorCopyTries"->>'entregue') FROM "BilletSends" WHERE id = ${id}`);
+      assert(marks === "erro|erro|ok", `marks: ${marks}`);
+      // ok keeps the other marks and clears the error
+      await run(sqlOf("nb_a", "ok", null));
+      assert(q1(`SELECT ("tutorCopyTries"->>'nb_a') || '|' || ("tutorCopyTries"->>'nb_b') || '|' || COALESCE("tutorCopyRemoveError", '-') || '|' || ("tutorCopyRemovedAt" IS NOT NULL)::text FROM "BilletSends" WHERE id = ${id}`) === "ok|erro|-|true", "ok");
+      q1(`UPDATE "BilletSends" SET "tutorCopyTries" = ${before ? `'${before.replace(/'/g, "''")}'::jsonb` : "NULL"} WHERE id = ${id}`);
     });
     await test("C-04/R-01/R-02: PDF pela rota autenticada (consultor sem acesso 403/404, tutor 403); sem link assinado; encaminhar 403 para todos (14, 75, 77)", async () => {
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);

@@ -12,7 +12,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -36,6 +36,8 @@ import { ErrorState } from "../../components/ui";
 import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import PlanUsage from "./PlanUsage";
+import BrandLoader from "../../components/BrandLoader";
 
 // Configurações: where the rules of the system are set. Each group holds the real controls (saved as soon as they change);
 // "Cadastros" shows the lists that are not in the side menu (people, polos, queues...), never a second way to what the menu already has.
@@ -43,6 +45,7 @@ import { appTz } from "../../utils/appTime";
 // not only the name of the group)
 const GROUPS = [
   { id: "prontidao", section: "Começar", label: "Prontidão do sistema", icon: ListChecks, hint: "O que falta para o time usar", keywords: "pendências falta configurar checklist" },
+  { id: "plano", section: "Começar", label: "Plano e uso", icon: Layers, hint: "Limites do plano, o que está em uso e as áreas que ele liga", admin: true, system: true, keywords: "plano assinatura limite usuários polos números módulos áreas ligadas boletos teste grátis instalação revenda contrato uso" },
   { id: "empresa", section: "Começar", label: "Empresa e marca", icon: Building2, hint: "Nome, CNPJ, logo, cores, fuso e contatos", admin: true, system: true, keywords: "empresa nome cnpj razão social logo marca cor cores fuso horário suporte telefone e-mail rodapé" },
   { id: "cadastros", section: "Equipe", label: "Equipe e cadastros", icon: ListTree, hint: "Usuários, polos, filas, etiquetas e funil", keywords: "usuários pessoas polos filas etiquetas funil etapas cursos propostas" },
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
@@ -302,7 +305,7 @@ const RegrasAcademicas = () => {
   const [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/analysis/rules").then(({ data }) => { setR(data); setSaved(data); }).catch(toastError); }, []);
-  if (!r) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!r) return <BrandLoader size={28} />;
   const add = r.additionalSemesterCapacityRule || { type: "SAME_AS_LAST_PERIOD" };
   const save = async () => {
     setBusy(true);
@@ -342,7 +345,7 @@ const Email = () => {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/mail/settings").then(({ data }) => { setF(data); setSavedF(data); }).catch(toastError); }, []);
-  if (!f) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!f) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(f) !== JSON.stringify(savedF) || !!pass.trim() || !!key.trim() || !!inbound.trim();
   const set = (k) => (e) => { const value = e.target.value; setF((cur) => ({ ...cur, [k]: value })); };
   const resend = f.provider === "resend";
@@ -538,7 +541,7 @@ const ErrosDeTela = () => {
             </label>
           </div>
           <div className={classes.hint}>Uma aba aberta antes de uma atualização continua com o código velho: um erro que só aparece em versões antigas já foi corrigido, basta atualizar a página. Versão atual desta tela: <b style={{ fontFamily: "monospace" }}>{BUILD}</b>.</div>
-          {groups === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {groups === null && <BrandLoader size={28} />}
           {groups && shown.length === 0 && <Typography className={classes.hint}>{groups.length ? "Nada na versão atual. Desmarque o filtro para ver as versões antigas." : "Nenhum erro registrado nesse período."}</Typography>}
           {shown.map((g) => {
             const k = kind(g);
@@ -564,7 +567,7 @@ const ErrosDeTela = () => {
             <Button variant="outlined" onClick={loadRows}>Buscar</Button>
           </div>
           <div className={classes.hint}>O código aparece na tela de erro de quem teve o problema. Aqui ficam a tela, a mensagem e o trecho que falhou.</div>
-          {rows === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {rows === null && <BrandLoader size={28} />}
           {rows && rows.length === 0 && <Typography className={classes.hint}>Nenhum erro registrado.</Typography>}
           {(rows || []).map((r) => (
             <div key={r.id} style={{ borderTop: "1px solid rgba(127,140,160,.25)", paddingTop: 10 }}>
@@ -669,7 +672,7 @@ const SettingsHub = () => {
               <div className={classes.h}>{current.label}</div>
               <div className={classes.sub}>{current.hint}</div>
             </div>
-            {!values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <Typography className={classes.hint}>Carregando...</Typography> : (
+            {!values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <BrandLoader size={28} /> : (
               <SectionBoundary name={current.id} resetKey={current.id}>
                 {current.id === "prontidao" && <Readiness />}
                 {current.id === "copiloto" && <CopilotSettings />}
@@ -677,6 +680,7 @@ const SettingsHub = () => {
                 {current.id === "limites" && <Operations part="limites" />}
                 {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
 
+                {current.id === "plano" && system && <PlanUsage />}
                 {current.id === "empresa" && <CompanyForm />}
                 {current.id === "geral" && <Geral values={values} save={save} />}
                 {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}

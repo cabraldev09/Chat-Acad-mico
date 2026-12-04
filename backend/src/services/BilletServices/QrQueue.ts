@@ -30,6 +30,7 @@ import { fillVariant, qrPace, qrVariants, QrPace } from "./QrSettings";
 import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays } from "./QrRules";
 import { billetsOn } from "./Settings";
 import { fullPathOf } from "./Storage";
+import { SETTLE_TUTOR_COPY_SQL } from "./TutorCopySql";
 
 // ESP-021 2C, item 4: the spaced queue of the slips, per QR number of a tutor. Everything is in the database (BilletSends, BilletSenders):
 // a restart sends nothing extra and keeps the gap from the last send registered. One send at a time per number, also between processes
@@ -368,17 +369,21 @@ export const removeTutorCopy = async (row: BilletSend, moment: "entregue" | "24h
   if (!claimed.length) return;
   const fresh = await BilletSend.findByPk(row.id);
   if (!fresh) return;
-  const tries = { ...(fresh.tutorCopyTries || {}), [moment]: "tentando" };
   try {
     if (!whatsappProvider.deleteForMe) throw new AppError("ERR_MEDIA_NOT_AVAILABLE", 400);
     const contact = await Contact.findByPk(fresh.contactId, { attributes: ["id", "number", "lid"] });
     if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
     await whatsappProvider.deleteForMe(fresh.whatsappId, chatIdOf(contact as any, false), fresh.providerMsgId);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "ok" }, tutorCopyRemovedAt: new Date(), tutorCopyRemoveError: null } as any);
+    await settleTutorCopy(row.id, moment, "ok");
   } catch (err) {
     const code = err instanceof AppError ? err.message : errorCodeOf(err);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "erro" }, tutorCopyRemoveError: `${moment}:${code}`.slice(0, 60) } as any);
+    await settleTutorCopy(row.id, moment, "erro", `${moment}:${code}`.slice(0, 60));
   }
+};
+
+// the result of one moment, merged into the marks in the database (N-b, see TutorCopySql)
+export const settleTutorCopy = async (id: number, moment: string, result: "ok" | "erro", error: string | null = null): Promise<void> => {
+  await BilletSend.sequelize!.query(SETTLE_TUTOR_COPY_SQL, { replacements: { id, moment, result, error } });
 };
 
 // ---- the signals from the conversations

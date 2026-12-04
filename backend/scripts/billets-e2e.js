@@ -93,6 +93,7 @@ let backend;
     };
     const coord = await mkUser("Coordenação Teste", "coord@x.com", "coordenacao");
     const consultor = await mkUser("Consultor Teste", "consultor@x.com", "consultor");
+    const tutorQa = await mkUser("Tutora Teste", "tutora@x.com", "tutor");
     // two polos; the coordination is a member of the first only
     const poloA = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Centro Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
     const poloB = Number(psql(DB, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Norte Teste', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
@@ -112,15 +113,35 @@ let backend;
     const cycleB = `/billets/cycles/${MONTH}/${poloB}`;
     const noNames = (label, text) => NAMES.forEach(n => assert(!String(text).includes(n), `${label} shows the name of a student`));
 
-    console.log("\nÁrea desligada e configurações");
-    await test("a área começa desligada: 404 para todos; as configurações são só do administrador", async () => {
+    console.log("\nPlano da instalação, área e configurações");
+    await test("plano completo (INSTALL_PLAN ausente): sem configuração salva a área vem ligada; salvo \"false\" → 404; permissões e nada enviado", async () => {
+      const sends = () => psql(DB, `SELECT (SELECT COUNT(*) FROM "BilletSends") || '|' || (SELECT COUNT(*) FROM "BilletBatches") || '|' || (SELECT COUNT(*) FROM "Messages" WHERE "financeBilletId" IS NOT NULL)`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key = 'billets_enabled'`) === "0", "a billets_enabled setting exists before anyone saved it");
+      // the plan turns the area on: the administrator and the coordination see it; the consultant and the tutor keep their refusals
+      assert((await http.get("/billets/area", as(admin))).status === 204, "the plan did not turn the area on for the administrator");
+      assert((await http.get("/billets/area", as(coord.token))).status === 204, "the coordination lost the area");
+      assert((await http.get("/billets/area", as(consultor.token))).status === 403 && (await http.get("/billets", as(consultor.token))).status === 403, "a consultant reads the area");
+      assert((await http.get("/billets/area", as(tutorQa.token))).status === 403 && (await http.get("/billets/mine", as(tutorQa.token))).status === 200, "the tutor's access changed");
+      let s = await http.get("/billet-settings", as(admin));
+      assert(s.status === 200 && s.data.switches.billets_enabled === true && s.data.switchSources.billets_enabled === "plano" && s.data.plan.id === "completo" && s.data.plan.known === true, `plan: ${show(s)}`);
+      // the switches that send or need a legal text are not in the plan: still off
+      assert(!s.data.switches.billets_templates_enabled && !s.data.switches.finance_consent_in_form && !s.data.switches.billets_qr_fallback, `others: ${show(s)}`);
+      const p = await http.get("/install-plan", as(admin));
+      assert(p.status === 200 && p.data.plan.id === "completo" && p.data.modules.some(m => m.id === "boletos" && m.on === true && m.source === "plano" && m.inPlan === true), `install-plan: ${show(p)}`);
+      for (const t of [coord.token, consultor.token, tutorQa.token]) assert((await http.get("/install-plan", as(t))).status === 403, "the plan is read by someone who is not the administrator");
+      assert(sends() === "0|0|0", `something was sent without an approved batch: ${sends()}`);
+      // saved "false" wins over the plan: 404 for everyone
+      s = await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin));
+      assert(s.status === 200 && s.data.switches.billets_enabled === false && s.data.switchSources.billets_enabled === "salvo", `off: ${show(s)}`);
       for (const t of [admin, coord.token, consultor.token]) assert((await http.get("/billets", as(t))).status === 404, "the area answered while off");
-      const s = await http.get("/billet-settings", as(admin));
-      assert(s.status === 200 && Object.values(s.data.switches).every(v => v === false), `switches: ${show(s)}`);
+      assert((await http.get("/billets/area", as(admin))).status === 404 && (await http.get("/billets/mine", as(tutorQa.token))).status === 404, "the menu check answered while off");
+      assert((await http.get("/install-plan", as(admin))).data.modules.some(m => m.id === "boletos" && m.on === false && m.source === "salvo"), "install-plan after saving off");
+      s = await http.get("/billet-settings", as(admin));
       assert(s.data.financeTerm.draft === true && s.data.currentStudentsDoc === "contrato de matrícula" && s.data.approvers === 2, `settings: ${show(s)}`);
       assert(JSON.stringify(s.data.activeStatuses) === '["0"]' && JSON.stringify(s.data.defaultActiveStatuses) === '["0"]', `active by default: ${show(s)}`);
       assert((await http.get("/billet-settings", as(coord.token))).status === 403 && (await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(coord.token))).status === 403, "the coordination reads or changes the settings");
       assert((await http.get("/billet-settings", as(consultor.token))).status === 403, "a consultant reads the settings");
+      assert(sends() === "0|0|0", `something was sent: ${sends()}`);
     });
 
     await test("nunca por QR Code; o termo em rascunho não vai para a ficha; o termo aprovado vai", async () => {
@@ -314,6 +335,7 @@ let backend;
       assert((await http.post(`${cycleA}/statuses`, relA, as(coord.token))).status === 403, "coordination imports");
       assert((await http.post(`${cycleA}/statuses`, relA, as(consultor.token))).status === 403, "a consultant imports");
       assert((await http.get("/billets", as(consultor.token))).status === 403 && (await http.get(cycleA, as(consultor.token))).status === 403, "a consultant enters");
+      assert((await http.get("/billets/area", as(consultor.token))).status === 403 && (await http.get("/billets/area", as(coord.token))).status === 204, "the menu check of the area");
       const ov = await http.get("/billets", as(coord.token));
       assert(ov.status === 200 && ov.data.polos.length === 1 && ov.data.polos[0].id === poloA && ov.data.me.admin === false, `overview: ${show(ov)}`);
     });
@@ -538,6 +560,33 @@ let backend;
       assert(r.status === 403 && r.data.error === "ERR_BILLET_SELF_APPROVAL", `self approval: ${show(r)}`);
       r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
+    });
+    await test("QA-B01/B03: lote só de alunos sem canal recusa com o motivo real; a lista dos polos conta o rascunho", async () => {
+      // S5: no opt-in and no e-mail; a charge of its own makes a batch where nobody has a way to receive it
+      let r = await http.post(`${cycleA}/charges`, { studentId: S5, amountCents: 12000, dueDate: "2027-02-12" }, as(dono));
+      assert(r.status === 200, `charge: ${show(r)}`);
+      const chargeId = r.data.id;
+      r = await upload(`/billets/items/${chargeId}/pdf`, [["s5.pdf", slip("10040004", "120,00", "12/02/2027")]], dono);
+      assert(r.status === 200, `charge pdf: ${show(r)}`);
+      r = await http.post(`${cycleA}/batches`, { kind: "cobranca" }, as(dono));
+      assert(r.status === 201, `batch: ${show(r)}`);
+      const id = r.data.id;
+      // the charge of S3 (e-mail) from the cancelled batch comes along: taken out, only S5 stays
+      let b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      for (const it of b.items.filter(x => x.studentId !== S5)) {
+        // eslint-disable-next-line no-await-in-loop
+        assert((await http.delete(`/billets/batches/${id}/items/${it.billetId}`, as(admin))).status === 200, "take a student out");
+      }
+      b = (await http.get(`/billets/batches/${id}`, as(admin))).data;
+      assert(b.items.length === 1 && b.summary.students === 0 && b.summary.leftOut === 1, `summary: ${JSON.stringify(b.summary)}`);
+      r = await http.post(`/billets/batches/${id}/submit`, {}, as(dono));
+      assert(r.status === 409 && r.data.error === "ERR_BILLET_BATCH_NO_CHANNEL", `no channel: ${show(r)}`);
+      assert((await http.get(`/billets/batches/${id}`, as(admin))).data.status === "rascunho", "the refused batch left the draft");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.status === 200 && r.data.polos.find(p => p.id === poloA).draftBatches === 1 && r.data.polos.find(p => p.id === poloB).draftBatches === 0, `drafts: ${show(r)}`);
+      assert((await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin))).status === 200, "cancel");
+      r = await http.get(`${monthUrl}/polos`, as(admin));
+      assert(r.data.polos.find(p => p.id === poloA).draftBatches === 0, `a cancelled batch counts as a draft: ${show(r)}`);
     });
     await test("G-02 (B): boleto com o PDF já apagado: a importação recusa; só o administrador reabre anexando um PDF novo, com registro de quem e quando", async () => {
       const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));

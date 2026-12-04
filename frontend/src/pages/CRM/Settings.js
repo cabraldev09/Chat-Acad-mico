@@ -25,6 +25,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 import Funnels from "./Funnels";
 import FieldsAndLists from "./FieldsAndLists";
 import { useCompany } from "../../context/Company/CompanyContext";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   formHead: { fontSize: 12.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: theme.palette.text.secondary, marginTop: theme.spacing(1.5), paddingTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}` },
@@ -179,7 +180,7 @@ export const EfiSettings = ({ stages }) => {
   const load = () => { setFailed(false); return api.get("/payments/efi/settings").then(({ data }) => { setSaved(data); setV(data); setSecret(data.clientSecret); }).catch((e) => { setFailed(true); toastError(e); }); };
   useEffect(() => { load(); }, []);
   if (failed) return <SetCard title="Não foi possível carregar os pagamentos"><Button variant="outlined" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></SetCard>;
-  if (!v) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!v) return <BrandLoader size={28} />;
   const dirty = secret !== saved.clientSecret || EFI_KEYS.some((k) => String(v[k] ?? "") !== String(saved[k] ?? ""));
   const connected = !!saved.clientId && !!saved.clientSecret;
   const set = (k) => (e) => { const value = e.target.value; setV((cur) => ({ ...cur, [k]: value })); };
@@ -261,7 +262,7 @@ export const HoursAndAlerts = ({ s, save }) => {
   const [busy, setBusy] = useState(false);
   const reset = () => { if (s.businessHours) setHours(s.businessHours); if (s.slaMinutes !== undefined) setSla(String(s.slaMinutes)); };
   useEffect(reset, [s.businessHours, s.slaMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!hours) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!hours) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(hours) !== JSON.stringify(s.businessHours) || String(sla) !== String(s.slaMinutes ?? "");
 
   const setDay = (d, patch) => {

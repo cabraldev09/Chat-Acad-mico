@@ -1620,6 +1620,38 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       ex(await http.post("/students", { rgm: "F3NEW1", name: "Aluno de fora", poloId: Number(pB) }, as(cA)), "create a student in polo B");
       assert((await http.post("/students", { rgm: "F3NEW2", name: "Aluno do A", poloId: Number(pA) }, as(cA))).status === 201, "coordination A cannot create a student in its polo");
       assert((await http.get("/students", as(tutor))).status === 200 && (await http.get("/students", as(joao))).status === 403, "tutor/consultant regression");
+      // N-2 (LGPD): a RGM or e-mail of a student the coordination does not see gets the generic words of the import preview, never
+      // "Já existe um aluno com este RGM/e-mail"; one it sees keeps the precise 409; the administration is unchanged
+      {
+        const rgmOf = id => sql(`SELECT rgm FROM Students WHERE id=${id}`), mailOf = id => sql(`SELECT email FROM Students WHERE id=${id}`);
+        const outside = "Fora dos seus polos: só a administração altera este aluno";
+        for (const id of [stB, stN]) {
+          for (const body of [{ rgm: rgmOf(id), name: "Sondagem" }, { rgm: `N2X${id}`, name: "Sondagem", email: mailOf(id) }, { rgm: ` ${rgmOf(id)} `, name: "Sondagem", email: mailOf(id).toUpperCase() }]) {
+            const r = await http.post("/students", { ...body, poloId: Number(pA) }, as(cA));
+            assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+          }
+        }
+        const pe = await http.put(`/students/${stA}`, { email: mailOf(stB) }, as(cA));
+        assert(pe.status === 403 && pe.data.error === outside, `N-2 PUT e-mail of polo B: ${pe.status} ${JSON.stringify(pe.data)}`);
+        assert(sql(`SELECT email FROM Students WHERE id=${stA}`) === "stuf3a@exemplo.com", "N-2: the e-mail changed");
+        const own = await http.post("/students", { rgm: rgmOf(stA), name: "Repetido", poloId: Number(pA) }, as(cA));
+        assert(own.status === 409 && /Já existe um aluno com este RGM/.test(own.data.error), `N-2 own polo keeps the 409: ${own.status} ${JSON.stringify(own.data)}`);
+        const adm = await http.post("/students", { rgm: rgmOf(stB), name: "Repetido" }, as(admin));
+        assert(adm.status === 409 && /Já existe um aluno com este RGM/.test(adm.data.error), `N-2 administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name='Sondagem'`) === "0", "N-2: a probe created a student");
+        // the tutor sees only the students it follows: a RGM or e-mail of any other student gets the same generic words
+        const mine = await http.post("/students", { rgm: `N2T${stA}`, name: "Aluno do Tutor N2", email: `n2t${stA}@exemplo.com` }, as(tutor));
+        assert(mine.status === 201, `N-2 tutor creates its student: ${mine.status} ${JSON.stringify(mine.data)}`);
+        for (const body of [{ rgm: rgmOf(stA), name: "Sondagem" }, { rgm: `N2Y${stB}`, name: "Sondagem", email: mailOf(stB) }, { rgm: ` ${rgmOf(stN)} `, name: "Sondagem" }]) {
+          const r = await http.post("/students", body, as(tutor));
+          assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        const tOwn = await http.post("/students", { rgm: `N2T${stA}`, name: "Repetido" }, as(tutor));
+        assert(tOwn.status === 409 && /Já existe um aluno com este RGM/.test(tOwn.data.error), `N-2 tutor, its own student keeps the 409: ${tOwn.status} ${JSON.stringify(tOwn.data)}`);
+        const tPut = await http.put(`/students/${mine.data.id}`, { email: mailOf(stA) }, as(tutor));
+        assert(tPut.status === 403 && tPut.data.error === outside && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name IN ('Sondagem', 'Repetido')`) === "0", "N-2: a probe of the tutor created a student");
+      }
 
       // ---- connections
       const mkConn = (name, owner) => Number(sql(`INSERT INTO Whatsapps (name, status, channel, ownerId, qrcode, isDefault, createdAt, updatedAt) VALUES ('${name}', 'QRCODE', 'whatsapp', ${owner || "NULL"}, 'QR-SEGREDO-${name.replace(/\W/g, "")}', false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
@@ -1717,6 +1749,22 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the administration keeps the automatic entry of a tutor of another polo into the polo's tutoring
       const byAdmin = await enroll(admin, { poloId: Number(gA2), tutorId: idTB });
       assert(byAdmin.status === 200 && extra() === "2" && inQueueOf(gA2, idTB) === "1", `administration: ${byAdmin.status} ${JSON.stringify(byAdmin.data).slice(0, 200)}`);
+      // N-2: a RGM of a person of another polo (or of none) is refused to the coordination with generic words, never "Já existe um
+      // aluno"; one of its polos keeps the precise words; the administration is unchanged; no probe creates an enrollment or a student
+      const outRgm = nextRgm();
+      const inB = await enroll(admin, { rgm: outRgm, poloId: Number(gB), tutorId: idTB });
+      assert(inB.status === 200 && extra() === "3", `administration into B: ${inB.status} ${JSON.stringify(inB.data).slice(0, 200)}`);
+      sql(`INSERT INTO Students (rgm, name, poloId, createdAt, updatedAt) VALUES ('G36NOPOLO', 'Aluno Sem Polo G36', NULL, NOW(), NOW())`);
+      const studentsBefore = sql(`SELECT COUNT(*) FROM Students`);
+      for (const rgm of [outRgm, "G36NOPOLO"]) {
+        const r = await enroll(cG, { rgm, poloId: Number(gA), tutorId: idTA });
+        assert(r.status === 409 && r.data.error === "RGM indisponível: fale com a administração", `N-2 enroll ${rgm}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const own = await enroll(cG, { rgm: "G36S1", poloId: Number(gA), tutorId: idTA });
+      assert(own.status === 409 && own.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, its polo keeps the precise words: ${own.status} ${JSON.stringify(own.data)}`);
+      const adm = await enroll(admin, { rgm: outRgm, poloId: Number(gA) });
+      assert(adm.status === 409 && adm.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+      assert(extra() === "3" && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "N-2: a probe created an enrollment or a student");
     });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
@@ -1782,6 +1830,30 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         bad.append("file", Buffer.from("não é zip"), { filename: "catalogo.zip" });
         const refused = await http.post("/catalog/import?dryRun=1", bad, { headers: { ...bad.getHeaders(), Authorization: `Bearer ${admin}` } });
         assert(refused.status === 400 && refused.data.error === "ERR_CATALOG_INVALID", `invalid file ${refused.status} ${JSON.stringify(refused.data)}`);
+        // R-3: a forged catalog never creates the e-mail of the system (an administrator would point the reset links to a server of its own)
+        const mailKeys = ["mail_host", "mail_port", "mail_provider", "mail_forward_to"];
+        const savedMail = sql(`SELECT key || '=' || value FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")}) ORDER BY key`);
+        sql(`DELETE FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")})`);
+        try {
+          const forged = await JSZip.loadAsync(Buffer.from(exp.data));
+          const c = JSON.parse(await forged.file("catalog.json").async("string"));
+          c.tables.Settings = [...c.tables.Settings, ...mailKeys.map(k => ({ key: k, value: k === "mail_port" ? "2525" : "smtp.atacante.example" })), { key: "catalogo_e2e_marca", value: "ok" }];
+          c.counts.Settings = c.tables.Settings.length;
+          forged.file("catalog.json", JSON.stringify(c));
+          const body = await forged.generateAsync({ type: "nodebuffer" });
+          const form = new FormData();
+          form.append("file", body, { filename: "catalogo.zip", contentType: "application/zip" });
+          const r = await http.post("/catalog/import", form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${admin}` }, maxBodyLength: Infinity });
+          assert(r.status === 200 && r.data.dryRun === false, `forged import ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+          assert(sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%'`) === sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%' AND key NOT IN (${mailKeys.map(k => `'${k}'`).join(", ")})`), "the catalog created an e-mail setting");
+          assert(sql(`SELECT value FROM Settings WHERE key = 'catalogo_e2e_marca'`) === "ok", "the control setting of the forged catalog was not created");
+        } finally {
+          sql(`DELETE FROM Settings WHERE key IN ('catalogo_e2e_marca', ${mailKeys.map(k => `'${k}'`).join(", ")})`);
+          savedMail.split("\n").filter(Boolean).forEach(kv => {
+            const [k, ...v] = kv.split("=");
+            sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('${k}', '${v.join("=").replace(/'/g, "''")}', NOW(), NOW())`);
+          });
+        }
       } finally {
         fs.rmSync(path.join(gradeDir, gradeFile), { force: true });
         sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);

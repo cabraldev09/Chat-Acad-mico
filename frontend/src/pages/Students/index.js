@@ -11,6 +11,7 @@ import { copyText, errorText, initialsOf } from "../Analysis/shared";
 import { Badge, Button, Card, CardContent, Input, Portal, cn } from "../Analysis/orig";
 import { DOC_LABEL, RESULT_LABEL } from "../AcademicAnalysis";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import BrandLoader from "../../components/BrandLoader";
 
 // "Alunos": who has access to the Portal do Aluno, in the look of the original. The tutor registers the student (by RGM),
 // sends the invitation (the link goes by e-mail when the account is set up, and can always be copied to send by WhatsApp),
@@ -125,7 +126,7 @@ const Students = () => {
         </p>
       )}
 
-      {rows === null ? <p className="text-sm text-muted-foreground">Carregando…</p> : rows.length === 0 ? (
+      {rows === null ? <BrandLoader size={28} /> : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
           <p className="font-medium text-slate-800">Nenhum aluno cadastrado</p>
           <p className="mx-auto mt-1 max-w-xl text-sm text-slate-500">Cadastre o aluno pelo RGM e envie o convite. Ele escolhe a própria senha, vê a situação acadêmica e a previsão de formatura e pode enviar um extrato novo quando quiser.</p>

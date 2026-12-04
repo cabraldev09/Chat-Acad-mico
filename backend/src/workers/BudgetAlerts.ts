@@ -7,6 +7,7 @@ import { dayBounds } from "../helpers/AppTime";
 import { getIO } from "../libs/socket";
 import { notifyManagers } from "../services/NotificationServices/Notify";
 import { logger } from "../utils/logger";
+import { cappedDailyUsd } from "../helpers/Plan";
 let busy = false;
 let day = "";
 const notified = new Set<string>();
@@ -27,7 +28,7 @@ export const tickBudgetAlerts = async (): Promise<void> => {
       ["outbound_daily_usd", "Orçamento estimado da Meta", async () => Number(await OutboundDelivery.sum("estimatedUsd", { where: sendWhere }) || 0)]
     ];
     for (const [key, label, usage] of values) {
-      const cap = Number(await getSetting(key, "0"));
+      const cap = key === "ai_daily_usd_cap" ? cappedDailyUsd(Number(await getSetting(key, "0")) || 0) : Number(await getSetting(key, "0"));
       if (!(cap > 0)) continue;
       const used = await usage();
       const level = used >= cap ? 100 : used >= cap * 0.8 ? 80 : 0;
