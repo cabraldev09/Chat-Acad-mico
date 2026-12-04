@@ -11,6 +11,12 @@ const BASELINE = "20270203000001";
 const MARKER = "// migracao-destrutiva-aprovada";
 const DESTRUCTIVE = ["removeColumn", "dropTable", "renameColumn", "changeColumn"];
 
+// migrations that lock a busy table while they run (the API waits, the deploy times out): an index without CONCURRENTLY and an UPDATE
+// of every row. Checked from LOCK_BASELINE on; a reviewed exception carries the marker `// migracao-trava-aprovada`.
+const LOCK_BASELINE = "20270220000001";
+const LOCK_MARKER = "// migracao-trava-aprovada";
+const BUSY_TABLES = ["Messages", "Tickets", "Leads", "Contacts", "OutboundDeliveries"];
+
 const timestampOf = file => (String(file).match(/^(\d{14})/) || [])[1] || null;
 
 // the text of the `up` of a migration: from "up" to "down" (or to the end when there is no down)
@@ -32,14 +38,45 @@ const destructiveCalls = text => {
   return DESTRUCTIVE.filter(call => new RegExp(`\\b${call}\\s*\\(`).test(up));
 };
 
+const stripComments = text => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+// the calls in the `up` of one migration that lock a busy table, unless the file carries the marker
+const lockingCalls = text => {
+  if (text.includes(LOCK_MARKER)) return [];
+  const up = stripComments(upPart(text));
+  const found = [];
+  for (const table of BUSY_TABLES) {
+    // addIndex("Table", [...], { ... concurrently: true ... })
+    const addIndex = new RegExp(`addIndex\\s*\\(\\s*["'\`]${table}["'\`]([^;]*)`, "g");
+    let m;
+    let index = false;
+    while ((m = addIndex.exec(up))) if (!/concurrently\s*:\s*true/.test(m[1])) index = true;
+    const create = new RegExp(`CREATE\\s+(UNIQUE\\s+)?INDEX\\s+(?!CONCURRENTLY)[^;]*?\\bON\\s+"?${table}"?[\\s(]`, "gi");
+    if (create.test(up)) index = true;
+    if (index) found.push(`índice sem CONCURRENTLY em ${table}`);
+    // the statement: from UPDATE to the end of the string that holds it (a quote followed by "," or ")") or to a ";"
+    const update = new RegExp(`UPDATE\\s+"?${table}"?\\s+SET\\b`, "gi");
+    let u;
+    while ((u = update.exec(up))) {
+      const rest = up.slice(u.index, u.index + 2000);
+      const end = rest.search(/;|['`]\s*[,)]/);
+      if (!/\bWHERE\b/i.test(end < 0 ? rest : rest.slice(0, end))) {
+        found.push(`UPDATE sem WHERE em ${table}`);
+        break;
+      }
+    }
+  }
+  return found;
+};
+
 // the problems of a set of migration files ({ name, text }): only the ones newer than the baseline
 const checkMigrations = (files, baseline = BASELINE) =>
   files
     .filter(f => /\.(ts|js)$/.test(f.name) && timestampOf(f.name) && timestampOf(f.name) > baseline)
-    .map(f => ({ file: f.name, calls: destructiveCalls(f.text) }))
+    .map(f => ({ file: f.name, calls: [...destructiveCalls(f.text), ...(timestampOf(f.name) > LOCK_BASELINE ? lockingCalls(f.text) : [])] }))
     .filter(p => p.calls.length);
 
-module.exports = { BASELINE, MARKER, DESTRUCTIVE, timestampOf, upPart, destructiveCalls, checkMigrations };
+module.exports = { BASELINE, MARKER, DESTRUCTIVE, LOCK_BASELINE, LOCK_MARKER, BUSY_TABLES, timestampOf, upPart, destructiveCalls, lockingCalls, checkMigrations };
 
 if (require.main === module) {
   const dir = path.join(__dirname, "../src/database/migrations");
@@ -47,7 +84,7 @@ if (require.main === module) {
   const newer = files.filter(f => timestampOf(f.name) && timestampOf(f.name) > BASELINE).length;
   const problems = checkMigrations(files);
   if (problems.length) {
-    problems.forEach(p => console.error(`ERRO: ${p.file} usa ${p.calls.join(", ")} no up. Migração nova só acrescenta colunas e tabelas; para remover ou mudar, faça em duas etapas e marque o arquivo com "${MARKER}" (docs/BANCO-DE-DADOS.md).`));
+    problems.forEach(p => console.error(`ERRO: ${p.file} tem ${p.calls.join(", ")} no up. Migração nova só acrescenta colunas e tabelas, e não trava tabela movimentada: para remover ou mudar, faça em duas etapas e marque com "${MARKER}"; índice em tabela movimentada usa CONCURRENTLY (ou o marcador "${LOCK_MARKER}" depois de revisado). Veja docs/BANCO-DE-DADOS.md.`));
     process.exit(1);
   }
   console.log(`Migrações conferidas: ${newer} nova(s) depois de ${BASELINE}, nenhuma remove ou muda coluna ou tabela sem o marcador.`);
