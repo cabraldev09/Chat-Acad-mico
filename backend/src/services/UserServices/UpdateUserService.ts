@@ -86,6 +86,11 @@ const UpdateUserService = async ({
   if (actorEmail !== undefined && isApproverEmail(user.email) && !own && (password !== undefined || (cleanEmail !== undefined && cleanEmail !== String(user.email).toLowerCase()))) {
     throw new AppError("ERR_BILLET_APPROVER_OWN_ACCESS", 403);
   }
+  // R-2: no account takes an approver's e-mail by an edit (not even the person's own): an approver's account is born only by invite, with
+  // the link at that address; else an account whose password someone knows would become the second approver
+  if (actorEmail !== undefined && cleanEmail !== undefined && cleanEmail !== String(user.email || "").toLowerCase() && isApproverEmail(cleanEmail)) {
+    throw new AppError("ERR_BILLET_APPROVER_BY_INVITE", 403);
+  }
   if (cleanEmail && cleanEmail !== String(user.email).toLowerCase()) {
     const taken = await User.findOne({ where: where(fn("LOWER", col("email")), cleanEmail), attributes: ["id"] });
     if (taken && taken.id !== user.id) throw new AppError("ERR_USER_EMAIL_EXISTS", 409);

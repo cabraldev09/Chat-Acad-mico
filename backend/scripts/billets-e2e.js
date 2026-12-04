@@ -457,7 +457,8 @@ let backend;
     });
 
     console.log("\nParte 2: lote e aprovação");
-    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(admin));
+    // while there are approvers of the slips, only an approver sets the e-mail of the system (G-01, R-1)
+    await http.put("/mail/settings", { host: "127.0.0.1", port: SMTP_PORT, secure: false, user: "envio@x.com", fromName: "Teste", pass: "abcd efgh ijkl mnop" }, as(dono));
     let batchId;
     await test("o lote leva só boletos conferidos de alunos ativos, com o canal de cada um", async () => {
       const r = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
@@ -568,6 +569,28 @@ let backend;
       // the batch approved before by the other approver is still approved (the two-person approval is untouched)
       const st = (await http.get(`/billets/batches/${batchId}`, as(admin))).data.status;
       assert(["aprovado", "enviando", "concluido"].includes(st), `the approved batch changed: ${st}`);
+    });
+
+    await test("G-01 R-1/R-2: só um aprovador muda o e-mail do sistema; nenhuma conta passa a ter o e-mail de um aprovador por edição", async () => {
+      const host = () => psql(DB, `SELECT value FROM "Settings" WHERE key = 'mail_host'`);
+      let r = await http.put("/mail/settings", { host: "smtp.do-admin.example", port: 25 }, as(admin));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_MAIL" && host() === "127.0.0.1", `admin changes the e-mail: ${show(r)}`);
+      r = await http.put("/settings/mail_host", { value: "smtp.do-admin.example" }, as(admin));
+      assert(r.status === 403 && host() === "127.0.0.1", `admin by the generic route: ${show(r)}`);
+      r = await http.put("/mail/settings", { fromName: "Teste" }, as(dono));
+      assert(r.status === 200 && host() === "127.0.0.1", `approver: ${show(r)}`);
+      // R-2: an account whose password someone knows never takes the e-mail of an approver who has no account yet
+      r = await http.post("/users", { name: "Conta Comum", email: "comum@x.com", password: "senha123", role: "consultor", profile: "user" }, as(dono));
+      assert(r.status === 200 && r.data.id, `common account: ${show(r)}`);
+      const y = r.data.id;
+      r = await http.put(`/users/${y}`, { email: "DONO2@x.com" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE" && psql(DB, `SELECT email FROM "Users" WHERE id = ${y}`) === "comum@x.com", `to an approver's e-mail: ${show(r)}`);
+      const donoId = psql(DB, `SELECT id FROM "Users" WHERE email = 'dono@x.com'`);
+      r = await http.put(`/users/${donoId}`, { email: "dono2@x.com" }, as(dono));
+      assert(r.status === 403 && r.data.error === "ERR_BILLET_APPROVER_BY_INVITE", `the approver's own account to another approver's e-mail: ${show(r)}`);
+      r = await http.put(`/users/${donoId}`, { name: "Dono Teste" }, as(dono));
+      assert(r.status === 200, `the approver edits its own name: ${show(r)}`);
+      assert((await http.delete(`/users/${y}`, as(dono))).status === 200, "clean up");
     });
 
     console.log("\n3A e 3C: modelos");

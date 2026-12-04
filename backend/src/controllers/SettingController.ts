@@ -34,6 +34,8 @@ export const update = async (
   }
   // secrets have their own routes (sealed at rest); writing them here would store them in plain text
   if (key === "consultant_copilot" || key === "mail_pass" || SEALED_SETTINGS.includes(key)) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the e-mail of the system is set only on its own screen (PUT /mail/settings), which keeps the rule of the approvers of the slips (G-01)
+  if (key.startsWith("mail_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the API token is the administrator's alone (it authenticates the external integrations)
   if (key === "userApiToken" && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the retention of conversations and voice notes deletes content: only through its own route (administrator, validated days)
