@@ -25,6 +25,8 @@ export const confirmDialog = (opts) => ask({ kind: "confirm", ...(typeof opts ==
 export const promptDialog = (opts) => ask({ kind: "prompt", ...opts });
 /** Shows a text with a "Copiar" button (for when the clipboard is not available). */
 export const copyDialog = (opts) => ask({ kind: "copy", ...opts });
+/** A small form drawn by the caller: render(value, setValue) inside the dialog; resolves the value, or null when cancelled. */
+export const formDialog = (opts) => ask({ kind: "form", ...opts });
 /** A message with only "Entendi". */
 export const noticeDialog = (opts) => ask({ kind: "notice", ...(typeof opts === "string" ? { message: opts } : opts) });
 
@@ -55,6 +57,7 @@ const ConfirmHost = () => {
   const phone = useMediaQuery(theme.breakpoints.down("xs"));
   const [items, setItems] = useState([]);
   const [text, setText] = useState("");
+  const [form, setForm] = useState(null);
   const inputRef = useRef(null);
   const current = items[0] || null;
 
@@ -63,18 +66,19 @@ const ConfirmHost = () => {
     if (queue.length) setItems((list) => [...list, ...queue.splice(0)]);
     return () => { push = null; };
   }, []);
-  useEffect(() => { if (current) setText(current.defaultValue || current.text || ""); }, [current]);
+  useEffect(() => { if (current) { setText(current.defaultValue || current.text || ""); setForm(current.initial === undefined ? null : current.initial); } }, [current]);
 
   if (!current) return null;
   const close = (value) => {
     current.resolve(value);
     setItems((list) => list.slice(1));
   };
-  const cancelValue = current.kind === "prompt" ? null : false;
+  const cancelValue = current.kind === "prompt" || current.kind === "form" ? null : false;
   const danger = current.tone === "danger";
-  const needsText = current.kind === "prompt" && current.required && !String(text).trim();
+  const needsText = (current.kind === "prompt" && current.required && !String(text).trim()) || (current.kind === "form" && current.valid && !current.valid(form));
   const accept = async () => {
     if (current.kind === "prompt") return close(String(text));
+    if (current.kind === "form") return close(form);
     if (current.kind === "copy") {
       try { await navigator.clipboard.writeText(current.text); } catch (e) {
         if (inputRef.current) { inputRef.current.select(); try { document.execCommand("copy"); } catch (er) { /* the text stays selected */ } }
@@ -93,6 +97,7 @@ const ConfirmHost = () => {
         <div className={classes.text}>
           <h2 id="sys-dialog-title" className={classes.title}>{current.title || "Confirmar"}</h2>
           {current.message && <p id="sys-dialog-message" className={classes.message}>{current.message}</p>}
+          {current.kind === "form" && current.render && <div className={classes.field}>{current.render(form, setForm)}</div>}
           {(current.kind === "prompt" || current.kind === "copy") && (
             <TextField
               className={classes.field} fullWidth variant="outlined" size="small" autoFocus={!phone}
@@ -112,7 +117,7 @@ const ConfirmHost = () => {
           <Button className={classes.btn} variant="outlined" onClick={() => close(cancelValue)}>{current.cancelText || (current.kind === "copy" ? "Fechar" : "Cancelar")}</Button>
         )}
         <Button className={`${classes.btn} ${danger ? classes.red : ""}`} variant="contained" color={danger ? "default" : "primary"} disableElevation
-          disabled={needsText} autoFocus={current.kind !== "prompt"} onClick={accept}>
+          disabled={needsText} autoFocus={current.kind !== "prompt" && current.kind !== "form"} onClick={accept}>
           {confirmText}
         </Button>
       </div>

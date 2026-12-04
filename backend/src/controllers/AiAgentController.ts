@@ -1,3 +1,5 @@
+import { mecRulesOn } from "../helpers/Company";
+import { operationTopics } from "../services/CommercialServices/Template";
 import { Request, Response } from "express";
 import { asksCourseList, FOLDER_CAPTION } from "../services/CommercialServices/CourseFolder";
 import AiAgent from "../models/AiAgent";
@@ -13,6 +15,7 @@ import { Op, fn, col, QueryTypes } from "sequelize";
 import sequelize from "../database";
 import { aiError } from "../services/AiServices/Provider";
 import AppError from "../errors/AppError";
+import { roleOf } from "../helpers/Roles";
 import KbDocument from "../models/KbDocument";
 import KbChunk from "../models/KbChunk";
 import AiUsage from "../models/AiUsage";
@@ -122,6 +125,12 @@ const crud = makeCrud(AiAgent, {
     }
 
     if (isMasked(data.apiKey)) delete data.apiKey;
+    // The agent's own key beats the global one: whoever sets it receives the conversations and the cost in their account. Like the global
+    // AI keys, it is the administrator's alone; the coordination edits the rest of the agent (an empty key from the form changes nothing).
+    if (data.apiKey !== undefined && roleOf((req as any).user || {}) !== "admin") {
+      if (String(data.apiKey || "").trim()) throw new AppError("ERR_NO_PERMISSION", 403);
+      delete data.apiKey;
+    }
     // what the administrator adjusted for the commercial attendance: only known keys, each cleaned
     if (data.persona && typeof data.persona === "object" && data.persona.commercial !== undefined) data.persona = { ...data.persona, commercial: cleanCommercial(data.persona.commercial) };
     if (data.reviewNumber !== undefined) {
@@ -265,8 +274,10 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const institutionId = await resolveAgentInstitutionId(req.body?.institutionId, (await defaultInstitution())?.id || null, async id =>
     Institution.findOne({ where: { id, active: true } as any, attributes: ["id"] })
   );
-  const t = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
-  if (!t) throw new AppError("ERR_NOT_FOUND", 404);
+  const found = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
+  if (!found) throw new AppError("ERR_NOT_FOUND", 404);
+  // the passages of the current operation (rules of the MEC as it applies them, its polos, fees and calendar) only where they are on
+  const t = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
   // one name on the screen: the commercial agent is known inside the system by the name it introduces itself with
   const presented = String(req.body?.assistantName || "").trim().slice(0, 40);
   const name = String(req.body?.name || (presented ? `${t.name} – ${presented}` : t.name)).trim().slice(0, 80) || t.name;

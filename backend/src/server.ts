@@ -55,6 +55,7 @@ import { startKbEmbeddings } from "./workers/KbEmbeddings";
 import { startStageAutomations } from "./workers/StageAutomations";
 import { loadAppTz } from "./helpers/AppTime";
 import { loadInstitution } from "./helpers/Institution";
+import { companyIsCurrentOperation, loadCompany, mecRulesOn } from "./helpers/Company";
 import { whenLeader } from "./helpers/SingleInstance";
 import { ensureRls } from "./helpers/EnsureRls";
 import sequelize from "./database";
@@ -89,6 +90,7 @@ const leaderTable: Record<LeaderTask, () => unknown> = {
 const boot = async () => {
   if (role !== "whatsapp") await ensureRls();
   await loadAppTz();
+  await loadCompany().catch(() => undefined);
   await loadInstitution().catch(() => undefined);
   await import("./services/CopilotServices/Settings").then(m => m.loadQuestionOrder()).catch(() => undefined);
   // "Ver o que o robô fez" is saved in the database too (it survives a restart)
@@ -105,13 +107,14 @@ const boot = async () => {
 if (startsSessionsAndWorkers(role)) whenLeader(() => {
   setLeader(true);
   runLeaderTasks(role, leaderTable);
-  // the polos and goals of the spreadsheet are loaded once, so the goals screen is never empty
-  import("./services/GoalServices/SeedPoloGoals").then(async ({ seedPoloGoals, seedGoal20271 }) => { await seedPoloGoals(); await seedGoal20271(); }).catch(() => undefined)
+  // the polos, goals and cities of the spreadsheet of the current operation are loaded once (only there: a new installation registers its own)
+  if (companyIsCurrentOperation()) import("./services/GoalServices/SeedPoloGoals").then(async ({ seedPoloGoals, seedGoal20271 }) => { await seedPoloGoals(); await seedGoal20271(); }).catch(() => undefined)
     // the cities come after the polos exist
     .then(() => import("./services/PoloServices/SeedCoverage")).then(({ seedPoloCoverage }) => seedPoloCoverage()).catch(() => undefined);
   // the commercial matrices that come with the system, read once when the catalog is empty
   // and every stored matrix is read again once per version of the reader (internships, text told to the students)
-  import("./analysis/Grades").then(async ({ importDefaultGradesIfEmpty, refreshGradesOnce }) => { await importDefaultGradesIfEmpty(); await refreshGradesOnce(); }).catch(() => undefined);
+  // (the matrices that come with the system are of the current operation: a new installation without its educational content does not get them)
+  import("./analysis/Grades").then(async ({ importDefaultGradesIfEmpty, refreshGradesOnce }) => { if (mecRulesOn()) await importDefaultGradesIfEmpty(); await refreshGradesOnce(); }).catch(() => undefined);
   // the rules of the MEC (Portaria 378/2025) for the courses that have none, once per version
   import("./services/CommercialServices/MecDefaults").then(({ seedMecDefaults }) => seedMecDefaults()).catch(() => undefined);
   // the goals of the polos: what was typed as "Já realizado" is the total shown (once)

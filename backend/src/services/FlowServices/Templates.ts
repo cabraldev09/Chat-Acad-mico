@@ -1,3 +1,4 @@
+import { institutionName } from "../../helpers/Institution";
 import ChatbotNode from "../../models/ChatbotNode";
 import { FlowEdge, FlowNode, Graph, exitsOf, handleOf } from "./Graph";
 
@@ -52,11 +53,13 @@ export const TEMPLATES: FlowTemplate[] = [
     name: "Boas-vindas e qualificação",
     description: "Cumprimenta, pergunta o interesse com botões, coleta nome e curso e envia o contato ao CRM com um consultor.",
     entry: { type: "first_message" },
-    graph: build({
+    // built when used: the texts carry the name of the institution of the installation
+    get graph() {
+      return build({
       nodes: [
         ["start", "start", {}],
         ["menu", "buttons", {
-          text: "Olá, {{primeiro_nome}}! 👋 Eu sou o assistente virtual da Cruzeiro do Sul Virtual. Como posso ajudar?",
+          text: `Olá, {{primeiro_nome}}! 👋 Eu sou o assistente virtual da ${institutionName()}. Como posso ajudar?`,
           options: [
             { id: "o1", label: "Quero conhecer os cursos" },
             { id: "o2", label: "Já sou aluno" },
@@ -78,7 +81,8 @@ export const TEMPLATES: FlowTemplate[] = [
         ["nome", "curso"], ["curso", "polo"], ["polo", "crm"], ["polo", "crm", "other"], ["crm", "fim1"], ["fim1", "transfer"],
         ["aluno", "aluno_t"]
       ]
-    })
+    });
+    }
   },
   {
     key: "fora-do-horario",
@@ -170,11 +174,13 @@ export const TEMPLATES: FlowTemplate[] = [
     name: "Follow-up de lead parado",
     description: "Para o gatilho “Lead parado”: retoma a conversa de quem parou de responder, com botões para continuar, adiar ou falar com um consultor.",
     entry: { type: "manual" },
-    graph: build({
+    // built when used: the texts carry the name of the institution of the installation
+    get graph() {
+      return build({
       nodes: [
         ["start", "start", {}],
         ["oi", "buttons", {
-          text: "Oi, {{primeiro_nome}}! Passando para saber se você ainda tem interesse em estudar na Cruzeiro do Sul Virtual. Posso te ajudar com alguma dúvida? 😊",
+          text: `Oi, {{primeiro_nome}}! Passando para saber se você ainda tem interesse em estudar na ${institutionName()}. Posso te ajudar com alguma dúvida? 😊`,
           options: [
             { id: "o1", label: "Ainda tenho interesse" },
             { id: "o2", label: "Agora não" },
@@ -187,7 +193,8 @@ export const TEMPLATES: FlowTemplate[] = [
         ["humano", "transfer", { to: "polo_sales", text: "Certo! Já estou chamando um consultor." }]
       ],
       links: [["start", "oi"], ["oi", "sim", "o1"], ["oi", "depois", "o2"], ["oi", "humano", "o3"], ["sim", "sim_t"]]
-    })
+    });
+    }
   },
   {
     key: "lembrete-prazo-matricula",

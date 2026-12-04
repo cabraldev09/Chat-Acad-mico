@@ -15,7 +15,8 @@ const mark = {
   alignSelf: "flex-start",
 };
 
-const BrandLogo = ({ height = 40, tone = "color", style, className }) => {
+// silhouette={false}: the white file as it is (the academic report always showed it so), with no white silhouette over it
+const BrandLogo = ({ height = 40, tone = "color", silhouette = true, style, className }) => {
   const { company } = useCompany();
   if (company.logo === "builtin" || company.logo === "custom") {
     const src = company.logo === "builtin" ? (tone === "white" ? logoWhite : logoColor) : companyLogoUrl(company);
@@ -27,7 +28,7 @@ const BrandLogo = ({ height = 40, tone = "color", style, className }) => {
         // a logo is a mark, not a picture to grab: no drag ghost, no selection
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
-        style={{ ...mark, height, width: "auto", maxWidth: "100%", filter: tone === "white" ? "brightness(0) invert(1)" : undefined, ...style }}
+        style={{ ...mark, height, width: "auto", maxWidth: "100%", filter: tone === "white" && silhouette ? "brightness(0) invert(1)" : undefined, ...style }}
       />
     );
   }

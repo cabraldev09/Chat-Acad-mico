@@ -31,10 +31,22 @@ export interface SendPolicy {
   campaign?: boolean;
   optOutNotice?: boolean;
   outsideHoursNotice?: boolean;
-  template?: { name: string; language: string; params: string[] } | null;
+  template?: { name: string; language: string; params: string[]; header?: { type: "document"; mediaId: string; filename: string } } | null;
+  // ESP-021, 3A: the only way a template of the slips goes out while outbound_allow_templates is off. Set ONLY by the service that sends an
+  // approved batch of slips (never built from a request): with billets_templates_enabled on and the name among the saved templates of the
+  // slips. Campaigns, the tutoring and everything else stay behind the global switch.
+  allowScope?: "billets" | null;
   // who the send is for (default: the person of the request, or the creator of the campaign the worker is sending)
   userId?: number | null;
 }
+
+// the scope "billets" (3A): the switch of the slips on, and a template saved for them
+export const billetScopeAllows = async (options: Pick<SendPolicy, "allowScope" | "template">): Promise<boolean> => {
+  if (options.allowScope !== "billets" || !options.template) return false;
+  if (await getSetting("billets_templates_enabled", "false") !== "true") return false;
+  const { billetTemplateNames } = await import("../BilletServices/Templates");
+  return (await billetTemplateNames()).has(options.template.name);
+};
 
 export const deliver = async <T extends { id: any }>(ticket: Ticket, options: SendPolicy, send: () => Promise<T>): Promise<T> => {
   // Nested calls from SendToContact are already reserved; direct inbox/bot sends use the same gate.
@@ -56,7 +68,7 @@ export const deliver = async <T extends { id: any }>(ticket: Ticket, options: Se
   const inboundAt = await lastInboundAt(contact.id, whatsapp.id);
   if (options.template) {
     if (channel !== "whatsapp_cloud" || !validateTemplate(options.template)) throw new AppError("ERR_TEMPLATE_INVALID", 400);
-    if (await getSetting("outbound_allow_templates", "false") !== "true") throw new AppError("ERR_TEMPLATES_NOT_AUTHORIZED", 409);
+    if (await getSetting("outbound_allow_templates", "false") !== "true" && !(await billetScopeAllows(options))) throw new AppError("ERR_TEMPLATES_NOT_AUTHORIZED", 409);
   } else if (!inMessagingWindow(channel, inboundAt)) throw new AppError("ERR_MESSAGING_WINDOW_CLOSED", 409);
   const meta = ["whatsapp_cloud", "instagram", "messenger"].includes(channel);
   // the category of this send: the template's (as the Meta last classified it) or an answer inside the 24 h

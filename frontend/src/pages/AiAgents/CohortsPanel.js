@@ -77,7 +77,7 @@ const CohortsPanel = () => {
         <Typography variant="subtitle1" style={{ fontWeight: 700 }}>{course ? course.name : ""}</Typography>
         <Typography variant="body2" color="textSecondary">Deixe em branco o que ainda não foi divulgado. O agente nunca preenche o que está vazio: ele diz que ainda não foi confirmado.</Typography>
         <div className={classes.grid}>
-          {field("label", "Nome da turma", { placeholder: "Pedagogia 2026/2 — Porto Velho" })}
+          {field("label", "Nome da turma", { placeholder: "Pedagogia 2026/2 — Polo Centro" })}
           <TextField select size="small" variant="outlined" margin="dense" label="Polo (vazio = todos)" value={form.poloId} onChange={(e) => set("poloId", e.target.value)} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }}>
             <MenuItem value="">Todos os polos</MenuItem>
             {data.polos.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
