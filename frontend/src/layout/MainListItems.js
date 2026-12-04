@@ -274,7 +274,10 @@ const MainListItems = (props) => {
   // Boletos (ESP-021): only when the area is on and the person reads it (administrator, coordination, approver); 404 or 403 hide it
   const [billetsArea, setBilletsArea] = useState(false);
   useEffect(() => {
-    if (!user || !user.id || !(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
+    if (!user || !user.id) { setBilletsArea(false); return; }
+    // the tutor sees only the state of the sends of their own students (ESP-021 2C), never the area itself
+    if (user.role === "tutor") { api.get("/billets/mine").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false)); return; }
+    if (!(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
     api.get("/billets").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);

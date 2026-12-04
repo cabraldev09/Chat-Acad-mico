@@ -279,6 +279,8 @@ export const tripBreaker = async (
       { where: { whatsappId, status: "running" } }
     );
     logger.warn(`Safety breaker on connection ${whatsappId}: ${reason} (${paused} campaign(s) paused)`);
+    // ESP-021 2C: a sign of block also pauses the slips of the number (only the administrator resumes them)
+    import("../BilletServices/QrQueue").then(m => m.onBlockSignal(whatsappId, reason)).catch(() => undefined);
     // the administrators are told by e-mail too (at most once every 6 hours per number), not only the people online now
     const w = await Whatsapp.findByPk(whatsappId);
     if (w) {

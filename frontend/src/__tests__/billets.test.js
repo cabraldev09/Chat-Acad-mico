@@ -38,6 +38,7 @@ const routeGets = (me) => (url) => {
   if (url.startsWith("/billets/cycles/")) return Promise.resolve({ data: cycle });
   if (/^\/billets\/months\/[0-9-]+\/polos$/.test(url)) return Promise.resolve({ data: monthPolos });
   if (url === "/billets/batches/5") return Promise.resolve({ data: batch });
+  if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
   return Promise.reject(new Error(`não esperado: ${url}`));
 };
 // 2B: the polos of the month (one without the code of the SIAA)

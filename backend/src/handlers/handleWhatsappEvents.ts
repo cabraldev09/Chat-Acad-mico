@@ -230,7 +230,16 @@ export const handleMessage = async (
       ack: processedMessage.ack !== undefined ? processedMessage.ack : 0
     };
 
-    if (mediaPayload && processedMessage.hasMedia) {
+    // ESP-021 2C (C-01): the echo of a slip sent by the system: its file is NOT saved in the public folder; the message points to the Billet
+    // (the PDF opens only by the authenticated route, never by a signed link)
+    const billetSend = processedMessage.fromMe && processedMessage.hasMedia && !contextPayload.groupContact
+      ? await import("../services/BilletServices/QrQueue").then(m => m.billetEchoOf(contextPayload.whatsappId, contact.id, processedMessage.id, mediaPayload?.filename)).catch(() => null)
+      : null;
+    if (billetSend) {
+      messageData.financeBilletId = billetSend.billetId;
+      messageData.mediaType = "document";
+      messageData.body = processedMessage.body || "Boleto enviado pelo sistema";
+    } else if (mediaPayload && processedMessage.hasMedia) {
       const filename = await saveMediaFile(mediaPayload);
       messageData.mediaUrl = filename;
       messageData.body = processedMessage.body || filename;
@@ -254,7 +263,7 @@ export const handleMessage = async (
 
     await CreateMessageService({ messageData });
     // a file that did not come down now (the phone may still be sending it, or WhatsApp is slow) is tried again a few times in the background
-    if (processedMessage.hasMedia && !mediaPayload) retryMediaLater(processedMessage.id);
+    if (processedMessage.hasMedia && !mediaPayload && !billetSend) retryMediaLater(processedMessage.id);
 
     await processVcardMessage(processedMessage, contextPayload.groupContact ? undefined : contact.number);
 
@@ -296,6 +305,9 @@ export const handleMessageAck = async (
   ack: MessageAck
 ): Promise<void> => {
   await new Promise(r => setTimeout(r, 500));
+
+  // ESP-021 2C: the ticks of a slip (delivered → the copy on the tutor's phone is removed once)
+  if (ack >= 2 || ack === -1) void import("../services/BilletServices/QrQueue").then(m => m.onBilletAck(messageId, ack)).catch(() => undefined);
 
   const io = getIO();
 

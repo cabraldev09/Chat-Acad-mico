@@ -163,6 +163,11 @@ jobs:
         if: matrix.script == 'queue-e2e.js'
         working-directory: backend
         run: node scripts/separate-e2e.js
+      # ESP-021 2C: os boletos pelo número QR do tutor (dois processos da fila no mesmo banco, provedor de teste): roda no job dos boletos
+      - name: Boletos pelo número do tutor (fila espaçada, dois processos)
+        if: matrix.script == 'billets-e2e.js'
+        working-directory: backend
+        run: node scripts/billets-qr-e2e.js
       - name: Guarda o log da API quando falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

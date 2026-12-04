@@ -12,7 +12,7 @@ const TODAY = [
   "startConsultantReview", "startTutoringAudit", "startRiskTasks", "startConversationReading", "startDataRetention", "startHumanTranscription",
   "startFollowUpAlert", "startProfilePicSync", "startPhoneNamesSync", "startAckReconciler", "startUnreadReconciler", "startPaymentPoller",
   "startMetaConversions", "startOnboardingSla", "startTaskSweep", "startChatbotReminder", "startFlowRunner", "startOutboundWorker", "startCadences",
-  "startFlowSchedules", "startKbEmbeddings"
+  "startFlowSchedules", "startKbEmbeddings", "startBilletQrQueue"
 ];
 
 const recorder = () => {
