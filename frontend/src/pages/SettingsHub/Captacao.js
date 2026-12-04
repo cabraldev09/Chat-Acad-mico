@@ -7,6 +7,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { SetCard, Fields, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
 
 // Configurações > Captação, the administrator's part: the Meta Conversions API (built switched off) and the public page
 // "Descubra quantas matérias você aproveita" (/aproveitamento, also off until the owner turns it on).
@@ -55,7 +56,7 @@ const MetaConversions = () => {
   const [busy, setBusy] = useState(false);
 
   if (failed && !data) return <SetCard title="Avisar a Meta das matrículas"><ErrorState compact title="Não foi possível carregar." onRetry={load} /></SetCard>;
-  if (!data) return <SetCard title="Avisar a Meta das matrículas"><Typography className={c.hint}>Carregando...</Typography></SetCard>;
+  if (!data) return <SetCard title="Avisar a Meta das matrículas"><BrandLoader size={28} /></SetCard>;
   const datasetValue = dataset === null ? data.datasetId || "" : dataset;
   const dirty = datasetValue.trim() !== (data.datasetId || "") || !!token.trim();
   const put = async (body, ok) => {
@@ -144,7 +145,7 @@ const Aproveitamento = () => {
   const [busy, setBusy] = useState(false);
 
   if (failed && !data) return <SetCard title="Página de aproveitamento de disciplinas"><ErrorState compact title="Não foi possível carregar." onRetry={load} /></SetCard>;
-  if (!data) return <SetCard title="Página de aproveitamento de disciplinas"><Typography className={c.hint}>Carregando...</Typography></SetCard>;
+  if (!data) return <SetCard title="Página de aproveitamento de disciplinas"><BrandLoader size={28} /></SetCard>;
   const f = form || { dailyCap: String(data.dailyCap), template: data.template || "", templateLanguage: data.templateLanguage || "pt_BR" };
   const dirty = f.dailyCap !== String(data.dailyCap) || f.template !== (data.template || "") || f.templateLanguage !== (data.templateLanguage || "pt_BR");
   const set = (k) => (e) => { const v = e.target.value; setForm((cur) => ({ ...(cur || f), [k]: v })); };

@@ -1154,7 +1154,10 @@ CREATE TABLE public."Billets" (
     "purgedAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pdfSavedAt" timestamp with time zone,
+    "pdfReopenedBy" integer,
+    "pdfReopenedAt" timestamp with time zone
 );
 
 
@@ -4798,7 +4801,9 @@ CREATE TABLE public."Webhooks" (
     "lastError" text,
     "lastAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "failStreak" integer DEFAULT 0 NOT NULL,
+    "pausedUntil" timestamp with time zone
 );
 
 
@@ -8781,6 +8786,14 @@ ALTER TABLE ONLY public."Billets"
 
 
 --
+-- Name: Billets Billets_pdfReopenedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_pdfReopenedBy_fkey" FOREIGN KEY ("pdfReopenedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Billets Billets_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10360,6 +10373,8 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CON
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

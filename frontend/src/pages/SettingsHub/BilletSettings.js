@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, Fields, Fold, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
 import BilletQrSettings from "./BilletQrSettings";
 
 // Configurações > Boletos (ESP-021, só o administrador). Tudo começa desligado. Aqui ficam a chave da área, as situações do SIAA
@@ -30,10 +31,12 @@ export default function BilletSettings() {
   const [term, setTerm] = useState({ version: "", text: "" });
   const [docRef, setDocRef] = useState("");
   const [codes, setCodes] = useState({});
+  const [keepDays, setKeepDays] = useState("");
 
   const fill = (d) => {
     setData(d);
     setStatuses((d.activeStatuses || []).join("\n"));
+    setKeepDays(String(d.pdfRetentionDays || 7));
     setRules(d.parseRules || { rgm: "", amount: "", due: "" });
     setNames(Object.fromEntries(Object.keys(d.templateKinds || {}).map((k) => [k, (d.templates && d.templates[k] && d.templates[k].name) || ""])));
     setTerm({ version: d.financeTerm && !d.financeTerm.draft ? d.financeTerm.version : "", text: (d.financeTerm && d.financeTerm.text) || "" });
@@ -56,7 +59,14 @@ export default function BilletSettings() {
   };
 
   if (failed) return <ErrorState title="Não foi possível carregar os boletos." text="Nada foi alterado. Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} />;
+  // a shorter retention erases at once every PDF already past the new limit (Auditor, G-02): said on the screen, and asked again on save
+  const savedDays = data.pdfRetentionDays || 7;
+  const fewerDays = Number(keepDays) > 0 && Number(keepDays) < savedDays;
+  const saveKeepDays = async () => {
+    if (fewerDays && !(await confirmDialog({ title: `Baixar a guarda de ${savedDays} para ${Number(keepDays)} dias?`, message: "Os PDFs que já passaram do novo prazo são apagados de uma vez, na próxima rodada (até 30 minutos). Valor, vencimento e histórico continuam. Isso não se desfaz.", confirmText: "Baixar e apagar" }))) return;
+    put({ pdfRetentionDays: Number(keepDays) }, "Prazo salvo.");
+  };
 
   const sw = data.switches || {};
   const statusesDirty = statuses.split("\n").map((s) => s.trim()).filter(Boolean).join("|") !== (data.activeStatuses || []).join("|");
@@ -114,6 +124,17 @@ export default function BilletSettings() {
           </Fields>
         )}
         <SaveBar dirty={codesDirty} busy={busy} onSave={saveCodes} onDiscard={() => fill(data)} />
+      </SetCard>
+
+      <SetCard title="Guarda do PDF" sub="Quantos dias o PDF do boleto fica no servidor depois do vencimento ou do último envio (o que vier por último). Depois disso ele é apagado do servidor (e das próximas cópias de segurança): valor, vencimento e histórico continuam, mas o PDF não abre mais. Nunca é apagado enquanto o boleto espera envio. Padrão: 7 dias.">
+        <TextField variant="outlined" size="small" type="number" label="Dias depois do vencimento ou do envio" value={keepDays} disabled={busy}
+          inputProps={{ min: 1, max: 60, inputMode: "numeric" }} onChange={(e) => setKeepDays(e.target.value)} />
+        {fewerDays && (
+          <Typography color="error" style={{ fontSize: 12.5 }}>
+            Prazo menor que o atual ({savedDays} dias): ao salvar, os PDFs que já passaram do novo prazo são apagados de uma vez, na próxima rodada (até 30 minutos). Isso não se desfaz.
+          </Typography>
+        )}
+        <SaveBar dirty={keepDays !== String(savedDays)} busy={busy} onDiscard={() => setKeepDays(String(savedDays))} onSave={saveKeepDays} />
       </SetCard>
 
       <SetCard title="Aluno ativo" sub="As situações do SIAA que contam como aluno ativo, uma por linha: o código (“0”) ou o texto (“Em Curso”). Maiúsculas e acentos não importam. Padrão: só o código 0 (Em Curso). Só aluno ativo entra num lote.">

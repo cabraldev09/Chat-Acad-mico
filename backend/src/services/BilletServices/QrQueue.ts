@@ -30,6 +30,7 @@ import { fillVariant, qrPace, qrVariants, QrPace } from "./QrSettings";
 import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays } from "./QrRules";
 import { billetsOn } from "./Settings";
 import { fullPathOf } from "./Storage";
+import { SETTLE_TUTOR_COPY_SQL } from "./TutorCopySql";
 
 // ESP-021 2C, item 4: the spaced queue of the slips, per QR number of a tutor. Everything is in the database (BilletSends, BilletSenders):
 // a restart sends nothing extra and keeps the gap from the last send registered. One send at a time per number, also between processes
@@ -357,22 +358,32 @@ export const runSender = async (whatsappId: number): Promise<void> => {
 
 // ---- R-03: "apagar para mim" on the tutor's phone, one try per moment, the result kept; never "apagar para todos", never in a loop
 export const removeTutorCopy = async (row: BilletSend, moment: "entregue" | "24h" | "v7" | "desconectar"): Promise<void> => {
+  // one try per moment, also with 2 processes: the moment is claimed by one conditional UPDATE (reading and then writing let both
+  // processes try the same moment, and the phone got the removal twice)
+  const claimed: Array<{ id: number }> = await BilletSend.sequelize!.query(
+    `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), 'tentando'), "updatedAt" = NOW()
+      WHERE id = :id AND "providerMsgId" IS NOT NULL AND "tutorCopyRemovedAt" IS NULL AND NOT jsonb_exists(COALESCE("tutorCopyTries", '{}'::jsonb), CAST(:moment AS text))
+      RETURNING id`,
+    { replacements: { id: row.id, moment }, type: QueryTypes.SELECT }
+  );
+  if (!claimed.length) return;
   const fresh = await BilletSend.findByPk(row.id);
-  if (!fresh || !fresh.providerMsgId || fresh.tutorCopyRemovedAt) return;
-  const tries = { ...(fresh.tutorCopyTries || {}) };
-  if (tries[moment]) return;
-  tries[moment] = "tentando";
-  await fresh.update({ tutorCopyTries: tries } as any);
+  if (!fresh) return;
   try {
     if (!whatsappProvider.deleteForMe) throw new AppError("ERR_MEDIA_NOT_AVAILABLE", 400);
     const contact = await Contact.findByPk(fresh.contactId, { attributes: ["id", "number", "lid"] });
     if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
     await whatsappProvider.deleteForMe(fresh.whatsappId, chatIdOf(contact as any, false), fresh.providerMsgId);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "ok" }, tutorCopyRemovedAt: new Date(), tutorCopyRemoveError: null } as any);
+    await settleTutorCopy(row.id, moment, "ok");
   } catch (err) {
     const code = err instanceof AppError ? err.message : errorCodeOf(err);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "erro" }, tutorCopyRemoveError: `${moment}:${code}`.slice(0, 60) } as any);
+    await settleTutorCopy(row.id, moment, "erro", `${moment}:${code}`.slice(0, 60));
   }
+};
+
+// the result of one moment, merged into the marks in the database (N-b, see TutorCopySql)
+export const settleTutorCopy = async (id: number, moment: string, result: "ok" | "erro", error: string | null = null): Promise<void> => {
+  await BilletSend.sequelize!.query(SETTLE_TUTOR_COPY_SQL, { replacements: { id, moment, result, error } });
 };
 
 // ---- the signals from the conversations

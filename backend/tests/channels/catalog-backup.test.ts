@@ -14,6 +14,16 @@ describe("backup do catálogo: o que nunca sai", () => {
     }
   });
 
+  it("R-3: o e-mail do sistema (mail_*) nunca sai nem entra pelo catálogo", () => {
+    for (const key of ["mail_host", "mail_port", "mail_secure", "mail_provider", "mail_from_name", "mail_from_email", "mail_reply_to", "mail_forward_to", "MAIL_host"]) {
+      expect(settingVerdict(key, "smtp.exemplo.com"), key).toBe("secret");
+    }
+    // the import reads each row of the file through exportableRows: a forged catalog with mail_host creates nothing
+    const rows = exportableRows(spec("Settings"), [{ key: "mail_host", value: "smtp.atacante.example" }, { key: "mail_port", value: "2525" }, { key: "institution_name", value: "Faculdade Exemplo" }]);
+    expect(rows.map(r => r.key)).toEqual(["institution_name"]);
+    expect(settingVerdict("mailing_list_note", "x")).toBe("export");
+  });
+
   it("valor selado com o segredo do servidor nunca sai, qualquer que seja a chave", () => {
     expect(settingVerdict("institution_name", "enc:v1:abc:def:ghi")).toBe("secret");
     const row = scrubRow(spec("Courses"), { id: 1, name: "Direito", aliases: "enc:v1:x:y:z" });

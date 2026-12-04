@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import toastError from "../../errors/toastError";
 
 import api from "../../services/api";
@@ -29,10 +29,16 @@ const useTickets = ({
     // a failed load is told apart from an empty inbox; retry() asks again
     const [error, setError] = useState(false);
     const [attempt, setAttempt] = useState(0);
+    // only the typed search waits for the person to stop typing; the first load, a tab, a page or a filter asks at once
+    const lastSearch = useRef(searchParam);
 
     useEffect(() => {
         setLoading(true);
         setError(false);
+        const typing = lastSearch.current !== searchParam;
+        lastSearch.current = searchParam;
+        // an older answer that arrives after the tab changed must not replace the list of the tab on screen
+        let current = true;
         const delayDebounceFn = setTimeout(() => {
             const fetchTickets = async() => {
                 try {
@@ -56,12 +62,14 @@ const useTickets = ({
                             fila,
                         },
                     })
+                    if (!current) return
                     setTickets(data.tickets)
 
                     setHasMore(data.hasMore)
                     setCount(data.count)
                     setLoading(false)
                 } catch (err) {
+                    if (!current) return
                     setLoading(false)
                     setError(true)
                     toastError(err)
@@ -69,8 +77,8 @@ const useTickets = ({
             }
 
             fetchTickets()
-        }, 500)
-        return () => clearTimeout(delayDebounceFn)
+        }, typing ? 400 : 0)
+        return () => { current = false; clearTimeout(delayDebounceFn) }
     }, [
         searchParam,
         pageNumber,

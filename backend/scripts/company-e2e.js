@@ -108,6 +108,10 @@ let backend;
       const link = execFileSync("node", ["scripts/admin-invite-link.js", "convite@rede-teste.com"], { cwd: ROOT, env }).toString().trim();
       assert(/\/redefinir-senha\/[a-f0-9]{64}$/.test(link), `manual link: ${link}`);
       global.__adminInviteLink = link;
+      // G-01: never for the e-mail of an approver of the slips (the link would be in the hands of whoever runs the command)
+      let refused = null;
+      try { execFileSync("node", ["scripts/admin-invite-link.js", "convite@rede-teste.com"], { cwd: ROOT, env: { ...env, BILLET_APPROVER_EMAILS: "convite@rede-teste.com" }, stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { refused = e; }
+      assert(refused && refused.status === 3 && /aprovador dos boletos/.test(String(refused.stderr)) && !/redefinir-senha/.test(String(refused.stdout)), "the link of an approver was printed");
       assert(psql(DB, `SELECT COUNT(*) FROM "PasswordResets" r JOIN "Users" u ON u.id = r."userId" WHERE u.email = 'convite@rede-teste.com' AND r."usedAt" IS NULL`) === "1", "the old link still works");
     });
     backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });

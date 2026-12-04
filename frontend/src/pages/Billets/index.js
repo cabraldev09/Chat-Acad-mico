@@ -17,6 +17,7 @@ import MonthPolos from "./MonthPolos";
 import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
@@ -106,7 +107,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
       <DialogContent dividers style={{ display: "grid", gap: 14 }}>
-        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <Typography className={classes.hint}>Carregando...</Typography> : (
+        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <BrandLoader size={28} /> : (
           <>
             <div className={classes.row}>
               <Chip size="small" label={STATUS[b.status] || b.status} color={b.status === "aprovado" ? "primary" : "default"} />
@@ -134,6 +135,9 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
               Modelo: {b.templateName || "nenhum modelo dos boletos salvo"}{s.officialNumber === false ? " · o polo não tem número oficial (WhatsApp da Meta)" : ""}{s.mailConfigured === false ? " · o e-mail do sistema não está configurado" : ""}
             </div>
             {b.decisionNote && <div className={classes.hint}>Motivo da recusa: {b.decisionNote}</div>}
+            {me.admin && b.status === "rascunho" && b.items.length > 0 && !s.students && (
+              <div className={classes.hint} data-testid="batch-no-channel">Nenhum aluno deste lote tem canal de envio (WhatsApp ou e-mail): o lote não pode ir para aprovação. Confira o opt-in, o número do tutor e o e-mail dos alunos.</div>
+            )}
             {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
             {b.sample && b.sample.length > 0 && (
               <div style={{ display: "grid", gap: 6 }}>
@@ -169,7 +173,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
       </DialogContent>
       <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
         {b && me.admin && b.status === "rascunho" && (
-          <Button color="primary" variant="contained" disabled={busy || !b.items.length} onClick={async () => {
+          <Button color="primary" variant="contained" disabled={busy || !b.items.length || !s.students} onClick={async () => {
             if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}. Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
           }}>Enviar para aprovação</Button>
         )}
@@ -344,7 +348,7 @@ const Billets = () => {
   // the tutor (and anyone else outside the area) sees only the state of the sends of their own students
   if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos dos meus alunos</Title></MainHeader><div className={classes.body}><MyBillets /></div></MainContainer>;
   if (ovFailed) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><ErrorState title="Não foi possível abrir os boletos." onRetry={loadOverview} /></div></MainContainer>;
-  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><Typography className={classes.hint}>Carregando...</Typography></div></MainContainer>;
+  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><BrandLoader size={28} /></div></MainContainer>;
 
   const me = ov.me || {};
   const c = (view && view.counts) || {};
@@ -389,7 +393,7 @@ const Billets = () => {
               </Paper>
             )}
 
-            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <Typography className={classes.hint}>Carregando...</Typography> : !view.cycle ? (
+            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <BrandLoader size={28} /> : !view.cycle ? (
               <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
             ) : (
               <>
@@ -415,6 +419,7 @@ const Billets = () => {
                       <div key={x.id} className={classes.row}>
                         <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
                         <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                        {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
                       </div>
                     ))}
                   </Paper>

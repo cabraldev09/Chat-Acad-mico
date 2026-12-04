@@ -25,6 +25,10 @@ export const monthPolos = async (month: string, readable: number[] | null) => {
   const imports = cycles.length ? await BilletImport.findAll({ where: { cycleId: cycles.map(c => c.id) } as any, attributes: ["cycleId", "term", "fileSha256", "createdAt", "id"], order: [["id", "DESC"]] }) : [];
   const lastImport = new Map<number, BilletImport>();
   imports.forEach(i => { if (!lastImport.has(i.cycleId)) lastImport.set(i.cycleId, i); });
+  // the drafts of each cycle: a polo taken out of the sending keeps them, stopped (the screen warns when the polo leaves)
+  const drafts = cycles.length ? await BilletBatch.findAll({ where: { cycleId: cycles.map(c => c.id), status: "rascunho" } as any, attributes: ["cycleId"] }) : [];
+  const draftsOf = new Map<number, number>();
+  drafts.forEach(b => draftsOf.set(b.cycleId, (draftsOf.get(b.cycleId) || 0) + 1));
   // 2C: the channel of each cycle and whether the polo has its official number connected (only then "oficial" may be chosen)
   const { officialConnected } = await import("./QrPanel");
   const official = new Map(await Promise.all(polos.map(async p => [p.id, await officialConnected(p.id)] as [number, boolean])));
@@ -39,7 +43,8 @@ export const monthPolos = async (month: string, readable: number[] | null) => {
         selected: !!c?.selected, selectedBy: c?.selectedBy ?? null, selectedAt: c?.selectedAt ?? null, cycleId: c?.id ?? null,
         term: c ? termOfCycle(c) : termOfMonth(month), termLocked: !!imp,
         channel: c?.channel || "qr_tutor", officialAvailable: !!official.get(p.id),
-        imported: imp ? { term: imp.term, fileSha256: imp.fileSha256, at: imp.createdAt } : null
+        imported: imp ? { term: imp.term, fileSha256: imp.fileSha256, at: imp.createdAt } : null,
+        draftBatches: c ? draftsOf.get(c.id) || 0 : 0
       };
     })
   };

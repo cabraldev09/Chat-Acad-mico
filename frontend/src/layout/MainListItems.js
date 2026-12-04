@@ -284,7 +284,7 @@ const MainListItems = (props) => {
     // the tutor sees only the state of the sends of their own students (ESP-021 2C), never the area itself
     if (user.role === "tutor") { api.get("/billets/mine").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false)); return; }
     if (!(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
-    api.get("/billets").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
+    api.get("/billets/area").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
 
