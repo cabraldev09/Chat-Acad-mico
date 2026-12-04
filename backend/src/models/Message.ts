@@ -99,6 +99,10 @@ class Message extends Model<Message> {
   @Column(DataType.DATE(6))
   updatedAt: Date;
 
+  // ESP-021 2C: a slip sent by the system (the PDF opens only by the authenticated route of the Billet, never a signed link; never forwarded)
+  @Column
+  financeBilletId: number;
+
   @ForeignKey(() => Message)
   @Column
   quotedMsgId: string;

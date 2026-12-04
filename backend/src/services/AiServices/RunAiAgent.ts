@@ -685,7 +685,8 @@ export const resumeContextOf = async (ticket: Ticket, summary?: string | null): 
 export const loadHistory = async (ticket: Ticket, limit: number): Promise<ChatTurn[]> => {
   const rows = await Message.findAll({
     // a voice note may have no body at all: it counts by its file
-    where: { ticketId: ticket.id, isDeleted: false, [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
+    // a slip (ESP-021, criterion 20) never enters the context of the AI
+    where: { ticketId: ticket.id, isDeleted: false, financeBilletId: null, [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
     order: [["createdAt", "DESC"]],
     limit
   });

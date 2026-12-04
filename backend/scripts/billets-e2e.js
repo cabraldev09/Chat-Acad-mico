@@ -466,11 +466,13 @@ let backend;
       const b = (await http.get(`/billets/batches/${batchId}`, as(admin))).data;
       assert(b.status === "rascunho" && b.items.length === 3, `items: ${JSON.stringify(b.items)}`);
       const it = sid => b.items.find(i => i.studentId === sid);
-      assert(it(S1).whatsapp === "confirmacao" && it(S1).email === true, `S1: ${JSON.stringify(it(S1))}`);
+      // 2C: the default channel of the cycle is the tutor's QR number; S1 has no tutor → "sem canal" on the WhatsApp (never the confirmation
+      // of the official number nor another number), the e-mail stays
+      assert(it(S1).whatsapp === null && it(S1).email === true, `S1: ${JSON.stringify(it(S1))}`);
       assert(it(S3).whatsapp === null && it(S3).email === true, `S3: ${JSON.stringify(it(S3))}`);
       assert(!it(S5).whatsapp && !it(S5).email && it(S5).reason, `S5: ${JSON.stringify(it(S5))}`);
       assert(!b.items.some(i => i.studentId === S2), "a student not active is in the batch");
-      assert(b.summary.students === 2 && b.summary.totalCents === 34900 && b.summary.leftOut === 1 && b.summary.confirmacao === 1 && b.summary.mailConfigured === true && b.summary.officialNumber === false, `summary: ${JSON.stringify(b.summary)}`);
+      assert(b.summary.students === 2 && b.summary.totalCents === 34900 && b.summary.leftOut === 1 && b.summary.confirmacao === 0 && b.summary.channel === "qr_tutor" && b.summary.semCanal === 1 && b.summary.mailConfigured === true && b.summary.officialNumber === false, `summary: ${JSON.stringify(b.summary)}`);
       const again = await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(admin));
       assert(again.status === 409 && again.data.error === "ERR_BILLET_BATCH_EMPTY", `a second batch with the same slips: ${show(again)}`);
       assert((await http.post(`${cycleA}/batches`, { kind: "mensal" }, as(coord.token))).status === 403, "the coordination makes a batch");

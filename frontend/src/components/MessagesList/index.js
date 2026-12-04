@@ -38,6 +38,7 @@ import Audio from "../Audio";
 import FileCard from "../FileCard";
 import LinkCard, { hasLink } from "../LinkCard";
 import MediaPlaceholder, { needsMedia } from "../MediaPlaceholder";
+import BilletCard from "../BilletCard";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import whatsBackground from "../../assets/wa-background.png";
@@ -815,6 +816,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   // meta: the time and the ticks, for the parts that place them themselves (audio, contact, location); overlay: the same over a
   // picture or a video without caption
   const renderMedia = (m, { meta, overlay } = {}) => {
+    // a slip sent by the system (ESP-021 2C): never a file of the message; the PDF opens only by the route of the slip
+    if (m.financeBilletId) return <BilletCard message={m} />;
     // the retention policy deleted the file on purpose (Configurações > Retenção de dados): nothing to bring back from the phone
     if (!m.mediaUrl && m.mediaPurgedAt) {
       return (
@@ -946,7 +949,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     // stickers (webp) show alone, without a bubble, like on WhatsApp
     const isSticker = m.mediaType === "image" && /\.webp(\?|$)/i.test(m.mediaUrl || "");
     const filePurged = !m.mediaUrl && !!m.mediaPurgedAt;
-    const hasMedia = m.mediaUrl || filePurged || needsMedia(m) || m.mediaType === "location" || m.mediaType === "vcard";
+    const hasMedia = m.mediaUrl || filePurged || needsMedia(m) || !!m.financeBilletId || m.mediaType === "location" || m.mediaType === "vcard";
     const mediaOnly = hasMedia && (m.mediaType === "image" || m.mediaType === "video") && isOnlyFileName(m);
     const showText = !m.isDeleted && !m.bodyPurgedAt && !(hasMedia && (isOnlyFileName(m) || filePurged || m.mediaType === "vcard" || m.mediaType === "location" || m.mediaType === "audio"));
     const live = !m.isDeleted && !m.bodyPurgedAt;
@@ -974,7 +977,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
         key={m.id}
         data-mid={m.id}
         className={clsx(classes.row, classes.rowHover, mine ? classes.rowOut : classes.rowIn, newSender && classes.rowFirst, picked && !m.isDeleted && classes.pickRow, picked && picked.includes(m.id) && classes.pickRowOn)}
-        onClick={picked && !m.isDeleted ? (e) => togglePick(m.id, e.shiftKey) : undefined}
+        onClick={picked && !m.isDeleted && !m.financeBilletId ? (e) => togglePick(m.id, e.shiftKey) : undefined}
       >
         {mine && !picked && !m.isDeleted && !m.pending && (REACTIONS[channel] || REACTIONS.whatsapp).length > 0 && (
           <ReactionBar message={m} channel={channel} className={classes.reactBtn} />
