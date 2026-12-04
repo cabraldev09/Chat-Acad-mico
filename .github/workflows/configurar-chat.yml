@@ -10,11 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       admin_email:
-        description: "E-mail do administrador"
-        required: true
+        description: "E-mail do administrador (vazio = não mexe na senha)"
+        required: false
+        default: ""
       admin_password:
-        description: "Senha nova do administrador (mínimo 8 caracteres)"
-        required: true
+        description: "Senha nova do administrador, mínimo 8 caracteres (vazio = só atualiza os endereços do site e não mexe na senha)"
+        required: false
+        default: ""
       resend_key:
         description: "Chave do Resend (re_...) — vazio = não mexe no e-mail"
         required: false
@@ -52,7 +54,10 @@ jobs:
             [ -z "$v" ] || echo "::add-mask::$v"
           done
           PASS=$(jq -r '.inputs.admin_password // ""' "$GITHUB_EVENT_PATH")
-          [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
+          if [ -n "$PASS" ]; then
+            [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
+            [ -n "$(jq -r '.inputs.admin_email // ""' "$GITHUB_EVENT_PATH")" ] || { echo "::error::Informe o e-mail do administrador junto com a senha"; exit 1; }
+          fi
       - name: Prepara o SSH
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -82,9 +87,11 @@ jobs:
             [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1)" = healthy ] && break
             sleep 5
           done
+          if [ -z "$ADM_PASS" ]; then echo "Sem senha informada: a senha do administrador não foi mexida"; exit 0; fi
           docker compose exec -T -e ADMIN_RESET=true -e ADMIN_EMAIL="$ADM_EMAIL" -e ADMIN_PASSWORD="$ADM_PASS" api node scripts/bootstrap-production.js
           REMOTE
       - name: Confere o login
+        if: ${{ inputs.admin_password != '' }}
         env:
           ADM_EMAIL: ${{ inputs.admin_email }}
         run: |
@@ -99,8 +106,17 @@ jobs:
           for o in https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
             echo "CORS $o -> $(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')"
           done
+      - name: Confere os endereços do site (CORS)
+        if: ${{ inputs.admin_password == '' }}
+        run: |
+          API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
+          for o in https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
+            r=$(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')
+            echo "CORS $o -> $r"
+            [ -n "$r" ] || { echo "::error::$o não foi aceito pela API"; exit 1; }
+          done
       - name: E-mail pelo Resend
-        if: ${{ inputs.resend_key != '' }}
+        if: ${{ inputs.resend_key != '' && inputs.admin_password != '' }}
         env:
           FWD: ${{ inputs.mail_forward_to }}
         run: |
