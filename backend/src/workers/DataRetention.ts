@@ -83,6 +83,10 @@ export const runRetention = async (): Promise<{ trimmed: Record<string, number>;
 };
 
 const tick = async (): Promise<void> => {
+  // the PDFs of the slips past V + N (ESP-021, G-02): on every run, not only at night (a day late would keep the payer's data a day more)
+  await import("../services/BilletServices/Purge")
+    .then(m => m.purgeExpiredBilletPdfs())
+    .catch(err => logger.warn(`Retenção dos PDFs de boleto falhou: ${err}`));
   try {
     // once a day, in the small hours of the company's time zone (not the server's clock); the date is saved only once it worked, so a
     // failure is tried again in the next half hour and a restart does not run it twice

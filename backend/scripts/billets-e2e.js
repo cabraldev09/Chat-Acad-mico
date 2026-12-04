@@ -539,6 +539,37 @@ let backend;
       r = await http.post(`/billets/batches/${id}/cancel`, { note: "teste" }, as(admin));
       assert(r.status === 200 && (await http.get(`/billets/batches/${id}`, as(admin))).data.status === "cancelado", "cancel");
     });
+    await test("G-02 (B): boleto com o PDF já apagado: a importação recusa; só o administrador reabre anexando um PDF novo, com registro de quem e quando", async () => {
+      const S6 = Number(psql(DB, `SELECT id FROM "Students" WHERE rgm = '10050005'`));
+      const charge = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca' AND "cycleId" = (SELECT "cycleId" FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal')`));
+      const mensal = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S6} AND kind = 'mensal'`));
+      const adminId = psql(DB, `SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`);
+      // what the retention does on V + N: the file leaves the folder, the slip keeps purgedAt and loses its path and the RGM read
+      for (const id of [charge, mensal]) {
+        const rel = psql(DB, `SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${id}`);
+        if (rel) fs.rmSync(path.join(BILLETS_DIR, rel), { force: true });
+        psql(DB, `UPDATE "Billets" SET "purgedAt" = NOW() - interval '1 day', "filePath" = NULL, "pdfRgm" = NULL WHERE id = ${id}`);
+      }
+      const files = () => execFileSync("find", [BILLETS_DIR, "-type", "f"]).toString().trim().split("\n").filter(Boolean).sort().join(",");
+      const before = files();
+      // the import in bulk never reopens
+      let r = await upload(`${cycleA}/pdfs`, [["s6.pdf", slip("10050005", "99,00", "20/03/2027", ["de novo"])]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && r.data.refused.length === 1 && /apagado pelo prazo de guarda/.test(r.data.refused[0].reason), `import again: ${show(r)}`);
+      // the coordination never attaches
+      r = await upload(`/billets/items/${charge}/pdf`, [["c2.pdf", slip("10030003", "180,00", "10/02/2027", ["de novo"])]], coord.token);
+      assert(r.status === 403, `coordination attaches: ${show(r)}`);
+      assert(files() === before, `a file reached the folder: ${files()}`);
+      const row = id => psql(DB, `SELECT ("purgedAt" IS NULL)::text || '|' || coalesce("pdfReopenedBy"::text, '') || '|' || ("pdfReopenedAt" > NOW() - interval '1 minute')::text || '|' || ("pdfSavedAt" > NOW() - interval '1 minute')::text || '|' || coalesce("filePath", '') FROM "Billets" WHERE id = ${id}`);
+      // the administrator attaches a new PDF to the old charge: reopened, recorded, the file back with a new term
+      r = await upload(`/billets/items/${charge}/pdf`, [["c2.pdf", slip("10030003", "180,00", "10/02/2027", ["de novo"])]], admin);
+      assert(r.status === 200, `charge reopened: ${show(r)}`);
+      let [open, by, at, saved, rel] = row(charge).split("|");
+      assert(open === "true" && by === adminId && at === "true" && saved === "true" && rel && fs.existsSync(path.join(BILLETS_DIR, rel)), `charge after: ${row(charge)}`);
+      r = await upload(`${cycleA}/students/${S6}/pdf`, [["acordo3.pdf", simplePdf(["ACORDO DDM", "Vencimento: 20/03/2027", "Valor do documento: R$ 98,00"])]], admin);
+      assert(r.status === 200, `student pdf reopened: ${show(r)}`);
+      [open, by, at, saved, rel] = row(mensal).split("|");
+      assert(open === "true" && by === adminId && at === "true" && saved === "true" && rel && fs.existsSync(path.join(BILLETS_DIR, rel)), `mensal after: ${row(mensal)}`);
+    });
 
     await test("G-01: administrador que não aprova não apaga nem convida aprovador; a conta do aprovador só sai por convite, com o link no e-mail dele", async () => {
       const ids = () => psql(DB, `SELECT COUNT(*) FROM "Users" WHERE LOWER(email) = 'dono2@x.com'`);
