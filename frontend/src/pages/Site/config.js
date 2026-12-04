@@ -7,7 +7,7 @@ const env = (name, fallback = "") => String(import.meta.env[name] || (typeof win
 const LEGACY = {
   company: "65.694.680 João Vitor Cardoso Cabral", // razão social (certificado MEI)
   cnpj: "65.694.680/0001-36",
-  email: "contatochatacademico@gmail.com",
+  email: "atendimento@ingressa.site",
   whatsapp: "5569992283812",
 };
 
