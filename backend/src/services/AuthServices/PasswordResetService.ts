@@ -40,11 +40,22 @@ export const requestReset = async (emailRaw: string, ip: string): Promise<void> 
   sendMail({ to: user.email, ...mail, idempotencyKey: `password-reset/${hashOf(token)}` }).catch(err => logger.warn(`password reset mail not sent: ${(err as Error).message}`));
 };
 
-// Is this link still good? (so the screen can say so before the person types a password)
-export const checkToken = async (token: string): Promise<boolean> => {
-  if (!/^[a-f0-9]{64}$/.test(String(token || ""))) return false;
+// Is this link still good? (so the screen can say so before the person types a password) And is it an invite (the screen says
+// "Crie a sua senha") or a reset?
+export const checkLink = async (token: string): Promise<{ valid: boolean; purpose: "reset" | "invite" }> => {
+  if (!/^[a-f0-9]{64}$/.test(String(token || ""))) return { valid: false, purpose: "reset" };
   const row = await PasswordReset.findOne({ where: { tokenHash: hashOf(token), usedAt: null, expiresAt: { [Op.gt]: new Date() } } as any });
-  return !!row;
+  return { valid: !!row, purpose: row && row.purpose === "invite" ? "invite" : "reset" };
+};
+export const checkToken = async (token: string): Promise<boolean> => (await checkLink(token)).valid;
+
+// a new single-use link for a person: the ones not used yet stop working (a new invite cancels the old one)
+export const createLink = async (userId: number, purpose: "reset" | "invite", minutes: number, ip = ""): Promise<{ token: string; expiresAt: Date }> => {
+  await PasswordReset.update({ usedAt: new Date() }, { where: { userId, usedAt: null } as any });
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + minutes * 60000);
+  await PasswordReset.create({ userId, tokenHash: hashOf(token), expiresAt, purpose, requestIp: String(ip || "").slice(0, 64) } as any);
+  return { token, expiresAt };
 };
 
 export const confirmReset = async (token: string, password: string): Promise<void> => {
@@ -62,6 +73,8 @@ export const confirmReset = async (token: string, password: string): Promise<voi
   // the new password, and every session opened before stops working
   await user.update({ password, tokenVersion: (user.tokenVersion || 0) + 1 });
   await PasswordReset.update({ usedAt: new Date() }, { where: { userId: user.id, usedAt: null } as any });
+  // the first password of an invited person is not a change: no security notice
+  if (row.purpose === "invite") return;
   // a security notice: if it was not the person, they know right away
   notify(user.email, passwordChangedMail(user.name, `${frontBase()}/login`), "password changed");
 };
