@@ -48,7 +48,7 @@ import QrcodeModal from "../../components/QrcodeModal";
 import { i18n } from "../../translate/i18n";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import toastError from "../../errors/toastError";
-import { canOperateRetention, isManager, isOwnQrNumber } from "../../utils/access";
+import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles(theme => ({
 	tiles: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", padding: theme.spacing(0, 2, 1.5) },
@@ -549,7 +549,7 @@ const Connections = () => {
 			<InstagramDialog
 				open={igDialog.open}
 				whatsApp={igDialog.whatsApp}
-				canConfigure={isAdmin}
+				canConfigure={isStrictAdmin(user)}
 				onClose={() => setIgDialog({ open: false, whatsApp: null })}
 			/>
 			<WhatsAppModal
