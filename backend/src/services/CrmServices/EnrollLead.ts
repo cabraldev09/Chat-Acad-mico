@@ -37,7 +37,7 @@ import { addActivity, changeStage, loadLead, resolveLeadTarget } from "./LeadCor
 import { markMilestone } from "../CommercialServices/Milestones";
 import { tutorConnectionFor } from "../TicketServices/TutorNumber";
 import Student from "../../models/Student";
-import { assertRgmFree, handoverNote, portalAccessAtEnrollment, rgmOf, studentForEnrollment } from "./EnrollStudent";
+import { assertRgmFree, assertRgmNew, handoverNote, portalAccessAtEnrollment, rgmOf, studentForEnrollment } from "./EnrollStudent";
 import { notifyOnboarding, notifyTaskAssigned } from "./TaskNotify";
 
 
@@ -110,7 +110,7 @@ const chosenTutor = async (polo: Polo, tutorId: number, warnings: string[]): Pro
 const enrollLeadCore = async (lead: Lead, actorId: number, input: EnrollInput) => {
   const warnings: string[] = [];
   const rgm = rgmOf(input.rgm);
-  await assertRgmFree(rgm, lead.id);
+  await assertRgmFree(rgm, lead.id, input.limit, actorId);
   // the course confirmed in the dialog (the lead's own when nothing else was chosen)
   let course: Course | null = input.courseId ? await Course.findByPk(Number(input.courseId)) : null;
   if (input.courseId && !course) throw new AppError("ERR_COURSE_NOT_FOUND", 404);
@@ -319,8 +319,7 @@ const enrollAdditional = async (lead: Lead, actorId: number, input: EnrollInput)
   // each course has its own registration number
   const rgm = rgmOf(input.rgm);
   if (rgm === lead.rgm) throw new AppError("Este é o RGM da primeira matrícula. A nova matrícula tem outro número.", 409);
-  if (await Student.findOne({ where: { rgm } })) throw new AppError("Já existe um aluno com este RGM.", 409);
-  if (await LeadEnrollment.findOne({ where: { rgm } })) throw new AppError("Este RGM já está em outra matrícula.", 409);
+  await assertRgmNew(rgm, input.limit, actorId);
   const polo = await Polo.findByPk(input.poloId);
   if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
   assertPoloLimit(input.limit, polo.id);
