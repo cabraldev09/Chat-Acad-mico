@@ -9,9 +9,21 @@ const cache = new Map<string, { at: number; card: LinkCard | null }>();
 const TTL = 6 * 3600000;
 const MAX = 500;
 
+// the entities of an HTML attribute, in one pass (each one decoded once: "&amp;#39;" stays "&#39;"): decimal, hexadecimal (&#xc7;) and the
+// named ones common in Portuguese pages; an unknown name stays as written
+const NAMED: Record<string, string> = {
+  amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", middot: "·", bull: "•", hellip: "…", ndash: "–", mdash: "—",
+  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»", copy: "©", reg: "®", trade: "™", ordm: "º", ordf: "ª", deg: "°",
+  aacute: "á", agrave: "à", acirc: "â", atilde: "ã", eacute: "é", ecirc: "ê", iacute: "í", oacute: "ó", ocirc: "ô", otilde: "õ", uacute: "ú",
+  uuml: "ü", ccedil: "ç", Aacute: "Á", Agrave: "À", Acirc: "Â", Atilde: "Ã", Eacute: "É", Ecirc: "Ê", Iacute: "Í", Oacute: "Ó", Ocirc: "Ô",
+  Otilde: "Õ", Uacute: "Ú", Ccedil: "Ç"
+};
+const codePoint = (n: number, raw: string): string => (Number.isInteger(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : raw);
 const decode = (v: string): string =>
-  v.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/\s+/g, " ").trim();
+  v.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (raw, body: string) => {
+    if (body[0] !== "#") return NAMED[body] ?? raw;
+    return body[1] === "x" || body[1] === "X" ? codePoint(parseInt(body.slice(2), 16), raw) : codePoint(Number(body.slice(1)), raw);
+  }).replace(/\s+/g, " ").trim();
 
 export const parseCard = (html: string, url: string): LinkCard | null => {
   const head = html.slice(0, 300000);
