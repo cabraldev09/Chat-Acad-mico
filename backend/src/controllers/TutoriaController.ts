@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
-import { crmPolosOf } from "../middleware/scope";
+import { crmPolosOf, tutorPoloIdsOf } from "../middleware/scope";
 import Lead from "../models/Lead";
 import Queue from "../models/Queue";
 import { connectionOfTeam } from "../services/ChannelServices/ConnectionTeam";
@@ -64,7 +64,9 @@ export const importStudents = async (req: Request, res: Response): Promise<Respo
     actorId: Number(req.user.id),
     tutorId: manager ? Number(req.body?.tutorId) || null : Number(req.user.id),
     manager,
-    dryRun: Boolean(req.body?.dryRun)
+    dryRun: Boolean(req.body?.dryRun),
+    // only inside one's polos: the coordination's, the tutor's (the administration: every polo)
+    polos: manager ? await crmPolosOf(req) : await tutorPoloIdsOf(Number(req.user.id))
   }));
 };
 

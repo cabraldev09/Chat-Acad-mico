@@ -12,6 +12,10 @@ import { roleOf } from "./Roles";
 export const polosOfCoordination = async (req: Request): Promise<number[] | null> =>
   roleOf(req.user as any) === "coordenacao" ? (await PoloMember.findAll({ where: { userId: Number(req.user.id) }, attributes: ["poloId"] })).map(m => m.poloId) : null;
 
+// the coordination hands a student (CRM, ambientação, portal) only to a person of the team of its polos (Polos e equipes)
+export const inTeamOfPolos = async (polos: number[], userId: number): Promise<boolean> =>
+  polos.length > 0 && Number.isInteger(Number(userId)) && (await PoloMember.count({ where: { userId: Number(userId), poloId: { [Op.in]: polos } } })) > 0;
+
 const ids = (polos: number[]): string => {
   const list = polos.map(Number).filter(n => Number.isInteger(n) && n > 0);
   return list.length ? list.join(",") : "0";
