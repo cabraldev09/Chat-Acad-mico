@@ -21,6 +21,7 @@ import apiRoutes from "./apiRoutes";
 import extraRoutes from "./extraRoutes";
 import analysisRoutes from "./analysisRoutes";
 import apiV1Routes from "./apiV1Routes";
+import resellerRoutes from "./resellerRoutes";
 import { clearCacheOnChange } from "../middleware/refCache";
 import isAuth from "../middleware/isAuth";
 import rateLimit from "../middleware/rateLimit";
@@ -61,6 +62,7 @@ routes.use(queueRoutes);
 routes.use(quickAnswerRoutes);
 routes.use("/api/messages", apiRoutes);
 routes.use("/api/v1", apiV1Routes);
+routes.use(resellerRoutes);
 routes.use(extraRoutes);
 
 export default routes;

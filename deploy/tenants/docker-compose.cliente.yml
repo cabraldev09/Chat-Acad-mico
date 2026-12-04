@@ -1,0 +1,55 @@
+# The API of ONE client (ESP-017). The same image as the current operation; its own secrets (TENANT_ENV_FILE, permission 600), its own /data volume
+# (WhatsApp sessions and files), memory and CPU limits, and only two networks: the one of Caddy (to be reached by its subdomain) and the one of
+# the clients' database. It does not join the network of the operation: it does not reach the operation's API nor its database.
+# Used by novo-cliente.sh, reativar-cliente.sh and atualizar-clientes.sh (project "cliente-<slug>", values in <slug>/compose.env).
+services:
+  api:
+    image: ${TENANT_IMAGE:-chat-academico-api:vps}
+    container_name: cliente-${TENANT_SLUG:?}-api
+    init: true
+    restart: unless-stopped
+    env_file: ${TENANT_ENV_FILE:?}
+    environment:
+      PORT: "8080"
+      NODE_OPTIONS: "--max-old-space-size=${TENANT_HEAP_MB:-768}"
+      WHATSAPP_PROVIDER: wwebjs
+      WWEBJS_AUTH_PATH: /data/wwebjs
+      UPLOAD_DIR: /data/public
+      GIT_SHA: ${GIT_SHA:-}
+    shm_size: "512mb"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${TENANT_MEM:-1536m}
+    cpus: ${TENANT_CPUS:-1.0}
+    pids_limit: 1024
+    stop_grace_period: 60s
+    volumes:
+      - data:/data
+    expose:
+      - "8080"
+    networks:
+      proxy:
+        aliases: ["cliente-${TENANT_SLUG}-api"]
+      clientes_db: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:8080/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 90s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    name: chat-clientes-proxy
+    external: true
+  clientes_db:
+    name: chat-clientes-db
+    external: true
+
+volumes:
+  data:
+    name: cliente-${TENANT_SLUG}-data

@@ -79,10 +79,11 @@ export const testBilletConnection = async (cfg: EfiConfig): Promise<void> => {
   }
 };
 
-// One-step boleto charge. `repass` routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
-// account by its "payee_code" (the Wallet ID, the only thing needed); whatever is not routed stays with the account that
-// owns the credentials. `feeMode` says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each
-// receiving account in proportion to what it gets (the default of Efí).
+// One-step boleto charge. Each repasse routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
+// account by its "payee_code" (the Wallet ID, the only thing needed): the consultant and the polo (helpers/FeeSplit). Whatever is not
+// routed stays with the account that owns the credentials; the sum may not pass 100% and one account may not appear twice. `feeMode`
+// says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each receiving account in proportion to what it gets
+// (the default of Efí).
 // Docs: https://dev.efipay.com.br/en/docs/api-cobrancas/split-de-pagamento/
 export const createBolix = async (
   cfg: EfiConfig,
@@ -95,14 +96,14 @@ export const createBolix = async (
     dueDate: string; // YYYY-MM-DD
     description: string;
     notificationUrl?: string;
-    repass?: { payeeCode: string; percentage: number; feeMode?: 1 | 2 } | null;
+    repass?: { repasses: Array<{ payeeCode: string; percentage: number }>; feeMode?: 1 | 2 } | null;
   }
 ): Promise<BilletCharge> => {
   const item: any = { name: p.description.slice(0, 255), value: p.amountCents, amount: 1 };
-  if (p.repass) {
+  if (p.repass && p.repass.repasses.length) {
     item.marketplace = {
       mode: p.repass.feeMode === 1 ? 1 : 2,
-      repasses: [{ payee_code: p.repass.payeeCode, percentage: Math.min(10000, Math.max(1, Math.round(p.repass.percentage))) }]
+      repasses: p.repass.repasses.map(r => ({ payee_code: r.payeeCode, percentage: Math.min(10000, Math.max(1, Math.round(r.percentage))) }))
     };
   }
   const data = await request(cfg, {
