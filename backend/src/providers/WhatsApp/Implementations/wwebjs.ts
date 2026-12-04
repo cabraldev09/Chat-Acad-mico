@@ -21,6 +21,7 @@ const ClientInfo = require("whatsapp-web.js/src/structures/ClientInfo");
 const InterfaceController = require("whatsapp-web.js/src/util/InterfaceController");
 import { applyReaction } from "../../../services/MessageServices/MessageActions";
 import { isMissingHelpers, needsHeal } from "../../../helpers/SessionHeal";
+import { needsTimeFix } from "../../../helpers/ChatMirror";
 import { WWEBJS_AUTH_DIR } from "../../../config/paths";
 import fs from "fs";
 import path from "path";
@@ -286,7 +287,7 @@ const syncCommunities = async (wbot: Session): Promise<number> => {
 // What the phone shows, the list shows the same: the chats pinned at the top, and the pictures of the chats that have
 // none yet. Reads the chats once (it is a local read inside WhatsApp Web) and only writes what changed.
 const photoTried = new Map<string, number>();
-const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: boolean, number: string) => string): Promise<void> => {
+const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: boolean, number: string) => string, readAt: number = Date.now()): Promise<void> => {
   const times = new Map<string, number>();
   for (const c of chats) {
     const seconds = Number(c.timestamp) || 0;
@@ -315,9 +316,37 @@ const syncChatTimes = async (chats: any[], whatsappId: number, key: (isGroup: bo
     await Ticket.update({ waChatTimestamp: new Date(at) } as any, { where: { id: t.id }, silent: true } as any);
     changed += 1;
   }
+  // the time and the preview of each conversation as WhatsApp has them: a time of ours newer than the chat's last activity (an old
+  // reaction replayed on connecting, for one) goes back to WhatsApp's, with the last real message as the preview (ChatMirror)
+  const shown: Ticket[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    // eslint-disable-next-line no-await-in-loop
+    shown.push(...(await Ticket.findAll({
+      where: { whatsappId, contactId: { [Op.in]: ids.slice(i, i + 500) }, lastMessageAt: { [Op.ne]: null } } as any,
+      attributes: ["id", "contactId", "lastMessageAt", "lastMessageType"]
+    })));
+  }
+  for (const t of shown) {
+    const chatTime = byContact.get(t.contactId) as number;
+    const ours = t.lastMessageAt ? new Date(t.lastMessageAt).getTime() : null;
+    if (!needsTimeFix({ lastMessageAt: ours, lastMessageType: (t as any).lastMessageType || null, chatTime, readAt })) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const real = await Message.findOne({
+      where: { ticketId: t.id, createdAt: { [Op.lte]: new Date(chatTime + 60000) } } as any,
+      attributes: ["id", "body", "fromMe", "mediaType", "ack"],
+      order: [["createdAt", "DESC"]]
+    });
+    const preview = real
+      ? { lastMessage: String(real.body || "").slice(0, 1000), lastMessageId: real.id, lastMessageFromMe: !!real.fromMe, lastMessageAck: real.ack || 0, lastMessageType: real.mediaType || "chat", lastMessageAuthor: null }
+      : {};
+    // eslint-disable-next-line no-await-in-loop
+    await Ticket.update({ lastMessageAt: new Date(chatTime), ...preview } as any, { where: { id: t.id }, silent: true } as any);
+    changed += 1;
+  }
   if (changed) getIO().emit("ticketsReorder", { whatsappId });
 };
 const syncChatState = async (wbot: Session, whatsappId: number): Promise<void> => {
+  const readAt = Date.now();
   const chats: any[] = await wbot.getChats();
   const key = (isGroup: boolean, number: string) => `${isGroup ? "g" : "p"}:${number}`;
   const pinned = new Set<string>();
@@ -341,7 +370,7 @@ const syncChatState = async (wbot: Session, whatsappId: number): Promise<void> =
   if (turnOn.length || turnOff.length) getIO().emit("ticketPins", { whatsappId, pinned: turnOn, unpinned: turnOff });
 
   // the time WhatsApp gives each chat: the list is ordered like the phone's (only what differs is written)
-  await syncChatTimes(chats, whatsappId, key).catch(err => logger.warn(`chat times (${whatsappId}) failed: ${err}`));
+  await syncChatTimes(chats, whatsappId, key, readAt).catch(err => logger.warn(`chat times (${whatsappId}) failed: ${err}`));
 
   // pictures: the most recent chats first, a few per round, and a chat without a picture is not asked again for hours
   const recent = [...chats].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 120).filter(c => c.id?.user);
