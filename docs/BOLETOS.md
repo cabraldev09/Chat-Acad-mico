@@ -3,7 +3,9 @@
 A área **Boletos** recebe os boletos de mensalidade que a instituição emite no SIAA, confere cada um e monta, por polo e mês, um lote
 que o dono aprova. O lote aprovado sai **pelo número QR do tutor de cada aluno**, numa fila espaçada (2C, abaixo). O envio pelo número
 oficial do polo, o e-mail, a resposta da confirmação do número, os lembretes e a limpeza dos PDFs (Partes 3 e 4) ficam para a próxima
-etapa. Tudo começa **desligado**.
+etapa. A chave da área (`billets_enabled`) segue o **plano da instalação** enquanto o administrador nunca a salvou: no plano `completo`
+(o padrão, `INSTALL_PLAN` ausente) a área já vem **ligada** (docs/PLANOS.md). As outras chaves (modelos pelo número oficial, termo na
+ficha) começam **desligadas**. Nada é enviado aos alunos sem um lote aprovado.
 
 ## Onde fica
 
