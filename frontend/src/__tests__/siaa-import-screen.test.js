@@ -64,6 +64,31 @@ describe("tela dos polos do mês e da importação das relações do SIAA", () =
     await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/1 linha\(s\) recusada\(s\): 4/)).toBeTruthy());
   });
 
+  it("QA-B02: \"planilha carregada\" só nos polos marcados, e continua depois da importação", async () => {
+    server([1, 3]);
+    // the server keeps what was imported, as GET /billets/months/:month/polos answers after the import
+    const imported = {};
+    const baseGet = api.get.getMockImplementation();
+    api.post.mockImplementation((url, body) => { imported[url.split("/")[4]] = { term: body.term, fileSha256: body.fileSha256 }; return Promise.resolve({ data: { read: body.rows.length, errors: [], warnings: [] } }); });
+    api.get.mockImplementation(url => baseGet(url).then(r => ({ data: { ...r.data, polos: r.data.polos.map(p => ({ ...p, imported: imported[p.id] || null })) } })));
+    render(<RelacaoSiaaImport month="2027-03" canEdit />);
+    await waitFor(() => expect(screen.getByTestId("polo-1")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("siaa-files"), { target: { files: [fileOf("WACDREL19-1_04122026-090000.xlsx"), fileOf("WACDREL19-2_04122026-091500.xlsx"), fileOf("WACDREL19-3_04122026-093000.xlsx")] } });
+    await waitFor(() => expect(screen.getByTestId("planilha-1").textContent).toMatch(/^planilha carregada/));
+    expect(screen.getByTestId("planilha-3").textContent).toMatch(/^planilha carregada/);
+    // the polo not marked: its spreadsheet was read, but it does not count as loaded
+    expect(screen.getByTestId("planilha-2").textContent).not.toMatch(/planilha carregada/);
+    expect(screen.getByTestId("planilha-2").textContent).toMatch(/polo não marcado: a planilha não será importada/);
+
+    fireEvent.click(screen.getByRole("button", { name: /Importar 2 polo/ }));
+    await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/importado: /)).toBeTruthy());
+    // after the import the spreadsheets chosen are gone, but the imported polos keep "planilha 2026/2 carregada" (as the list of the polos)
+    await waitFor(() => expect(screen.getByTestId("planilha-1").textContent).toBe("planilha 2026/2 carregada"));
+    expect(screen.getByTestId("planilha-3").textContent).toBe("planilha 2026/2 carregada");
+    expect(screen.getByTestId("planilha-2").textContent).toBe("sem planilha");
+    expect(within(screen.getByTestId("polo-1")).getByText("sim (2026/2)")).toBeTruthy();
+  });
+
   it("a coordenação só vê: os polos e as marcas, sem escolher planilhas, sem importar", async () => {
     server([1]);
     render(<RelacaoSiaaImport month="2027-03" canEdit={false} />);
