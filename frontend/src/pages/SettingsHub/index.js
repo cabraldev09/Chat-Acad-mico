@@ -4,6 +4,7 @@ import MetaTemplates from "./MetaTemplates";
 import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
+import Reseller from "./Reseller";
 import Captacao from "./Captacao";
 import BilletSettings from "./BilletSettings";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
@@ -12,7 +13,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -64,6 +65,7 @@ const GROUPS = [
   { id: "entregas", section: "Sistema", label: "Entregas e arquivos", icon: SlidersHorizontal, hint: "Mensagens interrompidas e acesso a arquivos", keywords: "entrega mensagem interrompida conferir arquivo revogar link" },
   { id: "retencao", section: "Sistema", label: "Retenção de dados", icon: Archive, hint: "Prazo para apagar conversas e áudios antigos", admin: true, system: true, keywords: "retenção lgpd apagar conversas áudios prazo dias simulação privacidade" },
   { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
+  { id: "revenda", section: "Sistema", label: "Clientes da revenda", icon: Store, hint: "Ambientes dos clientes: criar, suspender e acompanhar", admin: true, system: true, keywords: "revenda cliente ambiente subdomínio suspender reativar plano painel revendedor" },
   { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, keywords: "erro falha tela navegador" },
 ];
 // old links (alerts, bookmarks) to groups that were renamed or merged
@@ -701,6 +703,7 @@ const SettingsHub = () => {
                 {current.id === "email" && system && <><Email /><EmailModels /></>}
                 {current.id === "retencao" && system && <DataRetention />}
                 {current.id === "backup" && system && <CatalogBackup />}
+                {current.id === "revenda" && system && <Reseller />}
                 {current.id === "erros" && admin && <ErrosDeTela />}
               </SectionBoundary>
             )}

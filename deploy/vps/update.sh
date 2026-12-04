@@ -38,6 +38,27 @@ if [ "$LOCAL" = "$REMOTE" ] && [ "${1:-}" != "--force" ]; then exit 0; fi
 if [ "${1:-}" != "--force" ] && [ -f .failed-commit ] && [ "$(cat .failed-commit)" = "$REMOTE" ]; then exit 0; fi
 
 log() { echo "$(date '+%F %T') $*"; }
+# ESP-017: the folders of the clients' area (mounted by the compose of the operation) and the cron of their backups, capacity and panel requests.
+# With no client, these only exist and change nothing. (The network shared with the clients is created by the compose of the operation itself.)
+prepare_clients() {
+  local root=${TENANTS_ROOT:-/opt/chat-academico-clientes}
+  # painel/ is written by the API (exposed to the internet): a link put in place of painel/clientes or painel/pedidos is removed, and no chmod
+  # goes by those names (it would follow a link; painel/ itself is 700 and only root creates it). chown -R does not follow links.
+  local p; for p in "$root/painel/clientes" "$root/painel/pedidos"; do if [ -L "$p" ]; then rm -f "$p"; fi; done
+  mkdir -p "$root/caddy" "$root/painel/clientes" "$root/painel/pedidos"
+  [ -f "$root/caddy/_vazio.caddy" ] || echo "# clientes (deploy/tenants): um arquivo por cliente" > "$root/caddy/_vazio.caddy"
+  chmod 755 "$root" "$root/caddy"; chmod 644 "$root/caddy/_vazio.caddy"
+  chown -R 1000:1000 "$root/painel"; chmod 700 "$root/painel"
+  # the cron of the clients (backups, capacity and the panel's requests, as root) is turned on by the owner, never by a publication: it is
+  # installed only once $TENANTS_ROOT/config.env exists (created by hand before the first client, docs/AMBIENTES-POR-CLIENTE.md)
+  local cron=${CLIENTS_CRON:-/etc/cron.d/chat-academico-clientes}
+  if [ ! -f "$root/config.env" ]; then log "clientes da revenda: desligado (sem $root/config.env); o cron dos clientes não é instalado"; return 0; fi
+  local lines='20 3 * * * root /opt/chat-academico/deploy/tenants/backup-cliente.sh --todos >> /var/log/chat-academico-clientes.log 2>&1
+47 * * * * root /opt/chat-academico/deploy/tenants/backup-cliente.sh --todos --so-banco >> /var/log/chat-academico-clientes.log 2>&1
+*/10 * * * * root /opt/chat-academico/deploy/tenants/capacidade.sh > /dev/null 2>> /var/log/chat-academico-capacidade.log
+* * * * * root /opt/chat-academico/deploy/tenants/processar-pedidos.sh >> /var/log/chat-academico-clientes.log 2>&1'
+  if [ ! -f "$cron" ] || [ "$(cat "$cron")" != "$lines" ]; then echo "$lines" > "$cron"; chmod 644 "$cron"; fi
+}
 # GitHub's deploy asks for "this commit": when the version in the air already is it (the cron got there first), nothing is restarted
 if [ "${WANT_SHA:-}" != "" ] && [ "$(docker exec chat-academico-api-1 printenv GIT_SHA 2>/dev/null | cut -c1-7)" = "${WANT_SHA:0:7}" ] && [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1 2>/dev/null)" = "healthy" ]; then
   log "a versão ${WANT_SHA:0:7} já está no ar e saudável: nada a fazer"
@@ -82,6 +103,8 @@ docker tag chat-academico-api:vps chat-academico-api:prev 2>/dev/null || true
 
 git reset -q --hard origin/main
 export GIT_SHA=$(git rev-parse --short HEAD)
+# the clients' area (ESP-017): its network and folders exist before the compose of the operation, which mounts and joins them (idempotent)
+prepare_clients
 # 2b) the image of this commit is built by GitHub ("Montar a imagem da API"): try to download it (deploy/vps/pull-image.sh). ANY failure (no image yet,
 # private package without token, no network, timeout, wrong commit or architecture) only logs one line and the image is built here, exactly as before.
 USED=build
@@ -106,9 +129,14 @@ fi
 for i in $(seq 1 180); do
   STATUS=$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1 2>/dev/null || echo "starting")
   if [ "$STATUS" = "healthy" ]; then
-    docker image prune -f >/dev/null
     rm -f /opt/chat-academico/.failed-commit
     log "pronto (${GIT_SHA})"
+    # then the clients (ESP-017), one at a time, with the same image; one that fails goes back to its version and stops the round, the operation stays
+    if [ -x /opt/chat-academico/deploy/tenants/atualizar-clientes.sh ] && [ -f "${TENANTS_ROOT:-/opt/chat-academico-clientes}/config.env" ]; then
+      MIGRACAO=$(git -C /opt/chat-academico diff --name-only "$LOCAL" "$REMOTE" | grep -q 'backend/src/database/migrations/' && echo 1 || echo 0)
+      MIGRACAO=$MIGRACAO GIT_SHA=$GIT_SHA /opt/chat-academico/deploy/tenants/atualizar-clientes.sh || log "AVISO: a atualização de um cliente falhou e parou a dos clientes (a operação está atualizada): veja o log acima"
+    fi
+    docker image prune -f >/dev/null
     exit 0
   fi
   sleep 2
