@@ -27,6 +27,7 @@ import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import MainListItems from "../layout/MainListItems";
 import BilletSettings from "../pages/SettingsHub/BilletSettings";
 import InstallPlan from "../pages/SettingsHub/InstallPlan";
+import PlanUsage from "../pages/SettingsHub/PlanUsage";
 import { BILLETS_CHANGED } from "../hooks/useBilletsArea";
 
 const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 } });
@@ -119,13 +120,25 @@ describe("Configurações", () => {
     expect(heard).toHaveBeenCalledTimes(1);
     window.removeEventListener(BILLETS_CHANGED, heard);
   });
-  it("Plano e módulos: o plano e cada módulo com a origem, só leitura", async () => {
+  it("Plano e uso, áreas do plano: o plano e cada área com a origem, só leitura", async () => {
     api.get.mockImplementation((url) => (url === "/install-plan" ? Promise.resolve({ data: { plan: { id: "completo", label: "Completo", known: true }, plans: [{ id: "completo", label: "Completo" }], modules: [{ id: "boletos", label: "Boletos dos alunos", description: "Exemplo", setting: "billets_enabled", inPlan: true, on: true, source: "plano" }] } }) : Promise.resolve({ data: {} })));
     render(<ThemeProvider theme={theme}><InstallPlan /></ThemeProvider>);
     expect((await screen.findByTestId("install-plan-name")).textContent).toBe("Completo");
     expect(screen.getByTestId("module-boletos").textContent).toBe("Ligada (padrão do plano)");
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByTestId("install-trial")).toBeNull();
+  });
+  it("Plano e uso: as áreas que já vêm ligadas aparecem na mesma tela, e uma área fora de MODULOS nunca aparece como ligada", async () => {
+    const install = { plan: { id: "completo", label: "Completo", known: true }, plans: [], modules: [{ id: "boletos", label: "Boletos dos alunos", description: "", setting: "billets_enabled", inPlan: true, on: true, source: "plano" }] };
+    const company = (on) => ({ plan: "Profissional", usage: { users: { used: 1, limit: null }, polos: { used: 1, limit: null }, qr: { used: 0, limit: null }, official: { used: 0, limit: null } }, ai: { todayUsd: 0, dailyCapUsd: 0, resellerCapUsd: 0 }, modules: [{ key: "boletos", on }] });
+    for (const [on, expected] of [[true, "Ligada (padrão do plano)"], [false, "Fora do plano contratado (não aparece no menu)"]]) {
+      api.get.mockImplementation((url) => Promise.resolve({ data: url === "/install-plan" ? install : company(on) }));
+      render(<ThemeProvider theme={theme}><PlanUsage /></ThemeProvider>);
+      expect((await screen.findByTestId("module-boletos")).textContent).toBe(expected);
+      expect(screen.getByText("Áreas que já vêm ligadas")).toBeTruthy();
+      expect(screen.getByText("Plano Profissional")).toBeTruthy();
+      cleanup();
+    }
   });
   it("teste grátis com data de fim e limites do plano (só leitura)", async () => {
     api.get.mockImplementation(() => Promise.resolve({ data: { plan: { id: "completo", label: "Completo", known: true, status: "teste", trialEndsAt: "2026-12-11", limits: { usuarios: 5, conexoes: null } }, plans: [], modules: [] } }));

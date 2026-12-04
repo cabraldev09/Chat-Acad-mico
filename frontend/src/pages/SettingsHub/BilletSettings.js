@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, Fields, Fold, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
 import BilletQrSettings from "./BilletQrSettings";
 import { notifyBilletsChanged } from "../../hooks/useBilletsArea";
 
@@ -66,7 +67,7 @@ export default function BilletSettings() {
   };
 
   if (failed) return <ErrorState title="Não foi possível carregar os boletos." text="Nada foi alterado. Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} />;
   // a shorter retention erases at once every PDF already past the new limit (Auditor, G-02): said on the screen, and asked again on save
   const savedDays = data.pdfRetentionDays || 7;
   const fewerDays = Number(keepDays) > 0 && Number(keepDays) < savedDays;

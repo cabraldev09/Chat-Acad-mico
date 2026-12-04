@@ -6,13 +6,17 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
 
-// Configurações > Plano e módulos (só o administrador, só leitura): o plano da instalação (INSTALL_PLAN no servidor) e cada módulo, ligado
-// ou desligado, e de onde vem o estado: do plano (ninguém salvou) ou do que o administrador salvou na tela do módulo (docs/PLANOS.md).
+// Configurações > Plano e uso, depois dos limites (só o administrador, só leitura): o plano da instalação (INSTALL_PLAN no servidor) e cada área,
+// ligada ou desligada, e de onde vem o estado: do plano (ninguém salvou) ou do que o administrador salvou na tela da área (docs/PLANOS.md).
+// `contracted` são os módulos de "Plano e uso" (MODULOS, [{ key, on }]): uma área que o contrato deixou de fora some do menu e da API, então
+// aqui ela aparece como fora do plano contratado, nunca como ligada.
 const hint = { fontSize: 12.5, opacity: 0.75 };
 
 export const moduleStateLabel = (m) => (m.on ? (m.source === "plano" ? "Ligada (padrão do plano)" : "Ligada") : (m.source === "plano" ? "Desligada (padrão do plano)" : "Desligada"));
 
-export default function InstallPlan() {
+const contractedOut = (contracted, id) => (Array.isArray(contracted) ? contracted : []).some((c) => c.key === id && !c.on);
+
+export default function InstallPlan({ contracted = [] }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
@@ -38,11 +42,14 @@ export default function InstallPlan() {
           </div>
         )}
       </SetCard>
-      <SetCard title="Módulos" sub="Uma área do plano vem ligada sem ninguém precisar ligar. Se o administrador ligar ou desligar a área na tela dela, vale o que ele salvou.">
+      <SetCard title="Áreas que já vêm ligadas" sub="Uma área do plano vem ligada sem ninguém precisar ligar. Se o administrador ligar ou desligar a área na tela dela, vale o que ele salvou.">
         <div style={{ display: "grid", gap: 10 }}>
           {modules.map((m) => (
             <div key={m.id} style={{ display: "grid", gap: 2 }}>
-              <div><b>{m.label}</b> · <span data-testid={`module-${m.id}`}>{moduleStateLabel(m)}</span>{m.inPlan ? "" : " · fora do plano"}</div>
+              <div>
+                <b>{m.label}</b> · <span data-testid={`module-${m.id}`}>{contractedOut(contracted, m.id) ? "Fora do plano contratado (não aparece no menu)" : moduleStateLabel(m)}</span>
+                {m.inPlan || contractedOut(contracted, m.id) ? "" : " · fora do plano"}
+              </div>
               <div style={hint}>{m.description}</div>
             </div>
           ))}
