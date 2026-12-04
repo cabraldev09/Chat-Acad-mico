@@ -4,6 +4,7 @@ import axios from "axios";
 import { getBackendUrl } from "../../config";
 import BrandLogo from "../../components/BrandLogo";
 import { brandName, useCompany } from "../../context/Company/CompanyContext";
+import BrandLoader from "../../components/BrandLoader";
 
 const API = String(getBackendUrl() || "").replace(/\/+$/, "");
 const http = axios.create({ baseURL: API });
@@ -117,7 +118,7 @@ const Aproveitamento = () => {
     <div className="ap-root"><style>{css}</style>
       <main className="ap-wrap ap-state" role="status" aria-live="polite">
         <div className="ap-spinner" aria-hidden="true" />
-        <p className="ap-lead ap-muted" style={{ margin: "0 auto" }}>Carregando…</p>
+        <BrandLoader size={28} />
       </main>
     </div>
   );

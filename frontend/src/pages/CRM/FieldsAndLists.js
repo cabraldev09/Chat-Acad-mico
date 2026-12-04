@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { FIELD_TYPE_LABEL } from "./CustomFields";
+import BrandLoader from "../../components/BrandLoader";
 
 // CRM > Configurações > Campos e listas: the fields the management adds to the lead (some required to enter a stage) and the
 // lists of reasons of loss and sources. An item of a list is never renamed (the leads record its text): it is hidden or, when
@@ -138,7 +139,7 @@ const FieldsAndLists = () => {
     try { await api.delete(`/crm/lead-fields/${f.id}`); load(); } catch (err) { toastError(err); }
   };
   if (failed) return <ErrorState title="Não foi possível carregar os campos e listas" onRetry={load} />;
-  if (fields === null) return <p className={classes.hint} style={{ padding: 16 }}>Carregando...</p>;
+  if (fields === null) return <BrandLoader size={28} />;
   const stageName = (id) => (stages.find((s) => s.id === id) || {}).name;
   return (
     <div className={classes.wrap}>

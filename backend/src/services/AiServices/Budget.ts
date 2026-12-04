@@ -5,6 +5,7 @@ import AiUsage from "../../models/AiUsage";
 import Reservation from "../../models/AiBudgetReservation";
 import { dayBounds } from "../../helpers/AppTime";
 import { getSetting } from "../../helpers/AppSettings";
+import { cappedDailyUsd } from "../../helpers/Plan";
 import { logUsage, priceOf } from "./Usage";
 
 // Reserve before calling; persist usage and release in one short transaction after the call.
@@ -16,7 +17,8 @@ export const callWithBudget = async (agent: AiAgent, kind: "reply" | "summary" |
   const price = await priceOf(agent.model);
   // Reserve extra headroom for cache writes; UI prices remain an estimate, not an invoice.
   const estimatedUsd = price ? (inputBound * price.in * 2 + outputBound * price.out) / 1e6 : 0;
-  const [globalTokens, globalUsd] = await Promise.all([getSetting("ai_daily_token_cap", "0"), getSetting("ai_daily_usd_cap", "0")]);
+  // the daily budget of the administrator, never above the one of the reseller (helpers/Plan, IA_TETO_DIARIO_USD)
+  const [globalTokens, globalUsd] = await Promise.all([getSetting("ai_daily_token_cap", "0"), getSetting("ai_daily_usd_cap", "0").then(v => cappedDailyUsd(Number(v) || 0))]);
   const reservation = await sequelize.transaction(async transaction => {
     if (sequelize.getDialect() === "postgres") await sequelize.query("SELECT pg_advisory_xact_lock(918273)", { transaction });
     const since = dayBounds().start;
@@ -63,7 +65,8 @@ export const callWithBudget = async (agent: AiAgent, kind: "reply" | "summary" |
 // the call, is there still room in the daily caps of the whole AI (ai_daily_token_cap, ai_daily_usd_cap, set by the administrator in
 // Limites e orçamento)? A lead who sends files or voice notes again and again stops at the cap like the agents do.
 export const globalRoom = async (tokens: number, estimatedUsd: number): Promise<boolean> => {
-  const [capTokens, capUsd] = (await Promise.all([getSetting("ai_daily_token_cap", "0"), getSetting("ai_daily_usd_cap", "0")])).map(v => Number(v) || 0);
+  const [capTokens, adminUsd] = (await Promise.all([getSetting("ai_daily_token_cap", "0"), getSetting("ai_daily_usd_cap", "0")])).map(v => Number(v) || 0);
+  const capUsd = cappedDailyUsd(adminUsd);
   if (!(capTokens > 0) && !(capUsd > 0)) return true;
   const since = { createdAt: { [Op.gte]: dayBounds().start } };
   const active = { expiresAt: { [Op.gt]: new Date() } };

@@ -12,6 +12,7 @@ import Message from "../../models/Message";
 import { logger } from "../../utils/logger";
 import { transcribeAudio, transcribeModel, transcriptionEnabled, MAX_BYTES } from "./Transcribe";
 import { priceOf } from "./Usage";
+import { cappedDailyUsd } from "../../helpers/Plan";
 
 // The voice notes of the conversations between people (the lead, the consultant, the tutor) on the WhatsApp numbers (official and QR Code)
 // are written down too, so the daily review of the consultants (AnalyticsServices/ConsultantReview) and whoever opens the conversation
@@ -50,7 +51,7 @@ export type BudgetVerdict = "ok" | "own_cap" | "token_cap" | "usd_cap" | "rate_r
 export const budgetFor = async (seconds: number): Promise<BudgetVerdict> => {
   const ownCap = (await numberSetting(HUMAN_KEYS.dailyMinutes, DEFAULTS.dailyMinutes)) * 60;
   if (!ownCap || (await humanSecondsToday()) + seconds > ownCap) return "own_cap";
-  const [tokenCap, usdCap] = [Number(await getSetting("ai_daily_token_cap", "0")) || 0, Number(await getSetting("ai_daily_usd_cap", "0")) || 0];
+  const [tokenCap, usdCap] = [Number(await getSetting("ai_daily_token_cap", "0")) || 0, cappedDailyUsd(Number(await getSetting("ai_daily_usd_cap", "0")) || 0)];
   const since = { [Op.gte]: dayBounds().start };
   const active = { expiresAt: { [Op.gt]: new Date() } };
   if (tokenCap > 0) {

@@ -3,15 +3,15 @@ import { Link as RouterLink } from "react-router-dom";
 import { Eye, EyeOff, ArrowRight, MessageCircle, Bot, BarChart3, GraduationCap } from "lucide-react";
 
 import BrandLogo from "../../components/BrandLogo";
-import BrandStar from "../../components/BrandStar";
+import BrandRings from "../../components/BrandRings";
 import { i18n } from "../../translate/i18n";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import "./login.css";
 import { brandFooter, useCompany } from "../../context/Company/CompanyContext";
 
 // The sign-in screen, after the "Split Login" of 21st.dev (mohammadshehadeh): the brand on a deep navy side with soft lights
-// and the chrome star riding its ribbon, and a plain form on the other side. On a phone the brand side becomes a short band with
-// the star, and the form sits right under it. Only the e-mail and the password are asked; nothing here talks to an outside service.
+// in the color of the company with its rings in orbit (BrandRings), and a plain form on the other side. On a phone the brand side
+// becomes a short band with small rings, and the form sits right under it. Only the e-mail and the password are asked; nothing here talks to an outside service.
 
 const POINTS = [
   [MessageCircle, "WhatsApp, Instagram, Telegram e chat do site numa só caixa"],
@@ -43,8 +43,8 @@ const Login = () => {
         <div className="lg-dots" aria-hidden="true" />
         <div className="lg-glow lg-glow-a" aria-hidden="true" />
         <div className="lg-glow lg-glow-b" aria-hidden="true" />
-        <div className="lg-art" aria-hidden="true"><BrandStar variant="flow" size="100%" float shine /></div>
-        <div className="lg-mark" aria-hidden="true"><BrandStar variant="emblem" size={64} float /></div>
+        <div className="lg-art" aria-hidden="true"><BrandRings size="100%" /></div>
+        <div className="lg-mark" aria-hidden="true"><BrandRings size={72} /></div>
 
         <BrandLogo tone="white" height={46} />
 

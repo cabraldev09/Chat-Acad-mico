@@ -19,7 +19,7 @@ export default {
   CancelOutlined: "CalendarX",
   Chat: "MessageSquare",
   CheckBox: "CheckSquare",
-  CheckCircle: "Star",
+  CheckCircle: "CheckCircle2",
   CheckCircleOutline: "CheckCircle2",
   Clear: "X",
   Close: "X",

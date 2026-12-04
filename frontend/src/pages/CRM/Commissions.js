@@ -14,6 +14,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { saveBlob } from "../Affiliates/shared";
+import BrandLoader from "../../components/BrandLoader";
 
 const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dayOf = (iso) => String(iso).slice(0, 10);
@@ -260,7 +261,7 @@ const Commissions = () => {
                 </div>
               );
             }) : (
-              <div className={classes.empty}>{data ? "Nenhum lançamento neste período. As comissões aparecem quando uma taxa de matrícula é cobrada no CRM." : "Carregando..."}</div>
+              <div className={classes.empty}>{data ? "Nenhum lançamento neste período. As comissões aparecem quando uma taxa de matrícula é cobrada no CRM." : <BrandLoader size={28} />}</div>
             )}
           </div>
 

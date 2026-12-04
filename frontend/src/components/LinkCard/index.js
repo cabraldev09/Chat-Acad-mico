@@ -27,7 +27,9 @@ const LinkCard = ({ messageId, fromMe }) => {
       rel="noopener noreferrer"
       style={{
         display: "block", margin: "-2px -3px 6px -4px", borderRadius: 6, overflow: "hidden", textDecoration: "none", color: "inherit",
-        background: fromMe ? "rgba(0,0,0,.06)" : "rgba(0,0,0,.04)", maxWidth: 360,
+        background: fromMe ? "rgba(0,0,0,.06)" : "rgba(0,0,0,.04)",
+        // the size of the document card; on a narrow screen it follows the bubble (the negative margins reach its edges)
+        width: 330, maxWidth: "calc(100% + 7px)", boxSizing: "border-box",
       }}
     >
       {card.image && (
