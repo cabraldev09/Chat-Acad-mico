@@ -359,19 +359,30 @@ export const runSender = async (whatsappId: number): Promise<void> => {
 export const removeTutorCopy = async (row: BilletSend, moment: "entregue" | "24h" | "v7" | "desconectar"): Promise<void> => {
   const fresh = await BilletSend.findByPk(row.id);
   if (!fresh || !fresh.providerMsgId || fresh.tutorCopyRemovedAt) return;
-  const tries = { ...(fresh.tutorCopyTries || {}) };
-  if (tries[moment]) return;
-  tries[moment] = "tentando";
-  await fresh.update({ tutorCopyTries: tries } as any);
+  if ((fresh.tutorCopyTries || {})[moment]) return;
+  // the claim of the moment is one atomic UPDATE: the two processes of the queue (api and whatsapp) may reach the same slip at once, and a
+  // read followed by a write let both try (two "apagar para mim" on the phone). Only the one that marks "tentando" goes on.
+  const won: any[] = await BilletSend.sequelize!.query(
+    `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), 'tentando')
+     WHERE id = :id AND "tutorCopyRemovedAt" IS NULL AND NOT (COALESCE("tutorCopyTries", '{}'::jsonb) ? :moment) RETURNING id`,
+    { replacements: { id: fresh.id, moment }, type: QueryTypes.SELECT }
+  );
+  if (!won.length) return;
+  // the result of this moment only (another moment may have been written meanwhile: it stays)
+  const mark = (value: string, extra: string, more: Record<string, unknown>) =>
+    BilletSend.sequelize!.query(
+      `UPDATE "BilletSends" SET "tutorCopyTries" = COALESCE("tutorCopyTries", '{}'::jsonb) || jsonb_build_object(CAST(:moment AS text), CAST(:value AS text)), ${extra} WHERE id = :id`,
+      { replacements: { id: fresh.id, moment, value, ...more } }
+    );
   try {
     if (!whatsappProvider.deleteForMe) throw new AppError("ERR_MEDIA_NOT_AVAILABLE", 400);
     const contact = await Contact.findByPk(fresh.contactId, { attributes: ["id", "number", "lid"] });
     if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
     await whatsappProvider.deleteForMe(fresh.whatsappId, chatIdOf(contact as any, false), fresh.providerMsgId);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "ok" }, tutorCopyRemovedAt: new Date(), tutorCopyRemoveError: null } as any);
+    await mark("ok", `"tutorCopyRemovedAt" = NOW(), "tutorCopyRemoveError" = NULL, "updatedAt" = NOW()`, {});
   } catch (err) {
     const code = err instanceof AppError ? err.message : errorCodeOf(err);
-    await fresh.update({ tutorCopyTries: { ...tries, [moment]: "erro" }, tutorCopyRemoveError: `${moment}:${code}`.slice(0, 60) } as any);
+    await mark("erro", `"tutorCopyRemoveError" = :error, "updatedAt" = NOW()`, { error: `${moment}:${code}`.slice(0, 60) });
   }
 };
 
