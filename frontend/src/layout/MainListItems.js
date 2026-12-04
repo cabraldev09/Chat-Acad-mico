@@ -275,7 +275,7 @@ const MainListItems = (props) => {
   const [billetsArea, setBilletsArea] = useState(false);
   useEffect(() => {
     if (!user || !user.id || !(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
-    api.get("/billets").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
+    api.get("/billets/area").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
 

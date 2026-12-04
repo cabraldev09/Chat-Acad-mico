@@ -125,7 +125,8 @@ const useStyles = makeStyles((theme) => ({
   tableWrap: { flex: 1, overflowY: "auto", overflowX: "auto", ...theme.scrollbarStyles, "& table": { minWidth: 760 } },
 }));
 
-const LeadCard = ({ lead, stage, card, onOpen, onDragStart, onDragEnd, dragging, onMenu, onClaim, onSchedule }) => {
+// drawn again only when its own lead, column or drag state changes (the board has hundreds of cards: a drag over one column redrew them all)
+const LeadCard = React.memo(({ lead, stage, card, onOpen, onDragStart, onDragEnd, dragging, onMenu, onClaim, onSchedule }) => {
   const classes = useStyles();
   const show = (key) => card.fields.includes(key);
   const stale = staleDaysOf(lead, stage);
@@ -133,7 +134,7 @@ const LeadCard = ({ lead, stage, card, onOpen, onDragStart, onDragEnd, dragging,
   const form = lead.formSubmittedAt ? "Ficha preenchida" : lead.formSentAt ? "Ficha enviada" : null;
   return (
     <div className={`${classes.card} ${dragging ? classes.cardDragging : ""}`}  draggable={!lead.inQueue} role="button" tabIndex={0} aria-label={`Abrir o lead ${lead.name}`}
-      onClick={() => onOpen(lead.id)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(lead.id); } }}
+      onClick={() => onOpen(lead)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(lead); } }}
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", String(lead.id)); e.dataTransfer.effectAllowed = "move"; setTimeout(() => onDragStart(lead), 0); }} onDragEnd={onDragEnd}>
       <div className={classes.cardTop}>
         <LeadPhoto lead={lead} card={card} />
@@ -205,7 +206,7 @@ const LeadCard = ({ lead, stage, card, onOpen, onDragStart, onDragEnd, dragging,
       </div>
     </div>
   );
-};
+});
 
 const NewLeadDialog = ({ open, onClose, ctx, onCreated }) => {
   const [lead, setLead] = useState({ source: "WhatsApp" });
@@ -276,6 +277,12 @@ const Board = () => {
   const [enrollFor, setEnrollFor] = useState(null);
   // a lead of the common queue (nobody assumed it yet): the card opens a small sheet with "Assumir", not the whole file
   const [queueFor, setQueueFor] = useState(null);
+  // the handlers of the cards never change (they read the latest state through this ref), so the memoized cards stay as they are
+  const cardLatest = useRef({});
+  const cardOpen = useCallback((l) => (l.inQueue ? setQueueFor(l) : setOpenId(l.id)), []);
+  const cardClaim = useCallback((l) => cardLatest.current.claim(l), []);
+  const cardMenu = useCallback((lead, el) => setMoveMenu({ lead, el }), []);
+  const cardDragEnd = useCallback(() => { setDrag(null); setOver(null); }, []);
   const [claiming, setClaiming] = useState(false);
   const timer = useRef(null);
 
@@ -309,6 +316,7 @@ const Board = () => {
   }, []);
 
   // "Assumir": decided by the server in one step; the second person to click is told who has it
+  cardLatest.current.claim = (lead) => claim(lead);
   const claim = async (lead) => {
     if (claiming) return;
     setClaiming(true);
@@ -701,8 +709,8 @@ const Board = () => {
               </div>
               <div className={classes.colBody} data-colbody="1">
                 {stage.leads.map((l) => (
-                  <LeadCard key={l.id} lead={l} stage={stage} card={card} onSchedule={setScheduleFor} onOpen={() => (l.inQueue ? setQueueFor(l) : setOpenId(l.id))} onClaim={claim} dragging={drag && drag.id === l.id} onMenu={(lead, el) => setMoveMenu({ lead, el })}
-                    onDragStart={setDrag} onDragEnd={() => { setDrag(null); setOver(null); }} />
+                  <LeadCard key={l.id} lead={l} stage={stage} card={card} onSchedule={setScheduleFor} onOpen={cardOpen} onClaim={cardClaim} dragging={!!drag && drag.id === l.id} onMenu={cardMenu}
+                    onDragStart={setDrag} onDragEnd={cardDragEnd} />
                 ))}
                 {stage.count === 0 && <div className={classes.empty}>{phone ? "Nenhum lead nesta etapa" : "Arraste um lead para cá"}</div>}
                 {stage.count > stage.leads.length && (

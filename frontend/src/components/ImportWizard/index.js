@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import * as XLSX from "xlsx";
+// the spreadsheet library is big (about 400 KB): it is downloaded only when a template is made or a file is read
+const loadXlsx = () => import("xlsx");
 import { makeStyles } from "@material-ui/core/styles";
 import Dialog from "@material-ui/core/Dialog";
 import DialogTitle from "@material-ui/core/DialogTitle";
@@ -106,7 +107,8 @@ const ImportWizard = ({ open, onClose, onDone, title, endpoint, columns, templat
     onClose();
   };
 
-  const downloadTemplate = () => {
+  const downloadTemplate = async () => {
+    const XLSX = await loadXlsx();
     const head = columns.map((c) => c.label + (c.required ? " *" : ""));
     const sheet = XLSX.utils.aoa_to_sheet([head, ...examples.map((e) => columns.map((c) => e[c.key] ?? ""))]);
     sheet["!cols"] = columns.map((c) => ({ wch: Math.max(16, c.label.length + 6) }));
@@ -141,6 +143,7 @@ const ImportWizard = ({ open, onClose, onDone, title, endpoint, columns, templat
   const readFile = async (file) => {
     if (!file) return;
     try {
+      const XLSX = await loadXlsx();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array", raw: false });
       const sheet = wb.Sheets[wb.SheetNames.find((n) => norm(n) === "dados") || wb.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json(sheet, { defval: "", raw: false });

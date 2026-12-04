@@ -24,6 +24,8 @@ r.post("/billet-settings/consent-term", isAuth, isSystemAdmin, Billets.saveTerm)
 r.post("/billet-settings/current-students-opt-in", isAuth, isSystemAdmin, Billets.currentStudentsOptIn);
 r.put("/billet-settings/polo-codes", isAuth, isSystemAdmin, Billets.savePoloCodes);
 
+// the side menu only asks whether the area is open to this person (the same checks, no data): 204, or the 404/403 of the checks
+r.get("/billets/area", isAuth, billetsArea, billetReader, (_req, res) => res.status(204).end());
 r.get("/billets", isAuth, billetsArea, billetReader, Billets.overview);
 r.get("/billets/months/:month/polos", isAuth, billetsArea, billetReader, Billets.monthPolos);
 r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);

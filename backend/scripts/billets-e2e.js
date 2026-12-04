@@ -115,6 +115,7 @@ let backend;
     console.log("\nÁrea desligada e configurações");
     await test("a área começa desligada: 404 para todos; as configurações são só do administrador", async () => {
       for (const t of [admin, coord.token, consultor.token]) assert((await http.get("/billets", as(t))).status === 404, "the area answered while off");
+      assert((await http.get("/billets/area", as(admin))).status === 404, "the menu check answered while off");
       const s = await http.get("/billet-settings", as(admin));
       assert(s.status === 200 && Object.values(s.data.switches).every(v => v === false), `switches: ${show(s)}`);
       assert(s.data.financeTerm.draft === true && s.data.currentStudentsDoc === "contrato de matrícula" && s.data.approvers === 2, `settings: ${show(s)}`);
@@ -314,6 +315,7 @@ let backend;
       assert((await http.post(`${cycleA}/statuses`, relA, as(coord.token))).status === 403, "coordination imports");
       assert((await http.post(`${cycleA}/statuses`, relA, as(consultor.token))).status === 403, "a consultant imports");
       assert((await http.get("/billets", as(consultor.token))).status === 403 && (await http.get(cycleA, as(consultor.token))).status === 403, "a consultant enters");
+      assert((await http.get("/billets/area", as(consultor.token))).status === 403 && (await http.get("/billets/area", as(coord.token))).status === 204, "the menu check of the area");
       const ov = await http.get("/billets", as(coord.token));
       assert(ov.status === 200 && ov.data.polos.length === 1 && ov.data.polos[0].id === poloA && ov.data.me.admin === false, `overview: ${show(ov)}`);
     });
