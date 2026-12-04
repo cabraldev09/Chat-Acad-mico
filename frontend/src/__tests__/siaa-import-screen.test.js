@@ -95,7 +95,7 @@ describe("recusa do servidor", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Importar 1 polo/ }).disabled).toBe(false));
     const reads = api.get.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: /Importar 1 polo/ }));
-    await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/não importado: o polo não está marcado neste mês/)).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByTestId("polo-1")).getByText(/não importado: Este polo não está marcado para o envio deste mês/)).toBeTruthy());
     expect(screen.getByTestId("polo-1").textContent).not.toMatch(/ERR_/);
     expect(api.get.mock.calls.length).toBeGreaterThan(reads);
   });

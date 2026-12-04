@@ -7,6 +7,7 @@ import Typography from "@material-ui/core/Typography";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { i18n } from "../../translate/i18n";
 import { fileBytes, planImport, readRelacao } from "./siaaRelacao";
 
 // The polos of the month and the import of the SIAA relations (WACDREL19) of all of them at once (ESP-021 2A/2B; owner, 03/12: "deve ler quantos
@@ -40,15 +41,9 @@ const STATUS_TEXT = {
   repetido: "mais de uma planilha: escolha só uma",
 };
 
-// the refusals of the import the admin can act on (contract, "Erros"); any other shows its code
-const REFUSAL_TEXT = {
-  ERR_BILLET_POLO_NOT_SELECTED: "o polo não está marcado neste mês (marque o polo acima e importe de novo)",
-  ERR_BILLET_POLO_NO_SIAA_CODE: "o polo não tem código do SIAA",
-  ERR_BILLET_IMPORT_POLO: "a planilha é de outro polo",
-  ERR_BILLET_IMPORT_TERM_CYCLE: "o semestre da planilha não é o do ciclo",
-  ERR_BILLET_IMPORT_REPEATED: "esta planilha ou este semestre já foram importados",
-  ERR_BILLET_CYCLE_CLOSED: "o ciclo do polo está fechado",
-};
+// why the server refused a polo: the same Portuguese text of the error everywhere (translate/languages/pt.js, backendErrors); an unknown code
+// shows itself
+const refusalText = (code) => (code && i18n.exists(`backendErrors.${code}`) ? i18n.t(`backendErrors.${code}`) : code);
 
 const linesText = (list) => list.slice(0, 20).map((x) => x.line).join(", ") + (list.length > 20 ? "..." : "");
 
@@ -169,7 +164,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) =>
                         {r.warnings.length ? ` · ${r.warnings.length} com ressalva: ${linesText(r.warnings)}` : ""}
                       </span>
                     )}
-                    {r && !r.ok && <span className={classes.err}>não importado{REFUSAL_TEXT[r.code] ? `: ${REFUSAL_TEXT[r.code]}` : r.code ? ` (${r.code})` : ""}</span>}
+                    {r && !r.ok && <span className={classes.err}>não importado{r.code ? `: ${refusalText(r.code)}` : ""}</span>}
                   </td>
                 </tr>
               );
