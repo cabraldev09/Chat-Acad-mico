@@ -201,9 +201,10 @@
 @media (pointer: coarse), (max-width: 599px) {
   button:not(.MuiChip-root):not(.MuiChip-deleteIcon):not([data-compact]),
   [role="button"]:not(.MuiChip-root):not(.MuiSelect-root):not([data-compact]),
-  [role="tab"], .ui-seg-btn, .ui-tabs__btn, .MuiIconButton-root:not(.MuiChip-deleteIcon), .MuiButton-root, a.MuiButtonBase-root {
+  [role="tab"], .ui-seg-btn, .ui-tabs__btn, .MuiIconButton-root:not(.MuiChip-deleteIcon):not(.MuiSwitch-switchBase), .MuiButton-root, a.MuiButtonBase-root {
     min-height: 40px;
   }
+  /* the knob of a switch keeps the size of its track (a 40 px knob slid below it); the switch itself is the 44 x 26 touch area */
   .MuiIconButton-root:not(.MuiChip-deleteIcon):not(.MuiCheckbox-root):not(.MuiRadio-root):not(.MuiSwitch-switchBase) { min-width: 40px; }
   button:not(.MuiChip-root):not([data-compact]) { min-width: 32px; }
   .MuiChip-clickable { min-height: 32px; }

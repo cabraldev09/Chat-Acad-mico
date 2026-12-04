@@ -2470,7 +2470,8 @@ CREATE TABLE public."LeadStages" (
     "position" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "pipelineId" integer
+    "pipelineId" integer,
+    guide text
 );
 
 
@@ -3771,6 +3772,84 @@ CREATE TABLE public."Settings" (
 
 
 --
+-- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomationRuns" (
+    id integer NOT NULL,
+    "automationId" integer NOT NULL,
+    "leadId" integer NOT NULL,
+    "dueAt" timestamp with time zone NOT NULL,
+    status character varying(12) DEFAULT 'pending'::character varying NOT NULL,
+    note character varying(200),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomationRuns_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomationRuns_id_seq" OWNED BY public."StageAutomationRuns".id;
+
+
+--
+-- Name: StageAutomations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomations" (
+    id integer NOT NULL,
+    "stageId" integer NOT NULL,
+    "when" character varying(16) DEFAULT 'enter'::character varying NOT NULL,
+    "delayMinutes" integer DEFAULT 0 NOT NULL,
+    conditions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    action character varying(24) NOT NULL,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    "runCount" integer DEFAULT 0 NOT NULL,
+    "lastRunAt" timestamp with time zone,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomations_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomations_id_seq" OWNED BY public."StageAutomations".id;
+
+
+--
 -- Name: StudentTokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4945,6 +5024,20 @@ ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: StageAutomationRuns id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomationRuns_id_seq"'::regclass);
+
+
+--
+-- Name: StageAutomations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomations_id_seq"'::regclass);
+
+
+--
 -- Name: StudentTokens id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5922,6 +6015,22 @@ ALTER TABLE ONLY public."SequelizeMeta"
 
 ALTER TABLE ONLY public."Settings"
     ADD CONSTRAINT "Settings_pkey" PRIMARY KEY (key);
+
+
+--
+-- Name: StageAutomationRuns StageAutomationRuns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: StageAutomations StageAutomations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7261,6 +7370,27 @@ CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("use
 
 
 --
+-- Name: stage_automation_runs_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automation_runs_due_idx ON public."StageAutomationRuns" USING btree (status, "dueAt");
+
+
+--
+-- Name: stage_automation_runs_pending_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stage_automation_runs_pending_uq ON public."StageAutomationRuns" USING btree ("automationId", "leadId") WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: stage_automations_stage_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automations_stage_idx ON public."StageAutomations" USING btree ("stageId", active);
+
+
+--
 -- Name: student_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8431,6 +8561,38 @@ ALTER TABLE ONLY public."SendReleases"
 
 
 --
+-- Name: StageAutomationRuns StageAutomationRuns_automationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_automationId_fkey" FOREIGN KEY ("automationId") REFERENCES public."StageAutomations"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomationRuns StageAutomationRuns_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomations StageAutomations_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: StageAutomations StageAutomations_stageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_stageId_fkey" FOREIGN KEY ("stageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: StudentTokens StudentTokens_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9072,6 +9234,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choi
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

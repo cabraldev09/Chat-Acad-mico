@@ -303,6 +303,14 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               )}
             </div>
 
+            {(() => {
+              const guide = ((mine.find((s) => s.id === lead.stageId) || {}).guide) || (lead.stage && lead.stage.guide);
+              return guide ? (
+                <div role="note" style={{ fontSize: 13, background: "var(--surface-2, rgba(148,163,184,.12))", borderRadius: 8, padding: "6px 10px", margin: "0 0 8px", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+                  <b>O que fazer nesta etapa:</b> {guide}
+                </div>
+              ) : null;
+            })()}
             {funnels.length > 1 && (
               <TextField select size="small" variant="outlined" label="Funil" value={lead.pipelineId || (defaultPipeline(ctx.pipelines) || {}).id || ""}
                 onChange={(e) => { const v = Number(e.target.value); changeFunnel(v); }} style={{ margin: "4px 0 8px", minWidth: 200 }}

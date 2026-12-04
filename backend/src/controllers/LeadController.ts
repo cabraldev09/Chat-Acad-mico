@@ -675,13 +675,15 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
 // ------------------------------------------------------- stages / courses / opts
 const stageCrud = makeCrud(LeadStage, {
   event: "leadStage",
-  fields: ["name", "color", "type", "position", "pipelineId"],
+  fields: ["name", "color", "type", "position", "pipelineId", "guide"],
   required: ["name", "color"],
   order: [["position", "ASC"], ["id", "ASC"]],
   // ?pipelineId= the columns of one funnel; none = every column (each with its pipelineId)
   where: async req => (req.query.pipelineId ? stagesOf(Number(req.query.pipelineId)) : undefined),
   beforeSave: async (data, _req, existing) => {
     if (data.type && !["open", "won", "lost"].includes(data.type)) throw new AppError("ERR_INVALID_STAGE_TYPE");
+    // the guide of the column: short, plain text (it also goes to the commercial AI)
+    if (data.guide !== undefined) data.guide = String(data.guide || "").trim().slice(0, 600) || null;
     if (data.pipelineId !== undefined || !existing) {
       const { allPipelines, defaultPipelineId } = await import("../services/CrmServices/Pipelines");
       const id = Number(data.pipelineId) || (existing ? Number(existing.pipelineId) || (await defaultPipelineId()) : await defaultPipelineId());

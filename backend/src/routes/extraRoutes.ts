@@ -20,6 +20,7 @@ import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWha
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
+import * as StageAutomations from "../controllers/StageAutomationController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
@@ -383,6 +384,13 @@ r.get("/crm/pipelines", isAuth, Pipelines.index);
 r.post("/crm/pipelines", isAuth, isManager, Pipelines.store);
 r.put("/crm/pipelines/:id", isAuth, isManager, Pipelines.update);
 r.delete("/crm/pipelines/:id", isAuth, isManager, Pipelines.remove);
+// the triggers of each column ("Automatizar"): management only
+r.get("/crm/stage-automations", isAuth, isManager, StageAutomations.index);
+r.post("/crm/stage-automations", isAuth, isManager, StageAutomations.store);
+r.put("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.update);
+r.delete("/crm/stage-automations/:id", isAuth, isManager, StageAutomations.remove);
+r.post("/crm/stage-automations/:id/apply", isAuth, isManager, StageAutomations.apply);
+r.get("/crm/stage-automations/:id/runs", isAuth, isManager, StageAutomations.runs);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
 r.get("/crm/triage", isAuth, Lead.triageList);

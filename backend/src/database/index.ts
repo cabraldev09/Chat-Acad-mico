@@ -53,6 +53,8 @@ import Lead from "../models/Lead";
 import LeadActivity from "../models/LeadActivity";
 import LeadTask from "../models/LeadTask";
 import Pipeline from "../models/Pipeline";
+import StageAutomation from "../models/StageAutomation";
+import StageAutomationRun from "../models/StageAutomationRun";
 import LeadEnrollment from "../models/LeadEnrollment";
 import MarketingSpend from "../models/MarketingSpend";
 import RetentionContact from "../models/RetentionContact";
@@ -174,6 +176,8 @@ const models = [
   LeadActivity,
   LeadTask,
   Pipeline,
+  StageAutomation,
+  StageAutomationRun,
   LeadEnrollment,
   MarketingSpend,
   RetentionContact,

@@ -3,9 +3,9 @@ import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
   Button, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogActions,
-  Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery,
+  Typography, makeStyles, ButtonGroup, Chip, Table, TableHead, TableRow, TableCell, TableBody, Paper, Menu, IconButton, Drawer, useMediaQuery, Tooltip,
 } from "@material-ui/core";
-import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { MonitorCheck, Search, Plus, Upload, FilePlus2, LayoutGrid, List, Calendar, BadgeCheck, Rocket, Hourglass, Flame, MoreHorizontal, SlidersHorizontal, Zap, Info } from "lucide-react";
 import { format, parseISO } from "date-fns";
 
 import MainContainer from "../../components/MainContainer";
@@ -14,6 +14,7 @@ import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper"
 import Title from "../../components/Title";
 import api from "../../services/api";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import { isManager as isManagerUser } from "../../utils/access";
 import toastError from "../../errors/toastError";
 import openSocket from "../../services/socket-io";
 import LeadDrawer, { LostDialog } from "./LeadDrawer";
@@ -475,12 +476,14 @@ const Board = () => {
           </ButtonGroup>
           {phone ? (
             <>
+              {isManagerUser(user) && <IconButton size="small" aria-label="Automatizar o funil" title="Automatizar" onClick={() => history.push("/crm/automatizar")} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Zap size={18} /></IconButton>}
               <IconButton size="small" aria-label="Importar leads" onClick={() => setImportOpen(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><Upload size={18} /></IconButton>
               <IconButton size="small" aria-label="Proposta avulsa" title="Proposta avulsa" onClick={() => setAvulsas(true)} style={{ border: "1px solid var(--line-strong)", borderRadius: 10, width: 40, height: 40 }}><FilePlus2 size={18} /></IconButton>
               <Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)} style={{ minHeight: 40 }}>Novo</Button>
             </>
           ) : (
             <>
+              {isManagerUser(user) && <Button variant="outlined" startIcon={<Zap size={16} />} onClick={() => history.push("/crm/automatizar")}>Automatizar</Button>}
               <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar</Button>
               <Button variant="outlined" startIcon={<FilePlus2 size={16} />} onClick={() => setAvulsas(true)}>Proposta avulsa</Button>
               <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setNewOpen(true)}>Novo lead</Button>
@@ -609,6 +612,9 @@ const Board = () => {
               <div className={classes.colHead}>
                 <span className={classes.dot} style={{ background: stage.color }} />
                 <span className={classes.colName} title={stage.name}>{stage.name}</span>
+                {stage.guide ? (
+                  <Tooltip title={<span style={{ whiteSpace: "pre-wrap" }}>{stage.guide}</span>}><span role="img" aria-label={`O que fazer em ${stage.name}: ${stage.guide}`} tabIndex={0} style={{ display: "inline-flex", color: "var(--text-2, #64748b)" }}><Info size={15} /></span></Tooltip>
+                ) : null}
                 <span className={classes.count} style={{ color: stage.color, borderColor: tint(stage.color, 0.5) }}>{stage.count}</span>
               </div>
               <div className={classes.colBody} data-colbody="1">

@@ -5015,6 +5015,79 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM LeadStages WHERE pipelineId=${pos}`) === "0", "the columns of the removed funnel stayed");
       sql(`UPDATE Courses SET active=false WHERE id=${course}`);
     });
+    await test("stage automations: the management sets triggers per column; entering the column does them at once or after a wait only if the lead is still there, a lead that answered is not moved, applying to who is already there asks first, and the guide of the column reaches the board", async () => {
+      const mkU = async (name, email, role) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      await mkU("Consultor Gatilhos", "gatilhos@lead.test", "consultor");
+      const tok = (await http.post("/auth/login", { email: "gatilhos@lead.test", password: "senha123" })).data.token;
+      assert((await http.get("/crm/stage-automations", asUser(tok))).status === 403, "a consultant saw the automations");
+      const grid = (await http.get("/crm/stage-automations", auth())).data;
+      const open = grid.stages.filter(s => s.type === "open");
+      assert(open.length >= 3, `open columns: ${open.length}`);
+      const [colA, colB, colC] = [open[1], open[2], open[0]];
+      const won = grid.stages.find(s => s.type === "won");
+      // what is refused: an unknown action, a move to "Matriculado", a task with no title
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "send_sms" }, auth())).status === 400, "an unknown action was saved");
+      if (won) assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "move_stage", params: { stageId: won.id } }, auth())).status === 400, "a trigger may enroll");
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "create_task", params: { title: " " } }, auth())).status === 400, "a task with no title was saved");
+      assert((await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "x" } }, asUser(tok))).status === 403, "a consultant created a trigger");
+      const task = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "create_task", params: { title: "Ligar pela automação", type: "ligar", dueMinutes: 120 } }, auth()));
+      assert(task.status === 201, `trigger not saved ${task.status}`);
+      const later = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "move_stage", delayMinutes: 120, params: { stageId: colB.id, onlyIfNoReply: true } }, auth())).data;
+      // only for another course: never runs for these leads
+      const other = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Só do outro curso" }, conditions: { courseId: 999999 } }, auth())).data;
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const mk = async (name, phone) => {
+        const l = await mkLead(name, phone);
+        sql(`UPDATE Leads SET ownerId=${adminId}, stageId=${colC.id} WHERE id=${l.id}`);
+        return l;
+      };
+      const l1 = await mk("Lead Gatilho Um", "5511933350001");
+      assert((await http.put(`/leads/${l1.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move refused");
+      // at once: the task for the owner and the history
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${l1.id} AND title='Ligar pela automação' AND userId=${adminId}`) === "1", 12000, "the task of the trigger");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${l1.id} AND body LIKE 'Automação da etapa%'`)) >= 1, "the history does not tell what the trigger did");
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${other.id}`) === "0", "a trigger ran outside its conditions");
+      // the wait: planned, not done
+      assert(sql(`SELECT status FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId=${l1.id}`) === "pending", "the delayed trigger is not waiting");
+      // entering the column again does not double the waiting run
+      await http.put(`/leads/${l1.id}/stage`, { stageId: colC.id }, auth());
+      await http.put(`/leads/${l1.id}/stage`, { stageId: colA.id }, auth());
+      await sleep(600);
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId=${l1.id} AND status='pending'`) === "1", "two waiting runs for the same lead");
+      // a second lead that leaves the column, a third that answers
+      const l2 = await mk("Lead Gatilho Dois", "5511933350002");
+      await http.put(`/leads/${l2.id}/stage`, { stageId: colA.id }, auth());
+      const l3 = await mk("Lead Gatilho Tres", "5511933350003");
+      await http.put(`/leads/${l3.id}/stage`, { stageId: colA.id }, auth());
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId IN (${l2.id},${l3.id}) AND status='pending'`) === "2", 12000, "the waiting runs");
+      await http.put(`/leads/${l2.id}/stage`, { stageId: colC.id }, auth());
+      sql(`UPDATE Leads SET lastInboundAt=NOW() + interval '1 minute' WHERE id=${l3.id}`);
+      sql(`UPDATE StageAutomationRuns SET dueAt=NOW() - interval '1 minute' WHERE automationId=${later.id} AND status='pending'`);
+      execFileSync("node", ["-e", `require("./dist/database"); require("./dist/services/CrmServices/StageAutomations").runDue(100).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } });
+      const stageOf = id => Number(sql(`SELECT stageId FROM Leads WHERE id=${id}`));
+      assert(stageOf(l1.id) === colB.id, `the lead still in the column was not moved: ${stageOf(l1.id)}`);
+      assert(stageOf(l2.id) === colC.id, "a lead that left the column was moved");
+      assert(stageOf(l3.id) === colA.id, "a lead that answered was moved");
+      const notes = sql(`SELECT note FROM StageAutomationRuns WHERE automationId=${later.id} AND leadId IN (${l2.id},${l3.id}) ORDER BY leadId`);
+      assert(/saiu da etapa/.test(notes) && /respondeu/.test(notes), `skip reasons: ${notes}`);
+      // apply to who is already there: a count first, nothing planned; then planned
+      const note = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Revisar o lead" } }, auth())).data;
+      const pre = (await http.post(`/crm/stage-automations/${note.id}/apply`, {}, auth())).data;
+      assert(pre.count >= 1 && sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${note.id}`) === "0", `the preview planned something: ${JSON.stringify(pre)}`);
+      const done = (await http.post(`/crm/stage-automations/${note.id}/apply`, { confirm: true }, auth())).data;
+      assert(done.planned === pre.count, `planned ${done.planned} of ${pre.count}`);
+      // switched off: what waits is dropped
+      await http.put(`/crm/stage-automations/${note.id}`, { active: false }, auth());
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${note.id} AND status='pending'`) === "0", "a switched-off trigger kept its waiting runs");
+      // the guide of the column
+      assert((await http.put(`/lead-stages/${colA.id}`, { guide: "  Confirmar o curso e enviar a grade.  " }, auth())).status === 200, "guide not saved");
+      const board = (await http.get("/crm/board", auth())).data.stages;
+      assert((board.find(s => s.id === colA.id) || {}).guide === "Confirmar o curso e enviar a grade.", "the guide does not reach the board");
+      // clean up for the tests after this one
+      await http.put(`/lead-stages/${colA.id}`, { guide: "" }, auth());
+      for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
+      assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
+    });
     await test("security: a media filename sent by a stranger never leaves the public folder nor becomes a page; uploaded pages are downloads; hostile e-mail text does not freeze the server", async () => {
       const run = body => {
         const script = `

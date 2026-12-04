@@ -45,6 +45,10 @@ class LeadStage extends Model<LeadStage> {
   @Column(DataType.INTEGER)
   pipelineId: number | null;
 
+  // what to do in this column (shown on the board, on the lead and to the commercial AI)
+  @Column(DataType.TEXT)
+  guide: string | null;
+
   @CreatedAt
   createdAt: Date;
 

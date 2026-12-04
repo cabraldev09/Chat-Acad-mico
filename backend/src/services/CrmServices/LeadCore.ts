@@ -28,6 +28,7 @@ import { logger } from "../../utils/logger";
 import Affiliate from "../../models/Affiliate";
 import LeadCommercial from "../../models/LeadCommercial";
 import { fire } from "../../helpers/Fire";
+import { afterCommit } from "../../helpers/TransactionContext";
 import { affiliateStageId, ensureAffiliateStage, tagAffiliateLead } from "../AffiliateServices/AffiliateLane";
 
 export const leadInclude = [
@@ -324,6 +325,8 @@ const upsertLeadCore = async (
   emitLead("create", lead);
   await dispatchWebhook("lead.created", leadPayload(lead));
   fire("lead.created", { leadId: lead.id, contactId: lead.contactId });
+  // the triggers of the column the lead was created in ("funil digital")
+  afterCommit(() => { import("./StageAutomations").then(m => m.onStageEntered(lead.id, lead.stageId, true)).catch(() => undefined); });
   if (input.affiliateId) fire("affiliate.referral", { leadId: lead.id, contactId: lead.contactId, affiliateId: input.affiliateId });
   return { lead, created: true };
 };
@@ -399,6 +402,7 @@ export const changeStage = async (
   const payload = { ...leadPayload(fresh), from: from?.name };
   await dispatchWebhook("lead.stage_changed", payload);
   fire("stage.changed", { leadId: lead.id, contactId: lead.contactId, stageId: to.id });
+  if (!from || from.id !== to.id) afterCommit(() => { import("./StageAutomations").then(m => m.onStageEntered(lead.id, to.id, false)).catch(() => undefined); });
   fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "stage", fromStageId: from?.id ?? null, toStageId: to.id });
   if (to.type === "won") fire("enrollment.confirmed", { leadId: lead.id, contactId: lead.contactId });
   // enrolled with the fee not recorded as paid: "Taxa pendente" (the payment confirmed later turns it into "Taxa paga")
