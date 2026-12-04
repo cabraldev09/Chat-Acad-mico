@@ -28,14 +28,16 @@ else
 fi
 
 docker run -d --name "$NAME" -e POSTGRES_PASSWORD=check -e POSTGRES_DB=check "$IMAGE" >/dev/null || { echo "ERRO: não foi possível iniciar o Postgres de teste" >&2; ping_monitor "/fail"; exit 1; }
-for _ in $(seq 1 30); do docker exec "$NAME" pg_isready -U postgres -d check >/dev/null 2>&1 && break; sleep 1; done
+# by TCP: on its first start the image runs a temporary server on the socket only and then restarts it; a check on the socket passed in that
+# moment and the restore met the server closing ("server closed the connection unexpectedly")
+for _ in $(seq 1 60); do docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -d check >/dev/null 2>&1 && break; sleep 1; done
 docker cp "$WORK/db.dump" "$NAME:/tmp/db.dump"
 # warnings about roles and extensions that do not exist in the test server are normal; what matters is that the data comes back
-docker exec "$NAME" pg_restore --no-owner --no-acl --exit-on-error -U postgres -d check /tmp/db.dump 2>"$WORK/restore.err" || {
+docker exec "$NAME" pg_restore -h 127.0.0.1 --no-owner --no-acl --exit-on-error -U postgres -d check /tmp/db.dump 2>"$WORK/restore.err" || {
   if grep -qiE "error" "$WORK/restore.err"; then echo "ERRO ao restaurar:" >&2; head -5 "$WORK/restore.err" >&2; ping_monitor "/fail"; exit 1; fi
 }
 
-q() { docker exec "$NAME" psql -U postgres -d check -Atc "$1" 2>/dev/null; }
+q() { docker exec "$NAME" psql -h 127.0.0.1 -U postgres -d check -Atc "$1" 2>/dev/null; }
 TABLES=$(q "select count(*) from information_schema.tables where table_schema='public'")
 USERS=$(q 'select count(*) from "Users"')
 CONTACTS=$(q 'select count(*) from "Contacts"')

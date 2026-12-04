@@ -189,6 +189,23 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  # ESP-017: um ambiente por cliente no mesmo servidor. Os scripts de deploy/tenants contra um Docker de verdade: monta a imagem, sobe a operação
+  # (deploy/vps com banco local e Caddy), cria dois clientes, confere isolamento, painel, suspender/reativar, atualização com falha, backup e mede
+  # a memória de cada ambiente (vai para o resumo do job). Nunca roda num servidor real.
+  ambientes-por-cliente:
+    name: ambientes por cliente
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scripts dos clientes (sem Docker)
+        run: node --test deploy/tenants/tenants.test.js
+      - name: Dois clientes, a operação e a memória por ambiente (Docker)
+        run: sudo -E env "PATH=$PATH" bash deploy/tenants/e2e.sh
+
   # todas as telas, como os seis perfis, digitando nos formulários e repetindo a varredura em 390×844
   telas:
     runs-on: ubuntu-latest
