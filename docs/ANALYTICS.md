@@ -153,3 +153,20 @@ A carteira importada também fica fora de "Sem primeiro contato" e de "Esfriando
 - **Nome:** o lead que ainda é só o número ganha o nome que a agenda do celular tem para o contato.
 
 **O passado:** a migração preenche só as duas colunas novas. Nenhuma data que o lead já tem é reescrita. Reorganizar a carteira atual é outro passo, que primeiro mostra a prévia e só aplica com o ok do dono.
+
+## Site: visitas, cliques e pedidos de demonstração (Estatísticas → Site)
+
+A página pública de vendas (`/site`) conta três números por dia e por origem (`utm_source` do link; sem origem, "direto"):
+visitas (uma por aba, `sessionStorage`), cliques em "Solicitar demonstração" e pedidos enviados pelo formulário. Não guarda IP,
+cookie nem nada que identifique quem visitou (`SiteStats`: dia, evento, origem, total). O pedido só é contado quando é salvo, nunca
+pela página.
+
+O formulário de demonstração (`POST /site/demo`, público, até 5 por endereço a cada 15 minutos, campo escondido contra robôs, aceite
+da Política de Privacidade obrigatório) grava em `DemoRequests`. **Não vira lead:** fica fora do CRM de matrículas, onde cadências,
+alertas de prazo, listas de trabalho, campanhas e o rodízio de consultores pegam qualquer lead, de qualquer funil.
+
+Só o administrador vê a aba "Site" em Estatísticas (`/estatisticas/site`): os totais do período (7, 30 ou 90 dias), a tabela por
+origem e a lista de pedidos, com a situação (novo, em contato, concluído) e o botão para abrir a conversa no WhatsApp. Rotas:
+`GET /site/stats`, `GET /site/demo-requests` e `PUT /site/demo-requests/:id` (todas `isSystemAdmin`). Código:
+`helpers/SiteForm.ts`, `controllers/SiteController.ts`, `frontend/src/pages/Site/track.js` e `sections/Demo.js`. Testes:
+`tests/channels/site-demo.test.ts`, `site-landing.test.js` e o caso "the sales page" do `channels-e2e.js`.

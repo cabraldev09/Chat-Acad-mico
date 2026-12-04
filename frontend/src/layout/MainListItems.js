@@ -462,7 +462,7 @@ const MainListItems = (props) => {
       {isManager(user) && (
         <ListItemLink
           to="/estatisticas"
-          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao"]}
+          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao", "/estatisticas/site"]}
           primary="Estatísticas"
           icon={<BarChartIcon className="ico" />}
           collapsed={collapsed}

@@ -2255,6 +2255,46 @@ ALTER SEQUENCE public."DataPurgeRuns_id_seq" OWNED BY public."DataPurgeRuns".id;
 
 
 --
+-- Name: DemoRequests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."DemoRequests" (
+    id integer NOT NULL,
+    name character varying(120) NOT NULL,
+    institution character varying(160) NOT NULL,
+    phone character varying(20) NOT NULL,
+    email character varying(160),
+    message text,
+    source character varying(40) DEFAULT 'direto'::character varying NOT NULL,
+    status character varying(20) DEFAULT 'new'::character varying NOT NULL,
+    note text,
+    "handledBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."DemoRequests_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."DemoRequests_id_seq" OWNED BY public."DemoRequests".id;
+
+
+--
 -- Name: EnrollmentForms; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4221,6 +4261,39 @@ CREATE TABLE public."Settings" (
 
 
 --
+-- Name: SiteStats; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SiteStats" (
+    id integer NOT NULL,
+    day date NOT NULL,
+    event character varying(20) NOT NULL,
+    source character varying(40) NOT NULL,
+    count integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SiteStats_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
+
+
+--
 -- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5334,6 +5407,13 @@ ALTER TABLE ONLY public."DataPurgeRuns" ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: DemoRequests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests" ALTER COLUMN id SET DEFAULT nextval('public."DemoRequests_id_seq"'::regclass);
+
+
+--
 -- Name: EnrollmentForms id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5639,6 +5719,13 @@ ALTER TABLE ONLY public."Schedules" ALTER COLUMN id SET DEFAULT nextval('public.
 --
 
 ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('public."SendReleases_id_seq"'::regclass);
+
+
+--
+-- Name: SiteStats id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public."SiteStats_id_seq"'::regclass);
 
 
 --
@@ -6250,6 +6337,14 @@ ALTER TABLE ONLY public."DataPurgeRuns"
 
 
 --
+-- Name: DemoRequests DemoRequests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests"
+    ADD CONSTRAINT "DemoRequests_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: EnrollmentForms EnrollmentForms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6743,6 +6838,14 @@ ALTER TABLE ONLY public."SequelizeMeta"
 
 ALTER TABLE ONLY public."Settings"
     ADD CONSTRAINT "Settings_pkey" PRIMARY KEY (key);
+
+
+--
+-- Name: SiteStats SiteStats_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats"
+    ADD CONSTRAINT "SiteStats_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7487,6 +7590,13 @@ CREATE INDEX data_purge_runs_created ON public."DataPurgeRuns" USING btree ("cre
 
 
 --
+-- Name: demo_requests_status_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX demo_requests_status_created_at ON public."DemoRequests" USING btree (status, "createdAt");
+
+
+--
 -- Name: enrollment_forms_lead; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8202,6 +8312,13 @@ CREATE INDEX send_releases_status ON public."SendReleases" USING btree (status);
 --
 
 CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("userId", month);
+
+
+--
+-- Name: site_stats_day_event_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btree (day, event, source);
 
 
 --
@@ -10375,6 +10492,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

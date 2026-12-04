@@ -1603,6 +1603,40 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await postLeadForm(`/leadform/${tokenForm}/submit`, body, "198.51.100.10")).status === 200, "valid submit");
       assert(sql(`SELECT CONCAT(source,'|',utmSource,'|',utmCampaign,'|',CAST(consentAt IS NOT NULL AS INTEGER)) FROM Leads WHERE email='pedro@x.com'`) === "Site / formulário|instagram|vestibular|1", "form fields");
     });
+    await test("the sales page: the demonstration request goes to its own list (never a lead), robots and requests without the privacy agreement are refused, and only numbers are counted", async () => {
+      const leadsBefore = Number(sql(`SELECT COUNT(*) FROM Leads`));
+      const body = { name: "Diretora Teste", institution: "Faculdade Exemplo", phone: "69 98888-7766", email: "diretora@exemplo.com.br", message: "Somos 8 atendentes", consent: true, source: "Instagram" };
+      const noConsent = await http.post("/site/demo", { ...body, consent: false });
+      assert(noConsent.status === 400 && noConsent.data.error === "ERR_SITE_DEMO_CONSENT", `no consent accepted ${noConsent.status}`);
+      // a robot fills the hidden field: the same answer, nothing saved
+      assert((await http.post("/site/demo", { ...body, website: "http://spam.example" })).status === 201, "robot answer");
+      assert(sql(`SELECT COUNT(*) FROM DemoRequests`) === "0", "the robot's request was saved");
+      const ok = await http.post("/site/demo", body);
+      assert(ok.status === 201 && ok.data.ok === true, `request ${ok.status} ${JSON.stringify(ok.data)}`);
+      assert(sql(`SELECT CONCAT(name,'|',institution,'|',phone,'|',source,'|',status) FROM DemoRequests`) === "Diretora Teste|Faculdade Exemplo|5569988887766|instagram|new", "the request was not saved as typed");
+      // it is not a lead: no lead, no contact, no routine of the enrollment CRM
+      assert(Number(sql(`SELECT COUNT(*) FROM Leads`)) === leadsBefore && sql(`SELECT COUNT(*) FROM Leads WHERE phone LIKE '%69988887766%'`) === "0", "the request became a lead");
+      // the counting: only known events, numbers per day and origin
+      assert((await http.post("/site/hit", { event: "visit", source: "Instagram" })).status === 204, "visit");
+      assert((await http.post("/site/hit", { event: "visit" })).status === 204, "direct visit");
+      assert((await http.post("/site/hit", { event: "demo_click", source: "instagram" })).status === 204, "click");
+      assert((await http.post("/site/hit", { event: "demo_sent", source: "instagram" })).status === 204, "a request counted by the page");
+      assert((await http.post("/site/hit", { event: "<script>" })).status === 204, "unknown event");
+      const stats = (await http.get("/site/stats?days=7", auth())).data;
+      assert(JSON.stringify(stats.totals) === JSON.stringify({ visit: 2, demo_click: 1, demo_sent: 1, rate: 50 }), `totals ${JSON.stringify(stats.totals)}`);
+      assert(stats.sources.some(s => s.source === "direto" && s.visit === 1) && stats.sources.some(s => s.source === "instagram" && s.demo_sent === 1), `sources ${JSON.stringify(stats.sources)}`);
+      assert(!JSON.stringify(sql(`SELECT * FROM SiteStats`)).includes("127.0.0.1"), "an address was kept");
+      // the administration only: list, change the situation
+      const list = (await http.get("/site/demo-requests", auth())).data;
+      assert(list.open === 1 && list.rows.length === 1 && list.rows[0].institution === "Faculdade Exemplo", `list ${JSON.stringify(list).slice(0, 200)}`);
+      const id = list.rows[0].id;
+      assert((await http.put(`/site/demo-requests/${id}`, { status: "contacted" }, auth())).data.status === "contacted", "situation not changed");
+      assert((await http.put(`/site/demo-requests/${id}`, { status: "x" }, auth())).status === 400, "invalid situation accepted");
+      const consultant = (await http.post("/users", { name: "Consultor Site", email: "site@polo.test", password: "senha123", role: "consultor" }, auth())).data;
+      const ct = (await http.post("/auth/login", { email: "site@polo.test", password: "senha123" })).data.token;
+      assert(consultant.id && (await http.get("/site/demo-requests", asUser(ct))).status === 403, "a consultant read the requests");
+      assert((await http.get("/site/stats", asUser(ct))).status === 403, "a consultant read the numbers of the site");
+    });
     await test("API v1 creates leads (deduplicated) and lists them", async () => {
       const t = (await http.post("/api-tokens", { name: "crm", scopes: ["leads:write", "leads:read"] }, auth())).data.token;
       const h = { headers: { Authorization: `Bearer ${t}` } };
