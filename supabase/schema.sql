@@ -982,7 +982,10 @@ CREATE TABLE public."BilletCycles" (
     selected boolean DEFAULT false NOT NULL,
     "selectedBy" integer,
     "selectedAt" timestamp with time zone,
-    term character varying(6)
+    term character varying(6),
+    channel character varying(10) DEFAULT 'qr_tutor'::character varying NOT NULL,
+    "channelBy" integer,
+    "channelAt" timestamp with time zone
 );
 
 
@@ -1043,6 +1046,85 @@ CREATE SEQUENCE public."BilletImports_id_seq"
 --
 
 ALTER SEQUENCE public."BilletImports_id_seq" OWNED BY public."BilletImports".id;
+
+
+--
+-- Name: BilletSenders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletSenders" (
+    "whatsappId" integer NOT NULL,
+    state character varying(10) DEFAULT 'ativo'::character varying NOT NULL,
+    "pauseReason" character varying(20),
+    "pausedAt" timestamp with time zone,
+    "resumedBy" integer,
+    "resumedAt" timestamp with time zone,
+    "resumeNote" character varying(200),
+    "knownNumber" character varying(30),
+    "consecutiveFailures" integer DEFAULT 0 NOT NULL,
+    "lastSentAt" timestamp with time zone,
+    "nextAllowedAt" timestamp with time zone,
+    "lockedUntil" timestamp with time zone,
+    "lockedBy" character varying(60),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletSends; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletSends" (
+    id integer NOT NULL,
+    "batchId" integer NOT NULL,
+    "billetId" integer NOT NULL,
+    "studentId" integer,
+    "poloId" integer NOT NULL,
+    channel character varying(10) DEFAULT 'whatsapp'::character varying NOT NULL,
+    "tutorId" integer,
+    "whatsappId" integer,
+    "contactId" integer,
+    status character varying(12) DEFAULT 'na_fila'::character varying NOT NULL,
+    reason character varying(40),
+    variant integer,
+    "providerMsgId" character varying(200),
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "sendingAt" timestamp with time zone,
+    "sentAt" timestamp with time zone,
+    "deliveredAt" timestamp with time zone,
+    "readAt" timestamp with time zone,
+    error character varying(60),
+    "tutorCopyTries" jsonb,
+    "tutorCopyRemovedAt" timestamp with time zone,
+    "tutorCopyRemoveError" character varying(60),
+    "dueDate" date,
+    kind character varying(10),
+    "optOutAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletSends_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletSends_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletSends_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletSends_id_seq" OWNED BY public."BilletSends".id;
 
 
 --
@@ -3001,7 +3083,8 @@ CREATE TABLE public."Messages" (
     "bodyPurgedAt" timestamp with time zone,
     "transcribeTriedAt" timestamp with time zone,
     "isForwarded" boolean DEFAULT false NOT NULL,
-    "authorUserId" integer
+    "authorUserId" integer,
+    "financeBilletId" integer
 );
 
 
@@ -4592,7 +4675,9 @@ CREATE TABLE public."Whatsapps" (
     "historyDays" integer,
     "historyAiReading" boolean DEFAULT false NOT NULL,
     "historyChoiceBy" integer,
-    "historyChoiceAt" timestamp with time zone
+    "historyChoiceAt" timestamp with time zone,
+    "pairedNumber" character varying(30),
+    "pairedAt" timestamp with time zone
 );
 
 
@@ -4824,6 +4909,13 @@ ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('publ
 --
 
 ALTER TABLE ONLY public."BilletImports" ALTER COLUMN id SET DEFAULT nextval('public."BilletImports_id_seq"'::regclass);
+
+
+--
+-- Name: BilletSends id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends" ALTER COLUMN id SET DEFAULT nextval('public."BilletSends_id_seq"'::regclass);
 
 
 --
@@ -5617,6 +5709,22 @@ ALTER TABLE ONLY public."BilletCycles"
 
 ALTER TABLE ONLY public."BilletImports"
     ADD CONSTRAINT "BilletImports_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletSenders BilletSenders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_pkey" PRIMARY KEY ("whatsappId");
+
+
+--
+-- Name: BilletSends BilletSends_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6708,6 +6816,27 @@ CREATE INDEX billet_imports_cycle ON public."BilletImports" USING btree ("cycleI
 
 
 --
+-- Name: billet_sends_provider_msg; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_sends_provider_msg ON public."BilletSends" USING btree ("providerMsgId");
+
+
+--
+-- Name: billet_sends_sender; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_sends_sender ON public."BilletSends" USING btree ("whatsappId", status);
+
+
+--
+-- Name: billet_sends_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billet_sends_unique ON public."BilletSends" USING btree ("batchId", "billetId", channel);
+
+
+--
 -- Name: billets_cycle_student_kind; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7399,6 +7528,13 @@ CREATE INDEX messages_created_at ON public."Messages" USING btree ("createdAt");
 --
 
 CREATE INDEX messages_created_at_idx ON public."Messages" USING btree ("createdAt");
+
+
+--
+-- Name: messages_finance_billet; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX messages_finance_billet ON public."Messages" USING btree ("financeBilletId") WHERE ("financeBilletId" IS NOT NULL);
 
 
 --
@@ -8105,6 +8241,14 @@ ALTER TABLE ONLY public."BilletBatches"
 
 
 --
+-- Name: BilletCycles BilletCycles_channelBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_channelBy_fkey" FOREIGN KEY ("channelBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: BilletCycles BilletCycles_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8142,6 +8286,62 @@ ALTER TABLE ONLY public."BilletImports"
 
 ALTER TABLE ONLY public."BilletImports"
     ADD CONSTRAINT "BilletImports_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSenders BilletSenders_resumedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_resumedBy_fkey" FOREIGN KEY ("resumedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSenders BilletSenders_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES public."BilletBatches"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES public."Students"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSends BilletSends_tutorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_tutorId_fkey" FOREIGN KEY ("tutorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSends BilletSends_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -8662,6 +8862,14 @@ ALTER TABLE ONLY public."MarketingSpends"
 
 ALTER TABLE ONLY public."Messages"
     ADD CONSTRAINT "Messages_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES public."Contacts"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: Messages Messages_financeBilletId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Messages"
+    ADD CONSTRAINT "Messages_financeBilletId_fkey" FOREIGN KEY ("financeBilletId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -9668,6 +9876,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONF
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-billets.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000002-billet-cycle-selection.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000003-billet-qr-sending.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
