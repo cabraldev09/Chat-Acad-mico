@@ -33,9 +33,11 @@ const useStyles = makeStyles((theme) => ({
   err: { color: "#dc2626" },
 }));
 
+// "planilha carregada" only for a polo whose spreadsheet goes (or went) in: read now for a marked polo, or already imported in the month
 const STATUS_TEXT = {
   pronto: "planilha carregada",
-  nao_selecionado: "planilha carregada, polo não marcado",
+  carregada: "planilha carregada",
+  nao_selecionado: "polo não marcado: a planilha não será importada",
   sem_planilha: "sem planilha",
   sem_codigo: "polo sem código do SIAA: cadastre o código para incluir",
   repetido: "mais de uma planilha: escolha só uma",
@@ -154,7 +156,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) =>
                   <td className={classes.td} data-testid={`marcado-${p.id}`}>{p.selected ? "sim" : "não"}</td>
                   <td className={classes.td}>{p.name}</td>
                   <td className={classes.td}>{p.siaaCode || "—"}</td>
-                  <td className={classes.td}>{STATUS_TEXT[p.status] || p.status}{p.students ? ` (${p.students} aluno(s))` : ""}</td>
+                  <td className={classes.td} data-testid={`planilha-${p.id}`}>{p.status === "carregada" ? `planilha ${p.imported.term} carregada` : STATUS_TEXT[p.status] || p.status}{p.status === "pronto" && p.students ? ` (${p.students} aluno(s))` : ""}</td>
                   <td className={classes.td}>{p.imported ? `sim (${p.imported.term})` : "não"}</td>
                   <td className={classes.td}>
                     {r && r.ok && (

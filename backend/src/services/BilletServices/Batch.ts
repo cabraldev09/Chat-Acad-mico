@@ -211,7 +211,8 @@ export const submitBatch = async (batch: BilletBatch, userId: number): Promise<B
   if (!cycle || !cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   await recompute(batch, userId);
   const s = batch.summary || {};
-  if (!s.students) throw new AppError("ERR_BILLET_BATCH_EMPTY", 409);
+  // the slips are there, but no student has a way to receive them (no WhatsApp and no e-mail): say so, not "no slip"
+  if (!s.students) throw new AppError(s.leftOut ? "ERR_BILLET_BATCH_NO_CHANNEL" : "ERR_BILLET_BATCH_EMPTY", 409);
   if (!approverEmails().length) throw new AppError("ERR_BILLET_NO_APPROVER", 409);
   await batch.update({ status: "aguardando", submittedBy: userId, submittedAt: new Date(), decidedBy: null, decidedAt: null, decisionNote: null } as any);
   await event(batch.id, userId, "enviado_para_aprovacao", null);
