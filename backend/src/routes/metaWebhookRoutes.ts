@@ -10,6 +10,7 @@ import { safeEqual } from "../helpers/SafeEqual";
 import { describeCloudBody, noteWebhook } from "../channels/WebhookLog";
 
 const router = express.Router();
+const validId = (v: string): boolean => /^[1-9]\d{0,9}$/.test(String(v)) && Number(v) <= 2147483647;
 
 // The Instagram accounts connected by the login all deliver to one webhook, the app's: the connection is found by the account id
 // of each entry. The verify token and the signature are the app's own (set once in Conexões > App da Meta).
@@ -46,6 +47,8 @@ router.post("/meta", async (req: Request, res: Response) => {
 });
 
 router.get("/meta/:whatsappId", async (req: Request, res: Response) => {
+  // an id that is not a number is refused before the database (W-6: it was a 500 in the log)
+  if (!validId(req.params.whatsappId)) return res.sendStatus(400);
   const whatsapp = await Whatsapp.findByPk(req.params.whatsappId);
   if (!whatsapp) return res.sendStatus(404);
   const { verifyToken } = getConfig(whatsapp);
@@ -62,6 +65,8 @@ router.get("/meta/:whatsappId", async (req: Request, res: Response) => {
 });
 
 router.post("/meta/:whatsappId", async (req: Request, res: Response) => {
+  // an id that is not a number is refused before the database (W-6: it was a 500 in the log)
+  if (!validId(req.params.whatsappId)) return res.sendStatus(400);
   const whatsapp = await Whatsapp.findByPk(req.params.whatsappId);
   if (!whatsapp) return res.sendStatus(404);
   const { appSecret } = getConfig(whatsapp);
