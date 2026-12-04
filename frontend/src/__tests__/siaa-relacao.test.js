@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 
-import { readRelacao, planImport, normalizePhone, digitsOf, splitStatus, csvCell, toCsv, sheetLineOf, ROW_KEYS, fileKind } from "../pages/Billets/siaaRelacao";
+import { readRelacao, readRelation, planImport, normalizePhone, digitsOf, splitStatus, ROW_KEYS, fileKind } from "../pages/Billets/siaaRelacao";
 
 // The spreadsheets of the QA (Shared/qa/boletos_fixtures, ESP-021 Parte 1): ALL FICTITIOUS ("Aluno Teste NN", @exemplo.test, RGM 9000NN,
 // CPFs with an invalid check digit). Never a real spreadsheet of the SIAA (L-01).
@@ -44,22 +44,21 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
   it("ALFA: polo e semestre do título, Total e linha sem RGM fora, números sem perder dígito, situação como veio", async () => {
     const r = await read(ALFA);
     expect(r.ok).toBe(true);
-    expect([r.siaaCode, r.semester]).toEqual(["1893", "2026/2"]);
+    expect([r.siaaCode, r.term]).toEqual(["1893", "2026/2"]);
     expect(r.fileSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(r.rows.map(x => x.rgm)).toEqual(["900001", "900002", "900003", "900004", "900005", "900006", "900007", "900008", "900009", "900010", "900111"]);
     expect(r.summary).toMatchObject({ students: 11, ignored: 1, invalidPhone: 2, noEmail: 1, sameCpf: 1 });
     expect(r.summary.byStatus).toEqual({ "0 - Em Curso": 9, "3 - Trancado": 1, Formado: 1 });
-    expect(byRgm(r, "900001")).toMatchObject({ phone: "+5511900000001", email: "aluno.teste01@exemplo.test", status: "0 - Em Curso", statusCode: "0" });
+    expect(byRgm(r, "900001")).toMatchObject({ line: 4, phone: "+5511900000001", email: "aluno.teste01@exemplo.test", statusCode: "0", statusText: "Em Curso" });
     expect(byRgm(r, "900002").phone).toBe("+5569999990000"); // float of the Excel (6,9999E+10)
     expect(byRgm(r, "900004").phone).toBe(""); // 9 digits: invalid, no guess
     expect(byRgm(r, "900005")).toMatchObject({ phone: "", email: "" });
     expect(byRgm(r, "900009").phone).toBe("+5511900000009"); // 13 digits with 55
-    expect(byRgm(r, "900008")).toMatchObject({ status: "Formado", statusCode: "" });
+    expect(byRgm(r, "900008")).toMatchObject({ statusCode: "", statusText: "Formado" });
     // the pair with the same CPF (900006 and 900007) is warned by its LINES, and both rows go as the others
-    const l6 = r.lines[r.rows.indexOf(byRgm(r, "900006"))];
-    const l7 = r.lines[r.rows.indexOf(byRgm(r, "900007"))];
-    expect(r.warnings.sameCpfLines).toEqual([[l6, l7]]);
-    expect(r.warnings.invalidPhoneLines).toEqual([r.lines[3], r.lines[4]]);
+    expect(r.warnings.sameCpfLines).toEqual([[byRgm(r, "900006").line, byRgm(r, "900007").line]]);
+    expect(r.warnings.invalidPhoneLines).toEqual([byRgm(r, "900004").line, byRgm(r, "900005").line]);
+    expect(r.warnings.ignoredLines).toEqual([15]); // the line without RGM (the title is line 2, the header line 3)
     expect(r.warnings.totalMismatch).toBe(false);
   });
 
@@ -70,7 +69,9 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
       // eslint-disable-next-line no-await-in-loop
       const r = await read(f);
       r.rows.forEach(row => expect(Object.keys(row).sort()).toEqual([...ROW_KEYS].sort()));
-      const sent = JSON.stringify(planImport({ files: [r], polos: [{ id: 1, name: "P", siaaCode: r.siaaCode }], selectedPoloIds: [1], semester: r.semester }).uploads);
+      const plan = planImport({ files: [r], polos: [{ id: 1, name: "P", siaaCode: r.siaaCode }], selectedPoloIds: [1], term: r.term });
+      expect(Object.keys(plan.uploads[0].body).sort()).toEqual(["fileSha256", "rows", "siaaCode", "term"]);
+      const sent = JSON.stringify(plan.uploads);
       cpfs.forEach(c => expect(sent.includes(c)).toBe(false));
       expect(sent).not.toMatch(/cpf/i);
     }
@@ -80,10 +81,10 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
     const g = await read(GAMA);
     const m = await read(GAMA_XLSM);
     expect(g.ok && m.ok).toBe(true);
-    expect(g.lines[0]).toBe(6);
+    expect(g.rows[0].line).toBe(6);
     expect(g.rows).toHaveLength(4);
     expect(m.rows).toEqual(g.rows);
-    expect([m.siaaCode, m.semester]).toEqual(["2085", "2026/2"]);
+    expect([m.siaaCode, m.term]).toEqual(["2085", "2026/2"]);
   });
 
   it("o HTML salvo como .xls lê igual ao BETA; situação vazia e celular de 10 dígitos", async () => {
@@ -91,9 +92,12 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
     const h = await read(BETA_HTML);
     expect(fileKind(bytesOf(BETA_HTML))).toBe("html");
     expect(h.ok).toBe(true);
-    expect(h.rows).toEqual(x.rows);
+    // the same students; only the line numbers differ (the HTML has no empty first line: its title is line 1)
+    const noLine = rows => rows.map(({ line, ...r }) => r);
+    expect(noLine(h.rows)).toEqual(noLine(x.rows));
+    expect(h.rows[0].line).toBe(x.rows[0].line - 1);
     expect(byRgm(h, "900023").phone).toBe("+552190000023");
-    const vazio = h.rows.find(r => r.status === "");
+    const vazio = h.rows.find(r => r.statusText === "");
     expect(vazio).toBeTruthy();
     expect(h.warnings.noStatusLines).toHaveLength(1);
     expect(JSON.stringify(h.rows)).not.toMatch(/nan/i);
@@ -109,7 +113,7 @@ describe("leitor da WACDREL19 (uma planilha)", () => {
     const zero = await read(ZERO);
     expect(zero.ok).toBe(true);
     expect(zero.rows).toHaveLength(0);
-    const plan = planImport({ files: [zero], polos: [{ id: 3, name: "GAMA", siaaCode: "2085" }], selectedPoloIds: [3], semester: "2026/2" });
+    const plan = planImport({ files: [zero], polos: [{ id: 3, name: "GAMA", siaaCode: "2085" }], selectedPoloIds: [3], term: "2026/2" });
     expect(plan.uploads).toHaveLength(0);
     expect(plan.notices.map(n => n.code)).toEqual(["no_students"]);
     expect((await readRelacao(new Uint8Array(0))).error.code).toBe("empty_file");
@@ -138,9 +142,9 @@ describe("vários polos: a seleção do cliente", () => {
 
   it("cliente com 1 polo: a planilha do polo dele entra; a de outro polo é avisada e não entra", async () => {
     const files = await Promise.all([read(ALFA), read(BETA)]);
-    const plan = planImport({ files, polos: [{ id: 10, name: "ALFA", siaaCode: "1893" }], selectedPoloIds: [10], semester: "2026/2" });
+    const plan = planImport({ files, polos: [{ id: 10, name: "ALFA", siaaCode: "1893" }], selectedPoloIds: [10], term: "2026/2" });
     expect(plan.uploads.map(u => u.poloId)).toEqual([10]);
-    expect(plan.uploads[0].body).toMatchObject({ siaaCode: "1893", semester: "2026/2" });
+    expect(plan.uploads[0].body).toMatchObject({ siaaCode: "1893", term: "2026/2" });
     expect(plan.uploads[0].body.rows).toHaveLength(11);
     expect(plan.notices.map(n => n.code)).toEqual(["other_client_polo"]);
     expect(plan.notices[0].message).not.toMatch(/1959|BETA/); // never shows the other polo
@@ -150,12 +154,12 @@ describe("vários polos: a seleção do cliente", () => {
   it("cliente com 8 polos e 3 selecionados: só os 3 geram envio; polo sem código fica fora; cada envio só com os alunos do seu polo", async () => {
     const files = await Promise.all([read(ALFA), read(BETA), read(GAMA)]);
     // 3 selected: ALFA, GAMA and DELTA (no spreadsheet yet); BETA has a spreadsheet but is NOT selected; TETA has no SIAA code
-    const plan = planImport({ files, polos: OITO, selectedPoloIds: [1, 3, 4], semester: "2026/2" });
+    const plan = planImport({ files, polos: OITO, selectedPoloIds: [1, 3, 4], term: "2026/2" });
     expect(plan.uploads.map(u => u.poloId)).toEqual([1, 3]);
     const status = Object.fromEntries(plan.polos.map(p => [p.id, p.status]));
     expect(status).toEqual({ 1: "pronto", 2: "nao_selecionado", 3: "pronto", 4: "sem_planilha", 5: "sem_planilha", 6: "sem_planilha", 7: "sem_planilha", 8: "sem_codigo" });
     expect(plan.polos.find(p => p.id === 2)).toMatchObject({ fileName: BETA, students: 5, selected: false });
-    expect(plan.notices.map(n => n.code)).toEqual(["polo_without_siaa_code"]);
+    expect(plan.notices.map(n => n.code).sort()).toEqual(["polo_not_selected", "polo_without_siaa_code"]);
     // isolation: the rows of each upload are only those of its own spreadsheet
     const alfa = plan.uploads.find(u => u.poloId === 1).body.rows.map(r => r.rgm);
     const gama = plan.uploads.find(u => u.poloId === 3).body.rows.map(r => r.rgm);
@@ -163,42 +167,47 @@ describe("vários polos: a seleção do cliente", () => {
     expect(gama).toEqual(["900031", "900032", "900033", "900034"]);
     expect(JSON.stringify(plan.uploads)).not.toMatch(/9000(2\d)/); // nothing of BETA
     // a polo without SIAA code never enters, even if it comes as selected
-    expect(planImport({ files, polos: OITO, selectedPoloIds: [8], semester: "2026/2" }).uploads).toHaveLength(0);
+    expect(planImport({ files, polos: OITO, selectedPoloIds: [8], term: "2026/2" }).uploads).toHaveLength(0);
   });
 
   it("polo repetido (cópia idêntica ou planilha diferente), semestre diferente do ciclo e planilha já importada: avisam e não entram", async () => {
     const [a, c, o, b1, h] = await Promise.all([read(ALFA), read(ALFA_COPIA), read(ALFA_OUTRA), read(BETA_2026_1), read(BETA_HTML)]);
     // identical copy: one is enough, the copy is dropped
-    let plan = planImport({ files: [a, c], polos: OITO, selectedPoloIds: [1], semester: "2026/2" });
+    let plan = planImport({ files: [a, c], polos: OITO, selectedPoloIds: [1], term: "2026/2" });
     expect(plan.uploads.map(u => u.poloId)).toEqual([1]);
     expect(plan.notices.map(n => n.code)).toContain("identical_copy");
     // two different spreadsheets of the same polo: none (the admin chooses one)
-    plan = planImport({ files: [a, o], polos: OITO, selectedPoloIds: [1], semester: "2026/2" });
+    plan = planImport({ files: [a, o], polos: OITO, selectedPoloIds: [1], term: "2026/2" });
     expect(plan.uploads).toHaveLength(0);
     expect(plan.polos.find(p => p.id === 1).status).toBe("repetido");
     expect(plan.notices.map(n => n.code)).toContain("repeated_polo");
     // another semester
-    plan = planImport({ files: [b1, h], polos: OITO, selectedPoloIds: [2], semester: "2026/2" });
-    expect(plan.uploads.map(u => [u.poloId, u.body.semester])).toEqual([[2, "2026/2"]]);
-    expect(plan.notices.filter(n => n.code === "other_semester")).toHaveLength(1);
+    plan = planImport({ files: [b1, h], polos: OITO, selectedPoloIds: [2], term: "2026/2" });
+    expect(plan.uploads.map(u => [u.poloId, u.body.term])).toEqual([[2, "2026/2"]]);
+    expect(plan.notices.filter(n => n.code === "other_term")).toHaveLength(1);
     // already imported in the cycle (same SHA or same polo + semester)
-    plan = planImport({ files: [a], polos: OITO, selectedPoloIds: [1], semester: "2026/2", imported: [{ poloId: 1, semester: "2026/2", fileSha256: "x" }] });
+    plan = planImport({ files: [a], polos: OITO.map(p => (p.id === 1 ? { ...p, imported: { term: "2026/2", fileSha256: "x" } } : p)), selectedPoloIds: [1], term: "2026/2" });
     expect(plan.uploads).toHaveLength(0);
     expect(plan.notices.map(n => n.code)).toContain("already_imported");
   });
 
   it("nenhum aviso traz valor de célula (nome, RGM, e-mail, telefone)", async () => {
     const files = await Promise.all([ALFA, ALFA_OUTRA, BETA_2026_1, FALSO, ZERO, SEM_CABECALHO, BETA].map(read));
-    const plan = planImport({ files, polos: [{ id: 1, name: "ALFA", siaaCode: "1893" }, { id: 2, name: "BETA", siaaCode: "1959" }], selectedPoloIds: [1, 2], semester: "2026/2" });
+    const plan = planImport({ files, polos: [{ id: 1, name: "ALFA", siaaCode: "1893" }, { id: 2, name: "BETA", siaaCode: "1959" }], selectedPoloIds: [1, 2], term: "2026/2" });
     const text = JSON.stringify(plan.notices) + JSON.stringify(files.map(f => f.error || f.warnings));
     expect(text).not.toMatch(/Aluno Teste|exemplo\.test|9000\d\d|\+55|119000/);
   });
 
-  it("linha recusada pelo servidor (índice + 2) volta para a linha da planilha", async () => {
-    const g = await read(GAMA);
-    const plan = planImport({ files: [g], polos: [{ id: 3, name: "GAMA", siaaCode: "2085" }], selectedPoloIds: [3], semester: "2026/2" });
-    expect(sheetLineOf(plan.uploads[0], 2)).toBe(6);
-    expect(sheetLineOf(plan.uploads[0], 99)).toBeNull();
+  it("readRelation (a tela de um polo): o corpo do contrato; outro polo, outro semestre, sem código e 0 alunos viram mensagem", async () => {
+    const file = name => new File([bytesOf(name)], name);
+    const body = await readRelation(file(ALFA), { siaaCode: "1893", term: "2026/2" });
+    expect(Object.keys(body).sort()).toEqual(["fileSha256", "rows", "siaaCode", "term"]);
+    expect(body.rows).toHaveLength(11);
+    await expect(readRelation(file(ALFA), { siaaCode: "1959", term: "2026/2" })).rejects.toThrow(/outro polo/);
+    await expect(readRelation(file(ALFA), { siaaCode: "1893", term: "2027/1" })).rejects.toThrow(/semestre 2026\/2/);
+    await expect(readRelation(file(ALFA), { siaaCode: "", term: "2026/2" })).rejects.toThrow(/código do SIAA/);
+    await expect(readRelation(file(ZERO), { siaaCode: "2085", term: "2026/2" })).rejects.toThrow(/0 alunos/);
+    await expect(readRelation(file(FALSO), { siaaCode: "1893" })).rejects.toThrow(/não é uma planilha/);
   });
 });
 
@@ -211,16 +220,9 @@ describe("pedaços", () => {
     expect(normalizePhone("999990000")).toBe("");
     expect(normalizePhone("nan")).toBe("");
     expect(digitsOf(1234567891).padStart(11, "0")).toBe("01234567891");
-    expect(splitStatus("0 - Em Curso")).toEqual({ status: "0 - Em Curso", statusCode: "0" });
-    expect(splitStatus("NaN")).toEqual({ status: "", statusCode: "" });
+    expect(splitStatus("0 - Em Curso")).toEqual({ statusCode: "0", statusText: "Em Curso" });
+    expect(splitStatus("Formado")).toEqual({ statusCode: "", statusText: "Formado" });
+    expect(splitStatus("NaN")).toEqual({ statusCode: "", statusText: "" });
   });
 
-  it("CSV exportado não vira fórmula (U-06)", () => {
-    expect(csvCell("=HYPERLINK(\"x\")")).toBe("\"'=HYPERLINK(\"\"x\"\")\"");
-    expect(csvCell("+5511900000001")).toBe("'+5511900000001");
-    expect(csvCell("-1")).toBe("'-1");
-    expect(csvCell("@SUM(A1)")).toBe("'@SUM(A1)");
-    expect(csvCell("Ana")).toBe("Ana");
-    expect(toCsv(["RGM", "Nome"], [["900001", "=1+1"]])).toBe("RGM;Nome\r\n900001;'=1+1");
-  });
 });

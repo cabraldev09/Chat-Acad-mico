@@ -12,7 +12,8 @@ import { EmptyState, ErrorState } from "../../components/ui";
 import { confirmDialog, promptDialog } from "../../components/ConfirmDialog";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
+import { readRelation, relationSummary, sendRelation, termOfMonth, toCsv } from "./relation";
+import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
@@ -240,7 +241,7 @@ const Billets = () => {
     if (!file || !readRelation) return;
     const polo = (ov.polos || []).find((p) => String(p.id) === String(poloId));
     let payload;
-    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
+    try { payload = await readRelation(file, { siaaCode: polo && polo.siaaCode, term: termOfMonth(month) }); } catch (err) { toast.error(err.message || "Não foi possível ler a planilha."); return; }
     if (!payload) return;
     run(async () => {
       let data;
@@ -350,11 +351,11 @@ const Billets = () => {
       <div className={classes.body}>
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
           <>
+            <RelacaoSiaaImport month={month} canEdit={!!me.admin} onDone={refresh} />
             {me.admin && (
               <Paper variant="outlined" className={classes.card}>
                 <div className={classes.h}>Importar</div>
                 <div className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</div>
-                {!readRelation && <div className={classes.hint}>A leitura da planilha do SIAA chega na próxima entrega. Até lá, a situação dos alunos não é importada por esta tela.</div>}
                 <div className={classes.row}>
                   <Button variant="outlined" disabled={busy || !readRelation} onClick={() => relationRef.current && relationRef.current.click()}>Relação do SIAA</Button>
                   <Button variant="outlined" disabled={busy} onClick={() => pdfRef.current && pdfRef.current.click()}>PDFs dos boletos</Button>
