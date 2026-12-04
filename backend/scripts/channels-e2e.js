@@ -4027,6 +4027,14 @@ const postMeta = (id, payload, secret, badSig) => {
       assert([200, 204].includes((await http.delete(`/ai-agents/${plainAgent.data.id}`, auth())).status), "agent without key not removed");
       // the administrator changes the provider (with the key of the new provider)
       assert((await http.put(`/ai-agents/${agent.data.id}`, { provider: "openai", model: "gpt-4o-mini", apiKey: "sk-openai-do-admin" }, auth())).status === 200, "the administrator cannot change the provider");
+      // ...nor by restoring an earlier version of the agent: the first version is Anthropic's, the agent is now OpenAI's with the admin's key
+      const versions = (await http.get(`/ai-agents/${agent.data.id}/history`, auth())).data;
+      assert(Array.isArray(versions) && versions.length >= 2, `history of the agent: ${JSON.stringify(versions).slice(0, 200)}`);
+      const oldest = versions[versions.length - 1].id;
+      denied(await http.post(`/ai-agents/${agent.data.id}/history/${oldest}/restore`, {}, as), "the coordination restored a version with another provider");
+      assert(sql(`SELECT provider || '|' || model FROM AiAgents WHERE id=${Number(agent.data.id)}`) === "openai|gpt-4o-mini", "the restore refused changed the provider or the model");
+      assert((await http.post(`/ai-agents/${agent.data.id}/history/${oldest}/restore`, {}, auth())).status === 200, "the administrator cannot restore a version");
+      assert(sql(`SELECT provider FROM AiAgents WHERE id=${Number(agent.data.id)}`) === "anthropic", "the administrator's restore did not bring the provider back");
       assert([200, 204].includes((await http.delete(`/ai-agents/${agent.data.id}`, auth())).status), "agent not removed");
 
       // C-02: an address outside the CRM in a flow (a webhook block, an external tool of an AI stage) is the administrator's
