@@ -22,6 +22,10 @@ fi
 HOURLY=/etc/cron.d/chat-academico-backup-hora
 HOURLY_LINE='17 * * * * root BACKUP_ONLY=db /opt/chat-academico/deploy/vps/backup.sh >> /var/log/chat-academico-backup.log 2>&1'
 if [ ! -f "$HOURLY" ] || [ "$(cat "$HOURLY")" != "$HOURLY_LINE" ]; then echo "$HOURLY_LINE" > "$HOURLY"; chmod 644 "$HOURLY"; fi
+# the watcher of the server every 5 minutes (deploy/vps/heal.sh): restarts a stuck API and warns about a full disk
+HEAL=/etc/cron.d/chat-academico-vigia
+HEAL_LINE='*/5 * * * * root /opt/chat-academico/deploy/vps/heal.sh >> /var/log/chat-academico-heal.log 2>&1'
+if [ ! -f "$HEAL" ] || [ "$(cat "$HEAL")" != "$HEAL_LINE" ]; then echo "$HEAL_LINE" > "$HEAL"; chmod 644 "$HEAL"; fi
 
 # Updating restarts the API for about a minute, so the automatic update waits for the quiet hours (22h to 6h in
 # Porto Velho). "update.sh --force" updates right away.
@@ -87,6 +91,26 @@ export GIT_SHA=$(git rev-parse --short HEAD)
 USED=build
 if [ "${IMAGE_PULL:-}" != "off" ] && ./deploy/vps/pull-image.sh "$REMOTE"; then USED=image; fi
 cd deploy/vps
+# give up on this commit and keep the version in the air (it was never stopped)
+abandon() {
+  log "$1"
+  echo "$REMOTE" > /opt/chat-academico/.failed-commit
+  docker tag chat-academico-api:prev chat-academico-api:vps 2>/dev/null || true
+  cd /opt/chat-academico && git reset -q --hard "$LOCAL"
+  exit 1
+}
+if [ "$USED" = build ] && ! docker compose build api; then
+  abandon "ERRO: o build do commit ${REMOTE:0:7} falhou; a versão que estava no ar continua"
+fi
+# 2c) the migrations of the new version run BEFORE the swap, in a container of their own, while the version in the air keeps answering. Before, they
+# ran when the new container started, after the old one was already stopped, and the return after 6 minutes could cut one in half.
+# A failure here leaves the version in the air untouched.
+if [ "${MIGRATE_BEFORE_SWAP:-on}" != "off" ]; then
+  log "migrações do banco antes da troca"
+  if ! timeout 1800 docker compose run --rm --no-deps -T api sh -c 'node scripts/db-preflight.js && node_modules/.bin/sequelize db:migrate'; then
+    abandon "ERRO: as migrações do commit ${REMOTE:0:7} falharam ou passaram de 30 minutos; a versão que estava no ar continua (veja o log acima)"
+  fi
+fi
 if [ "$USED" = image ]; then
   if docker compose up -d --no-build; then
     log "no ar com a imagem baixada do GitHub (${GIT_SHA})"
@@ -96,10 +120,7 @@ if [ "$USED" = image ]; then
   fi
 fi
 if [ "$USED" = build ] && ! docker compose up -d --build; then
-  log "ERRO: o build do commit ${REMOTE:0:7} falhou; a versão que estava no ar continua"
-  echo "$REMOTE" > /opt/chat-academico/.failed-commit
-  cd /opt/chat-academico && git reset -q --hard "$LOCAL"
-  exit 1
+  abandon "ERRO: o commit ${REMOTE:0:7} não subiu; a versão que estava no ar continua"
 fi
 
 # 3) healthy, or back to the previous version
@@ -107,6 +128,8 @@ for i in $(seq 1 180); do
   STATUS=$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1 2>/dev/null || echo "starting")
   if [ "$STATUS" = "healthy" ]; then
     docker image prune -f >/dev/null
+    # the cache of the builds made here also fills the disk: what is older than a week goes
+    docker builder prune -f --filter until=168h >/dev/null 2>&1 || true
     rm -f /opt/chat-academico/.failed-commit
     log "pronto (${GIT_SHA})"
     exit 0

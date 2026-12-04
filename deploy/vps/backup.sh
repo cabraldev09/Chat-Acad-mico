@@ -14,12 +14,23 @@ umask 077
 cd /opt/chat-academico/deploy/vps
 mkdir -p /opt/backups
 
+# one backup at a time: an hourly copy that takes longer than an hour, or the night one, never runs on top of another (each one opens
+# connections to the database). The hourly one just skips its turn; the night one waits up to an hour
+exec 8>/var/lock/chat-academico-backup.lock
+if [ "${BACKUP_ONLY:-}" = "db" ]; then
+  flock -n 8 || { echo "$(date '+%F %T') outro backup está rodando: esta cópia de hora em hora foi pulada"; exit 0; }
+else
+  flock -w 3600 8 || { echo "$(date '+%F %T') ERRO: outro backup segurou o bloqueio por mais de 1 hora" >&2; exit 1; }
+fi
+
 env_of() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"'; }
 PASSPHRASE=$(env_of BACKUP_PASSPHRASE)
 REMOTE=$(env_of BACKUP_RCLONE_REMOTE)
 if [ "${BACKUP_ONLY:-}" = "db" ]; then PING=$(env_of HEALTHCHECK_URL_DB); else PING=$(env_of HEALTHCHECK_URL); fi
 IMAGE=$(env_of PG_DUMP_IMAGE); IMAGE=${IMAGE:-postgres:17-alpine}
 KEEP_DAYS=${KEEP_DAYS:-14}
+# the hourly copies of the database are kept 2 days; the night ones (made at 03h, with the files) KEEP_DAYS days
+KEEP_HOURLY_DAYS=${KEEP_HOURLY_DAYS:-2}
 
 ping_monitor() { [ -n "$PING" ] && curl -fsS -m 10 --retry 2 "$PING$1" >/dev/null 2>&1 || true; }
 ping_monitor "/start"
@@ -93,10 +104,13 @@ if [ "$FAILED" = "0" ]; then
   fi
 fi
 
-# 4) old copies (kept KEEP_DAYS days; never removes the most recent ones when the backup failed today)
-if [ "$FAILED" = "0" ]; then
-  find /opt/backups -name 'dados-*' -mtime +"$KEEP_DAYS" -delete
-  find /opt/backups -name 'banco-*' -mtime +"$KEEP_DAYS" -delete
+# 4) old copies. They are removed whenever THIS copy of the database exists here, even when the copy outside the server failed: before,
+# one failure outside stopped every cleaning and the disk filled up. When the local copy itself failed, nothing is removed.
+if [ -s "$DUMP$SUFFIX" ]; then
+  find /opt/backups -maxdepth 1 -name 'dados-*' -mtime +"$KEEP_DAYS" -delete
+  find /opt/backups -maxdepth 1 -name 'banco-*' -mtime +"$KEEP_DAYS" -delete
+  # hourly copies (not made at 03h) older than KEEP_HOURLY_DAYS
+  find /opt/backups -maxdepth 1 -name 'banco-*' ! -name 'banco-????-??-??-03*' -mtime +"$KEEP_HOURLY_DAYS" -delete
 fi
 
 if [ "$FAILED" = "0" ]; then

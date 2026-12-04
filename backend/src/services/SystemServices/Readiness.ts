@@ -19,6 +19,7 @@ import { brPhoneVariants } from "../../helpers/PhoneVariants";
 import { memoryItems, serverMemory } from "./ServerMemory";
 import { sealSummary, unreadableText } from "./SealCheck";
 import { memoryOfSessions, roleReport } from "../../internal/Health";
+import { staleWorkers } from "../../helpers/WorkerBeat";
 
 // Configurações → Prontidão do sistema: what still has to be set before the team works on the system, each item with what is missing and
 // where to fix it. Read-only: nothing here changes a setting.
@@ -80,9 +81,28 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   const aiCapped = Number(aiDay) > 0 || Number(aiMonth) > 0;
   add("ai_cap", "Teto de gasto da IA", aiCapped, "recommended", aiCapped ? "Definido: a gestão é avisada aos 80% e a IA para ao chegar no teto." : "Sem teto, um excesso de mensagens só aparece na fatura.", "Configurações → Limites e orçamento");
 
-  // errors of the server reported to Sentry (an e-mail when something breaks), besides the log of the server
+  // errors of the server reported to an error tool (any one that takes the Sentry client, open source ones included), besides the log of the server
   const sentry = !!process.env.SENTRY_DSN;
-  add("errors", "Aviso de erros do servidor", sentry, "recommended", sentry ? "Ligado: os erros do servidor chegam por e-mail (Sentry)." : "Sem o Sentry, um erro do servidor só fica no registro do servidor. Veja docs/VPS-HOSTINGER.md, \"Monitor e alertas\".", "Servidor → .env (SENTRY_DSN)");
+  add("errors", "Aviso de erros do servidor", sentry, "recommended", sentry ? "Ligado: os erros do servidor chegam pela ferramenta de erros." : "Sem uma ferramenta de erros (compatível com o cliente do Sentry, como o GlitchTip), um erro do servidor só fica no registro do servidor. Veja docs/VPS-HOSTINGER.md, \"Monitor e alertas\".", "Servidor → .env (SENTRY_DSN)");
+
+  // the background tasks (sends, schedules, campaigns, Meta webhooks, WhatsApp watchdog) are finishing their rounds
+  const stopped = staleWorkers();
+  add("workers", "Tarefas de fundo funcionando", !stopped.length, "required",
+    stopped.length ? `Sem terminar uma rodada: ${stopped.map(w => `${w.name} (há ${Math.round(w.secondsAgo / 60)} min)`).join(", ")}. Reinicie a API e veja o registro do servidor.` : "Envios, agendamentos, campanhas, webhooks da Meta e o vigia do WhatsApp estão rodando (neste processo).",
+    "Servidor → registro da API");
+
+  // the connections to the database: the session pooler of Supabase gives the API only 4; the transaction pooler (port 6543) gives 12
+  const supabaseSession = /pooler\.supabase\.com:5432/.test(process.env.DATABASE_URL || "");
+  const pooled = !!process.env.DATABASE_URL_POOL;
+  add("db_pool", "Conexões do banco", !supabaseSession || pooled, "recommended",
+    supabaseSession && !pooled ? "A API usa só 4 conexões com o banco (pooler de sessão do Supabase): num pico, as telas esperam. Ponha DATABASE_URL_POOL com a porta 6543 (docs/VPS-HOSTINGER.md)." : "Conexões suficientes para a API.",
+    "Servidor → .env (DATABASE_URL_POOL)");
+
+  // the monitors of "ping" (healthchecks.io or another): the night backup and the watcher of the server (stuck API, full disk)
+  const monitors = !!process.env.HEALTHCHECK_URL && !!process.env.HEALTHCHECK_URL_HOST;
+  add("monitors", "Monitores do servidor", monitors, "recommended",
+    monitors ? "Backup e vigia do servidor avisam o monitor." : `Falta: ${[!process.env.HEALTHCHECK_URL && "HEALTHCHECK_URL (backup)", !process.env.HEALTHCHECK_URL_HOST && "HEALTHCHECK_URL_HOST (API travada e disco cheio)"].filter(Boolean).join(", ")}. Sem eles, uma falha da noite só aparece quando faz falta.`,
+    "Servidor → .env (HEALTHCHECK_URL, HEALTHCHECK_URL_HOST)");
 
   // the key that seals the saved secrets: an own one (SEAL_KEY), and by sample every sealed secret still opens with a key of this server
   const seal = await sealSummary();

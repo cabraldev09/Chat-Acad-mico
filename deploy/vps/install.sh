@@ -99,6 +99,9 @@ else
 LOCAL_DB_PASSWORD=$LOCAL_PASS"
   fi
   JWT1=$(openssl rand -hex 32); JWT2=$(openssl rand -hex 32)
+  # the key that protects the stored secrets (AI keys, CPF, documents), apart from the login keys: rotating JWT_SECRET after a leak no longer
+  # makes them unreadable. Keep a copy of it outside the server (a password vault): without it the backups of those fields cannot be opened
+  SEAL=$(openssl rand -hex 32)
   umask 077
   cat > .env <<ENV
 API_DOMAIN=$API_DOMAIN
@@ -110,6 +113,7 @@ DATABASE_URL=$DB_URL
 DB_SSL=$([ -n "$DB_EXTRA" ] && echo false || echo true)
 JWT_SECRET=$JWT1
 JWT_REFRESH_SECRET=$JWT2
+SEAL_KEY=$SEAL
 TRUST_PROXY=1
 APP_TIMEZONE=America/Porto_Velho
 NODE_ENV=production
@@ -144,6 +148,7 @@ cat > /etc/cron.d/chat-academico <<CRON
 0 3 * * * root /opt/chat-academico/deploy/vps/backup.sh >> /var/log/chat-academico-backup.log 2>&1
 0 5 * * 0 root /opt/chat-academico/deploy/vps/verify-backup.sh --offsite >> /var/log/chat-academico-restore-check.log 2>&1
 17 * * * * root BACKUP_ONLY=db /opt/chat-academico/deploy/vps/backup.sh >> /var/log/chat-academico-backup.log 2>&1
+*/5 * * * * root /opt/chat-academico/deploy/vps/heal.sh >> /var/log/chat-academico-heal.log 2>&1
 
 CRON
 chmod 644 /etc/cron.d/chat-academico

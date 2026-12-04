@@ -8,6 +8,9 @@ case "${1:-backup}" in
   init) docker run --rm --env-file .backup.env "$RESTIC_IMAGE" init ;;
   backup)
     docker run --rm --env-file .backup.env -v /opt/backups:/backups:ro -v /opt/chat-academico/deploy/vps/.env:/configuration/app.env:ro "$RESTIC_IMAGE" backup /backups /configuration --exclude /backups/restored-offsite --tag chat-academico
+    # the copies outside the server do not grow forever (each night is a full encrypted copy): 48 hourly, 14 daily, 8 weekly, 6 monthly.
+    # Only in the night run (the cleaning reads the whole repository; the hourly copy stays quick)
+    [ "${BACKUP_ONLY:-}" = "db" ] || docker run --rm --env-file .backup.env "$RESTIC_IMAGE" forget --tag chat-academico --keep-hourly 48 --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune
     docker run --rm --env-file .backup.env "$RESTIC_IMAGE" check
     ;;
   check) docker run --rm --env-file .backup.env "$RESTIC_IMAGE" check --read-data ;;
