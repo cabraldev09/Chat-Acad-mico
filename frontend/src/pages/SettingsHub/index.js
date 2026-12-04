@@ -6,13 +6,14 @@ import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
 import Captacao from "./Captacao";
 import BilletSettings from "./BilletSettings";
+import InstallPlan from "./InstallPlan";
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet,
+  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Package,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -57,6 +58,7 @@ const GROUPS = [
   { id: "regras", section: "Matrícula", label: "Regras acadêmicas", icon: Calculator, hint: "Vagas extras e semestres nas previsões", admin: true, keywords: "vagas semestres previsão análise curricular regras disciplinas extras" },
   { id: "modelos", section: "WhatsApp e custos", label: "Modelos da Meta", icon: FileText, hint: "Modelos e onde cada um é usado", keywords: "template modelo meta aprovado utilidade marketing abertura autorizar envio categoria" },
   { id: "limites", section: "WhatsApp e custos", label: "Limites e orçamento", icon: Gauge, hint: "Teto de gasto da Meta e da IA", keywords: "custo gasto preço orçamento limite diário mês teto tokens cota disparos marketing cotação dólar" },
+  { id: "plano", section: "Sistema", label: "Plano e módulos", icon: Package, hint: "O plano da instalação e as áreas que ele liga", admin: true, system: true, keywords: "plano contratado módulos áreas ligadas boletos instalação revenda" },
   { id: "email", section: "Sistema", label: "E-mail", icon: Mail, hint: "Conta que envia os e-mails", admin: true, system: true, keywords: "email e-mail envio smtp resend remetente gmail" },
   { id: "entregas", section: "Sistema", label: "Entregas e arquivos", icon: SlidersHorizontal, hint: "Mensagens interrompidas e acesso a arquivos", keywords: "entrega mensagem interrompida conferir arquivo revogar link" },
   { id: "retencao", section: "Sistema", label: "Retenção de dados", icon: Archive, hint: "Prazo para apagar conversas e áudios antigos", admin: true, system: true, keywords: "retenção lgpd apagar conversas áudios prazo dias simulação privacidade" },
@@ -692,6 +694,7 @@ const SettingsHub = () => {
                 )}
                 {current.id === "pagamentos" && system && <Pagamentos />}
                 {current.id === "boletos" && system && <BilletSettings />}
+                {current.id === "plano" && system && <InstallPlan />}
                 {current.id === "cadastros" && <Cadastros admin={admin} system={system} />}
                 {current.id === "regras" && admin && <RegrasAcademicas />}
                 {current.id === "email" && system && <><Email /><EmailModels /></>}

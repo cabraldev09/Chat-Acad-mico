@@ -1,14 +1,25 @@
 import { getSetting, setSetting } from "../../helpers/AppSettings";
 import AppError from "../../errors/AppError";
+import { ModuleSource, moduleOfSetting, moduleSwitch } from "../../helpers/InstallPlan";
 
-// The switches of the area "Boletos" (ESP-021). Every one starts OFF: nothing is written by the migration, and an empty setting is "off".
-// billets_enabled: the area and its routes exist (off = 404 and no menu). billets_templates_enabled: the templates of the slips may go out
+// The switches of the area "Boletos" (ESP-021). Nothing is written by the migration. billets_enabled follows the plan of the installation
+// while the administrator never saved it (helpers/InstallPlan: the plan "completo", the default, brings it ON); the others start OFF (an
+// empty setting is "off"). billets_enabled: the area and its routes exist (off = 404 and no menu). billets_templates_enabled: the templates of the slips may go out
 // through the official number even with outbound_allow_templates off (3A, scope "billets"). finance_consent_in_form: the enrollment form
 // shows the financial consent (its text is a draft the owner approves). billets_qr_fallback: never used in this version (3B).
 export const BILLET_SWITCHES = ["billets_enabled", "billets_templates_enabled", "finance_consent_in_form", "billets_qr_fallback"] as const;
 export type BilletSwitch = typeof BILLET_SWITCHES[number];
 
-export const switchOn = async (key: BilletSwitch): Promise<boolean> => (await getSetting(key, "false")) === "true";
+export const switchOn = async (key: BilletSwitch): Promise<boolean> => {
+  const module = moduleOfSetting(key);
+  if (module) return (await moduleSwitch(module)).on;
+  return (await getSetting(key, "false")) === "true";
+};
+// where the value of each switch comes from: "plano" (never saved, the plan decides) or "salvo"
+export const switchSource = async (key: BilletSwitch): Promise<ModuleSource> => {
+  const module = moduleOfSetting(key);
+  return module ? (await moduleSwitch(module)).source : "salvo";
+};
 export const billetsOn = (): Promise<boolean> => switchOn("billets_enabled");
 
 const parseJson = <T>(raw: string, fallback: T): T => {
