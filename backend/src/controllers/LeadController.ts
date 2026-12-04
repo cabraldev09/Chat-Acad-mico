@@ -9,7 +9,7 @@ import { fire } from "../helpers/Fire";
 import { Request, Response } from "express";
 import { getBusinessConfig, normalizeBusiness, resetBusinessCache, businessMinutes, standardWeek } from "../helpers/BusinessTime";
 import { dayBounds, shiftDays } from "../helpers/AppTime";
-import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, reqRole, crmPolosOf, poloSql } from "../middleware/scope";
+import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, reqRole, crmPolosOf, poloSql, tutorPoloIdsOf } from "../middleware/scope";
 import { redactQueueLead } from "../helpers/LeadQueue";
 import claimLead from "../services/CrmServices/ClaimLead";
 import { portable, nowSql, nowMinus, diffMinutes, diffHours, dayOf, countIf } from "../helpers/sqlDialect";
@@ -283,6 +283,9 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const placeChanged = (patch.city !== undefined && !same(patch.city, lead.city)) || (patch.state !== undefined && !same(patch.state, lead.state));
   const courseChanged = patch.courseId !== undefined && Number(patch.courseId || 0) !== Number(lead.courseId || 0);
   const previousCourse = lead.courseId;
+  // what changes, for the history of the lead and GET /api/v1/eventos
+  const { diffLead, logChanges } = await import("../services/CrmServices/ChangeLog");
+  const changes = diffLead(lead.get({ plain: true }) as any, patch);
   await lead.update(patch);
   if (courseChanged && patch.courseId) {
     const { followCourseFunnel } = await import("../services/CrmServices/FunnelFollow");
@@ -308,9 +311,13 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     });
     beforeTags.filter(t => !nextTags.includes(t)).forEach(tagId => fire("tag.removed", { leadId: lead.id, contactId: lead.contactId, tagId }));
   }
-  if (ownerChanged) {
-    const owner = patch.ownerId ? await User.findByPk(patch.ownerId) : null;
-    await addActivity(lead.id, uid(req), "system", owner ? `Responsável: ${owner.name}` : "Responsável removido");
+  {
+    const { ownerId: ownerChange, ...others } = changes;
+    if (ownerChanged) {
+      const owner = patch.ownerId ? await User.findByPk(patch.ownerId) : null;
+      await logChanges(lead.id, uid(req), { ownerId: ownerChange || { from: previousOwner ?? null, to: patch.ownerId ?? null } }, "pessoa", owner ? `Responsável: ${owner.name}` : "Responsável removido");
+    }
+    await logChanges(lead.id, uid(req), others, "pessoa");
   }
   await rescore(lead);
   const fresh = (await loadLead(lead.id)) as Lead;
@@ -1354,8 +1361,11 @@ export const enroll = async (req: Request, res: Response): Promise<Response> => 
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   if (!req.body.poloId) throw new AppError("ERR_FIELD_REQUIRED_poloId");
   const { default: enrollLead } = await import("../services/CrmServices/EnrollLead");
+  // the coordination enrolls only into its polos and with a tutor of their team (the administration and the consultants: as before)
+  const coordPolos = await crmPolosOf(req);
   const result: any = await enrollLead(lead, uid(req), {
       poloId: Number(req.body.poloId),
+      limit: coordPolos ? { polos: coordPolos, coordination: true } : null,
       tutorId: req.body.tutorId,
       note: req.body.note,
       fee: req.body.fee,
@@ -1414,7 +1424,10 @@ export const editOnboarding = async (req: Request, res: Response): Promise<Respo
   const b = req.body || {};
   const status = ["pending", "started", "done"].includes(b.status) ? b.status : undefined;
   const tutorId = b.tutorId === "auto" ? "auto" : b.tutorId === null ? null : b.tutorId ? Number(b.tutorId) : undefined;
-  return res.json(await edit(lead, uid(req), { status, tutorId, poloId: b.poloId ? Number(b.poloId) : undefined }));
+  // only the administration moves a student to any polo; the coordination (with a tutor of its team) and the tutor, only among their polos
+  const role = reqRole(req);
+  const limit = role === "admin" ? null : role === "coordenacao" ? { polos: (await crmPolosOf(req)) || [], coordination: true } : { polos: await tutorPoloIdsOf(uid(req)), coordination: false };
+  return res.json(await edit(lead, uid(req), { status, tutorId, poloId: b.poloId ? Number(b.poloId) : undefined }, limit));
 };
 
 // The access of the student: what the tutor informs (the academic e-mail the institution created) and what goes to the student by the tutor's WhatsApp.

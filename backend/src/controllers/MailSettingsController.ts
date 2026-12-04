@@ -8,6 +8,7 @@ import { readMailConfig, sendMail } from "../services/MailServices/SendMail";
 import { MAIL_CATALOG, testMail } from "../services/MailServices/Templates";
 import { inlineLogoForScreen } from "../services/MailServices/Logo";
 import User from "../models/User";
+import { approverEmails, isApproverEmail } from "../services/BilletServices/Settings";
 import { domainOf, loadAliasTable } from "../services/MailServices/Aliases";
 
 const view = async () => {
@@ -27,6 +28,13 @@ const view = async () => {
 export const show = async (_req: Request, res: Response): Promise<Response> => res.json(await view());
 
 export const update = async (req: Request, res: Response): Promise<Response> => {
+  // ESP-021 (G-01, R-1): the e-mail of the system carries the links of "Esqueci minha senha" and the invites of the approvers of the
+  // slips: while there are approvers, only an approver changes where it goes (else an administrator would point it to a server of its
+  // own, ask the approver's reset link and approve its own batch)
+  if (approverEmails().length) {
+    const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+    if (!isApproverEmail(actor?.email)) throw new AppError("ERR_BILLET_APPROVER_MAIL", 403);
+  }
   const b = req.body || {};
   const host = String(b.host ?? "").trim();
   const user = String(b.user ?? "").trim();

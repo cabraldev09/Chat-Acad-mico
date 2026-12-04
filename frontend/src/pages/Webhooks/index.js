@@ -363,9 +363,21 @@ const Webhooks = () => {
                     ? `${format(parseISO(r.lastAt), "dd/MM HH:mm")} · ${r.lastError ? `erro (${r.lastError})` : `HTTP ${r.lastStatus}`}`
                     : "—",
               },
-              { header: "Ativo", render: (r) => (r.active ? "Sim" : "Não") },
+              {
+                header: "Ativo",
+                render: (r) => (r.active && r.pausedUntil && new Date(r.pausedUntil) > new Date()
+                  ? <span style={{ color: "#b45309", fontWeight: 600 }} title={`Falhou ${r.failStreak} vezes seguidas: as entregas esperam e ele volta sozinho.`}>Pausado até {format(parseISO(r.pausedUntil), "HH:mm")}</span>
+                  : r.active ? "Sim" : "Não"),
+              },
             ]}
             rowActions={(r, reload) => (
+              <>
+              {r.pausedUntil && new Date(r.pausedUntil) > new Date() && (
+                <Button size="small" style={{ textTransform: "none" }} onClick={async () => {
+                  try { await api.post(`/webhooks-config/${r.id}/resume`); toast.success("Webhook retomado: as entregas que esperavam saem agora."); } catch (err) { toastError(err); }
+                  reload();
+                }}>Retomar agora</Button>
+              )}
               <IconButton
                 size="small"
                 title="Enviar evento de teste"
@@ -381,6 +393,7 @@ const Webhooks = () => {
               >
                 <PlayArrow />
               </IconButton>
+              </>
             )}
           />
         </div>
