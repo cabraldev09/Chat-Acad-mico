@@ -14,7 +14,7 @@ const dir = vi.hoisted(() => {
 vi.mock("../../src/database", () => ({ default: { query: vi.fn(), getDialect: () => "postgres", transaction: vi.fn() } }));
 vi.mock("../../src/models/Billet", () => ({ default: { findAll: vi.fn(async () => [{ filePath: "1/2027-01/5.pdf" }]), update: vi.fn() } }));
 
-import { CAP_DAYS, DUE_SQL, ORPHAN_MIN_AGE_MS, eraseOrphans } from "../../src/services/BilletServices/Purge";
+import { CAP_DAYS, DUE_SQL, ORPHAN_MIN_AGE_MS, QR_COPY_MIN_AGE_MS, eraseOrphans, eraseStaleQrCopies } from "../../src/services/BilletServices/Purge";
 
 const read = (p: string) => fs.readFileSync(path.resolve(__dirname, "../..", p), "utf8");
 const flat = DUE_SQL.replace(/\s+/g, " ");
@@ -29,14 +29,15 @@ describe("prazo do PDF do boleto (G-02)", () => {
     expect(flat).toMatch(/NOT EXISTS \(SELECT 1 FROM "BilletSends" s WHERE s\."billetId" = b\.id AND s\.status IN \('na_fila', 'enviando'\)\)/);
     expect(flat).toMatch(/NOT EXISTS \( SELECT 1 FROM "BilletBatchItems" i JOIN "BilletBatches" t ON t\.id = i\."batchId" WHERE i\."billetId" = b\.id AND t\.status IN \('aguardando', 'aprovado', 'enviando', 'pausado'\) \)/);
   });
-  it("teto absoluto (B-2): criação + 60 + N, seja qual for o vencimento; só um envio em andamento segura", () => {
+  it("teto absoluto (B-2): último PDF salvo + 60 + N (sem ele, a criação), seja qual for o vencimento; só um envio em andamento segura", () => {
     expect(CAP_DAYS).toBe(60);
-    expect(flat).toMatch(/\(b\."createdAt" AT TIME ZONE :tz\)::date \+ :cap \+ :days <= CAST\(:today AS date\) OR \(/);
-    expect(flat).toMatch(/AND NOT EXISTS \(SELECT 1 FROM "BilletSends" s WHERE s\."billetId" = b\.id AND s\.status = 'enviando'\) AND \( \(b\."createdAt"/);
+    expect(flat).toMatch(/\(COALESCE\(b\."pdfSavedAt", b\."createdAt"\) AT TIME ZONE :tz\)::date \+ :cap \+ :days <= CAST\(:today AS date\) OR \(/);
+    expect(flat).toMatch(/AND NOT EXISTS \(SELECT 1 FROM "BilletSends" s WHERE s\."billetId" = b\.id AND s\.status = 'enviando'\) AND \( \(COALESCE/);
   });
   it("roda a cada rodada da retenção, grava purgedAt, zera o caminho e só conta a linha que ainda não estava apagada", () => {
     const p = read("src/services/BilletServices/Purge.ts");
-    expect(p).toMatch(/Billet\.update\(\{ purgedAt: now, filePath: null \} as any, \{ where: \{ id: b\.id, purgedAt: null \}/);
+    // E-2: the RGM read from the PDF goes with it
+    expect(p).toMatch(/Billet\.update\(\{ purgedAt: now, filePath: null, pdfRgm: null \} as any, \{ where: \{ id: b\.id, purgedAt: null \}/);
     expect(p).toMatch(/fs\.rmSync\(full, \{ force: true \}\)/);
     const w = read("src/workers/DataRetention.ts");
     expect(w.indexOf("purgeExpiredBilletPdfs()")).toBeLessThan(w.indexOf("if (hour < 3 || hour > 5"));
@@ -47,10 +48,13 @@ describe("prazo do PDF do boleto (G-02)", () => {
     expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \(!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
     expect(c).toMatch(/if \(b && roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\);\n\s+const full = b \? Cycle\.pdfOf\(b\) : null;/);
   });
-  it("um boleto apagado nunca recebe o PDF de novo (B): anexo da cobrança, anexo do aluno e importação recusam", () => {
+  it("boleto apagado: a importação recusa; o anexo do administrador reabre com registro (quem e quando)", () => {
     const c = read("src/services/BilletServices/Cycle.ts");
-    expect(c.match(/if \((?:billet|existing && existing)\.purgedAt\) throw new AppError\("ERR_BILLET_PURGED", 410\)/g)?.length).toBe(3);
     expect(c).toMatch(/if \(existing && existing\.purgedAt\) \{ out\.refused\.push\(/);
+    expect(c).toMatch(/return \{ purgedAt: null, pdfReopenedBy: userId, pdfReopenedAt: new Date\(\) \};/);
+    expect(c).toMatch(/const reopen = reopenOf\(billet, userId\);/);
+    expect(c).toMatch(/await billet\.update\(\{ \.\.\.reopen, filePath: rel, pdfSavedAt: new Date\(\)/);
+    expect(c).toMatch(/row = await existing\.update\(\{ \.\.\.fields, \.\.\.reopenOf\(existing, userId\) \} as any\);/);
     expect(c.match(/pdfSavedAt: new Date\(\)/g)?.length).toBe(3);
   });
 });
@@ -64,7 +68,7 @@ describe("arquivos sem boleto na pasta (B-3)", () => {
     fs.utimesSync(full, t, t);
     return full;
   };
-  it("apaga o arquivo antigo que nenhum boleto vivo aponta; guarda o do boleto, o recente e o que está fora da pasta", async () => {
+  it("apaga o arquivo antigo que nenhum boleto vivo aponta; guarda o do boleto, o recente, o que está fora da pasta e o que não tem nome de boleto (E-3)", async () => {
     const day = ORPHAN_MIN_AGE_MS;
     const live = put("1/2027-01/5.pdf", 3 * day);
     const orphan = put("1/2027-01/6.pdf", 2 * day);
@@ -75,12 +79,36 @@ describe("arquivos sem boleto na pasta (B-3)", () => {
     const t = new Date(Date.now() - 3 * day);
     fs.utimesSync(target, t, t);
     fs.symlinkSync(outside, path.join(dir, "link"));
+    const notSlip = [put("1/2027-01/leia-me.txt", 3 * day), put("outro.pdf", 3 * day), put("1/2027-01/x5.pdf", 3 * day), put("1/27-01/8.pdf", 3 * day)];
     expect(await eraseOrphans(new Date())).toBe(1);
     expect(fs.existsSync(live)).toBe(true);
     expect(fs.existsSync(orphan)).toBe(false);
     expect(fs.existsSync(fresh)).toBe(true);
     expect(fs.existsSync(target)).toBe(true);
+    notSlip.forEach(f => expect(fs.existsSync(f)).toBe(true));
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
+  });
+});
+
+describe("cópias temporárias do envio QR deixadas por um processo que caiu (E-1)", () => {
+  it("apaga as pastas boleto-qr-* com mais de 1 h; guarda a recente e as outras", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "purge-tmp-"));
+    const mk = (name: string, ageMs: number) => {
+      const d = path.join(tmp, name);
+      fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, "boleto-2027-01.pdf"), "%PDF-1.4 ficticio");
+      const t = new Date(Date.now() - ageMs);
+      fs.utimesSync(d, t, t);
+      return d;
+    };
+    const stale = mk("boleto-qr-abc123", QR_COPY_MIN_AGE_MS + 60000);
+    const fresh = mk("boleto-qr-def456", 60000);
+    const other = mk("outra-coisa", 3 * QR_COPY_MIN_AGE_MS);
+    expect(eraseStaleQrCopies(new Date(), tmp)).toBe(1);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(fs.existsSync(fresh)).toBe(true);
+    expect(fs.existsSync(other)).toBe(true);
+    fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

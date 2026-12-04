@@ -1155,7 +1155,9 @@ CREATE TABLE public."Billets" (
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "pdfSavedAt" timestamp with time zone
+    "pdfSavedAt" timestamp with time zone,
+    "pdfReopenedBy" integer,
+    "pdfReopenedAt" timestamp with time zone
 );
 
 
@@ -8781,6 +8783,14 @@ ALTER TABLE ONLY public."Billets"
 
 ALTER TABLE ONLY public."Billets"
     ADD CONSTRAINT "Billets_cycleId_fkey" FOREIGN KEY ("cycleId") REFERENCES public."BilletCycles"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: Billets Billets_pdfReopenedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_pdfReopenedBy_fkey" FOREIGN KEY ("pdfReopenedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --

@@ -15,6 +15,7 @@ import Student from "../../models/Student";
 import { MAX_FILES_PER_IMPORT, checkBillet, normRgm, pdfProblem, readBillet, rgmOfFileName, textOfPdf } from "./Parse";
 import { activeStatuses, parseRules, statusMatches } from "./Settings";
 import { fullPathOf, relPathOf, removePdf, sha256, writePdf } from "./Storage";
+import { logger } from "../../utils/logger";
 
 // ESP-021, Parte 1: the list of the month of a polo, the status of the students (SIAA, D1), the PDFs and their check, the "cobrar" marks.
 // Every function here receives the polo already checked by the caller (Access.ts): the coordination never reaches another polo's cycle.
@@ -208,11 +209,20 @@ export const markCharge = async (cycle: BilletCycle, studentId: number, input: {
   return row;
 };
 
+// G-02: a slip whose PDF was erased by the retention takes a new PDF only by an explicit attach of the administrator (the routes of the
+// attach are isSystemAdmin): it is reopened (purgedAt back to null) with who and when; the new file has the normal term again (pdfSavedAt).
+// The import in bulk never reopens (the file comes back as refused).
+const reopenOf = (b: Billet, userId: number): Record<string, unknown> => {
+  if (!b.purgedAt) return {};
+  logger.info(`billet ${b.id}: reaberto por novo PDF (usuário ${userId})`);
+  return { purgedAt: null, pdfReopenedBy: userId, pdfReopenedAt: new Date() };
+};
+
 // the PDF of a charge (the updated slip of the SIAA): the same checks of the file; the RGM read must be the student's
 export const attachChargePdf = async (billet: Billet, file: ImportFile, userId: number): Promise<Billet> => {
   if (billet.kind !== "cobranca") throw new AppError("ERR_BILLET_KIND", 400);
-  // G-02: the PDF of an erased slip never comes back
-  if (billet.purgedAt) throw new AppError("ERR_BILLET_PURGED", 410);
+  // G-02: a charge whose PDF was erased gets a new one only as a reopening (the administrator; recorded): the new PDF has its own term
+  const reopen = reopenOf(billet, userId);
   const problem = pdfProblem(file.bytes);
   if (problem) throw new AppError("ERR_BILLET_FILE", 400, { detail: problem });
   const student = await Student.findByPk(billet.studentId, { attributes: ["id", "rgm"] });
@@ -228,7 +238,7 @@ export const attachChargePdf = async (billet: Billet, file: ImportFile, userId: 
   const cycle = await BilletCycle.findByPk(billet.cycleId);
   const rel = relPathOf(billet.poloId, cycle!.month, billet.id);
   writePdf(rel, file.bytes);
-  await billet.update({ filePath: rel, pdfSavedAt: new Date(), fileSha256: hash, checkStatus: status, checkReason: reason, ...(status === "ok" ? { pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate } : {}), confirmedBy: null, confirmedAt: null } as any);
+  await billet.update({ ...reopen, filePath: rel, pdfSavedAt: new Date(), fileSha256: hash, checkStatus: status, checkReason: reason, ...(status === "ok" ? { pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate } : {}), confirmedBy: null, confirmedAt: null } as any);
   await (await import("./Batch")).billetsChanged([billet.id], userId, "PDF da cobrança trocado");
   return billet;
 };
@@ -270,15 +280,14 @@ export const attachStudentPdf = async (cycle: BilletCycle, student: Student, fil
   else check = checkBillet({ reading, cycleMonth: cycle.month, cyclePoloId: cycle.poloId, duplicate: false, owner: reading.rgm ? mine : null });
   if (!reading.rgm && check.status === "conferir") check = { status: "conferir", reason: "PDF anexado à mão sem RGM legível: confira" };
   const existing = await Billet.findOne({ where: { cycleId: cycle.id, studentId: student.id, kind: "mensal" } });
-  // G-02: the PDF of an erased slip never comes back
-  if (existing && existing.purgedAt) throw new AppError("ERR_BILLET_PURGED", 410);
   // a blocked PDF belongs to nobody (it never reaches a batch); the row of the student, if any, stays as it was
   const studentId = check.status === "bloqueado" ? null : student.id;
   const fields = { pdfRgm: reading.rgm, pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate, fileSha256: hash, checkStatus: check.status, checkReason: check.reason, noBilletReason: null, confirmedBy: null, confirmedAt: null };
   let row: Billet;
   if (existing && studentId) {
     removePdf(existing.filePath);
-    row = await existing.update(fields as any);
+    // G-02: the row of a student whose PDF was erased gets a new one only as a reopening (the administrator; recorded)
+    row = await existing.update({ ...fields, ...reopenOf(existing, userId) } as any);
   } else {
     row = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind: "mensal", createdBy: userId, ...fields } as any);
   }

@@ -475,7 +475,7 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(/envio_iniciado/.test(ev), `events: ${ev}`);
       assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
     });
-    await test("G-02: o PDF sai no dia max(vencimento, último envio, último anexo) + N; nunca enquanto espera envio; nunca além de criação + 60 + N; arquivo sem boleto também sai (18, 26)", async () => {
+    await test("G-02: o PDF sai no dia max(vencimento, último envio, último anexo) + N; nunca enquanto espera envio; nunca além de último PDF salvo + 60 + N; RGM do PDF sai junto; arquivo sem boleto também sai (18, 26)", async () => {
       let r = await http.put("/billet-settings", { pdfRetentionDays: 0 }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_RETENTION_DAYS", `0 days: ${show(r)}`);
       assert((await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(coord.token))).status === 403, "the coordination sets the retention");
@@ -497,25 +497,29 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
         X5: { due: addDays(today, -30), saved: -3, created: -30 },                            // attached 3 days ago: stays
         X6: { due: "2030-01-10", saved: -67, created: -67 },                                  // due date typed far ahead, created 67 days ago: goes (B-2)
         X7: { due: "2030-01-10", saved: -66, created: -66 },                                  // the same, created 66 days ago: stays
-        X8: { due: "2030-01-10", saved: -67, created: -67, batch: "aguardando" }              // past the ceiling, even in a batch: goes
+        X8: { due: "2030-01-10", saved: -67, created: -67, batch: "aguardando" },             // past the ceiling, even in a batch: goes
+        X9: { due: addDays(today, -30), saved: -3, created: -100 }                            // an old charge with a new PDF: the normal term (stays)
       };
-      const keys = ["D1", "D2", "D3", "E1", "E2", "E3", "G1", "G2"];
+      const keys = ["D1", "D2", "D3", "E1", "E2", "E3", "G1", "G2", "G3"];
       const sql = ["BEGIN", `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "createdAt", "updatedAt") VALUES (${cycleA}, ${poloA}, 'cobranca', 'aguardando', NOW(), NOW()), (${cycleA}, ${poloA}, 'cobranca', 'concluido', NOW(), NOW())`];
       Object.entries(cases).forEach(([k, c], i) => {
         const st = S[keys[i]];
         fs.writeFileSync(path.join(dir, `${k}.pdf`), simplePdf(["Instituicao Ficticia", `Cobranca ${k}`]));
-        sql.push(`INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "pdfAmountCents", "pdfDueDate", "filePath", "pdfSavedAt", "createdAt", "updatedAt") VALUES (${cycleA}, ${poloA}, ${st.id}, 'cobranca', 'ok', 18000, '${c.due}', '${poloA}/${MONTH}/${k}.pdf', ${at(c.saved)}, ${at(c.created)}, NOW())`);
+        sql.push(`INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "pdfRgm", "pdfAmountCents", "pdfDueDate", "filePath", "pdfSavedAt", "createdAt", "updatedAt") VALUES (${cycleA}, ${poloA}, ${st.id}, 'cobranca', 'ok', '99${i}00000', 18000, '${c.due}', '${poloA}/${MONTH}/${k}.pdf', ${at(c.saved)}, ${at(c.created)}, NOW())`);
         const bill = `(SELECT id FROM "Billets" WHERE "filePath" = '${poloA}/${MONTH}/${k}.pdf')`;
         const batch = st => `(SELECT max(id) FROM "BilletBatches" WHERE "cycleId" = ${cycleA} AND kind = 'cobranca' AND status = '${st}')`;
         if (c.batch) sql.push(`INSERT INTO "BilletBatchItems" ("batchId", "billetId", "createdAt", "updatedAt") VALUES (${batch(c.batch)}, ${bill}, NOW(), NOW())`);
         if (c.send) sql.push(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", status, kind, "sentAt", "createdAt", "updatedAt") VALUES (${batch("concluido")}, ${bill}, ${st.id}, ${poloA}, '${c.send[0]}', 'cobranca', ${c.send[1] === null ? "NULL" : at(c.send[1])}, NOW(), NOW())`);
       });
       sql.push("COMMIT");
-      // files nobody points to: one 2 days old (goes), one just written (stays: it may be a write in progress)
-      fs.writeFileSync(path.join(dir, "orfao-antigo.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto"]));
+      // files nobody points to: one 2 days old (goes), one just written (stays: it may be a write in progress), one 2 days old without the
+      // name of a slip (stays, E-3)
       const old = new Date(Date.now() - 2 * 86400000);
-      fs.utimesSync(path.join(dir, "orfao-antigo.pdf"), old, old);
-      fs.writeFileSync(path.join(dir, "orfao-novo.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto novo"]));
+      fs.writeFileSync(path.join(dir, "990001.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto"]));
+      fs.utimesSync(path.join(dir, "990001.pdf"), old, old);
+      fs.writeFileSync(path.join(dir, "990002.pdf"), simplePdf(["Instituicao Ficticia", "sem boleto novo"]));
+      fs.writeFileSync(path.join(dir, "leia-me.txt"), "nao e boleto");
+      fs.utimesSync(path.join(dir, "leia-me.txt"), old, old);
       q1(sql.join(";\n"));
       // the batch of A1 and A3 may still be "enviando"/"pausado" (numbers paused with slips in the queue), and a live batch holds its PDFs:
       // it ends here, so only the dates count below
@@ -525,7 +529,7 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       q1(`UPDATE "BilletSends" SET "sentAt" = ${at(-7)} WHERE "billetId" IN (${S.A1.billetId}, ${S.A3.billetId})`);
       q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -7)}' WHERE id = ${S.A1.billetId}`);
       q1(`UPDATE "Billets" SET "pdfDueDate" = '${addDays(today, -6)}' WHERE id = ${S.A3.billetId}`);
-      await waitFor(() => q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE id = ${S.A1.billetId}`) === "t" && !fs.existsSync(path.join(dir, "orfao-antigo.pdf")), 20000, "the purge");
+      await waitFor(() => q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE id = ${S.A1.billetId}`) === "t" && !fs.existsSync(path.join(dir, "990001.pdf")), 20000, "the purge");
       await sleep(2500);
       assert(!fs.existsSync(fileOf("A1")), "the PDF is still in the folder");
       assert(q1(`SELECT coalesce("filePath", '') FROM "Billets" WHERE id = ${S.A1.billetId}`) === "", "the path is still there");
@@ -534,12 +538,16 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       r = await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(admin));
       assert(r.status === 404, `area route after: ${show(r)}`);
       assert(fs.existsSync(fileOf("A3")) && q1(`SELECT "purgedAt" IS NULL FROM "Billets" WHERE id = ${S.A3.billetId}`) === "t", "A3 was erased before its day");
-      const gone = { X1: false, X2: false, X3: false, X4: true, X5: false, X6: true, X7: false, X8: true };
+      const gone = { X1: false, X2: false, X3: false, X4: true, X5: false, X6: true, X7: false, X8: true, X9: false };
       for (const [k, g] of Object.entries(gone)) {
         const purged = q1(`SELECT "purgedAt" IS NOT NULL FROM "Billets" WHERE "studentId" = ${S[keys[Object.keys(cases).indexOf(k)]].id} AND kind = 'cobranca'`) === "t";
         assert(purged === g && fs.existsSync(path.join(dir, `${k}.pdf`)) === !g, `${k}: purged ${purged}, expected ${g}`);
+        // E-2: the RGM read from the PDF goes with it
+        const rgm = q1(`SELECT coalesce("pdfRgm", '') FROM "Billets" WHERE "studentId" = ${S[keys[Object.keys(cases).indexOf(k)]].id} AND kind = 'cobranca'`);
+        assert((rgm === "") === g, `${k}: pdfRgm "${rgm}"`);
       }
-      assert(fs.existsSync(path.join(dir, "orfao-novo.pdf")), "a file just written was erased");
+      assert(fs.existsSync(path.join(dir, "990002.pdf")), "a file just written was erased");
+      assert(fs.existsSync(path.join(dir, "leia-me.txt")), "a file without the name of a slip was erased");
     });
     await test("LGPD: o log dos processos não tem nome nem telefone dos alunos (19)", async () => {
       Object.values(S).forEach(s => assert(!logs.includes(s.name) && !logs.includes(s.phone), `log shows ${s.name}`));

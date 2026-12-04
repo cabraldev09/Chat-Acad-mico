@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { QueryTypes } from "sequelize";
 
@@ -17,13 +18,20 @@ import { BILLETS_DIR, fullPathOf } from "./Storage";
 //    The due date is the one read from the PDF; without it, the last day of the month of the cycle. A charge (a slip already past due)
 //    therefore lives N days after it was sent, never N days after its old due date (criterion 26: "enviada dia 20 ... some no dia 27").
 //  - never while the slip waits to be sent: a send "na_fila"/"enviando" or a batch "aguardando"/"aprovado"/"enviando"/"pausado" holds it.
-//  - the ceiling (Segurança B-2): whatever the due date typed or read (2030, a wrong year), the PDF never lives past the creation of the
-//    slip + CAP_DAYS + N. Only a send in flight ("enviando", seconds) holds it past the ceiling; the next round erases it.
+//  - the ceiling (Segurança B-2): whatever the due date typed or read (2030, a wrong year), the PDF never lives past the day its file was
+//    saved + CAP_DAYS + N (pdfSavedAt, always the server's clock; the creation of the slip for the ones saved before it existed). A new PDF
+//    on an old charge has the normal term. Only a send in flight ("enviando", seconds) holds it past the ceiling; the next round erases it.
+//  - the RGM read from the PDF goes with it (E-2: on a blocked slip it may be somebody else's; the student's RGM stays in Students).
 //  - the files of the folder that no live slip points to (a crash between the write of the file and the save of its path, Segurança B-3)
-//    go too, once older than ORPHAN_MIN_AGE_MS (a file being written right now is never touched).
+//    go too, once older than ORPHAN_MIN_AGE_MS (a file being written right now is never touched), and only the names of the slips,
+//    <polo>/<AAAA-MM>/<id>.pdf (E-3: a folder set wider by mistake loses nothing else).
+//  - the temporary copies of the QR send (os.tmpdir()/boleto-qr-*, erased at the end of each send) left by a process that died in the
+//    middle of one go once older than an hour (E-1).
 const BATCH = 500;
 export const CAP_DAYS = 60;
 export const ORPHAN_MIN_AGE_MS = 24 * 3600 * 1000;
+export const QR_COPY_MIN_AGE_MS = 3600 * 1000;
+const SLIP_FILE = /^\d+\/\d{4}-\d{2}\/\d+\.pdf$/;
 
 // the slips whose PDF goes now, filtered in the database (never the first N rows by id, due or not), the oldest first
 export const DUE_SQL = `
@@ -31,7 +39,7 @@ export const DUE_SQL = `
   WHERE b."purgedAt" IS NULL AND b."filePath" IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM "BilletSends" s WHERE s."billetId" = b.id AND s.status = 'enviando')
     AND (
-      (b."createdAt" AT TIME ZONE :tz)::date + :cap + :days <= CAST(:today AS date)
+      (COALESCE(b."pdfSavedAt", b."createdAt") AT TIME ZONE :tz)::date + :cap + :days <= CAST(:today AS date)
       OR (
         GREATEST(
           COALESCE(b."pdfDueDate", (to_date(c.month, 'YYYY-MM') + interval '1 month - 1 day')::date),
@@ -63,7 +71,7 @@ const eraseDue = async (now: Date, days: number): Promise<number> => {
       continue;
     }
     // eslint-disable-next-line no-await-in-loop
-    const [n] = await Billet.update({ purgedAt: now, filePath: null } as any, { where: { id: b.id, purgedAt: null } as any });
+    const [n] = await Billet.update({ purgedAt: now, filePath: null, pdfRgm: null } as any, { where: { id: b.id, purgedAt: null } as any });
     purged += n;
   }
   return purged;
@@ -89,6 +97,7 @@ export const eraseOrphans = async (now: Date): Promise<number> => {
   const root = path.resolve(BILLETS_DIR);
   if (!fs.existsSync(root)) return 0;
   const old = filesUnder(root).filter(f => {
+    if (!SLIP_FILE.test(path.relative(root, f).split(path.sep).join("/"))) return false;
     try {
       return now.getTime() - fs.lstatSync(f).mtimeMs >= ORPHAN_MIN_AGE_MS;
     } catch {
@@ -116,11 +125,36 @@ export const eraseOrphans = async (now: Date): Promise<number> => {
   return erased;
 };
 
+// the copies of the QR send left by a process that died in the middle of one (each send makes its own folder and erases it at the end)
+export const eraseStaleQrCopies = (now: Date, tmp = os.tmpdir()): number => {
+  let erased = 0;
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(tmp, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const e of entries) {
+    if (!e.isDirectory() || !e.name.startsWith("boleto-qr-")) continue;
+    const full = path.join(tmp, e.name);
+    try {
+      if (now.getTime() - fs.lstatSync(full).mtimeMs < QR_COPY_MIN_AGE_MS) continue;
+      fs.rmSync(full, { recursive: true, force: true });
+      erased += 1;
+    } catch (err) {
+      logger.warn(`billets: a temporary copy of a QR send could not be erased (${(err as NodeJS.ErrnoException)?.code || "erro"})`);
+    }
+  }
+  return erased;
+};
+
 export const purgeExpiredBilletPdfs = async (now = new Date()): Promise<number> => {
   const days = await pdfRetentionDays();
   const purged = await eraseDue(now, days);
   if (purged) logger.info(`Boletos: ${purged} PDF(s) apagado(s) depois do prazo de ${days} dia(s)`);
   const orphans = await eraseOrphans(now);
   if (orphans) logger.info(`Boletos: ${orphans} arquivo(s) sem boleto apagado(s) da pasta`);
+  const copies = eraseStaleQrCopies(now);
+  if (copies) logger.info(`Boletos: ${copies} cópia(s) temporária(s) de envio QR apagada(s)`);
   return purged;
 };
