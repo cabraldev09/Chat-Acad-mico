@@ -7,6 +7,7 @@ import BrandStar from "../../components/BrandStar";
 import { i18n } from "../../translate/i18n";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import "./login.css";
+import { brandFooter, useCompany } from "../../context/Company/CompanyContext";
 
 // The sign-in screen, after the "Split Login" of 21st.dev (mohammadshehadeh): the brand on a deep navy side with soft lights
 // and the chrome star riding its ribbon, and a plain form on the other side. On a phone the brand side becomes a short band with
@@ -20,6 +21,7 @@ const POINTS = [
 ];
 
 const Login = () => {
+  const { company } = useCompany();
   const [user, setUser] = useState({ email: "", password: "" });
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,7 @@ const Login = () => {
           </ul>
         </div>
 
-        <span className="lg-foot">Cruzeiro do Sul Virtual · Educação a distância</span>
+        <span className="lg-foot">{brandFooter(company)}</span>
       </section>
 
       <section className="lg-side">

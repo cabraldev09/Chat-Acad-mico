@@ -683,7 +683,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
     };
     const code = r => (r.data && (r.data.error || r.data.message)) || "";
     let qrH;
-    await test("a new QR number copies nothing old until somebody chooses (not on connecting, not by the button, not one chat by hand)", async () => {
+    await test("a new QR number copies the last 30 days by itself on connecting, with no question (decision of the owner, 04/12); once covered it is not copied again", async () => {
       const r = await http.post("/whatsapp", { name: "QR do Histórico", channel: "whatsapp", ownerId: ids.joao }, as(admin));
       assert(r.status === 200, `create ${r.status} ${JSON.stringify(r.data)}`);
       qrH = r.data.id;
@@ -692,15 +692,13 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const out = runServer(`async () => {
         const conn = await Whatsapp.findByPk(${qrH});
         const auto = await H.autoImportHistory(conn, []);
-        let whole = null, one = null;
-        try { await H.importHistory(conn, { includeGroups: false }); } catch (e) { whole = e.message; }
-        try { await H.importHistory(conn, { onlyChatIds: ["5569944410010@c.us"] }); } catch (e) { one = e.message; }
-        return { auto, whole, one };
+        const again = await H.autoImportHistory(conn, []);
+        return { chats: auto && auto.chats, old: auto && auto.old, days: auto && auto.days, again };
       }`);
-      assert(out.auto === null && out.whole === "ERR_HISTORY_NOT_CHOSEN" && out.one === "ERR_HISTORY_NOT_CHOSEN", JSON.stringify(out));
-      assert(sql(`SELECT COUNT(*) FROM Tickets WHERE whatsappId=${qrH}`) === "0", "an old conversation came in");
-      const button = await http.post(`/whatsapp/${qrH}/import-history`, {}, as(joao));
-      assert(button.status === 409 && code(button) === "ERR_HISTORY_NOT_CHOSEN", `button ${button.status} ${JSON.stringify(button.data)}`);
+      assert(out.chats === 1 && out.old === 1 && out.days === 30 && out.again === null, JSON.stringify(out));
+      const names = sql(`SELECT string_agg(c.name, ',' ORDER BY c.name) FROM Tickets t JOIN Contacts c ON c.id = t.contactId WHERE t.whatsappId=${qrH}`);
+      assert(names === "Pessoa Dez Dias", `conversations in the system: ${names}`);
+      assert(!sql(`SELECT COALESCE(historyMode,'') FROM Whatsapps WHERE id=${qrH}`), "the default became a choice");
     });
     await test("the owner makes the first choice; changing it is only for the administration or the coordination of the owner's polo; every choice is audited", async () => {
       assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 15 }, as(joao))).status === 400, "an invalid period was accepted");

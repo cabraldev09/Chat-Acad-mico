@@ -20,6 +20,10 @@ import { generateFlow } from "../services/FlowServices/Generate";
 import { Graph, maskGraphSecrets, parseGraph, restoreGraphSecrets, stripGraphSecrets, validateGraph } from "../services/FlowServices/Graph";
 import { flowStats, hasActiveAiAgent, parseEntry } from "../services/FlowServices/Runner";
 import { TEMPLATES, autoLayout, blankGraph, legacyToGraph } from "../services/FlowServices/Templates";
+import { hasSested } from "../services/CampaignServices/Templates";
+
+// the ready flows; the bot of the SESTED only where that university exists (a new installation never sees it)
+const visibleTemplates = async () => ((await hasSested()) ? TEMPLATES : TEMPLATES.filter(t => t.key !== "sested-qualificacao"));
 import { sameAgentInstitution, stageAgentIds } from "../services/FlowServices/AgentInstitution";
 
 const uid = (req: Request): number => Number(req.user.id);
@@ -121,14 +125,14 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 export const show = async (req: Request, res: Response): Promise<Response> => res.json(await present(await load(req.params.id), true));
 
 export const templates = async (_req: Request, res: Response): Promise<Response> =>
-  res.json(TEMPLATES.map(t => ({ key: t.key, name: t.name, description: t.description, entry: t.entry, blocks: t.graph.nodes.length })));
+  res.json((await visibleTemplates()).map(t => ({ key: t.key, name: t.name, description: t.description, entry: t.entry, blocks: t.graph.nodes.length })));
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const b = req.body || {};
   const name = clip(b.name, 80);
   if (!name) throw new AppError("ERR_FIELD_REQUIRED_name", 400);
   const kind = b.kind === "agent" ? "agent" : "flow";
-  const template = kind === "flow" ? TEMPLATES.find(t => t.key === b.template) : undefined;
+  const template = kind === "flow" ? (await visibleTemplates()).find(t => t.key === b.template) : undefined;
   const graph = b.graph ? cleanGraph(b.graph) : template ? template.graph : blankGraph();
   // an agent in blocks belongs to an AI agent (its persona, model, knowledge and limits)
   let agentId: number | null = null;
