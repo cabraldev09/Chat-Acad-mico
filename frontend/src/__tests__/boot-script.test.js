@@ -1,11 +1,12 @@
 import { readFileSync, existsSync } from "fs";
-import { resolve } from "path";
+import { dirname, resolve } from "path";
+import { fileURLToPath } from "url";
 import { afterEach, describe, expect, it } from "vitest";
 
 // The first loading ring (index.html) follows the theme and the company color saved by the last visit. The Content-Security-Policy of the site
 // (vercel.json, the same in vite preview) has script-src 'self' only: a script written inside index.html is blocked and never runs. So the ring
 // code lives in a file of the site itself (public/boot.js).
-const root = resolve(__dirname, "../..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const html = readFileSync(resolve(root, "index.html"), "utf8");
 const bootFile = resolve(root, "public/boot.js");
 const csp = JSON.parse(readFileSync(resolve(root, "vercel.json"), "utf8")).headers
