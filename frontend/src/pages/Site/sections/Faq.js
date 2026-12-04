@@ -1,0 +1,33 @@
+import React, { useRef, useState } from "react";
+
+const FAQ = [
+  ["Funciona com a API oficial do WhatsApp?", "Sim. Você conecta o número do WhatsApp Business pela API oficial (Cloud API) da Meta. As conversas de Instagram e Messenger entram pelas integrações oficiais da Meta, e o Telegram pelo bot que você cria."],
+  ["A assistente virtual inventa informação?", "Não. Ela só fala dos cursos que estão cadastrados no seu sistema e responde dados da instituição com o que a sua equipe aprovou. Quando não sabe, diz que vai confirmar, registra a dúvida para a equipe e passa a conversa para uma pessoa. Valores, bolsas e prazos não são prometidos pela assistente."],
+  ["Preciso de uma chave de inteligência artificial?", "A assistente usa um provedor de IA de sua escolha. A chave pode ser sua (guardada com criptografia) ou a do ambiente, e o consumo aparece em um painel com limite diário."],
+  ["A equipe consegue assumir uma conversa?", "A qualquer momento. A assistente passa para o consultor do polo certo, com o resumo do que já foi conversado, e a conversa segue no mesmo lugar. Fora do horário, o lead entra na fila com prioridade."],
+  ["Dá para testar antes de ligar para os alunos?", "Dá. Existe um modo de teste em que você conversa como se fosse um lead, vê o que a assistente decidiu em cada mensagem e corrige as respostas. Nada é enviado a ninguém e nenhum lead é criado."],
+  ["Como ficam os dados das pessoas?", "Os dados ficam em ambiente protegido, com perfis de acesso por função e histórico de alterações. Você pode pedir a exclusão dos dados a qualquer momento. Veja a Política de Privacidade e a página de exclusão de dados."],
+  ["Quanto custa?", "O valor depende do número de atendentes e de canais. Peça uma demonstração e enviamos uma proposta."],
+];
+
+const Faq = () => {
+  const [open, setOpen] = useState(0);
+  const heights = useRef({});
+  return (
+    <section id="perguntas" className="sl-sec" style={{ paddingTop: 0 }}>
+      <div className="sl-wrap">
+        <div className="sl-center sl-rv"><span className="sl-eb">Dúvidas</span><h2 className="sl-h2">Perguntas frequentes</h2></div>
+        <div className="sl-faq">
+          {FAQ.map(([q, a], i) => (
+            <div key={q} className={`sl-q ${open === i ? "open" : ""}`}>
+              <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}><span>{q}</span><span className="i" aria-hidden="true">+</span></button>
+              <div className="sl-qa" style={{ maxHeight: open === i ? (heights.current[i] || 400) : 0 }} ref={(el) => { if (el) heights.current[i] = el.scrollHeight; }}><p>{a}</p></div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default Faq;
