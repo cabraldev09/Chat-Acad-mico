@@ -61,7 +61,7 @@ const GROUPS = [
   { id: "entregas", section: "Sistema", label: "Entregas e arquivos", icon: SlidersHorizontal, hint: "Mensagens interrompidas e acesso a arquivos", keywords: "entrega mensagem interrompida conferir arquivo revogar link" },
   { id: "retencao", section: "Sistema", label: "Retenção de dados", icon: Archive, hint: "Prazo para apagar conversas e áudios antigos", admin: true, system: true, keywords: "retenção lgpd apagar conversas áudios prazo dias simulação privacidade" },
   { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
-  { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, keywords: "erro falha tela navegador" },
+  { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, system: true, keywords: "erro falha tela navegador" },
 ];
 // old links (alerts, bookmarks) to groups that were renamed or merged
 const ALIASES = { meta: "limites", custos: "limites", operacao: "limites" };
@@ -296,7 +296,8 @@ const Cadastros = ({ admin, system }) => {
 };
 
 // the rules of the academic engine (curricular and academic analysis): how many extra disciplines a semester takes
-const RegrasAcademicas = () => {
+// the same rules for every polo: only the administrator changes them; the coordination reads them
+const RegrasAcademicas = ({ canSave = false }) => {
   const classes = useStyles();
   const [r, setR] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -325,7 +326,8 @@ const RegrasAcademicas = () => {
         {add.type === "FIXED_VALUE" && <TextField size="small" variant="outlined" type="number" label="Disciplinas por semestre" value={add.value || ""} onChange={(e) => setR({ ...r, additionalSemesterCapacityRule: { type: "FIXED_VALUE", value: e.target.value } })} style={{ width: 200 }} InputLabelProps={{ shrink: true }} />}
         <FormControlLabel control={<Switch color="primary" checked={!!r.reviewCountsAsPending} onChange={(e) => setR({ ...r, reviewCountsAsPending: e.target.checked })} />} label="Disciplina “a revisar” conta como pendente" />
       </div>
-      <SaveBar dirty={JSON.stringify(r) !== JSON.stringify(saved)} busy={busy} onSave={save} onDiscard={() => setR(saved)} />
+      {canSave ? <SaveBar dirty={JSON.stringify(r) !== JSON.stringify(saved)} busy={busy} onSave={save} onDiscard={() => setR(saved)} />
+        : <Typography className={classes.hint} data-testid="rules-readonly">Valem para todos os polos: só o administrador altera.</Typography>}
     </SetCard>
   );
 };
@@ -693,11 +695,11 @@ const SettingsHub = () => {
                 {current.id === "pagamentos" && system && <Pagamentos />}
                 {current.id === "boletos" && system && <BilletSettings />}
                 {current.id === "cadastros" && <Cadastros admin={admin} system={system} />}
-                {current.id === "regras" && admin && <RegrasAcademicas />}
+                {current.id === "regras" && admin && <RegrasAcademicas canSave={system} />}
                 {current.id === "email" && system && <><Email /><EmailModels /></>}
                 {current.id === "retencao" && system && <DataRetention />}
                 {current.id === "backup" && system && <CatalogBackup />}
-                {current.id === "erros" && admin && <ErrosDeTela />}
+                {current.id === "erros" && system && <ErrosDeTela />}
               </SectionBoundary>
             )}
           </div></div>}

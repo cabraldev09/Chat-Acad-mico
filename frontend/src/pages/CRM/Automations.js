@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
@@ -14,6 +14,8 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { useCrmOptions } from "./shared";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { accessLevel } from "../../utils/access";
 import { activePipelines, defaultPipeline, usePipelineChoice } from "./pipelines";
 
 // CRM > Automatizar: the funnel as a grid (as the "funil digital" of the big CRMs). Each column of the funnel has its triggers: when a
@@ -106,6 +108,8 @@ const AutomationDialog = ({ open, value, stage, ctx, onClose, onSaved }) => {
   const setP = (patch) => setForm((f) => ({ ...f, params: { ...f.params, ...patch } }));
   const setC = (patch) => setForm((f) => ({ ...f, conditions: { ...f.conditions, ...patch } }));
   const p = form.params;
+  // the coordination: only its polos, the polo is required, and "passar para" only to the team of that polo (G-03)
+  const teamOf = (poloId) => (((ctx.polos || []).find((po) => String(po.id) === String(poloId)) || {}).members || []).map((m) => m.userId || (m.user && m.user.id));
   const others = (ctx.allStages || []).filter((s) => s.id !== (stage && stage.id) && s.type !== "won");
   const due = splitMinutes(p.dueMinutes);
   const save = async () => {
@@ -158,7 +162,7 @@ const AutomationDialog = ({ open, value, stage, ctx, onClose, onSaved }) => {
         {form.action === "set_owner" && (
           <TextField select size="small" variant="outlined" label="Novo responsável" value={p.userId || ""} onChange={(e) => setP({ userId: e.target.value || null })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
             <MenuItem value="">O próximo do rodízio</MenuItem>
-            {(ctx.users || []).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
+            {(ctx.users || []).filter((u) => !ctx.coordination || teamOf(form.conditions.poloId).includes(u.id)).map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
           </TextField>
         )}
         {(form.action === "add_tag" || form.action === "remove_tag") && (
@@ -183,7 +187,7 @@ const AutomationDialog = ({ open, value, stage, ctx, onClose, onSaved }) => {
         {form.action === "add_note" && (
           <TextField size="small" variant="outlined" multiline minRows={2} label="Texto" value={p.text || ""} onChange={(e) => setP({ text: e.target.value })} inputProps={{ maxLength: 1000 }} />
         )}
-        <b style={{ fontSize: 13.5, marginTop: 4 }}>Só para leads (opcional)</b>
+        <b style={{ fontSize: 13.5, marginTop: 4 }}>{ctx.coordination ? "Só para leads (o polo é obrigatório)" : "Só para leads (opcional)"}</b>
         <div className={classes.row}>
           <TextField select size="small" variant="outlined" label="Do curso" value={form.conditions.courseId || ""} onChange={(e) => setC({ courseId: e.target.value || undefined })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
             <MenuItem value="">Qualquer curso</MenuItem>
@@ -193,15 +197,16 @@ const AutomationDialog = ({ open, value, stage, ctx, onClose, onSaved }) => {
             <MenuItem value="">Qualquer origem</MenuItem>
             {((ctx.options && ctx.options.sources) || []).map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
           </TextField>
-          <TextField select size="small" variant="outlined" label="Do polo" value={form.conditions.poloId || ""} onChange={(e) => setC({ poloId: e.target.value || undefined })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}>
-            <MenuItem value="">Qualquer polo</MenuItem>
+          <TextField select size="small" variant="outlined" label="Do polo" value={form.conditions.poloId || ""} onChange={(e) => setC({ poloId: e.target.value || undefined })} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
+            required={!!ctx.coordination} error={!!ctx.coordination && !form.conditions.poloId} inputProps={{ "aria-label": "Do polo" }}>
+            {!ctx.coordination && <MenuItem value="">Qualquer polo</MenuItem>}
             {(ctx.polos || []).map((po) => <MenuItem key={po.id} value={po.id}>{po.name}</MenuItem>)}
           </TextField>
         </div>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" disableElevation onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+        <Button variant="contained" color="primary" disableElevation onClick={save} disabled={saving || (!!ctx.coordination && !form.conditions.poloId)}>{saving ? "Salvando..." : "Salvar"}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -254,7 +259,11 @@ const Automations = () => {
     api.get("/polos").then(({ data: d }) => setPolos((Array.isArray(d) ? d : (d && d.polos) || []).filter((p) => p.active !== false))).catch(() => {});
   }, []);
 
-  const ctx = useMemo(() => ({ ...crm, allStages: crm.stages, flows, polos }), [crm, flows, polos]);
+  const { user } = useContext(AuthContext);
+  const coordination = accessLevel(user) === "coordenacao";
+  // the coordination works only with its polos (the ones whose team it belongs to)
+  const ownPolos = useMemo(() => (coordination ? polos.filter((po) => (po.members || []).some((m) => Number(m.userId || (m.user && m.user.id)) === Number(user && user.id))) : polos), [coordination, polos, user]);
+  const ctx = useMemo(() => ({ ...crm, allStages: crm.stages, flows, polos: ownPolos, coordination }), [crm, flows, ownPolos, coordination]);
   const byStage = (id) => ((data && data.automations) || []).filter((a) => a.stageId === id);
 
   const toggle = async (a) => {

@@ -114,6 +114,6 @@ Quando um trabalho falha, o relatório da varredura e o fim do registro da API a
 
 ## Erros de tela por versão
 
-Configurações → Erros de tela → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
+Configurações → Erros de tela (só o administrador) → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
 em quais versões do código. "Esconder o que só aconteceu em versões antigas" separa defeito vivo de aba que ficou aberta
 antes da atualização. "Marcar como corrigido" guarda a decisão da equipe.

@@ -89,7 +89,7 @@ const showNow = async (req: Request, res: Response) => {
     ]);
     situation = { stage: (lead as any)?.stage?.name || null, stageColor: (lead as any)?.stage?.color || null, summary: commercial?.summary || null, nextAction: commercial?.nextAction ? (NEXT_LABEL[commercial.nextAction] || commercial.nextAction) : null, temperature: commercial?.temperature || null, updatedAt: commercial?.updatedAt || null };
   }
-  return res.json({ ...process, enabled: true, aiAvailable: !note, aiNote: note, briefAvailable, autoBrief, quota, situation, canManage: isManagerRole(roleOf(req.user)) });
+  return res.json({ ...process, enabled: true, aiAvailable: !note, aiNote: note, briefAvailable, autoBrief, quota, situation, canManage: roleOf(req.user) === "admin" });
 };
 export const progress = async (req: Request, res: Response) => {
   const ticket = await ticketOf(req);

@@ -28,3 +28,10 @@ Com as novas regras do EAD, cada polo só pode vender os cursos e os formatos pa
 
 Testes: `backend/tests/channels/polo-offers.test.ts` (a regra) e o cenário "o que o polo pode vender" em `backend/scripts/analytics-e2e.js`
 (polo com cursos marcados recusa a proposta de outro curso, polo sem nada marcado aceita tudo, envio recusado depois da restrição).
+
+## Gatilhos do funil (CRM → Automatizar) e polos
+- A administração cria gatilhos para qualquer polo, inclusive sem a condição de polo. Isso não mudou.
+- A coordenação vê e altera só os gatilhos cuja condição "Do polo" é um dos seus polos. O polo é obrigatório (sem ele: 400 `ERR_AUTOMATION_POLO`; polo de fora: 403).
+- "Mudar o responsável" só aceita pessoas da equipe desse polo.
+- Na execução, um gatilho criado pela coordenação nunca alcança lead de outro polo: nem ao entrar na etapa, nem em "Aplicar aos que já estão", nem numa execução já agendada. "Passar para" alguém de fora da equipe do polo do lead é pulado, e o rodízio usa só a equipe desse polo.
+- Isso vale também para gatilhos antigos da coordenação sem polo: o limite vem dos polos de quem criou o gatilho.

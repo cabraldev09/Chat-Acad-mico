@@ -769,6 +769,7 @@ const messages = {
         ERR_LOST_REASON_REQUIRED: "Escolha o motivo da perda.",
         ERR_STAGE_HAS_LEADS: "Esta etapa tem leads. Mova-os antes de excluí-la.",
         ERR_AUTOMATION_ACTION: "Escolha o que a automação faz.",
+        ERR_AUTOMATION_POLO: "Escolha na condição um dos seus polos: a automação da coordenação vale só para os leads dos seus polos.",
         ERR_AUTOMATION_PARAMS: "Falta preencher a automação: confira o título, a etiqueta, a etapa, o responsável ou o fluxo escolhido.",
         ERR_AUTOMATION_NOT_FOUND: "Automação não encontrada.",
         ERR_AUTOMATION_TOO_MANY: "Chegou ao limite de 20 automações nesta etapa.",
