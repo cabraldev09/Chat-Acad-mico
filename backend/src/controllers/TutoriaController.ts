@@ -64,7 +64,9 @@ export const importStudents = async (req: Request, res: Response): Promise<Respo
     actorId: Number(req.user.id),
     tutorId: manager ? Number(req.body?.tutorId) || null : Number(req.user.id),
     manager,
-    dryRun: Boolean(req.body?.dryRun)
+    dryRun: Boolean(req.body?.dryRun),
+    // the coordination only inside its polos (the administration: every polo)
+    polos: manager ? await crmPolosOf(req) : null
   }));
 };
 

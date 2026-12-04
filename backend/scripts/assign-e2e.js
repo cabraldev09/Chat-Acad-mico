@@ -649,6 +649,43 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert((await http.get("/campaigns", as(joao))).status === 200, "the consultant lost the campaigns");
     });
 
+    await test("the management assigns or changes the tutor of students already enrolled, in bulk by RGM; the coordination only in its polos and with a tutor of its polos", async () => {
+      const p1 = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT1', 'Polo Tutoria Um', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const p2 = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT2', 'Polo Tutoria Dois', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      await mkUser("Tutor Norte", "tnorte@x.com", "tutor");
+      ids.tnorte = userId("tnorte@x.com");
+      // the coordination of polo 1; Tânia is a tutor of polo 1, the Tutor Norte only of polo 2
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${p1}, ${ids.coord}, 'coordenacao', NOW(), NOW()), (${p1}, ${ids.tania}, 'tutoria', NOW(), NOW()), (${p2}, ${ids.tnorte}, 'tutoria', NOW(), NOW())`);
+      // two students already enrolled (they came from the CRM), one in each polo, the one of polo 2 already of the Tutor Norte
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluna Polo Um', 'RGMT01', ${p1}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW())`);
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, onboardingTutorId, createdAt, updatedAt) VALUES ('Aluno Polo Dois', 'RGMT02', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', ${ids.tnorte}, NOW(), NOW())`);
+      const tutorOf = rgm => sql(`SELECT COALESCE(onboardingTutorId, 0) FROM Leads WHERE rgm='${rgm}'`);
+      const imp = (tok, items) => http.post("/tutoria/students/import", { items }, as(tok));
+      // the coordination: its student to a tutor of its polo, yes; the student of polo 2, a tutor of polo 2 or a new student in polo 2, no
+      const r = await imp(coord, [
+        { name: "Aluna Polo Um", rgm: "RGMT01", tutor: "tania@x.com" },
+        { name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" },
+        { name: "Aluna Polo Um", rgm: "RGMT01", tutor: "tnorte@x.com" },
+        { name: "Aluno Novo Polo Dois", rgm: "RGMT03", polo: "TUT2", tutor: "tania@x.com" }
+      ]);
+      assert(r.status === 200 && r.data.updated === 1 && r.data.created === 0 && r.data.errors === 3, `coordination import: ${r.status} ${JSON.stringify(r.data)}`);
+      assert(r.data.rows[0].status === "update" && r.data.rows.slice(1).every(x => x.status === "error"), `rows: ${JSON.stringify(r.data.rows)}`);
+      assert(tutorOf("RGMT01") === String(ids.tania), `the student of polo 1 did not go to Tânia: ${tutorOf("RGMT01")}`);
+      assert(tutorOf("RGMT02") === String(ids.tnorte), "the coordination of polo 1 changed the tutor of a student of polo 2");
+      assert(!sql(`SELECT COUNT(*) FROM Leads WHERE rgm='RGMT03'`).match(/^[1-9]/), "the coordination of polo 1 created a student in polo 2");
+      // the portal follows the same tutor (Alunos do portal)
+      assert(sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE rgm='RGMT01'`) === String(ids.tania), "the portal student did not get the tutor");
+      // a dry run (the preview of the screen) says the same and writes nothing
+      const dry = await http.post("/tutoria/students/import", { items: [{ name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" }], dryRun: true }, as(coord));
+      assert(dry.data.errors === 1 && tutorOf("RGMT02") === String(ids.tnorte), `dry run: ${JSON.stringify(dry.data)}`);
+      // the tutor chosen in the filter of the screen (tutorId) obeys the same rule
+      const byFilter = await http.post("/tutoria/students/import", { items: [{ name: "Aluna Polo Um", rgm: "RGMT01" }], tutorId: ids.tnorte }, as(coord));
+      assert(byFilter.data.errors === 1 && tutorOf("RGMT01") === String(ids.tania), `the filter tutor of polo 2: ${JSON.stringify(byFilter.data)}`);
+      // the administration changes any student to any tutor
+      const a = await imp(admin, [{ name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" }]);
+      assert(a.status === 200 && a.data.updated === 1 && tutorOf("RGMT02") === String(ids.tania), `administration: ${JSON.stringify(a.data)}`);
+    });
+
     // ------------------------------------------------------------ 10. the history of a QR number (ESP-016)
     console.log("\nHistórico do WhatsApp por QR: escolha por número");
     // runs a piece of the server in its own process, on the same database, with the phone simulated (no WhatsApp is opened)
