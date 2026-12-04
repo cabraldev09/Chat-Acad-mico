@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 
 import { aiError } from "../services/AiServices/Provider";
 import AppError from "../errors/AppError";
+import { roleOf } from "../helpers/Roles";
+import { outboundTargets } from "../services/FlowServices/Graph";
 import ChatFlow from "../models/ChatFlow";
 import ChatFlowRun from "../models/ChatFlowRun";
 import ChatFlowStat from "../models/ChatFlowStat";
@@ -42,6 +44,14 @@ const entryOf = (raw: any) => {
 const cleanGraph = (raw: any): Graph => {
   const g = parseGraph(raw);
   return { nodes: g.nodes.slice(0, 120), edges: g.edges.slice(0, 400) };
+};
+
+// C-02: an address outside the CRM (a "webhook" block, an external tool of an AI stage) receives what people type in the conversation.
+// Only the administrator adds or changes one; the coordination edits the rest of a flow and keeps the addresses already there.
+const assertOutboundAllowed = (req: Request, next: Graph, ...approved: Array<string | null | undefined>): void => {
+  if (roleOf(req.user || {}) === "admin") return;
+  const ok = new Set(approved.flatMap(raw => (raw ? outboundTargets(parseGraph(raw)) : [])));
+  if (outboundTargets(next).some(url => !ok.has(url))) throw new AppError("ERR_FLOW_OUTBOUND_ADMIN_ONLY", 403);
 };
 
 const assertStageAgentInstitutions = async (flowAgentId: number | null, whatsappId: number | null, graph: Graph): Promise<void> => {
@@ -130,6 +140,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     agentId = Number(b.agentId) || null;
     if (!agentId || !(await AiAgent.findByPk(agentId))) throw new AppError("ERR_FIELD_REQUIRED_agentId", 400);
   }
+  assertOutboundAllowed(req, graph);
   await assertStageAgentInstitutions(agentId, b.whatsappId ? Number(b.whatsappId) : null, graph);
   const flow = await ChatFlow.create({
     name,
@@ -155,7 +166,11 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (b.description !== undefined) patch.description = clip(b.description, 200) || null;
   if (b.whatsappId !== undefined) patch.whatsappId = b.whatsappId ? Number(b.whatsappId) : null;
   if (b.entry !== undefined) patch.entry = entryOf(b.entry);
-  if (b.graph !== undefined) patch.draft = JSON.stringify(restoreGraphSecrets(cleanGraph(b.graph), parseGraph(flow.draft)));
+  if (b.graph !== undefined) {
+    const next = restoreGraphSecrets(cleanGraph(b.graph), parseGraph(flow.draft));
+    assertOutboundAllowed(req, next, flow.draft, flow.published);
+    patch.draft = JSON.stringify(next);
+  }
   if (patch.draft !== undefined || patch.whatsappId !== undefined) {
     await assertStageAgentInstitutions(flow.agentId || null, patch.whatsappId !== undefined ? patch.whatsappId : flow.whatsappId || null, parseGraph(patch.draft !== undefined ? patch.draft : flow.draft));
   }
@@ -173,6 +188,7 @@ export const validate = async (req: Request, res: Response): Promise<Response> =
 export const publish = async (req: Request, res: Response): Promise<Response> => {
   const flow = await load(req.params.id);
   const graph = restoreGraphSecrets(cleanGraph(req.body?.graph || flow.draft), parseGraph(flow.draft));
+  assertOutboundAllowed(req, graph, flow.draft, flow.published);
   await assertStageAgentInstitutions(flow.agentId || null, flow.whatsappId || null, graph);
   const issues = validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind });
   if (issues.some(i => i.level === "error")) return res.status(422).json({ error: "ERR_FLOW_HAS_ERRORS", issues });
@@ -213,12 +229,16 @@ export const restoreVersion = async (req: Request, res: Response): Promise<Respo
   const flow = await load(req.params.id);
   const row = await ChatFlowVersion.findOne({ where: { id: Number(req.params.versionId), flowId: flow.id } });
   if (!row) throw new AppError("ERR_NOT_FOUND", 404);
+  // an address the administrator took out does not come back through an old version
+  assertOutboundAllowed(req, cleanGraph(row.graph), flow.draft, flow.published);
   await flow.update({ draft: JSON.stringify(cleanGraph(row.graph)) });
   return res.json(await present(flow, true));
 };
 
 export const duplicate = async (req: Request, res: Response): Promise<Response> => {
   const flow = await load(req.params.id);
+  // a copy is a new flow (it may go to another number): its addresses outside the CRM are the administrator's to approve again
+  assertOutboundAllowed(req, parseGraph(flow.draft));
   const copy = await ChatFlow.create({ name: clip(`${flow.name} (cópia)`, 80), kind: flow.kind || "flow", agentId: flow.agentId, description: flow.description, whatsappId: flow.whatsappId, entry: flow.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(flow.draft))), createdBy: uid(req) } as any);
   return res.status(201).json(await present(copy, true));
 };
@@ -266,6 +286,7 @@ export const importLegacy = async (req: Request, res: Response): Promise<Respons
   const whatsappId = req.body?.whatsappId ? Number(req.body.whatsappId) : null;
   const graph = await legacyToGraph(whatsappId);
   if (!graph) throw new AppError("ERR_NOT_FOUND", 404);
+  assertOutboundAllowed(req, graph);
   const flow = await ChatFlow.create({ name: "Menu atual do chatbot", description: "Importado do menu antigo", whatsappId, entry: JSON.stringify({ type: "first_message" }), draft: JSON.stringify(graph), createdBy: uid(req) } as any);
   return res.status(201).json(await present(flow, true));
 };
@@ -276,6 +297,7 @@ export const generate = async (req: Request, res: Response): Promise<Response> =
   if (description.length < 10) throw new AppError("ERR_FIELD_REQUIRED_description", 400);
   const out = await generateFlow(description);
   const graph = autoLayout(out.graph);
+  assertOutboundAllowed(req, graph);
   const flow = await ChatFlow.create({
     name: clip(req.body?.name, 80) || out.name,
     description: "Criado com IA a partir da sua descrição",

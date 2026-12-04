@@ -1,6 +1,6 @@
-# Rotas da API (666)
+# Rotas da API (694)
 
-Públicas: 43 · logado (qualquer perfil): 347 · gestão: 191 · admin: 65 · internas (porta interna, só com o segredo): 8
+Públicas: 43 · logado (qualquer perfil): 353 · gestão: 195 · admin: 83 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -198,6 +198,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 ## Alteram dados com checagem de escopo
 
 - POST /grades → gradeBatchLimit
+- POST /billets/batches/:id/decision → billetsArea, billetApprover
 - PUT /contacts/:contactId → canAccessContact
 - PUT /contacts/:contactId/no-reply → canAccessContact
 - PUT /contacts/:contactId/staff → canAccessContact

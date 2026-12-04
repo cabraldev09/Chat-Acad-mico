@@ -65,6 +65,29 @@ class Student extends Model<Student> {
   @Column(DataType.DATE)
   lastLoginAt: Date;
 
+  // ESP-021, D1: the status of the student in the relation of the SIAA (WACDREL19) as it came ("0 - Em Curso" → code "0", text "Em Curso"),
+  // the semester of the relation, when and for which cycle (AAAA-MM) it was imported, and the administrator's adjustment of "counts as active
+  // for the slips" (null = follows the status), always with who, when and why
+  @Column siaaStatusCode: string;
+  @Column siaaStatusText: string;
+  @Column siaaTerm: string;
+  @Column(DataType.DATE) siaaStatusAt: Date;
+  @Column siaaStatusMonth: string;
+  @Column(DataType.BOOLEAN) financeActiveOverride: boolean | null;
+  @Column financeOverrideBy: number;
+  @Column(DataType.DATE) financeOverrideAt: Date;
+  @Column financeOverrideNote: string;
+
+  // ESP-021, O-01: the consent to receive the slips by WhatsApp (matricula | matricula_confirmada_dono_2026-12-04 | admin); withdrawing it
+  // writes only whatsappOptInRevokedAt
+  @Column(DataType.DATE) whatsappOptInAt: Date;
+  @Column whatsappOptInSource: string;
+  @Column whatsappOptInBy: number;
+  @Column whatsappOptInTermVersion: string;
+  @Column whatsappOptInDocRef: string;
+  @Column whatsappOptInNote: string;
+  @Column(DataType.DATE) whatsappOptInRevokedAt: Date;
+
   @HasMany(() => AcademicAnalysis)
   analyses: AcademicAnalysis[];
 
