@@ -28,6 +28,10 @@ class PasswordReset extends Model<PasswordReset> {
   @Column
   requestIp: string;
 
+  // "reset" (Esqueci minha senha) or "invite" (a new person of the team creates the first password)
+  @Column
+  purpose: string;
+
   @CreatedAt
   createdAt: Date;
 
