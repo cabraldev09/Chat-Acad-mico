@@ -49,10 +49,12 @@ export const recordRevision = async (agentId: number, before: Record<string, any
   if (extra.length) await AiAgentRevision.destroy({ where: { id: extra.map(r => r.id) } });
 };
 
-export const restoreRevision = async (agent: AiAgent, revisionId: number, userId: number): Promise<AiAgent> => {
+// `check` sees the version before anything is written and may refuse it (throws): the rules of the save hold for a restore too
+export const restoreRevision = async (agent: AiAgent, revisionId: number, userId: number, check?: (snap: Record<string, any>) => void): Promise<AiAgent> => {
   const rev = await AiAgentRevision.findOne({ where: { id: revisionId, agentId: agent.id } });
   if (!rev) throw new AppError("ERR_NO_REVISION", 404);
   const snap = JSON.parse(rev.snapshot);
+  if (check) check(snap);
   const before = snapshotOf(agent);
   const patch: Record<string, any> = {};
   KEYS.forEach(k => { if (k in snap) patch[k] = snap[k]; });

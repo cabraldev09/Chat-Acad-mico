@@ -214,7 +214,7 @@ const AgentEditor = ({ open, agent, initialTab = 0, onClose, onSaved }) => {
 
             <div className={classes.section}>Modelo de IA</div>
             <div className={classes.grid}>
-              <TextField select variant="outlined" margin="dense" label="Provedor" value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value, model: MODELS[e.target.value] })}>
+              <TextField select variant="outlined" margin="dense" label="Provedor" disabled={!canSetKey && !!(agent && agent.apiKey)} helperText={!canSetKey && agent && agent.apiKey ? "Este agente usa a chave própria do administrador: só ele troca o provedor." : undefined} value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value, model: MODELS[e.target.value] })}>
                 <MenuItem value="anthropic">Anthropic (Claude)</MenuItem>
                 <MenuItem value="openai">OpenAI (GPT)</MenuItem>
               </TextField>
