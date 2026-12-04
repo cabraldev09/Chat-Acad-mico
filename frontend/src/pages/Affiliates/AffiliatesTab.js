@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { isManager } from "../../utils/access";
+import { isManager, isStrictAdmin } from "../../utils/access";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
@@ -20,6 +20,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { BONUS_STATUS, PIX_TYPES, brl, day, fetchAllUsers, initials, useStyles } from "./shared";
 import { matchesSearch } from "../../utils/search";
+import BrandLoader from "../../components/BrandLoader";
 
 const copy = async (text, msg) => {
   try { await navigator.clipboard.writeText(text); toast.success(msg); } catch (e) { toast.error("Não foi possível copiar."); }
@@ -127,7 +128,7 @@ const ReferralDialog = ({ open, affiliate, courses, onClose, onDone }) => {
   );
 };
 
-const AffiliateDrawer = ({ id, canOwner, isAdmin, users, polos, courses, onClose, onChanged }) => {
+const AffiliateDrawer = ({ id, canOwner, isAdmin, canDelete, users, polos, courses, onClose, onChanged }) => {
   const classes = useStyles();
   const history = useHistory();
   const [data, setData] = useState(null);
@@ -261,7 +262,7 @@ const AffiliateDrawer = ({ id, canOwner, isAdmin, users, polos, courses, onClose
               })}
             </div>
 
-            {isAdmin && (
+            {canDelete && (
               <Button size="small" startIcon={<Trash2 size={15} />} style={{ color: "#dc2626" }} onClick={() => setRemove(true)}>Excluir afiliado</Button>
             )}
           </div>
@@ -279,7 +280,7 @@ const AffiliateDrawer = ({ id, canOwner, isAdmin, users, polos, courses, onClose
             Os leads continuam no CRM, mas deixam de ser creditados a ele. Prefere só pausar? Edite o afiliado e desligue “Ativo”.
           </ConfirmationModal>
         </>
-      ) : <div className={classes.empty}>Carregando...</div>}
+      ) : <BrandLoader size={28} />}
     </Drawer>
   );
 };
@@ -407,7 +408,7 @@ const AffiliatesTab = () => {
 
       <AffiliateForm open={form} affiliate={null} users={users} polos={polos} canOwner={canOwner} isAdmin={isAdmin}
         onClose={() => setForm(false)} onSaved={(a) => { setForm(false); load(); setOpenId(a.id); }} />
-      <AffiliateDrawer id={openId} canOwner={canOwner} isAdmin={isAdmin} users={users} polos={polos} courses={courses}
+      <AffiliateDrawer id={openId} canOwner={canOwner} isAdmin={isAdmin} canDelete={isStrictAdmin(user)} users={users} polos={polos} courses={courses}
         onClose={() => setOpenId(null)} onChanged={load} />
     </div>
   );

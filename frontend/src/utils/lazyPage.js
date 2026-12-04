@@ -47,6 +47,11 @@ export const lazyPage = (factory) => {
 // After the first screen, the other pages are downloaded one at a time while the browser is idle: moving to another screen then opens
 // it at once, with no loading in between. A file that fails here is simply loaded again when the page is opened.
 export const prefetchPages = () => {
+  // a phone on a metered or slow connection (the browser says so) downloads each page only when it is opened
+  try {
+    const net = navigator.connection;
+    if (net && (net.saveData || /(^|-)2g$/.test(String(net.effectiveType || "")))) return;
+  } catch (e) { /* not supported */ }
   const queue = [...pages];
   const idle = (fn) => (typeof window.requestIdleCallback === "function" ? window.requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 300));
   const next = () => {

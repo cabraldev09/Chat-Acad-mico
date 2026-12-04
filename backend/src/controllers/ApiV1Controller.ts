@@ -116,34 +116,58 @@ export const upsertContact = async (req: Request, res: Response): Promise<Respon
   return res.status(201).json({ id: created.id, created: true });
 };
 
-// the fields an integration uses (never CPF, address, notes or the history)
-const LEAD_FIELDS = ["id", "name", "phone", "email", "source", "stageId", "poloId", "courseId", "ownerId", "utmSource", "utmMedium", "utmCampaign", "firstContactAt", "enrolledAt", "createdAt", "updatedAt"];
+// the fields an integration uses (never CPF, address, notes or the history); the custom fields go by their code
+const LEAD_FIELDS = ["id", "name", "phone", "email", "source", "stageId", "pipelineId", "poloId", "courseId", "ownerId", "utmSource", "utmMedium", "utmCampaign", "customFields", "firstContactAt", "enrolledAt", "createdAt", "updatedAt"];
 
+// GET /leads: filters by stage (etapa), funnel (funil), owner (responsavel; "nenhum" = without one) and "changed since" (atualizadoDesde,
+// oldest first, to keep an outside copy in step), with pages (pagina, limite up to 200). The total comes in the X-Total-Count header.
 export const leads = async (req: Request, res: Response): Promise<Response> => {
   const { default: Lead } = await import("../models/Lead");
   const { default: LeadStage } = await import("../models/LeadStage");
   const polos = polosOf(req);
-  const rows = await Lead.findAll({
-    where: polos ? ({ poloId: { [Op.in]: polos.length ? polos : [0] } } as any) : {},
+  const q = req.query;
+  const and: any[] = [polos ? { poloId: { [Op.in]: polos.length ? polos : [0] } } : {}];
+  const int = (v: any) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  if (q.etapa !== undefined) and.push({ stageId: int(q.etapa) || 0 });
+  if (q.funil !== undefined) {
+    const { leadsOf } = await import("../services/CrmServices/Pipelines");
+    and.push(await leadsOf(int(q.funil) || 0));
+  }
+  if (q.responsavel !== undefined) and.push({ ownerId: q.responsavel === "nenhum" ? { [Op.is]: null } : int(q.responsavel) || 0 });
+  let since: Date | null = null;
+  if (q.atualizadoDesde !== undefined) {
+    since = new Date(String(q.atualizadoDesde));
+    if (Number.isNaN(since.getTime())) throw new AppError("ERR_INVALID_DATE");
+    and.push({ updatedAt: { [Op.gte]: since } });
+  }
+  const size = Math.min(Number(q.limite || q.limit) || 50, 200);
+  const page = Math.max(1, Math.floor(Number(q.pagina) || 1));
+  const { rows, count } = await Lead.findAndCountAll({
+    where: { [Op.and]: and } as any,
     attributes: LEAD_FIELDS,
     include: [{ model: LeadStage, as: "stage", attributes: ["id", "name", "type"] }],
-    order: [["id", "DESC"]],
-    limit: limit(req)
+    order: since ? [["updatedAt", "ASC"], ["id", "ASC"]] : [["id", "DESC"]],
+    limit: size,
+    offset: (page - 1) * size
   });
+  res.setHeader("X-Total-Count", String(count));
+  res.setHeader("X-Pagina", String(page));
   // plain fields only (the model adds CPF markers to its JSON)
   return res.json(rows.map(l => {
     const out: any = {};
     LEAD_FIELDS.forEach(k => { out[k] = (l as any).get(k) ?? null; });
+    out.customFields = out.customFields || {};
     const stage = (l as any).stage;
     out.stage = stage ? { id: stage.id, name: stage.name, type: stage.type } : null;
     return out;
   }));
 };
 
-export const createLead = async (req: Request, res: Response): Promise<Response> => {
+// creating one lead from the body of a request (POST /leads and each item of POST /leads/lote): the status and the answer
+export const createLeadCore = async (req: Request, body: any): Promise<{ status: number; body: any }> => {
   const { upsertLead } = await import("../services/CrmServices/LeadCore");
   const { normalizePhone, normalizeEmail } = await import("../helpers/Phone");
-  const b = req.body || {};
+  const b = body || {};
   if (!normalizePhone(b.phone) && !normalizeEmail(b.email)) {
     throw new AppError("ERR_LEAD_NEEDS_PHONE_OR_EMAIL");
   }
@@ -176,7 +200,7 @@ export const createLead = async (req: Request, res: Response): Promise<Response>
     const twin = await findDuplicate(phone, normalizeEmail(b.email), contact ? contact.id : null, normalizeCpf(b.cpf), b.institutionId);
     if (twin && !polos.includes(Number(twin.poloId))) {
       await noticeOtherPolo("lead", `lead:${twin.id}`);
-      return res.status(202).json(ACCEPTED);
+      return { status: 202, body: ACCEPTED };
     }
     // the lead is born in the polo of the token (before any notice, webhook or flow) and goes to a consultant of that polo
     const { default: User } = await import("../models/User");
@@ -185,11 +209,17 @@ export const createLead = async (req: Request, res: Response): Promise<Response>
       ? (await User.findAll({ where: { id: { [Op.in]: members }, [Op.or]: [{ role: "consultor" }, { role: null }, { role: "" }] } as any, attributes: ["id"] })).map(u => u.id)
       : [];
     await upsertLead({ ...safe, name: b.name, source: b.source || "API", pinPolo: polo, ownerPool: pool } as any);
-    return res.status(202).json(ACCEPTED);
+    return { status: 202, body: ACCEPTED };
   }
   const { lead, created } = await upsertLead({ ...safe, name: b.name, source: b.source || "API" });
-  // the answer: what the lead is now in the funnel, not the whole record (a lead that already existed is not read back through here)
-  return res.status(created ? 201 : 200).json({ created, lead: { id: lead.id, stageId: lead.stageId, poloId: lead.poloId ?? null } });
+  // the answer: what the lead is now in the funnel, not the whole record (a lead that already existed is not read back through here);
+  // merged = it fell on a lead that already existed (only for a token of every polo: the others always get the same answer)
+  return { status: created ? 201 : 200, body: { created, merged: !created, lead: { id: lead.id, stageId: lead.stageId, poloId: lead.poloId ?? null } } };
+};
+
+export const createLead = async (req: Request, res: Response): Promise<Response> => {
+  const out = await createLeadCore(req, req.body);
+  return res.status(out.status).json(out.body);
 };
 
 export const connections = async (_req: Request, res: Response): Promise<Response> => {

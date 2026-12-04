@@ -24,6 +24,7 @@ import TicketEvent from "../models/TicketEvent";
 import Queue from "../models/Queue";
 import Message from "../models/Message";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
+import { cappedDailyUsd } from "../helpers/Plan";
 
 export const config = async (req: Request, res: Response): Promise<Response> => {
   const keys = Object.keys(OPERATION_DEFAULTS).filter(k => req.user.profile === "admin" || !FINANCIAL_KEYS.includes(k));
@@ -155,7 +156,7 @@ export const aiCosts = async (req: Request, res: Response): Promise<Response> =>
     byKind: sort(byKind),
     byModel: sort(byModel),
     byProvider: sort(byProvider),
-    caps: { dailyUsd: Number(await getSetting("ai_daily_usd_cap", "0")) || 0, dailyTokens: Number(await getSetting("ai_daily_token_cap", "0")) || 0 },
+    caps: { dailyUsd: cappedDailyUsd(Number(await getSetting("ai_daily_usd_cap", "0")) || 0), dailyTokens: Number(await getSetting("ai_daily_token_cap", "0")) || 0 },
     // the price used for each model of the period: the one typed in Agentes de IA → Uso or the reference price (with the date of the table)
     prices: await Promise.all([...byModel.keys()].filter(m => m && m !== "?").map(async model => ({ model, ...(await priceInfoOf(model)) }))),
     pricesDate: PRICES_DATE,

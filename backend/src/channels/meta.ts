@@ -36,6 +36,17 @@ export const GRAPH =
     process.env.META_GRAPH_VERSION ? `/${process.env.META_GRAPH_VERSION}` : ""
   }`;
 
+// the "template" of a send: the body parameters, and (ESP-021, 3A) a header with a document (the PDF of a slip, by the id of the media
+// uploaded before, with a neutral file name). Without a header the payload is exactly the one of before.
+export const templatePayload = (template: { name: string; language: string; params: string[]; header?: { type: "document"; mediaId: string; filename: string } }) => {
+  const components: any[] = [];
+  if (template.header && template.header.type === "document") {
+    components.push({ type: "header", parameters: [{ type: "document", document: { id: template.header.mediaId, filename: template.header.filename } }] });
+  }
+  if (template.params.length) components.push({ type: "body", parameters: template.params.map(text => ({ type: "text", text })) });
+  return { name: template.name, language: { code: template.language || "pt_BR" }, components };
+};
+
 // Everything the Cloud API sends goes through here (a Brazilian mobile refused without the 9 is tried with it, see CloudRecipient)
 export const cloudSend = async (whatsapp: Whatsapp, contact: Contact, payload: Record<string, any>): Promise<any> => {
   const { accessToken, phoneNumberId } = getConfig(whatsapp);
@@ -265,22 +276,19 @@ export const whatsappCloud: ChannelAdapter = {
   },
 
   async sendTemplate(whatsapp, contact: Contact, template) {
-    const data = await cloudSend(whatsapp, contact, {
-      type: "template",
-      template: {
-        name: template.name,
-        language: { code: template.language || "pt_BR" },
-        components: template.params.length
-          ? [
-              {
-                type: "body",
-                parameters: template.params.map(text => ({ type: "text", text }))
-              }
-            ]
-          : []
-      }
-    });
+    const data = await cloudSend(whatsapp, contact, { type: "template", template: templatePayload(template) });
     return { id: data.messages[0].id };
+  },
+
+  // ESP-021, 3A: the PDF goes to the Meta first (the same route of sendMedia); a new try of the same send reuses the id
+  async uploadMedia(whatsapp, media: OutboundMedia) {
+    const { accessToken, phoneNumberId } = getConfig(whatsapp);
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", media.mimetype);
+    form.append("file", fs.createReadStream(media.path), { filename: media.filename, contentType: media.mimetype });
+    const upload = await axios.post(`${GRAPH}/${phoneNumberId}/media`, form, { headers: { Authorization: `Bearer ${accessToken}`, ...form.getHeaders() }, maxBodyLength: Infinity, timeout: 120000 });
+    return String(upload.data.id);
   },
 
   async sendMedia(whatsapp, contact: Contact, media: OutboundMedia, caption) {
@@ -295,7 +303,9 @@ export const whatsappCloud: ChannelAdapter = {
     });
     const upload = await axios.post(`${GRAPH}/${phoneNumberId}/media`, form, {
       headers: { ...headers, ...form.getHeaders() },
-      maxBodyLength: Infinity
+      maxBodyLength: Infinity,
+      // a file upload can take longer than the default 30 s of every other call
+      timeout: 120000
     });
     const kind = mediaKindOf(media.mimetype);
     const type = kind === "file" ? "document" : kind;

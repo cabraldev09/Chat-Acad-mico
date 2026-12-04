@@ -9,7 +9,7 @@ import { whatsappProvider } from "../../providers/WhatsApp";
 import CreateOrUpdateContactService from "../ContactServices/CreateOrUpdateContactService";
 import { logger } from "../../utils/logger";
 import { getIO } from "../../libs/socket";
-import { copyWindowOf } from "./HistoryChoice";
+import { copyWindowOf, shouldAutoCopy } from "./HistoryChoice";
 
 export interface HistoryReport {
   pinned: number;
@@ -288,16 +288,16 @@ export const startHistoryImport = (
 };
 
 // The copy that starts by itself when a number connects: it waits for WhatsApp Web to finish receiving the chats and tries again (up to 3
-// times, waiting longer each time) when it fails or finds nothing. A number already copied is never copied again here.
+// times, waiting longer each time) when it fails or finds nothing. A number already copied for the whole window is not copied again here.
 export const autoImportHistory = async (connection: Whatsapp, waits: number[] = [60000, 180000, 600000]): Promise<HistoryReport | null> => {
   for (let attempt = 0; attempt <= waits.length; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
     if (!(await copyEnabled())) return null;
     // eslint-disable-next-line no-await-in-loop
     const fresh = await Whatsapp.findByPk(connection.id);
-    if (!fresh || fresh.historyImportedAt || fresh.status !== "CONNECTED") return null;
-    // ESP-016: no choice yet, or "only new messages": nothing old is copied (the screen asks; the copy starts when somebody chooses)
-    if (copyWindowOf(fresh) === null) return null;
+    if (!fresh || fresh.status !== "CONNECTED") return null;
+    // never copied, or the last copy covered fewer days than the window (30 by default): it runs; "only new messages" never (shouldAutoCopy)
+    if (!shouldAutoCopy(fresh as any)) return null;
     if (running.has(fresh.id)) return null;
     // eslint-disable-next-line no-await-in-loop
     // the copy on connecting brings the private conversations only: groups are not leads and are the bulk of a phone

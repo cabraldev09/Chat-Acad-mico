@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Configurações > Retenção de dados (só o administrador). As duas regras começam desligadas: apagar não tem volta.
 // A simulação mostra o que seria apagado, por polo e por tipo, sem apagar nada.
@@ -122,7 +123,7 @@ export default function DataRetention() {
   };
 
   if (failed) return <ErrorState title="Não foi possível carregar a retenção de dados." text="Nada foi alterado. Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} />;
   const { min, max } = data.limits;
 
   return (

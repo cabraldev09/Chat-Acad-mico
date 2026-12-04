@@ -76,6 +76,18 @@ const hostOf = (url: unknown): string => {
   }
 };
 
+// Where a flow sends data out of the CRM: the address of each "webhook" block and of each external tool of an AI stage. Only the
+// administrator points a flow at a new one (C-02: the coordination would send what people typed to a server of its own).
+export const outboundTargets = (g: Graph): string[] => {
+  const out = new Set<string>();
+  g.nodes.forEach(n => {
+    if (n.type === "webhook") out.add(String(n.data?.url || "").trim());
+    if (n.type === "stage" && Array.isArray(n.data?.http)) n.data.http.forEach((t: any) => out.add(String(t?.url || "").trim()));
+  });
+  out.delete("");
+  return [...out];
+};
+
 // a copy of a flow does not carry the keys of the original
 export const stripGraphSecrets = (g: Graph): Graph => ({
   ...g,

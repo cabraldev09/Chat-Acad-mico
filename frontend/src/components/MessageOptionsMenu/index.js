@@ -219,7 +219,8 @@ const MessageOptionsMenu = ({ message, menuOpen, handleClose, anchorEl, ticketId
         <MenuItem onClick={() => { setReplyingMessage(message); handleClose(); }}>Responder</MenuItem>
         {palette.length > 0 && <MenuItem onClick={() => { setReactionAnchor(anchorEl); handleClose(); }}>Reagir</MenuItem>}
         <MenuItem onClick={star}>{message.starred ? "Desfavoritar" : "Favoritar"}</MenuItem>
-        <MenuItem onClick={() => { setForwardOpen(true); handleClose(); }}>Encaminhar</MenuItem>
+        {/* a slip is never forwarded (ESP-021 R-02: the server refuses it too) */}
+        {!message.financeBilletId && <MenuItem onClick={() => { setForwardOpen(true); handleClose(); }}>Encaminhar</MenuItem>}
         {message.body && <MenuItem onClick={copy}>Copiar</MenuItem>}
         {canEdit && <MenuItem onClick={() => { setDraft(message.body || ""); setEditOpen(true); handleClose(); }}>Editar</MenuItem>}
         <MenuItem onClick={() => { setInfoOpen(true); handleClose(); }}>Dados</MenuItem>

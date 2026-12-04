@@ -1,4 +1,5 @@
 import axios from "axios";
+import { createHash } from "crypto";
 
 import AppError from "../../errors/AppError";
 import Whatsapp from "../../models/Whatsapp";
@@ -8,10 +9,12 @@ import Polo from "../../models/Polo";
 import User from "../../models/User";
 import { GRAPH } from "../../channels/meta";
 import { getConfig } from "../../channels/types";
+import { simplePdf } from "../BilletServices/SamplePdf";
 
 // The approved templates of an official number, read on the Meta: the campaign picks one from a list (instead of typing its name)
 // and sees its real text. The WhatsApp account (WABA) of the number comes from the connection, or from the token's own scopes.
-export interface TemplateView { name: string; language: string; category: string; body: string; params: number; header: string | null; footer: string | null }
+// headerFormat: TEXT | DOCUMENT | IMAGE | VIDEO (ESP-021, 3A: a template of the slips carries the PDF in a DOCUMENT header)
+export interface TemplateView { name: string; language: string; category: string; body: string; params: number; header: string | null; headerFormat: string | null; footer: string | null }
 
 export const wabaOf = async (accessToken: string, configured?: string): Promise<string[]> => {
   if (configured) return [String(configured).trim()];
@@ -43,7 +46,7 @@ export const approvedTemplates = async (whatsappId: number): Promise<TemplateVie
     (data?.data || []).forEach((t: any) => {
       const comp = (type: string) => (t.components || []).find((c: any) => c.type === type);
       const body = String(comp("BODY")?.text || "");
-      out.push({ name: t.name, language: t.language, category: t.category, body, params: paramsIn(body), header: comp("HEADER")?.text || null, footer: comp("FOOTER")?.text || null });
+      out.push({ name: t.name, language: t.language, category: t.category, body, params: paramsIn(body), header: comp("HEADER")?.text || null, headerFormat: comp("HEADER")?.format ? String(comp("HEADER").format).toUpperCase() : null, footer: comp("FOOTER")?.text || null });
     });
   }
   await rememberCategories(out);
@@ -122,6 +125,9 @@ export type TemplateUse = "abertura" | "aviso" | "campanha";
 export interface TemplateDraft {
   name: string; body: string; examples: string[]; purpose: string; setting?: string;
   department?: TemplateDepartment; use?: TemplateUse; buttons?: string[];
+  // ESP-021: a template of the slips (header with the PDF, a fixed footer) and the text the owner approved (3C)
+  header?: "DOCUMENT" | null; footer?: string | null;
+  billet?: boolean; approvedText?: string | null; approvedBy?: string | null; approvedAt?: string | null;
 }
 // The templates of the SESTED: notices about something that already exists (Utility), never an invitation (the Meta reclassifies those as
 // Marketing). Names start with "sested_".
@@ -277,27 +283,78 @@ export const cleanDraft = (d: Partial<TemplateDraft>): TemplateDraft => {
   const use: TemplateUse | undefined = d.use && ["abertura", "aviso", "campanha"].includes(d.use) ? d.use : undefined;
   // quick-reply buttons of the template (up to 3, 25 letters each, as the Meta allows)
   const buttons = (Array.isArray(d.buttons) ? d.buttons : []).map(b => String(b || "").trim().slice(0, 25)).filter(Boolean).slice(0, 3);
-  return { name, body, examples, purpose: String(d.purpose || "").slice(0, 120), department, use, buttons, setting: d.setting };
+  const header = d.header === "DOCUMENT" ? "DOCUMENT" : null;
+  const footer = String(d.footer || "").replace(/\s+/g, " ").trim().slice(0, 60) || null;
+  // a template of the slips (3C): only with the text the owner approved, typed as it is (the body must be that text)
+  const billet = !!d.billet || header === "DOCUMENT";
+  const approvedText = String(d.approvedText || "").trim().slice(0, 2000) || null;
+  if (billet) {
+    if (!approvedText) throw new AppError("ERR_TEMPLATE_APPROVED_TEXT", 400);
+    if (approvedText.replace(/\s+/g, " ") !== body.replace(/\s+/g, " ")) throw new AppError("ERR_TEMPLATE_APPROVED_TEXT_DIFFERS", 400);
+    if (!String(d.approvedBy || "").trim() || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.approvedAt || ""))) throw new AppError("ERR_TEMPLATE_APPROVED_BY", 400);
+  }
+  return {
+    name, body, examples, purpose: String(d.purpose || "").slice(0, 120), department, use, buttons, setting: d.setting, header, footer,
+    billet, approvedText, approvedBy: billet ? String(d.approvedBy).trim().slice(0, 120) : null, approvedAt: billet ? String(d.approvedAt) : null
+  };
+};
+
+// ESP-021, 3C: every template the CRM creates or removes on the Meta is recorded (who, when, the name, the category asked, the hash of the
+// body and, for the slips, the text the owner approved). No data of any student goes here.
+const recordSubmission = async (row: Record<string, unknown>): Promise<void> => {
+  const { default: TemplateSubmission } = await import("../../models/TemplateSubmission");
+  await TemplateSubmission.create(row as any).catch(() => undefined);
+};
+const bodyHash = (body: string): string => createHash("sha256").update(String(body || "").trim()).digest("hex");
+
+// a DOCUMENT header needs an example file on the Meta (Resumable Upload API of the app): a FICTITIOUS slip, never one of a student
+export const SAMPLE_BILLET_PDF = simplePdf(["BOLETO DE EXEMPLO - FICTICIO - NAO PAGAR"], { fontSize: 18 });
+export const exampleHandle = async (w: Whatsapp, token: string): Promise<string> => {
+  const { appId } = getConfig(w);
+  let app = String(appId || "").trim();
+  if (!app) {
+    const { data } = await axios.get(`${GRAPH}/debug_token`, { params: { input_token: token, access_token: token }, timeout: 15000 });
+    app = String(data?.data?.app_id || "");
+  }
+  if (!app) throw new AppError("ERR_TEMPLATE_NO_APP", 400);
+  const session = await axios.post(`${GRAPH}/${app}/uploads`, null, { params: { file_name: "boleto-exemplo.pdf", file_length: SAMPLE_BILLET_PDF.length, file_type: "application/pdf", access_token: token }, timeout: 20000 });
+  const up = await axios.post(`${GRAPH}/${session.data.id}`, SAMPLE_BILLET_PDF, { headers: { Authorization: `OAuth ${token}`, file_offset: "0", "Content-Type": "application/pdf" }, timeout: 30000, maxBodyLength: Infinity });
+  if (!up.data?.h) throw new AppError("ERR_TEMPLATE_NO_APP", 400);
+  return String(up.data.h);
 };
 
 // one template, always Utility and never moved to another category by the Meta
-export const createTemplate = async (draft: Partial<TemplateDraft>, whatsappId?: number | null): Promise<{ name: string; id: string | null; status: string }> => {
+export const createTemplate = async (draft: Partial<TemplateDraft>, whatsappId?: number | null, userId: number | null = null): Promise<{ name: string; id: string | null; status: string }> => {
   const d = cleanDraft(draft);
-  const { waba, token } = await accountOf(await cloudConnection(whatsappId));
+  const w = await cloudConnection(whatsappId);
+  const { waba, token } = await accountOf(w);
   const body: any = { type: "BODY", text: d.body };
   if (d.examples.length) body.example = { body_text: [d.examples] };
-  const components: any[] = [body];
+  const components: any[] = [];
+  try {
+    if (d.header === "DOCUMENT") components.push({ type: "HEADER", format: "DOCUMENT", example: { header_handle: [await exampleHandle(w, token)] } });
+  } catch (err: any) {
+    if (err instanceof AppError) throw err;
+    const e = err?.response?.data?.error;
+    throw new AppError(`A Meta recusou o PDF de exemplo do modelo ${d.name}: ${e?.error_user_msg || e?.message || err.message}`, 400);
+  }
+  components.push(body);
+  if (d.footer) components.push({ type: "FOOTER", text: d.footer });
   if (d.buttons && d.buttons.length) components.push({ type: "BUTTONS", buttons: d.buttons.map(text => ({ type: "QUICK_REPLY", text })) });
+  const record = { action: "create", name: d.name, category: "UTILITY", headerFormat: d.header || null, bodyHash: bodyHash(d.body), approvedText: d.approvedText || null, approvedBy: d.approvedBy || null, approvedAt: d.approvedAt || null, whatsappId: w.id, userId };
   try {
     const { data } = await axios.post(`${GRAPH}/${waba}/message_templates`, {
       name: d.name, language: "pt_BR", category: "UTILITY", allow_category_change: false, components
     }, { params: { access_token: token }, timeout: 20000 });
     if (d.department || d.use || d.purpose) await rememberInfo(d.name, { department: d.department, use: d.use, purpose: d.purpose }).catch(() => undefined);
+    await recordSubmission({ ...record, result: String(data?.status || "PENDING") });
     notifyTemplates();
     return { name: d.name, id: data?.id || null, status: String(data?.status || "PENDING") };
   } catch (err: any) {
     const e = err?.response?.data?.error;
-    throw new AppError(`A Meta recusou o modelo ${d.name}: ${e?.error_user_msg || e?.message || err.message}`, 400);
+    const msg = `A Meta recusou o modelo ${d.name}: ${e?.error_user_msg || e?.message || err.message}`;
+    await recordSubmission({ ...record, result: msg.slice(0, 200) });
+    throw new AppError(msg, 400);
   }
 };
 
@@ -311,7 +368,7 @@ export const hasSested = async (): Promise<boolean> => {
 };
 export const fullPack = async (institution: string): Promise<TemplateDraft[]> => [...TEMPLATE_PACK(institution), ...((await hasSested()) ? SESTED_PACK : [])];
 
-export const sendTemplatePack = async (institution: string, whatsappId?: number | null): Promise<Array<{ name: string; result: string }>> => {
+export const sendTemplatePack = async (institution: string, whatsappId?: number | null, userId: number | null = null): Promise<Array<{ name: string; result: string }>> => {
   const existing = new Set((await allTemplates(whatsappId)).map(t => t.name));
   const pack = await fullPack(institution);
   const out: Array<{ name: string; result: string }> = pack.map(t => ({ name: t.name, result: existing.has(t.name) ? "já existe" : "" }));
@@ -321,7 +378,7 @@ export const sendTemplatePack = async (institution: string, whatsappId?: number 
     for (let next = queue.shift(); next; next = queue.shift()) {
       try {
         // eslint-disable-next-line no-await-in-loop
-        out[next.i].result = `enviado (${(await createTemplate(next.t, whatsappId)).status})`;
+        out[next.i].result = `enviado (${(await createTemplate(next.t, whatsappId, userId)).status})`;
       } catch (err) {
         out[next.i].result = (err as Error).message;
       }
@@ -364,7 +421,7 @@ export const notifyTemplates = (): void => {
 };
 
 // removes a template of the account (the ones of the old pack, or one made by mistake); a template of the pack is refused
-export const deleteTemplate = async (name: string, whatsappId?: number | null): Promise<void> => {
+export const deleteTemplate = async (name: string, whatsappId?: number | null, userId: number | null = null): Promise<void> => {
   const { institutionName } = await import("../../helpers/Institution");
   const clean = String(name || "").replace(/[^a-z0-9_]/g, "");
   if (!clean) throw new AppError("ERR_TEMPLATE_NAME_BODY", 400);
@@ -374,7 +431,15 @@ export const deleteTemplate = async (name: string, whatsappId?: number | null): 
     await axios.delete(`${GRAPH}/${waba}/message_templates`, { params: { name: clean, access_token: token }, timeout: 20000 });
   } catch (err: any) {
     const e = err?.response?.data?.error;
-    throw new AppError(`A Meta não removeu o modelo ${clean}: ${e?.error_user_msg || e?.message || err.message}`, 400);
+    const msg = `A Meta não removeu o modelo ${clean}: ${e?.error_user_msg || e?.message || err.message}`;
+    await recordSubmission({ action: "delete", name: clean, whatsappId: whatsappId || null, userId, result: msg.slice(0, 200) });
+    throw new AppError(msg, 400);
   }
+  await recordSubmission({ action: "delete", name: clean, whatsappId: whatsappId || null, userId, result: "removido" });
+  // a template of the slips that is removed stops being usable by them (3A): the choice is checked again on the next save
+  const { savedBilletTemplates } = await import("../BilletServices/Templates");
+  const saved = await savedBilletTemplates();
+  const kept = Object.fromEntries(Object.entries(saved).filter(([, t]) => t && t.name !== clean));
+  if (Object.keys(kept).length !== Object.keys(saved).length) await (await import("../../helpers/AppSettings")).setSetting("billet_templates", JSON.stringify(kept));
   notifyTemplates();
 };

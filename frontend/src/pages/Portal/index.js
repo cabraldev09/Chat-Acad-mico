@@ -7,13 +7,15 @@ import { Visibility, VisibilityOff } from "@material-ui/icons";
 import { CalendarClock, ChevronDown, GraduationCap, KeyRound, Map as MapIcon, Settings, ShieldCheck, UploadCloud, User, X } from "lucide-react";
 
 import BrandLogo from "../../components/BrandLogo";
-import BrandStar from "../../components/BrandStar";
+import BrandRings from "../../components/BrandRings";
+import BrandLoader from "../../components/BrandLoader";
 import waves from "../../assets/brand/estudante-ondas.webp";
 import portalApi, { portalToken, setPortalToken } from "../../services/portalApi";
 import { NAVY, SKY } from "../Analysis/visual";
 import {
   AcademicDashboardOverview, AcademicPeriodJourney, Button as OButton, ConclusionPath, PendingDistribution, Portal as BodyPortal, cn, completionOf, formatDay, readableName,
 } from "../Analysis/orig";
+import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 // The Portal do Aluno: the student signs in with the RGM (or e-mail) and the password chosen from the invitation, sees
 // where they are in the course, what is pending and when the course ends, and can send a newer extract.
@@ -62,7 +64,7 @@ const useStyles = makeStyles((theme) => ({
     [theme.breakpoints.down("sm")]: { height: "112%", right: "-30%" } },
   photoTop: { position: "absolute", zIndex: 2, top: 26, left: 28, right: 28, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12,
     [theme.breakpoints.down("sm")]: { top: 18, left: 18, right: 18 } },
-  star: { width: "118px !important", filter: "drop-shadow(0 10px 22px rgba(0,0,0,.25))", [theme.breakpoints.down("sm")]: { display: "none" } },
+  star: { opacity: .92, [theme.breakpoints.down("sm")]: { display: "none" } },
   mobileTitle: { display: "none", [theme.breakpoints.down("sm")]: { display: "block", position: "absolute", zIndex: 2, left: 18, bottom: 44, maxWidth: "56%", fontSize: 21, lineHeight: 1.15, fontWeight: 800, letterSpacing: "-0.03em", margin: 0, textShadow: "0 2px 12px rgba(8,38,78,.65)" } },
   glass: { position: "absolute", zIndex: 2, left: 28, bottom: 28, width: "min(440px, 62%)", padding: "22px 22px 20px", borderRadius: 22,
     background: "linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.06))", border: "1px solid rgba(255,255,255,.22)",
@@ -105,6 +107,7 @@ const say = (err) => {
 // over the navy and a glass card with what the portal gives (after the "Split Sign In Form" of 21st.dev). The graduate stays
 // the same picture as before (assets/brand/estudante-ondas.webp).
 const AuthShell = ({ title, subtitle, children }) => {
+  const { company } = useCompany();
   const c = useStyles();
   return (
     <div className={c.page}>
@@ -122,7 +125,7 @@ const AuthShell = ({ title, subtitle, children }) => {
               {children}
             </div>
           </div>
-          <span className={c.foot}>Cruzeiro do Sul Virtual · acesso só do aluno</span>
+          <span className={c.foot}>{brandName(company)} · acesso só do aluno</span>
         </div>
         <div className={c.photoSide}>
           <div className={c.photo}>
@@ -131,7 +134,7 @@ const AuthShell = ({ title, subtitle, children }) => {
             <img src={waves} alt="" className={c.student} draggable={false} />
             <div className={c.photoTop}>
               <BrandLogo tone="white" height={34} />
-              <BrandStar variant="escolha" size={118} glow={false} shadow={false} className={c.star} alt="Escolha ter estrela" />
+              <BrandRings size={92} className={c.star} />
             </div>
             <h2 className={c.mobileTitle}>Sua trajetória até a formatura.</h2>
             <div className={c.glass}>
@@ -260,7 +263,7 @@ export const PortalActivate = () => {
     } catch (err) { toast.error(say(err)); }
     setBusy(false);
   };
-  if (!info) return <AuthShell title="Um instante..."><CircularProgress size={26} /></AuthShell>;
+  if (!info) return <AuthShell title="Um instante"><BrandLoader size={34} /></AuthShell>;
   if (!info.valid) {
     return (
       <AuthShell title="Este link não vale mais" subtitle="Ele já foi usado ou passou do prazo. Peça um novo link ao seu tutor ou use “Esqueci minha senha”.">
@@ -580,6 +583,7 @@ const StudentAnalysisView = ({ cur }) => {
 };
 
 const Portal = () => {
+  const { company } = useCompany();
   const history = useHistory();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -602,7 +606,7 @@ const Portal = () => {
   };
 
   if (error) return <AuthShell title="Não foi possível abrir" subtitle={error}><Button variant="outlined" onClick={load}>Tentar de novo</Button></AuthShell>;
-  if (!data) return <AuthShell title="Carregando..."><CircularProgress size={26} /></AuthShell>;
+  if (!data) return <AuthShell title="Carregando"><BrandLoader size={34} /></AuthShell>;
 
   const cur = data.current;
   const snap = cur && cur.snapshot;
@@ -668,7 +672,7 @@ const Portal = () => {
           {data.versions.length === 0 && <p className="mt-4 text-sm text-slate-500">As atualizações aparecerão após sua primeira análise.</p>}
         </section>
 
-        <footer className="pb-3 pt-2 text-center text-xs text-slate-400">Cruzeiro do Sul Virtual · Portal Acadêmico</footer>
+        <footer className="pb-3 pt-2 text-center text-xs text-slate-400">{brandName(company)} · Portal Acadêmico</footer>
       </main>
 
       <SettingsSheet open={settings} onClose={() => setSettings(false)} student={data.student} onChangePassword={changePassword} />
