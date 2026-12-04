@@ -49,6 +49,10 @@ class LeadStage extends Model<LeadStage> {
   @Column(DataType.TEXT)
   guide: string | null;
 
+  // days a lead of this column may go without contact before it shows as cooling down (null = 3, 0 = never)
+  @Column(DataType.INTEGER)
+  staleDays: number | null;
+
   @CreatedAt
   createdAt: Date;
 

@@ -29,6 +29,10 @@ class Pipeline extends Model<Pipeline> {
   @Column(DataType.JSONB)
   courseLevels: string[];
 
+  // what the cards of this funnel show (CrmServices/Stale.cleanCard); null = the card of before
+  @Column(DataType.JSONB)
+  card: any;
+
   @CreatedAt
   createdAt: Date;
 

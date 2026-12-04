@@ -561,6 +561,8 @@ const CrmSettings = () => {
                 options: [{ value: "open", label: "Em andamento" }, { value: "won", label: "Matriculado (ganho)" }, { value: "lost", label: "Perdido" }] },
               { name: "position", label: "Posição na ordem", type: "number", default: 1, helper: funnels.length > 1 ? "A ordem é dentro do funil." : undefined },
               { name: "color", label: "Cor", type: "color", default: "#0693E3", required: true },
+              { name: "staleDays", label: "Dias até esfriar", type: "number", default: "",
+                helper: "Sem contato por esses dias e sem tarefa marcada, o cartão avisa que o lead está parado. Vazio: 3 dias. 0: a etapa não esfria." },
               ...(funnels.length > 1 ? [{ name: "pipelineId", label: "Funil", type: "select", required: true, default: (funnels.find((f) => f.isDefault) || funnels[0]).id,
                 helper: "Uma etapa com leads fica no funil dela.", options: funnels.map((f) => ({ value: f.id, label: f.name })) }] : []),
             ]}
@@ -568,6 +570,7 @@ const CrmSettings = () => {
               { header: "Ordem", field: "position" },
               { header: "Etapa", render: (r) => (<span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: r.color }} />{r.name}</span>) },
               { header: "Tipo", render: (r) => ({ open: "Em andamento", won: "Matriculado", lost: "Perdido" }[r.type]) },
+              { header: "Esfria em", render: (r) => (r.type !== "open" ? "-" : Number(r.staleDays) === 0 && r.staleDays !== null && r.staleDays !== undefined ? "Não esfria" : `${r.staleDays || 3} dias`) },
               ...(funnels.length > 1 ? [{ header: "Funil", render: (r) => (funnels.find((f) => f.id === Number(r.pipelineId)) || funnels.find((f) => f.isDefault) || {}).name }] : []),
             ]}
             filters={funnels.length > 1 ? [{ key: "pipelineId", label: "Funil", options: funnels.map((f) => ({ value: f.id, label: f.name })),

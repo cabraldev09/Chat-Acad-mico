@@ -386,6 +386,9 @@ r.get("/crm/pipelines", isAuth, Pipelines.index);
 r.post("/crm/pipelines", isAuth, isManager, Pipelines.store);
 r.put("/crm/pipelines/:id", isAuth, isManager, Pipelines.update);
 r.delete("/crm/pipelines/:id", isAuth, isManager, Pipelines.remove);
+// the queues of the team on the board ("Filas"): everyone reads, the management changes
+r.get("/crm/views", isAuth, Pipelines.views);
+r.put("/crm/views", isAuth, isManager, Pipelines.saveViews);
 // the triggers of each column ("Automatizar"): management only
 r.get("/crm/stage-automations", isAuth, isManager, StageAutomations.index);
 r.post("/crm/stage-automations", isAuth, isManager, StageAutomations.store);

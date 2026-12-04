@@ -2471,7 +2471,8 @@ CREATE TABLE public."LeadStages" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     "pipelineId" integer,
-    guide text
+    guide text,
+    "staleDays" integer
 );
 
 
@@ -3127,7 +3128,8 @@ CREATE TABLE public."Pipelines" (
     "isDefault" boolean DEFAULT false NOT NULL,
     "courseLevels" jsonb DEFAULT '[]'::jsonb NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    card jsonb
 );
 
 
@@ -9243,6 +9245,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

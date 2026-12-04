@@ -65,6 +65,8 @@ import dispatchWebhook from "../services/WebhookServices/DispatchWebhook";
 import makeCrud from "./crudFactory";
 import { stagesOf, leadsOf } from "../services/CrmServices/Pipelines";
 import { syncHandoffTasks } from "../services/CrmServices/HandoffTasks";
+import { staleSql, cardOf } from "../services/CrmServices/Stale";
+import Pipeline from "../models/Pipeline";
 import { runTaskSweep } from "../workers/TaskSweep";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 // one rule for when a lead arrived and whether it is new (not the imported portfolio)
@@ -103,6 +105,17 @@ const buildWhere = (q: any) => {
     const { start, end } = dayBounds();
     where.nextFollowUpAt = { [Op.between]: [start, end] };
   }
+  // the saved queues of the board ("Filas"): each condition is a subquery on the lead (LEAD_ID), always in an open column
+  const conds: string[] = [];
+  if (q.nextStep === "none") conds.push(`x.nextFollowUpAt IS NULL AND NOT EXISTS (SELECT 1 FROM LeadTasks t WHERE t.leadId = x.id AND t.doneAt IS NULL)`);
+  if (q.stale === "1") conds.push(staleSql("x", "s"));
+  if (q.proposal === "viewed_no_reply") conds.push(`EXISTS (SELECT 1 FROM Proposals p WHERE p.leadId = x.id AND p.viewedAt IS NOT NULL AND (x.lastInboundAt IS NULL OR x.lastInboundAt < p.viewedAt))`);
+  if (["hot", "warm", "cold"].includes(String(q.temperature))) conds.push(`EXISTS (SELECT 1 FROM LeadCommercials c WHERE c.leadId = x.id AND c.temperature = '${q.temperature}')`);
+  if (q.formPending === "1") conds.push(`EXISTS (SELECT 1 FROM EnrollmentForms f WHERE f.leadId = x.id AND f.sentAt IS NOT NULL AND f.submittedAt IS NULL)`);
+  if (conds.length) {
+    const inner = portable(`EXISTS (SELECT 1 FROM Leads x JOIN LeadStages s ON s.id = x.stageId WHERE x.id = LEAD_ID AND s.type = 'open' AND x.wonAt IS NULL AND ${conds.join(" AND ")})`);
+    where[Op.and] = [...(where[Op.and] || []), literal(inner.replace(/\bLEAD_ID\b/g, '"Lead"."id"'))];
+  }
   return where;
 };
 
@@ -113,6 +126,24 @@ const withTag = (tagId?: string, ready?: string) =>
     if (ready === "consultant" && i.as === "commercial") return { ...i, required: true, where: { readyForConsultant: true } };
     return i;
   });
+
+// what the card of the funnel shows besides the lead itself: the next open task, the latest proposal and enrollment form, and (only when the
+// funnel shows it) the last message of the person's latest conversation. A queue card (redactQueueLead) keeps none of them.
+const cardExtras = (withMessage: boolean): any[] => {
+  const one = (sql: string, as: string) => [literal(`(${portable(sql).replace(/\bLEAD\./g, '"Lead".')})`), as];
+  const out = [
+    one(`SELECT MIN(t.dueAt) FROM LeadTasks t WHERE t.leadId = LEAD.id AND t.doneAt IS NULL`, "nextTaskAt"),
+    one(`SELECT p.status FROM Proposals p WHERE p.leadId = LEAD.id ORDER BY p.createdAt DESC, p.id DESC LIMIT 1`, "proposalStatus"),
+    one(`SELECT p.viewedAt FROM Proposals p WHERE p.leadId = LEAD.id ORDER BY p.createdAt DESC, p.id DESC LIMIT 1`, "proposalViewedAt"),
+    one(`SELECT f.sentAt FROM EnrollmentForms f WHERE f.leadId = LEAD.id ORDER BY f.id DESC LIMIT 1`, "formSentAt"),
+    one(`SELECT f.submittedAt FROM EnrollmentForms f WHERE f.leadId = LEAD.id ORDER BY f.id DESC LIMIT 1`, "formSubmittedAt")
+  ];
+  if (withMessage) {
+    out.push(one(`SELECT t.lastMessage FROM Tickets t WHERE t.contactId = LEAD.contactId ORDER BY t.lastMessageAt DESC NULLS LAST, t.id DESC LIMIT 1`, "lastMessage"));
+    out.push(one(`SELECT t.lastMessageAt FROM Tickets t WHERE t.contactId = LEAD.contactId ORDER BY t.lastMessageAt DESC NULLS LAST, t.id DESC LIMIT 1`, "lastMessageAt"));
+  }
+  return out;
+};
 
 // a consultant reads the leads of the common queue only as a card (name, phone, course, city, origin): CPF, documents, notes and the rest
 // come after "Assumir" (the lead of someone else never reaches them: the scope already left it out)
@@ -127,6 +158,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const { rows, count } = await Lead.findAndCountAll({
     where: { [Op.and]: [await withLeadReadScope(req, buildWhere(req.query)), funnel] },
     include: withTag(req.query.tagId as string, req.query.ready as string),
+    attributes: { include: cardExtras(req.query.lastMessage === "1") },
     // The board, list and next pages share a stable newest-first order, independent of score and later edits.
     order: [["createdAt", "DESC"], ["id", "DESC"]],
     limit,
@@ -142,12 +174,19 @@ export const board = async (req: Request, res: Response): Promise<Response> => {
   const where = await withLeadReadScope(req, buildWhere({ ...req.query, stageId: undefined }));
   const include = withTag(req.query.tagId as string, req.query.ready as string);
   const perStage = Math.min(Number(req.query.perStage) || 30, 100);
+  // the card of the funnel shown: the last message comes only when the funnel shows it
+  const { defaultPipelineId } = await import("../services/CrmServices/Pipelines");
+  const pid = Number(req.query.pipelineId) || (await defaultPipelineId());
+  const pipeline = pid ? await Pipeline.findByPk(pid, { attributes: ["id", "card"] }) : null;
+  const card = cardOf(pipeline?.card);
+  const attributes = { include: cardExtras(card.lastMessage) };
 
   const out = await Promise.all(
     stages.map(async stage => {
       const { rows, count } = await Lead.findAndCountAll({
         where: { [Op.and]: [where, { stageId: stage.id }] },
         include,
+        attributes,
         order: [["createdAt", "DESC"], ["id", "DESC"]],
         limit: perStage,
         distinct: true
@@ -155,7 +194,7 @@ export const board = async (req: Request, res: Response): Promise<Response> => {
       return { ...stage.toJSON(), count, leads: queueCards(req, rows) };
     })
   );
-  return res.json({ stages: out });
+  return res.json({ stages: out, card });
 };
 
 export const show = async (req: Request, res: Response): Promise<Response> => {
@@ -675,7 +714,7 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
 // ------------------------------------------------------- stages / courses / opts
 const stageCrud = makeCrud(LeadStage, {
   event: "leadStage",
-  fields: ["name", "color", "type", "position", "pipelineId", "guide"],
+  fields: ["name", "color", "type", "position", "pipelineId", "guide", "staleDays"],
   required: ["name", "color"],
   order: [["position", "ASC"], ["id", "ASC"]],
   // ?pipelineId= the columns of one funnel; none = every column (each with its pipelineId)
@@ -684,6 +723,15 @@ const stageCrud = makeCrud(LeadStage, {
     if (data.type && !["open", "won", "lost"].includes(data.type)) throw new AppError("ERR_INVALID_STAGE_TYPE");
     // the guide of the column: short, plain text (it also goes to the commercial AI)
     if (data.guide !== undefined) data.guide = String(data.guide || "").trim().slice(0, 600) || null;
+    // the days before a lead of the column shows as cooling down: empty = 3, 0 = never
+    if (data.staleDays !== undefined) {
+      if (data.staleDays === null || data.staleDays === "") data.staleDays = null;
+      else {
+        const n = Number(data.staleDays);
+        if (!Number.isInteger(n) || n < 0 || n > 90) throw new AppError("ERR_STAGE_STALE_DAYS");
+        data.staleDays = n;
+      }
+    }
     if (data.pipelineId !== undefined || !existing) {
       const { allPipelines, defaultPipelineId } = await import("../services/CrmServices/Pipelines");
       const id = Number(data.pipelineId) || (existing ? Number(existing.pipelineId) || (await defaultPipelineId()) : await defaultPipelineId());
@@ -1007,14 +1055,14 @@ const crmNow = async (q: (sql: string) => Promise<any[]>, f: string, lane: numbe
   const byOwner = await q(`
     SELECT COALESCE(u.name,'Sem responsável') AS name, u.id AS ownerId, COUNT(*) AS open,
       ${countIf(`l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, "HOUR")}`)} AS waiting,
-      ${countIf(`${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, "DAY")}`)} AS stale
+      ${countIf(`${LIVE} AND ${staleSql()}`)} AS stale
     FROM Leads l JOIN LeadStages s ON s.id = l.stageId LEFT JOIN Users u ON u.id = l.ownerId
     WHERE s.type = 'open' ${f} GROUP BY u.id, u.name ORDER BY waiting DESC, open DESC`);
   const [attention] = await q(`
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND ${staleSql()} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
@@ -1165,7 +1213,7 @@ export const metrics = async (req: Request, res: Response): Promise<Response> =>
     SELECT
       (SELECT COUNT(*) FROM LeadTasks t JOIN Leads l ON l.id = t.leadId WHERE t.doneAt IS NULL AND t.dueAt < ${nowSql()} ${f}) AS overdueTasks,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
-         WHERE s.type='open' AND ${LIVE} AND COALESCE(l.lastContactAt, l.createdAt) < ${nowMinus(3, 'DAY')} ${f}) AS stale,
+         WHERE s.type='open' AND ${LIVE} AND ${staleSql()} ${f}) AS stale,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId
          WHERE s.type='open' AND l.firstContactAt IS NULL AND ${LIVE} AND ${ARRIVED} < ${nowMinus(1, 'HOUR')} ${f}) AS waitingFirstContact,
       (SELECT COUNT(*) FROM Leads l JOIN LeadStages s ON s.id = l.stageId

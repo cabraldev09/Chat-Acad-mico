@@ -9,6 +9,8 @@ import Lead from "../models/Lead";
 import { getIO } from "../libs/socket";
 import { allPipelines, forgetPipelines, leadsOf, stagesOf } from "../services/CrmServices/Pipelines";
 import { STAGE_SPECS, StageKey } from "../services/CommercialServices/Pipeline";
+import { cleanCard, cleanQueues } from "../services/CrmServices/Stale";
+import { getSetting, setSetting } from "../helpers/AppSettings";
 
 // The funnels of the CRM (CRM > Configurações > Funis). Everyone reads them (the board picks one); only the management changes them.
 // The default funnel holds everything that existed before; it can be renamed, never removed or turned off.
@@ -63,6 +65,8 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   }
   if (b.courseLevels !== undefined) patch.courseLevels = cleanLevels(b.courseLevels);
   if (b.position !== undefined && Number.isInteger(Number(b.position))) patch.position = Number(b.position);
+  // what the cards of this funnel show (null = the card of before)
+  if (b.card !== undefined) patch.card = cleanCard(b.card);
   if (b.active !== undefined) {
     if (p.isDefault && !b.active) throw new AppError("ERR_PIPELINE_DEFAULT");
     patch.active = !!b.active;
@@ -84,6 +88,23 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
   });
   emit("delete");
   return res.json({ ok: true });
+};
+
+// ------------------------------------------------------------------ the queues of the team ("Filas" shared by the management)
+// Everyone reads them and uses them on the board; each person still sees only the leads they may see. Only the management changes them.
+const TEAM_VIEWS = "crm_team_views";
+
+const readViews = async () => {
+  try { return cleanQueues(JSON.parse((await getSetting(TEAM_VIEWS, "[]")) || "[]"), 15); } catch (e) { return []; }
+};
+
+export const views = async (_req: Request, res: Response): Promise<Response> => res.json(await readViews());
+
+export const saveViews = async (req: Request, res: Response): Promise<Response> => {
+  const list = cleanQueues(req.body?.views, 15);
+  await setSetting(TEAM_VIEWS, JSON.stringify(list));
+  try { getIO().emit("crmViews", { action: "update" }); } catch (e) { /* no socket in scripts */ }
+  return res.json(list);
 };
 
 export { allPipelines };

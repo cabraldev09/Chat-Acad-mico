@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Switch, TextField, makeStyles } from "@material-ui/core";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2, LayoutGrid } from "lucide-react";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import { CardDialog } from "./CardKit";
 
 // CRM > Configurações > Funis: more than one funnel (Graduação, Pós-graduação, Técnico, Rematrícula...). Each funnel has its own columns
 // (Etapas do funil). A new lead goes to the funnel of the level of its course; the default funnel takes all the others.
@@ -64,6 +65,7 @@ const Funnels = ({ levels }) => {
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [cardFor, setCardFor] = useState(null);
   const load = useCallback(() => {
     setFailed(false);
     api.get("/crm/pipelines").then(({ data }) => setList(data || [])).catch(() => setFailed(true));
@@ -85,7 +87,7 @@ const Funnels = ({ levels }) => {
           <h3 className={classes.title}>Funis</h3>
           <Button className={classes.btn} variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setEditing({})}>Novo funil</Button>
         </div>
-        <p className={classes.hint}>Cada funil tem as suas etapas. O lead entra no funil do nível do curso dele e pode ser movido de um funil para outro pela ficha.</p>
+        <p className={classes.hint}>Cada funil tem as suas etapas. O lead entra no funil do nível do curso dele e pode ser movido de um funil para outro pela ficha. No ícone do cartão, escolha o que os cartões do funil mostram.</p>
         {list.map((f) => (
           <div key={f.id} className={classes.row} style={f.active ? undefined : { opacity: 0.6 }}>
             <span className={classes.name}>
@@ -95,11 +97,13 @@ const Funnels = ({ levels }) => {
             {f.isDefault ? <Chip size="small" label="Padrão" /> : (
               <Switch size="small" color="primary" checked={!!f.active} onChange={() => toggle(f)} inputProps={{ "aria-label": f.active ? `Desligar ${f.name}` : `Ligar ${f.name}` }} />
             )}
+            <Button className={classes.icon} aria-label={`Escolher o que o cartão de ${f.name} mostra`} title="Cartão do funil" onClick={() => setCardFor(f)}><LayoutGrid size={16} /></Button>
             <Button className={classes.icon} aria-label={`Editar ${f.name}`} title="Editar" onClick={() => setEditing(f)}><Pencil size={16} /></Button>
             {!f.isDefault && <Button className={classes.icon} aria-label={`Excluir ${f.name}`} title="Excluir" onClick={() => remove(f)}><Trash2 size={16} /></Button>}
           </div>
         ))}
       </Paper>
+      <CardDialog funnel={cardFor} onClose={() => setCardFor(null)} onSaved={load} />
       <FunnelDialog open={!!editing} funnel={editing && editing.id ? editing : null} levels={levels} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
     </div>
   );

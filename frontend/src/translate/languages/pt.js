@@ -766,6 +766,8 @@ const messages = {
         ERR_PIPELINE_TOO_MANY: "Chegou ao limite de 12 funis.",
         ERR_PIPELINE_EXISTS: "Já existe um funil com esse nome.",
         ERR_PIPELINE_DEFAULT: "O funil principal não pode ser desativado nem excluído.",
+        ERR_PIPELINE_CARD: "Escolha no máximo 4 informações para o cartão, entre as da lista.",
+        ERR_STAGE_STALE_DAYS: "Os dias até esfriar vão de 0 a 90 (0 = a etapa não esfria).",
         ERR_PIPELINE_HAS_LEADS: "Este funil tem leads. Mova-os para outro funil antes de excluí-lo.",
         ERR_FIELD_REQUIRED_name: "Informe o nome.",
         ERR_API_TOKEN_SCOPES: "Escolha pelo menos uma permissão válida para o token.",

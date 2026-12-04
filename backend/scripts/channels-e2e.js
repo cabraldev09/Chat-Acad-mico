@@ -5088,6 +5088,78 @@ const postMeta = (id, payload, secret, badSig) => {
       for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
       assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
     });
+    await test("funnel card and saved queues: a column cools down by its own days unless a next step is planned, the queues find exactly the leads they name, the card of the funnel is checked and chooses what comes, and the saved queues are cleaned and kept per person or shared by the management", async () => {
+      const SRC = "regressao-k8";
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const board0 = (await http.get("/crm/board", auth())).data;
+      const col = board0.stages.find(s => s.type === "open");
+      // the days of a column: 0 to 90 (empty = 3)
+      assert((await http.put(`/lead-stages/${col.id}`, { staleDays: 91 }, auth())).status === 400, "91 days were accepted");
+      assert((await http.put(`/lead-stages/${col.id}`, { staleDays: 2 }, auth())).status === 200, "2 days refused");
+      const mk = async (name, phone, lastContact) => {
+        const l = await mkLead(name, phone, { source: SRC });
+        sql(`UPDATE Leads SET ownerId=${adminId}, stageId=${col.id}, source='${SRC}', nextFollowUpAt=NULL, lastInboundAt=NULL, lastContactAt=${lastContact} WHERE id=${l.id}`);
+        sql(`DELETE FROM LeadTasks WHERE leadId=${l.id}`);
+        return l;
+      };
+      const parado = await mk("K8 Parado", "5511944460001", "NOW() - INTERVAL '3 days'");
+      const comTarefa = await mk("K8 Com tarefa", "5511944460002", "NOW() - INTERVAL '3 days'");
+      sql(`INSERT INTO LeadTasks (leadId, userId, title, type, dueAt, createdAt, updatedAt) VALUES (${comTarefa.id}, ${adminId}, 'Ligar amanhã', 'ligar', NOW() + INTERVAL '1 day', NOW(), NOW())`);
+      await mk("K8 Recente", "5511944460003", "NOW()");
+      const vista = await mk("K8 Proposta vista", "5511944460004", "NOW()");
+      const respondeu = await mk("K8 Respondeu", "5511944460005", "NOW()");
+      sql(`INSERT INTO Proposals (token, status, grossFee, firstMonthly, bolsaPct, params, leadId, viewedAt, createdAt, updatedAt) VALUES ('k8-vista', 'sent', 500, 200, 60, '{}', ${vista.id}, NOW() - INTERVAL '1 day', NOW(), NOW())`);
+      sql(`INSERT INTO Proposals (token, status, grossFee, firstMonthly, bolsaPct, params, leadId, viewedAt, createdAt, updatedAt) VALUES ('k8-respondeu', 'sent', 500, 200, 60, '{}', ${respondeu.id}, NOW() - INTERVAL '2 days', NOW(), NOW())`);
+      sql(`UPDATE Leads SET lastInboundAt = NOW() - INTERVAL '1 day' WHERE id=${respondeu.id}`);
+      sql(`INSERT INTO LeadCommercials (leadId, slots, temperature, commercialScore, readyForProposal, readyForConsultant, createdAt, updatedAt) SELECT ${vista.id}, '{}', 'hot', 80, false, false, NOW(), NOW() WHERE NOT EXISTS (SELECT 1 FROM LeadCommercials WHERE leadId=${vista.id})`);
+      sql(`UPDATE LeadCommercials SET temperature='hot' WHERE leadId=${vista.id}`);
+      sql(`INSERT INTO EnrollmentForms (leadId, token, progress, sentAt, createdAt, updatedAt) VALUES (${vista.id}, 'k8-ficha', 0, NOW(), NOW(), NOW())`);
+      const names = async (q, opts = auth()) => (await http.get("/leads", { params: { source: SRC, limit: 100, ...q }, ...opts })).data.leads.map(l => l.name).sort().join(",");
+      assert(await names({ stale: "1" }) === "K8 Parado", `cooling down: ${await names({ stale: "1" })}`);
+      assert(await names({ nextStep: "none" }) === "K8 Parado,K8 Proposta vista,K8 Recente,K8 Respondeu", `no next step: ${await names({ nextStep: "none" })}`);
+      assert(await names({ proposal: "viewed_no_reply" }) === "K8 Proposta vista", `proposal seen, no answer: ${await names({ proposal: "viewed_no_reply" })}`);
+      assert(await names({ temperature: "hot" }) === "K8 Proposta vista", `hot: ${await names({ temperature: "hot" })}`);
+      assert(await names({ formPending: "1" }) === "K8 Proposta vista", `form not filled: ${await names({ formPending: "1" })}`);
+      // a column that never cools down
+      await http.put(`/lead-stages/${col.id}`, { staleDays: 0 }, auth());
+      assert(await names({ stale: "1" }) === "", "a column with 0 days cooled down");
+      await http.put(`/lead-stages/${col.id}`, { staleDays: null }, auth());
+      assert(await names({ stale: "1" }) === "K8 Parado", "an empty value is not the 3 days of before");
+      // the card of the funnel: at most 4 known pieces; the last message comes only when the funnel shows it
+      const pid = (await http.get("/crm/pipelines", auth())).data.find(p => p.isDefault).id;
+      assert((await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "source", "tags", "temperature", "city"] } }, auth())).status === 400, "5 pieces were accepted");
+      assert((await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "cpf"] } }, auth())).status === 400, "an unknown piece was accepted");
+      const cardOn = await http.put(`/crm/pipelines/${pid}`, { card: { fields: ["course", "proposal"], lastMessage: true, photo: true, extra: 1 } }, auth());
+      assert(cardOn.status === 200 && JSON.stringify(cardOn.data.card) === JSON.stringify({ fields: ["course", "proposal"], photo: true, channel: false, lastMessage: true }), `card ${JSON.stringify(cardOn.data.card)}`);
+      const onBoard = async () => {
+        const b = (await http.get("/crm/board", { params: { source: SRC }, ...auth() })).data;
+        return { card: b.card, leads: b.stages.flatMap(st => st.leads) };
+      };
+      let b = await onBoard();
+      const lc = b.leads.find(l => l.id === comTarefa.id);
+      assert(b.card.lastMessage === true && "lastMessage" in lc, "the last message did not come with the card on");
+      assert(lc.nextTaskAt && Math.abs(new Date(lc.nextTaskAt).getTime() - Date.now() - 86400000) < 600000, `next task ${lc.nextTaskAt}`);
+      assert(b.leads.find(l => l.id === vista.id).proposalViewedAt, "the proposal seen does not reach the card");
+      await http.put(`/crm/pipelines/${pid}`, { card: null }, auth());
+      b = await onBoard();
+      assert(!("lastMessage" in b.leads.find(l => l.id === comTarefa.id)) && JSON.stringify(b.card.fields) === JSON.stringify(["course", "tags", "source", "temperature"]), "the card of before did not come back");
+      // the person's own queues: known filters only, a name, at most 20
+      await http.post("/users", { name: "Consultor Filas", email: "filas@lead.test", password: "senha123", role: "consultor" }, auth());
+      const tok = (await http.post("/auth/login", { email: "filas@lead.test", password: "senha123" })).data.token;
+      const many = Array.from({ length: 25 }, (_, i) => ({ name: `Fila ${i}`, filters: { stale: "1" } }));
+      const saved = (await http.put("/me/preferences", { savedFilters: [{ name: "  Minha   fila  ", filters: { stale: "1", cpf: "123", ownerId: "drop table" }, pinned: true }, { name: "", filters: { stale: "1" } }, { name: "Sem filtro", filters: {} }, ...many] }, asUser(tok))).data.savedFilters;
+      assert(saved.length === 20 && saved[0].name === "Minha fila" && JSON.stringify(saved[0].filters) === JSON.stringify({ stale: "1" }) && saved[0].pinned === true, `saved queues ${JSON.stringify(saved.slice(0, 2))}`);
+      assert((await http.get("/me/preferences", asUser(tok))).data.savedFilters.length === 20, "saved queues not kept");
+      // the queues of the team: the management shares, everyone reads, each one sees only their own leads in them
+      assert((await http.put("/crm/views", { views: [{ name: "Do consultor", filters: { stale: "1" } }] }, asUser(tok))).status === 403, "a consultant changed the team queues");
+      const shared = await http.put("/crm/views", { views: [{ name: "Sem próximo passo da equipe", filters: { nextStep: "none", source: SRC } }] }, auth());
+      assert(shared.status === 200 && shared.data.length === 1, `team queues ${JSON.stringify(shared.data)}`);
+      const seen = (await http.get("/crm/views", asUser(tok))).data;
+      assert(seen.length === 1 && seen[0].filters.nextStep === "none", "the team queue did not reach the consultant");
+      assert(await names(seen[0].filters, asUser(tok)) === "", "a team queue showed leads of someone else");
+      // clean up for the tests after this one
+      await http.put("/crm/views", { views: [] }, auth());
+    });
     await test("security: a media filename sent by a stranger never leaves the public folder nor becomes a page; uploaded pages are downloads; hostile e-mail text does not freeze the server", async () => {
       const run = body => {
         const script = `
