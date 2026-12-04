@@ -26,6 +26,7 @@ import efiWebhookRoutes from "./routes/efiWebhookRoutes";
 import resendWebhookRoutes from "./routes/resendWebhookRoutes";
 import securityHeaders from "./middleware/securityHeaders";
 import rateLimit from "./middleware/rateLimit";
+import { metaWebhookGuard } from "./middleware/metaWebhookGuard";
 import { staleWorkers } from "./helpers/WorkerBeat";
 import { redactUrl } from "./helpers/Redact";
 import { INTERNAL_HEADER, internalSecret, safeEqual, secretIsValid } from "./internal/secret";
@@ -85,7 +86,7 @@ const loginPerAccount = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(proces
 const loginPerNetwork = rateLimit({ windowMs: 15 * 60 * 1000, max: (Number(process.env.LOGIN_RATE_MAX) || 10) * 6, failuresOnly: true });
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 const webhookLimiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
-// the Meta sends its statuses in bursts (a campaign) and every delivery is signed: it is not limited by address, and a batch can be large
+// the Meta sends its statuses in bursts (a campaign) and every delivery is signed: it has its own guard (middleware/metaWebhookGuard), and a batch can be large
 const metaWebhook = (req: Request) => /^\/meta(\/|$)/.test(req.path);
 app.use("/auth/login", express.json({ limit: "20kb" }), loginPerNetwork, loginPerAccount);
 // recovery by e-mail: few tries per address and per network (the service also limits each person per hour)
@@ -114,7 +115,7 @@ app.use("/ficha-publica", cors({ origin: corsOrigin() }), publicLimiter, enrollm
 app.use("/oauth/instagram/callback", publicLimiter, (req, res, next) => ChannelOAuth.callback(req, res).catch(next));
 app.use(
   "/webhooks",
-  (req: Request, res: Response, next: any) => (metaWebhook(req) ? next() : webhookLimiter(req, res, next)),
+  (req: Request, res: Response, next: any) => (metaWebhook(req) ? metaWebhookGuard(req, res, next) : webhookLimiter(req, res, next)),
   express.json({
     limit: "5mb",
     verify: (req: any, _res, buf) => {

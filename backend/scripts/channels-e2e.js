@@ -893,7 +893,8 @@ const postMeta = (id, payload, secret, badSig) => {
     });
     await test("webhook without App Secret configured is refused", async () => {
       const id = await createConnection("sem segredo", "messenger", { accessToken: "T" });
-      const r = await postMeta(id, { object: "page", entry: [] });
+      // signed as the Meta always does (an unsigned call is refused before, with 401, by the guard of the route)
+      const r = await postMeta(id, { object: "page", entry: [] }, "segredo-do-app-na-meta");
       assert(r.status === 403, `status ${r.status}`);
     });
 
