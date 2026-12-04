@@ -17,6 +17,7 @@ import Simulator from "./Simulator";
 import { BLOCKS, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   // fills what is left of the screen under the top bar (the layout makes the page a column, see .page-fill)
@@ -141,7 +142,7 @@ const VersionsDialog = ({ open, onClose, flowId, onRestored }) => {
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Versões publicadas</DialogTitle>
       <DialogContent>
-        {!rows && <div style={{ padding: 8 }}>Carregando...</div>}
+        {!rows && <BrandLoader size={28} />}
         {rows && rows.length === 0 && <div style={{ opacity: 0.75, fontSize: 14 }}>Ainda não há versões. Cada vez que você publica, a versão fica guardada aqui e dá para voltar a ela.</div>}
         {(rows || []).map((v) => (
           <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid rgba(127,140,160,.25)" }}>

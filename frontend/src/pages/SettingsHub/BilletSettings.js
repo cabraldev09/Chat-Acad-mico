@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, Fields, Fold, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
 
 // Configurações > Boletos (ESP-021, só o administrador). Tudo começa desligado. Aqui ficam a chave da área, as situações do SIAA
 // que contam como aluno ativo, como ler os PDFs, os modelos da Meta dos boletos, o termo de aceite da ficha e o registro do
@@ -54,7 +55,7 @@ export default function BilletSettings() {
   };
 
   if (failed) return <ErrorState title="Não foi possível carregar os boletos." text="Nada foi alterado. Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} />;
 
   const sw = data.switches || {};
   const statusesDirty = statuses.split("\n").map((s) => s.trim()).filter(Boolean).join("|") !== (data.activeStatuses || []).join("|");

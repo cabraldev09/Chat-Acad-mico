@@ -16,6 +16,7 @@ import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
 import MonthPolos from "./MonthPolos";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
@@ -104,7 +105,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
       <DialogContent dividers style={{ display: "grid", gap: 14 }}>
-        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <Typography className={classes.hint}>Carregando...</Typography> : (
+        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <BrandLoader size={28} /> : (
           <>
             <div className={classes.row}>
               <Chip size="small" label={STATUS[b.status] || b.status} color={b.status === "aprovado" ? "primary" : "default"} />
@@ -330,7 +331,7 @@ const Billets = () => {
   if (ovFailed === "off") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="A área de boletos está desligada." text="O administrador liga em Configurações > Boletos dos alunos." /></div></MainContainer>;
   if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="Os boletos são da administração." text="A coordenação vê os do próprio polo; quem aprova os lotes também entra aqui." /></div></MainContainer>;
   if (ovFailed) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><ErrorState title="Não foi possível abrir os boletos." onRetry={loadOverview} /></div></MainContainer>;
-  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><Typography className={classes.hint}>Carregando...</Typography></div></MainContainer>;
+  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><BrandLoader size={28} /></div></MainContainer>;
 
   const me = ov.me || {};
   const c = (view && view.counts) || {};
@@ -374,7 +375,7 @@ const Billets = () => {
               </Paper>
             )}
 
-            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <Typography className={classes.hint}>Carregando...</Typography> : !view.cycle ? (
+            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <BrandLoader size={28} /> : !view.cycle ? (
               <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
             ) : (
               <>

@@ -36,6 +36,7 @@ import { ErrorState } from "../../components/ui";
 import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Configurações: where the rules of the system are set. Each group holds the real controls (saved as soon as they change);
 // "Cadastros" shows the lists that are not in the side menu (people, polos, queues...), never a second way to what the menu already has.
@@ -302,7 +303,7 @@ const RegrasAcademicas = () => {
   const [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/analysis/rules").then(({ data }) => { setR(data); setSaved(data); }).catch(toastError); }, []);
-  if (!r) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!r) return <BrandLoader size={28} />;
   const add = r.additionalSemesterCapacityRule || { type: "SAME_AS_LAST_PERIOD" };
   const save = async () => {
     setBusy(true);
@@ -342,7 +343,7 @@ const Email = () => {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/mail/settings").then(({ data }) => { setF(data); setSavedF(data); }).catch(toastError); }, []);
-  if (!f) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!f) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(f) !== JSON.stringify(savedF) || !!pass.trim() || !!key.trim() || !!inbound.trim();
   const set = (k) => (e) => { const value = e.target.value; setF((cur) => ({ ...cur, [k]: value })); };
   const resend = f.provider === "resend";
@@ -538,7 +539,7 @@ const ErrosDeTela = () => {
             </label>
           </div>
           <div className={classes.hint}>Uma aba aberta antes de uma atualização continua com o código velho: um erro que só aparece em versões antigas já foi corrigido, basta atualizar a página. Versão atual desta tela: <b style={{ fontFamily: "monospace" }}>{BUILD}</b>.</div>
-          {groups === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {groups === null && <BrandLoader size={28} />}
           {groups && shown.length === 0 && <Typography className={classes.hint}>{groups.length ? "Nada na versão atual. Desmarque o filtro para ver as versões antigas." : "Nenhum erro registrado nesse período."}</Typography>}
           {shown.map((g) => {
             const k = kind(g);
@@ -564,7 +565,7 @@ const ErrosDeTela = () => {
             <Button variant="outlined" onClick={loadRows}>Buscar</Button>
           </div>
           <div className={classes.hint}>O código aparece na tela de erro de quem teve o problema. Aqui ficam a tela, a mensagem e o trecho que falhou.</div>
-          {rows === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {rows === null && <BrandLoader size={28} />}
           {rows && rows.length === 0 && <Typography className={classes.hint}>Nenhum erro registrado.</Typography>}
           {(rows || []).map((r) => (
             <div key={r.id} style={{ borderTop: "1px solid rgba(127,140,160,.25)", paddingTop: 10 }}>
@@ -669,7 +670,7 @@ const SettingsHub = () => {
               <div className={classes.h}>{current.label}</div>
               <div className={classes.sub}>{current.hint}</div>
             </div>
-            {!values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <Typography className={classes.hint}>Carregando...</Typography> : (
+            {!values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <BrandLoader size={28} /> : (
               <SectionBoundary name={current.id} resetKey={current.id}>
                 {current.id === "prontidao" && <Readiness />}
                 {current.id === "copiloto" && <CopilotSettings />}
