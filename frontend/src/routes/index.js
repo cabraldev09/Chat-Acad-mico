@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect } from "react";
+import React, { Suspense, useContext, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
@@ -8,7 +8,9 @@ import Login from "../pages/Login/";
 import ForgotPassword from "../pages/ForgotPassword/";
 import ResetPassword from "../pages/ResetPassword/";
 import { AuthProvider } from "../context/Auth/AuthContext";
-import { CompanyProvider } from "../context/Company/CompanyContext";
+import { CompanyProvider, useCompany } from "../context/Company/CompanyContext";
+import { AuthContext } from "../context/Auth/AuthContext";
+import { isStrictAdmin } from "../utils/access";
 import { WhatsAppsProvider } from "../context/WhatsApp/WhatsAppsContext";
 import { ThemeProvider } from "../context/DarkMode";
 import BackdropLoading from "../components/BackdropLoading";
@@ -28,6 +30,7 @@ const PortalLogin = lazy(() => import("../pages/Portal").then((m) => ({ default:
 const PortalActivate = lazy(() => import("../pages/Portal").then((m) => ({ default: m.PortalActivate })));
 const NotFound = lazy(() => import("../pages/NotFound/"));
 const Tickets = lazy(() => import("../pages/Tickets/"));
+const Setup = lazy(() => import("../pages/Setup"));
 const Connections = lazy(() => import("../pages/Connections/"));
 const Polos = lazy(() => import("../pages/Polos"));
 const Onboarding = lazy(() => import("../pages/Onboarding"));
@@ -120,6 +123,14 @@ const warmUp = () => {
   else setTimeout(go, 2000);
 };
 
+// the home page: the conversations; the administrator of an installation whose company was never set up starts at the setup assistant
+const Home = () => {
+  const { user } = useContext(AuthContext);
+  const { company, loaded } = useCompany();
+  if (!loaded) return null;
+  return <Redirect to={!company.configured && isStrictAdmin(user) ? "/implantacao" : "/tickets"} />;
+};
+
 const Routes = () => {
   useEffect(() => { warmUp(); }, []);
   return (
@@ -149,7 +160,8 @@ const Routes = () => {
                 <Suspense fallback={<PageLoading />}>
                 <Switch>
                 {/* the conversations are the home of the system */}
-                <Route exact path="/" component={() => <Redirect to="/tickets" />} isPrivate />
+                <Route exact path="/" component={Home} isPrivate />
+                <Route exact path="/implantacao" component={Setup} isPrivate systemAdminOnly />
                 <Route exact path="/tickets/:ticketId?" component={Tickets} isPrivate />
                 <Route exact path="/connections" component={Connections} isPrivate />
                 <Route exact path="/contacts" component={Contacts} isPrivate />

@@ -3386,7 +3386,8 @@ CREATE TABLE public."PasswordResets" (
     "usedAt" timestamp with time zone,
     "requestIp" character varying(64),
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    purpose character varying(10) DEFAULT 'reset'::character varying NOT NULL
 );
 
 
@@ -10128,6 +10129,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270211000001-notification-body-lon
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-company-profile.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000002-company-texts.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000003-staff-invites.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;

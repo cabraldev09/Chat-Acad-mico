@@ -600,6 +600,8 @@ const messages = {
         ERR_POLO_COURSE_NOT_OFFERED: "O polo deste lead não oferece este curso neste formato. Escolha outro curso ou formato, ou confira os cursos do polo em Polos e equipes.",
         ERR_RISK_NO_TUTOR: "Este aluno não tem tutor definido. Defina o tutor na ambientação antes de criar a tarefa.",
         ERR_USER_EMAIL_EXISTS: "Já existe outra pessoa com este e-mail.",
+        ERR_INVITE_POLO_REQUIRED: "Escolha o polo da pessoa: a coordenação convida só para os seus polos.",
+        ERR_INVITE_NOT_PENDING: "Esta pessoa já criou a senha. Para trocar, ela usa \"Esqueci minha senha\" na tela de entrada.",
         ERR_LAST_ADMIN: "O sistema precisa de pelo menos um administrador. Promova outra pessoa antes de mudar este acesso.",
         ERR_GOAL_PERIOD: "Informe as datas do período: o início não pode ser depois do fim.",
         ERR_COMMISSION_NOT_PAID: "Só dá para marcar como repassada a comissão de uma taxa já paga.",
