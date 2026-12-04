@@ -1782,6 +1782,30 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         bad.append("file", Buffer.from("não é zip"), { filename: "catalogo.zip" });
         const refused = await http.post("/catalog/import?dryRun=1", bad, { headers: { ...bad.getHeaders(), Authorization: `Bearer ${admin}` } });
         assert(refused.status === 400 && refused.data.error === "ERR_CATALOG_INVALID", `invalid file ${refused.status} ${JSON.stringify(refused.data)}`);
+        // R-3: a forged catalog never creates the e-mail of the system (an administrator would point the reset links to a server of its own)
+        const mailKeys = ["mail_host", "mail_port", "mail_provider", "mail_forward_to"];
+        const savedMail = sql(`SELECT key || '=' || value FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")}) ORDER BY key`);
+        sql(`DELETE FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")})`);
+        try {
+          const forged = await JSZip.loadAsync(Buffer.from(exp.data));
+          const c = JSON.parse(await forged.file("catalog.json").async("string"));
+          c.tables.Settings = [...c.tables.Settings, ...mailKeys.map(k => ({ key: k, value: k === "mail_port" ? "2525" : "smtp.atacante.example" })), { key: "catalogo_e2e_marca", value: "ok" }];
+          c.counts.Settings = c.tables.Settings.length;
+          forged.file("catalog.json", JSON.stringify(c));
+          const body = await forged.generateAsync({ type: "nodebuffer" });
+          const form = new FormData();
+          form.append("file", body, { filename: "catalogo.zip", contentType: "application/zip" });
+          const r = await http.post("/catalog/import", form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${admin}` }, maxBodyLength: Infinity });
+          assert(r.status === 200 && r.data.dryRun === false, `forged import ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+          assert(sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%'`) === sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%' AND key NOT IN (${mailKeys.map(k => `'${k}'`).join(", ")})`), "the catalog created an e-mail setting");
+          assert(sql(`SELECT value FROM Settings WHERE key = 'catalogo_e2e_marca'`) === "ok", "the control setting of the forged catalog was not created");
+        } finally {
+          sql(`DELETE FROM Settings WHERE key IN ('catalogo_e2e_marca', ${mailKeys.map(k => `'${k}'`).join(", ")})`);
+          savedMail.split("\n").filter(Boolean).forEach(kv => {
+            const [k, ...v] = kv.split("=");
+            sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('${k}', '${v.join("=").replace(/'/g, "''")}', NOW(), NOW())`);
+          });
+        }
       } finally {
         fs.rmSync(path.join(gradeDir, gradeFile), { force: true });
         sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);
