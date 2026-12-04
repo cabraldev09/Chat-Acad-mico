@@ -34,18 +34,9 @@
       .boot.is-dark { background: #111212; color: #60a5fa; }
       @media (prefers-reduced-motion: reduce) { .boot svg { animation: none; } }
     </style>
-    <script>
-      // the color of the company saved by the last visit (CompanyContext), so even this first ring is in the client's color
-      // and the theme the person chose (or the one of the system)
-      try {
-        var boot = document.querySelector(".boot");
-        var t = localStorage.getItem("theme");
-        var dark = t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-        var c = JSON.parse(localStorage.getItem("company") || "null");
-        if (dark) boot.className += " is-dark";
-        else if (c && /^#[0-9a-f]{3,6}$/i.test(c.color || "")) boot.style.color = c.color;
-      } catch (e) {}
-    </script>
+    <!-- the ring in the theme and the company color of the last visit (public/boot.js): a file of the site, because the Content-Security-Policy
+         (script-src 'self', vercel.json) blocks a script written here -->
+    <script src="/boot.js"></script>
     <script type="module" src="/src/index.js"></script>
   </body>
 </html>
