@@ -41,7 +41,22 @@ describe("escolha do histórico do WhatsApp por QR (ESP-016)", () => {
     await waitFor(() => expect(api.put).toHaveBeenCalledWith("/whatsapp/4/history-choice", { mode: "days", days: 30, aiReading: true, startCopy: true }));
   });
 
+  it("'Todo o histórico' traz todas as conversas do celular (0 dias) e abre marcado num número que já escolheu", async () => {
+    api.get.mockResolvedValue({ data: { connected: true, conversations: 220, estimatedTokens: null } });
+    api.put.mockResolvedValueOnce({ data: { choice: { mode: "days", days: 0, aiReading: false }, text: "Todo o histórico, sem leitura da IA", started: true } });
+    render(<HistoryChoiceDialog open whatsapp={number} onClose={() => undefined} />);
+    fireEvent.click(screen.getByLabelText("Todo o histórico", { exact: false }));
+    await waitFor(() => expect(screen.getByText(/220 conversas com mensagens no celular/)).toBeTruthy());
+    expect(api.get).toHaveBeenCalledWith("/whatsapp/4/history-preview", { params: { days: 0 } });
+    fireEvent.click(screen.getByText("Confirmar e trazer"));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/whatsapp/4/history-choice", { mode: "days", days: 0, aiReading: false, startCopy: true }));
+    cleanup();
+    render(<HistoryChoiceDialog open whatsapp={{ ...number, historyMode: "days", historyDays: 0 }} onClose={() => undefined} />);
+    expect(screen.getByLabelText("Todo o histórico", { exact: false }).checked).toBe(true);
+  });
+
   it("diz a escolha do número em uma frase", () => {
+    expect(historyChoiceText({ historyMode: "days", historyDays: 0, historyAiReading: false })).toBe("Todo o histórico, sem leitura da IA");
     expect(historyChoiceText({})).toBe("Ainda não escolhido");
     expect(historyChoiceText({ historyMode: "none" })).toBe("Só mensagens novas");
     expect(historyChoiceText({ historyMode: "days", historyDays: 7, historyAiReading: false })).toBe("Últimos 7 dias, sem leitura da IA");
