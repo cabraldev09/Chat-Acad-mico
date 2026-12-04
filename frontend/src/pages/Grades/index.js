@@ -9,6 +9,7 @@ import toastError from "../../errors/toastError";
 import { copyText, errorText, openPdf } from "../Analysis/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Portal, cn } from "../Analysis/orig";
 import { ContactChooser } from "../Analysis/ContactChooser";
+import BrandLoader from "../../components/BrandLoader";
 
 // "Grades": the matrices of the courses, in the look of the original ("Grades comerciais"). The commercial team finds a
 // course, copies the summary or sends the PDF to the candidate in the conversation; the management publishes them.
@@ -289,7 +290,7 @@ const Grades = () => {
       </div>
 
       <p className="mb-4 text-sm text-muted-foreground">{visible.length} {visible.length === 1 ? "grade encontrada" : "grades encontradas"}{search || active ? " com os filtros atuais." : "."}</p>
-      {!data ? <p className="text-sm text-muted-foreground">Carregando…</p> : (
+      {!data ? <BrandLoader size={28} /> : (
         <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visible.length === 0 ? (
             <Card className="md:col-span-2 xl:col-span-3"><CardContent className="py-12 text-center text-sm text-muted-foreground">{manager && !search && !active ? "Nenhuma grade ainda. Arraste os PDFs das matrizes para a área acima." : "Nenhuma grade corresponde aos filtros selecionados."}</CardContent></Card>

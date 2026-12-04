@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import BrandLoader from "../../components/BrandLoader";
 import { Button, Checkbox, FormControlLabel, TextField, Typography } from "@material-ui/core";
 import { toast } from "react-toastify";
 
@@ -34,7 +35,7 @@ export default function BilletQrSettings() {
   useEffect(() => { load(); }, [load]);
 
   if (failed) return <ErrorState title="Não foi possível carregar o envio pelo número do tutor." onRetry={load} compact />;
-  if (!data || !pace) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data || !pace) return <BrandLoader size={28} />;
 
   const paceDirty = JSON.stringify(pace) !== JSON.stringify(data.pace);
   const variantsDirty = JSON.stringify(variants) !== JSON.stringify(data.variants);

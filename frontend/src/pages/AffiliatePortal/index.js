@@ -9,7 +9,7 @@ import {
 import { getBackendUrl } from "../../config";
 import BrandLogo from "../../components/BrandLogo";
 import { brandName, useCompany } from "../../context/Company/CompanyContext";
-import BrandStar from "../../components/BrandStar";
+import BrandRings from "../../components/BrandRings";
 import { CopyButton } from "./shared";
 import PromoPanel, { Messages } from "./PromoPanel";
 import ArtLibrary from "./ArtLibrary";
@@ -247,7 +247,7 @@ const AffiliatePortal = ({ match }) => {
       <div className="ca-root">
         <div className="ca-center">
           <div>
-            <BrandStar variant="emblem" size={92} float shine style={{ marginBottom: 10 }} />
+            <BrandRings size={96} tone="light" style={{ margin: "0 auto 14px" }} />
             <h1 className="ca-h2">{state === "invalid" ? "Este link não está disponível" : "Não conseguimos abrir agora"}</h1>
             <p className="ca-lead" style={{ margin: "12px auto" }}>
               {state === "invalid" ? "Ele pode ter sido trocado ou pausado. Peça um link novo ao seu consultor." : "Confira sua internet e tente de novo em instantes."}

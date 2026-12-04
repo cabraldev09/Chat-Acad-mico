@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { CardDialog } from "./CardKit";
+import BrandLoader from "../../components/BrandLoader";
 
 // CRM > Configurações > Funis: more than one funnel (Graduação, Pós-graduação, Técnico, Rematrícula...). Each funnel has its own columns
 // (Etapas do funil). A new lead goes to the funnel of the level of its course; the default funnel takes all the others.
@@ -79,7 +80,7 @@ const Funnels = ({ levels }) => {
     try { await api.delete(`/crm/pipelines/${f.id}`); load(); } catch (err) { toastError(err); }
   };
   if (failed) return <ErrorState title="Não foi possível carregar os funis" onRetry={load} />;
-  if (list === null) return <p className={classes.hint} style={{ padding: 16 }}>Carregando...</p>;
+  if (list === null) return <BrandLoader size={28} />;
   return (
     <div className={classes.wrap}>
       <Paper variant="outlined" className={classes.card}>
