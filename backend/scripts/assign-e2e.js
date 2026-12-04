@@ -626,6 +626,9 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
     });
 
     await test("the tutor brings her students, builds a list only with them and sends only through the Tutoria number", async () => {
+      // the tutor imports only inside her polos (a single one here: a line with no Polo column is of it)
+      const tpolo = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT0', 'Polo da Tânia', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${tpolo}, ${ids.tania}, 'tutoria', NOW(), NOW())`);
       const imp = await http.post("/tutoria/students/import", { items: [{ name: "Importada Um", phone: "69 99999-1001", rgm: "T1001", enrolledAt: "10/02/2026" }, { name: "Sem contato" }] }, as(tania));
       assert(imp.status === 200 && imp.data.created === 1 && imp.data.errors === 1, `import ${imp.status} ${JSON.stringify(imp.data).slice(0, 300)}`);
       const again = await http.post("/tutoria/students/import", { items: [{ name: "Importada Um", rgm: "T1001" }] }, as(tania));
@@ -647,6 +650,64 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const seen = (await http.get("/campaigns", as(tania))).data;
       assert(seen.length === 1 && seen[0].id === camp.data.id, `the tutor sees other campaigns: ${seen.length}`);
       assert((await http.get("/campaigns", as(joao))).status === 200, "the consultant lost the campaigns");
+    });
+
+    await test("the management assigns or changes the tutor of students already enrolled, in bulk by RGM; the coordination only in its polos and with a tutor of its polos", async () => {
+      const p1 = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT1', 'Polo Tutoria Um', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const p2 = sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('TUT2', 'Polo Tutoria Dois', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      await mkUser("Tutor Norte", "tnorte@x.com", "tutor");
+      ids.tnorte = userId("tnorte@x.com");
+      // the coordination of polo 1; Tânia is a tutor of polo 1, the Tutor Norte only of polo 2
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${p1}, ${ids.coord}, 'coordenacao', NOW(), NOW()), (${p1}, ${ids.tania}, 'tutoria', NOW(), NOW()), (${p2}, ${ids.tnorte}, 'tutoria', NOW(), NOW())`);
+      // two students already enrolled (they came from the CRM), one in each polo, the one of polo 2 already of the Tutor Norte
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluna Polo Um', 'RGMT01', ${p1}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW())`);
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, onboardingTutorId, createdAt, updatedAt) VALUES ('Aluno Polo Dois', 'RGMT02', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', ${ids.tnorte}, NOW(), NOW())`);
+      const tutorOf = rgm => sql(`SELECT COALESCE(onboardingTutorId, 0) FROM Leads WHERE rgm='${rgm}'`);
+      const imp = (tok, items) => http.post("/tutoria/students/import", { items }, as(tok));
+      // the coordination: its student to a tutor of its polo, yes; the student of polo 2, a tutor of polo 2 or a new student in polo 2, no
+      const r = await imp(coord, [
+        { name: "Aluna Polo Um", rgm: "RGMT01", tutor: "tania@x.com" },
+        { name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" },
+        { name: "Aluna Polo Um", rgm: "RGMT01", tutor: "tnorte@x.com" },
+        { name: "Aluno Novo Polo Dois", rgm: "RGMT03", polo: "TUT2", tutor: "tania@x.com" }
+      ]);
+      assert(r.status === 200 && r.data.updated === 1 && r.data.created === 0 && r.data.errors === 3, `coordination import: ${r.status} ${JSON.stringify(r.data)}`);
+      assert(r.data.rows[0].status === "update" && r.data.rows.slice(1).every(x => x.status === "error"), `rows: ${JSON.stringify(r.data.rows)}`);
+      assert(tutorOf("RGMT01") === String(ids.tania), `the student of polo 1 did not go to Tânia: ${tutorOf("RGMT01")}`);
+      assert(tutorOf("RGMT02") === String(ids.tnorte), "the coordination of polo 1 changed the tutor of a student of polo 2");
+      assert(!sql(`SELECT COUNT(*) FROM Leads WHERE rgm='RGMT03'`).match(/^[1-9]/), "the coordination of polo 1 created a student in polo 2");
+      // the portal follows the same tutor (Alunos do portal)
+      assert(sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE rgm='RGMT01'`) === String(ids.tania), "the portal student did not get the tutor");
+      // a dry run (the preview of the screen) says the same and writes nothing
+      const dry = await http.post("/tutoria/students/import", { items: [{ name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" }], dryRun: true }, as(coord));
+      assert(dry.data.errors === 1 && tutorOf("RGMT02") === String(ids.tnorte), `dry run: ${JSON.stringify(dry.data)}`);
+      // the tutor chosen in the filter of the screen (tutorId) obeys the same rule
+      const byFilter = await http.post("/tutoria/students/import", { items: [{ name: "Aluna Polo Um", rgm: "RGMT01" }], tutorId: ids.tnorte }, as(coord));
+      assert(byFilter.data.errors === 1 && tutorOf("RGMT01") === String(ids.tania), `the filter tutor of polo 2: ${JSON.stringify(byFilter.data)}`);
+      // T-1: a portal student with no polo is judged by the lead it points to and by its tutor: one of polo 2, or one nobody can place, is out
+      const leadP2 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Lead Polo Dois Sem RGM', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Students (rgm, name, email, poloId, leadId, createdAt, updatedAt) VALUES ('RGMT04', 'Portal Polo Dois', 'rgmt04@exemplo.com', NULL, ${leadP2}, NOW(), NOW()), ('RGMT05', 'Portal Sem Ninguem', 'rgmt05@exemplo.com', NULL, NULL, NOW(), NOW())`);
+      sql(`INSERT INTO Students (rgm, name, email, poloId, responsibleUserId, createdAt, updatedAt) VALUES ('RGMT08', 'Portal Do Norte', 'rgmt08@exemplo.com', NULL, ${ids.tnorte}, NOW(), NOW())`);
+      const t1 = await imp(coord, [
+        { name: "Tomado", rgm: "RGMT04", polo: "TUT1", tutor: "tania@x.com" },
+        { name: "Tomado", rgm: "RGMT05", polo: "TUT1", tutor: "tania@x.com" },
+        { name: "Tomado", rgm: "RGMT08", polo: "TUT1", tutor: "tania@x.com" }
+      ]);
+      assert(t1.data.errors === 3 && t1.data.rows.every(x => /Fora dos seus polos/.test(x.error || "")), `T-1: ${JSON.stringify(t1.data.rows)}`);
+      assert(sql(`SELECT string_agg(name || '|' || COALESCE(leadId, 0) || '|' || COALESCE(responsibleUserId, 0), ',' ORDER BY rgm) FROM Students WHERE rgm IN ('RGMT04', 'RGMT05', 'RGMT08')`) === `Portal Polo Dois|${leadP2}|0,Portal Sem Ninguem|0|0,Portal Do Norte|0|${ids.tnorte}`, "a portal student of another polo was taken");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Tomado'`) === "0", "a lead was created for a refused line");
+      // T-5: the preview says the same thing for any record of another polo (a lead of the funnel there is not told apart)
+      sql(`INSERT INTO Leads (name, phone, poloId, source, stageId, isHistorical, createdAt, updatedAt) VALUES ('Funil Polo Dois', '5569911112222', ${p2}, 'CRM', ${stage}, false, NOW(), NOW())`);
+      const t5 = await http.post("/tutoria/students/import", { items: [{ name: "Quem", phone: "69 91111-2222", polo: "TUT1", tutor: "tania@x.com" }, { name: "Quem", rgm: "RGMT02", polo: "TUT1", tutor: "tania@x.com" }], dryRun: true }, as(coord));
+      assert(t5.data.rows.length === 2 && t5.data.rows.every(x => x.error === t5.data.rows[0].error && /Fora dos seus polos/.test(x.error)) && !/funil/i.test(JSON.stringify(t5.data)), `T-5: ${JSON.stringify(t5.data.rows)}`);
+      // T-3: the tutor importing is cut by her polos too: no student without a tutor of another polo, no new student in another polo
+      sql(`INSERT INTO Leads (name, rgm, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Sem Tutor Polo Dois', 'RGMT07', ${p2}, 'CRM', ${stage}, false, NOW(), 'done', NOW(), NOW())`);
+      const t3 = await imp(tania, [{ name: "Sem Tutor Polo Dois", rgm: "RGMT07" }, { name: "Novo no Norte", rgm: "RGMT06", polo: "TUT2" }]);
+      assert(t3.data.errors === 2 && t3.data.created === 0 && t3.data.updated === 0, `T-3: ${JSON.stringify(t3.data)}`);
+      assert(tutorOf("RGMT07") === "0" && sql(`SELECT COUNT(*) FROM Leads WHERE rgm='RGMT06'`) === "0", "the tutor took a student of another polo or created one there");
+      // the administration changes any student to any tutor
+      const a = await imp(admin, [{ name: "Aluno Polo Dois", rgm: "RGMT02", tutor: "tania@x.com" }]);
+      assert(a.status === 200 && a.data.updated === 1 && tutorOf("RGMT02") === String(ids.tania), `administration: ${JSON.stringify(a.data)}`);
     });
 
     // ------------------------------------------------------------ 10. the history of a QR number (ESP-016)
@@ -683,7 +744,7 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
     };
     const code = r => (r.data && (r.data.error || r.data.message)) || "";
     let qrH;
-    await test("a new QR number copies nothing old until somebody chooses (not on connecting, not by the button, not one chat by hand)", async () => {
+    await test("a new QR number copies the last 30 days by itself on connecting, with no question (decision of the owner, 04/12); once covered it is not copied again", async () => {
       const r = await http.post("/whatsapp", { name: "QR do Histórico", channel: "whatsapp", ownerId: ids.joao }, as(admin));
       assert(r.status === 200, `create ${r.status} ${JSON.stringify(r.data)}`);
       qrH = r.data.id;
@@ -692,15 +753,13 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const out = runServer(`async () => {
         const conn = await Whatsapp.findByPk(${qrH});
         const auto = await H.autoImportHistory(conn, []);
-        let whole = null, one = null;
-        try { await H.importHistory(conn, { includeGroups: false }); } catch (e) { whole = e.message; }
-        try { await H.importHistory(conn, { onlyChatIds: ["5569944410010@c.us"] }); } catch (e) { one = e.message; }
-        return { auto, whole, one };
+        const again = await H.autoImportHistory(conn, []);
+        return { chats: auto && auto.chats, old: auto && auto.old, days: auto && auto.days, again };
       }`);
-      assert(out.auto === null && out.whole === "ERR_HISTORY_NOT_CHOSEN" && out.one === "ERR_HISTORY_NOT_CHOSEN", JSON.stringify(out));
-      assert(sql(`SELECT COUNT(*) FROM Tickets WHERE whatsappId=${qrH}`) === "0", "an old conversation came in");
-      const button = await http.post(`/whatsapp/${qrH}/import-history`, {}, as(joao));
-      assert(button.status === 409 && code(button) === "ERR_HISTORY_NOT_CHOSEN", `button ${button.status} ${JSON.stringify(button.data)}`);
+      assert(out.chats === 1 && out.old === 1 && out.days === 30 && out.again === null, JSON.stringify(out));
+      const names = sql(`SELECT string_agg(c.name, ',' ORDER BY c.name) FROM Tickets t JOIN Contacts c ON c.id = t.contactId WHERE t.whatsappId=${qrH}`);
+      assert(names === "Pessoa Dez Dias", `conversations in the system: ${names}`);
+      assert(!sql(`SELECT COALESCE(historyMode,'') FROM Whatsapps WHERE id=${qrH}`), "the default became a choice");
     });
     await test("the owner makes the first choice; changing it is only for the administration or the coordination of the owner's polo; every choice is audited", async () => {
       assert((await http.put(`/whatsapp/${qrH}/history-choice`, { mode: "days", days: 15 }, as(joao))).status === 400, "an invalid period was accepted");

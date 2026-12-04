@@ -4,6 +4,8 @@ import { getIO } from "../libs/socket";
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { SEALED_SETTINGS } from "../helpers/SecretSettings";
+import User from "../models/User";
+import { approverEmails, isApproverEmail } from "../services/BilletServices/Settings";
 
 import UpdateSettingService, { CREATABLE, CREATABLE_PREFIX } from "../services/SettingServices/UpdateSettingService";
 import ListSettingsService from "../services/SettingServices/ListSettingsService";
@@ -34,12 +36,20 @@ export const update = async (
   }
   // secrets have their own routes (sealed at rest); writing them here would store them in plain text
   if (key === "consultant_copilot" || key === "mail_pass" || SEALED_SETTINGS.includes(key)) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the e-mail of the system, while there are approvers of the slips, is changed only by an approver (G-01, R-1: the same rule of
+  // PUT /mail/settings; else this route would be the way around it)
+  if (key.startsWith("mail_") && approverEmails().length) {
+    const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+    if (!isApproverEmail(actor?.email)) throw new AppError("ERR_BILLET_APPROVER_MAIL", 403);
+  }
   // the API token is the administrator's alone (it authenticates the external integrations)
   if (key === "userApiToken" && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the retention of conversations and voice notes deletes content: only through its own route (administrator, validated days)
   if (key.startsWith("retention_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the account of the charges (Efí) is set only on its own screen, by the administrator (Configurações, Pagamentos)
   if (key.startsWith("efi_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // the reseller's late notice to a client (ESP-018) is edited only by the owner of the resale, on its own route (Clientes da revenda)
+  if (key.startsWith("reseller_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // Captação: the Meta Conversions API and the public page of the analysis are switched on only on their own screen (administrator)
   if (key.startsWith("meta_capi_") || key.startsWith("aproveitamento_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone

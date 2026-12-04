@@ -41,8 +41,11 @@ jobs:
         run: node --test deploy/vps/check-ci.test.js deploy/vps/check-label.test.js backend/scripts/e2e-logs.test.js
       - name: Imagem pronta da VPS (sintaxe e testes com docker falso)
         run: |
-          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh; do bash -n "$f"; done
+          for f in deploy/vps/update.sh deploy/vps/pull-image.sh deploy/vps/pull-image.test.sh deploy/vps/backup.sh deploy/vps/offsite.sh deploy/vps/backup-retention.test.sh; do bash -n "$f"; done
           bash deploy/vps/pull-image.test.sh
+          # the real rclone (only on the runner) proves the filters of the cleaning outside on a local folder
+          sudo apt-get install -y -qq rclone >/dev/null
+          bash deploy/vps/backup-retention.test.sh
       - name: Tudo em português
         working-directory: backend
         run: node scripts/i18n-check.js
@@ -87,7 +90,7 @@ jobs:
           --rule 'react/jsx-uses-react:error' src
 
   # a API inteira (WhatsApp/Telegram/Efí simulados) num banco descartável
-  # four independent suites, run side by side (each in its own job and database), so the wait is the longest one, not the sum
+  # independent suites, run side by side (each in its own job and database), so the wait is the longest one, not the sum
   api-ponta-a-ponta:
     name: api-ponta-a-ponta (${{ matrix.nome }})
     runs-on: ubuntu-latest
@@ -104,8 +107,12 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: cobrança da revenda
+            script: billing-e2e.js
           - nome: instalação nova e empresa
             script: company-e2e.js
+          - nome: boletos dos alunos
+            script: billets-e2e.js
     services:
       postgres:
         image: postgres:16
@@ -156,11 +163,25 @@ jobs:
           # não repete deixa evidência. O repositório é público e artefatos podem ser baixados por qualquer conta do GitHub; ficam 3 dias.
           E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
         run: node scripts/${{ matrix.script }}
+      # a relação do SIAA lida pelo LEITOR DA TELA (frontend/src/pages/Billets/siaaRelacao.js) e enviada ao servidor de verdade: 8 polos, 3 marcados,
+      # polo de outro cliente, repetida e outro semestre (planilhas fictícias do QA); precisa do frontend instalado só para o pacote xlsx
+      - name: Relação do SIAA com o leitor da tela (8 polos, 3 marcados)
+        if: matrix.script == 'billets-e2e.js'
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+        run: |
+          (cd frontend && npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts)
+          cd backend && node scripts/billets-relation-e2e.js
       # dois processos de verdade (APP_ROLE=api e APP_ROLE=whatsapp) no mesmo banco, com o provedor de teste: roda junto da suíte mais curta
       - name: Separação dos contêineres api e whatsapp (dois processos)
         if: matrix.script == 'queue-e2e.js'
         working-directory: backend
         run: node scripts/separate-e2e.js
+      # ESP-021 2C: os boletos pelo número QR do tutor (dois processos da fila no mesmo banco, provedor de teste): roda no job dos boletos
+      - name: Boletos pelo número do tutor (fila espaçada, dois processos)
+        if: matrix.script == 'billets-e2e.js'
+        working-directory: backend
+        run: node scripts/billets-qr-e2e.js
       - name: Guarda o log da API quando falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -169,6 +190,26 @@ jobs:
           path: ${{ runner.temp }}/e2e-logs
           retention-days: 3
           if-no-files-found: ignore
+
+  # ESP-017: um ambiente por cliente no mesmo servidor. Os scripts de deploy/tenants contra um Docker de verdade: monta a imagem, sobe a operação
+  # (deploy/vps com banco local e Caddy), cria dois clientes, confere isolamento, painel, suspender/reativar, atualização com falha, backup e mede
+  # a memória de cada ambiente (vai para o resumo do job). Nunca roda num servidor real.
+  ambientes-por-cliente:
+    name: ambientes por cliente
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # ESP-019 C: a cópia para fora do servidor usa o rclone (no teste, destino numa pasta local, nunca um serviço de verdade)
+      - name: Instalar o rclone
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone && rclone version | head -1
+      - name: Scripts dos clientes e cópia dos arquivos (sem Docker)
+        run: node --test deploy/tenants/tenants.test.js deploy/vps/copia-horaria.test.js
+      - name: Dois clientes, a operação e a memória por ambiente (Docker)
+        run: sudo -E env "PATH=$PATH" bash deploy/tenants/e2e.sh
 
   # todas as telas, como os seis perfis, digitando nos formulários e repetindo a varredura em 390×844
   telas:

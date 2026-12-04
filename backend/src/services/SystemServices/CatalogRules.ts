@@ -41,7 +41,9 @@ const TABLES: TableSpec[] = [
   { table: "Tags", serial: true, keys: [["name"]] },
   // a quick answer of one person stays with that person: only the team's ones (no owner) are exported
   { table: "QuickAnswers", serial: true, keys: [["shortcut"]], where: `"userId" IS NULL` },
-  { table: "LeadStages", serial: true, keys: [["name"]] },
+  // the funnels, then their columns (the same name may exist in two funnels)
+  { table: "Pipelines", serial: true, keys: [["name"]], single: ["isDefault"] },
+  { table: "LeadStages", serial: true, keys: [["pipelineId", "name"], ["name"]], refs: { pipelineId: "Pipelines" } },
   { table: "Courses", serial: true, keys: [["name", "institutionId", "modality", "level"]], refs: { institutionId: "Institutions" } },
   { table: "CourseCohorts", serial: true, keys: [["courseId", "poloId", "label"]], refs: { courseId: "Courses", poloId: "Polos" } },
   { table: "CourseRegulations", serial: true, keys: [["courseId", "intakeTerm"]], refs: { courseId: "Courses" } },
@@ -70,12 +72,16 @@ export const isSealed = (value: unknown): boolean => typeof value === "string" &
 // keys of a setting that hold a credential (AI keys, e-mail password, Efí, Meta, Resend, tokens) or the login of an account
 const SECRET_KEY = /(key|secret|token|pass|password|credential|client_id)/i;
 const SECRET_KEYS = new Set(["mail_user"]);
+// the e-mail of the system (server, port, provider, sender, forward): it carries the links of "Esqueci minha senha" and the invites of the
+// approvers of the slips, so it is changed only on its own screen, and only by an approver when there are approvers (G-01, R-1). The
+// catalog never exports, creates or changes any of it (Segurança R-3: an import could create mail_host where it was not saved).
+const MAIL_KEY = /^mail_/i;
 // the state of a routine (counters, last run, "already seeded" marks): belongs to the database that ran it, not to the catalog
 const STATE_KEY = /(_day|_last|_last_run|_last_stop|_count|_used|_used_at|_usage|_seeded|_seen|_v\d+|_version)$/i;
 // ids of people or connections that do not exist in the other database
 const LOCAL_KEYS = new Set(["crm_owner_ids", "tutoria_whatsapp_id", "crm_rr_last"]);
 
-export const isSecretSettingKey = (key: string): boolean => SECRET_KEY.test(key) || SECRET_KEYS.has(key);
+export const isSecretSettingKey = (key: string): boolean => SECRET_KEY.test(key) || SECRET_KEYS.has(key) || MAIL_KEY.test(key);
 
 export type SettingVerdict = "export" | "secret" | "state";
 export const settingVerdict = (key: string, value: unknown): SettingVerdict => {
@@ -166,6 +172,8 @@ export const findSame = (spec: TableSpec, row: Record<string, unknown>, existing
 
 // the value of a setting with the ids translated; null when the row it points to is not in the new database
 export const translateSetting = (key: string, value: string, ids: IdMap): string | null => {
+  // the map of another funnel carries the id of the funnel in its name: not carried over (the new database recognises its columns by name)
+  if (/^crm_stage_map_\d+$/.test(key)) return null;
   const ref = SETTING_REFS[key];
   if (!ref) return value;
   if (ref.shape === "id") {

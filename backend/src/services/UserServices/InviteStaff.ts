@@ -9,6 +9,7 @@ import PoloMember from "../../models/PoloMember";
 import User from "../../models/User";
 import { poloIdsOf } from "../../middleware/scope";
 import { createLink } from "../AuthServices/PasswordResetService";
+import { assertApproverAccount, isApproverEmail } from "../BilletServices/Settings";
 import { mailConfigured, sendMail } from "../MailServices/SendMail";
 import { frontBase } from "../MailServices/Notify";
 import { staffInviteMail } from "../MailServices/Templates";
@@ -58,8 +59,17 @@ const cleanInput = async (b: InviteInput): Promise<{ name: string; email: string
 const assertCanDeliver = async (by: { role: string }): Promise<void> => {
   if (by.role !== "admin" && !(await mailConfigured().catch(() => false))) throw new AppError("ERR_MAIL_NOT_CONFIGURED", 400);
 };
-const shown = (by: { role: string }, sent: { link: string; expiresAt: Date; mailed: boolean }): { link?: string; expiresAt: Date; mailed: boolean } =>
-  by.role === "admin" ? sent : { expiresAt: sent.expiresAt, mailed: sent.mailed };
+const shown = (by: { role: string }, sent: { link: string; expiresAt: Date; mailed: boolean }, email: string): { link?: string; expiresAt: Date; mailed: boolean } =>
+  by.role === "admin" && !isApproverEmail(email) ? sent : { expiresAt: sent.expiresAt, mailed: sent.mailed };
+
+// ESP-021 (G-01): the account of an approver of the slips is invited only by an approver, and its link never shows on a screen (only by
+// e-mail, to that address): an administrator who got it would take the account and approve its own batch
+const assertApproverInvite = async (by: { id: number }, email: string): Promise<void> => {
+  if (!isApproverEmail(email)) return;
+  const actor = await User.findByPk(by.id, { attributes: ["email"] });
+  assertApproverAccount(email, actor?.email || "");
+  if (!(await mailConfigured().catch(() => false))) throw new AppError("ERR_MAIL_NOT_CONFIGURED", 400);
+};
 
 const sendInvite = async (user: { id: number; name: string; email: string }, role: string, ip: string): Promise<{ link: string; expiresAt: Date; mailed: boolean }> => {
   const { token, expiresAt } = await createLink(user.id, "invite", INVITE_DAYS * 24 * 60, ip);
@@ -78,15 +88,17 @@ export const inviteStaff = async (by: any, body: InviteInput, ip = ""): Promise<
   const who = caller(by);
   await assertMayInvite(who, input.role, input.poloId);
   await assertCanDeliver(who);
+  await assertApproverInvite(who, input.email);
   // nobody knows this password: the person creates the first one by the link
-  const user = await CreateUserService({ name: input.name, email: input.email, password: crypto.randomBytes(24).toString("base64url"), role: input.role, profile: input.role === "admin" ? "admin" : "user" });
+  const actor = await User.findByPk(who.id, { attributes: ["email"] });
+  const user = await CreateUserService({ name: input.name, email: input.email, password: crypto.randomBytes(24).toString("base64url"), role: input.role, profile: input.role === "admin" ? "admin" : "user", actorEmail: actor?.email || "", invited: true });
   if (input.poloId && POLO_FUNCTION[input.role]) {
     await PoloMember.findOrCreate({ where: { poloId: input.poloId, userId: user.id, role: POLO_FUNCTION[input.role] }, defaults: { poloId: input.poloId, userId: user.id, role: POLO_FUNCTION[input.role] } as any });
     const polo = await Polo.findByPk(input.poloId);
     if (polo) syncPoloQueues(polo).catch(err => logger.warn(`polo ${polo.id} queues: ${err}`));
   }
   const sent = await sendInvite({ id: user.id, name: input.name, email: input.email }, input.role, ip);
-  return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...shown(who, sent) };
+  return { userId: user.id, name: input.name, email: input.email, role: input.role, poloId: input.poloId, ...shown(who, sent, input.email) };
 };
 
 // An invite is still open when the person never created a password: every link the person ever had was an invite, and the latest one
@@ -111,8 +123,9 @@ export const resendInvite = async (by: any, userId: number, ip = ""): Promise<In
   await assertMayInvite(who, role, poloId);
   if (user.lastSeenAt || !(await inviteIsPending(user.id))) throw new AppError("ERR_INVITE_NOT_PENDING", 409);
   await assertCanDeliver(who);
+  await assertApproverInvite(who, user.email);
   const sent = await sendInvite({ id: user.id, name: user.name, email: user.email }, role, ip);
-  return { userId: user.id, name: user.name, email: user.email, role, poloId, ...shown(who, sent) };
+  return { userId: user.id, name: user.name, email: user.email, role, poloId, ...shown(who, sent, user.email) };
 };
 
 // who was invited and has not created the password yet (an open invite link exists and was never used)

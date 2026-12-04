@@ -8,8 +8,8 @@
 --
 
 
--- Dumped from database version 16.15 (Homebrew)
--- Dumped by pg_dump version 16.15 (Homebrew)
+-- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -853,6 +853,335 @@ ALTER SEQUENCE public."AutomationTriggers_id_seq" OWNED BY public."AutomationTri
 
 
 --
+-- Name: BilletBatchEvents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletBatchEvents" (
+    id integer NOT NULL,
+    "batchId" integer NOT NULL,
+    "userId" integer,
+    action character varying(30) NOT NULL,
+    note character varying(300),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletBatchEvents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletBatchEvents_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletBatchEvents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletBatchEvents_id_seq" OWNED BY public."BilletBatchEvents".id;
+
+
+--
+-- Name: BilletBatchItems; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletBatchItems" (
+    id integer NOT NULL,
+    "batchId" integer NOT NULL,
+    "billetId" integer NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletBatchItems_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletBatchItems_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletBatchItems_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletBatchItems_id_seq" OWNED BY public."BilletBatchItems".id;
+
+
+--
+-- Name: BilletBatches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletBatches" (
+    id integer NOT NULL,
+    "cycleId" integer NOT NULL,
+    "poloId" integer NOT NULL,
+    kind character varying(10) NOT NULL,
+    status character varying(12) DEFAULT 'rascunho'::character varying NOT NULL,
+    "contentHash" character varying(64),
+    summary jsonb,
+    "templateName" character varying(120),
+    "templateVersion" character varying(64),
+    "scheduledFor" timestamp with time zone,
+    "submittedBy" integer,
+    "submittedAt" timestamp with time zone,
+    "decidedBy" integer,
+    "decidedAt" timestamp with time zone,
+    "decisionNote" character varying(300),
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletBatches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletBatches_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletBatches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletBatches_id_seq" OWNED BY public."BilletBatches".id;
+
+
+--
+-- Name: BilletCycles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletCycles" (
+    id integer NOT NULL,
+    month character varying(7) NOT NULL,
+    "poloId" integer NOT NULL,
+    status character varying(10) DEFAULT 'aberto'::character varying NOT NULL,
+    "createdBy" integer,
+    "statusImportedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    selected boolean DEFAULT false NOT NULL,
+    "selectedBy" integer,
+    "selectedAt" timestamp with time zone,
+    term character varying(6),
+    channel character varying(10) DEFAULT 'qr_tutor'::character varying NOT NULL,
+    "channelBy" integer,
+    "channelAt" timestamp with time zone,
+    "termSetBy" integer,
+    "termSetAt" timestamp with time zone
+);
+
+
+--
+-- Name: BilletCycles_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletCycles_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletCycles_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletCycles_id_seq" OWNED BY public."BilletCycles".id;
+
+
+--
+-- Name: BilletImports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletImports" (
+    id integer NOT NULL,
+    "cycleId" integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "siaaCode" character varying(20) NOT NULL,
+    term character varying(7) NOT NULL,
+    "fileSha256" character varying(64) NOT NULL,
+    summary jsonb,
+    "replacesId" integer,
+    "userId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletImports_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletImports_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletImports_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletImports_id_seq" OWNED BY public."BilletImports".id;
+
+
+--
+-- Name: BilletSenders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletSenders" (
+    "whatsappId" integer NOT NULL,
+    state character varying(10) DEFAULT 'ativo'::character varying NOT NULL,
+    "pauseReason" character varying(20),
+    "pausedAt" timestamp with time zone,
+    "resumedBy" integer,
+    "resumedAt" timestamp with time zone,
+    "resumeNote" character varying(200),
+    "knownNumber" character varying(30),
+    "consecutiveFailures" integer DEFAULT 0 NOT NULL,
+    "lastSentAt" timestamp with time zone,
+    "nextAllowedAt" timestamp with time zone,
+    "lockedUntil" timestamp with time zone,
+    "lockedBy" character varying(60),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletSends; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletSends" (
+    id integer NOT NULL,
+    "batchId" integer NOT NULL,
+    "billetId" integer NOT NULL,
+    "studentId" integer,
+    "poloId" integer NOT NULL,
+    channel character varying(10) DEFAULT 'whatsapp'::character varying NOT NULL,
+    "tutorId" integer,
+    "whatsappId" integer,
+    "contactId" integer,
+    status character varying(12) DEFAULT 'na_fila'::character varying NOT NULL,
+    reason character varying(40),
+    variant integer,
+    "providerMsgId" character varying(200),
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "sendingAt" timestamp with time zone,
+    "sentAt" timestamp with time zone,
+    "deliveredAt" timestamp with time zone,
+    "readAt" timestamp with time zone,
+    error character varying(60),
+    "tutorCopyTries" jsonb,
+    "tutorCopyRemovedAt" timestamp with time zone,
+    "tutorCopyRemoveError" character varying(60),
+    "dueDate" date,
+    kind character varying(10),
+    "optOutAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletSends_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletSends_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletSends_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletSends_id_seq" OWNED BY public."BilletSends".id;
+
+
+--
+-- Name: Billets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."Billets" (
+    id integer NOT NULL,
+    "cycleId" integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "studentId" integer,
+    kind character varying(10) DEFAULT 'mensal'::character varying NOT NULL,
+    "filePath" character varying(200),
+    "fileSha256" character varying(64),
+    "pdfRgm" character varying(40),
+    "pdfAmountCents" integer,
+    "pdfDueDate" date,
+    "checkStatus" character varying(12) DEFAULT 'conferir'::character varying NOT NULL,
+    "checkReason" character varying(200),
+    "noBilletReason" character varying(30),
+    "confirmedBy" integer,
+    "confirmedAt" timestamp with time zone,
+    "chargedBy" integer,
+    "chargedAt" timestamp with time zone,
+    "purgedAt" timestamp with time zone,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pdfSavedAt" timestamp with time zone,
+    "pdfReopenedBy" integer,
+    "pdfReopenedAt" timestamp with time zone
+);
+
+
+--
+-- Name: Billets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."Billets_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: Billets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."Billets_id_seq" OWNED BY public."Billets".id;
+
+
+--
 -- Name: CampaignShippings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1234,6 +1563,41 @@ CREATE SEQUENCE public."CommercialGrades_id_seq"
 --
 
 ALTER SEQUENCE public."CommercialGrades_id_seq" OWNED BY public."CommercialGrades".id;
+
+
+--
+-- Name: ConsentTerms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ConsentTerms" (
+    id integer NOT NULL,
+    kind character varying(30) NOT NULL,
+    version character varying(30) NOT NULL,
+    text text NOT NULL,
+    hash character varying(64) NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ConsentTerms_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ConsentTerms_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ConsentTerms_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ConsentTerms_id_seq" OWNED BY public."ConsentTerms".id;
 
 
 --
@@ -1749,6 +2113,42 @@ ALTER SEQUENCE public."Courses_id_seq" OWNED BY public."Courses".id;
 
 
 --
+-- Name: CrmListItems; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."CrmListItems" (
+    id integer NOT NULL,
+    list character varying(20) NOT NULL,
+    value character varying(80) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    system boolean DEFAULT false NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."CrmListItems_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: CrmListItems_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."CrmListItems_id_seq" OWNED BY public."CrmListItems".id;
+
+
+--
 -- Name: CurricularAnalyses; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1855,6 +2255,46 @@ ALTER SEQUENCE public."DataPurgeRuns_id_seq" OWNED BY public."DataPurgeRuns".id;
 
 
 --
+-- Name: DemoRequests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."DemoRequests" (
+    id integer NOT NULL,
+    name character varying(120) NOT NULL,
+    institution character varying(160) NOT NULL,
+    phone character varying(20) NOT NULL,
+    email character varying(160),
+    message text,
+    source character varying(40) DEFAULT 'direto'::character varying NOT NULL,
+    status character varying(20) DEFAULT 'new'::character varying NOT NULL,
+    note text,
+    "handledBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."DemoRequests_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."DemoRequests_id_seq" OWNED BY public."DemoRequests".id;
+
+
+--
 -- Name: EnrollmentForms; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1872,7 +2312,10 @@ CREATE TABLE public."EnrollmentForms" (
     "expiresAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "financeCommsConsentAt" timestamp with time zone,
+    "financeCommsTermVersion" character varying(30),
+    "financeCommsTermHash" character varying(64)
 );
 
 
@@ -2389,6 +2832,45 @@ ALTER SEQUENCE public."LeadEnrollments_id_seq" OWNED BY public."LeadEnrollments"
 
 
 --
+-- Name: LeadFieldDefs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadFieldDefs" (
+    id integer NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(80) NOT NULL,
+    type character varying(16) DEFAULT 'text'::character varying NOT NULL,
+    options jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "group" character varying(60),
+    "position" integer DEFAULT 0 NOT NULL,
+    "requiredStageIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadFieldDefs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadFieldDefs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadFieldDefs_id_seq" OWNED BY public."LeadFieldDefs".id;
+
+
+--
 -- Name: LeadMagnetSubmissions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2469,7 +2951,10 @@ CREATE TABLE public."LeadStages" (
     type character varying(255) DEFAULT 'open'::character varying NOT NULL,
     "position" integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "pipelineId" integer,
+    guide text,
+    "staleDays" integer
 );
 
 
@@ -2631,7 +3116,9 @@ CREATE TABLE public."Leads" (
     "adSourceType" character varying(40),
     "ctwaClid" character varying(255),
     "adAt" timestamp with time zone,
-    "cpfHash" character varying(64)
+    "cpfHash" character varying(64),
+    "customFields" jsonb DEFAULT '{}'::jsonb NOT NULL,
+    "pipelineId" integer
 );
 
 
@@ -2721,7 +3208,8 @@ CREATE TABLE public."Messages" (
     "bodyPurgedAt" timestamp with time zone,
     "transcribeTriedAt" timestamp with time zone,
     "isForwarded" boolean DEFAULT false NOT NULL,
-    "authorUserId" integer
+    "authorUserId" integer,
+    "financeBilletId" integer
 );
 
 
@@ -3089,7 +3577,15 @@ CREATE TABLE public."Payments" (
     "reminderTaskId" integer,
     "commissionSettledAt" timestamp with time zone,
     "commissionSettledBy" integer,
-    "commissionNote" text
+    "commissionNote" text,
+    "platformFeePct" numeric(5,2),
+    "platformFeeAmount" numeric(10,2),
+    "platformFeeMode" character varying(10),
+    "refundedAt" timestamp with time zone,
+    "refundSource" character varying(10),
+    "poloId" integer,
+    "poloCode" character varying(255),
+    "poloPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -3111,6 +3607,43 @@ CREATE SEQUENCE public."Payments_id_seq"
 --
 
 ALTER SEQUENCE public."Payments_id_seq" OWNED BY public."Payments".id;
+
+
+--
+-- Name: Pipelines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."Pipelines" (
+    id integer NOT NULL,
+    name character varying(60) NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "isDefault" boolean DEFAULT false NOT NULL,
+    "courseLevels" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    card jsonb
+);
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."Pipelines_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: Pipelines_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."Pipelines_id_seq" OWNED BY public."Pipelines".id;
 
 
 --
@@ -3243,7 +3776,11 @@ CREATE TABLE public."Polos" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     "enrollsSemipresencial" boolean DEFAULT false NOT NULL,
-    "enrollPoloId" integer
+    "enrollPoloId" integer,
+    "financeContact" character varying(120),
+    "siaaCode" character varying(20),
+    "efiPayeeCode" character varying(255),
+    "efiSplitPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -3550,6 +4087,95 @@ ALTER SEQUENCE public."RegulatoryNorms_id_seq" OWNED BY public."RegulatoryNorms"
 
 
 --
+-- Name: ResellerBillings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerBillings" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    plano character varying(20),
+    "valorPorPolo" numeric(10,2) DEFAULT 0 NOT NULL,
+    "minimoPolos" integer DEFAULT 1 NOT NULL,
+    "diaVencimento" integer DEFAULT 10 NOT NULL,
+    "pagadorNome" character varying(160),
+    "pagadorDocumento" character varying(20),
+    "pagadorEmail" character varying(160),
+    "responsavelNome" character varying(160),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerBillings_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerBillings_id_seq" OWNED BY public."ResellerBillings".id;
+
+
+--
+-- Name: ResellerInvoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerInvoices" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    mes character varying(7) NOT NULL,
+    polos integer DEFAULT 0 NOT NULL,
+    mensalidade numeric(10,2) DEFAULT 0 NOT NULL,
+    "aFaturar" numeric(10,2) DEFAULT 0 NOT NULL,
+    creditos numeric(10,2) DEFAULT 0 NOT NULL,
+    total numeric(10,2) DEFAULT 0 NOT NULL,
+    status character varying(12) DEFAULT 'pendente'::character varying NOT NULL,
+    "dueDate" date,
+    "chargeId" character varying(40),
+    "billetLink" text,
+    barcode character varying(80),
+    "pixCopiaECola" text,
+    "paidAt" timestamp with time zone,
+    "warnedAt" timestamp with time zone,
+    "suspendSuggestedAt" timestamp with time zone,
+    "suspendedAt" timestamp with time zone,
+    "lastError" text,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerInvoices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerInvoices_id_seq" OWNED BY public."ResellerInvoices".id;
+
+
+--
 -- Name: RetentionContacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3734,6 +4360,117 @@ CREATE TABLE public."Settings" (
 
 
 --
+-- Name: SiteStats; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SiteStats" (
+    id integer NOT NULL,
+    day date NOT NULL,
+    event character varying(20) NOT NULL,
+    source character varying(40) NOT NULL,
+    count integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SiteStats_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
+
+
+--
+-- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomationRuns" (
+    id integer NOT NULL,
+    "automationId" integer NOT NULL,
+    "leadId" integer NOT NULL,
+    "dueAt" timestamp with time zone NOT NULL,
+    status character varying(12) DEFAULT 'pending'::character varying NOT NULL,
+    note character varying(200),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomationRuns_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomationRuns_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomationRuns_id_seq" OWNED BY public."StageAutomationRuns".id;
+
+
+--
+-- Name: StageAutomations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageAutomations" (
+    id integer NOT NULL,
+    "stageId" integer NOT NULL,
+    "when" character varying(16) DEFAULT 'enter'::character varying NOT NULL,
+    "delayMinutes" integer DEFAULT 0 NOT NULL,
+    conditions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    action character varying(24) NOT NULL,
+    params jsonb DEFAULT '{}'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    "runCount" integer DEFAULT 0 NOT NULL,
+    "lastRunAt" timestamp with time zone,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageAutomations_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageAutomations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageAutomations_id_seq" OWNED BY public."StageAutomations".id;
+
+
+--
 -- Name: StudentTokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3791,7 +4528,23 @@ CREATE TABLE public."Students" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     "academicEmail" character varying(160),
-    "accessSentAt" timestamp with time zone
+    "accessSentAt" timestamp with time zone,
+    "siaaStatusCode" character varying(10),
+    "siaaStatusText" character varying(60),
+    "siaaTerm" character varying(7),
+    "siaaStatusAt" timestamp with time zone,
+    "siaaStatusMonth" character varying(7),
+    "financeActiveOverride" boolean,
+    "financeOverrideBy" integer,
+    "financeOverrideAt" timestamp with time zone,
+    "financeOverrideNote" character varying(200),
+    "whatsappOptInAt" timestamp with time zone,
+    "whatsappOptInSource" character varying(60),
+    "whatsappOptInBy" integer,
+    "whatsappOptInTermVersion" character varying(30),
+    "whatsappOptInDocRef" character varying(120),
+    "whatsappOptInNote" character varying(200),
+    "whatsappOptInRevokedAt" timestamp with time zone
 );
 
 
@@ -3849,6 +4602,48 @@ ALTER SEQUENCE public."Tags_id_seq" OWNED BY public."Tags".id;
 
 
 --
+-- Name: TemplateSubmissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TemplateSubmissions" (
+    id integer NOT NULL,
+    action character varying(10) NOT NULL,
+    name character varying(120) NOT NULL,
+    category character varying(20),
+    "headerFormat" character varying(10),
+    "bodyHash" character varying(64),
+    "approvedText" text,
+    "approvedBy" character varying(120),
+    "approvedAt" date,
+    result character varying(200),
+    "whatsappId" integer,
+    "userId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TemplateSubmissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TemplateSubmissions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TemplateSubmissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TemplateSubmissions_id_seq" OWNED BY public."TemplateSubmissions".id;
+
+
+--
 -- Name: TicketEvents; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3885,6 +4680,43 @@ CREATE SEQUENCE public."TicketEvents_id_seq"
 --
 
 ALTER SEQUENCE public."TicketEvents_id_seq" OWNED BY public."TicketEvents".id;
+
+
+--
+-- Name: TicketNotes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TicketNotes" (
+    id integer NOT NULL,
+    "ticketId" integer NOT NULL,
+    "leadId" integer,
+    "userId" integer,
+    body text NOT NULL,
+    mentions text,
+    "pinnedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TicketNotes_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TicketNotes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TicketNotes_id_seq" OWNED BY public."TicketNotes".id;
 
 
 --
@@ -4141,7 +4973,9 @@ CREATE TABLE public."Webhooks" (
     "lastError" text,
     "lastAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "failStreak" integer DEFAULT 0 NOT NULL,
+    "pausedUntil" timestamp with time zone
 );
 
 
@@ -4253,7 +5087,9 @@ CREATE TABLE public."Whatsapps" (
     "historyDays" integer,
     "historyAiReading" boolean DEFAULT false NOT NULL,
     "historyChoiceBy" integer,
-    "historyChoiceAt" timestamp with time zone
+    "historyChoiceAt" timestamp with time zone,
+    "pairedNumber" character varying(30),
+    "pairedAt" timestamp with time zone
 );
 
 
@@ -4453,6 +5289,55 @@ ALTER TABLE ONLY public."AutomationTriggers" ALTER COLUMN id SET DEFAULT nextval
 
 
 --
+-- Name: BilletBatchEvents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchEvents" ALTER COLUMN id SET DEFAULT nextval('public."BilletBatchEvents_id_seq"'::regclass);
+
+
+--
+-- Name: BilletBatchItems id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchItems" ALTER COLUMN id SET DEFAULT nextval('public."BilletBatchItems_id_seq"'::regclass);
+
+
+--
+-- Name: BilletBatches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches" ALTER COLUMN id SET DEFAULT nextval('public."BilletBatches_id_seq"'::regclass);
+
+
+--
+-- Name: BilletCycles id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('public."BilletCycles_id_seq"'::regclass);
+
+
+--
+-- Name: BilletImports id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletImports" ALTER COLUMN id SET DEFAULT nextval('public."BilletImports_id_seq"'::regclass);
+
+
+--
+-- Name: BilletSends id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends" ALTER COLUMN id SET DEFAULT nextval('public."BilletSends_id_seq"'::regclass);
+
+
+--
+-- Name: Billets id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets" ALTER COLUMN id SET DEFAULT nextval('public."Billets_id_seq"'::regclass);
+
+
+--
 -- Name: CampaignShippings id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4513,6 +5398,13 @@ ALTER TABLE ONLY public."ClientErrors" ALTER COLUMN id SET DEFAULT nextval('publ
 --
 
 ALTER TABLE ONLY public."CommercialGrades" ALTER COLUMN id SET DEFAULT nextval('public."CommercialGrades_id_seq"'::regclass);
+
+
+--
+-- Name: ConsentTerms id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ConsentTerms" ALTER COLUMN id SET DEFAULT nextval('public."ConsentTerms_id_seq"'::regclass);
 
 
 --
@@ -4593,6 +5485,13 @@ ALTER TABLE ONLY public."Courses" ALTER COLUMN id SET DEFAULT nextval('public."C
 
 
 --
+-- Name: CrmListItems id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems" ALTER COLUMN id SET DEFAULT nextval('public."CrmListItems_id_seq"'::regclass);
+
+
+--
 -- Name: CurricularAnalyses id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4604,6 +5503,13 @@ ALTER TABLE ONLY public."CurricularAnalyses" ALTER COLUMN id SET DEFAULT nextval
 --
 
 ALTER TABLE ONLY public."DataPurgeRuns" ALTER COLUMN id SET DEFAULT nextval('public."DataPurgeRuns_id_seq"'::regclass);
+
+
+--
+-- Name: DemoRequests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests" ALTER COLUMN id SET DEFAULT nextval('public."DemoRequests_id_seq"'::regclass);
 
 
 --
@@ -4695,6 +5601,13 @@ ALTER TABLE ONLY public."LeadDocuments" ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public."LeadEnrollments" ALTER COLUMN id SET DEFAULT nextval('public."LeadEnrollments_id_seq"'::regclass);
+
+
+--
+-- Name: LeadFieldDefs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs" ALTER COLUMN id SET DEFAULT nextval('public."LeadFieldDefs_id_seq"'::regclass);
 
 
 --
@@ -4803,6 +5716,13 @@ ALTER TABLE ONLY public."Payments" ALTER COLUMN id SET DEFAULT nextval('public."
 
 
 --
+-- Name: Pipelines id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines" ALTER COLUMN id SET DEFAULT nextval('public."Pipelines_id_seq"'::regclass);
+
+
+--
 -- Name: PoloCourseOffers id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4873,6 +5793,20 @@ ALTER TABLE ONLY public."RegulatoryNorms" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: ResellerBillings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings" ALTER COLUMN id SET DEFAULT nextval('public."ResellerBillings_id_seq"'::regclass);
+
+
+--
+-- Name: ResellerInvoices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices" ALTER COLUMN id SET DEFAULT nextval('public."ResellerInvoices_id_seq"'::regclass);
+
+
+--
 -- Name: RetentionContacts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4901,6 +5835,27 @@ ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: SiteStats id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public."SiteStats_id_seq"'::regclass);
+
+
+--
+-- Name: StageAutomationRuns id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomationRuns_id_seq"'::regclass);
+
+
+--
+-- Name: StageAutomations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations" ALTER COLUMN id SET DEFAULT nextval('public."StageAutomations_id_seq"'::regclass);
+
+
+--
 -- Name: StudentTokens id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -4922,10 +5877,24 @@ ALTER TABLE ONLY public."Tags" ALTER COLUMN id SET DEFAULT nextval('public."Tags
 
 
 --
+-- Name: TemplateSubmissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TemplateSubmissions" ALTER COLUMN id SET DEFAULT nextval('public."TemplateSubmissions_id_seq"'::regclass);
+
+
+--
 -- Name: TicketEvents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."TicketEvents" ALTER COLUMN id SET DEFAULT nextval('public."TicketEvents_id_seq"'::regclass);
+
+
+--
+-- Name: TicketNotes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes" ALTER COLUMN id SET DEFAULT nextval('public."TicketNotes_id_seq"'::regclass);
 
 
 --
@@ -5185,6 +6154,70 @@ ALTER TABLE ONLY public."AutomationTriggers"
 
 
 --
+-- Name: BilletBatchEvents BilletBatchEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchEvents"
+    ADD CONSTRAINT "BilletBatchEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletBatchItems BilletBatchItems_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchItems"
+    ADD CONSTRAINT "BilletBatchItems_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletBatches BilletBatches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches"
+    ADD CONSTRAINT "BilletBatches_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletCycles BilletCycles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletImports BilletImports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletImports"
+    ADD CONSTRAINT "BilletImports_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletSenders BilletSenders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_pkey" PRIMARY KEY ("whatsappId");
+
+
+--
+-- Name: BilletSends BilletSends_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: Billets Billets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: CampaignShippings CampaignShippings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5254,6 +6287,14 @@ ALTER TABLE ONLY public."ClientErrors"
 
 ALTER TABLE ONLY public."CommercialGrades"
     ADD CONSTRAINT "CommercialGrades_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ConsentTerms ConsentTerms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ConsentTerms"
+    ADD CONSTRAINT "ConsentTerms_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5385,6 +6426,14 @@ ALTER TABLE ONLY public."Courses"
 
 
 --
+-- Name: CrmListItems CrmListItems_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."CrmListItems"
+    ADD CONSTRAINT "CrmListItems_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: CurricularAnalyses CurricularAnalyses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5398,6 +6447,14 @@ ALTER TABLE ONLY public."CurricularAnalyses"
 
 ALTER TABLE ONLY public."DataPurgeRuns"
     ADD CONSTRAINT "DataPurgeRuns_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: DemoRequests DemoRequests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests"
+    ADD CONSTRAINT "DemoRequests_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5526,6 +6583,22 @@ ALTER TABLE ONLY public."LeadDocuments"
 
 ALTER TABLE ONLY public."LeadEnrollments"
     ADD CONSTRAINT "LeadEnrollments_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_code_key" UNIQUE (code);
+
+
+--
+-- Name: LeadFieldDefs LeadFieldDefs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadFieldDefs"
+    ADD CONSTRAINT "LeadFieldDefs_pkey" PRIMARY KEY (id);
 
 
 --
@@ -5689,6 +6762,14 @@ ALTER TABLE ONLY public."Payments"
 
 
 --
+-- Name: Pipelines Pipelines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Pipelines"
+    ADD CONSTRAINT "Pipelines_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: PoloCourseOffers PoloCourseOffers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5825,6 +6906,30 @@ ALTER TABLE ONLY public."RegulatoryNorms"
 
 
 --
+-- Name: ResellerBillings ResellerBillings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerBillings ResellerBillings_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_slug_key" UNIQUE (slug);
+
+
+--
+-- Name: ResellerInvoices ResellerInvoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices"
+    ADD CONSTRAINT "ResellerInvoices_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: RetentionContacts RetentionContacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5873,6 +6978,30 @@ ALTER TABLE ONLY public."Settings"
 
 
 --
+-- Name: SiteStats SiteStats_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats"
+    ADD CONSTRAINT "SiteStats_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: StageAutomationRuns StageAutomationRuns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: StageAutomations StageAutomations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: StudentTokens StudentTokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5905,11 +7034,27 @@ ALTER TABLE ONLY public."Tags"
 
 
 --
+-- Name: TemplateSubmissions TemplateSubmissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TemplateSubmissions"
+    ADD CONSTRAINT "TemplateSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: TicketEvents TicketEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."TicketEvents"
     ADD CONSTRAINT "TicketEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: TicketNotes TicketNotes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_pkey" PRIMARY KEY (id);
 
 
 --
@@ -6228,6 +7373,62 @@ CREATE INDEX automationtriggers_event_idx ON public."AutomationTriggers" USING b
 
 
 --
+-- Name: billet_batch_items_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billet_batch_items_unique ON public."BilletBatchItems" USING btree ("batchId", "billetId");
+
+
+--
+-- Name: billet_cycles_month_polo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billet_cycles_month_polo ON public."BilletCycles" USING btree (month, "poloId");
+
+
+--
+-- Name: billet_imports_cycle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_imports_cycle ON public."BilletImports" USING btree ("cycleId");
+
+
+--
+-- Name: billet_sends_provider_msg; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_sends_provider_msg ON public."BilletSends" USING btree ("providerMsgId");
+
+
+--
+-- Name: billet_sends_sender; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_sends_sender ON public."BilletSends" USING btree ("whatsappId", status);
+
+
+--
+-- Name: billet_sends_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billet_sends_unique ON public."BilletSends" USING btree ("batchId", "billetId", channel);
+
+
+--
+-- Name: billets_cycle_student_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billets_cycle_student_kind ON public."Billets" USING btree ("cycleId", "studentId", kind) WHERE ("studentId" IS NOT NULL);
+
+
+--
+-- Name: billets_sha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billets_sha ON public."Billets" USING btree ("fileSha256");
+
+
+--
 -- Name: campaign_shippings_campaign_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6316,6 +7517,13 @@ CREATE UNIQUE INDEX commercial_grades_content_hash ON public."CommercialGrades" 
 --
 
 CREATE INDEX commercial_grades_course_name ON public."CommercialGrades" USING btree ("courseName");
+
+
+--
+-- Name: consent_terms_kind_version; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX consent_terms_kind_version ON public."ConsentTerms" USING btree (kind, version);
 
 
 --
@@ -6484,6 +7692,13 @@ CREATE INDEX course_regulations_course_id_intake_term ON public."CourseRegulatio
 
 
 --
+-- Name: crm_list_items_list_value; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_list_items_list_value ON public."CrmListItems" USING btree (list, value);
+
+
+--
 -- Name: curricular_analyses_lead_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6509,6 +7724,13 @@ CREATE INDEX curricular_followup_due_idx ON public."CurricularAnalyses" USING bt
 --
 
 CREATE INDEX data_purge_runs_created ON public."DataPurgeRuns" USING btree ("createdAt");
+
+
+--
+-- Name: demo_requests_status_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX demo_requests_status_created_at ON public."DemoRequests" USING btree (status, "createdAt");
 
 
 --
@@ -6593,6 +7815,13 @@ CREATE INDEX lead_activities_created_idx ON public."LeadActivities" USING btree 
 --
 
 CREATE INDEX lead_activities_lead ON public."LeadActivities" USING btree ("leadId");
+
+
+--
+-- Name: lead_activities_type_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_activities_type_created ON public."LeadActivities" USING btree (type, "createdAt");
 
 
 --
@@ -6684,6 +7913,13 @@ CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USI
 --
 
 CREATE INDEX lead_reminder_logs_lead_id_key_created_at ON public."LeadReminderLogs" USING btree ("leadId", key, "createdAt");
+
+
+--
+-- Name: lead_stages_pipeline_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_stages_pipeline_position ON public."LeadStages" USING btree ("pipelineId", "position");
 
 
 --
@@ -6817,6 +8053,13 @@ END));
 
 
 --
+-- Name: leads_pipeline_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX leads_pipeline_idx ON public."Leads" USING btree ("pipelineId");
+
+
+--
 -- Name: leads_polo_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6898,6 +8141,13 @@ CREATE INDEX messages_created_at ON public."Messages" USING btree ("createdAt");
 --
 
 CREATE INDEX messages_created_at_idx ON public."Messages" USING btree ("createdAt");
+
+
+--
+-- Name: messages_finance_billet; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX messages_finance_billet ON public."Messages" USING btree ("financeBilletId") WHERE ("financeBilletId" IS NOT NULL);
 
 
 --
@@ -7104,6 +8354,13 @@ CREATE UNIQUE INDEX polo_members_polo_id_user_id_role ON public."PoloMembers" US
 
 
 --
+-- Name: polos_siaa_code; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX polos_siaa_code ON public."Polos" USING btree ("siaaCode") WHERE ("siaaCode" IS NOT NULL);
+
+
+--
 -- Name: proposal_template_institutions_template_id_institution_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7143,6 +8400,13 @@ CREATE INDEX refresh_sessions_family ON public."RefreshSessions" USING btree (fa
 --
 
 CREATE INDEX refresh_sessions_user_id ON public."RefreshSessions" USING btree ("userId");
+
+
+--
+-- Name: reseller_invoices_slug_mes; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reseller_invoices_slug_mes ON public."ResellerInvoices" USING btree (slug, mes);
 
 
 --
@@ -7195,6 +8459,34 @@ CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("use
 
 
 --
+-- Name: site_stats_day_event_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btree (day, event, source);
+
+
+--
+-- Name: stage_automation_runs_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automation_runs_due_idx ON public."StageAutomationRuns" USING btree (status, "dueAt");
+
+
+--
+-- Name: stage_automation_runs_pending_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stage_automation_runs_pending_uq ON public."StageAutomationRuns" USING btree ("automationId", "leadId") WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: stage_automations_stage_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_automations_stage_idx ON public."StageAutomations" USING btree ("stageId", active);
+
+
+--
 -- Name: student_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7220,6 +8512,20 @@ CREATE UNIQUE INDEX students_rgm ON public."Students" USING btree (rgm);
 --
 
 CREATE INDEX ticket_events_ticket_created_idx ON public."TicketEvents" USING btree ("ticketId", "createdAt");
+
+
+--
+-- Name: ticket_notes_lead; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_lead ON public."TicketNotes" USING btree ("leadId");
+
+
+--
+-- Name: ticket_notes_ticket; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ticket_notes_ticket ON public."TicketNotes" USING btree ("ticketId", "createdAt");
 
 
 --
@@ -7530,6 +8836,230 @@ ALTER TABLE ONLY public."AiRules"
 
 ALTER TABLE ONLY public."AutomationTriggers"
     ADD CONSTRAINT "AutomationTriggers_flowId_fkey" FOREIGN KEY ("flowId") REFERENCES public."ChatFlows"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: BilletBatchEvents BilletBatchEvents_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchEvents"
+    ADD CONSTRAINT "BilletBatchEvents_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES public."BilletBatches"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletBatchEvents BilletBatchEvents_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchEvents"
+    ADD CONSTRAINT "BilletBatchEvents_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletBatchItems BilletBatchItems_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchItems"
+    ADD CONSTRAINT "BilletBatchItems_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES public."BilletBatches"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletBatchItems BilletBatchItems_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatchItems"
+    ADD CONSTRAINT "BilletBatchItems_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletBatches BilletBatches_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches"
+    ADD CONSTRAINT "BilletBatches_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletBatches BilletBatches_cycleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches"
+    ADD CONSTRAINT "BilletBatches_cycleId_fkey" FOREIGN KEY ("cycleId") REFERENCES public."BilletCycles"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletBatches BilletBatches_decidedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches"
+    ADD CONSTRAINT "BilletBatches_decidedBy_fkey" FOREIGN KEY ("decidedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletBatches BilletBatches_submittedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletBatches"
+    ADD CONSTRAINT "BilletBatches_submittedBy_fkey" FOREIGN KEY ("submittedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletCycles BilletCycles_channelBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_channelBy_fkey" FOREIGN KEY ("channelBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletCycles BilletCycles_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletCycles BilletCycles_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletCycles BilletCycles_selectedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_selectedBy_fkey" FOREIGN KEY ("selectedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletCycles BilletCycles_termSetBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCycles"
+    ADD CONSTRAINT "BilletCycles_termSetBy_fkey" FOREIGN KEY ("termSetBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletImports BilletImports_cycleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletImports"
+    ADD CONSTRAINT "BilletImports_cycleId_fkey" FOREIGN KEY ("cycleId") REFERENCES public."BilletCycles"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletImports BilletImports_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletImports"
+    ADD CONSTRAINT "BilletImports_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSenders BilletSenders_resumedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_resumedBy_fkey" FOREIGN KEY ("resumedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSenders BilletSenders_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSenders"
+    ADD CONSTRAINT "BilletSenders_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_batchId_fkey" FOREIGN KEY ("batchId") REFERENCES public."BilletBatches"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletSends BilletSends_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES public."Students"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSends BilletSends_tutorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_tutorId_fkey" FOREIGN KEY ("tutorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletSends BilletSends_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletSends"
+    ADD CONSTRAINT "BilletSends_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_chargedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_chargedBy_fkey" FOREIGN KEY ("chargedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_confirmedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_confirmedBy_fkey" FOREIGN KEY ("confirmedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_cycleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_cycleId_fkey" FOREIGN KEY ("cycleId") REFERENCES public."BilletCycles"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: Billets Billets_pdfReopenedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_pdfReopenedBy_fkey" FOREIGN KEY ("pdfReopenedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES public."Students"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -7885,6 +9415,14 @@ ALTER TABLE ONLY public."LeadReminderLogs"
 
 
 --
+-- Name: LeadStages LeadStages_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadStages"
+    ADD CONSTRAINT "LeadStages_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
 -- Name: LeadTags LeadTags_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7973,6 +9511,14 @@ ALTER TABLE ONLY public."Leads"
 
 
 --
+-- Name: Leads Leads_pipelineId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Leads"
+    ADD CONSTRAINT "Leads_pipelineId_fkey" FOREIGN KEY ("pipelineId") REFERENCES public."Pipelines"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Leads Leads_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8010,6 +9556,14 @@ ALTER TABLE ONLY public."MarketingSpends"
 
 ALTER TABLE ONLY public."Messages"
     ADD CONSTRAINT "Messages_contactId_fkey" FOREIGN KEY ("contactId") REFERENCES public."Contacts"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: Messages Messages_financeBilletId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Messages"
+    ADD CONSTRAINT "Messages_financeBilletId_fkey" FOREIGN KEY ("financeBilletId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -8349,6 +9903,38 @@ ALTER TABLE ONLY public."SendReleases"
 
 
 --
+-- Name: StageAutomationRuns StageAutomationRuns_automationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_automationId_fkey" FOREIGN KEY ("automationId") REFERENCES public."StageAutomations"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomationRuns StageAutomationRuns_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomationRuns"
+    ADD CONSTRAINT "StageAutomationRuns_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageAutomations StageAutomations_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: StageAutomations StageAutomations_stageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageAutomations"
+    ADD CONSTRAINT "StageAutomations_stageId_fkey" FOREIGN KEY ("stageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: StudentTokens StudentTokens_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8357,11 +9943,59 @@ ALTER TABLE ONLY public."StudentTokens"
 
 
 --
+-- Name: Students Students_financeOverrideBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Students"
+    ADD CONSTRAINT "Students_financeOverrideBy_fkey" FOREIGN KEY ("financeOverrideBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Students Students_whatsappOptInBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Students"
+    ADD CONSTRAINT "Students_whatsappOptInBy_fkey" FOREIGN KEY ("whatsappOptInBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: TemplateSubmissions TemplateSubmissions_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TemplateSubmissions"
+    ADD CONSTRAINT "TemplateSubmissions_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: TicketEvents TicketEvents_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."TicketEvents"
     ADD CONSTRAINT "TicketEvents_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: TicketNotes TicketNotes_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: TicketNotes TicketNotes_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: TicketNotes TicketNotes_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TicketNotes"
+    ADD CONSTRAINT "TicketNotes_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -8989,8 +10623,22 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000002-company-texts.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000003-staff-invites.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000401-reseller-billing.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270215000001-ticket-notes.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-billets.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000001-lead-fields-and-lists.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000002-billet-cycle-selection.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270216000003-billet-qr-sending.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270217000001-pipelines.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270218000001-stage-automations.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage-index.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-polo-fee-split.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

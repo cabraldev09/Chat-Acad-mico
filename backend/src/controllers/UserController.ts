@@ -5,6 +5,7 @@ import AppError from "../errors/AppError";
 import User from "../models/User";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { poloIdsOf } from "../middleware/scope";
+import { assertMayChangeAccount } from "../middleware/isResellerOwner";
 
 // the target is in no polo, or in one of mine
 export const sharesPoloOrNone = async (me: number, target: number): Promise<boolean> => {
@@ -70,8 +71,10 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   const { email, password, name, profile, role, queueIds, whatsappId, coordArea, phone } = req.body;
   // people are created by the administration only (there is no public sign-up)
   await assertMayManage(req, { role, profile });
+  await assertMayChangeAccount(Number(req.user.id), null, email);
 
-  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone });
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await CreateUserService({ email, password, name, profile, role, queueIds, whatsappId, coordArea, phone, actorEmail: actor?.email || "" });
 
   notify(user.email, staffWelcomeMail(user.name, ROLE_LABEL[String(role || "")] || "Equipe", user.email, `${frontBase()}/login`), "staff welcome");
 
@@ -105,8 +108,8 @@ export const update = async (
 ): Promise<Response> => {
   const { userId } = req.params;
   let userData = req.body;
+  const target = await User.findByPk(userId, { attributes: ["id", "profile", "role", "email"] });
   if (isManagerRole(roleOf(req.user))) {
-    const target = await User.findByPk(userId, { attributes: ["id", "profile", "role"] });
     await assertMayManage(req, { role: userData.role, profile: userData.profile }, target);
   } else {
     // a person editing their own profile (canEditUser lets nobody else through): only the name, the phone and the password.
@@ -121,7 +124,10 @@ export const update = async (
     if (!me || !(await me.checkPassword(String(req.body.currentPassword || "")))) throw new AppError("ERR_CURRENT_PASSWORD", 400);
   }
   if (userData && typeof userData === "object") delete userData.currentPassword;
-  const user = await UpdateUserService({ userData, userId });
+  // the owner of the resale (RESELLER_OWNER_EMAILS): their account is theirs to change, and their e-mail goes on no other account
+  await assertMayChangeAccount(Number(req.user.id), target, userData?.email);
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  const user = await UpdateUserService({ userData, userId, actorEmail: actor?.email || "" });
 
   const io = getIO();
   io.emit("user", {
@@ -139,9 +145,12 @@ export const remove = async (
   const { userId } = req.params;
 
   // the administration removes anyone; the coordination removes the team, never an administrator
-  await assertMayManage(req, {}, await User.findByPk(userId));
+  const target = await User.findByPk(userId);
+  await assertMayManage(req, {}, target);
+  await assertMayChangeAccount(Number(req.user.id), target);
 
-  await DeleteUserService(userId);
+  const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
+  await DeleteUserService(userId, actor?.email || "");
 
   const io = getIO();
   io.emit("user", {

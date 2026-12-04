@@ -125,6 +125,12 @@ ENV
   chmod 600 .env
 fi
 
+# the clients' area (ESP-017): the folders the compose mounts (with no client, they only exist)
+mkdir -p /opt/chat-academico-clientes/caddy /opt/chat-academico-clientes/painel/clientes /opt/chat-academico-clientes/painel/pedidos
+[ -f /opt/chat-academico-clientes/caddy/_vazio.caddy ] || echo "# clientes (deploy/tenants)" > /opt/chat-academico-clientes/caddy/_vazio.caddy
+chmod 755 /opt/chat-academico-clientes /opt/chat-academico-clientes/caddy; chmod 644 /opt/chat-academico-clientes/caddy/_vazio.caddy
+chown -R 1000:1000 /opt/chat-academico-clientes/painel; chmod 700 /opt/chat-academico-clientes/painel
+
 if [ -n "${IMAGE:-}" ]; then
   # imagem já montada pelo GitHub Actions: o servidor só baixa (poucos minutos em vez de montar tudo aqui)
   say "6/7 Baixando o sistema pronto e subindo"

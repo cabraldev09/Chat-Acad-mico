@@ -1,0 +1,147 @@
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+import { CompanyContext } from "../context/Company/CompanyContext";
+import Landing from "../pages/Site/Landing";
+import * as track from "../pages/Site/track";
+
+// the page talks to the API only through track.js: the visits, the clicks and the form are checked here without a network
+vi.mock("../pages/Site/track", () => ({ countVisit: vi.fn(), hit: vi.fn(), sendDemo: vi.fn(() => Promise.resolve({ data: { ok: true } })) }));
+
+const company = { name: "Chat Acadêmico", legalName: "Empresa Teste", supportPhone: "69999990000", supportEmail: "contato@exemplo.com" };
+
+const setMotion = (reduce) => {
+  window.matchMedia = (q) => ({ matches: reduce && /reduce/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+};
+
+const page = () => render(
+  <MemoryRouter initialEntries={["/site"]}>
+    <CompanyContext.Provider value={{ company, loaded: true, reload: () => Promise.resolve() }}>
+      <Landing />
+    </CompanyContext.Provider>
+  </MemoryRouter>
+);
+
+const activeStep = (c) => (c.querySelector('#como-funciona [aria-current="step"]') || {}).textContent || "";
+
+beforeEach(() => { setMotion(false); window.scrollTo = () => {}; Element.prototype.scrollTo = function scrollTo() {}; });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe("página pública de vendas (/site)", () => {
+  it("tem as seções na ordem da página nova", () => {
+    const { container } = page();
+    const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
+    expect(ids).toEqual(["inicio", "diferenciais", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "demonstracao", "perguntas", "comecar"]);
+    expect(container.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {
+    const { container } = page();
+    const dif = container.querySelector("#diferenciais");
+    const titles = [...dif.querySelectorAll("h3")].map((h) => h.textContent);
+    expect(titles).toHaveLength(4);
+    expect(titles[0]).toMatch(/proposta/i);
+    expect(titles[1]).toMatch(/fim do curso/i);
+    expect(titles[2]).toMatch(/taxa de matrícula/i);
+    expect(titles[3]).toMatch(/grade/i);
+    // the split goes to the consultant's own account (the polo has no account of its own in the system)
+    expect(dif.textContent).toMatch(/conta do consultor/i);
+    expect(dif.textContent).not.toMatch(/conta do polo/i);
+    expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
+    const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
+    expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);
+    expect(faq.some((q) => /quanto o aluno vai pagar/i.test(q))).toBe(true);
+  });
+
+  it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem a palavra riscada", () => {
+    const { container } = page();
+    const dif = container.querySelector("#diferenciais");
+    const scenes = [...dif.querySelectorAll(".sl-dif-vis")];
+    expect(scenes).toHaveLength(4);
+    scenes.forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
+    expect(dif.querySelector(".sl-strike").getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("o pedido de demonstração vai pelo formulário, com o aceite da privacidade, e a página conta a visita e o clique", async () => {
+    const { container } = page();
+    expect(track.countVisit).toHaveBeenCalled();
+    const form = container.querySelector("#demonstracao form");
+    const field = (name) => form.querySelector(`[name="${name}"]`);
+    // the field hidden from people (robots fill it) is out of sight and out of the keyboard
+    expect(field("website").closest("[aria-hidden='true']")).toBeTruthy();
+    expect(field("website").getAttribute("tabindex")).toBe("-1");
+    fireEvent.change(field("name"), { target: { value: "Ana Souza" } });
+    fireEvent.change(field("institution"), { target: { value: "Faculdade Exemplo" } });
+    fireEvent.change(field("phone"), { target: { value: "69 99999-0000" } });
+    // without the agreement it does not send
+    fireEvent.submit(form);
+    expect(track.sendDemo).not.toHaveBeenCalled();
+    expect(form.textContent).toMatch(/aceite a Política de Privacidade/);
+    expect(form.querySelector('a[href="/privacidade"]')).toBeTruthy();
+    fireEvent.click(field("consent"));
+    fireEvent.submit(form);
+    await waitFor(() => expect(container.querySelector("#demonstracao").textContent).toMatch(/Recebemos o seu pedido/));
+    expect(track.sendDemo).toHaveBeenCalledWith({ name: "Ana Souza", institution: "Faculdade Exemplo", phone: "69 99999-0000", email: "", message: "", consent: true, website: "" });
+    // a click on any "Solicitar demonstração" counts
+    fireEvent.click([...container.querySelectorAll("a")].find((a) => /Solicitar demonstração/.test(a.textContent)));
+    expect(track.hit).toHaveBeenCalledWith("demo_click");
+  });
+
+  it("os botões de demonstração levam ao contato da empresa, e há o caminho para quem já tem acesso", () => {
+    const { container } = page();
+    const demo = [...container.querySelectorAll("a")].filter((a) => /Solicitar demonstração/.test(a.textContent));
+    expect(demo.length).toBeGreaterThanOrEqual(3);
+    demo.forEach((a) => expect(a.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/5569999990000\?text=/));
+    expect([...container.querySelectorAll('a[href="/login"]')].some((a) => /Já tenho acesso/.test(a.textContent))).toBe(true);
+  });
+
+  it("não tem emoji, preço nem contagem regressiva", () => {
+    const { container } = page();
+    // what the person reads (the CSS in <style> is not text of the page)
+    const copy = container.cloneNode(true);
+    copy.querySelectorAll("style").forEach((s) => s.remove());
+    const text = copy.textContent;
+    // © ® ™ are typography, not emoji
+    expect(/(?![©®™])\p{Extended_Pictographic}/u.test(text)).toBe(false);
+    expect(text).not.toMatch(/R\$\s?\d/);
+    expect(text).not.toMatch(/\b\d{1,2}:\d{2}:\d{2}\b|termina em|últimas horas|contagem regressiva/i);
+  });
+
+  it("os passos de Como funciona avançam sozinhos, e o mouse leva a barra até o passo", () => {
+    vi.useFakeTimers();
+    const { container } = page();
+    expect(activeStep(container)).toMatch(/Conecte seus canais/);
+    act(() => { vi.advanceTimersByTime(6000); });
+    expect(activeStep(container)).toMatch(/Ensine a assistente/);
+    const last = [...container.querySelectorAll("#como-funciona button")].find((b) => /Acompanhe e melhore/.test(b.textContent));
+    fireEvent.mouseEnter(last);
+    expect(activeStep(container)).toMatch(/Acompanhe e melhore/);
+  });
+
+  it("os blocos que aparecem ao rolar não ficam escondidos quando a empresa chega depois (primeira visita, sem cache)", () => {
+    const tree = (value) => (
+      <MemoryRouter initialEntries={["/site"]}>
+        <CompanyContext.Provider value={value}><Landing /></CompanyContext.Provider>
+      </MemoryRouter>
+    );
+    const { container, rerender } = render(tree({ company: {}, loaded: false, reload: () => Promise.resolve() }));
+    expect(container.querySelectorAll(".sl-rv")).toHaveLength(0);
+    rerender(tree({ company, loaded: true, reload: () => Promise.resolve() }));
+    return new Promise((done) => setTimeout(done, 0)).then(() => {
+      const blocks = [...container.querySelectorAll(".sl-rv")];
+      expect(blocks.length).toBeGreaterThan(10);
+      expect(blocks.filter((b) => !b.classList.contains("in"))).toHaveLength(0);
+    });
+  });
+
+  it("com movimento reduzido nada anda sozinho e a página avisa o CSS", () => {
+    setMotion(true);
+    vi.useFakeTimers();
+    const { container } = page();
+    expect(container.querySelector("main").classList.contains("sl-still")).toBe(true);
+    act(() => { vi.advanceTimersByTime(30000); });
+    expect(activeStep(container)).toMatch(/Conecte seus canais/);
+  });
+});

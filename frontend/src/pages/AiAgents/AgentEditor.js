@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import {
   Dialog, DialogContent, DialogActions, Button, Tabs, Tab, TextField, MenuItem, FormControlLabel, Switch,
@@ -10,6 +10,8 @@ import IconAction from "../../components/IconAction";
 import useIntro from "./useIntro";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 import FunctionsTab from "./FunctionsTab";
 import HistoryDialog from "./HistoryDialog";
 
@@ -47,6 +49,9 @@ const blank = () => ({
 // The settings of one agent: how it talks and when it answers, what it finds out about the person, and the flows it can start. What it KNOWS, what it
 // still cannot answer, tests and numbers live in the Central of the agent.
 const AgentEditor = ({ open, agent, initialTab = 0, onClose, onSaved }) => {
+  // the agent's own AI key is the administrator's alone (the server refuses it to the coordination too)
+  const { user } = useContext(AuthContext) || {};
+  const canSetKey = isStrictAdmin(user);
   const classes = useStyles();
   const [tab, setTab] = useState(0);
   const [advanced, setAdvanced] = useState(false);
@@ -209,12 +214,12 @@ const AgentEditor = ({ open, agent, initialTab = 0, onClose, onSaved }) => {
 
             <div className={classes.section}>Modelo de IA</div>
             <div className={classes.grid}>
-              <TextField select variant="outlined" margin="dense" label="Provedor" value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value, model: MODELS[e.target.value] })}>
+              <TextField select variant="outlined" margin="dense" label="Provedor" disabled={!canSetKey && !!(agent && agent.apiKey)} helperText={!canSetKey && agent && agent.apiKey ? "Este agente usa a chave própria do administrador: só ele troca o provedor." : undefined} value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value, model: MODELS[e.target.value] })}>
                 <MenuItem value="anthropic">Anthropic (Claude)</MenuItem>
                 <MenuItem value="openai">OpenAI (GPT)</MenuItem>
               </TextField>
               <TextField variant="outlined" margin="dense" label="Modelo" required value={v.model} onChange={(e) => set("model", e.target.value)} helperText={v.provider === "openai" ? "Modelo pequeno gasta menos. Sugestão: gpt-4o-mini. O nome precisa existir na sua conta da OpenAI." : "Modelo pequeno gasta menos. Sugestão: claude-haiku-5-5."} />
-              <TextField variant="outlined" margin="dense" type="password" label="Chave de IA própria (opcional)" value={v.apiKey || ""} onChange={(e) => set("apiKey", e.target.value)} helperText={v.apiKey ? "Esta chave vale só para este agente. Se trocou de provedor, use uma chave do provedor novo ou apague esta." : "Se ficar vazio, usa a chave de IA geral."} />
+              <TextField variant="outlined" margin="dense" type="password" label="Chave de IA própria (opcional)" disabled={!canSetKey} value={v.apiKey || ""} onChange={(e) => set("apiKey", e.target.value)} helperText={!canSetKey ? "Só o administrador põe ou troca a chave própria do agente." : v.apiKey ? "Esta chave vale só para este agente. Se trocou de provedor, use uma chave do provedor novo ou apague esta." : "Se ficar vazio, usa a chave de IA geral."} />
               {agent && agent.id && (
                 <Button variant="outlined" size="small" disabled={pinging} onClick={async () => { setPinging(true); try { const { data } = await api.post(`/ai-agents/${agent.id}/ping`); toast.success(`Conexão ok: ${data.model} respondeu em ${(data.ms / 1000).toFixed(1)} s.`); } catch (err) { toastError(err); } setPinging(false); }}>{pinging ? "Testando..." : "Testar conexão (usa o que está salvo)"}</Button>
               )}

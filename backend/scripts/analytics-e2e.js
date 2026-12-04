@@ -1620,6 +1620,38 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       ex(await http.post("/students", { rgm: "F3NEW1", name: "Aluno de fora", poloId: Number(pB) }, as(cA)), "create a student in polo B");
       assert((await http.post("/students", { rgm: "F3NEW2", name: "Aluno do A", poloId: Number(pA) }, as(cA))).status === 201, "coordination A cannot create a student in its polo");
       assert((await http.get("/students", as(tutor))).status === 200 && (await http.get("/students", as(joao))).status === 403, "tutor/consultant regression");
+      // N-2 (LGPD): a RGM or e-mail of a student the coordination does not see gets the generic words of the import preview, never
+      // "Já existe um aluno com este RGM/e-mail"; one it sees keeps the precise 409; the administration is unchanged
+      {
+        const rgmOf = id => sql(`SELECT rgm FROM Students WHERE id=${id}`), mailOf = id => sql(`SELECT email FROM Students WHERE id=${id}`);
+        const outside = "Fora dos seus polos: só a administração altera este aluno";
+        for (const id of [stB, stN]) {
+          for (const body of [{ rgm: rgmOf(id), name: "Sondagem" }, { rgm: `N2X${id}`, name: "Sondagem", email: mailOf(id) }, { rgm: ` ${rgmOf(id)} `, name: "Sondagem", email: mailOf(id).toUpperCase() }]) {
+            const r = await http.post("/students", { ...body, poloId: Number(pA) }, as(cA));
+            assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+          }
+        }
+        const pe = await http.put(`/students/${stA}`, { email: mailOf(stB) }, as(cA));
+        assert(pe.status === 403 && pe.data.error === outside, `N-2 PUT e-mail of polo B: ${pe.status} ${JSON.stringify(pe.data)}`);
+        assert(sql(`SELECT email FROM Students WHERE id=${stA}`) === "stuf3a@exemplo.com", "N-2: the e-mail changed");
+        const own = await http.post("/students", { rgm: rgmOf(stA), name: "Repetido", poloId: Number(pA) }, as(cA));
+        assert(own.status === 409 && /Já existe um aluno com este RGM/.test(own.data.error), `N-2 own polo keeps the 409: ${own.status} ${JSON.stringify(own.data)}`);
+        const adm = await http.post("/students", { rgm: rgmOf(stB), name: "Repetido" }, as(admin));
+        assert(adm.status === 409 && /Já existe um aluno com este RGM/.test(adm.data.error), `N-2 administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name='Sondagem'`) === "0", "N-2: a probe created a student");
+        // the tutor sees only the students it follows: a RGM or e-mail of any other student gets the same generic words
+        const mine = await http.post("/students", { rgm: `N2T${stA}`, name: "Aluno do Tutor N2", email: `n2t${stA}@exemplo.com` }, as(tutor));
+        assert(mine.status === 201, `N-2 tutor creates its student: ${mine.status} ${JSON.stringify(mine.data)}`);
+        for (const body of [{ rgm: rgmOf(stA), name: "Sondagem" }, { rgm: `N2Y${stB}`, name: "Sondagem", email: mailOf(stB) }, { rgm: ` ${rgmOf(stN)} `, name: "Sondagem" }]) {
+          const r = await http.post("/students", body, as(tutor));
+          assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        const tOwn = await http.post("/students", { rgm: `N2T${stA}`, name: "Repetido" }, as(tutor));
+        assert(tOwn.status === 409 && /Já existe um aluno com este RGM/.test(tOwn.data.error), `N-2 tutor, its own student keeps the 409: ${tOwn.status} ${JSON.stringify(tOwn.data)}`);
+        const tPut = await http.put(`/students/${mine.data.id}`, { email: mailOf(stA) }, as(tutor));
+        assert(tPut.status === 403 && tPut.data.error === outside && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name IN ('Sondagem', 'Repetido')`) === "0", "N-2: a probe of the tutor created a student");
+      }
 
       // ---- connections
       const mkConn = (name, owner) => Number(sql(`INSERT INTO Whatsapps (name, status, channel, ownerId, qrcode, isDefault, createdAt, updatedAt) VALUES ('${name}', 'QRCODE', 'whatsapp', ${owner || "NULL"}, 'QR-SEGREDO-${name.replace(/\W/g, "")}', false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
@@ -1673,6 +1705,66 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(forAdmin.seen.some(([, p]) => JSON.stringify(p).includes("QR-SEGREDO")), "the administration stopped getting the QR Code");
       assert(forJoao.seen.some(([, p]) => (p.whatsapp || {}).id === wJ && JSON.stringify(p).includes("QR-SEGREDO")) && !idsOf(forJoao).includes(wG), "the owner's events changed");
       [forA, forNone, forAdmin, forJoao].forEach(x => x.socket.close());
+    });
+    await test("the coordination hands a student (portal, ambientação, enrollment) only to a tutor of the team of its polos and moves it only among its polos; the administration has no limit", async () => {
+      const mkP = code => sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('${code}', 'Polo ${code}', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      // polo A and A2 of the coordination (A2 still with no tutor: it lists every tutor as "outside"), polo B of someone else
+      const gA = mkP("G36A"), gA2 = mkP("G36C"), gB = mkP("G36B");
+      const cG = await mkUser("Coordenação G36", "coord-g36@x.com", "coordenacao");
+      const tA = await mkUser("Tutora G36 A", "tutora-g36a@x.com", "tutor");
+      await mkUser("Tutor G36 B", "tutor-g36b@x.com", "tutor");
+      const [idC, idTA, idTB] = ["coord-g36@x.com", "tutora-g36a@x.com", "tutor-g36b@x.com"].map(userId);
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${gA}, ${idC}, 'coordenacao', NOW(), NOW()), (${gA2}, ${idC}, 'coordenacao', NOW(), NOW()), (${gA}, ${idTA}, 'tutoria', NOW(), NOW()), (${gB}, ${idTB}, 'tutoria', NOW(), NOW())`);
+      const inQueueOf = (polo, user) => sql(`SELECT COUNT(*) FROM UserQueues uq JOIN Queues q ON q.id = uq.queueId WHERE q.poloId = ${polo} AND q.role = 'tutoria' AND uq.userId = ${user}`);
+
+      // T-2: Alunos do portal
+      const stu = sql(`INSERT INTO Students (rgm, name, email, poloId, createdAt, updatedAt) VALUES ('G36S1', 'Aluna G36', 'g36s1@exemplo.com', ${gA}, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const respOf = () => sql(`SELECT COALESCE(responsibleUserId, 0) FROM Students WHERE id = ${stu}`);
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTB }, as(cG))).status === 403 && respOf() === "0", "the coordination handed a portal student to a tutor of another polo");
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTA }, as(cG))).status === 200 && respOf() === String(idTA), "the coordination could not hand it to a tutor of its team");
+      assert((await http.post("/students", { rgm: "G36S2", name: "Aluno G36 Dois", poloId: Number(gA), responsibleUserId: idTB }, as(cG))).status === 403, "the coordination created a portal student of a tutor of another polo");
+      assert(sql(`SELECT COUNT(*) FROM Students WHERE rgm = 'G36S2'`) === "0", "a refused student was created");
+      assert((await http.post("/students", { rgm: "G36S3", name: "Aluno G36 Tres", poloId: Number(gA), responsibleUserId: idTA }, as(cG))).status === 201, "the coordination could not create a student of a tutor of its team");
+      assert((await http.put(`/students/${stu}`, { responsibleUserId: idTB }, as(admin))).status === 200 && respOf() === String(idTB), "the administration lost the free choice");
+
+      // T-4: Ambientação (PUT /leads/:id/onboarding)
+      const l1 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluna Ambientacao G36', ${gA}, 'CRM', ${stageWon.id}, false, NOW(), 'pending', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead1 = () => sql(`SELECT CONCAT(poloId, '|', COALESCE(onboardingTutorId, 0)) FROM Leads WHERE id = ${l1}`);
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(cG))).status === 403 && lead1() === `${gA}|0`, "the coordination moved its student to another polo");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gA2), tutorId: idTB }, as(cG))).status === 403 && lead1() === `${gA}|0`, "the coordination handed its student to a tutor of no team of its polos");
+      assert(inQueueOf(gA2, idTB) === "0", "a refused tutor joined the tutoring queue of the polo");
+      assert((await http.put(`/leads/${l1}/onboarding`, { tutorId: idTA }, as(cG))).status === 200 && lead1() === `${gA}|${idTA}`, "the coordination could not choose a tutor of its team");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(tA))).status === 403 && lead1() === `${gA}|${idTA}`, "the tutor moved the student to a polo that is not hers");
+      assert((await http.put(`/leads/${l1}/onboarding`, { poloId: Number(gB) }, as(admin))).status === 200 && lead1().startsWith(`${gB}|`), "the administration could not move the student");
+
+      // ③ Matrícula (POST /leads/:id/enroll, here another enrollment of an enrolled student: this environment has no WhatsApp channel)
+      const l2 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, enrolledAt, onboardingStatus, createdAt, updatedAt) VALUES ('Aluno Matricula G36', ${gA}, 'CRM', ${stageWon.id}, false, NOW(), 'done', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const extra = () => sql(`SELECT COUNT(*) FROM LeadEnrollments WHERE leadId = ${l2}`);
+      const enroll = (who, body) => http.post(`/leads/${l2}/enroll`, { rgm: nextRgm(), additional: true, fee: "exempt", ...body }, as(who));
+      assert((await enroll(cG, { poloId: Number(gB) })).status === 403 && extra() === "0", "the coordination enrolled into another polo");
+      assert((await enroll(cG, { poloId: Number(gA2), tutorId: idTB })).status === 403 && extra() === "0", "the coordination enrolled with a tutor of no team of its polos");
+      assert(inQueueOf(gA2, idTB) === "0", "the coordination put a tutor of another polo into the tutoring queue of its polo");
+      const ok = await enroll(cG, { poloId: Number(gA), tutorId: idTA });
+      assert(ok.status === 200 && extra() === "1", `the coordination could not enroll into its polo with a tutor of its team: ${ok.status} ${JSON.stringify(ok.data).slice(0, 200)}`);
+      // the administration keeps the automatic entry of a tutor of another polo into the polo's tutoring
+      const byAdmin = await enroll(admin, { poloId: Number(gA2), tutorId: idTB });
+      assert(byAdmin.status === 200 && extra() === "2" && inQueueOf(gA2, idTB) === "1", `administration: ${byAdmin.status} ${JSON.stringify(byAdmin.data).slice(0, 200)}`);
+      // N-2: a RGM of a person of another polo (or of none) is refused to the coordination with generic words, never "Já existe um
+      // aluno"; one of its polos keeps the precise words; the administration is unchanged; no probe creates an enrollment or a student
+      const outRgm = nextRgm();
+      const inB = await enroll(admin, { rgm: outRgm, poloId: Number(gB), tutorId: idTB });
+      assert(inB.status === 200 && extra() === "3", `administration into B: ${inB.status} ${JSON.stringify(inB.data).slice(0, 200)}`);
+      sql(`INSERT INTO Students (rgm, name, poloId, createdAt, updatedAt) VALUES ('G36NOPOLO', 'Aluno Sem Polo G36', NULL, NOW(), NOW())`);
+      const studentsBefore = sql(`SELECT COUNT(*) FROM Students`);
+      for (const rgm of [outRgm, "G36NOPOLO"]) {
+        const r = await enroll(cG, { rgm, poloId: Number(gA), tutorId: idTA });
+        assert(r.status === 409 && r.data.error === "RGM indisponível: fale com a administração", `N-2 enroll ${rgm}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const own = await enroll(cG, { rgm: "G36S1", poloId: Number(gA), tutorId: idTA });
+      assert(own.status === 409 && own.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, its polo keeps the precise words: ${own.status} ${JSON.stringify(own.data)}`);
+      const adm = await enroll(admin, { rgm: outRgm, poloId: Number(gA) });
+      assert(adm.status === 409 && adm.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+      assert(extra() === "3" && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "N-2: a probe created an enrollment or a student");
     });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
@@ -1738,6 +1830,30 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         bad.append("file", Buffer.from("não é zip"), { filename: "catalogo.zip" });
         const refused = await http.post("/catalog/import?dryRun=1", bad, { headers: { ...bad.getHeaders(), Authorization: `Bearer ${admin}` } });
         assert(refused.status === 400 && refused.data.error === "ERR_CATALOG_INVALID", `invalid file ${refused.status} ${JSON.stringify(refused.data)}`);
+        // R-3: a forged catalog never creates the e-mail of the system (an administrator would point the reset links to a server of its own)
+        const mailKeys = ["mail_host", "mail_port", "mail_provider", "mail_forward_to"];
+        const savedMail = sql(`SELECT key || '=' || value FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")}) ORDER BY key`);
+        sql(`DELETE FROM Settings WHERE key IN (${mailKeys.map(k => `'${k}'`).join(", ")})`);
+        try {
+          const forged = await JSZip.loadAsync(Buffer.from(exp.data));
+          const c = JSON.parse(await forged.file("catalog.json").async("string"));
+          c.tables.Settings = [...c.tables.Settings, ...mailKeys.map(k => ({ key: k, value: k === "mail_port" ? "2525" : "smtp.atacante.example" })), { key: "catalogo_e2e_marca", value: "ok" }];
+          c.counts.Settings = c.tables.Settings.length;
+          forged.file("catalog.json", JSON.stringify(c));
+          const body = await forged.generateAsync({ type: "nodebuffer" });
+          const form = new FormData();
+          form.append("file", body, { filename: "catalogo.zip", contentType: "application/zip" });
+          const r = await http.post("/catalog/import", form, { headers: { ...form.getHeaders(), Authorization: `Bearer ${admin}` }, maxBodyLength: Infinity });
+          assert(r.status === 200 && r.data.dryRun === false, `forged import ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+          assert(sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%'`) === sql(`SELECT COUNT(*) FROM Settings WHERE key LIKE 'mail%' AND key NOT IN (${mailKeys.map(k => `'${k}'`).join(", ")})`), "the catalog created an e-mail setting");
+          assert(sql(`SELECT value FROM Settings WHERE key = 'catalogo_e2e_marca'`) === "ok", "the control setting of the forged catalog was not created");
+        } finally {
+          sql(`DELETE FROM Settings WHERE key IN ('catalogo_e2e_marca', ${mailKeys.map(k => `'${k}'`).join(", ")})`);
+          savedMail.split("\n").filter(Boolean).forEach(kv => {
+            const [k, ...v] = kv.split("=");
+            sql(`INSERT INTO Settings (key, value, createdAt, updatedAt) VALUES ('${k}', '${v.join("=").replace(/'/g, "''")}', NOW(), NOW())`);
+          });
+        }
       } finally {
         fs.rmSync(path.join(gradeDir, gradeFile), { force: true });
         sql(`DELETE FROM Settings WHERE key IN ('ai_openai_key', 'mail_pass', 'efi_client_secret')`);
@@ -2031,6 +2147,45 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s1.id} AND automationKey LIKE 'risk-score:%'`)) === 1, "the round duplicated the open task of S1");
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId = ${s3.id} AND automationKey LIKE 'risk-score:%'`)) === 0, "a task without a tutor");
       assert(/^\d{4}-\d{2}-\d{2}$/.test(sql(`SELECT value FROM Settings WHERE key = 'risk_auto_task_last_run'`)), "the day of the round was not saved");
+    });
+    await test("win-loss by column: in, moved on, lost and the median time per column match the history counted by hand; each number opens its leads; management only", async () => {
+      const wl = await http.post("/users", { name: "Consultor WL", email: "wl@x.com", password: "senha123", role: "consultor", profile: "user", queueIds: [queueId] }, as(admin));
+      assert(wl.status === 200, `user ${wl.status}`);
+      const wlId = userId("wl@x.com");
+      const wlTok = (await http.post("/auth/login", { email: "wl@x.com", password: "senha123" })).data.token;
+      const [o1, o2, o3] = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 3`).split("\n").map(Number);
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      const lost = Number(sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`));
+      const mk = (name, phone, stage, created) => Number(sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('${name}', '${phone}', 'WhatsApp', ${stage}, ${wlId}, false, '${created} 12:00:00+00', NOW()) RETURNING id`).split("\n")[0]);
+      const move = (lead, from, to, at) => sql(`INSERT INTO LeadActivities (leadId, type, body, meta, createdAt, updatedAt) VALUES (${lead}, 'stage', 'x', '{"from":${from},"to":${to}}', '${at} 12:00:00+00', NOW())`);
+      // A: created in May in the 1st column, moved to the 2nd (2 days) and to the 3rd (6 days)
+      const a = mk("WL A", "5569990001", o3, "2025-05-02"); move(a, o1, o2, "2025-05-04"); move(a, o2, o3, "2025-05-10");
+      // B: created in May, lost from the 1st column after 2 days
+      const b = mk("WL B", "5569990002", lost, "2025-05-03"); move(b, o1, lost, "2025-05-05");
+      // C: created in April, moved on in May (16 days in the 1st column, 2 in the 2nd) and enrolled
+      const c = mk("WL C", "5569990003", won, "2025-04-20"); move(c, o1, o2, "2025-05-06"); move(c, o2, won, "2025-05-08");
+      // D: created in May, never moved
+      mk("WL D", "5569990004", o1, "2025-05-07");
+      const q = { params: { range: "custom", from: "2025-05-01", to: "2025-05-31", userId: wlId } };
+      assert((await http.get("/analytics/win-loss", { ...q, ...as(wlTok) })).status === 403, "a consultant read the win-loss of the team");
+      const r = await http.get("/analytics/win-loss", { ...q, ...as(admin) });
+      assert(r.status === 200, `win-loss ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+      const col = id => r.data.stages.find(s => s.stageId === id) || {};
+      const c1 = col(o1), c2 = col(o2), c3 = col(o3);
+      assert(c1.now === 1 && c1.entered === 3 && c1.advanced === 2 && c1.lost === 1 && c1.advanceRate === 67 && c1.medianDays === 2, `1st column ${JSON.stringify(c1)}`);
+      assert(c2.now === 0 && c2.entered === 2 && c2.advanced === 2 && c2.lost === 0 && c2.medianDays === 4, `2nd column ${JSON.stringify(c2)}`);
+      assert(c3.now === 1 && c3.entered === 1 && c3.advanced === 0, `3rd column ${JSON.stringify(c3)}`);
+      assert(r.data.totals.created === 3 && r.data.totals.enrolled === 1 && r.data.totals.lost === 1, `totals ${JSON.stringify(r.data.totals)}`);
+      const names = async (stageId, kind) => (await http.get("/analytics/win-loss/leads", { params: { ...q.params, stageId, kind }, ...as(admin) })).data.map(l => l.name).sort().join(",");
+      assert(await names(o1, "lost") === "WL B", "the lost of the 1st column");
+      assert(await names(o1, "entered") === "WL A,WL B,WL D", `entered the 1st column: ${await names(o1, "entered")}`);
+      assert(await names(o1, "advanced") === "WL A,WL C", "moved on from the 1st column");
+      assert(await names(o1, "now") === "WL D", "in the 1st column now");
+      assert((await http.get("/analytics/win-loss/leads", { params: { ...q.params, stageId: o1, kind: "everything" }, ...as(admin) })).status === 400, "an unknown list was accepted");
+      // the blocks of the Painel do CRM a person hides are kept with the person, cleaned
+      const pref = await http.put("/me/preferences", { panelHidden: ["acao", "BAD KEY!", "equipe", "acao"] }, as(wlTok));
+      assert(JSON.stringify(pref.data.panelHidden) === JSON.stringify(["acao", "equipe"]), `hidden blocks ${JSON.stringify(pref.data.panelHidden)}`);
+      assert(JSON.stringify((await http.get("/me/preferences", as(wlTok))).data.panelHidden) === JSON.stringify(["acao", "equipe"]), "hidden blocks not kept");
     });
     await test("o que o polo pode vender: com cursos marcados a proposta de outro curso é recusada (e avisada antes), sem nada marcado vale tudo", async () => {
       const pR = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('OFR', 'Polo Oferta Restrito', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);

@@ -1,5 +1,8 @@
 require("../bootstrap");
 
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { sqlShape } = require("../helpers/Redact");
+
 // PostgreSQL only (the server, Supabase and the tests). Several parts depend on it (advisory locks, RETURNING, the retention SQL).
 //   DB_DIALECT=postgres                                (optional; anything else stops the API at start)
 //   DATABASE_URL=postgresql://user:pass@host:5432/db   (optional, wins over DB_*)
@@ -73,13 +76,13 @@ module.exports = {
     idle: 10000,
     acquire: 30000
   },
-  // queries slower than SLOW_QUERY_MS (default 400) are written to the log with the time they took
+  // queries slower than SLOW_QUERY_MS (default 400) are written to the log with the time they took, without their values (phones, names, CPF)
   benchmark: true,
   logging: (sql: string, ms?: number) => {
     const limit = Number(process.env.SLOW_QUERY_MS || 400);
     if (typeof ms === "number" && ms >= limit) {
       // eslint-disable-next-line no-console
-      console.warn(`[slow-query] ${Math.round(ms)}ms ${String(sql).replace(/\s+/g, " ").slice(0, 300)}`);
+      console.warn(`[slow-query] ${Math.round(ms)}ms ${sqlShape(sql)}`);
     }
   }
 };

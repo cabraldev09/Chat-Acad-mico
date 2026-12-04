@@ -23,7 +23,9 @@ const connect = async (): Promise<any> => {
     user: cfg.username,
     password: cfg.password,
     database: cfg.database,
-    ssl: cfg.dialectOptions?.ssl || undefined
+    ssl: cfg.dialectOptions?.ssl || undefined,
+    // an idle connection is not dropped by a NAT or the pooler: losing it would release the lock
+    keepAlive: true
   });
   await client.connect();
   return client;
@@ -47,7 +49,10 @@ export const whenLeader = (start: () => void): void => {
         client.on("error", (err: Error) => logger.error(`Leader lock connection lost: ${err.message}`));
         client.on("end", () => {
           logger.error("Leader lock connection ended, exiting so the supervisor restarts us cleanly");
-          process.exit(1);
+          // the normal shutdown (SIGTERM): the WhatsApp browsers are closed first, so no session is left corrupted; if it does not end in
+          // time, the process leaves anyway
+          setTimeout(() => process.exit(1), 58000).unref();
+          process.kill(process.pid, "SIGTERM");
         });
         start();
         return;

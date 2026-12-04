@@ -423,6 +423,21 @@ const EnrollmentForm = () => {
             <span>{view.consentText} <a href="/privacidade" target="_blank" rel="noopener noreferrer" style={{ color: BLUE }}>Política de privacidade</a>.</span>
           </label>
         </section>
+        {view.financeConsent && (
+          <section className={classes.card}>
+            <div className={classes.cardHead}>
+              <span className={`${classes.step} ${view.financeConsent.given ? classes.stepDone : ""}`}>{view.financeConsent.given ? <Check size={15} /> : <ShieldCheck size={15} />}</span>
+              <div>
+                <h2 className={classes.cardTitle}>Boletos e avisos financeiros</h2>
+                <p className={classes.cardSub}>Por WhatsApp e e-mail</p>
+              </div>
+            </div>
+            <label className={classes.consent}>
+              <input type="checkbox" className={classes.check} checked={!!view.financeConsent.given} onChange={(e) => { const on = e.target.checked; flush({ financeConsent: on }); }} aria-label="Aceite de boletos e avisos financeiros" />
+              <span>{view.financeConsent.text}</span>
+            </label>
+          </section>
+        )}
       </main>
       <footer className={classes.footer}>
         <div className={classes.footerIn}>

@@ -5,6 +5,7 @@ import React from "react";
 import {
   Alarm as PhAlarm,
   Archive as PhArchive,
+  At as PhAt,
   ArrowBendUpLeft as PhArrowBendUpLeft,
   ArrowCounterClockwise as PhArrowCounterClockwise,
   ArrowDown as PhArrowDown,
@@ -27,6 +28,7 @@ import {
   Briefcase as PhBriefcase,
   Bug as PhBug,
   Buildings as PhBuildings,
+  Storefront as PhStorefront,
   Calculator as PhCalculator,
   Calendar as PhCalendar,
   CalendarBlank as PhCalendarBlank,
@@ -250,6 +252,7 @@ export const Bot = /*#__PURE__*/ make(PhRobot, "Bot", "duotone");
 export const Briefcase = /*#__PURE__*/ make(PhBriefcase, "Briefcase", "duotone");
 export const Bug = /*#__PURE__*/ make(PhBug, "Bug", "duotone");
 export const Building2 = /*#__PURE__*/ make(PhBuildings, "Building2", "duotone");
+export const Store = /*#__PURE__*/ make(PhStorefront, "Store", "duotone");
 export const Calculator = /*#__PURE__*/ make(PhCalculator, "Calculator", "duotone");
 export const Calendar = /*#__PURE__*/ make(PhCalendar, "Calendar", "duotone");
 export const CalendarCheck2 = /*#__PURE__*/ make(PhCalendarCheck, "CalendarCheck2", "duotone");
@@ -402,6 +405,7 @@ export const Square = /*#__PURE__*/ make(PhSquare, "Square", "regular");
 export const Star = /*#__PURE__*/ make(PhStar, "Star", "duotone");
 export const Sticker = /*#__PURE__*/ make(PhSticker, "Sticker", "duotone");
 export const StickyNote = /*#__PURE__*/ make(PhNote, "StickyNote", "duotone");
+export const AtSign = /*#__PURE__*/ make(PhAt, "AtSign", "duotone");
 export const Sun = /*#__PURE__*/ make(PhSun, "Sun", "duotone");
 export const Table2 = /*#__PURE__*/ make(PhTable, "Table2", "duotone");
 export const Tag = /*#__PURE__*/ make(PhTag, "Tag", "duotone");

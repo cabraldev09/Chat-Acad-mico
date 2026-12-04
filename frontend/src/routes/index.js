@@ -50,6 +50,7 @@ const Webhooks = lazy(() => import("../pages/Webhooks/"));
 const Reports = lazy(() => import("../pages/Reports/"));
 const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
+const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
@@ -57,8 +58,11 @@ const CrmBoard = lazy(() => import("../pages/CRM/Board"));
 const CrmPanel = lazy(() => import("../pages/CRM/Panel"));
 const CrmResults = lazy(() => import("../pages/CRM/Results"));
 const CrmTasks = lazy(() => import("../pages/CRM/Tasks"));
+const CrmAutomations = lazy(() => import("../pages/CRM/Automations"));
+const CrmDuplicates = lazy(() => import("../pages/CRM/Duplicates"));
 const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
+const Billets = lazy(() => import("../pages/Billets"));
 const Goals = lazy(() => import("../pages/Goals"));
 const PoloGoals = lazy(() => import("../pages/PoloGoals"));
 const Retention = lazy(() => import("../pages/Retention"));
@@ -124,7 +128,8 @@ const warmUp = () => {
 const Home = () => {
   const { user } = useContext(AuthContext);
   const { company, loaded } = useCompany();
-  if (!loaded) return null;
+  // a company already configured (the copy saved in this browser) goes straight to the conversations, without waiting for the server
+  if (!loaded && !company.configured) return null;
   return <Redirect to={!company.configured && isStrictAdmin(user) ? "/implantacao" : "/tickets"} />;
 };
 
@@ -164,6 +169,8 @@ const Routes = () => {
                 <Route exact path="/contacts" component={Contacts} isPrivate />
                 <Route exact path="/users" component={Users} isPrivate managerOnly />
                 <Route exact path="/polos" component={Polos} isPrivate managerOnly />
+                {/* the area answers 404 when off and 403 to who does not read it (the approver may not be a manager) */}
+                <Route exact path="/boletos" component={Billets} isPrivate />
                 <Route exact path="/ambientacao" component={Onboarding} isPrivate />
                 <Route exact path="/meus-alunos" component={Tutoria} isPrivate academicOnly />
                 <Route exact path="/quickAnswers" component={QuickAnswers} isPrivate />
@@ -189,11 +196,14 @@ const Routes = () => {
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
+                <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />
                 <Route exact path="/crm/matriculas" component={Enrollments} isPrivate managerOnly />
                 <Route exact path="/crm" component={CrmBoard} isPrivate />
                 <Route exact path="/crm/painel" component={CrmPanel} isPrivate />
                 <Route exact path="/crm/tarefas" component={CrmTasks} isPrivate />
+                <Route exact path="/crm/automatizar" component={CrmAutomations} isPrivate managerOnly />
+                <Route exact path="/crm/duplicados" component={CrmDuplicates} isPrivate />
                 {/* Recuperação left the screens (the enrollments to confirm stay in the funnel and in Tarefas): the old address goes to the funnel */}
                 <Route exact path="/crm/recuperacao" component={() => <Redirect to="/crm" />} isPrivate />
                 <Route exact path="/crm/propostas" component={CrmProposals} isPrivate salesOnly />

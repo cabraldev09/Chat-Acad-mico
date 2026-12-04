@@ -1,4 +1,5 @@
 import Whatsapp from "../../models/Whatsapp";
+import { assertApproverAccount, isApproverEmail } from "../BilletServices/Settings";
 import { MIN_PASSWORD } from "../../helpers/Passwords";
 import { joinRelationshipQueue, leaveRelationshipQueue } from "../RelationshipServices/Relationship";
 import * as Yup from "yup";
@@ -29,6 +30,8 @@ interface UserData {
 interface Request {
   userData: UserData;
   userId: string | number;
+  // ESP-021: the e-mail of who is changing the account (undefined = the system itself, never a request)
+  actorEmail?: string | null;
 }
 
 interface Response {
@@ -40,7 +43,8 @@ interface Response {
 
 const UpdateUserService = async ({
   userData,
-  userId
+  userId,
+  actorEmail
 }: Request): Promise<Response | undefined> => {
   const user = await ShowUserService(userId);
 
@@ -72,6 +76,21 @@ const UpdateUserService = async ({
   }
 
   const cleanEmail = email === undefined ? undefined : String(email).trim().toLowerCase();
+  // ESP-021: the account of an approver of the slips (or one getting that e-mail) is changed only by an approver: an administrator who could
+  // change its password or e-mail would approve its own batches through it
+  assertApproverAccount(user.email, actorEmail);
+  if (cleanEmail !== undefined) assertApproverAccount(cleanEmail, actorEmail);
+  // G-01: the password and the e-mail of an approver are changed only by the person (or by "Esqueci minha senha", to that e-mail): another
+  // approver who set them would sign in as the second approver of its own batch
+  const own = String(actorEmail || "").trim().toLowerCase() === String(user.email || "").trim().toLowerCase();
+  if (actorEmail !== undefined && isApproverEmail(user.email) && !own && (password !== undefined || (cleanEmail !== undefined && cleanEmail !== String(user.email).toLowerCase()))) {
+    throw new AppError("ERR_BILLET_APPROVER_OWN_ACCESS", 403);
+  }
+  // R-2: no account takes an approver's e-mail by an edit (not even the person's own): an approver's account is born only by invite, with
+  // the link at that address; else an account whose password someone knows would become the second approver
+  if (actorEmail !== undefined && cleanEmail !== undefined && cleanEmail !== String(user.email || "").toLowerCase() && isApproverEmail(cleanEmail)) {
+    throw new AppError("ERR_BILLET_APPROVER_BY_INVITE", 403);
+  }
   if (cleanEmail && cleanEmail !== String(user.email).toLowerCase()) {
     const taken = await User.findOne({ where: where(fn("LOWER", col("email")), cleanEmail), attributes: ["id"] });
     if (taken && taken.id !== user.id) throw new AppError("ERR_USER_EMAIL_EXISTS", 409);

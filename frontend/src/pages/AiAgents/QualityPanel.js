@@ -3,6 +3,7 @@ import { Button, MenuItem, TextField, Typography, makeStyles } from "@material-u
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
 
 // Quality of the attendance of the agent. Every number was recorded by the system; what could not be measured says so (never an estimate).
 const useStyles = makeStyles((theme) => ({
@@ -54,7 +55,7 @@ const QualityPanel = ({ agentId }) => {
       </TextField>
     </div>
   );
-  if (!d) return <div>{header}{failed ? <div role="alert"><Typography style={{ color: "#b91c1c" }} variant="body2">Não foi possível carregar os indicadores de qualidade.</Typography><Button size="small" onClick={() => setAttempt((n) => n + 1)}>Tentar novamente</Button></div> : <Typography color="textSecondary" variant="body2">Carregando…</Typography>}</div>;
+  if (!d) return <div>{header}{failed ? <div role="alert"><Typography style={{ color: "#b91c1c" }} variant="body2">Não foi possível carregar os indicadores de qualidade.</Typography><Button size="small" onClick={() => setAttempt((n) => n + 1)}>Tentar novamente</Button></div> : <BrandLoader size={28} />}</div>;
 
   const t = d.timeToHandoff;
   const maxDept = Math.max(1, ...d.byDepartment.map((x) => x.count));

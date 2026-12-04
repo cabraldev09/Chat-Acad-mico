@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { Op } from "sequelize";
 import ChatbotNode from "../models/ChatbotNode";
 import makeCrud from "./crudFactory";
+import AppError from "../errors/AppError";
+import { roleOf } from "../helpers/Roles";
 
 const crud = makeCrud(ChatbotNode, {
   event: "chatbotNode",
@@ -41,7 +43,24 @@ const crud = makeCrud(ChatbotNode, {
   }
 });
 
-export const { show, store, update, remove } = crud;
+export const { show, remove } = crud;
+
+// C-02: a "webhook" option sends what the bot collected (name, answers) to the address in "field". Only the administrator creates one or
+// changes its address; the coordination edits the rest of the menu.
+const touchesWebhook = async (req: Request): Promise<boolean> => {
+  const b = req.body || {};
+  const before = req.params.id ? await ChatbotNode.findByPk(Number(req.params.id), { attributes: ["id", "action", "field"] }) : null;
+  const action = b.action !== undefined ? b.action : before?.action;
+  if (action !== "webhook") return false;
+  const field = b.field !== undefined ? String(b.field || "").trim() : String(before?.field || "").trim();
+  return !before || before.action !== "webhook" || String(before.field || "").trim() !== field;
+};
+const adminForWebhook = (handler: (req: Request, res: Response) => Promise<Response>) => async (req: Request, res: Response): Promise<Response> => {
+  if (roleOf(req.user || {}) !== "admin" && (await touchesWebhook(req))) throw new AppError("ERR_FLOW_OUTBOUND_ADMIN_ONLY", 403);
+  return handler(req, res);
+};
+export const store = adminForWebhook(crud.store);
+export const update = adminForWebhook(crud.update);
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { whatsappId } = req.query;

@@ -48,6 +48,23 @@ class Polo extends Model<Polo> {
   @Column
   enrollPoloId: number;
 
+  // ESP-021: the contact of the polo for the slips, shown only in the e-mail (on the WhatsApp the number is the polo's own)
+  @Column
+  financeContact: string;
+
+  // ESP-021: the code of the polo in the SIAA (the title of the relation WACDREL19 brings it); one per polo, set by the administrator
+  @Column
+  siaaCode: string;
+
+  // the polo's part of the enrollment fee (helpers/FeeSplit): the Wallet ID of its Efí account and its share (0 = none). Set only by the
+  // administration (Configurações → Pagamentos) and never sent back whole: the polo screens leave it out
+  @Column
+  efiPayeeCode: string;
+
+  @Default(0)
+  @Column
+  efiSplitPct: number;
+
   @CreatedAt
   createdAt: Date;
 

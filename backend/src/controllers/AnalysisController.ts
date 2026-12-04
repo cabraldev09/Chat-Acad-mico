@@ -6,7 +6,8 @@ import { Op, WhereOptions } from "sequelize";
 import AppError from "../errors/AppError";
 import { getPublicUrl } from "../helpers/PublicUrl";
 import { isManagerRole, roleOf } from "../helpers/Roles";
-import { academicWhereOf, curricularWhereOf, polosOfCoordination, studentWhereOf } from "../helpers/PoloAccess";
+import { academicWhereOf, curricularWhereOf, inTeamOfPolos, polosOfCoordination, studentWhereOf } from "../helpers/PoloAccess";
+import type { PoloLimit } from "../services/CrmServices/EnrollLead";
 import { assertLead } from "../middleware/scope";
 import { hasContactAccessOrFree } from "../middleware/canAccessContact";
 import AcademicAnalysis from "../models/AcademicAnalysis";
@@ -41,7 +42,7 @@ import { buildCommercialMessage, buildCommercialProposal, type CommercialProposa
 import { analysisDocumentPath, removeAnalysisDocument } from "../analysis/Documents";
 import { ticketFromTarget } from "../helpers/ChatTarget";
 import Lead from "../models/Lead";
-import { assignTutor, recordAnalysis } from "../services/TutoriaServices/AnalysisRecord";
+import { assertTutorChoice, assignTutor, recordAnalysis } from "../services/TutoriaServices/AnalysisRecord";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 import ShowTicketService from "../services/TicketServices/ShowTicketService";
 import SendWhatsAppMessage from "../services/WbotServices/SendWhatsAppMessage";
@@ -56,7 +57,35 @@ import { logger } from "../utils/logger";
 
 const me = (req: Request): number => Number(req.user.id);
 const isManager = (req: Request): boolean => isManagerRole(roleOf(req.user));
+// the coordination hands a student only to a person of the team of its polos (the administration: anyone)
+const tutorLimitOf = async (req: Request): Promise<PoloLimit | null> => {
+  const polos = await polosOfCoordination(req);
+  return polos ? { polos, coordination: true } : null;
+};
+const assertTutorOfTeam = async (req: Request, userId: number | null | undefined): Promise<void> => {
+  const polos = await polosOfCoordination(req);
+  if (polos && userId && userId !== me(req) && !(await inTeamOfPolos(polos, userId))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
 const isTutor = (req: Request): boolean => roleOf(req.user) === "tutor";
+
+// N-2 (LGPD): a RGM or e-mail that belongs to a student the coordination does not see (another polo, or no polo) is answered with the
+// same generic words as the preview of the import, never "Já existe um aluno com este RGM/e-mail" (that told the student exists, and
+// which data matched). A student it sees keeps the precise 409; the administration is unchanged. The tutor too (N-2, rest): a tutor sees
+// only the students it follows, so a RGM or e-mail of any other student gets the same generic words.
+export const OUTSIDE_STUDENT = "Fora dos seus polos: só a administração altera este aluno";
+// the polos whose students the person sees besides its own (null = sees every student: the administration)
+const visiblePolosOf = async (req: Request): Promise<number[] | null> => (isTutor(req) ? [] : polosOfCoordination(req));
+const assertNoHiddenStudent = async (req: Request, polos: number[] | null, match: { rgm?: string; email?: string | null }, exceptId?: number): Promise<void> => {
+  if (!polos) return;
+  const or: any[] = [];
+  if (match.rgm) or.push({ rgm: match.rgm });
+  if (match.email) or.push({ email: match.email });
+  if (!or.length) return;
+  const found = await Student.findAll({ where: { [Op.or]: or }, attributes: ["id", "poloId", "responsibleUserId"] });
+  const hidden = found.some(x => x.id !== exceptId && x.responsibleUserId !== me(req) && !(x.poloId && polos.includes(Number(x.poloId))));
+  if (hidden) throw new AppError(OUTSIDE_STUDENT, 403);
+};
+const emailOf = (v: unknown): string | null => (v ? String(v).trim().toLowerCase() : null);
 const frontBase = (): string => String(process.env.FRONTEND_URL || "").split(",")[0].trim().replace(/\/$/, "") || "http://localhost:3000";
 
 const mustAcademic = (req: Request): void => {
@@ -188,6 +217,7 @@ export const curricularStore = async (req: Request, res: Response): Promise<Resp
   const myPolos = await polosOfCoordination(req);
   if (myPolos && !myPolos.includes(polo.id)) throw new AppError("ERR_NO_PERMISSION", 403);
   await assertLinks(req, b.leadId, b.contactId);
+  if (isManager(req) && b.tutorId !== undefined && b.tutorId !== "") await assertTutorChoice({ leadId: num(b.leadId), tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null }, await tutorLimitOf(req));
   const row = await createCurricular(me(req), bytes, name, {
     poloId: polo.id,
     entryPeriod: num(b.entryPeriod),
@@ -197,7 +227,7 @@ export const curricularStore = async (req: Request, res: Response): Promise<Resp
     candidateName: candidate
   });
   if (row.leadId) {
-    if (isManager(req) && b.tutorId !== undefined && b.tutorId !== "") await assignTutor(me(req), { leadId: row.leadId, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null });
+    if (isManager(req) && b.tutorId !== undefined && b.tutorId !== "") await assignTutor(me(req), { leadId: row.leadId, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null }, await tutorLimitOf(req));
     await recordAnalysis({ kind: "curricular", id: row.id, actorId: me(req), leadId: row.leadId, who: candidate, course: row.courseName || null });
   }
   return res.status(201).json(await viewOf(row));
@@ -386,9 +416,12 @@ export const academicStore = async (req: Request, res: Response): Promise<Respon
   }
   // an analysis is attached only to a lead (and a contact) this person works on: the coordination's polos, the consultant's own leads
   await assertLinks(req, b.leadId, b.contactId);
+  if (isManager(req) && (student || num(b.leadId)) && b.tutorId !== undefined && b.tutorId !== "") {
+    await assertTutorChoice({ leadId: num(b.leadId) || student?.leadId || null, studentId: student?.id || null, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null }, await tutorLimitOf(req));
+  }
   const { analysis, reused } = await createAcademic(me(req), bytes, name, { student, origin: "STAFF_UPLOAD", leadId: num(b.leadId) || student?.leadId || undefined, contactId: num(b.contactId) });
   if (!reused) {
-    if (isManager(req) && (student || num(b.leadId)) && b.tutorId !== undefined && b.tutorId !== "") await assignTutor(me(req), { leadId: num(b.leadId) || student?.leadId || null, studentId: student?.id || null, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null });
+    if (isManager(req) && (student || num(b.leadId)) && b.tutorId !== undefined && b.tutorId !== "") await assignTutor(me(req), { leadId: num(b.leadId) || student?.leadId || null, studentId: student?.id || null, tutorId: b.tutorId === "auto" ? "auto" : Number(b.tutorId) || null }, await tutorLimitOf(req));
     await recordAnalysis({ kind: "academic", id: analysis.id, actorId: me(req), leadId: analysis.leadId || null, studentId: analysis.studentId || null, who: analysis.studentName || student?.name || null, course: analysis.courseName || null });
   }
   return res.status(reused ? 200 : 201).json({ ...academicView(analysis), reused });
@@ -471,6 +504,7 @@ export const studentStore = async (req: Request, res: Response): Promise<Respons
   const b = req.body || {};
   // a tutor follows the students they create; the management chooses who follows
   const responsible = isManager(req) ? num(b.responsibleUserId) || me(req) : me(req);
+  await assertTutorOfTeam(req, responsible);
   await assertLinks(req, b.leadId, undefined);
   // the coordination creates students only in the polos it is in (the polo of the lead when none is given, or its only polo)
   let poloId = num(b.poloId);
@@ -481,6 +515,7 @@ export const studentStore = async (req: Request, res: Response): Promise<Respons
     if (!poloId && myPolos.length === 1) [poloId] = myPolos;
     if (!poloId || !myPolos.includes(poloId)) throw new AppError("ERR_NO_PERMISSION", 403);
   }
+  await assertNoHiddenStudent(req, await visiblePolosOf(req), { rgm: normalizeRgm(b.rgm), email: emailOf(b.email) });
   const s = await createStudent({ rgm: b.rgm, name: b.name, email: b.email, phone: b.phone, courseName: b.courseName, poloId, responsibleUserId: responsible, leadId: num(b.leadId) });
   return res.status(201).json(studentView(s));
 };
@@ -506,12 +541,16 @@ export const studentUpdate = async (req: Request, res: Response): Promise<Respon
   if (b.email !== undefined) {
     const email = b.email ? String(b.email).trim().toLowerCase() : null;
     if (email && !isEmail(email)) throw new AppError("E-mail inválido.", 400);
+    if (email && email !== s.email) await assertNoHiddenStudent(req, await visiblePolosOf(req), { email }, s.id);
     if (email && email !== s.email && (await Student.findOne({ where: { email } }))) throw new AppError("Já existe um aluno com este e-mail.", 409);
     patch.email = email;
     // another address means another person may be reading: the old sessions stop
     if (email !== s.email) patch.sessionVersion = (s.sessionVersion || 0) + 1;
   }
-  if (b.responsibleUserId !== undefined && isManager(req)) patch.responsibleUserId = num(b.responsibleUserId);
+  if (b.responsibleUserId !== undefined && isManager(req)) {
+    patch.responsibleUserId = num(b.responsibleUserId);
+    if (patch.responsibleUserId && patch.responsibleUserId !== s.responsibleUserId) await assertTutorOfTeam(req, patch.responsibleUserId);
+  }
   if (b.blocked !== undefined) {
     patch.blockedAt = b.blocked ? new Date() : null;
     patch.sessionVersion = (patch.sessionVersion ?? s.sessionVersion ?? 0) + 1;

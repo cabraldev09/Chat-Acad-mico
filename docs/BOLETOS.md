@@ -1,0 +1,218 @@
+# Boletos dos alunos (ESP-021)
+
+A área **Boletos** recebe os boletos de mensalidade que a instituição emite no SIAA, confere cada um e monta, por polo e mês, um lote
+que o dono aprova. O lote aprovado sai **pelo número QR do tutor de cada aluno**, numa fila espaçada (2C, abaixo). O envio pelo número
+oficial do polo, o e-mail, a resposta da confirmação do número, os lembretes e a limpeza dos PDFs (Partes 3 e 4) ficam para a próxima
+etapa. A chave da área (`billets_enabled`) segue o **plano da instalação** enquanto o administrador nunca a salvou: no plano `completo`
+(o padrão, `INSTALL_PLAN` ausente) a área já vem **ligada** (docs/PLANOS.md). As outras chaves (modelos pelo número oficial, termo na
+ficha) começam **desligadas**. Nada é enviado aos alunos sem um lote aprovado.
+
+## Onde fica
+
+| O quê | Onde | Quem |
+|---|---|---|
+| Ligar a área, código SIAA de cada polo, situações ativas, leitura dos PDFs, modelos dos boletos, termo da ficha, opt-in dos alunos atuais | Configurações > Boletos dos alunos | Só o administrador |
+| Importar a relação do SIAA e os PDFs, conferir, ajustar aluno, sem boleto, anexar PDF, exportar CSV, opt-in de um aluno, cobrar, montar e enviar o lote para aprovação | Menu Boletos (`/boletos`) | Só o administrador |
+| Ver os boletos e os lotes | Menu Boletos | Administrador, coordenação (só os próprios polos) e aprovadores |
+| Aprovar ou recusar um lote | Menu Boletos, pelo link do aviso (`/boletos?lote=<id>`) | Só os aprovadores |
+| Criar e remover modelos na Meta | Configurações > Modelos da Meta | Só o administrador (antes, também a coordenação) |
+| Ritmo e variantes do envio pelo número do tutor | Configurações > Boletos dos alunos | Só o administrador |
+| Canal do ciclo de cada polo (número do tutor ou oficial) | Menu Boletos, cartão dos polos do mês | Só o administrador |
+| Números dos tutores: estado, pausa e retomada | Menu Boletos, "Números dos tutores" (`/boletos?numeros=1`) | Só o administrador retoma |
+| Painel do lote por tutor | Menu Boletos, no lote | Administrador, aprovador e coordenação (só o próprio polo) |
+| Envio dos próprios alunos (nome e estado) | Menu Boletos (`GET /billets/mine`) | O tutor, só os alunos com `responsibleUserId` = ele |
+
+As rotas estão em `backend/src/routes/billetRoutes.ts`. Toda rota que altera tem `isSystemAdmin`, menos a decisão do lote (`billetApprover`).
+Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
+
+## Como funciona
+
+0. **Polos do envio do mês (2B):** o cliente pode ter 1 ou vários polos. No alto da tela, o administrador vê os polos ativos, o
+   código SIAA de cada um e se a planilha do mês já entrou, e marca quais entram no envio (`GET /billets/months/:mes/polos`,
+   `PUT /billets/months/:mes/selection` com a lista completa dos marcados). A escolha fica no ciclo de cada polo (`BilletCycles.selected`,
+   com quem e quando).
+   - Nada vem marcado. Polo sem código SIAA não pode ser marcado (fica fora, com aviso).
+   - Polo não marcado não importa relação, PDFs nem cobrança e não vira lote (400 `ERR_BILLET_POLO_NOT_SELECTED`): nenhuma mensagem
+     nem link.
+   - Desmarcar polo com lote aguardando, aprovado, enviando ou pausado é recusado (409). Com lote em **rascunho**, o polo sai e a tela
+     avisa que o rascunho fica parado até o polo ser marcado de novo (a lista dos polos traz `draftBatches`, e o lote aparece como
+     "parado").
+   - Só o administrador marca; a coordenação lê só os próprios polos.
+   - O semestre do ciclo vem do mês (01–06 = `aaaa/1`, 07–12 = `aaaa/2`). Enquanto nenhuma relação foi importada, o administrador
+     pode trocá-lo pelo semestre anterior ("Ajustar semestre"; `PUT /billets/cycles/:mes/:polo/term`); o ciclo guarda quem ajustou e quando (`termSetBy`, `termSetAt`).
+1. **Relação do SIAA (WACDREL19, D1):** a planilha de cada polo é lida **no navegador** (módulo leitor da tela, do Construtor 2).
+   Para o servidor vai só JSON: código do polo e semestre do título, SHA-256 do arquivo e, por aluno, linha, RGM, nome, celular,
+   e-mail e situação. **O CPF nunca sai do navegador e nenhum arquivo é enviado** (`POST /billets/cycles/:mes/:polo/statuses`, só
+   `application/json`; arquivo = 415). O formato exato (corpo, respostas e erros) está em
+   `Shared/tecnologia/contrato_importacao_boletos.md`, combinado com o leitor da tela.
+   - O leitor é `frontend/src/pages/Billets/siaaRelacao.js`. Ele aceita `.xlsx`, `.xlsm` (só os valores, nunca a macro) e HTML salvo como `.xls`, e reconhece o tipo
+     pelo conteúdo. O polo e o semestre vêm do título; título e cabeçalho são procurados nas 10 primeiras linhas; a linha `Total` é obrigatória. O CPF serve só para
+     avisar, pelas linhas, o mesmo aluno com 2 RGMs. Os avisos trazem só o número da linha.
+   - **Várias planilhas de uma vez** (cartão "Relações do SIAA dos polos marcados"): cada planilha acha o seu polo pelo título. Só os polos marcados são enviados,
+     um JSON por polo. Não entram, e aparecem com aviso: planilha de polo que não é do cliente (o aviso não diz qual), duas planilhas do mesmo polo (uma cópia
+     idêntica é descartada), outro semestre, polo já importado, 0 alunos, polo sem código e polo não marcado. A coordenação vê os polos e as marcas, sem importar.
+   - O servidor confere tudo de novo e recusa a relação **inteira** (nada é gravado) quando: há chave fora da lista (ex.: `cpf`),
+     o polo não tem código SIAA, o polo não está marcado no mês, o código da planilha é de outro polo, o semestre não é o do ciclo
+     (meses 01–06 = `aaaa/1`, 07–12 = `aaaa/2`), falta o SHA-256, ou
+     o mesmo arquivo ou o mesmo semestre já entrou no ciclo. Com "substituir" entra de novo, registrado com quem e qual substituiu
+     (`BilletImports`).
+   - Por linha: RGM vazio, repetido ou novo sem nome é recusado (lista `errors`, com a linha e o código). RGM que existe: situação,
+     semestre e polo seguem a relação (aluno que vem de outro polo entra em `warnings` como `mudou_de_polo`); o ajuste
+     do administrador é apagado; celular e e-mail só preenchem o que está vazio (diferença vira divergência listada, pelo número da
+     linha). RGM novo vira aluno do polo, **sem envio de acesso ao portal** e sem mensagem.
+   - Celular: 10 ou 11 dígitos viram `+55`; 12 ou 13 começando com 55 viram `+`; o resto é "celular inválido" (pendência).
+   - Ativo pelo padrão: código `0` (Em Curso). A lista da configuração aceita código, texto ou "código - texto". O administrador
+     pode ajustar um aluno, sempre com motivo.
+   - O resumo traz só contagens e números de linha com códigos (`errors`, `warnings`, `divergences`), nunca nome, RGM, celular ou e-mail.
+2. **PDFs:** vários PDFs ou um `.zip` (até 1.000 arquivos, 2 MB cada; no `.zip`, o tamanho real é medido ao abrir, não o que o zip
+   declara). Recusa o que não é PDF e PDF com JavaScript, anexo ou ação embutida. Os arquivos que chegam ficam na pasta temporária
+   só durante a chamada e são apagados ao fim dela, mesmo quando ela falha. Pendência: a procura de JavaScript não abre os objetos
+   comprimidos (`/ObjStm`) do PDF. Lê RGM, valor e vencimento pelo texto (regras ajustáveis); PDF de imagem fica para conferir.
+   - **Conferido:** o RGM é de aluno ativo do polo, o valor é maior que zero e o vencimento cai no mês ou no seguinte.
+   - **Conferir:** falta um campo, o RGM não é de aluno cadastrado, o aluno não está ativo, o valor é zero ou a data está fora.
+   - **Bloqueado:** PDF repetido, RGM de outro polo, ou o nome do arquivo aponta outro aluno. Só pode ser removido.
+   - **Sem boleto:** aluno ativo sem PDF, marcado pelo administrador com o motivo (não existem boletos no SIAA, acordo sem 2ª via,
+     outro com descrição). Fica fora do lote e aparece contado e nas pendências.
+   - **Anexar PDF (acordo):** na linha do aluno. PDF sem RGM legível fica com o aluno, para conferir; PDF com o RGM de outro aluno
+     fica bloqueado e sem dono.
+   - **Exportar CSV:** a lista da tela; célula que começa com `= + - @` sai com apóstrofo antes (nunca vira fórmula).
+
+   Os PDFs ficam em `BILLETS_DIR` (padrão: `private/boletos`, ao lado da pasta pública, nunca dentro dela), com permissão 0600. Só saem
+   pela API, com login e depois da checagem do polo, sem cache.
+3. **Cobrar (mensalidade em aberto):** o administrador marca o valor e o vencimento e anexa o PDF atualizado; vira um lote "Em aberto".
+4. **Lote:** leva só boletos conferidos de alunos ativos que não estão em outro lote vivo. Para cada aluno:
+   - **WhatsApp:** com opt-in, sem "não quero receber" e com número. Se o número nunca conversou, a primeira mensagem é a
+     confirmação do número (D3).
+   - **E-mail:** quando o e-mail do CRM está configurado e o aluno tem e-mail.
+   - **Nenhum dos dois:** o aluno fica de fora, com o motivo.
+
+   O resumo (só contagens e total) e um hash do conteúdo são guardados. O hash cobre cada PDF, valor, vencimento, destino, origem do
+   opt-in e modelo.
+5. **Aprovação:** os aprovadores são os e-mails da variável `BILLET_APPROVER_EMAILS` (no servidor; vazio = nenhum lote vai para
+   aprovação).
+   - Recebem o aviso no sino e por e-mail, só com contagens e o link.
+   - Um lote em que nenhum aluno tem canal (sem WhatsApp e sem e-mail) não vai para aprovação: o botão fica desligado com o motivo,
+     e o servidor responde 409 `ERR_BILLET_BATCH_NO_CHANNEL` (`ERR_BILLET_BATCH_EMPTY` fica para o lote sem boleto).
+   - Quem enviou o lote não aprova.
+   - Recusar pede motivo.
+   - Se o conteúdo muda depois do envio para aprovação (PDF novo, conferência, opt-in retirado...), o lote volta para rascunho e a
+     aprovação antiga não vale.
+   - Uma conta com e-mail de aprovador só é criada ou alterada por um aprovador.
+
+## Envio pelo número do tutor (2C)
+
+Decisão do dono (04/12): "cada tutor envie com o seu número, pois já conversa com o aluno, e na api oficial se o polo tiver". O canal de
+cada ciclo é `qr_tutor` (padrão) ou `oficial` (`BilletCycles.channel`, com quem e quando); `oficial` só com o número oficial do polo
+conectado (senão 400 `ERR_BILLET_NO_OFFICIAL`). Mudar o canal, as variantes ou o tutor/número de um aluno volta o lote aberto para
+rascunho (tudo entra no `contentHash`).
+
+- **Canal de cada aluno** (`services/BilletServices/QrChannel.ts`): o número QR do tutor (`Students.responsibleUserId` → `Users.whatsappId`),
+  só se a conexão é do próprio tutor (`Whatsapp.ownerId`), está conectada, não está pausada e o aluno já escreveu para ESSE número depois
+  do pareamento atual (`Whatsapp.pairedNumber`/`pairedAt`). Fora disso o aluno fica **sem canal** (lista da coordenação, não é falha):
+  sem tutor, tutor sem número, número que não é do tutor, desconectado, pausado, sem conversa, sem contato, tutor ou número mudou.
+  **Nunca** sai por outro número. Sem opt-in, nada pelo WhatsApp.
+- **Fila no banco** (`QrQueue.ts`, tarefa `startBilletQrQueue`, só no líder): `BilletSends` (um por boleto) e `BilletSenders` (um por número:
+  estado, intervalo guardado, contadores, trava). Um envio por vez por número, também entre processos (trava por `UPDATE` atômico);
+  números diferentes em paralelo. Reiniciar não manda nada a mais: o intervalo continua do último envio gravado. Só sai boleto de lote
+  `enviando`: em outro estado a linha volta para a fila.
+- **Ritmo** (Configurações; `billets_qr_pace`): intervalo aleatório 45–120 s (aceita 30–600), 60 por dia por número (10–150; vale o
+  menor com o aquecimento `SendGuard.dailyColdLimit`), 15 por hora (5–30), seg–sex 9h–18h no fuso da empresa e no horário do número. Os
+  limites somam os lotes de todos os polos e as campanhas do mesmo número, contados no banco.
+- **Texto:** 3 a 5 variantes (`billets_qr_variants`), sorteadas por aluno, aprovadas com o lote. Primeira linha neutra, sem 8 dígitos
+  seguidos, sem caractere invisível, só `{{nome}} {{mes}} {{valor}} {{vencimento}} {{polo}}`. O PDF vai como `boleto-<AAAA-MM>.pdf`.
+- **Pausa automática** (só dos boletos do número; o atendimento segue): falhas seguidas (padrão 3), 2 "SAIR"/"PARAR" no dia em
+  resposta aos boletos (ou mais de 5% do enviado), 5 envios sem entrega depois de 2 h, outro número lido do aparelho, logout,
+  bloqueio, disjuntor do `SendGuard` ou o número desconectado do CRM. O administrador recebe sino e e-mail só com contagens e o nome
+  do tutor. **Retomada só manual**, pelo administrador, com motivo (`POST /billets/senders/:whatsappId/resume`).
+- **Prazo:** antes da aprovação o painel mostra, por tutor, a estimativa de término em dias úteis e avisa quando passa de V−1. Boleto
+  mensal ainda na fila depois do dia V vira `nao_enviado: prazo`.
+- **Opt-out:** "SAIR" cancela o boleto do aluno que ainda está na fila (`cancelado: opt_out`).
+
+Segurança do PDF (C-01, C-04, R-01 a R-03):
+
+- O envio usa uma **cópia temporária** do PDF fora de `PUBLIC_DIR`, apagada no fim; o arquivo do boleto fica.
+- **Guarda do PDF** (Parte 4, item 4; critérios 18 e 26): o PDF sai da pasta privada e, portanto, das cópias de segurança seguintes
+  no dia **max(V, último envio, último anexo) + N** (`billet_pdf_retention_days`, padrão 7, de 1 a 60, em Configurações, só o
+  administrador do sistema; dias no fuso da empresa). V é o vencimento lido no PDF; sem ele, o último dia do mês do ciclo. Assim a
+  cobrança de um boleto já vencido some N dias depois de **enviada**, não N dias depois do vencimento antigo. O boleto fica com
+  `purgedAt` e sem `filePath`, e as rotas do PDF (`/billets/items/:id/pdf` e `/messages/:id/billet-pdf`) dão 404. Valor, vencimento e
+  histórico ficam. A limpeza roda a cada rodada da retenção (`workers/DataRetention.ts`, a cada 30 min), não só de madrugada, e
+  escolhe no banco só os boletos que já passaram do dia (`Purge.ts`, `DUE_SQL`), até 500 por rodada.
+  - **Nunca enquanto o boleto espera envio:** envio `na_fila`/`enviando` ou lote `aguardando`/`aprovado`/`enviando`/`pausado` seguram o
+    PDF.
+  - **Teto absoluto (B-2):** seja qual for o vencimento digitado ou lido (2030, um ano errado), o PDF não passa de **último PDF salvo
+    + 60 + N dias** (`pdfSavedAt`, sempre o relógio do servidor; sem ele, a criação do boleto). Um PDF novo numa cobrança antiga tem o
+    prazo normal. Só um envio em andamento (`enviando`, segundos) segura além do teto; a rodada seguinte apaga.
+  - **Junto com o arquivo** sai o RGM lido do PDF (`pdfRgm`, E-2: num boleto bloqueado pode ser de outra pessoa). Valor, vencimento e
+    histórico ficam.
+  - **Depois de apagado (B):** a reimportação recusa o arquivo. O administrador (as rotas de anexo são só dele) pode **reabrir**
+    anexando um PDF novo à cobrança ou à linha do aluno: `purgedAt` volta a nulo e ficam `pdfReopenedBy`/`pdfReopenedAt`; o PDF novo tem
+    prazo próprio. `confirmBillet` continua recusando boleto apagado (410 `ERR_BILLET_PURGED`).
+  - **Arquivo sem boleto (B-3):** a mesma rodada apaga da pasta o arquivo com mais de 24 h, com nome de boleto
+    (`<polo>/<AAAA-MM>/<id>.pdf`, E-3), que nenhum boleto vivo aponta (uma queda entre gravar o arquivo e gravar o caminho). Um arquivo
+    recém-gravado ou com outro nome nunca é tocado.
+  - **Cópia temporária do envio QR (E-1):** as pastas `boleto-qr-*` do diretório temporário com mais de 1 h (de um processo que caiu
+    no meio de um envio) saem na mesma rodada.
+  - **Baixar o prazo** apaga de uma vez, na rodada seguinte, os PDFs que já passaram do novo prazo; a tela avisa e pede confirmação.
+  - O PDF pela conversa (`/messages/:id/billet-pdf`) segue também o polo do boleto para a coordenação (B-4): boleto de outro polo → 404.
+- O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
+  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
+  403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
+- O eco **falha fechado**: se a conferência dá erro, ou se chega um arquivo que não é reconhecido enquanto um boleto sai pelo número, o
+  arquivo não é guardado e nenhum webhook sai. Ao marcar a mensagem como boleto, um arquivo público que exista é apagado e o
+  `mediaUrl` é zerado; o link assinado nunca é gerado para mensagem com `financeBilletId`.
+- Nenhum webhook (`message.sent` e afins) sai para mensagem de boleto: o texto (primeiro nome, valor, vencimento) fica no CRM.
+- O contexto da IA não lê mensagens de boleto, e nas 48 h depois de um boleto nenhum robô responde àquele contato naquele número
+  (resposta automática, lembretes da IA e o lembrete do agente). As respostas do aluno nessas 48 h ficam fora do histórico do agente
+  de IA e da leitura de pendências da tutoria.
+- **"Apagar para mim"** no aparelho do tutor (`Message.delete(false)` do whatsapp-web.js; nunca "para todos"): uma tentativa por
+  momento (entregue, 24 h sem entrega, V+7, antes de desconectar ou apagar o número, ou de apagar o tutor), resultado em `tutorCopyTries`/`tutorCopyRemovedAt`/
+  `tutorCopyRemoveError`. Não garante que o arquivo saia da galeria do celular: o tutor desliga o salvamento automático de mídia e,
+  quando sai, o número dele é desconectado do CRM.
+- **Fora deste PR (Parte 3):** envio pelo número oficial (modelo da Meta) e por e-mail. Um lote do canal `oficial` aprovado fica esperando.
+
+## Opt-in (O-01)
+
+- **Alunos atuais:** o dono confirmou (04/12) que o aceite está nas cláusulas do contrato de matrícula.
+  - A ação "Registrar opt-in pela matrícula" mostra a contagem antes e confirma com o número visto.
+  - Grava origem `matricula_confirmada_dono_2026-12-04`, o documento ("contrato de matrícula") e a data da matrícula (ou a da ação).
+  - Quem já tem opt-in, ou o retirou, não muda.
+- **Novos alunos:** a ficha de matrícula mostra uma caixa própria, separada do aceite dos dados (LGPD).
+  - Só aparece com a chave ligada e um termo aprovado; o rascunho do sistema nunca vai para a ficha.
+  - Guarda a versão e o hash do termo. Na matrícula, o aceite vira o opt-in do aluno.
+- **Um aluno:** o administrador registra (com a descrição de como o aluno aceitou) ou retira. Retirar só grava a data.
+
+## Modelos da Meta (3A, 3C)
+
+| Tipo | Nome sugerido | Cabeçalho | Variáveis |
+|---|---|---|---|
+| Boleto do mês | `boleto_mensalidade_v1` | PDF | nome, mês, valor, vencimento, polo |
+| Lembrete no vencimento | `boleto_vence_hoje_v1` | PDF | as mesmas 5 |
+| Mensalidade em aberto | `mensalidade_em_aberto_v1` | PDF | as mesmas 5 |
+| Confirmação do número | `confirmacao_contato_financeiro_v1` | nenhum | polo |
+
+- O modelo de boleto é criado pelo CRM (Configurações > Modelos da Meta, "Modelo de boleto") com o texto que o dono aprovou, quem
+  aprovou e a data. O CRM registra cada criação e remoção em `TemplateSubmissions`.
+- Ao salvar os modelos dos boletos, o sistema confere na Meta:
+  - aprovado e na categoria Utilidade;
+  - o número de variáveis e o cabeçalho do tipo;
+  - o texto é o de uma submissão feita pelo CRM com o texto aprovado.
+- O envio desses modelos só passa com a chave "Envio dos modelos dos boletos" ligada e só para os nomes salvos, mesmo com os outros
+  modelos travados (`outbound_allow_templates`).
+- O nome do PDF no envio é `boleto-<mes>-<ano>.pdf`, sem nome, RGM ou CPF.
+
+## Para ligar no servidor (só com o dono)
+
+- `BILLET_APPROVER_EMAILS` no `.env` do servidor (`deploy/vps/docker-compose.yml` lê o `.env`): os e-mails de quem aprova, separados
+  por vírgula. Sem ela, nenhum lote vai para aprovação.
+- Os PDFs ficam em `/data/private/boletos`, no volume `data` (sobrevive às atualizações, como `/data/public`).
+- Depois: Configurações > Boletos dos alunos > ligar a área, preencher o código SIAA de cada polo e conferir as situações ativas
+  (padrão: `0`, Em Curso).
+
+## Verificar
+
+- Unidade: `backend/tests/channels/billets.test.ts`, `backend/tests/channels/billets-qr.test.ts` (regras da fila com relógio simulado),
+  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`.
+- Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,
+  com o provedor de teste do WhatsApp e o relógio da fila acelerado por `BILLETS_QR_SECOND_MS`, só com `NODE_ENV=test`). Os dois rodam no
+  CI, no job `api-ponta-a-ponta (boletos dos alunos)`.

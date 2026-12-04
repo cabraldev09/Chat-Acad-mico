@@ -8,10 +8,15 @@ import WhatsappHistoryChoice from "../../models/WhatsappHistoryChoice";
 
 // ESP-016 — WHAT A WHATSAPP NUMBER BY QR CODE BRINGS FROM THE PHONE, chosen for each number:
 //   "none": only the new messages (nothing old comes in; the default of a number created from now on)
-//   "days": the conversations with activity in the last 7, 30 or 90 days (and only those days of each one)
+//   "days": the conversations with activity in the last 7, 30 or 90 days (and only those days of each one); 0 = every conversation of the
+//           phone ("Todo o histórico"), so the list looks like the phone
 // and whether the AI reads what was copied. With no choice registered, nothing old is copied (the new messages come in as always).
 // The global switch of Conexões (whatsapp_copy_enabled) stays above everything: off, nothing is copied.
-export const HISTORY_DAY_OPTIONS = [7, 30, 90];
+export const HISTORY_DAY_OPTIONS = [0, 30, 90];
+// Decision of the owner (04/12): a QR number brings the last 30 days by itself on connecting, with no question; a number with no choice
+// follows this default and no period shorter than it is offered (a number that had 7 days copies 30).
+export const DEFAULT_HISTORY_DAYS = 30;
+const effectiveDays = (days: number): number => (days > 0 && days < DEFAULT_HISTORY_DAYS ? DEFAULT_HISTORY_DAYS : days);
 export type HistoryMode = "none" | "days";
 export interface HistoryChoice { mode: HistoryMode; days: number | null; aiReading: boolean }
 export type ChoiceOrigin = "conectar" | "trazer" | "alterar";
@@ -28,9 +33,24 @@ export const parseChoice = (body: any): HistoryChoice => {
 
 // how many days back the copy of this number goes; null = nothing old is copied (no choice, or "only new messages") (pure)
 export const copyWindowOf = (connection: { historyMode?: string | null; historyDays?: number | null }): number | null => {
-  if (connection.historyMode !== "days") return null;
+  if (connection.historyMode === "none") return null;
+  if (connection.historyMode !== "days") return DEFAULT_HISTORY_DAYS;
   const days = Number(connection.historyDays);
-  return Number.isFinite(days) && days >= 0 ? Math.floor(days) : null;
+  return Number.isFinite(days) && days >= 0 ? effectiveDays(Math.floor(days)) : null;
+};
+
+// The copy on connecting runs by itself when the number was never copied, or when its last copy covered fewer days than the window now
+// asks for (a number that had 7 days, or that moved to the whole history). A copy erased by the management keeps no report and does not come
+// back by itself. (pure)
+export const shouldAutoCopy = (connection: { historyMode?: string | null; historyDays?: number | null; historyImportedAt?: Date | string | null; historyReport?: string | null }): boolean => {
+  const window = copyWindowOf(connection);
+  if (window === null) return false;
+  if (!connection.historyImportedAt) return true;
+  let covered: number | null = null;
+  try { const r = connection.historyReport ? JSON.parse(connection.historyReport) : null; covered = r && Number.isFinite(Number(r.days)) ? Number(r.days) : null; } catch (e) { covered = null; }
+  if (covered === null) return false;
+  if (covered === 0) return false;
+  return window === 0 || covered < window;
 };
 
 export const choiceOf = (connection: Whatsapp): HistoryChoice | null =>
@@ -66,10 +86,10 @@ export const saveChoice = async (connection: Whatsapp, choice: HistoryChoice, us
   return connection;
 };
 
-// "Últimos 30 dias, a IA lê" / "Só mensagens novas" / "Ainda não escolhido"
+// "Últimos 30 dias, a IA lê" / "Só mensagens novas" / "Últimos 30 dias (padrão), sem leitura da IA"
 export const choiceText = (connection: { historyMode?: string | null; historyDays?: number | null; historyAiReading?: boolean | null }): string => {
   if (connection.historyMode === "none") return "Só mensagens novas";
-  if (connection.historyMode !== "days") return "Ainda não escolhido";
-  const days = Number(connection.historyDays) || 0;
+  if (connection.historyMode !== "days") return `Últimos ${DEFAULT_HISTORY_DAYS} dias (padrão), sem leitura da IA`;
+  const days = effectiveDays(Number(connection.historyDays) || 0);
   return `${days ? `Últimos ${days} dias` : "Todo o histórico"}, ${connection.historyAiReading ? "a IA lê" : "sem leitura da IA"}`;
 };

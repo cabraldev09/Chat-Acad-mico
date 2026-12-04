@@ -1,8 +1,8 @@
 import { fillDays } from "../../utils/chartDays";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
-import { Typography, TextField, MenuItem, makeStyles, Button, Menu } from "@material-ui/core";
-import { AlertTriangle, Archive, Download, Sprout, RefreshCw, Clock, Hourglass, Users } from "lucide-react";
+import { Typography, TextField, MenuItem, makeStyles, Button, Menu, Dialog, DialogTitle, DialogContent, DialogActions, FormControlLabel, Checkbox } from "@material-ui/core";
+import { AlertTriangle, Archive, Download, Sprout, RefreshCw, Clock, Hourglass, Users, SlidersHorizontal } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import GlowCard from "../../components/GlowCard";
@@ -14,12 +14,14 @@ import toastError from "../../errors/toastError";
 import { downloadFile } from "../../utils/saveBlob";
 import { useCrmOptions, SourceIcon, ago } from "./shared";
 import NotALead from "./NotALead";
+import LinkLead from "./LinkLead";
 import CostPerEnrollment from "./CostPerEnrollment";
 import "../../styles/dash.css";
 import StatsHubBar from "../../components/StatsHub";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
 import { Badge, CountStat, GlowPanel, GlowRank, GlowStat, SectionTitle, CompareStat, ShareStats, BarsChart, BoardHead, Switch, Funnel, ShareList, EmptyNote, Person, RangePicker, rangeDates, rangeText, useCycle } from "../../components/peak";
 import CourseSelect from "../../components/CourseSelect";
+import { activePipelines, defaultPipeline, usePipelineChoice } from "./pipelines";
 
 const useStyles = makeStyles((theme) => {
   const line = "var(--line)";
@@ -67,6 +69,18 @@ const seriesOf = (data, from, to) => {
 };
 const enrolledIn = (data) => (data && data.enrollmentsInPeriod !== undefined ? data.enrollmentsInPeriod : (data?.wonDaily || []).reduce((a, r) => a + Number(r.total || 0), 0));
 
+// the blocks of the Painel do CRM a person may hide (Blocos)
+const PANEL_BLOCKS = [
+  { key: "leads", label: "Leads do período" },
+  { key: "enrollments", label: "Matrículas do período" },
+  { key: "conversion", label: "Conversão" },
+  { key: "funnel", label: "Funil agora" },
+  { key: "modality", label: "Matrículas por tipo de curso" },
+  { key: "bars", label: "Gráfico de leads e matrículas" },
+  { key: "acao", label: "O que pede ação agora" },
+  { key: "equipe", label: "Equipe", manager: true },
+];
+
 // mode "now": the Painel do CRM, what to do today (no period). mode "results": Estatísticas → Captação, the period with its charts.
 const Panel = ({ mode = "now" }) => {
   const results = mode === "results";
@@ -74,7 +88,11 @@ const Panel = ({ mode = "now" }) => {
   const canExport = !!me && me.role !== "tutor";
   const classes = useStyles();
   const history = useHistory();
-  const { courses, users } = useCrmOptions();
+  const { courses, users, pipelines } = useCrmOptions();
+  // with more than one funnel the panel follows the funnel chosen here (the same choice as the board)
+  const funnels = activePipelines(pipelines);
+  const [pipelineId, setPipelineId] = usePipelineChoice(pipelines);
+  const funnel = funnels.length > 1 ? (pipelineId || undefined) : undefined;
   // the period of the numbers: today, the last 7 days, the month, two dates, or the cycle of goals in force
   const [period, setPeriod] = useState({ range: "month" });
   const cycle = useCycle();
@@ -133,17 +151,30 @@ const Panel = ({ mode = "now" }) => {
     return () => { alive = false; };
   }, []);
   const [barsOf, setBarsOf] = useState("matriculas");
+  // the blocks of the Painel do CRM each person keeps on screen (saved with the person: the same on every computer)
+  const [hidden, setHidden] = useState([]);
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  useEffect(() => {
+    if (results) return;
+    api.get("/me/preferences").then(({ data }) => setHidden(Array.isArray(data && data.panelHidden) ? data.panelHidden : [])).catch(() => {});
+  }, [results]);
+  const show = (key) => !hidden.includes(key);
+  const toggleBlock = (key) => {
+    const next = hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key];
+    setHidden(next);
+    api.put("/me/preferences", { panelHidden: next }).catch(toastError);
+  };
 
   const ticket = useRef(0);
   const load = useCallback(() => {
     const mine = ++ticket.current;
     setLoading(true);
     setFailed(false);
-    api.get("/crm/metrics", { params: results ? { from, to, ownerId: ownerId || undefined, courseId: courseId || undefined } : { now: 1, ownerId: ownerId || undefined, courseId: courseId || undefined } })
+    api.get("/crm/metrics", { params: results ? { from, to, ownerId: ownerId || undefined, courseId: courseId || undefined, pipelineId: funnel } : { now: 1, ownerId: ownerId || undefined, courseId: courseId || undefined, pipelineId: funnel } })
       .then(({ data }) => { if (mine === ticket.current) setD(data); })
       .catch((err) => { if (mine === ticket.current) { setFailed(true); toastError(err); } })
       .finally(() => { if (mine === ticket.current) setLoading(false); });
-  }, [from, to, ownerId, courseId, results]);
+  }, [from, to, ownerId, courseId, results, funnel]);
   useEffect(() => {
     // the first load is at once; after that a short wait keeps typing a date from firing one request per digit
     const t = setTimeout(load, d ? 160 : 0);
@@ -208,6 +239,7 @@ const Panel = ({ mode = "now" }) => {
       <BoardHead title={results ? "Captação e resultados" : "Painel do CRM"}
         sub={results ? "Leads e matrículas do período escolhido, ao lado do período anterior." : "O período escolhido, o funil de agora e o que pede ação."}>
         <RangePicker value={period} onChange={setPeriod} cycle={cycle} />
+        {!results && <Button variant="contained" disableElevation startIcon={<SlidersHorizontal size={16} />} onClick={() => setBlocksOpen(true)} style={{ background: "#fff", color: "#0b4279" }}>Blocos</Button>}
         {canExport && results && <Button variant="contained" disableElevation startIcon={<Download size={16} />} onClick={(e) => setExportEl(e.currentTarget)} style={{ background: "#fff", color: "#0b4279" }}>Exportar</Button>}
         <Menu anchorEl={exportEl} open={Boolean(exportEl)} onClose={() => setExportEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
           <MenuItem onClick={() => exportReport("owner")}>Por consultor (planilha)</MenuItem>
@@ -215,6 +247,16 @@ const Panel = ({ mode = "now" }) => {
         </Menu>
       </BoardHead>
       {results && <StatsHubBar />}
+      <Dialog open={blocksOpen} onClose={() => setBlocksOpen(false)} fullWidth maxWidth="xs" aria-labelledby="blocks-title">
+        <DialogTitle id="blocks-title">Blocos do painel</DialogTitle>
+        <DialogContent dividers style={{ display: "grid", gap: 2 }}>
+          {PANEL_BLOCKS.filter((b) => !b.manager || isManager).map((b) => (
+            <FormControlLabel key={b.key} control={<Checkbox color="primary" checked={show(b.key)} onChange={() => toggleBlock(b.key)} />} label={b.label} />
+          ))}
+          <small style={{ color: "var(--text-2, #64748b)", marginTop: 6 }}>A escolha fica salva para você, em qualquer computador.</small>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setBlocksOpen(false)}>Fechar</Button></DialogActions>
+      </Dialog>
       <div className={classes.filters}>
         {/* only the management narrows the panel to one consultant: everybody else already sees what is theirs */}
         {isManager && (
@@ -223,6 +265,11 @@ const Panel = ({ mode = "now" }) => {
           </TextField>
         )}
         <CourseSelect courses={courses} allLabel="Todos" value={courseId} onChange={setCourseId} style={{ minWidth: 220 }} />
+        {funnels.length > 1 && (
+          <TextField select size="small" label="Funil" variant="outlined" value={pipelineId || (defaultPipeline(pipelines) || {}).id || ""} onChange={(e) => setPipelineId(e.target.value)} style={{ minWidth: 170 }}>
+            {funnels.map((p) => (<MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>))}
+          </TextField>
+        )}
       </div>
 
       <TopLoader active={loading} />
@@ -245,10 +292,11 @@ const Panel = ({ mode = "now" }) => {
           {!results && (
             <>
               <div className="gv-board" style={{ marginTop: 6 }}>
-                <CompareStat id="leads" title="Leads" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} now={mk.leads} before={mprev ? mprev.leads : null} action="Ver leads" onOpen={() => history.push(`/crm?${periodQuery}`)} />
-                <CompareStat id="enrollments" title="Matrículas" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} now={enrolledIn(month)} before={mprev && mprev.enrollments !== undefined ? mprev.enrollments : null}
-                  action={isManager ? "Ver matrículas" : "Meu desempenho"} onOpen={() => history.push(isManager ? `/crm/matriculas?${periodQuery}` : "/meu-desempenho")} />
-                <CompareStat id="conversion" title="Conversão" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} points format={pctText} now={mk.conversion} before={mprev ? mprev.conversion : null} action={isManager ? "Ver por consultor" : "Meu desempenho"} onOpen={() => history.push(isManager ? `/estatisticas?aba=consultores&${periodQuery}` : "/meu-desempenho")} />
+                {show("leads") && <CompareStat id="leads" title="Leads" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} now={mk.leads} before={mprev ? mprev.leads : null} action="Ver leads" onOpen={() => history.push(`/crm?${periodQuery}`)} />}
+                {show("enrollments") && <CompareStat id="enrollments" title="Matrículas" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} now={enrolledIn(month)} before={mprev && mprev.enrollments !== undefined ? mprev.enrollments : null}
+                  action={isManager ? "Ver matrículas" : "Meu desempenho"} onOpen={() => history.push(isManager ? `/crm/matriculas?${periodQuery}` : "/meu-desempenho")} />}
+                {show("conversion") && <CompareStat id="conversion" title="Conversão" nowLabel={nowLabel} beforeLabel={beforeLabel} loading={!month && !monthFailed} points format={pctText} now={mk.conversion} before={mprev ? mprev.conversion : null} action={isManager ? "Ver por consultor" : "Meu desempenho"} onOpen={() => history.push(isManager ? `/estatisticas?aba=consultores&${periodQuery}` : "/meu-desempenho")} />}
+                {show("funnel") && (
                 <section className="gv-card gv-funnel-card" data-panel="funnel">
                   <h3 className="gv-title">Funil agora</h3>
                   {lane && lane.total > 0 && (
@@ -267,16 +315,20 @@ const Panel = ({ mode = "now" }) => {
                     ? <Funnel steps={funnelSteps} onStep={() => history.push("/crm")} valueHint="Leads nesta etapa agora" footer={<>O número é quem está em cada etapa agora; a porcentagem, quem está nela ou adiante. Perdidos, fora do funil: <b>{nf(lostTotal)}</b></>} />
                     : <EmptyNote>Nenhum lead em andamento agora.</EmptyNote>}
                 </section>
+                )}
                 {monthFailed && (
                   <div className="gv-card gv-wide" role="alert" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap" }}>
                     <span style={{ flex: 1, minWidth: 180 }}>Não foi possível carregar os números do período.</span>
                     <Button variant="outlined" startIcon={<RefreshCw size={16} />} onClick={loadMonth}>Tentar de novo</Button>
                   </div>
                 )}
+                {show("modality") && (
                 <section className="gv-card gv-side-card" data-panel="modality">
                   <h3 className="gv-title">Matrículas por tipo de curso</h3>
                   <ShareStats loading={!month && !monthFailed} items={modalityParts(month)} emptyText="Nenhuma matrícula no período." />
                 </section>
+                )}
+                {show("bars") && (
                 <section className="gv-card gv-wide" data-panel="bars">
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                     <h3 className="gv-title">{barsOf === "leads" ? "Leads captados" : "Matrículas"} · {nowLabel}</h3>
@@ -285,8 +337,10 @@ const Panel = ({ mode = "now" }) => {
                   <BarsChart days={monthSeries.map((r) => ({ day: r.key, value: r[barsOf] || 0 }))} unit={barsOf === "leads" ? "leads" : "matrículas"} goal={barsOf === "matriculas" && unfiltered && isManager ? goal : null}
                     emptyText={barsOf === "leads" ? "Nenhum lead no período." : "Nenhuma matrícula no período."} />
                 </section>
+                )}
               </div>
 
+              {show("acao") && (<>
               <SectionTitle title="O que pede ação agora" hint="Os números de agora. Cada cartão abre a lista já filtrada." style={{ marginTop: 26 }} />
               <div className="pk-grid-4">
                 <CountStat id="open" label="Leads em andamento" icon={Users} value={openNow} hint="Em alguma etapa do funil" action="Abrir o funil" onClick={() => history.push("/crm")} />
@@ -327,6 +381,7 @@ const Panel = ({ mode = "now" }) => {
                             </small>
                           </div>
                           <Button size="small" variant="outlined" onClick={() => history.push(`/crm?lead=${t.id}`)}>Abrir</Button>
+                          <LinkLead lead={t} compact onDone={reload} />
                           <NotALead lead={t} compact onDone={reload} />
                         </div>
                       ))}
@@ -339,7 +394,9 @@ const Panel = ({ mode = "now" }) => {
                 </div>
               </div>
 
-              {isManager && (
+              </>)}
+
+              {isManager && show("equipe") && (
                 <>
                   <SectionTitle title="Equipe" hint="Como está a carteira de cada consultor e quem está no sistema." style={{ marginTop: 26 }} />
                   <div className={classes.grid}>

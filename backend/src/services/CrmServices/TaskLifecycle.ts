@@ -37,9 +37,10 @@ export const transcriptArrived = async (leadId: number, actorId: number | null =
   try {
     await closeTasksFor(leadId, ["transcript"], "transcript_received");
     const { resolveStage } = await import("../CommercialServices/Pipeline");
-    const [waiting, analysis] = await Promise.all([resolveStage("waiting_transcript"), resolveStage("curricular_analysis")]);
+    const lead = await Lead.findByPk(leadId, { attributes: ["id", "stageId", "pipelineId"] });
+    if (!lead) return;
+    const [waiting, analysis] = await Promise.all([resolveStage("waiting_transcript", lead.pipelineId), resolveStage("curricular_analysis", lead.pipelineId)]);
     if (!waiting || !analysis) return;
-    const lead = await Lead.findByPk(leadId, { attributes: ["id", "stageId"] });
     if (!lead || Number(lead.stageId) !== Number(waiting)) return;
     const { changeStage } = await import("./LeadCore");
     await changeStage(lead.id, analysis, actorId);

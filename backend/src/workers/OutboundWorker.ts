@@ -1,5 +1,7 @@
 import { sweepOutbound } from "../services/MessageServices/OutboundService";
 import { logger } from "../utils/logger";
+import * as Sentry from "@sentry/node";
+import { beat } from "../helpers/WorkerBeat";
 
 let running = false;
 
@@ -10,8 +12,10 @@ export const startOutboundWorker = (): void => {
     running = true;
     try {
       await sweepOutbound();
+      beat("envios", 5000);
     } catch (err) {
       logger.error(`Outbound worker: ${err}`);
+      Sentry.captureException(err);
     } finally {
       running = false;
     }

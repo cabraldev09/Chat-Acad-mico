@@ -3,7 +3,7 @@ import { useHistory, useLocation } from "react-router-dom";
 import { Briefcase } from "lucide-react";
 
 import { AuthContext } from "../../context/Auth/AuthContext";
-import { isManager } from "../../utils/access";
+import { isManager, isStrictAdmin } from "../../utils/access";
 
 // The statistics hub: one place with the two departments (Comercial and Tutoria). Each page of the hub shows this bar on top,
 // so the manager moves between the commercial management, the reports and the tutoring numbers without going back to the menu.
@@ -16,12 +16,15 @@ export const hubSections = (user) => {
     ? [
         { to: "/estatisticas", label: "Visão geral" },
         { to: "/estatisticas?aba=consultores", label: "Consultores" },
+        { to: "/estatisticas?aba=funil", label: "Funil" },
         { to: "/estatisticas?aba=polos", label: "Polos e metas" },
         { to: "/estatisticas?aba=treinamento", label: "Treinamento" },
         { to: "/estatisticas?aba=disparos", label: "Disparos" },
         { to: "/estatisticas/captacao", label: "Captação" },
         { to: "/reports", label: "Atendimento" },
         { to: "/estatisticas/tutoria", label: "Tutoria" },
+        // the public sales page and its demonstration requests: the administration only
+        ...(isStrictAdmin(user) ? [{ to: "/estatisticas/site", label: "Site" }] : []),
       ]
     : tutor
     ? [{ to: "/estatisticas/tutoria", label: "Minha tutoria" }]

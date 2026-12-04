@@ -26,16 +26,18 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   });
 };
 
+// only the administrator creates, submits and removes templates on the official account (ESP-021, 3C; routes with isSystemAdmin); each
+// action is recorded with who did it (TemplateSubmissions)
 export const store = async (req: Request, res: Response): Promise<Response> =>
-  res.status(201).json(await createTemplate(req.body || {}, Number(req.body?.whatsappId) || null));
+  res.status(201).json(await createTemplate(req.body || {}, Number(req.body?.whatsappId) || null, Number(req.user.id)));
 
 export const pack = async (req: Request, res: Response): Promise<Response> => {
-  const results = await sendTemplatePack(institutionName(), Number(req.body?.whatsappId) || null);
+  const results = await sendTemplatePack(institutionName(), Number(req.body?.whatsappId) || null, Number(req.user.id));
   notifyTemplates();
   return res.json({ results });
 };
 
 export const remove = async (req: Request, res: Response): Promise<Response> => {
-  await deleteTemplate(req.params.name, Number(req.query.whatsappId) || null);
+  await deleteTemplate(req.params.name, Number(req.query.whatsappId) || null, Number(req.user.id));
   return res.json({ ok: true });
 };

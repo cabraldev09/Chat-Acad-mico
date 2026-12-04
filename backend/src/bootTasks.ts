@@ -11,6 +11,7 @@ export const LEADER_TASKS = [
   "startCampaignRunner",
   "startCrmReminders",
   "startCommercialFollowUp",
+  "startResellerBilling",
   "startBudgetAlerts",
   "startOperationAlerts",
   "startLeadSlaAlert",
@@ -43,7 +44,10 @@ export const LEADER_TASKS = [
   "startOutboundWorker",
   "startCadences",
   "startFlowSchedules",
-  "startKbEmbeddings"
+  "startKbEmbeddings",
+  "startStageAutomations",
+  // ESP-021 2C: the spaced queue of the slips on the QR numbers of the tutors
+  "startBilletQrQueue"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

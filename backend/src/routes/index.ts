@@ -2,6 +2,8 @@ import companyRoutes from "./companyRoutes";
 import operationsRoutes from "./operationsRoutes";
 import dataRetentionRoutes from "./dataRetentionRoutes";
 import captureRoutes from "./captureRoutes";
+import siteRoutes from "./siteRoutes";
+import billetRoutes from "./billetRoutes";
 import catalogRoutes from "./catalogRoutes";
 import { Router } from "express";
 
@@ -19,6 +21,7 @@ import apiRoutes from "./apiRoutes";
 import extraRoutes from "./extraRoutes";
 import analysisRoutes from "./analysisRoutes";
 import apiV1Routes from "./apiV1Routes";
+import resellerRoutes from "./resellerRoutes";
 import { clearCacheOnChange } from "../middleware/refCache";
 import isAuth from "../middleware/isAuth";
 import rateLimit from "../middleware/rateLimit";
@@ -42,6 +45,8 @@ routes.use(dataRetentionRoutes);
 // the company of this installation: its public brand comes before every router that asks for a login
 routes.use(companyRoutes);
 routes.use(captureRoutes);
+routes.use(siteRoutes);
+routes.use(billetRoutes);
 routes.use(catalogRoutes);
 routes.use(analysisRoutes);
 
@@ -57,6 +62,7 @@ routes.use(queueRoutes);
 routes.use(quickAnswerRoutes);
 routes.use("/api/messages", apiRoutes);
 routes.use("/api/v1", apiV1Routes);
+routes.use(resellerRoutes);
 routes.use(extraRoutes);
 
 export default routes;

@@ -138,13 +138,12 @@
 /* ---------- motion: pages arrive softly, cards lift on hover, buttons answer the click (off for who asked for less motion) ---------- */
 @keyframes ui-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .ui-page-enter { animation: ui-enter .28s ease-out both; }
+  /* the page wrapper (layout) already fades the screen in: a second animation here only made the change slower */
   .MuiButton-root { transition: background-color .18s ease, box-shadow .18s ease, transform .12s ease, border-color .18s ease !important; }
   .MuiButton-root:active { transform: scale(.98); }
   .MuiButton-containedPrimary:hover { box-shadow: 0 6px 16px -8px var(--accent-glow); }
   .MuiPaper-outlined, .ui-card { transition: box-shadow .2s ease, border-color .2s ease, transform .2s ease; }
   .ui-card:hover { box-shadow: var(--shadow-hover); transform: translateY(-1px); }
-  .MuiDialog-paper { animation: ui-enter .22s ease-out both; }
 }
 /* nothing pushes past its box: long words and tables wrap or scroll inside their own card */
 .MuiDialogContent-root, .MuiPaper-root { min-width: 0; }
@@ -201,9 +200,10 @@
 @media (pointer: coarse), (max-width: 599px) {
   button:not(.MuiChip-root):not(.MuiChip-deleteIcon):not([data-compact]),
   [role="button"]:not(.MuiChip-root):not(.MuiSelect-root):not([data-compact]),
-  [role="tab"], .ui-seg-btn, .ui-tabs__btn, .MuiIconButton-root:not(.MuiChip-deleteIcon), .MuiButton-root, a.MuiButtonBase-root {
+  [role="tab"], .ui-seg-btn, .ui-tabs__btn, .MuiIconButton-root:not(.MuiChip-deleteIcon):not(.MuiSwitch-switchBase), .MuiButton-root, a.MuiButtonBase-root {
     min-height: 40px;
   }
+  /* the knob of a switch keeps the size of its track (a 40 px knob slid below it); the switch itself is the 44 x 26 touch area */
   .MuiIconButton-root:not(.MuiChip-deleteIcon):not(.MuiCheckbox-root):not(.MuiRadio-root):not(.MuiSwitch-switchBase) { min-width: 40px; }
   button:not(.MuiChip-root):not([data-compact]) { min-width: 32px; }
   .MuiChip-clickable { min-height: 32px; }

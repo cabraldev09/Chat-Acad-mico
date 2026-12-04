@@ -38,12 +38,16 @@ import LibraryIcon from "lucide-react/dist/esm/icons/library";
 import BookOpenCheckIcon from "lucide-react/dist/esm/icons/book-open-check";
 import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
+import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 
 import api from "../services/api";
 import openSocket from "../services/socket-io";
+import useBilletsArea from "../hooks/useBilletsArea";
 import { i18n } from "../translate/i18n";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import { AuthContext } from "../context/Auth/AuthContext";
+import { screenInPlan } from "../utils/planModules";
+import { useCompany } from "../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => ({
   navItem: {
@@ -148,6 +152,7 @@ const useStyles = makeStyles((theme) => ({
 function ListItemLink(props) {
   const { icon, primary, to, collapsed, adornment, alsoActive } = props;
   const classes = useStyles();
+  const { company } = useCompany();
 
   // The link component must stay the SAME between renders: a new one (the inline alsoActive arrays are new on every render) unmounts the
   // <a> the person just clicked, the focus falls to the page and the menu jumps. So it depends on the text of the list, not on the array.
@@ -170,6 +175,9 @@ function ListItemLink(props) {
     },
     [to, classes.navItemActive, alsoKey]
   );
+
+  // a screen of a module that is not in the plan of this installation (resale) is not offered
+  if (!screenInPlan(company, to)) return null;
 
   return (
     <li>
@@ -269,6 +277,9 @@ const MainListItems = (props) => {
     return () => { clearInterval(timer); window.removeEventListener("followups:changed", load); socket.off("followUp", live); socket.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
+
+  // Boletos (ESP-021): on as soon as the area is on (by the plan of the installation or saved) for who reads it; checked again live
+  const billetsArea = useBilletsArea(user);
 
   // answers the team gave that the owner has not reviewed yet
   useEffect(() => {
@@ -397,6 +408,9 @@ const MainListItems = (props) => {
       {canOperateRetention(user) && (
         <ListItemLink to="/crm/retencao" primary="Retenção" icon={<HeartPulseIcon className="ico" />} collapsed={collapsed} />
       )}
+      {billetsArea && (
+        <ListItemLink to="/boletos" primary="Boletos" icon={<BanknoteIcon className="ico" />} collapsed={collapsed} />
+      )}
       {(isManager(user) || ["tutor", "academico"].includes(user.role)) && (
         <>
           <ListItemLink to="/analise-academica" primary="Análise acadêmica" icon={<BookOpenCheckIcon className="ico" />} collapsed={collapsed} />
@@ -441,7 +455,7 @@ const MainListItems = (props) => {
       {isManager(user) && (
         <ListItemLink
           to="/estatisticas"
-          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao"]}
+          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao", "/estatisticas/site"]}
           primary="Estatísticas"
           icon={<BarChartIcon className="ico" />}
           collapsed={collapsed}

@@ -16,6 +16,7 @@ import SectionBoundary from "../../components/SectionBoundary";
 import { EnrollmentBanner, FollowUpPanel, ProposalCard } from "./FollowUp";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { matchesSearch } from "../../utils/search";
+import BrandLoader from "../../components/BrandLoader";
 
 // "Análise curricular", as in the original system: the PDF of the candidate's curricular analysis (SIAA) becomes the
 // forecast of the entry, semester by semester, with the text ready for WhatsApp. The numbers come from the academic
@@ -294,7 +295,7 @@ const List = () => {
           <label>Até<Input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} className="mt-1 h-10 w-40 bg-white" /></label>
           {(filters.userId || filters.poloId || filters.enrollment || filters.from || filters.to) && <Button variant="outline" className="h-10" onClick={() => setFilters({ userId: "", poloId: "", enrollment: "", from: "", to: "" })}>Limpar filtros</Button>}
         </div>
-        {rows === null ? <p className="text-sm text-slate-500">Carregando…</p> : rows.filter((r) => !onlyDue || (r.enrollment && r.enrollment.due)).length === 0 ? (
+        {rows === null ? <BrandLoader size={28} /> : rows.filter((r) => !onlyDue || (r.enrollment && r.enrollment.due)).length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">{rows.length > 0 && onlyDue ? <p className="font-medium text-slate-800">Nenhum retorno vencido.</p> : <><p className="font-medium text-slate-800">Nenhuma análise curricular ainda.</p><p className="mt-1 text-sm text-slate-500">Envie o PDF do candidato acima: o sistema lê a grade, calcula quantas disciplinas faltam e mostra, semestre a semestre, quando ele termina o curso.</p></>}</div>
         ) : (
           <Card className="overflow-hidden">
@@ -623,7 +624,7 @@ const describe = (v) => (v ? Object.entries(v).map(([k, x]) => `${({ name: "nome
 const History = ({ id, refresh }) => {
   const [events, setEvents] = useState(null);
   useEffect(() => { api.get(`/analysis/curricular/${id}/events`).then(({ data }) => setEvents(data.events || [])).catch(() => setEvents([])); }, [id, refresh]);
-  if (events === null) return <p className="text-sm text-slate-500">Carregando…</p>;
+  if (events === null) return <BrandLoader size={28} />;
   if (!events.length) return <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">Nenhuma alteração manual: a análise está como foi lida do documento.</div>;
   return (
     <ul className="divide-y rounded-xl border bg-card">
@@ -704,7 +705,7 @@ const Detail = ({ id }) => {
       </div>
     );
   }
-  if (!a) return <div className="orig flex-1 p-8 text-sm text-slate-500">Carregando…</div>;
+  if (!a) return <BrandLoader size={28} />;
   const r = a.result || {};
   const subjects = a.subjects || [];
   const warningsCount = (r.warnings || []).length;
