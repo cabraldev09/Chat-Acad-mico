@@ -7,3 +7,4 @@ ssl/
 logs/
 *.pid
 deploy/vps/.env
+strix_runs/
