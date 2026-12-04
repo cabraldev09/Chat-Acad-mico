@@ -898,6 +898,7 @@ const messages = {
         ERR_BILLET_NOT_APPROVER: "Só um aprovador dos boletos pode decidir este lote.",
         ERR_BILLET_SELF_APPROVAL: "Quem enviou o lote para aprovação não pode aprová-lo.",
         ERR_BILLET_REJECT_REASON: "Escreva o motivo da recusa (pelo menos 5 letras).",
+        ERR_BILLET_RETENTION_DAYS: "O prazo para apagar o PDF do boleto deve ficar entre 1 e 60 dias depois do vencimento.",
         ERR_BILLET_APPROVER_ACCOUNT: "Só um aprovador dos boletos pode alterar a conta de outro aprovador.",
         ERR_BILLET_APPROVER_MAIL: "Enquanto houver aprovadores dos boletos, só um aprovador altera o e-mail do sistema.",
         ERR_BILLET_APPROVER_BY_INVITE: "A conta de um aprovador dos boletos é criada só por convite, com o link enviado ao próprio e-mail.",
