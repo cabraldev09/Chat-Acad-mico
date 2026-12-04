@@ -84,6 +84,7 @@ const SiteShell = ({ children, overHero = false }) => {
       <div className="st-wrap st-nav">
         <Link to="/site" className="st-brand"><Mark />{SITE.name}</Link>
         <nav className="st-links" aria-label="Principal">
+          <a href="/site#diferenciais">Diferenciais</a>
           <a href="/site#recursos">Recursos</a>
           <a href="/site#como-funciona">Como funciona</a>
           <a href="/site#seguranca">Segurança</a>
@@ -105,6 +106,7 @@ const SiteShell = ({ children, overHero = false }) => {
           <div>
             <h4>Produto</h4>
             <ul>
+              <li><a href="/site#diferenciais">Diferenciais</a></li>
               <li><a href="/site#recursos">Recursos</a></li>
               <li><a href="/site#como-funciona">Como funciona</a></li>
               <li><a href="/site#perguntas">Perguntas frequentes</a></li>

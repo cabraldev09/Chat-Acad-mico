@@ -1,0 +1,155 @@
+import React from "react";
+
+import { Marquee, useInView } from "../motion";
+
+// "Diferenciais": what an education sales team gets here and does not get from a plain chat tool. Each claim is what the system does today:
+// the scholarship proposal (ProposalController, ProposalServices/calc.ts), the projection up to the end of the course, the enrolment fee charged
+// by Efí with the split to the consultant's own account (PaymentServices/EnrollmentPayments.ts) and the grade PDF sent by the assistant
+// (CommercialServices/Academic.ts). The scenes are illustrative: no real names, prices or percentages of anyone.
+
+const RIBBON = ["Proposta personalizada", "Previsão até o fim do curso", "Taxa de matrícula com repasse", "Grade no WhatsApp", "Assistente 24 horas", "CRM de matrículas"];
+
+// two strips crossing, the one behind out of focus (the front one runs left, the back one right)
+const Ribbons = () => (
+  <div className="sl-ribbons" aria-hidden="true">
+    <div className="sl-ribbon back"><Marquee items={RIBBON} render={(w) => <>{w}<em /></>} /></div>
+    <div className="sl-ribbon front"><Marquee items={RIBBON} render={(w) => <>{w}<em /></>} /></div>
+  </div>
+);
+
+// a round seal that turns slowly
+const Seal = () => (
+  <div className="sl-seal" aria-hidden="true">
+    <svg viewBox="0 0 200 200">
+      <defs><path id="sl-seal-c" d="M100,100 m-74,0 a74,74 0 1,1 148,0 a74,74 0 1,1 -148,0" /></defs>
+      <text><textPath href="#sl-seal-c" textLength="462" lengthAdjust="spacing">FEITO PARA INSTITUIÇÕES DE ENSINO · DA PROPOSTA À MATRÍCULA · </textPath></text>
+    </svg>
+    <span className="sl-seal-in"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z" /><path d="M6 12v5c3 2 9 2 12 0v-5" /></svg></span>
+  </div>
+);
+
+const ProposalScene = () => (
+  <div className="sl-dsc sl-prop">
+    <div className="sl-doc">
+      <div className="sl-doc-h"><span className="sl-doc-logo" /><b>Proposta de bolsa</b><small>exemplo</small></div>
+      {[["Curso", "Pedagogia · Licenciatura"], ["Turma", "Fevereiro"], ["Bolsa de ingresso", "aplicada"], ["1ª mensalidade", "vence no prazo da turma"]].map(([k, v], i) => (
+        <div className="sl-doc-r" key={k} style={{ "--d": `${0.5 + i * 0.55}s` }}><span>{k}</span><b>{v}</b></div>
+      ))}
+    </div>
+    <div className="sl-wa-msg">
+      <span className="sl-pdf">PDF</span>
+      <span><b>Proposta · Pedagogia</b><small>enviada pelo WhatsApp</small></span>
+      <span className="sl-seen"><i className="a">Enviada</i><i className="b">Vista</i></span>
+    </div>
+  </div>
+);
+
+const SEMESTERS = [["1º", 38, 38], ["2º", 44, 46], ["3º", 47, 50], ["4º", 50, 56], ["5º", 53, 60], ["6º", 56, 66], ["7º", 59, 71], ["8º", 62, 77]];
+const ProjectionScene = () => (
+  <div className="sl-dsc sl-proj">
+    <div className="sl-proj-h"><b>Mensalidade por semestre</b><span><i className="mn" />mínimo<i className="mx" />máximo</span></div>
+    <div className="sl-proj-g">
+      {SEMESTERS.map(([s, a, b], i) => (
+        <div className="sl-col" key={s} style={{ "--a": `${a}%`, "--b": `${b}%`, "--d": `${i * 0.18}s` }}>
+          <div className="sl-col-bar"><i className="mx" /><i className="mn" /></div>
+          <small>{s}</small>
+        </div>
+      ))}
+    </div>
+    <div className="sl-proj-f"><span>até a formatura</span><b>reajustes mínimo e máximo do modelo</b></div>
+    <small className="sl-dsc-note">Exemplo ilustrativo</small>
+  </div>
+);
+
+const FeeScene = () => (
+  <div className="sl-dsc sl-fee">
+    <div className="sl-bolix">
+      <span className="sl-qr" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <i key={i} className={[0, 1, 3, 5, 6, 7, 9, 12, 13, 15, 17, 18, 19, 21, 23, 24].includes(i) ? "on" : ""} />)}</span>
+      <span><b>Taxa de matrícula</b><small>boleto com Pix</small><span className="sl-barcode" /></span>
+      <span className="sl-paid">Paga</span>
+    </div>
+    <div className="sl-split">
+      <div className="sl-flow"><i /></div>
+      <div className="sl-flow b"><i /></div>
+    </div>
+    <div className="sl-accts">
+      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "70%" }} /></b><small>parte definida pela gestão</small></div>
+      <div className="sl-acct b"><span>Conta da instituição</span><b><i style={{ "--w": "30%" }} /></b><small>o restante</small></div>
+    </div>
+  </div>
+);
+
+const GradeScene = () => (
+  <div className="sl-dsc sl-grade">
+    <div className="sl-gm r">Pode me mandar a grade de Pedagogia?</div>
+    <div className="sl-gm l typing"><i /><i /><i /></div>
+    <div className="sl-gm l file"><span className="sl-pdf">PDF</span><span><b>Pedagogia.pdf</b><small>grade curricular</small></span></div>
+    <div className="sl-gm l">Aqui está a grade. O resumo mostra a carga horária, os estágios e o TCC.</div>
+    <div className="sl-gchips"><i>Carga horária</i><i>Estágios</i><i>TCC</i><i>Extensão</i></div>
+  </div>
+);
+
+const ITEMS = [
+  {
+    Scene: ProposalScene,
+    title: "Proposta personalizada em poucos cliques",
+    text: "O consultor escolhe o curso e o sistema monta a proposta com a mensalidade do catálogo, a bolsa, a turma e o vencimento da 1ª mensalidade pelo calendário de entradas. Ela vai pelo WhatsApp em PDF, com um resumo, e mostra quando o aluno abriu.",
+    points: ["Mensalidade do catálogo travada para o consultor", "Turma e vencimentos pelo calendário de entradas", "Situação de cada proposta: rascunho, enviada ou vista"],
+  },
+  {
+    Scene: ProjectionScene,
+    title: "Quanto o aluno vai pagar até o fim do curso",
+    text: "A proposta mostra a mensalidade semestre a semestre até a formatura, com o reajuste mínimo e o máximo das regras da instituição. Nos cursos parcelados, mostra o valor total, a taxa de certificação e as formas de pagamento.",
+    points: ["Bolsa de ingresso e bolsa dos demais semestres separadas", "Reajustes semestral e anual definidos no modelo", "Parcela única com Pix ou cartão, quando o curso permite"],
+  },
+  {
+    Scene: FeeScene,
+    title: "Taxa de matrícula cobrada e dividida sozinha",
+    text: "A taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. Quando o consultor cadastra a conta Efí dele, a parte que a gestão definir cai direto na conta do consultor, e o restante na conta da instituição.",
+    points: ["Boleto e QR Code Pix no mesmo documento", "Divisão em percentual definida pela gestão", "Pagamento confirmado sozinho, com aviso ao consultor"],
+  },
+  {
+    Scene: GradeScene,
+    title: "Grade curricular enviada na conversa",
+    text: "Quando o aluno pergunta pelo curso, a assistente envia o PDF da grade cadastrada e resume o que importa para decidir: carga horária, estágios, TCC e extensão.",
+    points: ["A grade certa de cada curso, lida do próprio PDF", "No resumo, só os estágios de verdade", "Uma pergunta por vez, sem inventar"],
+  },
+];
+
+const Row = ({ item, i }) => {
+  const [ref, on] = useInView(0.25);
+  const { Scene } = item;
+  return (
+    <article className={`sl-dif-row sl-loop ${i % 2 ? "rev" : ""} ${on ? "on" : ""}`} ref={ref}>
+      <div className="sl-dif-txt sl-rv">
+        <span className="sl-dif-n">0{i + 1}</span>
+        <h3>{item.title}</h3>
+        <p>{item.text}</p>
+        <ul>{item.points.map((p) => <li key={p}>{p}</li>)}</ul>
+      </div>
+      <div className="sl-dif-vis sl-rv"><Scene /></div>
+    </article>
+  );
+};
+
+const Differentials = () => {
+  const [ref, on] = useInView(0);
+  return (
+  <section id="diferenciais" className={`sl-sec sl-cut sl-dif sl-loop ${on ? "on" : ""}`} ref={ref}>
+    <Ribbons />
+    <div className="sl-wrap">
+      <div className="sl-dif-head sl-rv">
+        <div>
+          <span className="sl-eb">Diferenciais</span>
+          <h2 className="sl-h2">Proposta <span className="sl-strike">na planilha<svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden="true"><path d="M2 14 C 50 4, 120 18, 198 6" /></svg></span> pronta no WhatsApp, e a matrícula paga na conta certa</h2>
+          <p className="sl-sub">Feito para quem vende cursos: a proposta de bolsa com a previsão até o fim do curso, a taxa de matrícula cobrada e dividida sozinha e a grade enviada ao aluno, tudo dentro do atendimento.</p>
+        </div>
+        <Seal />
+      </div>
+      {ITEMS.map((item, i) => <Row key={item.title} item={item} i={i} />)}
+    </div>
+  </section>
+  );
+};
+
+export default Differentials;

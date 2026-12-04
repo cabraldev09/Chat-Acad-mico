@@ -6,6 +6,7 @@ import { WhatsAppBrand } from "../../icons/brands";
 import css from "./site.css.js";
 import { Count, reduced, useReveal } from "./motion";
 import Hero from "./sections/Hero";
+import Differentials from "./sections/Differentials";
 import ForWho from "./sections/ForWho";
 import Modules from "./sections/Modules";
 import How from "./sections/How";
@@ -16,7 +17,7 @@ import Offer from "./sections/Offer";
 import Faq from "./sections/Faq";
 import Closing from "./sections/Closing";
 
-// The public sales page. Its structure follows long sales pages: an opening with the service running, the scenes it solves, the parts of
+// The public sales page. Its structure follows long sales pages: an opening with the service running, the differentials, the scenes it solves, the parts of
 // the system, how to start, the system from the inside, examples, security, how to hire, questions and a closing call. The motion (words
 // that rise, strips, glowing borders, steps that advance, scenes in a loop) runs only on screen and stops for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
@@ -40,6 +41,7 @@ const Landing = () => {
       <style>{css}</style>
       <main className={`sl ${reduced() ? "sl-still" : ""}`}>
         <Hero />
+        <Differentials />
         <ForWho />
         <Modules />
         <How />

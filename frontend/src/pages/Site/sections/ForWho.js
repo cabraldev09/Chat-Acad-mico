@@ -41,7 +41,7 @@ const CASES = [
 const ForWho = () => {
   const [ref, on] = useInView(0.1);
   return (
-    <section id="para-quem" className={`sl-sec sl-cut sl-loop ${on ? "on" : ""}`} ref={ref}>
+    <section id="para-quem" className={`sl-sec sl-loop ${on ? "on" : ""}`} ref={ref}>
       <div className="sl-wrap">
         <div className="sl-rv sl-center">
           <span className="sl-eb">Para quem é</span>

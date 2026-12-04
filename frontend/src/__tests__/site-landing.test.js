@@ -29,8 +29,26 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "perguntas", "comecar"]);
+    expect(ids).toEqual(["inicio", "diferenciais", "para-quem", "recursos", "como-funciona", "produto", "na-pratica", "seguranca", "contratacao", "perguntas", "comecar"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {
+    const { container } = page();
+    const dif = container.querySelector("#diferenciais");
+    const titles = [...dif.querySelectorAll("h3")].map((h) => h.textContent);
+    expect(titles).toHaveLength(4);
+    expect(titles[0]).toMatch(/proposta/i);
+    expect(titles[1]).toMatch(/fim do curso/i);
+    expect(titles[2]).toMatch(/taxa de matrícula/i);
+    expect(titles[3]).toMatch(/grade/i);
+    // the split goes to the consultant's own account (the polo has no account of its own in the system)
+    expect(dif.textContent).toMatch(/conta do consultor/i);
+    expect(dif.textContent).not.toMatch(/conta do polo/i);
+    expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
+    const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
+    expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);
+    expect(faq.some((q) => /quanto o aluno vai pagar/i.test(q))).toBe(true);
   });
 
   it("os botões de demonstração levam ao contato da empresa, e há o caminho para quem já tem acesso", () => {
