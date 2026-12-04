@@ -2,7 +2,7 @@ import React from "react";
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, cleanup, screen } from "@testing-library/react";
 
-vi.mock("../services/api", () => ({ default: { get: vi.fn(() => new Promise(() => {})), defaults: { baseURL: "http://api.test/" } } }));
+vi.mock("../config", () => ({ getBackendUrl: () => "http://api.test/" }));
 
 import { CompanyContext } from "../context/Company/CompanyContext";
 import BrandLogo from "../components/BrandLogo";
@@ -49,5 +49,29 @@ describe("marca da empresa (instalação nova e instalação atual)", () => {
     expect(appTz()).toBe("America/Manaus");
     const d = new Date("2026-12-02T03:30:00Z");
     expect(d.toLocaleDateString("en-CA", { timeZone: appTz() })).toBe("2026-12-01");
+  });
+});
+
+// the public page "Aproveitamento" (#300) carries the brand of the company, never the one of the current operation in a new installation
+vi.mock("axios", () => {
+  const get = vi.fn(() => Promise.resolve({ data: { courses: [], color: null } }));
+  return { default: { create: () => ({ get, post: vi.fn() }) } };
+});
+
+describe("página pública de aproveitamento", () => {
+  it("instalação nova: o nome da empresa no topo e no título, sem a marca de outro cliente", async () => {
+    const { default: Aproveitamento } = await import("../pages/Aproveitamento");
+    const { container } = withCompany({ name: "Rede Teste de Polos" }, <Aproveitamento />);
+    expect(await screen.findByText("Rede Teste de Polos")).toBeTruthy();
+    expect(document.title).toBe("Descubra quantas matérias você aproveita · Rede Teste de Polos");
+    expect(container.innerHTML).not.toMatch(/cruzeiro/i);
+    expect(document.title).not.toMatch(/cruzeiro/i);
+  });
+
+  it("instalação atual (logo do sistema): o logo de sempre", async () => {
+    const { default: Aproveitamento } = await import("../pages/Aproveitamento");
+    const { container } = withCompany({ name: "Cruzeiro do Sul Virtual", logo: "builtin" }, <Aproveitamento />);
+    await screen.findByAltText("Cruzeiro do Sul Virtual");
+    expect(container.querySelector(".ap-top img").getAttribute("src")).toMatch(/logo-cruzeiro-color/);
   });
 });

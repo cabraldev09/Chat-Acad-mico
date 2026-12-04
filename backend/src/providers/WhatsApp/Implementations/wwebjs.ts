@@ -1974,7 +1974,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
         }, 5 * 60 * 1000);
         // the conversations of the phone, copied silently while they never were (the first QR Code, or a copy that did not finish)
         // and the names of the phone, on every connection (a contact saved on the phone since the last one gets its name)
-        afterConnection(whatsapp, firstConnection || !whatsapp.historyImportedAt);
+        // (on every connection: autoImportHistory itself decides whether the last 30 days still need copying)
+        afterConnection(whatsapp, true);
         // the communities of this number, a little after WhatsApp Web finished loading and then every 15 minutes
         scheduleCommunitySync(wbot, whatsapp.id, 30000);
         // the pins and pictures as the phone has them: a little after loading, then every 3 minutes
