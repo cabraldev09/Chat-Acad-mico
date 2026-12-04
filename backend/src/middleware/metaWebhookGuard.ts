@@ -17,7 +17,12 @@ const SIGNATURE = /^sha256=[0-9a-f]{64}$/i;
 // guard and read 5 MB, Segurança W-1)
 export const isMetaWebhookPath = (path: string): boolean => /^\/meta(\/|$)/i.test(String(path || ""));
 // the largest body the Meta delivers (W-2): a forged signature in the right format makes the server read at most this
-export const metaBodyLimit = (): string => process.env.META_WEBHOOK_BODY_LIMIT || "3mb";
+// (the Meta says "up to 3 MB" for WhatsApp, with no margin if it means MiB, and the same route receives Messenger and Instagram, with no
+// official limit: 4 MB, Auditor)
+export const metaBodyLimit = (): string => process.env.META_WEBHOOK_BODY_LIMIT || "4mb";
+
+// the failures of one address, all its paths together, may reach this many times the limit of one path
+export const IP_FACTOR = 4;
 
 export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; windowMs?: number }) => {
   const windowMs = opts.windowMs || 60 * 1000;
@@ -32,21 +37,28 @@ export const makeMetaWebhookGuard = (opts: { rateMax: number; failMax: number; w
 
   return (req: Request, res: Response, next: NextFunction): void => {
     ceiling(req, res, () => {
-      // the path in lower case (Express matches /META as /meta), cut short: the ceiling above already bounds how many one address makes
-      const key = `${req.ip || "unknown"}|${String(req.path || "").toLowerCase().slice(0, 40)}`;
+      // two counters of failures, both counted after the answer: per address + path (the path in lower case, Express matches /META as
+      // /meta; cut short), so a connection with a wrong App Secret blocks only itself; and per address, all the paths together, with a
+      // ceiling of 4 × failMax (Segurança W-7: changing /meta/1, /meta/2... gave a new quota per path)
+      const ip = req.ip || "unknown";
+      const keys: Array<[string, number]> = [[`${ip}|${String(req.path || "").toLowerCase().slice(0, 40)}`, opts.failMax], [`${ip}|*`, IP_FACTOR * opts.failMax]];
       const now = Date.now();
-      const entry = failures.get(key);
-      if (entry && entry.resetAt > now && entry.count >= opts.failMax) {
-        res.setHeader("Retry-After", Math.ceil((entry.resetAt - now) / 1000));
-        throw new AppError("ERR_TOO_MANY_REQUESTS", 429);
+      for (const [key, max] of keys) {
+        const entry = failures.get(key);
+        if (entry && entry.resetAt > now && entry.count >= max) {
+          res.setHeader("Retry-After", Math.ceil((entry.resetAt - now) / 1000));
+          throw new AppError("ERR_TOO_MANY_REQUESTS", 429);
+        }
       }
       res.on("finish", () => {
         // our own 429 does not count (it would keep the block alive); every other error answer does
         if (res.statusCode < 400 || res.statusCode === 429) return;
         const at = Date.now();
-        const cur = failures.get(key);
-        if (cur && cur.resetAt > at) cur.count += 1;
-        else failures.set(key, { count: 1, resetAt: at + windowMs });
+        for (const [key] of keys) {
+          const cur = failures.get(key);
+          if (cur && cur.resetAt > at) cur.count += 1;
+          else failures.set(key, { count: 1, resetAt: at + windowMs });
+        }
       });
       if (req.method === "POST" && !SIGNATURE.test(String(req.headers["x-hub-signature-256"] || ""))) {
         res.sendStatus(401);

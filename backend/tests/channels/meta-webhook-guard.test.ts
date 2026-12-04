@@ -83,12 +83,28 @@ describe("guarda do webhook da Meta (G-05)", () => {
     expect(isMetaWebhookPath("/metadata")).toBe(false);
     expect(isMetaWebhookPath("/efi/x")).toBe(false);
   });
-  it("W-2: o corpo da Meta tem o teto da maior entrega dela (3 MB), não os 5 MB dos outros webhooks", async () => {
-    expect(metaBodyLimit()).toBe("3mb");
+  it("W-2: o corpo da Meta tem teto de 4 MB (folga sobre os 3 MB da Meta), não os 5 MB dos outros webhooks", async () => {
+    expect(metaBodyLimit()).toBe("4mb");
     const { app } = appOf({ rateMax: 1000, failMax: 1000 });
-    const body = JSON.stringify({ x: "a".repeat(3.5 * 1024 * 1024) });
-    const outcome = await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body).then(r => r.status, (e: any) => e.code);
+    const big = JSON.stringify({ x: "a".repeat(4.5 * 1024 * 1024) });
+    const outcome = await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(big)).send(big).then(r => r.status, (e: any) => e.code);
     expect([413, "ECONNRESET", "EPIPE"]).toContain(outcome);
+    const ok = JSON.stringify({ x: "a".repeat(3.5 * 1024 * 1024) });
+    expect((await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(ok)).send(ok)).status).toBe(200);
+  });
+  it("W-7: trocar de caminho (/meta/1, /meta/2...) não dá cota nova: o endereço todo tem teto de 4 × o limite", async () => {
+    const { app } = appOf({ rateMax: 100000, failMax: 3 });
+    const forged = `sha256=${"0".repeat(64)}`;
+    const statuses: number[] = [];
+    for (let i = 1; i <= 200; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      statuses.push((await request(app).post(`/webhooks/meta/${i}`).set("Content-Type", "application/json").set("X-Hub-Signature-256", forged).send("{}")).status);
+    }
+    expect(statuses.filter(s => s === 401).length).toBe(12);
+    expect(statuses.slice(12).every(s => s === 429)).toBe(true);
+    // a signed delivery of the same address is held too while it is blocked (the Meta tries again later)
+    const body = JSON.stringify({ entry: [] });
+    expect((await request(app).post("/webhooks/meta/999").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body)).status).toBe(429);
   });
   it("W-5: o verify token da Meta não vai para o log nem para o Sentry", () => {
     expect(redactUrl("/webhooks/meta?hub.mode=subscribe&hub.verify_token=segredo123&hub.challenge=9")).toBe("/webhooks/meta?hub.mode=subscribe&hub.verify_token=***&hub.challenge=9");
