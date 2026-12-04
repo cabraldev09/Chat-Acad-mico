@@ -3,17 +3,17 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import { FailedConnection, isMetaWebhookPath, makeMetaWebhookGuard, markConnectionFailure, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
+import { BlockedConnection, blockedNotice, isMetaWebhookPath, makeMetaWebhookGuard, markConnectionFailure, metaBodyLimit } from "../../src/middleware/metaWebhookGuard";
 import { redactUrl } from "../../src/helpers/Redact";
 
 // Segurança G-05: /webhooks/meta is guarded BEFORE its body (up to 5 MB) is read
 const SECRET = "segredo";
 const sign = (body: string) => `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
-const appOf = (opts: { rateMax: number; failMax: number }) => {
+const appOf = (opts: { rateMax: number; failMax: number }, trustProxy = false) => {
   const seen = { parsed: 0 };
-  const blocked: FailedConnection[] = [];
+  const blocked: BlockedConnection[] = [];
   const app = express();
-  app.set("trust proxy", false);
+  app.set("trust proxy", trustProxy);
   const guard = makeMetaWebhookGuard({ ...opts, onBlock: c => blocked.push(c) });
   const other = { limited: 0 };
   // the same composition as app.ts: the Meta (any case) by its guard and its body limit, the other webhooks by theirs
@@ -77,7 +77,7 @@ describe("guarda do webhook da Meta (G-05)", () => {
     expect((await request(app).post("/webhooks/meta/8").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body)).status).toBe(200);
     expect((await request(app).post("/webhooks/meta").set("Content-Type", "application/json").set("X-Hub-Signature-256", sign(body)).send(body)).status).toBe(200);
     // the block of the connection 7 goes to the log and to the bell, once (no secret: only which connection)
-    expect(blocked).toEqual([{ key: "7", name: "Polo 7" }]);
+    expect(blocked).toEqual([{ key: "7", name: "Polo 7", addresses: 1 }]);
   });
   it("W-3b: 5 conexões existentes com App Secret errado, acima do limite cada, não barram a entrega assinada de outra conexão do mesmo endereço", async () => {
     const { app, blocked } = appOf({ rateMax: 100000, failMax: 120 });
@@ -108,6 +108,34 @@ describe("guarda do webhook da Meta (G-05)", () => {
     }
     expect(forgedIds.every(st => st === 404)).toBe(true);
     expect((await post("/webhooks/meta/5000", forged)).status).toBe(429);
+  });
+  it("aviso do bloqueio: não afirma que o App Secret está errado (assinatura forjada não induz a trocar um segredo certo) e conta os endereços", async () => {
+    const one = blockedNotice({ key: "7", name: "Polo Sul", addresses: 1 });
+    expect(one.title).toBe('Webhook da Meta: a conexão "Polo Sul" (#7) recebeu entregas com assinatura que não confere');
+    expect(one.body).toContain("Se o App Secret no CRM está igual ao do app da Meta, pode ser tentativa externa — confira antes de trocar.");
+    expect(one.body).toContain("Falharam na última hora, até este aviso: 1 endereço");
+    const app = blockedNotice({ key: "app", addresses: 3 });
+    expect(app.title).toBe("Webhook da Meta: o app da Meta (Conexões › App da Meta) recebeu entregas com assinatura que não confere");
+    expect(app.body).toContain("3 endereços diferentes");
+    for (const n of [one, app]) {
+      expect(`${n.title} ${n.body} ${n.log}`).not.toMatch(/App Secret (da conexão|do app)[^.]* não confere/);
+      expect(n.title.length).toBeLessThanOrEqual(160);
+    }
+    expect(blockedNotice({ key: "8", name: "x".repeat(200), addresses: 2 }).title.length).toBeLessThanOrEqual(160);
+    // the guard counts the different addresses that failed for the connection: 3 addresses, the third reaches the limit
+    const { app: server, blocked } = appOf({ rateMax: 1000, failMax: 3 }, true);
+    const forged = `sha256=${"0".repeat(64)}`;
+    for (const ip of ["198.51.100.1", "198.51.100.2", "198.51.100.3"]) {
+      for (let i = 0; i < 3; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        expect((await request(server).post("/webhooks/meta/4").set("X-Forwarded-For", ip).set("Content-Type", "application/json").set("X-Hub-Signature-256", forged).send("{}")).status).toBe(401);
+      }
+    }
+    expect(blocked).toEqual([
+      { key: "4", name: "Polo 4", addresses: 1 },
+      { key: "4", name: "Polo 4", addresses: 2 },
+      { key: "4", name: "Polo 4", addresses: 3 }
+    ]);
   });
   it("W-3c: um erro nosso (5xx) conta só no caminho dele, não no endereço; e o verify token errado conta no endereço", async () => {
     const { app, blocked } = appOf({ rateMax: 100000, failMax: 3 });
