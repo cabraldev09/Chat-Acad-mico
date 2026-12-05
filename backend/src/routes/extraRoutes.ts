@@ -290,6 +290,7 @@ r.post("/flows/:id/unpublish", isAuth, isManager, Flow.unpublish);
 r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
+r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);

@@ -158,6 +158,36 @@ Além de submenu, texto, fila, atendente, IA e encerrar, há passos que **seguem
 **Testar o fluxo** simula a conversa sem enviar nada. Quem larga o menu pela metade recebe **um** lembrete depois de 30 minutos
 (configuração `chatbot_reminder_minutes`, 0 desliga), dentro do horário comercial e da janela de atendimento.
 
+## Construtor de fluxos: blocos de lógica e integração
+Em **Chatbot e fluxos**, além das mensagens, perguntas e ações no CRM:
+
+- **Requisição de API** (`webhook` no código, compatível com os fluxos antigos):
+  - Configura método (GET, POST, PUT, PATCH, DELETE), endereço, até 10 cabeçalhos e corpo em JSON.
+  - Variáveis como `{{curso}}`, `{{nome}}` e `{{lead.course}}` vão codificadas no caminho e na consulta, e nunca no domínio, que é o que a administração aprovou (C-02). No corpo, vão entre aspas.
+  - Com o corpo vazio, o bloco envia o mesmo de antes: ids e respostas guardadas.
+  - "Guardar da resposta" leva um caminho do JSON (`dados.situacao`, `itens.0.nome`) para uma variável. Com o nome de um campo do lead, o valor vai também para o cadastro.
+  - `{{api_status}}` guarda o código HTTP.
+  - Uma resposta 2xx segue por "Deu certo". Um erro ou tempo esgotado segue por "Deu erro", ou pela saída normal se "Deu erro" não estiver ligada.
+  - Os limites: só endereços públicos (`SafeUrl`), sem redirecionamento, 8 s e 100 KB.
+  - Os valores dos cabeçalhos voltam mascarados à tela, não vão na cópia do fluxo e não seguem o bloco para outro domínio. O log mostra só o domínio.
+  - No simulador nada é chamado.
+- **Atualizar campo** (`setfield`): até 10 alterações em ordem. As ações são:
+  - definir, com variáveis;
+  - limpar;
+  - somar, para números, como um contador de tentativas;
+  - acrescentar texto.
+- **Condição**: cada condição vale com todas as regras (E, o padrão dos fluxos antigos) ou com qualquer uma (OU). Os operadores incluem "começa com", "maior que" e "menor que" (números; vazio nunca vale).
+- **Execuções** (aba do painel lateral do fluxo, `GET /flows/:id/runs`, só gestão):
+  - lista as execuções da mais nova para a mais antiga, com filtro por situação (esperando, em espera, terminou, com a equipe);
+  - mostra o bloco onde cada execução espera e o link do atendimento;
+  - não mostra texto da conversa nem nome. Clicar destaca o bloco no quadro.
+- **Galeria de modelos**:
+  - Ao criar um fluxo, os modelos aparecem em grupos (Captação, Atendimento, Retomada, Instagram), com busca.
+  - Os modelos do Instagram ("Comentário no post vira conversa" e "Menção no story") começam por gatilho.
+  - "Consulta a outro sistema" mostra o bloco de API. Troque o endereço antes de publicar.
+
+Não há bloco de código (JavaScript) nos fluxos, por segurança.
+
 ## Gatilhos dos fluxos
 **Menu → Chatbot e fluxos → aba Gatilhos.** Um gatilho liga um acontecimento a um fluxo publicado, que roda na conversa aberta (ou aguardando)
 da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:

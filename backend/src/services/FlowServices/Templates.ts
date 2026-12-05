@@ -39,9 +39,13 @@ export const build = (spec: { nodes: Array<[string, string, any]>; links: Array<
   return autoLayout({ nodes, edges });
 };
 
+// the groups of the gallery, in the order they are shown
+export const TEMPLATE_GROUPS = ["Captação", "Atendimento", "Retomada", "Instagram"] as const;
+
 export interface FlowTemplate {
   key: string;
   name: string;
+  group: typeof TEMPLATE_GROUPS[number];
   description: string;
   entry: { type: string; keywords?: string[] };
   graph: Graph;
@@ -50,6 +54,7 @@ export interface FlowTemplate {
 export const TEMPLATES: FlowTemplate[] = [
   {
     key: "boas-vindas",
+    group: "Captação",
     name: "Boas-vindas e qualificação",
     description: "Cumprimenta, pergunta o interesse com botões, coleta nome e curso e envia o contato ao CRM com um consultor.",
     entry: { type: "first_message" },
@@ -59,7 +64,7 @@ export const TEMPLATES: FlowTemplate[] = [
       nodes: [
         ["start", "start", {}],
         ["menu", "buttons", {
-          text: `Olá, {{primeiro_nome}}! 👋 Eu sou o assistente virtual da ${institutionName()}. Como posso ajudar?`,
+          text: `Olá, {{primeiro_nome}}! Eu sou o assistente virtual da ${institutionName()}. Como posso ajudar?`,
           options: [
             { id: "o1", label: "Quero conhecer os cursos" },
             { id: "o2", label: "Já sou aluno" },
@@ -70,7 +75,7 @@ export const TEMPLATES: FlowTemplate[] = [
         ["curso", "ask", { text: "Qual curso você tem interesse?", field: "curso", validate: "text" }],
         ["polo", "polo", { text: "Qual polo fica mais perto de você? Responda com o número, o nome ou a cidade." }],
         ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" }],
-        ["fim1", "message", { text: "Perfeito, {{primeiro_nome}}! Um consultor vai falar com você em instantes. 🎓" }],
+        ["fim1", "message", { text: "Perfeito, {{primeiro_nome}}! Um consultor vai falar com você em instantes." }],
         ["transfer", "transfer", { to: "chosen_polo_sales" }],
         ["aluno", "message", { text: "Para assuntos acadêmicos, a tutoria do seu polo vai te atender." }],
         ["aluno_t", "transfer", { to: "polo_tutoria" }],
@@ -86,6 +91,7 @@ export const TEMPLATES: FlowTemplate[] = [
   },
   {
     key: "fora-do-horario",
+    group: "Atendimento",
     name: "Fora do horário de atendimento",
     description: "Se a mensagem chega fora do expediente, avisa, pede o nome e deixa o contato no CRM para o primeiro horário.",
     entry: { type: "first_message" },
@@ -93,7 +99,7 @@ export const TEMPLATES: FlowTemplate[] = [
       nodes: [
         ["start", "start", {}],
         ["cond", "condition", { rules: [{ id: "r1", label: "Fora do expediente", all: [{ field: "hours", op: "eq", value: "closed" }] }] }],
-        ["aviso", "message", { text: "Olá! Nosso atendimento funciona em horário comercial, mas já anotei a sua mensagem. 😊" }],
+        ["aviso", "message", { text: "Olá! Nosso atendimento funciona em horário comercial, mas já anotei a sua mensagem." }],
         ["nome", "ask", { text: "Qual é o seu nome?", field: "nome", validate: "text" }],
         ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" }],
         ["fim", "end", { text: "Obrigado, {{primeiro_nome}}! Retornamos no próximo horário de atendimento." }],
@@ -104,17 +110,18 @@ export const TEMPLATES: FlowTemplate[] = [
   },
   {
     key: "escolha-de-polo",
+    group: "Atendimento",
     name: "Escolha de polo",
     description: "Pergunta qual polo a pessoa prefere (entende número, nome ou cidade), grava o polo no lead e leva para o comercial daquele polo.",
     entry: { type: "first_message" },
     graph: build({
       nodes: [
         ["start", "start", {}],
-        ["oi", "message", { text: "Olá, {{primeiro_nome}}! 👋 Vou te ajudar a falar com o polo certo." }],
+        ["oi", "message", { text: "Olá, {{primeiro_nome}}! Vou te ajudar a falar com o polo certo." }],
         ["polo", "polo", { text: "Qual polo fica mais perto de você? Responda com o número, o nome ou a cidade." }],
         ["nome", "ask", { text: "Qual é o seu nome completo?", field: "nome", validate: "text" }],
         ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" }],
-        ["fim", "message", { text: "Pronto! A equipe do polo {{polo}} já vai falar com você. 🎓" }],
+        ["fim", "message", { text: "Pronto! A equipe do polo {{polo}} já vai falar com você." }],
         ["transfer", "transfer", { to: "chosen_polo_sales" }],
         ["ia", "ai", {}]
       ],
@@ -123,13 +130,14 @@ export const TEMPLATES: FlowTemplate[] = [
   },
   {
     key: "triagem-de-qualificacao",
+    group: "Captação",
     name: "Triagem de qualificação",
     description: "Pergunta a modalidade, quando a pessoa pretende decidir e o motivo, guarda as respostas no lead (elas entram na pontuação) e leva quem está pronto direto para um consultor.",
     entry: { type: "first_message" },
     graph: build({
       nodes: [
         ["start", "start", {}],
-        ["oi", "message", { text: "Olá, {{primeiro_nome}}! 👋 Vou te fazer 3 perguntas rápidas para o consultor já saber como te ajudar." }],
+        ["oi", "message", { text: "Olá, {{primeiro_nome}}! Vou te fazer 3 perguntas rápidas para o consultor já saber como te ajudar." }],
         ["modal", "buttons", {
           text: "Como você prefere estudar?",
           saveTo: "modalidade",
@@ -157,9 +165,9 @@ export const TEMPLATES: FlowTemplate[] = [
         }],
         ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" }],
         ["quente", "condition", { rules: [{ id: "r1", label: "Pronto para decidir", all: [{ field: "var:prazo_decisao", op: "in", value: "Quer matricular agora, Decide esta semana" }] }] }],
-        ["fim1", "message", { text: "Perfeito, {{primeiro_nome}}! Como você está perto de decidir, um consultor vai falar com você agora. 🎓" }],
+        ["fim1", "message", { text: "Perfeito, {{primeiro_nome}}! Como você está perto de decidir, um consultor vai falar com você agora." }],
         ["transfer", "transfer", { to: "polo_sales" }],
-        ["fim2", "end", { text: "Obrigado, {{primeiro_nome}}! Anotei tudo e um consultor entra em contato para te ajudar a escolher o melhor caminho. 😊" }]
+        ["fim2", "end", { text: "Obrigado, {{primeiro_nome}}! Anotei tudo e um consultor entra em contato para te ajudar a escolher o melhor caminho." }]
       ],
       links: [
         ["start", "oi"], ["oi", "modal"], ["modal", "prazo", "m1"], ["modal", "prazo", "m2"], ["modal", "prazo", "m3"],
@@ -171,6 +179,7 @@ export const TEMPLATES: FlowTemplate[] = [
   },
   {
     key: "follow-up-lead-parado",
+    group: "Retomada",
     name: "Follow-up de lead parado",
     description: "Para o gatilho “Lead parado”: retoma a conversa de quem parou de responder, com botões para continuar, adiar ou falar com um consultor.",
     entry: { type: "manual" },
@@ -180,7 +189,7 @@ export const TEMPLATES: FlowTemplate[] = [
       nodes: [
         ["start", "start", {}],
         ["oi", "buttons", {
-          text: `Oi, {{primeiro_nome}}! Passando para saber se você ainda tem interesse em estudar na ${institutionName()}. Posso te ajudar com alguma dúvida? 😊`,
+          text: `Oi, {{primeiro_nome}}! Passando para saber se você ainda tem interesse em estudar na ${institutionName()}. Posso te ajudar com alguma dúvida?`,
           options: [
             { id: "o1", label: "Ainda tenho interesse" },
             { id: "o2", label: "Agora não" },
@@ -189,7 +198,7 @@ export const TEMPLATES: FlowTemplate[] = [
         }],
         ["sim", "message", { text: "Que bom! Um consultor vai continuar a conversa com você." }],
         ["sim_t", "transfer", { to: "polo_sales" }],
-        ["depois", "end", { text: "Tudo bem! Quando quiser retomar é só me chamar por aqui. 🎓" }],
+        ["depois", "end", { text: "Tudo bem! Quando quiser retomar é só me chamar por aqui." }],
         ["humano", "transfer", { to: "polo_sales", text: "Certo! Já estou chamando um consultor." }]
       ],
       links: [["start", "oi"], ["oi", "sim", "o1"], ["oi", "depois", "o2"], ["oi", "humano", "o3"], ["sim", "sim_t"]]
@@ -198,6 +207,7 @@ export const TEMPLATES: FlowTemplate[] = [
   },
   {
     key: "lembrete-prazo-matricula",
+    group: "Retomada",
     name: "Lembrete de prazo de matrícula",
     description: "Para o gatilho “Prazo de matrícula se aproximando”: avisa que o período está acabando e chama um consultor para quem quer garantir a vaga.",
     entry: { type: "manual" },
@@ -212,13 +222,14 @@ export const TEMPLATES: FlowTemplate[] = [
           ]
         }],
         ["humano", "transfer", { to: "polo_sales", text: "Perfeito! Já estou chamando um consultor para finalizar com você." }],
-        ["depois", "end", { text: "Sem problema! Me avise por aqui quando estiver pronto(a). 😊" }]
+        ["depois", "end", { text: "Sem problema! Me avise por aqui quando estiver pronto(a)." }]
       ],
       links: [["start", "aviso"], ["aviso", "humano", "o1"], ["aviso", "depois", "o2"]]
     })
   },
   {
     key: "bolsa",
+    group: "Captação",
     name: "Interesse em bolsa",
     description: "Para quem escreve “bolsa”: pergunta o curso e a modalidade com botões e envia ao CRM.",
     entry: { type: "keyword", keywords: ["bolsa", "desconto"] },
@@ -242,12 +253,72 @@ export const TEMPLATES: FlowTemplate[] = [
 // the bot of the SESTED (its blocks need the university, the queue and the tag: they are chosen on the screen after using the model)
 TEMPLATES.push({
   key: "sested-qualificacao",
+  group: "Captação",
   name: "Bot SESTED: qualificação",
   description: "Para os cursos da SESTED: com botões, pergunta o nome, a cidade, o que a pessoa procura (graduação, técnico, técnico por competência ou pós), a formação e se é a primeira graduação, e passa o lead ao próximo consultor da fila da SESTED, que chama pelo próprio WhatsApp.",
   entry: { type: "keyword", keywords: ["sested"] },
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   get graph() { return require("./SestedBot").sestedGraph(); }
 } as FlowTemplate);
+
+// Instagram: the flow starts when the person answers the private message of a comment trigger, or after a story mention
+TEMPLATES.push(
+  {
+    key: "instagram-comentario",
+    name: "Comentário no post vira conversa",
+    group: "Instagram",
+    description: "Para o gatilho “Comentou em um post”: quando a pessoa responde a mensagem privada, pergunta o curso de interesse e envia o contato ao CRM.",
+    entry: { type: "manual" },
+    graph: build({
+      nodes: [
+        ["start", "start", {}],
+        ["curso", "ask", { text: "Que bom falar com você, {{primeiro_nome}}. Qual curso te interessa?", field: "curso", validate: "text" }],
+        ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Instagram" }],
+        ["fim", "end", { text: "Anotado. Um consultor vai continuar a conversa com você por aqui." }]
+      ],
+      links: [["start", "curso"], ["curso", "crm"], ["crm", "fim"]]
+    })
+  },
+  {
+    key: "instagram-story",
+    name: "Menção no story",
+    group: "Instagram",
+    description: "Para o gatilho “Mencionou a conta em um story”: agradece, pergunta se a pessoa quer conhecer os cursos e, se quiser, pega o curso e envia ao CRM.",
+    entry: { type: "manual" },
+    graph: build({
+      nodes: [
+        ["start", "start", {}],
+        ["oi", "buttons", {
+          text: "Obrigado pela menção no story, {{primeiro_nome}}. Você quer conhecer os nossos cursos?",
+          options: [{ id: "o1", label: "Quero conhecer" }, { id: "o2", label: "Só vim agradecer" }]
+        }],
+        ["curso", "ask", { text: "Ótimo. Qual curso te interessa?", field: "curso", validate: "text" }],
+        ["crm", "crm", { action: "send_to_crm", ownerMode: "roundrobin", source: "Instagram" }],
+        ["fim", "end", { text: "Anotado. Um consultor vai falar com você por aqui." }],
+        ["tchau", "end", { text: "Ficamos felizes com a menção. Quando quiser, é só chamar por aqui." }]
+      ],
+      links: [["start", "oi"], ["oi", "curso", "o1"], ["oi", "tchau", "o2"], ["oi", "curso", "other"], ["curso", "crm"], ["crm", "fim"]]
+    })
+  },
+  {
+    key: "consulta-api",
+    name: "Consulta a outro sistema",
+    group: "Atendimento",
+    description: "Pede o número de matrícula, consulta um sistema da instituição pelo bloco “Requisição de API” e responde com a situação. Se a consulta falhar, chama a tutoria. Troque o endereço pelo do seu sistema antes de publicar.",
+    entry: { type: "manual" },
+    graph: build({
+      nodes: [
+        ["start", "start", {}],
+        ["rgm", "ask", { text: "Para consultar, me diga o seu número de matrícula (RGM).", field: "rgm", validate: "number" }],
+        ["api", "webhook", { method: "GET", url: "https://sistema.exemplo.com.br/matriculas/{{rgm}}", headers: [], body: "", map: [{ path: "situacao", field: "situacao" }] }],
+        ["tem", "condition", { rules: [{ id: "r1", label: "Encontrou", all: [{ field: "var:situacao", op: "notempty", value: "" }] }] }],
+        ["resp", "end", { text: "A situação da sua matrícula é: {{situacao}}." }],
+        ["equipe", "transfer", { to: "polo_tutoria", text: "Não consegui consultar agora. Vou chamar a equipe para te ajudar." }]
+      ],
+      links: [["start", "rgm"], ["rgm", "api"], ["api", "tem"], ["api", "equipe", "error"], ["tem", "resp", "r1"], ["tem", "equipe", "else"]]
+    })
+  }
+);
 
 export const blankGraph = (): Graph => ({ nodes: [{ id: uid("n"), type: "start", x: 60, y: 60, data: {} }], edges: [] });
 
