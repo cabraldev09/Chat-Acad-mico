@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import IngressaLogo from "../../components/IngressaLogo";
 
 import { SITE, contactHref, hasContact, setCompany } from "./config";
 import { useCompany } from "../../context/Company/CompanyContext";
@@ -8,7 +9,7 @@ import { useCompany } from "../../context/Company/CompanyContext";
 // footer. Its colors are variables (--brand, --ink...) so the whole site changes from here. The fonts come from Google Fonts, which the CSP of
 // the deploy already allows (vercel.json): Schibsted Grotesk for the titles and Instrument Sans for the text.
 export const css = `
-@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sora:wght@700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
 .st-root{--t:#0693e3;--t2:#0b4279;--t3:#7cc4ff;--deep:#061a30;--gorse:#fef84c;--brand:#0b4279;--brand-2:#08335f;--brand-hi:#0693e3;--brand-soft:rgba(11,66,121,.1);--brand-light:#7cc4ff;
 --ink:#061a30;--navy:#14283a;--navy-3:#071f38;--text:#475467;--muted:#667085;--gray:#98a2b3;--border:#cbd1da;--border-2:#b4bdcb;
 --bg-soft:#f1f3f7;--bg-softer:#f8f9fb;--yellow:#ffb800;--radius:12px;--radius-lg:20px;
@@ -82,13 +83,6 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 @media(prefers-reduced-motion:reduce){.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
-// the logo of the brand (the rings of the favicon): navy tile, white orbit, light-blue arc
-const Mark = () => (
-  <span className="st-mark" aria-hidden="true">
-    <svg width="34" height="34" viewBox="0 0 100 100"><g transform="translate(11 11) scale(.78)" fill="none" strokeLinecap="round"><circle cx="50" cy="50" r="40" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="40" stroke="#fff" strokeWidth="9" strokeDasharray="80 252" transform="rotate(-150 50 50)" /><circle cx="50" cy="50" r="22" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="22" stroke="#7cc4ff" strokeWidth="9" strokeDasharray="44 139" transform="rotate(30 50 50)" /><circle cx="50" cy="50" r="7" fill="#fff" stroke="none" /></g></svg>
-  </span>
-);
-
 export const Arrow = () => (
   <svg className="arr" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
@@ -144,7 +138,7 @@ const SiteShell = ({ children }) => {
       <a className="st-skip" href="#conteudo">Pular para o conteúdo</a>
       <header className={`st-head ${scrolled ? "scrolled" : ""} ${open ? "open" : ""}`}>
         <div className="st-wrap st-nav">
-          <Link to="/site" className="st-brand" onClick={close}><Mark />{SITE.name}</Link>
+          <Link to="/site" className="st-brand" onClick={close}><IngressaLogo height={34} /></Link>
           <button type="button" className="st-burger" aria-label={open ? "Fechar o menu" : "Abrir o menu"} aria-expanded={open} aria-controls="st-panel" onClick={() => setOpen(!open)}><span /><span /><span /></button>
           <div className="st-panel" id="st-panel">
             <nav className="st-links" aria-label="Principal">
@@ -162,7 +156,7 @@ const SiteShell = ({ children }) => {
         <div className="st-wrap">
           <div className="st-foot-top">
             <div className="st-foot-brand">
-              <Link to="/site" className="st-brand"><Mark />{SITE.name}</Link>
+              <Link to="/site" className="st-brand"><IngressaLogo height={34} /></Link>
               {SITE.company ? <p><strong>{SITE.company}</strong>{SITE.cnpj ? <><br />CNPJ {SITE.cnpj}</> : null}</p> : null}
               <p>Atendimento, CRM de matrículas e assistente virtual para instituições de ensino que recebem alunos pelo WhatsApp, Instagram, Messenger e Telegram.</p>
               {hasContact ? <p><strong>Contato:</strong> <a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></p> : null}

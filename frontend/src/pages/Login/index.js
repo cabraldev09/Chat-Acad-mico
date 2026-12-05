@@ -3,6 +3,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { Eye, EyeOff, ArrowRight, MessageCircle, Bot, BarChart3, GraduationCap } from "lucide-react";
 
 import BrandLogo from "../../components/BrandLogo";
+import IngressaLogo from "../../components/IngressaLogo";
 import BrandRings from "../../components/BrandRings";
 import { i18n } from "../../translate/i18n";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -44,7 +45,7 @@ const Login = () => {
         <div className="lg-glow lg-glow-a" aria-hidden="true" />
         <div className="lg-glow lg-glow-b" aria-hidden="true" />
         <div className="lg-art" aria-hidden="true"><BrandRings size="100%" /></div>
-        <div className="lg-mark" aria-hidden="true"><BrandRings size={72} /></div>
+        <div className="lg-mark" aria-hidden="true"><IngressaLogo tone="white" text={false} height={72} /></div>
 
         <BrandLogo tone="white" height={46} />
 
@@ -96,6 +97,7 @@ const Login = () => {
           </button>
 
           <p className="lg-note">Acesso restrito à equipe. Alunos entram pelo portal do aluno.</p>
+          <p className="lg-by"><span>Plataforma</span><IngressaLogo height={20} /></p>
         </form>
       </section>
     </div>
