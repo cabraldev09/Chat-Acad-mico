@@ -21,6 +21,10 @@ export const COMPANY_KEYS = {
   footer: "company_footer",
   supportEmail: "support_email",
   supportPhone: "support_phone",
+  // the social networks of the company, shown in the footer of the public site (Configurações → Empresa e marca)
+  socialInstagram: "social_instagram",
+  socialFacebook: "social_facebook",
+  socialLinkedin: "social_linkedin",
   // the article of the name in the texts: "a" (da Rede X), "o" (do Grupo X) or "" (de Rede X)
   article: "company_article"
 } as const;
@@ -40,6 +44,9 @@ export interface Company {
   footer: string;
   supportEmail: string;
   supportPhone: string;
+  socialInstagram: string;
+  socialFacebook: string;
+  socialLinkedin: string;
   article: string;
   timezone: string;
 }
@@ -56,7 +63,7 @@ export const readCompany = async (): Promise<Company> => {
 
 // The company kept in memory for the texts written without waiting (e-mails, pages, messages): loaded when the server starts and after
 // every change made through the system (saveCompany, the logo).
-const EMPTY: Company = { name: "", legalName: "", cnpj: "", logo: "", color: "", colorAccent: "", footer: "", supportEmail: "", supportPhone: "", article: "", timezone: "" };
+const EMPTY: Company = { name: "", legalName: "", cnpj: "", logo: "", color: "", colorAccent: "", footer: "", supportEmail: "", supportPhone: "", socialInstagram: "", socialFacebook: "", socialLinkedin: "", article: "", timezone: "" };
 // COMPANY_PROFILE=atual (the test suites, without a database to read): the company starts as the installation that existed before
 const CURRENT_PROFILE: Company = { ...EMPTY, name: "Cruzeiro do Sul Virtual", footer: "Educação a distância", logo: BUILTIN_LOGO, article: "o" };
 let snapshot: Company = process.env.COMPANY_PROFILE === "atual" ? CURRENT_PROFILE : EMPTY;
@@ -109,6 +116,9 @@ export const publicCompany = (c: Company) => ({
   colorAccent: c.colorAccent,
   supportEmail: c.supportEmail,
   supportPhone: c.supportPhone,
+  socialInstagram: c.socialInstagram,
+  socialFacebook: c.socialFacebook,
+  socialLinkedin: c.socialLinkedin,
   article: c.article,
   timezone: c.timezone,
   // "builtin": the screens show the logo they ship; "custom": GET /company/logo; "": no logo (the name is shown)
@@ -132,6 +142,17 @@ const formatCnpj = (value: string): string => digits(value).replace(/^(\d{2})(\d
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clean = (v: unknown, max: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+export const validSocialUrl = (value: string, hosts: readonly string[]): boolean => {
+  try {
+    const u = new URL(value);
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    const host = u.hostname.toLowerCase();
+    return hosts.some((h) => host === h || host.endsWith(`.${h}`));
+  } catch (e) {
+    return false;
+  }
+};
 
 export interface CompanyInput extends Partial<Company> {}
 
@@ -167,6 +188,17 @@ export const cleanCompanyInput = (body: any): Record<string, string> => {
     const v = digits(clean(b.supportPhone, 24));
     if (v && (v.length < 10 || v.length > 13)) throw new AppError("ERR_COMPANY_PHONE", 400);
     out[COMPANY_KEYS.supportPhone] = v;
+  }
+  // the address of a social network: https only, and on the domain of that network (the link goes to the public site, so no other address)
+  for (const [field, key, hosts] of [
+    ["socialInstagram", COMPANY_KEYS.socialInstagram, ["instagram.com"]],
+    ["socialFacebook", COMPANY_KEYS.socialFacebook, ["facebook.com", "fb.com", "fb.me"]],
+    ["socialLinkedin", COMPANY_KEYS.socialLinkedin, ["linkedin.com", "lnkd.in"]]
+  ] as const) {
+    if (!has(field)) continue;
+    const v = clean(b[field], 200);
+    if (v && !validSocialUrl(v, hosts)) throw new AppError("ERR_COMPANY_SOCIAL", 400);
+    out[key] = v;
   }
   if (has("article")) {
     const v = clean(b.article, 1).toLowerCase();

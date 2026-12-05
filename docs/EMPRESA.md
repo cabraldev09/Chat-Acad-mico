@@ -16,6 +16,7 @@ CRM → Configurações → **Empresa e marca** (só o administrador; `GET/PUT /
 | Cores | `company_color`, `company_color_accent` | Cor principal e de destaque do tema claro. Vazio: as cores do sistema. |
 | Frase de rodapé | `company_footer` | Login, portal e páginas públicas. |
 | Suporte | `support_email`, `support_phone` | Contato mostrado nas telas e páginas. |
+| Redes sociais | `social_instagram`, `social_facebook`, `social_linkedin` | Ícones no rodapé do site público. Só `https://` e do próprio site da rede (instagram.com, facebook.com/fb.com/fb.me, linkedin.com/lnkd.in; `ERR_COMPANY_SOCIAL`). Vazio: o ícone não aparece. Uma variável `VITE_SITE_INSTAGRAM`, `VITE_SITE_FACEBOOK` ou `VITE_SITE_LINKEDIN` do deploy, quando existe, vale primeiro. |
 | Como o nome aparece | `company_article` | "a" (da Rede X), "o" (do Grupo X) ou vazio (de Rede X), nos e-mails. |
 | Fuso horário | `appTimezone` | Todo "hoje", todo limite de dia e toda data mostrada (backend `getAppTz()`, frontend `appTz()`). |
 

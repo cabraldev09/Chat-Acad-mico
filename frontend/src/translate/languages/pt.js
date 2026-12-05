@@ -657,6 +657,7 @@ const messages = {
         ERR_COMPANY_CNPJ: "Este CNPJ não é válido. Confira os 14 números.",
         ERR_COMPANY_COLOR: "Use uma cor no formato #RRGGBB, por exemplo #0B4279.",
         ERR_COMPANY_EMAIL: "Este e-mail de suporte não é válido.",
+        ERR_COMPANY_SOCIAL: "Informe o endereço completo da rede social, começando com https:// e do próprio site da rede (instagram.com, facebook.com ou linkedin.com).",
         ERR_COMPANY_PHONE: "Informe o telefone de suporte com DDD (10 a 13 números).",
         ERR_COMPANY_LOGO: "Envie o logo em PNG, JPG ou WebP.",
         ERR_COMPANY_LOGO_SIZE: "O logo pode ter no máximo 1 MB.",
