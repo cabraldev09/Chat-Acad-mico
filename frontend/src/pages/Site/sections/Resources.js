@@ -1,42 +1,71 @@
-import React from "react";
-import { BarChart3, Bot, GraduationCap, Inbox, KanbanSquare, Workflow } from "lucide-react";
+import React, { useState } from "react";
+import { BarChart3, Bot, GraduationCap, Inbox, KanbanSquare, Plus, Workflow } from "lucide-react";
 
-import { spot } from "../motion";
+import { contactHref } from "../config";
+import { spot, useTilt } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
-import { WhatsApp3D, Instagram3D } from "../../../icons/channels3d";
-
-// the big icon of the WhatsApp and Instagram cards is the soft 3D one (the supplied images; Messenger and Telegram have none); the small badge keeps the flat brand glyph
-const BIG = { wa: WhatsApp3D, ig: Instagram3D };
+import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
+import symbol from "../../../assets/ingressa-symbol-white.svg";
 import inbox from "../../../assets/site/inbox.webp";
 import crm from "../../../assets/site/crm.webp";
 import agent from "../../../assets/site/agent.webp";
 import flows from "../../../assets/site/flows.webp";
 
-// "Canais e recursos": the four channels and the six parts of the system, one card each. The picture of a part is a real screen of the system
-// with example data; the channels and the parts without a screen get a drawing. A light follows the mouse inside the card.
+// "Canais e recursos": large gradient cards, each with its own scene over the faint symbol of the platform. The round "+" opens the detail
+// (three points and the call to see it in a demonstration). A light follows the mouse inside the card. The pictures of the parts are real
+// screens of the system with example data; the others are drawn. Nothing here promises a result, price or deadline.
+
+const Channels = () => (
+  <div className="sl-scn ch" aria-hidden="true">
+    <span className="a"><WhatsApp3D size={84} /></span>
+    <span className="b"><Instagram3D size={84} /></span>
+    <span className="c"><Facebook3D size={72} /></span>
+    <span className="d"><MessengerBrand size={36} /></span>
+    <span className="e"><TelegramBrand size={36} /></span>
+  </div>
+);
+const Shot = ({ src }) => <div className="sl-scn shot" aria-hidden="true"><img src={src} alt="" loading="lazy" /></div>;
+const Glyph = ({ Icon, kind }) => (
+  <div className={`sl-scn gl ${kind}`} aria-hidden="true">
+    <span><Icon size={72} /></span>
+    {kind === "st" ? <b><i /><i /><i /><i /><i /></b> : <b className="dots"><i /><i /><i /></b>}
+  </div>
+);
 
 const CARDS = [
-  [WhatsAppBrand, "WhatsApp", "Número oficial pela API da Meta ou por QR Code, com os modelos de mensagem aprovados.", null, "wa"],
-  [InstagramBrand, "Instagram", "As mensagens do direct na mesma fila do atendimento.", null, "ig"],
-  [MessengerBrand, "Messenger", "As conversas da página da instituição no mesmo lugar.", null, "ms"],
-  [TelegramBrand, "Telegram", "O bot da instituição atendendo junto com os outros canais.", null, "tg"],
-  [Inbox, "Caixa de entrada", "Todos os canais numa fila só, separada por polo, equipe e consultor.", inbox, ""],
-  [Bot, "Assistente de IA", "Atende a qualquer hora e passa para uma pessoa quando precisa.", agent, ""],
-  [KanbanSquare, "CRM e funil", "Cada lead com etapa, responsável, próxima ação e histórico.", crm, ""],
-  [Workflow, "Fluxos e campanhas", "Roteiros em blocos e envios só para quem aceitou receber.", flows, ""],
-  [GraduationCap, "Tutoria e retenção", "Cada aluno com o tutor certo e aviso de quem está se afastando.", null, "tu"],
-  [BarChart3, "Estatísticas", "Funil, motivos de perda, origem dos leads e qualidade do atendimento.", null, "st"],
+  { id: "canais", wide: true, Icon: WhatsAppBrand, title: "Todos os canais", text: "WhatsApp, Instagram, Messenger e Telegram na mesma fila de atendimento.", scene: <Channels />,
+    more: ["WhatsApp pelo número oficial da Meta ou por QR Code", "Direct do Instagram e conversas da página no Messenger", "Bot do Telegram atendendo junto com os outros canais"] },
+  { id: "caixa", Icon: Inbox, title: "Caixa de entrada", text: "Todos os canais numa fila só, separada por polo, equipe e consultor.", scene: <Shot src={inbox} />,
+    more: ["Uma fila por polo, equipe e consultor", "Histórico da conversa no mesmo lugar", "Passagem para outra pessoa sem perder o contexto"] },
+  { id: "ia", Icon: Bot, title: "Assistente de IA", text: "Atende a qualquer hora e passa para uma pessoa quando precisa.", scene: <Shot src={agent} />,
+    more: ["Responde só com o que está cadastrado", "Uma pergunta por vez, no tom da instituição", "Entrega o lead com o resumo para o consultor"] },
+  { id: "crm", Icon: KanbanSquare, title: "CRM e funil", text: "Cada lead com etapa, responsável, próxima ação e histórico.", scene: <Shot src={crm} />,
+    more: ["Etapas do funil de matrículas", "Responsável e próxima ação em cada lead", "Histórico completo da conversa"] },
+  { id: "fluxos", Icon: Workflow, title: "Fluxos e campanhas", text: "Roteiros em blocos e envios só para quem aceitou receber.", scene: <Shot src={flows} />,
+    more: ["Roteiros montados em blocos", "Envio em massa só para quem aceitou", "Retomada de quem parou de responder"] },
+  { id: "tutoria", Icon: GraduationCap, title: "Tutoria e retenção", text: "Cada aluno com o tutor certo e aviso de quem está se afastando.", scene: <Glyph Icon={GraduationCap} kind="tu" />,
+    more: ["Aluno ligado ao tutor certo", "Aviso de quem ficou um tempo sem falar", "Lembrete de atividade e de prova"] },
+  { id: "stats", wide: true, Icon: BarChart3, title: "Estatísticas", text: "Funil, motivos de perda, origem dos leads e qualidade do atendimento.", scene: <Glyph Icon={BarChart3} kind="st" />,
+    more: ["Onde o lead converte e onde para", "Motivos de perda de matrícula", "Origem dos leads e qualidade do atendimento"] },
 ];
 
-const Art = ({ Icon, kind }) => {
-  const Big = BIG[kind] || Icon;
+const Card = ({ c }) => {
+  const [open, setOpen] = useState(false);
+  const tilt = useTilt(3);
   return (
-  <div className={`sl-art ${kind}`}>
-    <span className="sl-art-big"><Big size={BIG[kind] ? 96 : 88} /></span>
-    {kind === "st" && <span className="sl-art-bars"><i /><i /><i /><i /><i /></span>}
-    {kind === "tu" && <span className="sl-art-dots"><i /><i /><i /></span>}
-    {kind !== "st" && kind !== "tu" && <span className="sl-art-msgs"><i /><i /></span>}
-  </div>
+    <article className={`sl-big sl-rv ${c.wide ? "wide" : ""} ${open ? "open" : ""}`} onMouseMove={spot}>
+      <img className="sl-big-bg" src={symbol} alt="" aria-hidden="true" />
+      <div className="sl-big-pic" {...tilt}>{c.scene}</div>
+      <button type="button" className="sl-plus" aria-expanded={open} aria-controls={`big-${c.id}`} aria-label={open ? `Fechar ${c.title}` : `Ver mais sobre ${c.title}`} onClick={() => setOpen((v) => !v)}><Plus size={20} /></button>
+      <div className="sl-big-body">
+        <h3>{c.title}</h3>
+        <p>{c.text}</p>
+      </div>
+      <div className="sl-big-more" id={`big-${c.id}`} hidden={!open}>
+        <ul>{c.more.map((m) => <li key={m}>{m}</li>)}</ul>
+        <a href={contactHref(`Quero ver ${c.title} na demonstração`)} className="st-btn p sm">Ver na demonstração</a>
+      </div>
+    </article>
   );
 };
 
@@ -44,24 +73,11 @@ const Resources = () => (
   <section id="recursos" className="sl-res">
     <div className="st-wrap">
       <div className="sl-rv sl-head">
-        <span className="sl-eb">Canais e recursos</span>
+        <span className="sl-pill dark">Feito para a sua operação</span>
         <h2 className="sl-h2">Todos os canais e todo o caminho até a matrícula</h2>
         <p className="sl-sub">Conecte os canais que os seus futuros alunos já usam e acompanhe cada conversa, do primeiro contato ao aluno matriculado e acompanhado pela tutoria.</p>
       </div>
-      <div className="sl-res-g">
-        {CARDS.map(([Icon, title, text, shot, kind]) => (
-          <article key={title} className="sl-card sl-glow sl-rv" onMouseMove={spot}>
-            <div className="sl-card-pic" aria-hidden="true">
-              {shot ? <img src={shot} alt="" loading="lazy" /> : <Art Icon={Icon} kind={kind} />}
-            </div>
-            <div className="sl-card-body">
-              <span className="sl-card-ic" aria-hidden="true"><Icon size={24} /></span>
-              <h3>{title}</h3>
-              <p>{text}</p>
-            </div>
-          </article>
-        ))}
-      </div>
+      <div className="sl-big-g">{CARDS.map((c) => <Card key={c.id} c={c} />)}</div>
     </div>
   </section>
 );
