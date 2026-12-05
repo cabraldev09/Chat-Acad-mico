@@ -153,3 +153,41 @@ describe("Configurações", () => {
     expect(screen.getByTestId("module-boletos").textContent).toBe("Desligada (padrão do plano)");
   });
 });
+
+describe("Comece aqui no menu lateral", () => {
+  const startLink = () => document.querySelector('a[href="/comece-aqui"]');
+  const answer = (gs, prefs = {}) => api.get.mockImplementation((url) => {
+    if (url === "/system/getting-started") return Promise.resolve({ data: gs });
+    if (url === "/me/preferences") return Promise.resolve({ data: prefs });
+    return Promise.resolve({ data: { total: 0, count: 0 } });
+  });
+  it("aparece no topo para o gestor, com os obrigatórios que faltam", async () => {
+    answer({ done: 3, total: 12, missing: 7 });
+    menu();
+    await waitFor(() => expect(startLink()).toBeTruthy());
+    expect(startLink().textContent).toMatch(/Comece aqui/);
+    expect(startLink().textContent).toMatch(/7/);
+    const hrefs = [...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
+    expect(hrefs[0]).toBe("/comece-aqui");
+  });
+  it("sai com tudo feito ou quando a pessoa escondeu, e nunca aparece para quem não é gestor", async () => {
+    answer({ done: 12, total: 12, missing: 0 });
+    menu();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/system/getting-started"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(startLink()).toBeNull();
+    cleanup();
+    answer({ done: 3, total: 12, missing: 7 }, { gettingStartedHidden: true });
+    menu();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/me/preferences"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(startLink()).toBeNull();
+    cleanup();
+    vi.clearAllMocks();
+    answer({ done: 3, total: 12, missing: 7 });
+    menu({ id: 5, profile: "user", role: "consultor", queues: [] });
+    await waitFor(() => expect(document.querySelector('a[href="/tickets"]')).toBeTruthy());
+    expect(startLink()).toBeNull();
+    expect(api.get).not.toHaveBeenCalledWith("/system/getting-started");
+  });
+});

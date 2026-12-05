@@ -38,6 +38,7 @@ import LibraryIcon from "lucide-react/dist/esm/icons/library";
 import BookOpenCheckIcon from "lucide-react/dist/esm/icons/book-open-check";
 import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
+import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 
 import api from "../services/api";
@@ -278,6 +279,19 @@ const MainListItems = (props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
 
+  // "Comece aqui": the first steps of the managers, at the top of the menu until they are all done or the person takes it out
+  const [gettingStarted, setGettingStarted] = useState(null);
+  useEffect(() => {
+    if (!user || !user.id || !isManager(user)) return undefined;
+    const load = () => Promise.all([api.get("/system/getting-started"), api.get("/me/preferences")])
+      .then(([{ data }, { data: prefs }]) => setGettingStarted({ missing: Number(data.missing) || 0, finished: data.done >= data.total, hidden: !!(prefs && prefs.gettingStartedHidden) }))
+      .catch(() => {});
+    load();
+    window.addEventListener("getting-started:changed", load);
+    return () => window.removeEventListener("getting-started:changed", load);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user && user.id]);
+
   // Boletos (ESP-021): on as soon as the area is on (by the plan of the installation or saved) for who reads it; checked again live
   const billetsArea = useBilletsArea(user);
 
@@ -334,6 +348,15 @@ const MainListItems = (props) => {
   return (
     <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
       <span ref={dock.label} className="dock-label" aria-hidden="true" />
+      {gettingStarted && !gettingStarted.hidden && !gettingStarted.finished && (
+        <ListItemLink
+          to="/comece-aqui"
+          primary="Comece aqui"
+          icon={<RocketIcon className="ico" />}
+          collapsed={collapsed}
+          adornment={gettingStarted.missing > 0 && <span className={classes.countBadge} title="Passos obrigatórios que faltam">{gettingStarted.missing}</span>}
+        />
+      )}
       {/* the conversations come first: they are the home of the system */}
       <ListItemLink
         to="/tickets"
