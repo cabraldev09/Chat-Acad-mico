@@ -2,7 +2,7 @@ import React, { useContext, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Eye, EyeOff, ArrowRight, MessageCircle, Bot, BarChart3, GraduationCap } from "lucide-react";
 
-import BrandLogo from "../../components/BrandLogo";
+import BrandLogo, { usesPlatformBrand } from "../../components/BrandLogo";
 import IngressaLogo from "../../components/IngressaLogo";
 import BrandRings from "../../components/BrandRings";
 import { i18n } from "../../translate/i18n";
@@ -23,6 +23,7 @@ const POINTS = [
 
 const Login = () => {
   const { company } = useCompany();
+  const platform = usesPlatformBrand(company);
   const [user, setUser] = useState({ email: "", password: "" });
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ const Login = () => {
 
   return (
     <div className="lg-root">
-      <section className="lg-brand" aria-label="Chat Acadêmico">
+      <section className="lg-brand" aria-label={platform ? "Ingressa" : "Chat Acadêmico"}>
         <div className="lg-dots" aria-hidden="true" />
         <div className="lg-glow lg-glow-a" aria-hidden="true" />
         <div className="lg-glow lg-glow-b" aria-hidden="true" />
@@ -50,7 +51,7 @@ const Login = () => {
         <BrandLogo tone="white" height={46} />
 
         <div className="lg-copy">
-          <span className="lg-kicker">Chat Acadêmico</span>
+          {!platform && <span className="lg-kicker">Chat Acadêmico</span>}
           <h1>Todos os atendimentos <span>em um só lugar.</span></h1>
           <p>Converse com leads e alunos em todos os canais, deixe a IA cuidar do que se repete e acompanhe cada resultado.</p>
           <ul className="lg-points">
@@ -60,8 +61,8 @@ const Login = () => {
           </ul>
         </div>
 
-        <span className="lg-foot">{brandFooter(company)}</span>
-        <div className="lg-by-brand"><span>Plataforma</span><IngressaLogo tone="white" height={22} /></div>
+        {!platform && <span className="lg-foot">{brandFooter(company)}</span>}
+        {!platform && <div className="lg-by-brand"><span>Plataforma</span><IngressaLogo tone="white" height={22} /></div>}
       </section>
 
       <section className="lg-side">
@@ -98,7 +99,7 @@ const Login = () => {
           </button>
 
           <p className="lg-note">Acesso restrito à equipe. Alunos entram pelo portal do aluno.</p>
-          <p className="lg-by"><span>Plataforma</span><IngressaLogo height={24} /></p>
+          {!platform && <p className="lg-by"><span>Plataforma</span><IngressaLogo height={24} /></p>}
         </form>
       </section>
     </div>
