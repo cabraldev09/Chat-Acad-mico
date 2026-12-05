@@ -3153,7 +3153,7 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(t.status === 200, `test mail ${t.status} ${JSON.stringify(t.data)}`);
         await waitFor(() => inbox.length === 1, 8000, "test e-mail arrived");
         assert(inbox[0].auth === "cruzeirogpt@gmail.com|abcdefghijklmnop", `smtp login ${inbox[0].auth}`);
-        assert(/Subject: Chat Acad/.test(inbox[0].raw) || /Subject: =\?UTF-8/.test(inbox[0].raw), "test e-mail without subject");
+        assert(/Subject: Plataforma Ingressa/.test(inbox[0].raw) || /Subject: =\?UTF-8/.test(inbox[0].raw), "test e-mail without subject");
 
         // the link: same answer for known and unknown addresses
         assert((await http.post("/auth/forgot", { email: "ninguem@x.com" })).data.ok === true, "unknown address answered differently");
