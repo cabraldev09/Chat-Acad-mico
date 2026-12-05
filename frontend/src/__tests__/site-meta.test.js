@@ -21,6 +21,13 @@ describe("prévia do link do /site (WhatsApp, Instagram, buscadores)", () => {
     expect(html).toContain('<div id="root"></div>');
   });
 
+  it("a prévia fala da Ingressa, não do nome antigo", () => {
+    const html = siteHtml(INDEX, "https://ingressa.site");
+    expect(SITE_META.title).toMatch(/Ingressa/);
+    expect(html).toContain('<meta property="og:site_name" content="Plataforma Ingressa" />');
+    expect(html).not.toMatch(/Chat Acadêmico —|og:site_name" content="Chat Acadêmico/);
+  });
+
   it("sem o endereço do site, a imagem fica no caminho do próprio site (sem inventar domínio)", () => {
     const html = siteHtml(INDEX, "");
     expect(html).toContain('<meta property="og:image" content="/site-og.jpg" />');
