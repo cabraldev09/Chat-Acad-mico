@@ -45,25 +45,31 @@ const useStyles = makeStyles((theme) => {
       padding: theme.spacing(0.75, 1.5),
       backgroundColor: c.header,
       borderBottom: `1px solid ${c.divider}`,
+      [theme.breakpoints.down("xs")]: { minHeight: 56, gap: 4, padding: "4px 6px 4px 2px" },
     },
     back: { color: c.textSecondary, [theme.breakpoints.up("md")]: { display: "none" } },
     closeChat: { color: c.textSecondary, [theme.breakpoints.down("sm")]: { display: "none" } },
-    who: { flex: 1, minWidth: 120, display: "flex", alignItems: "center", gap: theme.spacing(1.5), cursor: "pointer" },
-    avatar: { width: 40, height: 40 },
+    // the contact comes first: the name block takes every pixel the buttons leave
+    who: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: theme.spacing(1.5), cursor: "pointer", [theme.breakpoints.down("xs")]: { gap: 10 } },
+    avatarWrap: { position: "relative", flex: "none" },
+    avatar: { width: 40, height: 40, [theme.breakpoints.down("xs")]: { width: 36, height: 36, fontSize: 15 } },
+    // the channel as a seal on the avatar, so the name starts at the edge
+    channel: { position: "absolute", right: -3, bottom: -3, width: 18, height: 18, borderRadius: "50%", display: "grid", placeItems: "center", background: c.header, boxShadow: `0 0 0 1.5px ${c.header}` },
     names: { minWidth: 0, display: "flex", flexDirection: "column" },
     name: {
       display: "flex",
       alignItems: "center",
-      gap: 6,
       fontSize: 16,
-      fontWeight: 500,
+      fontWeight: 600,
+      lineHeight: 1.3,
       color: c.text,
       overflow: "hidden",
       textOverflow: "ellipsis",
       whiteSpace: "nowrap",
     },
     sub: {
-      fontSize: 13,
+      fontSize: 12.5,
+      lineHeight: 1.35,
       color: c.textSecondary,
       overflow: "hidden",
       textOverflow: "ellipsis",
@@ -71,25 +77,29 @@ const useStyles = makeStyles((theme) => {
     },
     actions: { flex: "none", display: "flex", alignItems: "center", gap: 2 },
     icon: { color: c.textSecondary },
+    // secondary actions are quiet (no border, no fill); only the main action of the moment is solid
     btn: {
-      height: 34,
+      height: 36,
+      minWidth: 36,
       padding: "0 14px",
-      marginLeft: 6,
+      marginLeft: 4,
       borderRadius: 999,
-      border: `1px solid ${c.divider}`,
+      border: "1px solid transparent",
       cursor: "pointer",
       fontFamily: "inherit",
       fontSize: 13,
       fontWeight: 600,
       color: c.text,
-      backgroundColor: c.panel,
+      backgroundColor: "transparent",
       display: "inline-flex",
       alignItems: "center",
+      justifyContent: "center",
       gap: 6,
-      "&:hover": { backgroundColor: c.hover },
+      "&:hover": { backgroundColor: c.selected },
+      "&:focus-visible": { outline: `2px solid ${c.accent}`, outlineOffset: 1 },
       "&:disabled": { opacity: 0.6, cursor: "default" },
-      [theme.breakpoints.down("xs")]: { padding: "0 10px" },
     },
+    iconOnly: { width: 38, height: 38, padding: 0 },
     primary: { backgroundColor: c.accent, borderColor: c.accent, color: "#fff", "&:hover": { backgroundColor: c.accent, filter: "brightness(1.08)" } },
     count: { position: "absolute", top: 4, right: 2, minWidth: 16, height: 16, padding: "0 4px", borderRadius: 999, fontSize: 10.5, fontWeight: 700, lineHeight: "16px", background: c.accent, color: "#fff" },
     menu: { minWidth: 280, maxWidth: "calc(100vw - 24px)", borderRadius: 14, border: `1px solid ${c.divider}`, boxShadow: "0 12px 32px rgba(0,0,0,.24)", "& .MuiList-padding": { padding: "6px 0" } },
@@ -337,7 +347,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
   const button = (label, onClick, primary, icon, hint) => (
     <Tooltip title={hint || ""}>
       <span>
-        <button type="button" className={`${classes.btn} ${primary ? classes.primary : ""}`} disabled={loading} onClick={onClick} aria-label={label}>
+        <button type="button" className={`${classes.btn} ${primary ? classes.primary : ""} ${labelMode === "none" ? classes.iconOnly : ""}`} disabled={loading} onClick={onClick} aria-label={label}>
           {loading ? <CircularProgress size={13} color="inherit" /> : icon}
           {labelMode !== "none" && <span>{labelMode === "full" ? label : SHORT[label] || label}</span>}
         </button>
@@ -357,7 +367,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
     ticket.isHistorical ? "Histórico" : null,
     ticket.isGroup ? "Grupo" : numberLine(contact),
     ticket.queue?.name,
-    ticket.user ? `Atendente: ${ticket.user.name}` : ticket.status === "pending" ? (ticket.aiActive ? "IA qualificando o lead" : "Aguardando atendimento") : null,
+    ticket.user ? `com ${compact ? String(ticket.user.name || "").split(" ")[0] : ticket.user.name}` : ticket.status === "pending" ? (ticket.aiActive ? "IA qualificando o lead" : "Aguardando atendimento") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -369,14 +379,14 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
       </IconButton>
       <div className={classes.who} onClick={onOpenInfo} role="button" tabIndex={0} aria-label={`Dados de ${contact.name || "contato"}`}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenInfo && onOpenInfo(); } }}>
-        <Avatar className={classes.avatar} src={contact.profilePicUrl} style={contact.profilePicUrl ? undefined : { background: colorOf(contact.number || contact.name), color: "#fff", fontWeight: 700 }}>
-          {initialsOf(contact.name)}
-        </Avatar>
+        <span className={classes.avatarWrap}>
+          <Avatar className={classes.avatar} src={contact.profilePicUrl} style={contact.profilePicUrl ? undefined : { background: colorOf(contact.number || contact.name), color: "#fff", fontWeight: 700 }}>
+            {initialsOf(contact.name)}
+          </Avatar>
+          <span className={classes.channel}><ChannelIcon channel={ticket.whatsapp?.channel} size={12} /></span>
+        </span>
         <div className={classes.names}>
-          <span className={classes.name}>
-            <ChannelIcon channel={ticket.whatsapp?.channel} size={15} />
-            {contact.name}
-          </span>
+          <span className={classes.name} title={contact.name || ""}>{contact.name}</span>
           <span className={classes.sub}>
             {typing ? <span style={{ color: "#00a884", fontWeight: 500 }}>{typing.from === "agent" && <Bot size={13} style={{ verticalAlign: -2, marginRight: 4 }} />}{typingText(typing)}</span> : subtitle}
           </span>
@@ -385,14 +395,14 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
       <div className={classes.actions}>
         {ticket.status === "pending" && !plain &&
           button("Aceitar atendimento", () => setStatus("open", user?.id), true, <UserCheck size={16} />, "Assumir esta conversa: ela passa a ser sua")}
-        {ticket.status === "pending" && !plain && canQualify &&
+        {ticket.status === "pending" && !plain && canQualify && !compact &&
           button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
         {ticket.status === "open" && !plain && ticket.userId && ticket.userId !== user?.id && isManager(user) &&
           button("Assumir conversa", takeOver, true, <UserCheck size={16} />, `Tira a conversa de ${ticket.user?.name || "outro atendente"}: ela passa a ser sua`)}
         {ticket.status === "open" && !plain && (
           <>
-            {canQualify && button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
-            {button("Devolver à fila", () => setStatus("pending", null), false, <Undo2 size={16} />, "A conversa deixa de ser sua e volta para Aguardando, para outro atendente assumir")}
+            {canQualify && !compact && button("IA qualificar o lead", () => setAi(true), false, <Bot size={16} />, "A IA continua a qualificação de onde o lead está e devolve a conversa para você no fim")}
+            {!compact && button("Devolver à fila", () => setStatus("pending", null), false, <Undo2 size={16} />, "A conversa deixa de ser sua e volta para Aguardando, para outro atendente assumir")}
             {button("Finalizar atendimento", () => setStatus("closed", user?.id), true, <CheckCircle2 size={16} />, "Encerra a conversa. Se o contato escrever de novo, ela reabre")}
           </>
         )}
@@ -427,11 +437,13 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
             </Popover>
           </>
         )}
-        <Tooltip title="Pesquisar na conversa">
-          <IconButton className={classes.icon} aria-label="Buscar na conversa" onClick={onToggleSearch}>
-            <Search size={20} />
-          </IconButton>
-        </Tooltip>
+        {!compact && (
+          <Tooltip title="Pesquisar na conversa">
+            <IconButton className={classes.icon} aria-label="Buscar na conversa" onClick={onToggleSearch}>
+              <Search size={20} />
+            </IconButton>
+          </Tooltip>
+        )}
         {ticket.id && !compact && (
           <Tooltip title={(ticket.tags || []).length ? `Etiquetas: ${ticket.tags.map((t) => t.name).join(", ")}` : "Etiquetas"}>
             <IconButton className={classes.icon} aria-label="Etiquetas" onClick={() => setTagsOpen(true)} style={{ position: "relative" }}>
@@ -448,6 +460,10 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
               </IconButton>
             </Tooltip>
             <Menu anchorEl={moreEl} open={Boolean(moreEl)} onClose={() => setMoreEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} PaperProps={{ className: classes.menu }}>
+              {compact && <ListSubheader disableSticky className={classes.menuHead}>Atendimento</ListSubheader>}
+              {compact && menuItem(<Search size={18} />, "Buscar na conversa", () => onToggleSearch && onToggleSearch(), "Procura uma palavra nas mensagens")}
+              {compact && !plain && canQualify && ["pending", "open"].includes(ticket.status) && menuItem(<Bot size={18} />, "IA qualificar o lead", () => setAi(true), "A IA continua a qualificação e devolve a conversa para você")}
+              {compact && !plain && ticket.status === "open" && menuItem(<Undo2 size={18} />, "Devolver à fila", () => setStatus("pending", null), "Volta para Aguardando, para outro atendente assumir")}
               <ListSubheader disableSticky className={classes.menuHead}>Organizar</ListSubheader>
               {compact && canSummarize && menuItem(<FileText size={18} />, "Resumir", () => openSummary(moreRef.current), "O que a IA já sabe deste lead")}
               {compact && menuItem(<Tag size={18} />, "Etiquetas", () => setTagsOpen(true), (ticket.tags || []).length ? `${ticket.tags.length} na conversa` : "Marque o assunto da conversa")}

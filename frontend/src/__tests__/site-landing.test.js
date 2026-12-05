@@ -49,10 +49,19 @@ describe("página pública de vendas (/site)", () => {
     expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
   });
 
+  it("a faixa azul mostra o funil com os quatro recursos e a imagem com texto alternativo", () => {
+    const { container } = page();
+    const sec = container.querySelector("#funil");
+    expect(sec.querySelector("h2").textContent).toMatch(/Todo o funil, em um único lugar/);
+    expect(sec.querySelectorAll(".sl-fun-list li")).toHaveLength(4);
+    expect(sec.querySelector(".sl-fun-shot img").getAttribute("alt")).toMatch(/CRM/);
+    expect(sec.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+  });
+
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "caixa", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "caixa", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
