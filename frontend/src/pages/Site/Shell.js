@@ -12,7 +12,7 @@ import { useCompany } from "../../context/Company/CompanyContext";
 // footer. Its colors are variables (--brand, --ink...) so the whole site changes from here. The fonts come from Google Fonts, which the CSP of
 // the deploy already allows (vercel.json): Schibsted Grotesk for the titles and Instrument Sans for the text.
 export const css = `
-@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Sora:wght@700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=Sora:wght@700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
 .st-root{--t:#0693e3;--t2:#0b4279;--t3:#7cc4ff;--deep:#061a30;--gorse:#fef84c;--brand:#0b4279;--brand-2:#08335f;--brand-hi:#0693e3;--brand-soft:rgba(11,66,121,.1);--brand-light:#7cc4ff;
 --ink:#061a30;--navy:#14283a;--navy-3:#071f38;--text:#475467;--muted:#667085;--gray:#98a2b3;--border:#cbd1da;--border-2:#b4bdcb;
 --bg-soft:#f1f3f7;--bg-softer:#f8f9fb;--yellow:#ffb800;--radius:12px;--radius-lg:20px;

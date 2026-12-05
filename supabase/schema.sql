@@ -7458,6 +7458,13 @@ CREATE INDEX chat_flow_versions_flow_id_version ON public."ChatFlowVersions" USI
 
 
 --
+-- Name: chatflowruns_flow_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chatflowruns_flow_created_idx ON public."ChatFlowRuns" USING btree ("flowId", "createdAt");
+
+
+--
 -- Name: chatflowruns_resume_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10641,6 +10648,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-polo-fee-split.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

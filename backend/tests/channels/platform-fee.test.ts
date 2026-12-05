@@ -32,6 +32,18 @@ describe("taxa da plataforma (ESP-018)", () => {
     expect(noWallet).toEqual({ pct: 5, payeeCode: "" });
     expect(splitWays(null, noWallet)).toEqual([{ repasses: [], platformInSplit: false, consultantInSplit: false }]);
   });
+  it("7,82% (o padrão da plataforma): duas casas no split, centavos certos e a soma nunca passa de 100%", () => {
+    const fee = platformFeeOf({ PLATFORM_FEE_PCT: "7,82", PLATFORM_PAYEE_CODE: "DONO123456" } as any);
+    expect(fee).toEqual({ pct: 7.82, payeeCode: "DONO123456" });
+    expect(platformFeeOf({ PLATFORM_FEE_PCT: "7.82", PLATFORM_PAYEE_CODE: "DONO123456" } as any)).toEqual(fee);
+    const ways = splitWays({ code: "CONSULTOR1", pct: 100 }, fee);
+    expect(ways[0].repasses).toEqual([{ payeeCode: "CONSULTOR1", percentage: 9218 }, { payeeCode: "DONO123456", percentage: 782 }]);
+    expect(ways[0].repasses.reduce((s, r) => s + r.percentage, 0)).toBe(10000);
+    expect(splitWays({ code: null, pct: 0 }, fee)[0].repasses).toEqual([{ payeeCode: "DONO123456", percentage: 782 }]);
+    expect(feeAmount(150, 7.82)).toBe(11.73);
+    expect(feeAmount(99.9, 7.82)).toBe(7.81);
+    expect(feeAmount(200, 7.82)).toBe(15.64);
+  });
   it("o valor dos 5% em centavos", () => {
     expect(feeAmount(150, 5)).toBe(7.5);
     expect(feeAmount(99.99, 5)).toBe(5);
