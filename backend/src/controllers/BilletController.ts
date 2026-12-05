@@ -15,6 +15,7 @@ import * as Cycle from "../services/BilletServices/Cycle";
 import * as OptIn from "../services/BilletServices/OptIn";
 import * as Relation from "../services/BilletServices/Relation";
 import * as Selection from "../services/BilletServices/Selection";
+import * as Summary from "../services/BilletServices/Summary";
 import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
 import * as Settings from "../services/BilletServices/Settings";
 import * as Templates from "../services/BilletServices/Templates";
@@ -139,6 +140,9 @@ export const showCycle = async (req: Request, res: Response): Promise<Response> 
 // ---- 2B: the polos of the month and which of them enter the sending (only the administrator selects; nothing selected at first)
 export const monthPolos = async (req: Request, res: Response): Promise<Response> => {
   return res.json(await Selection.monthPolos(String(req.params.month || ""), await readablePolos(req)));
+};
+export const monthSummary = async (req: Request, res: Response): Promise<Response> => {
+  return res.json(await Summary.monthSummary(String(req.params.month || ""), await readablePolos(req)));
 };
 export const saveSelection = async (req: Request, res: Response): Promise<Response> => {
   const month = String(req.params.month || "");
