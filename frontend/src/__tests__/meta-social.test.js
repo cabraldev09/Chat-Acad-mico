@@ -5,7 +5,7 @@ import { describe, it, expect, afterEach } from "vitest";
 
 afterEach(cleanup);
 import MetaLogo from "../components/MetaLogo";
-import { WhatsApp3D, Instagram3D, Messenger3D, Telegram3D, Facebook3D } from "../icons/channels3d";
+import { WhatsApp3D, Instagram3D, Facebook3D } from "../icons/channels3d";
 import { SocialLinks, socialLinks } from "../pages/Site/social";
 import Security from "../pages/Site/sections/Security";
 import Hero from "../pages/Site/sections/Hero";
@@ -27,9 +27,9 @@ describe("logo da Meta", () => {
 
 describe("ícones 3D dos canais", () => {
   it("renderizam com nome e tamanho", () => {
-    for (const [I, name] of [[WhatsApp3D, "WhatsApp"], [Instagram3D, "Instagram"], [Messenger3D, "Messenger"], [Telegram3D, "Telegram"], [Facebook3D, "Facebook"]]) {
+    for (const [I, name] of [[WhatsApp3D, "WhatsApp"], [Instagram3D, "Instagram"], [Facebook3D, "Facebook"]]) {
       const { unmount } = render(<I size={40} />);
-      const svg = screen.getByRole("img", { name });
+      const svg = screen.getByAltText(name);
       expect(svg.getAttribute("width")).toBe("40");
       unmount();
     }

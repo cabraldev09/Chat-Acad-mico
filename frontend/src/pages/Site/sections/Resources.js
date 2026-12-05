@@ -3,10 +3,10 @@ import { BarChart3, Bot, GraduationCap, Inbox, KanbanSquare, Workflow } from "lu
 
 import { spot } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
-import { WhatsApp3D, Instagram3D, Messenger3D, Telegram3D } from "../../../icons/channels3d";
+import { WhatsApp3D, Instagram3D } from "../../../icons/channels3d";
 
-// the big icon of the channel cards is the soft 3D one; the small badge keeps the flat brand glyph
-const BIG = { wa: WhatsApp3D, ig: Instagram3D, ms: Messenger3D, tg: Telegram3D };
+// the big icon of the WhatsApp and Instagram cards is the soft 3D one (the supplied images; Messenger and Telegram have none); the small badge keeps the flat brand glyph
+const BIG = { wa: WhatsApp3D, ig: Instagram3D };
 import inbox from "../../../assets/site/inbox.webp";
 import crm from "../../../assets/site/crm.webp";
 import agent from "../../../assets/site/agent.webp";
