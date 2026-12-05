@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import IngressaLogo from "../../components/IngressaLogo";
 import { glideTo } from "./smoothScroll";
 
-import { SITE, contactHref, hasContact, setCompany } from "./config";
+import { SITE, appHref, contactHref, hasContact, isPublicHost, setCompany } from "./config";
 import { useCompany } from "../../context/Company/CompanyContext";
 
 // The frame of the public pages (/site and the legal pages): a white bar that stays on top, with a menu that opens on the phone, and a light
@@ -87,6 +87,9 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 @media(prefers-reduced-motion:reduce){.sl-arrive h1,.sl-arrive h2{animation:none}.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
+// on the public address the link to the system leaves for the address of the system; elsewhere it stays in the same app
+export const AppLink = ({ to, children, ...rest }) => (isPublicHost() ? <a href={appHref(to)} {...rest}>{children}</a> : <Link to={to} {...rest}>{children}</Link>);
+
 export const Arrow = () => (
   <svg className="arr" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
@@ -149,7 +152,7 @@ const SiteShell = ({ children }) => {
               {LINKS.map(([href, label]) => <a key={href} href={href} onClick={close}>{label}</a>)}
             </nav>
             <div className="st-acts">
-              <Link to="/login" className="st-btn g" onClick={close}>Entrar</Link>
+              <AppLink to="/login" className="st-btn g" onClick={close}>Entrar</AppLink>
               <a href={contactHref()} className="st-btn p" onClick={close}>Solicitar demonstração</a>
             </div>
           </div>
@@ -178,7 +181,7 @@ const SiteShell = ({ children }) => {
               <div>
                 <h4>Acesso</h4>
                 <ul>
-                  <li><Link to="/login">Entrar no sistema</Link></li>
+                  <li><AppLink to="/login">Entrar no sistema</AppLink></li>
                   <li><a href="/site#demonstracao">Pedir demonstração</a></li>
                 </ul>
               </div>

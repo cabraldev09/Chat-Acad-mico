@@ -2,7 +2,7 @@ name: Configurar o Chat no servidor
 
 # Ajustes no servidor sem abrir o terminal:
 #  - redefine a senha do administrador (o caminho ADMIN_RESET do bootstrap-production.js);
-#  - deixa o site entrar com e sem "www" (FRONTEND_URL);
+#  - deixa o site entrar com e sem "www", no endereço novo (ingressa.site) e no antigo (FRONTEND_URL);
 #  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste.
 # Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
 # o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
@@ -10,11 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       admin_email:
-        description: "E-mail do administrador"
-        required: true
+        description: "E-mail do administrador (vazio = não mexe na senha)"
+        required: false
+        default: ""
       admin_password:
-        description: "Senha nova do administrador (mínimo 8 caracteres)"
-        required: true
+        description: "Senha nova do administrador, mínimo 8 caracteres (vazio = só atualiza os endereços do site e não mexe na senha)"
+        required: false
+        default: ""
       resend_key:
         description: "Chave do Resend (re_...) — vazio = não mexe no e-mail"
         required: false
@@ -41,7 +43,9 @@ jobs:
     timeout-minutes: 15
     env:
       VPS_KNOWN_HOSTS: deploy/vps/known_hosts
-      FRONTS: "https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
+      # o primeiro é o endereço do sistema e dos links que ele manda (e-mails, ficha, portal); ingressa.site é o site público (o formulário dele
+      # fala com a API); o antigo continua aceito até a virada terminar
+      FRONTS: "https://app.ingressa.site,https://ingressa.site,https://www.ingressa.site,https://www.cruzeirodosulvirtual.app.br,https://cruzeirodosulvirtual.app.br"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Esconde os valores sensíveis do log
@@ -51,7 +55,10 @@ jobs:
             [ -z "$v" ] || echo "::add-mask::$v"
           done
           PASS=$(jq -r '.inputs.admin_password // ""' "$GITHUB_EVENT_PATH")
-          [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
+          if [ -n "$PASS" ]; then
+            [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
+            [ -n "$(jq -r '.inputs.admin_email // ""' "$GITHUB_EVENT_PATH")" ] || { echo "::error::Informe o e-mail do administrador junto com a senha"; exit 1; }
+          fi
       - name: Prepara o SSH
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -81,9 +88,11 @@ jobs:
             [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1)" = healthy ] && break
             sleep 5
           done
+          if [ -z "$ADM_PASS" ]; then echo "Sem senha informada: a senha do administrador não foi mexida"; exit 0; fi
           docker compose exec -T -e ADMIN_RESET=true -e ADMIN_EMAIL="$ADM_EMAIL" -e ADMIN_PASSWORD="$ADM_PASS" api node scripts/bootstrap-production.js
           REMOTE
       - name: Confere o login
+        if: ${{ inputs.admin_password != '' }}
         env:
           ADM_EMAIL: ${{ inputs.admin_email }}
         run: |
@@ -91,15 +100,24 @@ jobs:
           API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
           echo "API=$API" >> "$GITHUB_ENV"
           body=$(jq -n --arg e "$ADM_EMAIL" --arg p "$ADM_PASS" '{email:$e,password:$p}')
-          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://www.cruzeirodosulvirtual.app.br' -d "$body")
+          code=$(curl -sS -o /tmp/login.json -w '%{http_code}' -X POST "$API/auth/login" -H 'Content-Type: application/json' -H 'Origin: https://app.ingressa.site' -d "$body")
           echo "login: HTTP $code"
           [ "$code" = 200 ] || { jq -c '{error, message}' /tmp/login.json || true; exit 1; }
           TOKEN=$(jq -r .token /tmp/login.json); echo "::add-mask::$TOKEN"; echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          for o in https://www.cruzeirodosulvirtual.app.br https://cruzeirodosulvirtual.app.br; do
+          for o in https://app.ingressa.site https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
             echo "CORS $o -> $(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')"
           done
+      - name: Confere os endereços do site (CORS)
+        if: ${{ inputs.admin_password == '' }}
+        run: |
+          API="https://$(echo "$VPS_HOST" | tr . -).sslip.io"
+          for o in https://app.ingressa.site https://ingressa.site https://www.ingressa.site https://cruzeirodosulvirtual.app.br; do
+            r=$(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')
+            echo "CORS $o -> $r"
+            [ -n "$r" ] || { echo "::error::$o não foi aceito pela API"; exit 1; }
+          done
       - name: E-mail pelo Resend
-        if: ${{ inputs.resend_key != '' }}
+        if: ${{ inputs.resend_key != '' && inputs.admin_password != '' }}
         env:
           FWD: ${{ inputs.mail_forward_to }}
         run: |
