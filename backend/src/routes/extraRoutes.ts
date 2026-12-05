@@ -298,6 +298,7 @@ r.get("/automation-triggers", isAuth, isManager, Trigger.index);
 r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
+r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);
@@ -357,6 +358,8 @@ r.get("/channels/instagram/authorize", isAuth, isManager, ChannelOAuth.authorize
 r.get("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.getApp);
 r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
+r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
+r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 
