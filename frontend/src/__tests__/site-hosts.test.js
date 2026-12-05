@@ -24,7 +24,11 @@ describe("site público e sistema em endereços diferentes", () => {
   });
 
   it("a Vercel abre o site na raiz do endereço principal e leva login e /site para o lugar certo", () => {
+    // with or without "www", the main address opens the site at the root, without changing the address
     expect(vercel.rewrites[0]).toEqual({ source: "/", has: host("ingressa.site"), destination: "/site.html" });
+    expect(vercel.rewrites[1]).toEqual({ source: "/", has: host("www.ingressa.site"), destination: "/site.html" });
+    expect(vercel.redirects).not.toContainEqual(expect.objectContaining({ source: "/", destination: "/site" }));
+    expect(vercel.redirects).toContainEqual({ source: "/login", has: host("www.ingressa.site"), destination: "https://app.ingressa.site/login", permanent: false });
     expect(vercel.redirects).toContainEqual({ source: "/login", has: host("ingressa.site"), destination: "https://app.ingressa.site/login", permanent: false });
     expect(vercel.redirects).toContainEqual({ source: "/site", has: host("app.ingressa.site"), destination: "https://ingressa.site/site", permanent: false });
     // everything else still falls back to the app
