@@ -575,7 +575,7 @@ const css = `
 .sl-scn.ch .a{left:10%;top:18%}.sl-scn.ch .b{left:34%;top:42%;animation-delay:-1.5s}.sl-scn.ch .c{left:58%;top:14%;animation-delay:-3s}
 .sl-scn.ch .d,.sl-scn.ch .e{display:grid;place-items:center;width:60px;height:60px;border-radius:18px;background:#fff;animation-delay:-4s}.sl-scn.ch .d{left:76%;top:52%}.sl-scn.ch .e{left:6%;top:62%;animation-delay:-2s}
 .sl-scn.gl{position:relative;width:100%;height:200px;display:grid;place-items:center}
-.sl-scn.gl>span{display:grid;place-items:center;width:120px;height:120px;border-radius:32px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(6px);box-shadow:0 20px 40px -14px rgba(0,0,0,.5);animation:sl-float 6s ease-in-out infinite}
+.sl-scn.gl>span:not(.sl-gi){display:grid;place-items:center;width:120px;height:120px;border-radius:32px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(6px);box-shadow:0 20px 40px -14px rgba(0,0,0,.5);animation:sl-float 6s ease-in-out infinite}
 .sl-scn.gl b{position:absolute;left:12%;right:12%;bottom:0;height:60px;display:block}
 .sl-scn.gl b i{position:absolute;bottom:0;width:9%;border-radius:8px 8px 0 0;background:rgba(124,196,255,.35)}
 .sl-scn.gl b i:nth-child(1){left:6%;height:30%}.sl-scn.gl b i:nth-child(2){left:24%;height:55%}.sl-scn.gl b i:nth-child(3){left:42%;height:42%}.sl-scn.gl b i:nth-child(4){left:60%;height:78%}.sl-scn.gl b i:nth-child(5){left:78%;height:100%}
@@ -647,6 +647,63 @@ const css = `
 @media(max-width:900px){.sl-fun-in{grid-template-columns:minmax(0,1fr)}.sl-fun-fl.a{left:6px}.sl-fun-fl.b{right:6px}.sl-fun-shot{transform:none}}
 @media(max-width:520px){.sl-fun-list{grid-template-columns:minmax(0,1fr)}.sl-fun-fl.a{width:160px}}
 @media(prefers-reduced-motion:reduce){.sl-fun-fl{animation:none}}
+
+/* ===== Identidade de vidro (dez/2026): fundo claro com grade pontilhada, escultura de vidro azul com brilho e sombra no chão, selo com texto curvo ===== */
+.sl{--dot:rgba(11,66,121,.16);--glow:rgba(6,147,227,.38)}
+.sl-dots{background-color:var(--bg-softer);background-image:radial-gradient(var(--dot) 1.1px,transparent 1.4px);background-size:22px 22px;background-position:-11px -11px}
+.sl-hl{color:var(--brand-hi)}
+.sl-h2.big{font-weight:800;letter-spacing:-.045em;line-height:1.02;font-size:clamp(2.2rem,1.2rem + 3.4vw,4rem);color:var(--ink)}
+/* the sculpture: glow behind, the glass (picture or CSS tile), shadow on the floor */
+.sl-gi{position:relative;display:inline-grid;place-items:center;width:var(--gs);height:calc(var(--gs) * 1.14);flex:none;isolation:isolate}
+.sl-gi .glow{position:absolute;z-index:-1;inset:6% 2% 18%;border-radius:50%;background:radial-gradient(closest-side,var(--glow),rgba(6,147,227,0) 72%);filter:blur(calc(var(--gs) * .12))}
+.sl-gi .floor{position:absolute;z-index:-1;left:18%;right:18%;bottom:2%;height:calc(var(--gs) * .1);border-radius:50%;background:radial-gradient(closest-side,rgba(6,26,48,.28),rgba(6,26,48,0));filter:blur(3px)}
+.sl-gi img{width:var(--gs);height:var(--gs);object-fit:contain;filter:drop-shadow(0 calc(var(--gs) * .06) calc(var(--gs) * .08) rgba(11,66,121,.28))}
+.sl-gi .tile{position:relative;display:grid;place-items:center;width:calc(var(--gs) * .78);height:calc(var(--gs) * .78);border-radius:calc(var(--gs) * .24);color:#fff;transform:rotate(-8deg);
+  background:linear-gradient(150deg,rgba(124,196,255,.95) 0%,rgba(6,147,227,.88) 38%,rgba(11,66,121,.92) 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.75),inset 0 -6px 14px rgba(6,26,48,.35),inset 6px 0 14px rgba(255,255,255,.18),0 14px 26px -8px rgba(11,66,121,.55);
+  border:1px solid rgba(255,255,255,.55)}
+.sl-gi .tile::before{content:"";position:absolute;inset:6% 10% 52% 10%;border-radius:calc(var(--gs) * .2) calc(var(--gs) * .2) 50% 50%;background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0))}
+.sl-gi .tile::after{content:"";position:absolute;right:-6%;bottom:-8%;width:46%;height:46%;border-radius:50%;background:radial-gradient(closest-side,rgba(124,196,255,.7),rgba(124,196,255,0))}
+.sl-gi .tile svg{position:relative;z-index:1;transform:rotate(8deg);filter:drop-shadow(0 2px 3px rgba(6,26,48,.35))}
+.sl-gi.fl img,.sl-gi.fl .tile{animation:sl-gfloat 6s var(--ease) infinite}
+@keyframes sl-gfloat{0%,100%{translate:0 0}50%{translate:0 calc(var(--gs) * -.06)}}
+/* the seal */
+.sl-seal{position:relative;display:inline-grid;place-items:center;width:var(--ss);height:var(--ss);border-radius:50%;flex:none;
+  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.98),rgba(241,243,247,.86));border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 10px 30px rgba(11,66,121,.18),inset 0 1px 0 #fff;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.sl-seal .ring{position:absolute;inset:0;width:100%;height:100%;animation:sl-sealspin 26s linear infinite}
+.sl-seal text{font:700 8.4px var(--display);letter-spacing:.14em;fill:var(--brand)}
+.sl-seal .mid{display:grid;place-items:center;width:38%;height:38%;border-radius:50%;color:var(--brand-hi);background:#fff;box-shadow:inset 0 0 0 1px rgba(11,66,121,.12)}
+@keyframes sl-sealspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sl-seal .ring,.sl-gi.fl img,.sl-gi.fl .tile{animation:none}}
+/* the funnel band in the new identity (light, dotted) */
+.sl-fun.glass{color:var(--text)}
+.sl-fun.glass::before{content:"";position:absolute;inset:0;z-index:0;background:radial-gradient(700px 420px at 78% 40%,rgba(6,147,227,.16),transparent 65%)}
+.sl-fun.glass .sl-fun-bg{opacity:.06}
+.sl-fun.glass .sl-h2{color:var(--ink);font-weight:800;letter-spacing:-.04em}
+.sl-fun.glass .sl-serif{color:var(--brand-hi)}
+.sl-fun.glass .sl-sub{color:var(--text)}
+.sl-fun.glass .sl-pill{background:#fff;color:var(--brand);border-color:var(--border)}
+.sl-fun.glass .sl-fun-list li{background:rgba(255,255,255,.78);border-color:rgba(11,66,121,.12);color:var(--text);backdrop-filter:blur(6px);box-shadow:0 1px 2px rgba(16,24,40,.05),0 10px 24px -14px rgba(11,66,121,.35);flex-direction:row;align-items:flex-start;gap:14px;padding:16px 18px 16px 10px}
+.sl-fun.glass .sl-fun-list li b{color:var(--ink)}
+.sl-fun.glass .sl-fun-list li div{display:flex;flex-direction:column;gap:4px}
+.sl-fun.glass .sl-fun-shot{border-color:rgba(11,66,121,.14);box-shadow:0 40px 70px -24px rgba(11,66,121,.45)}
+.sl-fun.glass .sl-fun-fl{background:rgba(255,255,255,.86);color:var(--text);border-color:rgba(11,66,121,.14);box-shadow:0 18px 36px -16px rgba(11,66,121,.45)}
+.sl-fun.glass .sl-fun-fl b{color:var(--ink)}.sl-fun.glass .sl-fun-fl small{color:var(--muted)}.sl-fun.glass .sl-fun-fl span{background:var(--brand-soft);color:var(--brand)}
+.sl-fun-hero{position:absolute;z-index:2;left:-48px;bottom:-56px}
+.sl-fun-seal{position:absolute;z-index:3;right:-26px;bottom:24%}
+.sl-fun-cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sl-fun-cta small{color:var(--muted);font-size:13px}
+@media(max-width:900px){.sl-fun.glass .sl-fun-fl{display:none}.sl-fun-hero{left:-6px;bottom:-40px}.sl-fun-hero .sl-gi{--gs:110px!important}.sl-fun-seal{right:6px;bottom:auto;top:-30px}.sl-fun-seal{--ss:96px!important}}
+/* titles: geometric, heavy and tight, the identity of the reference */
+.sl .sl-h2{font-weight:700;letter-spacing:-.035em}
+.sl .sl-h1{font-weight:700;letter-spacing:-.04em}
+/* icons of the cards in glass */
+.sl-hero.sl-dots{background-color:#fff;background-image:radial-gradient(60% 70% at 80% 30%,rgba(6,147,227,.14),transparent 62%),radial-gradient(var(--dot) 1.1px,transparent 1.4px);background-size:auto,22px 22px}
+.sl-hero-seal{position:absolute;z-index:4;right:-40px;top:40%}
+@media(max-width:900px){.sl-hero-seal{display:none}}
+.sl-card-ic.gl{top:-34px;left:8px}
+.sl-ax-ic.gl,.sl-card-ic.gl{background:none!important;box-shadow:none!important;width:auto!important;height:auto!important;padding:0!important}
 `;
 
 export default css;

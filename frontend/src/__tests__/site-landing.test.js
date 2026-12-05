@@ -58,6 +58,16 @@ describe("página pública de vendas (/site)", () => {
     expect(sec.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
   });
 
+  it("o selo do funil tem texto acessível e os ícones de vidro são só decoração", () => {
+    const { container } = page();
+    const sec = container.querySelector("#funil");
+    expect(sec.querySelector(".sl-seal").getAttribute("aria-label")).toMatch(/Funil/);
+    expect(sec.querySelector(".sl-seal textPath").textContent).toMatch(/FUNIL/);
+    const icons = [...container.querySelectorAll(".sl-gi")];
+    expect(icons.length).toBeGreaterThan(4);
+    icons.forEach((i) => expect(i.getAttribute("aria-hidden")).toBe("true"));
+  });
+
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);

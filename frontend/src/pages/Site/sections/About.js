@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Banknote, Bell, BookOpen, Bot, Building2, FileText, LineChart, ListChecks, Megaphone, Phone, RefreshCw, Route, Shuffle, Target, Users } from "lucide-react";
 
 import { spot, useAutoStep, useInView } from "../motion";
+import GlassIcon from "../GlassIcon";
 
 // "O que é a Plataforma Ingressa": right after the opening, for who maintains a polo of an EAD or semi-presencial college. Only what the
 // system does today (docs: ANALYTICS, UNIVERSIDADES, COBRANCA-REVENDA, AGENTE-COMERCIAL, WHATSAPP-NUMEROS, BOLETOS): no price, deadline or result is promised here.
@@ -69,7 +70,7 @@ const About = () => {
   const { gi, it } = FLAT[i];
   const [Icon, title, text, tags] = it;
   return (
-    <section id="plataforma" className="sl-about">
+    <section id="plataforma" className="sl-about sl-dots">
       <div className="st-wrap">
         <div className="sl-head sl-rv">
           <span className="sl-eb">Plataforma Ingressa</span>
@@ -101,7 +102,7 @@ const About = () => {
               </div>
             ))}
             <div className="sl-ax-card" key={i} aria-live="polite">
-              <span className="sl-ax-ic" aria-hidden="true"><Icon size={30} /></span>
+              <span className="sl-ax-ic gl" aria-hidden="true"><GlassIcon icon={Icon} size={84} /></span>
               <h3>{title}</h3>
               <p>{text}</p>
               <ul>{tags.map((t) => <li key={t}>{t}</li>)}</ul>

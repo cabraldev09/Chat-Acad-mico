@@ -6,6 +6,8 @@ import { spot, useTilt } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
 import symbol from "../../../assets/ingressa-symbol-white.svg";
+import GlassIcon from "../GlassIcon";
+import GLASS from "../../../assets/glass";
 import inbox from "../../../assets/site/inbox.webp";
 import flows from "../../../assets/site/flows.webp";
 
@@ -26,7 +28,7 @@ const Channels = () => (
 const Shot = ({ src }) => <div className="sl-scn shot" aria-hidden="true"><img src={src} alt="" loading="lazy" /></div>;
 const Glyph = ({ Icon, kind }) => (
   <div className={`sl-scn gl ${kind}`} aria-hidden="true">
-    <span><Icon size={72} /></span>
+    <GlassIcon src={GLASS[kind === "st" ? "estatisticas" : "tutoria"]} icon={Icon} size={120} />
     {kind === "st" ? <b><i /><i /><i /><i /><i /></b> : <b className="dots"><i /><i /><i /></b>}
   </div>
 );

@@ -1,5 +1,5 @@
 import React from "react";
-import { BookOpen, Briefcase, CalendarDays, GraduationCap, Headphones, ShieldCheck } from "lucide-react";
+import { BadgeCheck, BookOpen, Briefcase, CalendarDays, GraduationCap, Headphones, ShieldCheck } from "lucide-react";
 
 import { Arrow } from "../Shell";
 import { contactHref } from "../config";
@@ -7,6 +7,7 @@ import { Rise, reduced, useAutoStep, useInView, useTilt } from "../motion";
 import MetaLogo from "../../../components/MetaLogo";
 import { WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
+import Seal from "../Seal";
 
 // The opening: on the left the title (it rises word by word and the channel at the end changes by itself), the call and who it is made for;
 // on the right the service running in a loop (the lead writes, the assistant answers, the consultant receives the conversation with the
@@ -43,6 +44,7 @@ const Machine = () => {
       <span className="sl-float f2"><Instagram3D size={64} /></span>
       <span className="sl-float f3"><Facebook3D size={56} /></span>
       <div className="sl-mach" {...tilt}>
+        <span className="sl-hero-seal"><Seal text="Atendimento · Funil · Matrícula" icon={BadgeCheck} size={112} /></span>
         <div className="sl-mach-top"><b>Atendimento</b><span className="sl-live"><i />exemplo ilustrativo</span></div>
         <ol className="sl-mach-steps">
           {STAGES.map((s, i) => <li key={s} className={i === stage ? "on" : i < stage ? "done" : ""}><em>{i + 1}</em>{s}</li>)}
@@ -63,7 +65,7 @@ const Machine = () => {
 const ROLES = [Headphones, GraduationCap, Briefcase, BookOpen, ShieldCheck];
 
 const Hero = () => (
-  <section id="inicio" className="sl-hero">
+  <section id="inicio" className="sl-hero sl-dots">
     <div className="st-wrap sl-hero-in">
       <div className="sl-hero-copy">
         <a href="#diferenciais" className="sl-hpill sl-word" style={{ animationDelay: "40ms" }}>
