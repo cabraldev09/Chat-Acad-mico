@@ -80,8 +80,8 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 .st-foot-cols a{transition:color .18s var(--ease);text-underline-offset:3px}
 .st-foot-cols a:hover{color:var(--brand);text-decoration:underline}
 .st-foot-bot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:32px;color:var(--muted);font-size:14px}
-.st-social{list-style:none;margin:0 0 16px;padding:0;display:flex;gap:10px}.st-social a{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid var(--border);transition:transform .18s var(--ease),box-shadow .18s var(--ease)}.st-social a:hover{transform:translateY(-2px);box-shadow:var(--shadow-card)}.st-foot-note img{display:block;margin:0 0 6px auto}.st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
-@media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}.st-foot-note img{margin:0 auto 6px}}
+.st-social{list-style:none;margin:0 0 16px;padding:0;display:flex;gap:10px}.st-social a{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid var(--border);transition:transform .18s var(--ease),box-shadow .18s var(--ease)}.st-social a:hover{transform:translateY(-2px);box-shadow:var(--shadow-card)}.st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
+@media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}.st-foot-note .st-meta{margin:0 auto 6px!important}}
 @media(max-width:420px){.st-foot-cols{grid-template-columns:1fr}}
 [id][tabindex="-1"]:focus{outline:none}
 .sl-arrive h1,.sl-arrive h2{animation:slArrive 1.1s cubic-bezier(.22,1,.36,1)}
@@ -201,7 +201,7 @@ const SiteShell = ({ children }) => {
           </div>
           <div className="st-foot-bot">
             <span>© {new Date().getFullYear()} {SITE.company || SITE.name}. Todos os direitos reservados.</span>
-            <span className="st-foot-note"><MetaLogo height={11} />WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
+            <span className="st-foot-note"><MetaLogo height={11} style={{ display: "block", margin: "0 0 6px auto" }} className="st-meta" />WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
           </div>
         </div>
       </footer>
