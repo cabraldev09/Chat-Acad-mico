@@ -30,6 +30,25 @@ beforeEach(() => { setMotion(false); window.scrollTo = () => {}; Element.prototy
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("página pública de vendas (/site)", () => {
+  it("os cartões dos canais abrem e fecham com o botão +", () => {
+    const { container } = page();
+    const card = container.querySelector("#recursos .sl-big");
+    const btn = card.querySelector(".sl-plus");
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(card.querySelector(".sl-big-more").hidden).toBe(false);
+    expect(card.querySelector(".sl-big-more a").textContent).toBe("Ver na demonstração");
+    fireEvent.click(btn);
+    expect(card.querySelector(".sl-big-more").hidden).toBe(true);
+  });
+
+  it("a órbita é decoração e o título diz o que ela mostra", () => {
+    const { container } = page();
+    expect(container.querySelector(".sl-orbit-stage").getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
+  });
+
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
