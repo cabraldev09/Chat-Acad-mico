@@ -1,4 +1,7 @@
 import React from "react";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Switch, useLocation } from "react-router-dom";
@@ -106,9 +109,9 @@ describe("CRM/Settings em partes", () => {
 
 describe("Endereços antigos", () => {
   it("/crm/config, /users e /integrations levam ao item do submenu, mantendo o resto da consulta", async () => {
-    const src = require("fs").readFileSync(require("path").join(__dirname, "../routes/index.js"), "utf8");
-    for (const [path, comp, secao] of [["/users", "ToUsers", "usuarios"], ["/polos", "ToPolos", "polos"], ["/Queues", "ToQueues", "filas"], ["/tags", "ToTags", "etiquetas"], ["/integrations", "ToIntegrations", "integracoes"], ["/crm/config", "ToCrmLists", "etapas"]]) {
-      expect(src).toContain(`path="${path}" component={${comp}}`);
+    const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../routes/index.js"), "utf8");
+    for (const [route, comp, secao] of [["/users", "ToUsers", "usuarios"], ["/polos", "ToPolos", "polos"], ["/Queues", "ToQueues", "filas"], ["/tags", "ToTags", "etiquetas"], ["/integrations", "ToIntegrations", "integracoes"], ["/crm/config", "ToCrmLists", "etapas"]]) {
+      expect(src).toContain(`path="${route}" component={${comp}}`);
       expect(src).toContain(`const ${comp} = toSettings("${secao}")`);
     }
     const To = toSettings("etapas");
