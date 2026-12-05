@@ -1,19 +1,16 @@
 import React, { useState } from "react";
-import { GraduationCap, Inbox, Plug, Plus, Workflow } from "lucide-react";
+import { Inbox, Plug, Plus, Workflow } from "lucide-react";
 
 import { contactHref } from "../config";
 import { spot, useTilt } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
 import GlassIcon from "../GlassIcon";
-import GLASS from "../../../assets/glass";
-import inbox from "../../../assets/site/inbox.webp";
-import flows from "../../../assets/site/flows.webp";
 
-// "Canais e recursos": large gradient cards, each with its own scene on a clean gradient. The round "+" opens the detail
-// (three points and the call to see it in a demonstration). A light follows the mouse inside the card. The pictures of the parts are real
-// screens of the system with example data; the others are drawn. Nothing here promises a result, price or deadline.
-// Each part is told once: the assistant has its own band (Assistant), the funnel and the statistics theirs (Funnel).
+// "Canais e campanhas": large gradient cards, each with its own scene drawn in code (no screenshot: the real screens live only in the
+// Gallery, from assets/site/screens.js, so a change in the system does not leave an old picture here). The round "+" opens the detail
+// (three points and the call to see it in a demonstration). A light follows the mouse inside the card. Nothing here promises a result.
+// Each part is told once: the assistant has its own band (Assistant), the students theirs (Analyses), the funnel and the goals theirs (Funnel).
 
 const Channels = () => (
   <div className="sl-scn ch" aria-hidden="true">
@@ -24,24 +21,48 @@ const Channels = () => (
     <span className="e"><TelegramBrand size={36} /></span>
   </div>
 );
-const Shot = ({ src }) => <div className="sl-scn shot" aria-hidden="true"><img src={src} alt="" loading="lazy" /></div>;
-const Glyph = ({ Icon, kind }) => (
-  <div className={`sl-scn gl ${kind}`} aria-hidden="true">
-    <GlassIcon src={GLASS[kind === "st" ? "estatisticas" : "tutoria"]} icon={Icon} size={120} />
-    {kind === "st" ? <b><i /><i /><i /><i /><i /></b> : <b className="dots"><i /><i /><i /></b>}
+// a drawn inbox: the queue with the channel of each conversation, and one open
+const InboxMock = () => (
+  <div className="sl-scn mk inbox" aria-hidden="true">
+    <div className="sl-mk-list">
+      {[[WhatsAppBrand, "Polo Centro", "on"], [InstagramBrand, "Polo Norte", ""], [TelegramBrand, "Polo Sul", ""], [MessengerBrand, "Polo Centro", ""]].map(([I, t, on], k) => (
+        <span key={k} className={on}><I size={16} /><i /><small>{t}</small></span>
+      ))}
+    </div>
+    <div className="sl-mk-chat"><p className="a" /><p className="z" /><p className="a s" /><span className="sl-mk-tag">Consultor do polo</span></div>
+  </div>
+);
+// a drawn flow: blocks linked by lines
+const FlowMock = () => (
+  <div className="sl-scn mk flow" aria-hidden="true">
+    <span className="n s">Mensagem recebida</span><i className="ln" />
+    <span className="n">Pergunta o curso</span><i className="ln" />
+    <span className="row"><span className="n">Já é aluno</span><span className="n b">Novo lead</span></span>
+  </div>
+);
+// a drawn public form whose contact falls into the CRM with the origin marked
+const FormMock = () => (
+  <div className="sl-scn capt" aria-hidden="true">
+    <div className="sl-scn mk form">
+      <b>Quero saber mais</b>
+      <span>Nome</span><i />
+      <span>WhatsApp</span><i />
+      <span>Curso de interesse</span><i />
+      <em><u />Aceito o contato (LGPD)</em>
+    </div>
+    <GlassIcon icon={Plug} size={76} float />
+    <div className="sl-scn mk lead"><b>Novo lead no CRM</b><small>Origem: formulário do site</small></div>
   </div>
 );
 
 const CARDS = [
   { id: "canais", wide: true, Icon: WhatsAppBrand, title: "Todos os canais", text: "WhatsApp, Instagram, Messenger e Telegram na mesma fila de atendimento.", scene: <Channels />,
-    more: ["WhatsApp pelo número oficial da Meta ou por QR Code", "Direct do Instagram e conversas da página no Messenger", "Bot do Telegram atendendo junto com os outros canais"] },
-  { id: "caixa", Icon: Inbox, title: "Caixa de entrada", text: "Todos os canais numa fila só, separada por polo, equipe e consultor.", scene: <Shot src={inbox} />,
+    more: ["WhatsApp pelo número oficial da Meta ou por QR Code, e a conversa passa de um para o outro com o histórico", "Direct do Instagram e conversas da página no Messenger", "Bot do Telegram atendendo junto com os outros canais"] },
+  { id: "caixa", Icon: Inbox, title: "Caixa de entrada", text: "Todos os canais numa fila só, separada por polo, equipe e consultor.", scene: <InboxMock />,
     more: ["Uma fila por polo, equipe e consultor", "Vários números do WhatsApp na mesma caixa, e um número com vários atendentes", "Passagem para outra pessoa sem perder o contexto"] },
-  { id: "fluxos", Icon: Workflow, title: "Fluxos e campanhas", text: "Roteiros em blocos e envios só para quem aceitou receber.", scene: <Shot src={flows} />,
+  { id: "fluxos", Icon: Workflow, title: "Fluxos e campanhas", text: "Roteiros em blocos e envios só para quem aceitou receber.", scene: <FlowMock />,
     more: ["Roteiros montados em blocos", "Envio em massa só para quem aceitou", "Retomada de quem parou de responder"] },
-  { id: "tutoria", Icon: GraduationCap, title: "Tutoria e retenção", text: "Cada aluno com o tutor certo e aviso de quem está se afastando.", scene: <Glyph Icon={GraduationCap} kind="tu" />,
-    more: ["Aluno ligado ao tutor certo", "Aviso de quem ficou um tempo sem falar", "Lembrete de atividade e de prova"] },
-  { id: "captacao", Icon: Plug, title: "Captação e integrações", text: "Formulário público e conexão com as ferramentas que você já usa.", scene: <Glyph Icon={Plug} kind="tu" />,
+  { id: "captacao", wide: true, Icon: Plug, title: "Captação e integrações", text: "Formulário público e conexão com as ferramentas que você já usa.", scene: <FormMock />,
     more: ["Formulário público com consentimento LGPD, que guarda a origem do lead", "Importação de leads por planilha CSV", "API com webhooks assinados para RD Station, Zapier e Make"] },
 ];
 
@@ -68,9 +89,9 @@ const Resources = () => (
   <section id="recursos" className="sl-res">
     <div className="st-wrap">
       <div className="sl-rv sl-head">
-        <span className="sl-pill dark">Feito para a sua operação</span>
-        <h2 className="sl-h2">Todos os canais e todo o caminho até a matrícula</h2>
-        <p className="sl-sub">Conecte os canais que os seus futuros alunos já usam e acompanhe cada conversa, do primeiro contato ao aluno matriculado e acompanhado pela tutoria.</p>
+        <span className="sl-pill dark">02 · Canais e campanhas</span>
+        <h2 className="sl-h2">Todos os canais numa fila só, e as campanhas no mesmo lugar</h2>
+        <p className="sl-sub">Conecte os canais que os seus futuros alunos já usam, organize as conversas por polo e consultor e fale com muitos de uma vez, só com quem aceitou.</p>
       </div>
       <div className="sl-big-g">{CARDS.map((c) => <Card key={c.id} c={c} />)}</div>
     </div>

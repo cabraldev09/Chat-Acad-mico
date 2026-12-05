@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { sendDemo } from "../track";
 
-// The demonstration form: the request goes to the administration's own list (Estatísticas → Site), never to the enrollment CRM. A hidden
+// Hiring and the demonstration in one place (no price on the page: it depends on the size of the operation). The demonstration form: the request goes to the administration's own list (Estatísticas → Site), never to the enrollment CRM. A hidden
 // field catches robots; the agreement with the privacy policy is required (LGPD).
 const ERRORS = {
   ERR_SITE_DEMO_NAME: "Informe o seu nome.",
@@ -46,9 +46,15 @@ const Demo = () => {
     <section id="demonstracao" className="sl-demo">
       <div className="st-wrap sl-demo-g">
         <div className="sl-rv">
-          <span className="sl-eb left">Demonstração</span>
+          <span className="sl-eb left">Contratação e demonstração</span>
           <h2 className="sl-h2">Veja o sistema com os seus cursos e os seus polos</h2>
           <p className="sl-sub">Deixe o contato e a equipe chama você no WhatsApp para marcar a demonstração.</p>
+          <ul className="sl-demo-pts">
+            <li>Todos os recursos em qualquer tamanho de equipe</li>
+            <li>O valor depende do número de atendentes e de canais</li>
+            <li>Demonstração com os cursos e os polos da sua instituição</li>
+            <li>Você vê funcionando antes de decidir</li>
+          </ul>
         </div>
         <div className="sl-rv">
           {state === "sent" ? (

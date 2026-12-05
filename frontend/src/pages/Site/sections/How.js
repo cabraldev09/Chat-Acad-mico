@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 
+import { ArrowRight } from "lucide-react";
+
 import { useAutoStep, useInView } from "../motion";
 
-// "Como funciona": four cards side by side, like the plans of a price table. The highlighted card moves forward by itself with a bar that
+// "Como funciona": four cards side by side, joined by arrows that light up as the steps pass (like the connected steps of the Alcy page). The highlighted card moves forward by itself with a bar that
 // fills; the mouse (or a tap, or the keyboard) takes the highlight to a card and holds it there.
 
 const STEPS = [
@@ -28,8 +30,9 @@ const How = () => {
         </div>
         <div className="sl-how-g sl-rv">
           {STEPS.map(([t, d, checks], k) => (
+            <React.Fragment key={t}>
+            {k > 0 && <span className={`sl-how-arrow ${k <= on ? "on" : ""}`} aria-hidden="true"><ArrowRight size={16} /></span>}
             <button
-              key={t}
               type="button"
               className={`sl-plan ${on === k ? "on" : ""} ${k < on ? "done" : ""}`}
               aria-current={on === k ? "step" : undefined}
@@ -47,6 +50,7 @@ const How = () => {
               {checks.map((c) => <span key={c} className="sl-plan-ck">{c}</span>)}
               <span className="sl-plan-bar" aria-hidden="true"><i key={`${k}-${on}`} style={{ animationDuration: `${STEP_MS}ms`, animationPlayState: hold ? "paused" : undefined }} /></span>
             </button>
+            </React.Fragment>
           ))}
         </div>
       </div>

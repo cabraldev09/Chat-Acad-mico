@@ -49,12 +49,13 @@ describe("página pública de vendas (/site)", () => {
     expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
   });
 
-  it("a faixa azul mostra o funil com os quatro recursos e a imagem com texto alternativo", () => {
+  it("a faixa do funil mostra os quatro recursos e o CRM desenhado, sem captura de tela", () => {
     const { container } = page();
     const sec = container.querySelector("#funil");
     expect(sec.querySelector("h2").textContent).toMatch(/Todo o funil, em um único lugar/);
     expect(sec.querySelectorAll(".sl-fun-list li")).toHaveLength(4);
-    expect(sec.querySelector(".sl-fun-shot img").getAttribute("alt")).toMatch(/CRM/);
+    expect(sec.querySelector(".sl-board").getAttribute("aria-hidden")).toBe("true");
+    expect(sec.querySelectorAll("img:not(.sl-fun-bg)")).toHaveLength(0);
     expect(sec.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
   });
 
@@ -71,7 +72,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "analises", "recursos", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "integracoes", "plataforma", "assistente", "na-pratica", "recursos", "diferenciais", "analises", "funil", "produto", "como-funciona", "seguranca", "demonstracao", "perguntas", "comecar"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -84,22 +85,27 @@ describe("página pública de vendas (/site)", () => {
     expect(text).not.toMatch(/Chat Acadêmico/);
   });
 
-  it("mostra ao mantenedor tudo o que o sistema tem, em grupos", () => {
+  it("a seção do mantenedor é um índice: as cinco áreas levam cada uma à sua faixa", () => {
     const { container } = page();
-    const about = container.querySelector("#plataforma").textContent;
-    for (const t of ["Captação e comercial", "Números de WhatsApp", "Cobrança", "Alunos e tutoria", "Gestão do polo", "IA que qualifica o lead", "Do oficial para o QR Code", "Taxa de matrícula automática", "Retenção", "Rematrícula", "IA que observa o time"]) expect(about).toContain(t);
+    const links = [...container.querySelectorAll("#plataforma .sl-ab2-area")];
+    expect(links.map((l) => l.querySelector("b").textContent)).toEqual(["Atendimento com IA", "Canais e campanhas", "Proposta e matrícula", "Alunos e tutoria", "Gestão do polo"]);
+    links.forEach((l) => expect(container.querySelector(`main section${l.getAttribute("href")}`)).toBeTruthy());
   });
 
-  it("a seção do mantenedor é interativa: escolher um grupo e um recurso mostra o detalhe", () => {
+  it("cada assunto aparece na sua faixa, uma vez", () => {
     const { container } = page();
-    const about = container.querySelector("#plataforma");
-    const tab = Array.from(about.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes("Cobrança"));
-    fireEvent.click(tab);
-    expect(tab.getAttribute("aria-selected")).toBe("true");
-    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Taxa de matrícula automática");
-    const btn = Array.from(about.querySelectorAll(".sl-ax-list button")).find((b) => b.textContent.includes("Boletos dos alunos"));
-    fireEvent.click(btn);
-    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
+    const text = (id) => container.querySelector(`#${id}`).textContent;
+    expect(text("assistente")).toMatch(/copiloto/);
+    expect(text("recursos")).toMatch(/QR Code/);
+    expect(text("analises")).toMatch(/Rematrícula/);
+    expect(text("analises")).toMatch(/Boletos de cada polo/);
+    expect(text("funil")).toMatch(/Metas e ritmo do polo/);
+    // the hiring card is part of the form, not a section of its own
+    expect(container.querySelector("#contratacao")).toBeNull();
+    expect(text("demonstracao")).toMatch(/O valor depende do número de atendentes e de canais/);
+    // the real screens are only in "Por dentro do sistema"
+    const shots = [...container.querySelectorAll("main img")].filter((i) => /\.webp/.test(i.getAttribute("src") || "") && !/3d|glass/i.test(i.getAttribute("src")));
+    shots.forEach((i) => expect(i.closest("#produto")).toBeTruthy());
   });
 
   it("a taxa de matrícula mostra só a conta do consultor e a do polo, com os 7,82% da plataforma", () => {

@@ -36,7 +36,7 @@ const Integrations = () => {
           <span className="sl-pill">Como você ganha matrículas</span>
           <h2>Mais que atendimento. Você ganha <em>visão, ritmo e controle</em> sobre toda a matrícula.</h2>
           <p>Canais, cobrança com Pix e inteligência artificial no mesmo sistema, funcionando juntos, no ritmo do seu polo.</p>
-          <a href="#recursos" className="st-btn p sm">Ver todos os recursos</a>
+          <a href="#plataforma" className="st-btn p sm">Ver as cinco áreas</a>
         </div>
       </div>
       <Strip items={PARTS} />

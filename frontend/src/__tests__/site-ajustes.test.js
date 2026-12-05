@@ -48,13 +48,14 @@ describe("site: cartões dos recursos", () => {
     blocks.forEach((blk) => expect(revealed(blk)).toBe(true));
   });
 
-  it("sem informação repetida: cada recurso aparece uma vez, e IA, CRM e estatísticas ficam nas suas seções", () => {
+  it("sem informação repetida: cada recurso aparece uma vez, e IA, tutoria, CRM e estatísticas ficam nas suas seções", () => {
     const { container } = page();
     const titles = [...container.querySelectorAll("#recursos .sl-big h3")].map((h) => h.textContent);
     expect(new Set(titles).size).toBe(titles.length);
-    expect(titles).toEqual(["Todos os canais", "Caixa de entrada", "Fluxos e campanhas", "Tutoria e retenção", "Captação e integrações"]);
+    expect(titles).toEqual(["Todos os canais", "Caixa de entrada", "Fluxos e campanhas", "Captação e integrações"]);
     expect(container.querySelector("#assistente")).toBeTruthy();
     expect(container.querySelector("#funil")).toBeTruthy();
+    expect(container.querySelector("#analises").textContent).toMatch(/Tutoria, retenção e boletos/);
   });
 
   it("os cartões abertos mostram só pontos do README que o sistema cumpre, sem repetir o texto de outra seção", () => {
@@ -98,19 +99,20 @@ describe("site: caixa de entrada e órbita", () => {
 });
 
 describe("site: análises acadêmicas", () => {
-  it("a seção Análises vem depois dos diferenciais e antes dos recursos", () => {
+  it("a seção dos alunos vem depois da proposta e antes da gestão do polo", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
     expect(ids.indexOf("analises")).toBe(ids.indexOf("diferenciais") + 1);
-    expect(ids.indexOf("recursos")).toBe(ids.indexOf("analises") + 1);
+    expect(ids.indexOf("funil")).toBe(ids.indexOf("analises") + 1);
     expect(container.querySelector('header a[href="/site#analises"]')).toBeTruthy();
   });
 
-  it("explica a análise curricular, a análise acadêmica e a previsão de quando o aluno se forma", () => {
+  it("explica a análise curricular, a análise acadêmica, a previsão de quando o aluno se forma e a tutoria", () => {
     const { container } = page();
     const sec = container.querySelector("#analises");
     const titles = [...sec.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(titles).toHaveLength(2);
+    expect(titles).toHaveLength(3);
+    expect(titles[2]).toMatch(/tutoria/i);
     expect(titles[0]).toMatch(/análise curricular/i);
     expect(titles[1]).toMatch(/análise acadêmica/i);
     const text = sec.textContent;
@@ -125,7 +127,7 @@ describe("site: análises acadêmicas", () => {
   it("as cenas desenhadas ficam escondidas do leitor de tela e dizem que são exemplo", () => {
     const { container } = page();
     const scenes = [...container.querySelectorAll("#analises .sl-dif-vis")];
-    expect(scenes).toHaveLength(2);
+    expect(scenes).toHaveLength(3);
     scenes.forEach((s) => {
       expect(s.getAttribute("aria-hidden")).toBe("true");
       expect(s.textContent).toMatch(/Exemplo ilustrativo/);

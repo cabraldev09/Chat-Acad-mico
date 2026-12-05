@@ -19,16 +19,15 @@ import Gallery from "./sections/Gallery";
 import Proof from "./sections/Proof";
 import Practice from "./sections/Practice";
 import How from "./sections/How";
-import Offer from "./sections/Offer";
 import Demo from "./sections/Demo";
 import Security from "./sections/Security";
 import Closing from "./sections/Closing";
 import Faq from "./sections/Faq";
 
-// The public sales page. Its structure and motion follow a modern product landing page: an opening with the title that rises and the
-// service running, a dark band about the assistant, a strip of what is connected, wide bands for each differential, the cards of the
-// channels and parts, the system from the inside, examples that pass by, the steps as cards, the hiring card, the form, security, a dark
-// closing band and the questions. The motion runs only on screen and stops for reduced motion.
+// The public sales page, in the NicoChat structure: the opening, the channels around the mark, a short summary with the five areas as an
+// index, then one band per area, each told once (01 atendimento com IA, 02 canais e campanhas, 03 proposta e matrícula, 04 alunos e
+// tutoria, 05 gestão do polo), the system from the inside (the only part with real screens: assets/site/screens.js), how to start,
+// security, hiring with the form, the questions and a dark closing band. The motion runs only on screen and stops for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
 
 const Landing = () => {
@@ -49,22 +48,21 @@ const Landing = () => {
       <style>{css}</style>
       <main className={`sl ${reduced() ? "sl-still" : ""}`}>
         <Hero />
+        <Integrations />
         <About />
         <Assistant />
-        <Integrations />
+        <Practice />
+        <Resources />
         <Differentials />
         <Analyses />
-        <Resources />
         <Funnel />
         <Gallery />
         <Proof />
-        <Practice />
         <How />
-        <Offer />
-        <Demo />
         <Security />
-        <Closing />
+        <Demo />
         <Faq />
+        <Closing />
       </main>
       {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer a Plataforma Ingressa")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
     </SiteShell>

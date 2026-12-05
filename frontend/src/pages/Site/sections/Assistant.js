@@ -18,13 +18,14 @@ const Assistant = () => {
     <section id="assistente" className={`sl-dark sl-loop ${on ? "on" : ""}`} ref={ref}>
       <div className="st-wrap sl-dark-in">
         <div className="sl-rv">
-          <span className="sl-eb left light">Assistente virtual</span>
+          <span className="sl-eb left light">01 · Atendimento com IA</span>
           <h2 className="sl-dark-h">Uma assistente que atende a qualquer hora e passa a conversa para a equipe</h2>
           <p className="sl-dark-sub">Ela conversa com os futuros alunos no tom da sua instituição, responde só com o que está cadastrado e entrega cada lead pronto para o consultor, dentro do CRM.</p>
           <ul className="sl-dark-list">
             <li><Check size={18} aria-hidden="true" />Fala só dos cursos cadastrados, sem inventar valores, bolsas ou prazos</li>
             <li><Check size={18} aria-hidden="true" />Uma pergunta por vez, no jeito de falar que você ajustar</li>
             <li><Check size={18} aria-hidden="true" />Passa para o consultor do polo com o resumo da conversa</li>
+            <li><Check size={18} aria-hidden="true" />Com o consultor, um copiloto mostra o próximo passo e sugere a resposta no jeito dele</li>
           </ul>
           <div className="sl-dark-acts">
             <a href={contactHref()} className="st-btn p lg">Solicitar demonstração</a>

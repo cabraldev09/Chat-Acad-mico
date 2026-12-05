@@ -121,7 +121,7 @@ const useScrolled = () => {
   return on;
 };
 
-const LINKS = [["/site#diferenciais", "Diferenciais"], ["/site#analises", "Análises"], ["/site#recursos", "Recursos"], ["/site#como-funciona", "Como funciona"], ["/site#seguranca", "Segurança"], ["/site#perguntas", "Perguntas"]];
+const LINKS = [["/site#plataforma", "Plataforma"], ["/site#recursos", "Canais"], ["/site#diferenciais", "Proposta"], ["/site#analises", "Alunos"], ["/site#funil", "Gestão"], ["/site#perguntas", "Perguntas"]];
 
 const SiteShell = ({ children }) => {
   // who is behind the site: the company of the installation (pages/Site/config.js); nothing is shown before it is known, so a new
