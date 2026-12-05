@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import IngressaLogo from "../../components/IngressaLogo";
+import { glideTo } from "./smoothScroll";
 
 import { SITE, contactHref, hasContact, setCompany } from "./config";
 import { useCompany } from "../../context/Company/CompanyContext";
@@ -80,7 +81,10 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 .st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
 @media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}}
 @media(max-width:420px){.st-foot-cols{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
+[id][tabindex="-1"]:focus{outline:none}
+.sl-arrive h1,.sl-arrive h2{animation:slArrive 1.1s cubic-bezier(.22,1,.36,1)}
+@keyframes slArrive{0%{opacity:.35;transform:translateY(14px)}100%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.sl-arrive h1,.sl-arrive h2{animation:none}.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
 export const Arrow = () => (
@@ -133,7 +137,7 @@ const SiteShell = ({ children }) => {
   if (!loaded && !company.name) return null;
   const close = () => setOpen(false);
   return (
-    <div className="st-root">
+    <div className="st-root" onClick={glideTo}>
       <style>{css}</style>
       <a className="st-skip" href="#conteudo">Pular para o conteúdo</a>
       <header className={`st-head ${scrolled ? "scrolled" : ""} ${open ? "open" : ""}`}>
