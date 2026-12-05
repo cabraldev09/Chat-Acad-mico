@@ -52,7 +52,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "caixa", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
