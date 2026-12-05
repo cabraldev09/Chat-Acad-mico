@@ -11,19 +11,24 @@ const ITEMS = [
 ];
 
 const Security = () => (
-  <section id="seguranca" className="sl-sec">
-    <div className="sl-wrap">
-      <div className="sl-rv sl-center"><span className="sl-eb">Segurança e privacidade</span><h2 className="sl-h2">Seus dados, suas regras, desde o primeiro dia</h2></div>
-      <div className="sl-mods sl-mods-3">
+  <section id="seguranca" className="sl-sec-sec">
+    <div className="st-wrap">
+      <div className="sl-rv sl-head">
+        <span className="sl-eb">Segurança e privacidade</span>
+        <h2 className="sl-h2">Seus dados, suas regras, desde o primeiro dia</h2>
+      </div>
+      <div className="sl-sec-g">
         {ITEMS.map(([Icon, t, d]) => (
-          <article key={t} className="sl-mod sl-glow sl-rv" onMouseMove={spot}>
-            <span className="sl-mod-i"><Icon size={26} /></span>
-            <h3>{t}</h3>
-            <p>{d}</p>
+          <article key={t} className="sl-card sl-card-flat sl-rv" onMouseMove={spot}>
+            <div className="sl-card-body">
+              <span className="sl-card-ic static" aria-hidden="true"><Icon size={24} /></span>
+              <h3>{t}</h3>
+              <p>{d}</p>
+            </div>
           </article>
         ))}
       </div>
-      <p className="sl-center sl-legal"><Link to="/privacidade">Política de Privacidade</Link> · <Link to="/termos">Termos de Uso</Link> · <Link to="/exclusao-de-dados">Exclusão de dados</Link></p>
+      <p className="sl-legal"><Link to="/privacidade">Política de Privacidade</Link> · <Link to="/termos">Termos de Uso</Link> · <Link to="/exclusao-de-dados">Exclusão de dados</Link></p>
     </div>
   </section>
 );

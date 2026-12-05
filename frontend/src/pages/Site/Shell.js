@@ -4,45 +4,93 @@ import { Link } from "react-router-dom";
 import { SITE, contactHref, hasContact, setCompany } from "./config";
 import { useCompany } from "../../context/Company/CompanyContext";
 
+// The frame of the public pages (/site and the legal pages): a white bar that stays on top, with a menu that opens on the phone, and a light
+// footer. Its colors are variables (--brand, --ink...) so the whole site changes from here. The fonts come from Google Fonts, which the CSP of
+// the deploy already allows (vercel.json): Schibsted Grotesk for the titles and Instrument Sans for the text.
 export const css = `
-.st-root{min-height:100vh;background:#fff;color:#0f1d33;font-family:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;line-height:1.55}
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
+.st-root{--t:#0693e3;--t2:#0b4279;--t3:#7cc4ff;--deep:#061a30;--gorse:#fef84c;--brand:#0b4279;--brand-2:#08335f;--brand-hi:#0693e3;--brand-soft:rgba(11,66,121,.1);--brand-light:#7cc4ff;
+--ink:#061a30;--navy:#14283a;--navy-3:#071f38;--text:#475467;--muted:#667085;--gray:#98a2b3;--border:#cbd1da;--border-2:#b4bdcb;
+--bg-soft:#f1f3f7;--bg-softer:#f8f9fb;--yellow:#ffb800;--radius:12px;--radius-lg:20px;
+--shadow-card:0 1px 2px rgba(16,24,40,.06),0 4px 10px -2px rgba(16,24,40,.09);--shadow-lg:0 2px 6px rgba(6,11,22,.06),0 20px 40px rgba(6,11,22,.14);
+--ease:cubic-bezier(.22,.61,.36,1);--display:"Schibsted Grotesk","Instrument Sans",system-ui,sans-serif;--body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webkit-font-smoothing:antialiased;line-height:1.6;overflow-x:clip}
 .st-root *{box-sizing:border-box}
-.st-root a{color:inherit}
-.st-wrap{width:min(1120px,100% - 40px);margin:0 auto}
-.st-mark.on-dark{background:#14b8a6}
-.st-head{position:fixed;top:0;left:0;right:0;z-index:50;padding:12px 16px;transition:padding .3s}
-.st-nav{display:flex;align-items:center;gap:28px;height:60px;padding:0 10px 0 22px;border-radius:999px;border:1px solid transparent;transition:background .3s,box-shadow .3s,border-color .3s,color .3s;max-width:1180px;margin:0 auto;width:100%}
-.st-head.solid .st-nav,.st-head.scrolled .st-nav{background:rgba(255,255,255,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-color:#e3e9f1;box-shadow:0 10px 30px -18px rgba(6,32,43,.35)}
-.st-head.hero:not(.scrolled) .st-nav{color:#fff}
-.st-head.hero:not(.scrolled) .st-links a{color:rgba(255,255,255,.86)}
-.st-head.hero:not(.scrolled) .st-links a:hover{color:#fff}
-.st-head.hero:not(.scrolled) .st-btn.s{background:transparent;border-color:rgba(255,255,255,.55);color:#fff}
-.st-main-pad{padding-top:84px}
-.st-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.02em;text-decoration:none}
-.st-mark{width:30px;height:30px;border-radius:9px;background:#0b4279;display:grid;place-items:center}
-.st-links{display:flex;gap:24px;font-size:15px;margin-left:12px}
-.st-links a{text-decoration:none;color:#44546b}.st-links a:hover{color:#0f1d33}
-.st-sp{flex:1}
-.st-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:12px 20px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;white-space:nowrap}
-.st-btn.p{background:#0f9d92;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 22px -10px rgba(15,157,146,.7);transition:transform .2s,background .2s,box-shadow .2s}.st-btn.p:hover{background:#0b8279;transform:translateY(-2px)}
-.st-btn.s{background:#fff;border-color:#cfd8e4;color:#0f1d33}.st-btn.s:hover{background:#f4f7fb}
-.st-btn.sm{padding:9px 16px;font-size:14px}
-@media(max-width:860px){.st-links{display:none}.st-nav{gap:12px}}
-@media(max-width:480px){.st-nav .st-btn.s{display:none}}
-@media(max-width:430px){.st-head{padding:10px}.st-nav{padding:0 6px 0 14px;gap:8px}.st-brand{font-size:16px;white-space:nowrap}.st-nav .st-btn.p.sm{padding:8px 12px;font-size:13px}}
-.st-foot{background:#06202b;color:#c6d1e0;margin-top:96px;padding:56px 0 36px;font-size:14.5px}
-.st-foot a{text-decoration:none}.st-foot a:hover{color:#fff}
-.st-fgrid{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:40px}
-@media(max-width:760px){.st-fgrid{grid-template-columns:1fr;gap:28px}}
-.st-foot h4{margin:0 0 12px;color:#fff;font-size:14px;letter-spacing:.02em}
-.st-foot ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.st-fine{margin-top:36px;padding-top:20px;border-top:1px solid #243756;font-size:13px;color:#8fa1ba}
+.st-root a{color:inherit;text-decoration:none}
+.st-root :focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}
+.st-wrap{width:min(1200px,100%);margin:0 auto;padding:0 24px}
+@media(max-width:560px){.st-wrap{padding:0 20px}}
+.st-skip{position:absolute;left:12px;top:-60px;z-index:200;background:#fff;color:var(--ink);padding:10px 14px;border-radius:8px;box-shadow:var(--shadow-lg);font-weight:600}
+.st-skip:focus{top:12px}
+
+.st-head{position:sticky;top:0;z-index:100;background:rgba(255,255,255,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid transparent;transition:border-color .2s,box-shadow .2s}
+.st-head.scrolled,.st-head.open{border-bottom-color:var(--border);box-shadow:0 2px 12px rgba(6,11,22,.05)}
+.st-nav{display:flex;align-items:center;gap:32px;height:76px}
+.st-brand{display:flex;align-items:center;gap:10px;flex:none;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;color:var(--ink)}
+.st-mark{width:36px;height:36px;border-radius:11px;background:var(--brand);display:grid;place-items:center;box-shadow:0 4px 14px rgba(11,66,121,.35);overflow:hidden;flex:none}.st-mark svg{display:block;width:100%;height:100%}.st-foot .st-mark{box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.st-links{display:flex;gap:26px;flex:1;justify-content:center}
+.st-links a{font-weight:500;font-size:15px;color:var(--navy);transition:color .15s}
+.st-links a:hover{color:var(--brand)}
+.st-acts{display:flex;align-items:center;gap:10px;flex:none}
+.st-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-family:var(--body);font-weight:600;font-size:16px;line-height:1.25;padding:12px 24px;border-radius:var(--radius);border:0;cursor:pointer;white-space:nowrap;transition:background .2s var(--ease),transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s,color .2s}
+.st-btn:active{transform:none}
+.st-btn.p{background:var(--brand);color:#fff!important;box-shadow:0 4px 14px rgba(11,66,121,.35)}
+.st-btn.p:hover{background:var(--brand-2);transform:translateY(-1px);box-shadow:var(--shadow-card)}
+.st-btn.p:focus-visible{outline-color:var(--ink)}
+.st-btn.g{color:var(--navy);background:none;padding-left:16px;padding-right:16px}
+.st-btn.g:hover{color:var(--brand)}
+.st-btn.o{background:#fff;color:var(--navy);border:1.5px solid var(--border-2)}
+.st-btn.o:hover{border-color:var(--brand);color:var(--brand)}
+.st-btn.w{background:#fff;color:var(--navy)}
+.st-btn.w:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(6,11,22,.25)}
+.st-btn.w:focus-visible{outline-color:#fff}
+.st-btn.lg{padding:16px 36px;font-size:17px}
+.st-btn svg{flex:none;transition:transform .2s}
+.st-btn:hover svg.arr{transform:translateX(2px)}
+.st-burger{display:none;flex-direction:column;justify-content:center;gap:5px;width:44px;height:44px;padding:10px;margin-left:auto;background:none;border:0;cursor:pointer;border-radius:10px}
+.st-burger span{display:block;width:24px;height:2.5px;border-radius:2px;background:var(--navy);transition:transform .2s,opacity .2s}
+.st-head.open .st-burger span:nth-child(1){transform:translateY(7.5px) rotate(45deg)}
+.st-head.open .st-burger span:nth-child(2){opacity:0}
+.st-head.open .st-burger span:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
+.st-panel{display:contents}
+@media(max-width:1040px){
+  .st-burger{display:flex}
+  .st-panel{display:none;position:absolute;top:76px;left:0;right:0;padding:24px;background:#fff;border-bottom:1px solid var(--border);box-shadow:0 12px 24px rgba(6,11,22,.08);max-height:calc(100dvh - 76px);overflow-y:auto}
+  .st-head.open .st-panel{display:block}
+  .st-links{flex-direction:column;align-items:flex-start;gap:18px}
+  .st-links a{font-size:17px}
+  .st-acts{flex-direction:column;align-items:stretch;gap:10px;margin-top:24px}
+  .st-acts .st-btn.g{border:1.5px solid var(--border-2)}
+}
+
+.st-foot{background:var(--bg-soft);border-top:1px solid var(--border);color:var(--text);padding:72px 0 32px;font-size:14.5px}
+.st-foot-top{display:grid;grid-template-columns:1.2fr 2fr;gap:64px;padding-bottom:48px;border-bottom:1px solid var(--border)}
+.st-foot-brand .st-brand{margin-bottom:22px;width:max-content}
+.st-foot-brand p{margin:0 0 14px;line-height:1.55;max-width:420px}
+.st-foot-brand strong{color:var(--navy);font-weight:700}
+.st-foot-brand p a{text-decoration:underline;text-underline-offset:2px}
+.st-foot-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.st-foot-cols h4{margin:0 0 18px;font-family:var(--display);font-weight:600;font-size:16px;color:var(--muted)}
+.st-foot-cols ul{list-style:none;margin:0;padding:0}
+.st-foot-cols li{margin-bottom:12px}
+.st-foot-cols a{transition:color .18s var(--ease);text-underline-offset:3px}
+.st-foot-cols a:hover{color:var(--brand);text-decoration:underline}
+.st-foot-bot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:32px;color:var(--muted);font-size:14px}
+.st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
+@media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}}
+@media(max-width:420px){.st-foot-cols{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
+// the logo of the brand (the rings of the favicon): navy tile, white orbit, light-blue arc
 const Mark = () => (
   <span className="st-mark" aria-hidden="true">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></svg>
+    <svg width="34" height="34" viewBox="0 0 100 100"><g transform="translate(11 11) scale(.78)" fill="none" strokeLinecap="round"><circle cx="50" cy="50" r="40" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="40" stroke="#fff" strokeWidth="9" strokeDasharray="80 252" transform="rotate(-150 50 50)" /><circle cx="50" cy="50" r="22" stroke="#fff" strokeOpacity=".28" strokeWidth="5" /><circle cx="50" cy="50" r="22" stroke="#7cc4ff" strokeWidth="9" strokeDasharray="44 139" transform="rotate(30 50 50)" /><circle cx="50" cy="50" r="7" fill="#fff" stroke="none" /></g></svg>
   </span>
+);
+
+export const Arrow = () => (
+  <svg className="arr" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
 );
 
 // the page title and description of each public page (the crawlers of the ads and of the review read them)
@@ -62,7 +110,7 @@ export const useMeta = (title, description) => {
 const useScrolled = () => {
   const [on, setOn] = useState(false);
   useEffect(() => {
-    const f = () => setOn(window.scrollY > 24);
+    const f = () => setOn(window.scrollY > 8);
     f();
     window.addEventListener("scroll", f, { passive: true });
     return () => window.removeEventListener("scroll", f);
@@ -70,65 +118,89 @@ const useScrolled = () => {
   return on;
 };
 
-const SiteShell = ({ children, overHero = false }) => {
+const LINKS = [["/site#diferenciais", "Diferenciais"], ["/site#recursos", "Recursos"], ["/site#como-funciona", "Como funciona"], ["/site#seguranca", "Segurança"], ["/site#perguntas", "Perguntas"]];
+
+const SiteShell = ({ children }) => {
   // who is behind the site: the company of the installation (pages/Site/config.js); nothing is shown before it is known, so a new
   // installation never shows, even for a moment, the data of another one
   const { company, loaded } = useCompany();
   setCompany(company);
   const scrolled = useScrolled();
+  const [open, setOpen] = useState(false);
+  // the phone menu closes with Esc and when the screen grows past the phone size
+  useEffect(() => {
+    if (!open) return undefined;
+    const key = (e) => { if (e.key === "Escape") setOpen(false); };
+    const size = () => { if (window.innerWidth > 1040) setOpen(false); };
+    document.addEventListener("keydown", key);
+    window.addEventListener("resize", size);
+    return () => { document.removeEventListener("keydown", key); window.removeEventListener("resize", size); };
+  }, [open]);
   if (!loaded && !company.name) return null;
+  const close = () => setOpen(false);
   return (
-  <div className="st-root">
-    <style>{css}</style>
-    <header className={`st-head ${overHero ? "hero" : "solid"} ${scrolled ? "scrolled" : ""}`}>
-      <div className="st-wrap st-nav">
-        <Link to="/site" className="st-brand"><Mark />{SITE.name}</Link>
-        <nav className="st-links" aria-label="Principal">
-          <a href="/site#diferenciais">Diferenciais</a>
-          <a href="/site#recursos">Recursos</a>
-          <a href="/site#como-funciona">Como funciona</a>
-          <a href="/site#seguranca">Segurança</a>
-          <a href="/site#perguntas">Perguntas</a>
-        </nav>
-        <span className="st-sp" />
-        <Link to="/login" className="st-btn s sm">Entrar</Link>
-        <a href={contactHref()} className="st-btn p sm">Solicitar demonstração</a>
-      </div>
-    </header>
-    <div className={overHero ? "" : "st-main-pad"}>{children}</div>
-    <footer className="st-foot">
-      <div className="st-wrap">
-        <div className="st-fgrid">
-          <div>
-            <div className="st-brand" style={{ color: "#fff", marginBottom: 12 }}><Mark />{SITE.name}</div>
-            <p style={{ margin: 0, maxWidth: 380 }}>Atendimento, CRM e assistente virtual para instituições de ensino que recebem alunos pelo WhatsApp, Instagram, Messenger e Telegram.</p>
-          </div>
-          <div>
-            <h4>Produto</h4>
-            <ul>
-              <li><a href="/site#diferenciais">Diferenciais</a></li>
-              <li><a href="/site#recursos">Recursos</a></li>
-              <li><a href="/site#como-funciona">Como funciona</a></li>
-              <li><a href="/site#perguntas">Perguntas frequentes</a></li>
-              <li><Link to="/login">Entrar no sistema</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h4>Legal e contato</h4>
-            <ul>
-              <li><Link to="/privacidade">Política de Privacidade</Link></li>
-              <li><Link to="/termos">Termos de Uso</Link></li>
-              <li><Link to="/exclusao-de-dados">Exclusão de dados</Link></li>
-              {hasContact && <li><a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></li>}
-            </ul>
+    <div className="st-root">
+      <style>{css}</style>
+      <a className="st-skip" href="#conteudo">Pular para o conteúdo</a>
+      <header className={`st-head ${scrolled ? "scrolled" : ""} ${open ? "open" : ""}`}>
+        <div className="st-wrap st-nav">
+          <Link to="/site" className="st-brand" onClick={close}><Mark />{SITE.name}</Link>
+          <button type="button" className="st-burger" aria-label={open ? "Fechar o menu" : "Abrir o menu"} aria-expanded={open} aria-controls="st-panel" onClick={() => setOpen(!open)}><span /><span /><span /></button>
+          <div className="st-panel" id="st-panel">
+            <nav className="st-links" aria-label="Principal">
+              {LINKS.map(([href, label]) => <a key={href} href={href} onClick={close}>{label}</a>)}
+            </nav>
+            <div className="st-acts">
+              <Link to="/login" className="st-btn g" onClick={close}>Entrar</Link>
+              <a href={contactHref()} className="st-btn p" onClick={close}>Solicitar demonstração</a>
+            </div>
           </div>
         </div>
-        <div className="st-fine">
-          © {new Date().getFullYear()} {SITE.company || SITE.name}{SITE.cnpj ? ` · CNPJ ${SITE.cnpj}` : ""}. WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; o {SITE.name} é um produto independente, sem vínculo com a Meta.
+      </header>
+      <div id="conteudo">{children}</div>
+      <footer className="st-foot">
+        <div className="st-wrap">
+          <div className="st-foot-top">
+            <div className="st-foot-brand">
+              <Link to="/site" className="st-brand"><Mark />{SITE.name}</Link>
+              {SITE.company ? <p><strong>{SITE.company}</strong>{SITE.cnpj ? <><br />CNPJ {SITE.cnpj}</> : null}</p> : null}
+              <p>Atendimento, CRM de matrículas e assistente virtual para instituições de ensino que recebem alunos pelo WhatsApp, Instagram, Messenger e Telegram.</p>
+              {hasContact ? <p><strong>Contato:</strong> <a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></p> : null}
+            </div>
+            <div className="st-foot-cols">
+              <div>
+                <h4>Produto</h4>
+                <ul>
+                  <li><a href="/site#diferenciais">Diferenciais</a></li>
+                  <li><a href="/site#recursos">Recursos</a></li>
+                  <li><a href="/site#como-funciona">Como funciona</a></li>
+                  <li><a href="/site#perguntas">Perguntas frequentes</a></li>
+                </ul>
+              </div>
+              <div>
+                <h4>Acesso</h4>
+                <ul>
+                  <li><Link to="/login">Entrar no sistema</Link></li>
+                  <li><a href="/site#demonstracao">Pedir demonstração</a></li>
+                </ul>
+              </div>
+              <div>
+                <h4>Legal</h4>
+                <ul>
+                  <li><Link to="/privacidade">Política de Privacidade</Link></li>
+                  <li><Link to="/termos">Termos de Uso</Link></li>
+                  <li><Link to="/exclusao-de-dados">Exclusão de dados</Link></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div className="st-foot-bot">
+            <span>© {new Date().getFullYear()} {SITE.company || SITE.name}. Todos os direitos reservados.</span>
+            <span className="st-foot-note">WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; o {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
+          </div>
         </div>
-      </div>
-    </footer>
-  </div>
+      </footer>
+    </div>
   );
 };
 
