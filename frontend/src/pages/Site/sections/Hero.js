@@ -4,7 +4,9 @@ import { BookOpen, Briefcase, CalendarDays, GraduationCap, Headphones, ShieldChe
 import { Arrow } from "../Shell";
 import { contactHref } from "../config";
 import { Rise, reduced, useAutoStep, useInView, useTilt } from "../motion";
-import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
+import MetaLogo from "../../../components/MetaLogo";
+import { WhatsAppBrand } from "../../../icons/brands";
+import { WhatsApp3D, Instagram3D, Messenger3D, Telegram3D } from "../../../icons/channels3d";
 
 // The opening: on the left the title (it rises word by word and the channel at the end changes by itself), the call and who it is made for;
 // on the right the service running in a loop (the lead writes, the assistant answers, the consultant receives the conversation with the
@@ -37,10 +39,10 @@ const Machine = () => {
   const tilt = useTilt(6);
   return (
     <div className="sl-hv" ref={ref} aria-hidden="true">
-      <span className="sl-float f1"><WhatsAppBrand size={40} /></span>
-      <span className="sl-float f2"><InstagramBrand size={36} /></span>
-      <span className="sl-float f3"><MessengerBrand size={34} /></span>
-      <span className="sl-float f4"><TelegramBrand size={30} /></span>
+      <span className="sl-float f1"><WhatsApp3D size={64} /></span>
+      <span className="sl-float f2"><Instagram3D size={64} /></span>
+      <span className="sl-float f3"><Messenger3D size={56} /></span>
+      <span className="sl-float f4"><Telegram3D size={50} /></span>
       <div className="sl-mach" {...tilt}>
         <div className="sl-mach-top"><b>Atendimento</b><span className="sl-live"><i />exemplo ilustrativo</span></div>
         <ol className="sl-mach-steps">
@@ -85,7 +87,7 @@ const Hero = () => (
           <span className="sl-roles-stack" aria-hidden="true">{ROLES.map((I, k) => <span key={k}><I size={18} /></span>)}</span>
           <p>Feito para o mantenedor de polo e a sua equipe de captação, tutoria e coordenação</p>
         </div>
-        <p className="sl-meta-badge sl-word" style={{ animationDelay: "840ms" }}><WhatsAppBrand size={22} />API oficial do WhatsApp Business</p>
+        <p className="sl-meta-badge sl-word" style={{ animationDelay: "840ms" }}><WhatsAppBrand size={22} />Integração oficial com as APIs da<MetaLogo height={14} /></p>
       </div>
       <Machine />
     </div>
