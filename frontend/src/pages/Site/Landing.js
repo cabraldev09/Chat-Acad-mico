@@ -5,36 +5,28 @@ import { SITE, contactHref } from "./config";
 import { WhatsAppBrand } from "../../icons/brands";
 import css from "./site.css.js";
 import { SITE_META } from "./meta";
-import { Count, reduced, useReveal } from "./motion";
+import { reduced, useReveal } from "./motion";
+import { countVisit, hit } from "./track";
 import Hero from "./sections/Hero";
+import Assistant from "./sections/Assistant";
+import Integrations from "./sections/Integrations";
 import Differentials from "./sections/Differentials";
-import ForWho from "./sections/ForWho";
-import Modules from "./sections/Modules";
-import How from "./sections/How";
+import Resources from "./sections/Resources";
 import Gallery from "./sections/Gallery";
+import Proof from "./sections/Proof";
 import Practice from "./sections/Practice";
-import Security from "./sections/Security";
+import How from "./sections/How";
 import Offer from "./sections/Offer";
 import Demo from "./sections/Demo";
-import Faq from "./sections/Faq";
-import { countVisit, hit } from "./track";
+import Security from "./sections/Security";
 import Closing from "./sections/Closing";
+import Faq from "./sections/Faq";
 
-// The public sales page. Its structure follows long sales pages: an opening with the service running, the differentials, the scenes it solves, the parts of
-// the system, how to start, the system from the inside, examples, security, how to hire, questions and a closing call. The motion (words
-// that rise, strips, glowing borders, steps that advance, scenes in a loop) runs only on screen and stops for reduced motion.
+// The public sales page. Its structure and motion follow a modern product landing page: an opening with the title that rises and the
+// service running, a dark band about the assistant, a strip of what is connected, wide bands for each differential, the cards of the
+// channels and parts, the system from the inside, examples that pass by, the steps as cards, the hiring card, the form, security, a dark
+// closing band and the questions. The motion runs only on screen and stops for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
-
-const Stats = () => (
-  <section className="sl-stats">
-    <div className="sl-stats-g">
-      <div className="sl-rv"><div className="sl-num"><Count to={4} /></div><div className="sl-nl">canais em uma caixa de entrada</div></div>
-      <div className="sl-rv"><div className="sl-num"><Count to={24} suffix=" h" /></div><div className="sl-nl">de atendimento da assistente</div></div>
-      <div className="sl-rv"><div className="sl-num"><Count to={4} /></div><div className="sl-nl">perfis de acesso por função</div></div>
-      <div className="sl-rv"><div className="sl-num"><Count to={100} suffix="%" /></div><div className="sl-nl">dos cursos vêm do seu cadastro</div></div>
-    </div>
-  </section>
-);
 
 const Landing = () => {
   useMeta(SITE_META.title, SITE_META.description);
@@ -50,23 +42,23 @@ const Landing = () => {
     return () => document.removeEventListener("click", onClick);
   }, []);
   return (
-    <SiteShell overHero>
+    <SiteShell>
       <style>{css}</style>
       <main className={`sl ${reduced() ? "sl-still" : ""}`}>
         <Hero />
+        <Assistant />
+        <Integrations />
         <Differentials />
-        <ForWho />
-        <Modules />
-        <How />
+        <Resources />
         <Gallery />
-        <Stats />
+        <Proof />
         <Practice />
-        <Security />
+        <How />
         <Offer />
         <Demo />
-        <Faq />
+        <Security />
         <Closing />
-        <div className="sl-foot-gap" />
+        <Faq />
       </main>
       {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer o Chat Acadêmico")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
     </SiteShell>

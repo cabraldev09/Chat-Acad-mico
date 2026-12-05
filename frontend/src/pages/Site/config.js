@@ -49,3 +49,6 @@ export const PUBLIC_HOSTS = ["ingressa.site", "www.ingressa.site"];
 export const APP_ORIGIN = "https://app.ingressa.site";
 export const isPublicHost = (host = typeof window !== "undefined" ? window.location.hostname : "") => PUBLIC_HOSTS.includes(host);
 export const appHref = (path, host) => (isPublicHost(host) ? `${APP_ORIGIN}${path}` : path);
+
+// the address with "www." is the one of the public site: its "/" shows the site, not the login (the system is on the other address)
+export const isSiteHost = (hostname) => /^www\.[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(hostname || ""));

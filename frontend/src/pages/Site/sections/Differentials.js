@@ -68,12 +68,14 @@ const FeeScene = () => (
       <span><b>Taxa de matrícula</b><small>boleto com Pix</small><span className="sl-barcode" /></span>
       <span className="sl-paid">Paga</span>
     </div>
-    <div className="sl-split">
+    <div className="sl-split three">
       <div className="sl-flow"><i /></div>
+      <div className="sl-flow c"><i /></div>
       <div className="sl-flow b"><i /></div>
     </div>
-    <div className="sl-accts">
-      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "70%" }} /></b><small>parte definida pela gestão</small></div>
+    <div className="sl-accts three">
+      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "60%" }} /></b><small>parte definida pela gestão</small></div>
+      <div className="sl-acct c"><span>Conta do polo</span><b><i style={{ "--w": "45%" }} /></b><small>parte definida pela gestão</small></div>
       <div className="sl-acct b"><span>Conta da instituição</span><b><i style={{ "--w": "30%" }} /></b><small>o restante</small></div>
     </div>
   </div>
@@ -105,8 +107,8 @@ const ITEMS = [
   {
     Scene: FeeScene,
     title: "Taxa de matrícula cobrada e dividida sozinha",
-    text: "A taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. Quando o consultor cadastra a conta Efí dele, a parte que a gestão definir cai direto na conta do consultor, e o restante na conta da instituição.",
-    points: ["Boleto e QR Code Pix no mesmo documento", "Divisão em percentual definida pela gestão", "Pagamento confirmado sozinho, com aviso ao consultor"],
+    text: "A taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. Quando o consultor e o polo têm a conta Efí cadastrada, a parte que a gestão definir para cada um cai direto na conta do consultor e na conta do polo, e o restante fica com a instituição.",
+    points: ["Boleto e QR Code Pix no mesmo documento", "Divisão em percentual definida pela gestão, para consultor e polo", "Pagamento confirmado sozinho, com aviso ao consultor"],
   },
   {
     Scene: GradeScene,
@@ -135,9 +137,9 @@ const Row = ({ item, i }) => {
 const Differentials = () => {
   const [ref, on] = useInView(0);
   return (
-  <section id="diferenciais" className={`sl-sec sl-cut sl-dif sl-loop ${on ? "on" : ""}`} ref={ref}>
+  <section id="diferenciais" className={`sl-dif sl-loop ${on ? "on" : ""}`} ref={ref}>
     <Ribbons />
-    <div className="sl-wrap">
+    <div className="st-wrap">
       <div className="sl-dif-head sl-rv">
         <div>
           <span className="sl-eb">Diferenciais</span>

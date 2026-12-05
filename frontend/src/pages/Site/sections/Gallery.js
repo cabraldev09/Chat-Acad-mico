@@ -5,12 +5,14 @@ import inbox from "../../../assets/site/inbox.webp";
 import crm from "../../../assets/site/crm.webp";
 import agent from "../../../assets/site/agent.webp";
 import flows from "../../../assets/site/flows.webp";
+import proposal from "../../../assets/site/proposal.webp";
 
 // The system from the inside: tabs that change by themselves (with a bar of the time left) and the screen of each one, in a frame that
 // leans toward the mouse. On a phone the tabs scroll sideways.
 
 const SHOTS = [
   ["Caixa de entrada", "Contato, histórico e responsável de cada conversa, por polo, equipe e consultor.", inbox, "Caixa de entrada com as conversas dos leads e a janela de atendimento"],
+  ["Proposta", "A proposta com a previsão de cada semestre até o fim do curso, pronta para enviar. Dados de exemplo.", proposal, "Estúdio da proposta com o formulário do curso e da turma ao lado do documento com a projeção por semestre"],
   ["Funil do CRM", "Cada lead na etapa em que está, com o responsável e a próxima ação.", crm, "Funil de captação do CRM com as colunas das etapas"],
   ["Teste da assistente", "O que a assistente decidiu em cada mensagem, antes de ligar para os leads.", agent, "Teste da assistente mostrando o que ela decidiu em cada mensagem"],
   ["Fluxos", "O roteiro do atendimento montado em blocos, sem programar.", flows, "Editor visual de fluxos de atendimento"],
@@ -24,9 +26,9 @@ const Gallery = () => {
   const tilt = useTilt(5);
   const still = reduced();
   return (
-    <section id="produto" className="sl-sec sl-gal-sec" ref={ref}>
-      <div className="sl-wrap">
-        <div className="sl-rv sl-center">
+    <section id="produto" className="sl-gal-sec" ref={ref}>
+      <div className="st-wrap">
+        <div className="sl-rv sl-head">
           <span className="sl-eb">Por dentro</span>
           <h2 className="sl-h2">Do primeiro contato à matrícula, na mesma tela</h2>
         </div>

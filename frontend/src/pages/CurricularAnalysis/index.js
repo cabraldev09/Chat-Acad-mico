@@ -10,6 +10,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { errorText } from "../Analysis/shared";
 import heroImage from "../../assets/orig/foto-04-cruzeiro.jpg";
+import { useCompany } from "../../context/Company/CompanyContext";
 import { BackButton, Badge, Button, Card, CardContent, Input, Portal, cn, formatDay, pluralize } from "../Analysis/orig";
 import SectionBoundary from "../../components/SectionBoundary";
 import { EnrollmentBanner, FollowUpPanel, ProposalCard } from "./FollowUp";
@@ -226,6 +227,8 @@ const UploadCard = ({ onCreated }) => {
 };
 
 const List = () => {
+  // the photo of the banner carries the symbol of the brand of the current operation: only there; a new installation gets the color of its brand
+  const { company } = useCompany();
   const history = useHistory();
   const [rows, setRows] = useState(null);
   const [query, setQuery] = useState("");
@@ -263,7 +266,7 @@ const List = () => {
   return (
     <div className="orig mx-auto w-full max-w-[1440px] flex-1 space-y-6 overflow-y-auto p-4 pb-8 sm:p-6 md:space-y-8" style={{ minHeight: 0 }}>
       <section className="relative isolate overflow-hidden rounded-2xl bg-brand-navy shadow-sm md:rounded-3xl">
-        <img src={heroImage} alt="Estudante" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />
+        {company.legacy && <img src={heroImage} alt="Estudante" className="absolute inset-0 -z-20 size-full object-cover object-[62%_42%]" />}
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-brand-navy via-brand-navy/90 to-brand-navy/20" />
         <div className="max-w-xl px-6 py-10 text-white sm:px-10 sm:py-14 lg:px-14 lg:py-14">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-gold">Nova análise</p>

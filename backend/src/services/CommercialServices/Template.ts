@@ -9,7 +9,9 @@ import { institutionName } from "../../helpers/Institution";
 // from the system, clears doubts, asks for the transcript of who transfers, explains the curricular analysis and, when the person
 // asks about price, scholarship or enrollment, hands over to a consultant with everything that was said. The column of the CRM, the
 // tasks, the notes, the temperature and the score are kept by rules of the system (see Hook.ts), not by the model.
-export const COMMERCIAL_TEMPLATE_KEY = "graduacao_comercial_cruzeiro";
+export const COMMERCIAL_TEMPLATE_KEY = "graduacao_comercial";
+// the key it had before (the name of the operation it was written for): still accepted, so a call or a script made before keeps working
+export const LEGACY_COMMERCIAL_TEMPLATE_KEY = "graduacao_comercial_cruzeiro";
 
 export const COMMERCIAL_PERSONA = {
   // the name of the institution of the installation (Configurações → Geral) when the agent is made from the template

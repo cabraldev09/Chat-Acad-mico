@@ -105,7 +105,7 @@ export const Count = ({ to, suffix = "", prefix = "" }) => {
 
 // a title that enters word by word; `hl` words get the brand colour
 export const Rise = ({ text, hl = [], as: Tag = "h1", className = "" }) => (
-  <Tag className={className}>
+  <Tag {...(Tag === React.Fragment ? {} : { className })}>
     {text.split(" ").map((w, i) => (
       <React.Fragment key={`${w}-${i}`}>
         <span className={`sl-word${hl.includes(i) ? " hl" : ""}`} style={{ animationDelay: `${120 + i * 55}ms` }}>{w}</span>{" "}
