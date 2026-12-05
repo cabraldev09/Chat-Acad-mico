@@ -327,8 +327,10 @@ test("C3: cada cliente nasce com a própria senha de backup; o backup sai com el
   assert.ok(dump, `sem dump cifrado: ${fs.readdirSync(dir)}`);
   const open = key => spawnSync("openssl", ["enc", "-d", "-aes-256-cbc", "-pbkdf2", "-pass", "env:K", "-in", path.join(dir, dump)], { env: { ...process.env, K: key }, encoding: "utf8" });
   assert.match(open(ka).stdout, /DUMP-DO-BANCO.*cli_escola_a/);
-  assert.notStrictEqual(open("chave-da-operacao").status, 0, "a senha da operação abriu o backup do cliente");
-  assert.notStrictEqual(open(kb).status, 0, "a senha de B abriu o backup de A");
+  // a wrong key fails, or (about 1 time in 256 with AES-CBC) passes the padding check and gives garbage: either way it must not read the dump
+  const reads = k => { const r = open(k); return r.status === 0 && /DUMP-DO-BANCO/.test(r.stdout || ""); };
+  assert.ok(!reads("chave-da-operacao"), "a senha da operação abriu o backup do cliente");
+  assert.ok(!reads(kb), "a senha de B abriu o backup de A");
   if (hasRclone) {
     const sent = fs.readdirSync(path.join(remote, "clientes/escola-a/backups"));
     assert.ok(sent.includes(dump) && sent.some(f => /^dados-.*\.tar\.gz\.enc$/.test(f)), `cópia externa: ${sent}`);

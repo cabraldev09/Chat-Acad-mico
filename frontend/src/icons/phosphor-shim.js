@@ -169,7 +169,7 @@ import {
   Smiley as PhSmiley,
   SpeakerHigh as PhSpeakerHigh,
   SpeakerSlash as PhSpeakerSlash,
-  SpinnerGap as PhSpinnerGap,
+  CircleNotch as PhCircleNotch,
   Square as PhSquare,
   SquaresFour as PhSquaresFour,
   Stack as PhStack,
@@ -343,7 +343,8 @@ export const ListChecks = /*#__PURE__*/ make(PhListChecks, "ListChecks", "duoton
 export const ListOrdered = /*#__PURE__*/ make(PhListNumbers, "ListOrdered", "duotone");
 export const ListTodo = /*#__PURE__*/ make(PhListChecks, "ListTodo", "duotone");
 export const ListTree = /*#__PURE__*/ make(PhTreeStructure, "ListTree", "duotone");
-export const Loader2 = /*#__PURE__*/ make(PhSpinnerGap, "Loader2", "regular");
+// a single arc with round ends, like the loading ring of the system (BrandLoader)
+export const Loader2 = /*#__PURE__*/ make(PhCircleNotch, "Loader2", "bold");
 export const Lock = /*#__PURE__*/ make(PhLock, "Lock", "duotone");
 export const Mail = /*#__PURE__*/ make(PhEnvelope, "Mail", "duotone");
 export const MailOpen = /*#__PURE__*/ make(PhEnvelopeOpen, "MailOpen", "duotone");
