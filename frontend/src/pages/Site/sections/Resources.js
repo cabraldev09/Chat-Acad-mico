@@ -56,7 +56,7 @@ const Card = ({ c }) => {
     <article className={`sl-big sl-rv ${c.wide ? "wide" : ""} ${open ? "open" : ""}`} onMouseMove={spot}>
       <img className="sl-big-bg" src={symbol} alt="" aria-hidden="true" />
       <div className="sl-big-pic" {...tilt}>{c.scene}</div>
-      <button type="button" className="sl-plus" aria-expanded={open} aria-controls={`big-${c.id}`} aria-label={`${open ? "Fechar" : "Ver mais sobre"} ${c.title}`} onClick={() => setOpen((v) => !v)}><Plus size={20} /></button>
+      <button type="button" className="sl-plus" aria-expanded={open} aria-controls={`big-${c.id}`} aria-label={open ? `Fechar ${c.title}` : `Ver mais sobre ${c.title}`} onClick={() => setOpen((v) => !v)}><Plus size={20} /></button>
       <div className="sl-big-body">
         <h3>{c.title}</h3>
         <p>{c.text}</p>
