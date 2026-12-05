@@ -5,16 +5,33 @@ export const boundedInt = (value: unknown, fallback: number, min: number, max: n
     ? fallback : Math.min(max, Math.max(min, Math.floor(n)));
 };
 
+const DEFAULT_FOLLOW_UP = "Posso continuar te ajudando com sua matrícula?";
+export const MAX_FOLLOW_UPS = 3;
+const followStep = (raw: any, fallbackMinutes: number) => ({
+  minutes: boundedInt(raw?.minutes, fallbackMinutes, 5, 1380),
+  message: String(raw?.message || DEFAULT_FOLLOW_UP).trim().slice(0, 600) || DEFAULT_FOLLOW_UP
+});
+
+// The retakes when the lead stops answering: up to three, each with its own wait (counted from the last message sent) and text. The first one is
+// also kept as "minutes" and "message", the shape agents saved before the cadence existed.
+export const followUpOf = (persona: any = {}) => {
+  const f = persona?.followUp || {};
+  const steps: Array<{ minutes: number; message: string }> = (Array.isArray(f.steps) && f.steps.length ? f.steps.slice(0, MAX_FOLLOW_UPS) : [f]).map((s: any) => followStep(s, 30));
+  return {
+    enabled: f.enabled === true,
+    minutes: steps[0].minutes,
+    message: steps[0].message,
+    steps,
+    // after the last retake without an answer: "nada" (the conversation waits) or "equipe" (a person takes it)
+    afterLast: f.afterLast === "equipe" ? "equipe" : "nada"
+  };
+};
+
 export const policyOf = (persona: any = {}) => ({
   guideSale: persona?.guideSale !== false,
   readyAnswers: persona?.readyAnswers === true,
   simulateScholarship: persona?.simulateScholarship === true,
-  followUp: {
-    enabled: persona?.followUp?.enabled === true,
-    minutes: boundedInt(persona?.followUp?.minutes, 30, 5, 1380),
-    message: String(persona?.followUp?.message || "Posso continuar te ajudando com sua matrícula?").trim().slice(0, 600)
-      || "Posso continuar te ajudando com sua matrícula?"
-  }
+  followUp: followUpOf(persona)
 });
 
 const normalize = (text: string) => String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.!?]+$/g, "").trim();
@@ -51,9 +68,11 @@ export const usageCounts = (u: any = {}) => {
   };
 };
 
+// "sent" retakes already went out since the lead last wrote; the next one is due "minutes" after the last message sent, all within 23 hours of the
+// lead's last message (the window of the channel)
 export const reminderIsDue = (p: {
   enabled: boolean; minutes: number; now: number; lastInbound: number; lastOutbound: number;
-  reminded: boolean; active: boolean; assigned: boolean; closed: boolean; optedOut: boolean;
-}): boolean => p.enabled && p.active && !p.assigned && !p.closed && !p.optedOut && !p.reminded &&
+  sent: number; total: number; active: boolean; assigned: boolean; closed: boolean; optedOut: boolean;
+}): boolean => p.enabled && p.active && !p.assigned && !p.closed && !p.optedOut && p.sent < p.total &&
   p.lastInbound > 0 && p.lastOutbound >= p.lastInbound && p.lastOutbound <= p.now &&
   p.now - p.lastOutbound >= p.minutes * 60000 && p.now - p.lastInbound < 23 * 3600000;

@@ -44,6 +44,8 @@ import { approve, discard } from "../services/AiServices/Learning";
 import { respond } from "../services/AiServices/RunAiAgent";
 import { priceOf, tokensToday } from "../services/AiServices/Usage";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
+import { INSTRUCTIONS_MAX, normalizeOptions, toolTagsOf } from "../services/AiServices/AgentOptions";
+import Tag from "../models/Tag";
 import { DEFAULT_SLOTS } from "../services/AiServices/Tools";
 
 import { isUrlSafe, safeRequest } from "../helpers/SafeUrl";
@@ -121,8 +123,13 @@ const crud = makeCrud(AiAgent, {
     }
     if (data.persona !== undefined) {
       if (!data.persona || typeof data.persona !== "object" || Array.isArray(data.persona)) throw new AppError("ERR_AI_PERSONA_INVALID");
-      data.persona = { ...data.persona, ...policyOf(data.persona) };
+      data.persona = { ...data.persona, ...policyOf(data.persona), ...normalizeOptions(data.persona) };
+      // the tags the agent may put: only tags that exist, with their current name (the model chooses among these names)
+      const wanted = toolTagsOf(data.persona).map(t => t.id);
+      const tags = wanted.length ? await Tag.findAll({ where: { id: wanted }, attributes: ["id", "name"] }) : [];
+      data.persona.toolTags = tags.map(t => ({ id: t.id, name: String(t.name).trim().slice(0, 60) })).filter(t => t.name);
     }
+    if (data.systemPrompt !== undefined && data.systemPrompt !== null && String(data.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
     if (data.slots !== undefined && data.slots !== null) {
       if (!Array.isArray(data.slots) || data.slots.length > 10) throw new AppError("ERR_AI_SLOTS_INVALID");
       const seen = new Set<string>();
@@ -514,6 +521,7 @@ export const saveDraft = async (req: Request, res: Response): Promise<Response> 
   DRAFT_KEYS.forEach(k => { if (req.body && req.body[k] !== undefined) draft[k] = req.body[k]; });
   if (draft.persona && typeof draft.persona === "object") { draft.persona = { ...draft.persona }; delete draft.persona.draft; }
   if (JSON.stringify(draft).length > 200000) throw new AppError("ERR_AI_PERSONA_INVALID");
+  if (draft.systemPrompt !== undefined && draft.systemPrompt !== null && String(draft.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
   const persona = { ...((agent.persona as any) || {}), draft: { ...draft, savedAt: new Date().toISOString(), savedBy: Number(req.user.id) || null } };
   await agent.update({ persona } as any);
   return res.json({ draft: persona.draft });
@@ -531,7 +539,7 @@ export const withDraft = (agent: AiAgent): AiAgent => {
   if (!draft) return agent;
   const patch: Record<string, any> = {};
   DRAFT_KEYS.forEach(k => { if (draft[k] !== undefined) patch[k] = draft[k]; });
-  if (patch.persona) patch.persona = { ...patch.persona, ...policyOf(patch.persona) };
+  if (patch.persona) patch.persona = { ...patch.persona, ...policyOf(patch.persona), ...normalizeOptions(patch.persona) };
   agent.set(patch as any);
   return agent;
 };

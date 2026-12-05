@@ -47,6 +47,7 @@ const Chatbot = lazy(() => import("../pages/Chatbot/"));
 const FlowBuilder = lazy(() => import("../pages/Chatbot/FlowBuilder"));
 const AiAgents = lazy(() => import("../pages/AiAgents/"));
 const AiAgentCentral = lazy(() => import("../pages/AiAgents/Central"));
+const AiAgentStudio = lazy(() => import("../pages/AiAgents/AgentStudio"));
 const Webhooks = lazy(() => import("../pages/Webhooks/"));
 const Reports = lazy(() => import("../pages/Reports/"));
 const Statistics = lazy(() => import("../pages/Statistics/"));
@@ -190,6 +191,7 @@ const Routes = () => {
                 <Route exact path="/chatbot/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/blocos/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/:id/central" component={AiAgentCentral} isPrivate managerOnly />
+                <Route exact path="/ai-agents/:id/editar" component={AiAgentStudio} isPrivate managerOnly />
                 {/* the old address of the improvement board: inside the layout every Route renders on its own, so the redirect needs its own path */}
                 <Route exact path="/ai-agents/:id/melhorar" component={({ match }) => <Redirect to={`/ai-agents/${match.params.id}/central?secao=ensinar`} />} isPrivate managerOnly />
                 {/* the old chatbot menu left the screens (the flows replaced it): the old address goes to the flows */}

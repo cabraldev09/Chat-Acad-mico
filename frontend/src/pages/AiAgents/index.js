@@ -6,7 +6,6 @@ import { AlertTriangle, ChevronDown, ChevronRight, Filter, GraduationCap, Headph
 
 import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
-import AgentEditor from "./AgentEditor";
 import FunnelDialog from "./FunnelDialog";
 import HandoffDialog from "./HandoffDialog";
 import KeysDialog from "./KeysDialog";
@@ -49,7 +48,6 @@ const AiAgents = () => {
   const keyOwner = isStrictAdmin(user);
   const [agents, setAgents] = useState(null);
   const [flows, setFlows] = useState([]);
-  const [editing, setEditing] = useState(undefined); // undefined = closed, null = new agent (form)
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(null);
   // ?abrir=chave (from Prontidão do sistema) opens that window directly
@@ -79,9 +77,7 @@ const AiAgents = () => {
 
   return (
     <MainContainer>
-      <AgentEditor open={editing !== undefined} agent={editing || null} onClose={() => { setEditing(undefined); load(); }}
-        onSaved={(saved, isNew) => { load(); if (isNew && saved && saved.id) history.push(`/ai-agents/${saved.id}/central?secao=ensinar`); }} />
-      <NewAgentDialog open={creating} onClose={() => setCreating(false)} onManual={() => { setCreating(false); setEditing(null); }}
+      <NewAgentDialog open={creating} onClose={() => setCreating(false)} onManual={() => { setCreating(false); history.push("/ai-agents/novo/editar"); }}
         onCreated={(made) => {
           setCreating(false);
           if (made.funnel && made.funnel.created && made.funnel.created.length) toast.success(`Colunas criadas no CRM: ${made.funnel.created.join(", ")}.`);
