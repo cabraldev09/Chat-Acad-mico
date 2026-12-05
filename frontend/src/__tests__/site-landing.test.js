@@ -202,7 +202,7 @@ describe("página pública de vendas (/site)", () => {
     expect(text).not.toMatch(/\b\d{1,2}:\d{2}:\d{2}\b|termina em|últimas horas|contagem regressiva/i);
   });
 
-  it("os planos: três cartões com o do meio em destaque, o Gestão Completa e o que está em construção marcado como Em breve", () => {
+  it("os planos: três cartões com o do meio em destaque, o Gestão Completa e as automações do Instagram", () => {
     const { container } = page();
     const sec = container.querySelector("#precos");
     const cards = [...sec.querySelectorAll(".sl-pr")];
@@ -212,9 +212,9 @@ describe("página pública de vendas (/site)", () => {
     expect(cards.map((c) => c.querySelector(".sl-pr-price b").textContent)).toEqual(["497", "997", "1.897"]);
     cards.forEach((c) => expect(c.querySelector("a").getAttribute("href")).toMatch(/^https:\/\/wa\.me\//));
     expect(sec.querySelector(".sl-pr-full h3").textContent).toBe("Gestão Completa");
-    const soon = [...sec.querySelectorAll(".sl-soon li")];
-    expect(soon).toHaveLength(6);
-    soon.forEach((li) => expect(li.textContent).toMatch(/Em breve/));
+    expect(cards[0].textContent).toMatch(/Comentário vira DM/);
+    expect(cards[1].textContent).toMatch(/Instagram e no Facebook/);
+    expect(cards[2].textContent).toMatch(/MCP/);
     expect(sec.textContent).toMatch(/7,82%/);
   });
 

@@ -1,6 +1,9 @@
 // The plans shown on the site. The values are the reference prices of docs/PLANOS.md (December 2026); change them here and in that
 // document together. The limits are the ones the installation enforces (backend/src/helpers/Plan.ts: MAX_USUARIOS, MAX_POLOS,
-// MAX_OFICIAIS, WHATSAPP_MAX_QR, IA_TETO_DIARIO_USD and MODULOS). Every feature listed is what the plan's modules turn on today.
+// MAX_OFICIAIS, WHATSAPP_MAX_QR, IA_TETO_DIARIO_USD and MODULOS).
+// ATTENTION (owner decision, 05/12/2026): the Instagram and Facebook automations, the post scheduling, the MCP and the Gemini model are
+// listed as part of the plans, but are being built (docs/CONSTRUIR-AUTOMATEFLOW.md). This version of the site must NOT be published
+// before they are live in production.
 
 export const PLANS = [
   {
@@ -21,6 +24,9 @@ export const PLANS = [
       "Taxa de matrícula com Pix e repasse ao consultor",
       "Boletos dos alunos por WhatsApp",
       "Relatórios e estatísticas",
+      "Comentário vira DM: quem comenta a palavra-chave no Instagram recebe o Direct na hora, com botões de link",
+      "DM vira lead: o agente de IA responde, qualifica e o CRM acompanha até a matrícula",
+      "Página de captura e página de links do polo, com o contato direto no CRM",
     ],
   },
   {
@@ -39,6 +45,11 @@ export const PLANS = [
       "Fluxos de atendimento em blocos",
       "Análise curricular do histórico do aluno",
       "Análise acadêmica e previsão de formatura",
+      "Exigir follow antes de entregar o material no Direct",
+      "Até 10 variações de mensagem, para não parecer robô",
+      "Resposta pública automática no comentário",
+      "Agende reels, carrosséis e stories e publique no Instagram e no Facebook sem abrir o app",
+      "Automação de comentário ligada ao post antes de ele ir ao ar",
     ],
   },
   {
@@ -55,6 +66,8 @@ export const PLANS = [
       "Programa de afiliados com link de indicação",
       "Metas e ritmo de cada polo",
       "Mais de uma universidade, cada uma com a sua marca",
+      "Opere tudo pelo Claude, ChatGPT ou Cursor via MCP, sem preencher formulário",
+      "Escolha do modelo da IA: OpenAI, Anthropic ou Gemini",
     ],
   },
 ];
@@ -66,16 +79,6 @@ export const FULL = {
   setup: "3.997",
   features: ["Tudo liberado, sem limite de usuários e polos", "Atendimento e CRM operados pela nossa equipe", "Envio dos boletos feito por nós", "Teto de IA combinado em contrato"],
 };
-
-// What is being built and enters the plans when ready (docs/CONSTRUIR-AUTOMATEFLOW.md). Shown as "Em breve": never as working today.
-export const SOON = [
-  ["ig", "Comentário vira conversa", "Quem comenta a palavra-chave no post do Instagram recebe o Direct na hora e vira lead."],
-  ["capt", "Página de captura do polo", "Formulário com a marca do polo; o contato cai no CRM com a origem marcada."],
-  ["links", "Página de links do polo", "Os links do polo numa página só, para a bio do Instagram."],
-  ["mcp", "Operar pelo Claude", "Peça ao Claude ou a outro assistente, por mensagem, e ele faz no sistema (MCP)."],
-  ["ia", "Mais modelos de IA", "Escolha o modelo da assistente: Gemini e outros, além dos atuais."],
-  ["post", "Agendamento de posts", "Reels, carrosséis e stories do Instagram agendados no calendário."],
-];
 
 export const NOTES = [
   "A taxa da Meta por conversa da API oficial é repassada à parte.",

@@ -1,17 +1,13 @@
 import React from "react";
-import { CalendarDays, Check, FileText, Link2, MessageCircle, Sparkles, Star } from "lucide-react";
+import { Check, Star } from "lucide-react";
 
 import { Arrow } from "../Shell";
 import { contactHref } from "../config";
 import { spot, useInView } from "../motion";
-import GlassIcon from "../GlassIcon";
-import { InstagramBrand } from "../../../icons/brands";
-import { FULL, NOTES, PLANS, SOON } from "../pricing";
+import { FULL, NOTES, PLANS } from "../pricing";
 
 // "Planos": three cards with the middle one highlighted (a light runs around its border while on screen), a dark wide card for the
-// managed plan, and the features being built shown as "Em breve". Values and limits come from pricing.js (docs/PLANOS.md).
-
-const SOON_ICON = { ig: InstagramBrand, capt: FileText, links: Link2, mcp: MessageCircle, ia: Sparkles, post: CalendarDays };
+// managed plan. Values, limits and features come from pricing.js (docs/PLANOS.md).
 
 const Plan = ({ p }) => (
   <article className={`sl-pr ${p.featured ? "hot" : ""}`} onMouseMove={spot} aria-labelledby={`pr-${p.id}`}>
@@ -36,7 +32,7 @@ const Pricing = () => {
       <div className="st-wrap">
         <div className="sl-head sl-rv">
           <span className="sl-pill dark">Planos</span>
-          <h2 className="sl-h2 big">Um plano para cada tamanho de polo. <span className="sl-hl">Todos com IA e CRM.</span></h2>
+          <h2 className="sl-h2 big">Um plano para cada tamanho de polo. <span className="sl-hl">Todos com IA, CRM e Instagram no automático.</span></h2>
           <p className="sl-sub">O que muda é o tamanho da equipe, os polos, os números e os módulos. A implantação inclui a configuração com os seus cursos e polos.</p>
         </div>
         <div className="sl-pr-g sl-rv">{PLANS.map((p) => <Plan key={p.id} p={p} />)}</div>
@@ -53,20 +49,6 @@ const Pricing = () => {
             <a href={contactHref(`Quero saber do plano ${FULL.name}`)} className="st-btn w">Falar com a equipe<Arrow /></a>
           </div>
         </article>
-        <div className="sl-soon sl-rv">
-          <div className="sl-soon-h"><h3>Em construção para os planos</h3><p>Funcionalidades que estamos construindo. Entram nos planos quando estiverem prontas.</p></div>
-          <ul>
-            {SOON.map(([k, t, d]) => {
-              const Ic = SOON_ICON[k];
-              return (
-                <li key={k}>
-                  <GlassIcon icon={Ic} size={46} float={false} />
-                  <span><b>{t}</b><em>Em breve</em><small>{d}</small></span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
         <ul className="sl-pr-notes">{NOTES.map((n) => <li key={n}>{n}</li>)}</ul>
       </div>
     </section>

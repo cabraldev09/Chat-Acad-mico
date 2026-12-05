@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
 
 const FAQ = [
-  ["As funcionalidades em construção já funcionam?", "Ainda não. As que aparecem como Em breve na seção de planos estão sendo construídas e entram nos planos quando estiverem prontas."],
+  ["Como funciona a automação de comentários no Instagram?", "Você define a palavra-chave. Quem comenta recebe o Direct na hora, com botões de link, e pode ser exigido que a pessoa siga o perfil antes de receber. Dá para responder o comentário automaticamente e variar o texto para não parecer robô. Quem responde vira lead no CRM, e o agente de IA continua a conversa."],
+  ["Dá para agendar posts no Instagram e no Facebook?", "Dá. Reels, carrosséis, imagens e stories ficam agendados no calendário e são publicados na hora marcada, sem abrir o app. Você pode ligar uma automação de comentário ao post antes de ele ir ao ar."],
   ["Para quem é a Plataforma Ingressa?", "Para mantenedores de polo de faculdade EAD e semipresencial e para as suas equipes de captação, tutoria e coordenação: do primeiro contato do futuro aluno até a matrícula e o acompanhamento do estudante."],
   ["Consigo acompanhar as metas do meu polo?", "Sim. A gestão vê a meta do semestre de cada polo, o ritmo esperado e a previsão, e cada consultor vê o próprio desempenho. Cada consultor atende a fila do polo a que pertence."],
   ["Dá para atender mais de uma universidade no mesmo sistema?", "Dá. Um sistema só atende as universidades do grupo, cada uma com a sua marca, o seu nome nas mensagens e as suas páginas públicas."],
