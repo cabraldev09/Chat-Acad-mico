@@ -146,4 +146,17 @@ describe("repasse da taxa de matrícula: consultor, polo e plataforma", () => {
   it("só a plataforma: a única saída é sem repasse", () => {
     expect(fallbackPlans(planRepasses({ code: null, pct: 100 }, null, platform)).map(p => p.repasses)).toEqual([[]]);
   });
+  it("plataforma com 7,82%: consultor e polo cabem no que sobra, o polo cai para o que couber e o resto fica com a conta da cobrança", () => {
+    const plan = planRepasses({ code: "CONSULTOR1", pct: 60 }, { code: "POLO000001", pct: 50 }, { code: "DONO123456", pct: 7.82 });
+    expect(plan.repasses).toEqual([
+      { payeeCode: "CONSULTOR1", percentage: 6000 },
+      { payeeCode: "POLO000001", percentage: 3200 },
+      { payeeCode: "DONO123456", percentage: 782 }
+    ]);
+    expect(plan.capped).toBe(true);
+    expect(plan.repasses.reduce((s, r) => s + r.percentage, 0)).toBeLessThanOrEqual(10000);
+    const a = planRepasses({ code: "CONSULTOR1", pct: 30 }, { code: "POLO000001", pct: 20 }, { code: "DONO123456", pct: 7.82 });
+    expect(a.repasses.map(r => r.percentage)).toEqual([3000, 2000, 782]);
+    expect(a.capped).toBe(false);
+  });
 });
