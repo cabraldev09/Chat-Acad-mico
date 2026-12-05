@@ -55,5 +55,8 @@ if [[ "$ARCHIVE" = *.enc ]]; then
 else
   docker run --rm -i alpine:3.22 tar tzf - < "$ARCHIVE" >/dev/null
 fi
+# ESP-019 C4: with the hourly copy on, a sample of attachments and of one QR Code session comes back from outside the server and is compared by
+# hash (one environment a week, in turn); a failure ends here with "/fail"
+if grep -qE '^HEALTHCHECK_URL_FILES=.+' .env 2>/dev/null; then bash ./copia-horaria.sh --testar; fi
 printf '%s restauração isolada verificada: banco e integridade do arquivo de mídias.\n' "$(date '+%F %T')"
 ping_monitor ""

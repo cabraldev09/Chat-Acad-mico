@@ -3,13 +3,21 @@
 // shows values): it only invites the person to leave their data and talk to a consultant.
 //
 // A text can use {{nome}} (the first name of the affiliate), {{link}} (her referral link), {{curso}} (the course
-// she chose) and {{instituicao}} (the name of the company of the installation, Configurações → Empresa). A part written between [[ and ]] only stays when it has a course: "[[Estou de olho em {{curso}}.]]".
+// she chose), {{instituicao}} (the name of the company of the installation, Configurações → Empresa) and {{hashtag}} (that name as a hashtag;
+// gone when the company has no name). A part written between [[ and ]] only stays when it has a course: "[[Estou de olho em {{curso}}.]]".
 
-export const fill = (template, { nome = "", link = "", curso = "", instituicao = "" } = {}) => {
+// "Cruzeiro do Sul Virtual" -> "#cruzeirodosulvirtual" (the hashtag the current operation always used); no name, no hashtag
+export const hashtagOf = (name) => {
+  const tag = String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return tag ? `#${tag}` : "";
+};
+
+export const fill = (template, { nome = "", link = "", curso = "", instituicao = "", hashtag = "" } = {}) => {
   const withCourse = curso
     ? template.replace(/\[\[([\s\S]+?)\]\]/g, "$1")
     : template.replace(/\s*\[\[([\s\S]+?)\]\]/g, "");
-  return withCourse.replace(/\{\{nome\}\}/g, nome).replace(/\{\{link\}\}/g, link).replace(/\{\{curso\}\}/g, curso).replace(/\{\{instituicao\}\}/g, instituicao).replace(/[ \t]+\n/g, "\n").trim();
+  return withCourse.replace(/\{\{nome\}\}/g, nome).replace(/\{\{link\}\}/g, link).replace(/\{\{curso\}\}/g, curso).replace(/\{\{instituicao\}\}/g, instituicao)
+    .replace(/ ?\{\{hashtag\}\}/g, hashtag ? ` ${hashtag}` : "").replace(/[ \t]+\n/g, "\n").trim();
 };
 
 // the days start on Sunday, like Date#getDay
@@ -67,7 +75,7 @@ export const MESSAGES = [
   },
   {
     key: "instagram", title: "Legenda para Instagram", where: "Feed e reels",
-    text: "Estudar cabe na sua rotina.[[ Já pensou em {{curso}}?]] Fale com um consultor da {{instituicao}} e tire suas dúvidas. Link na bio ou direto aqui: {{link}}\n\n#estudaradistancia #cruzeirodosulvirtual #educacao #graduacao",
+    text: "Estudar cabe na sua rotina.[[ Já pensou em {{curso}}?]] Fale com um consultor da {{instituicao}} e tire suas dúvidas. Link na bio ou direto aqui: {{link}}\n\n#estudaradistancia {{hashtag}} #educacao #graduacao",
   },
   {
     key: "retorno", title: "Retorno a quem pediu informação", where: "Conversa direta",

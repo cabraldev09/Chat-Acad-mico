@@ -22,6 +22,12 @@ fi
 HOURLY=/etc/cron.d/chat-academico-backup-hora
 HOURLY_LINE='17 * * * * root BACKUP_ONLY=db /opt/chat-academico/deploy/vps/backup.sh >> /var/log/chat-academico-backup.log 2>&1'
 if [ ! -f "$HOURLY" ] || [ "$(cat "$HOURLY")" != "$HOURLY_LINE" ]; then echo "$HOURLY_LINE" > "$HOURLY"; chmod 644 "$HOURLY"; fi
+# ESP-019 C: the attachments every hour and each QR Code session right after it is read, out of the server (deploy/vps/copia-horaria.sh). The
+# lines are always there; the script does nothing while HEALTHCHECK_URL_FILES is empty in .env (the owner turns it on, docs/RECUPERACAO.md)
+FILES_CRON=/etc/cron.d/chat-academico-copia-arquivos
+FILES_LINES='41 * * * * root /opt/chat-academico/deploy/vps/copia-horaria.sh >> /var/log/chat-academico-copia.log 2>&1
+*/5 * * * * root /opt/chat-academico/deploy/vps/copia-horaria.sh --sessoes >> /var/log/chat-academico-copia.log 2>&1'
+if [ ! -f "$FILES_CRON" ] || [ "$(cat "$FILES_CRON")" != "$FILES_LINES" ]; then echo "$FILES_LINES" > "$FILES_CRON"; chmod 644 "$FILES_CRON"; fi
 
 # Updating restarts the API for about a minute, so the automatic update waits for the quiet hours (22h to 6h in
 # Porto Velho). "update.sh --force" updates right away.

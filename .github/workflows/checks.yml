@@ -107,6 +107,8 @@ jobs:
             script: analytics-e2e.js
           - nome: fila comum e carteira
             script: queue-e2e.js
+          - nome: cobrança da revenda
+            script: billing-e2e.js
           - nome: instalação nova e empresa
             script: company-e2e.js
           - nome: boletos dos alunos
@@ -201,8 +203,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Scripts dos clientes (sem Docker)
-        run: node --test deploy/tenants/tenants.test.js
+      # ESP-019 C: a cópia para fora do servidor usa o rclone (no teste, destino numa pasta local, nunca um serviço de verdade)
+      - name: Instalar o rclone
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone && rclone version | head -1
+      - name: Scripts dos clientes e cópia dos arquivos (sem Docker)
+        run: node --test deploy/tenants/tenants.test.js deploy/vps/copia-horaria.test.js
       - name: Dois clientes, a operação e a memória por ambiente (Docker)
         run: sudo -E env "PATH=$PATH" bash deploy/tenants/e2e.sh
 

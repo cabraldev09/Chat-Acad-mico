@@ -31,6 +31,7 @@ r.put("/billet-settings/qr", isAuth, isSystemAdmin, Billets.saveQrSettings);
 r.get("/billets/area", isAuth, billetsArea, billetReader, (_req, res) => res.status(204).end());
 r.get("/billets", isAuth, billetsArea, billetReader, Billets.overview);
 r.get("/billets/months/:month/polos", isAuth, billetsArea, billetReader, Billets.monthPolos);
+r.get("/billets/months/:month/summary", isAuth, billetsArea, billetReader, Billets.monthSummary);
 r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);
 r.put("/billets/cycles/:month/:poloId/term", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleTerm);
 r.get("/billets/cycles/:month/:poloId", isAuth, billetsArea, billetReader, Billets.showCycle);

@@ -491,7 +491,7 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       trace(ticket, "um boleto foi enviado a este contato por este número nas últimas 48 horas: nenhum robô responde, a conversa fica para o tutor");
       return;
     }
-    if (ticket.botReminderAt) await ticket.update({ botReminderAt: null });
+    if (ticket.botReminderAt || ticket.botReminderCount) await ticket.update({ botReminderAt: null, botReminderCount: 0 });
     // the answer to a campaign that continues on another number (by QR Code): the person is told, the conversation moves and the other
     // number writes first; the bot or AI agent of the campaign, if any, talks there
     const moved = await moveCampaignReply(ticket).catch(err => { logger.warn(`campaign reply move: ${err}`); return null; });

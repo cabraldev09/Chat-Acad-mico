@@ -95,10 +95,15 @@ export const readEntries = async (dir = panelDir()): Promise<PanelEntry[]> => {
   return out;
 };
 
+// the internal address of a client's API (never anything else: the panel does not fetch arbitrary URLs); the end-to-end tests run the client's API
+// on localhost, so NODE_ENV=test also accepts http://localhost:<port>
+export const tenantBase = (entry: { url: string }): string | null =>
+  /^http:\/\/cliente-[a-z0-9-]+-api:8080$/.test(entry.url) || (process.env.NODE_ENV === "test" && /^http:\/\/localhost:\d{2,5}$/.test(entry.url)) ? entry.url : null;
+
 // asks one environment for its numbers and its health (a few seconds at most; an environment down is shown as such, never an error of the panel)
 export const probe = async (entry: PanelEntry, fetcher: typeof fetch = fetch, timeoutMs = 4000): Promise<{ saude: "ok" | "fora"; metricas: EnvironmentMetrics | null }> => {
   if (entry.estado !== "ativo") return { saude: "fora", metricas: null };
-  const base = /^http:\/\/cliente-[a-z0-9-]+-api:8080$/.test(entry.url) ? entry.url : null;
+  const base = tenantBase(entry);
   if (!base) return { saude: "fora", metricas: null };
   const get = async (p: string, auth?: string) => {
     const ctl = new AbortController();

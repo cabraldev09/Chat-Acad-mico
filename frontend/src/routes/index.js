@@ -2,6 +2,7 @@ import React, { Suspense, useContext, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
+import { isPublicHost } from "../pages/Site/config";
 
 import LoggedInLayout from "../layout";
 import Login from "../pages/Login/";
@@ -46,10 +47,12 @@ const Chatbot = lazy(() => import("../pages/Chatbot/"));
 const FlowBuilder = lazy(() => import("../pages/Chatbot/FlowBuilder"));
 const AiAgents = lazy(() => import("../pages/AiAgents/"));
 const AiAgentCentral = lazy(() => import("../pages/AiAgents/Central"));
+const AiAgentStudio = lazy(() => import("../pages/AiAgents/AgentStudio"));
 const Webhooks = lazy(() => import("../pages/Webhooks/"));
 const Reports = lazy(() => import("../pages/Reports/"));
 const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
+const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
@@ -91,11 +94,13 @@ const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
 const AproveitamentoRoute = inPage(Aproveitamento);
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
+import { isSiteHost } from "../pages/Site/config";
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
 const SitePrivacyLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Privacy })));
 const SiteTermsLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Terms })));
 const SiteDeletionLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.DataDeletion })));
 const SiteLanding = inPage(SiteLandingLazy);
+const onSiteHost = () => typeof window !== "undefined" && isSiteHost(window.location.hostname);
 const SitePrivacy = inPage(SitePrivacyLazy);
 const SiteTerms = inPage(SiteTermsLazy);
 const SiteDeletion = inPage(SiteDeletionLazy);
@@ -140,12 +145,15 @@ const Routes = () => {
       <AuthProvider>
         <ThemeProvider>
           <Switch>
+            {/* on the public address (ingressa.site) the home is the public site; the system lives on app.ingressa.site */}
+            {isPublicHost() ? <Route exact path="/" component={SiteLanding} publicPage /> : null}
             <Route exact path="/login" component={Login} />
             <Route exact path="/esqueci-a-senha" component={ForgotPassword} publicPage />
             <Route exact path="/redefinir-senha/:token" component={ResetPassword} publicPage />
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
+            {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
             <Route exact path="/termos" component={SiteTerms} publicPage />
@@ -183,6 +191,7 @@ const Routes = () => {
                 <Route exact path="/chatbot/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/blocos/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/:id/central" component={AiAgentCentral} isPrivate managerOnly />
+                <Route exact path="/ai-agents/:id/editar" component={AiAgentStudio} isPrivate managerOnly />
                 {/* the old address of the improvement board: inside the layout every Route renders on its own, so the redirect needs its own path */}
                 <Route exact path="/ai-agents/:id/melhorar" component={({ match }) => <Redirect to={`/ai-agents/${match.params.id}/central?secao=ensinar`} />} isPrivate managerOnly />
                 {/* the old chatbot menu left the screens (the flows replaced it): the old address goes to the flows */}
@@ -195,6 +204,7 @@ const Routes = () => {
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
+                <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />
                 <Route exact path="/crm/matriculas" component={Enrollments} isPrivate managerOnly />
                 <Route exact path="/crm" component={CrmBoard} isPrivate />

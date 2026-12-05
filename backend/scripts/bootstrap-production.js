@@ -10,6 +10,8 @@
 require("dotenv").config();
 const crypto = require("crypto");
 const { v4: uuid } = require("uuid");
+// the e-mail of a person in the log only masked (the log of a client's environment is read by the operator of the reseller)
+const masked = to => String(to).replace(/(.).+(@.+)/, "$1***$2");
 
 (async () => {
   const sequelize = require("../dist/database").default;
@@ -24,10 +26,10 @@ const { v4: uuid } = require("uuid");
       const found = await User.findOne({ where: { email } });
       if (!found) {
         const user = await User.create({ name: process.env.ADMIN_NAME || "Administrador", email, password: crypto.randomBytes(24).toString("base64"), profile: "admin", role: "admin" });
-        console.log(`[início] Administrador criado por convite: ${email}`);
+        console.log(`[início] Administrador criado por convite: ${masked(email)}`);
         const { inviteAdmin } = require("./admin-invite-link");
         const sent = await inviteAdmin(user).catch(err => ({ mailed: false, error: err.message }));
-        console.log(sent.mailed ? `[início] Convite enviado por e-mail para ${email}.` : "[início] Convite não enviado: configure o e-mail ou gere o link com `node scripts/admin-invite-link.js <email>`.");
+        console.log(sent.mailed ? `[início] Convite enviado por e-mail para ${masked(email)}.` : "[início] Convite não enviado: configure o e-mail ou gere o link com `node scripts/admin-invite-link.js <email>`.");
       }
     } else if (email && process.env.ADMIN_PASSWORD && weak(process.env.ADMIN_PASSWORD)) {
       console.log("[início] ADMIN_PASSWORD fraca (menos de 8 caracteres ou valor de exemplo): o administrador não foi criado nem alterado. Escolha outra senha.");

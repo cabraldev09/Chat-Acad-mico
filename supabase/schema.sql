@@ -2255,6 +2255,46 @@ ALTER SEQUENCE public."DataPurgeRuns_id_seq" OWNED BY public."DataPurgeRuns".id;
 
 
 --
+-- Name: DemoRequests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."DemoRequests" (
+    id integer NOT NULL,
+    name character varying(120) NOT NULL,
+    institution character varying(160) NOT NULL,
+    phone character varying(20) NOT NULL,
+    email character varying(160),
+    message text,
+    source character varying(40) DEFAULT 'direto'::character varying NOT NULL,
+    status character varying(20) DEFAULT 'new'::character varying NOT NULL,
+    note text,
+    "handledBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."DemoRequests_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: DemoRequests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."DemoRequests_id_seq" OWNED BY public."DemoRequests".id;
+
+
+--
 -- Name: EnrollmentForms; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3537,7 +3577,15 @@ CREATE TABLE public."Payments" (
     "reminderTaskId" integer,
     "commissionSettledAt" timestamp with time zone,
     "commissionSettledBy" integer,
-    "commissionNote" text
+    "commissionNote" text,
+    "platformFeePct" numeric(5,2),
+    "platformFeeAmount" numeric(10,2),
+    "platformFeeMode" character varying(10),
+    "refundedAt" timestamp with time zone,
+    "refundSource" character varying(10),
+    "poloId" integer,
+    "poloCode" character varying(255),
+    "poloPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -3730,7 +3778,9 @@ CREATE TABLE public."Polos" (
     "enrollsSemipresencial" boolean DEFAULT false NOT NULL,
     "enrollPoloId" integer,
     "financeContact" character varying(120),
-    "siaaCode" character varying(20)
+    "siaaCode" character varying(20),
+    "efiPayeeCode" character varying(255),
+    "efiSplitPct" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -4037,6 +4087,95 @@ ALTER SEQUENCE public."RegulatoryNorms_id_seq" OWNED BY public."RegulatoryNorms"
 
 
 --
+-- Name: ResellerBillings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerBillings" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    plano character varying(20),
+    "valorPorPolo" numeric(10,2) DEFAULT 0 NOT NULL,
+    "minimoPolos" integer DEFAULT 1 NOT NULL,
+    "diaVencimento" integer DEFAULT 10 NOT NULL,
+    "pagadorNome" character varying(160),
+    "pagadorDocumento" character varying(20),
+    "pagadorEmail" character varying(160),
+    "responsavelNome" character varying(160),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerBillings_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerBillings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerBillings_id_seq" OWNED BY public."ResellerBillings".id;
+
+
+--
+-- Name: ResellerInvoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerInvoices" (
+    id integer NOT NULL,
+    slug character varying(30) NOT NULL,
+    mes character varying(7) NOT NULL,
+    polos integer DEFAULT 0 NOT NULL,
+    mensalidade numeric(10,2) DEFAULT 0 NOT NULL,
+    "aFaturar" numeric(10,2) DEFAULT 0 NOT NULL,
+    creditos numeric(10,2) DEFAULT 0 NOT NULL,
+    total numeric(10,2) DEFAULT 0 NOT NULL,
+    status character varying(12) DEFAULT 'pendente'::character varying NOT NULL,
+    "dueDate" date,
+    "chargeId" character varying(40),
+    "billetLink" text,
+    barcode character varying(80),
+    "pixCopiaECola" text,
+    "paidAt" timestamp with time zone,
+    "warnedAt" timestamp with time zone,
+    "suspendSuggestedAt" timestamp with time zone,
+    "suspendedAt" timestamp with time zone,
+    "lastError" text,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerInvoices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerInvoices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerInvoices_id_seq" OWNED BY public."ResellerInvoices".id;
+
+
+--
 -- Name: RetentionContacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4218,6 +4357,39 @@ CREATE TABLE public."Settings" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL
 );
+
+
+--
+-- Name: SiteStats; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SiteStats" (
+    id integer NOT NULL,
+    day date NOT NULL,
+    event character varying(20) NOT NULL,
+    source character varying(40) NOT NULL,
+    count integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SiteStats_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SiteStats_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
 
 
 --
@@ -4619,7 +4791,8 @@ CREATE TABLE public."Tickets" (
     "aiReturnUserId" integer,
     "institutionId" integer,
     "replyDismissedMessageId" character varying(255),
-    "tutoringAuditedMessageId" character varying(255)
+    "tutoringAuditedMessageId" character varying(255),
+    "botReminderCount" integer DEFAULT 0 NOT NULL
 );
 
 
@@ -5334,6 +5507,13 @@ ALTER TABLE ONLY public."DataPurgeRuns" ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: DemoRequests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests" ALTER COLUMN id SET DEFAULT nextval('public."DemoRequests_id_seq"'::regclass);
+
+
+--
 -- Name: EnrollmentForms id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5614,6 +5794,20 @@ ALTER TABLE ONLY public."RegulatoryNorms" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: ResellerBillings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings" ALTER COLUMN id SET DEFAULT nextval('public."ResellerBillings_id_seq"'::regclass);
+
+
+--
+-- Name: ResellerInvoices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices" ALTER COLUMN id SET DEFAULT nextval('public."ResellerInvoices_id_seq"'::regclass);
+
+
+--
 -- Name: RetentionContacts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5639,6 +5833,13 @@ ALTER TABLE ONLY public."Schedules" ALTER COLUMN id SET DEFAULT nextval('public.
 --
 
 ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('public."SendReleases_id_seq"'::regclass);
+
+
+--
+-- Name: SiteStats id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public."SiteStats_id_seq"'::regclass);
 
 
 --
@@ -6250,6 +6451,14 @@ ALTER TABLE ONLY public."DataPurgeRuns"
 
 
 --
+-- Name: DemoRequests DemoRequests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."DemoRequests"
+    ADD CONSTRAINT "DemoRequests_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: EnrollmentForms EnrollmentForms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6698,6 +6907,30 @@ ALTER TABLE ONLY public."RegulatoryNorms"
 
 
 --
+-- Name: ResellerBillings ResellerBillings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerBillings ResellerBillings_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerBillings"
+    ADD CONSTRAINT "ResellerBillings_slug_key" UNIQUE (slug);
+
+
+--
+-- Name: ResellerInvoices ResellerInvoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerInvoices"
+    ADD CONSTRAINT "ResellerInvoices_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: RetentionContacts RetentionContacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6743,6 +6976,14 @@ ALTER TABLE ONLY public."SequelizeMeta"
 
 ALTER TABLE ONLY public."Settings"
     ADD CONSTRAINT "Settings_pkey" PRIMARY KEY (key);
+
+
+--
+-- Name: SiteStats SiteStats_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SiteStats"
+    ADD CONSTRAINT "SiteStats_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7217,6 +7458,13 @@ CREATE INDEX chat_flow_versions_flow_id_version ON public."ChatFlowVersions" USI
 
 
 --
+-- Name: chatflowruns_flow_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chatflowruns_flow_created_idx ON public."ChatFlowRuns" USING btree ("flowId", "createdAt");
+
+
+--
 -- Name: chatflowruns_resume_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7484,6 +7732,13 @@ CREATE INDEX curricular_followup_due_idx ON public."CurricularAnalyses" USING bt
 --
 
 CREATE INDEX data_purge_runs_created ON public."DataPurgeRuns" USING btree ("createdAt");
+
+
+--
+-- Name: demo_requests_status_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX demo_requests_status_created_at ON public."DemoRequests" USING btree (status, "createdAt");
 
 
 --
@@ -8156,6 +8411,13 @@ CREATE INDEX refresh_sessions_user_id ON public."RefreshSessions" USING btree ("
 
 
 --
+-- Name: reseller_invoices_slug_mes; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX reseller_invoices_slug_mes ON public."ResellerInvoices" USING btree (slug, mes);
+
+
+--
 -- Name: retention_contacts_lead_id_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8202,6 +8464,13 @@ CREATE INDEX send_releases_status ON public."SendReleases" USING btree (status);
 --
 
 CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("userId", month);
+
+
+--
+-- Name: site_stats_day_event_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btree (day, event, source);
 
 
 --
@@ -10362,6 +10631,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000001-kb-chunk-embeddings.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000002-company-texts.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000003-staff-invites.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000201-whatsapp-history-choice.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270212000401-reseller-billing.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270213000001-captacao.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270214000001-polo-course-offers.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270215000001-ticket-notes.js') ON CONFLICT DO NOTHING;
@@ -10375,6 +10645,10 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270219000001-lead-activities-stage
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270220000001-card-and-stale.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270221000001-webhook-breaker.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-polo-fee-split.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

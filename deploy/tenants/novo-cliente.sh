@@ -29,6 +29,8 @@ done
 need_slug "$SLUG"
 load_config
 [ -n "$BASE_DOMAIN" ] || die "defina BASE_DOMAIN em $TENANTS_ROOT/config.env (veja deploy/tenants/config.env.example)"
+[[ "$PLATFORM_FEE_PCT" =~ ^[0-9]{1,2}([.][0-9]{1,2})?$ ]] || die "PLATFORM_FEE_PCT inválida em config.env (ex.: 7.82)"
+[ -z "$PLATFORM_PAYEE_CODE" ] || [[ "$PLATFORM_PAYEE_CODE" =~ ^[A-Za-z0-9]{6,64}$ ]] || die "PLATFORM_PAYEE_CODE inválido em config.env (o Wallet ID da Efí)"
 case "$PLAN" in basico) QR=${QR:-2} ;; completo) QR=${QR:-5} ;; *) die "plano inválido: use basico ou completo" ;; esac
 [[ "$QR" =~ ^[0-9]{1,2}$ ]] || die "--qr precisa ser um número de 0 a 99"
 DIR=$(tenant_dir "$SLUG")
@@ -92,11 +94,16 @@ if [ "$EXISTS" = "0" ]; then
       echo "ZAPO_AUTH_PATH=/data/zapo/state.sqlite"
       echo "WHATSAPP_MAX_QR=$QR"
       echo "PLANO=$PLAN"
+      # ESP-018: the platform fee (the client sees it on each charge, but only the reseller changes it, here)
+      echo "PLATFORM_FEE_PCT=$PLATFORM_FEE_PCT"
+      echo "PLATFORM_PAYEE_CODE=$PLATFORM_PAYEE_CODE"
     } > "$DIR/.env"
     chmod 600 "$DIR/.env"
     date -u +%FT%TZ > "$DIR/criado"
   fi
 fi
+# the key of the client's own backups (ESP-019 C3): made once, kept outside the .env of its container, never shown
+ensure_backup_key "$SLUG"
 env_val() { grep -E "^$1=" "$DIR/.env" | head -1 | cut -d= -f2-; }
 
 # 2) its database and user; the SQL goes by stdin (the password never appears in a process list or a log); nobody else may connect to it

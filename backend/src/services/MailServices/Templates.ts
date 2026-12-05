@@ -27,7 +27,7 @@ const greeting = (name: string): string => (firstName(name) ? `Olá, ${firstName
 interface Layout {
   // the hidden line that mail apps show next to the subject
   preheader: string;
-  // which system sends it, in the header ("Chat Acadêmico", "Portal do Aluno")
+  // which system sends it, in the header ("Plataforma Ingressa", "Portal do Aluno")
   area: string;
   title: string;
   name: string;
@@ -115,24 +115,24 @@ const when = (d: Date): string => new Intl.DateTimeFormat("pt-BR", { dateStyle: 
 // ------------------------------------------------------------------ team (people who use the system)
 
 export const resetPasswordMail = (name: string, link: string, minutes: number): MailBody =>
-  build("Redefinir a sua senha do Chat Acadêmico", {
+  build("Redefinir a sua senha da Plataforma Ingressa", {
     preheader: `Use o link para criar uma nova senha. Ele vale por ${minutes} minutos.`,
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Crie uma nova senha",
     name,
-    paragraphs: ["Recebemos um pedido para redefinir a senha da sua conta no Chat Acadêmico.", `O link abaixo vale por **${minutes} minutos** e só pode ser usado uma vez.`],
+    paragraphs: ["Recebemos um pedido para redefinir a senha da sua conta na Plataforma Ingressa.", `O link abaixo vale por **${minutes} minutos** e só pode ser usado uma vez.`],
     button: { label: "Criar nova senha", link },
     notes: ["Se você não fez este pedido, pode ignorar esta mensagem: a sua senha continua a mesma."],
     reason: "Você recebeu este e-mail porque alguém pediu a redefinição de senha para este endereço."
   });
 
 export const passwordChangedMail = (name: string, loginLink: string, at: Date = new Date()): MailBody =>
-  build("Sua senha do Chat Acadêmico foi alterada", {
+  build("Sua senha da Plataforma Ingressa foi alterada", {
     preheader: "A senha da sua conta acabou de ser alterada.",
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Sua senha foi alterada",
     name,
-    paragraphs: ["A senha da sua conta no Chat Acadêmico foi alterada com sucesso. Por segurança, as sessões abertas antes disso foram encerradas."],
+    paragraphs: ["A senha da sua conta na Plataforma Ingressa foi alterada com sucesso. Por segurança, as sessões abertas antes disso foram encerradas."],
     facts: [["Quando", when(at)]],
     alert: "**Não foi você?** Peça uma nova senha agora em “Esqueci minha senha” e avise a coordenação.",
     button: { label: "Entrar no sistema", link: loginLink },
@@ -140,12 +140,12 @@ export const passwordChangedMail = (name: string, loginLink: string, at: Date = 
   });
 
 export const staffWelcomeMail = (name: string, roleLabel: string, email: string, loginLink: string): MailBody =>
-  build("Bem-vindo ao Chat Acadêmico", {
+  build("Bem-vindo à Plataforma Ingressa", {
     preheader: "Sua conta foi criada. Veja como entrar.",
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Sua conta está pronta",
     name,
-    paragraphs: [`Uma conta foi criada para você no Chat Acadêmico, o sistema de atendimento e acompanhamento ${ofBrand()}.`, "A senha de acesso foi definida por quem criou a sua conta e não é enviada por e-mail. Se ainda não a recebeu, use “Esqueci minha senha” na tela de entrada para criar a sua."],
+    paragraphs: [`Uma conta foi criada para você na Plataforma Ingressa, o sistema de atendimento e acompanhamento ${ofBrand()}.`, "A senha de acesso foi definida por quem criou a sua conta e não é enviada por e-mail. Se ainda não a recebeu, use “Esqueci minha senha” na tela de entrada para criar a sua."],
     facts: [["Perfil", roleLabel], ["Usuário", email]],
     button: { label: "Entrar no sistema", link: loginLink },
     reason: "Você recebeu este e-mail porque uma conta foi criada com o seu endereço."
@@ -155,10 +155,10 @@ export const staffWelcomeMail = (name: string, roleLabel: string, email: string,
 export const staffInviteMail = (name: string, roleLabel: string, link: string, days: number): MailBody =>
   build(`Convite para a equipe ${ofBrand()}`, {
     preheader: "Crie a sua senha para entrar no sistema.",
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Você foi convidado para a equipe",
     name,
-    paragraphs: [`Você foi convidado para o Chat Acadêmico, o sistema de atendimento e acompanhamento ${ofBrand()}, como **${roleLabel}**.`, `Crie a sua senha pelo link abaixo. Ele vale por **${days} dias** e só pode ser usado uma vez.`],
+    paragraphs: [`Você foi convidado para a Plataforma Ingressa, o sistema de atendimento e acompanhamento ${ofBrand()}, como **${roleLabel}**.`, `Crie a sua senha pelo link abaixo. Ele vale por **${days} dias** e só pode ser usado uma vez.`],
     button: { label: "Criar a minha senha", link },
     reason: "Você recebeu este e-mail porque a administração cadastrou você na equipe. Se não esperava este convite, ignore esta mensagem."
   });
@@ -167,7 +167,7 @@ export const staffInviteMail = (name: string, roleLabel: string, link: string, d
 export const billetApprovalMail = (name: string, polo: string, month: string, students: number, total: string, link: string): MailBody =>
   build(`Lote de boletos do polo ${polo} (${month}) aguardando aprovação`, {
     preheader: `${students} aluno(s), ${total}. Nada é enviado antes da sua aprovação.`,
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Lote de boletos aguardando aprovação",
     name,
     paragraphs: [`O lote de boletos do polo ${polo} (${month}) está pronto e aguarda a sua aprovação.`, "Abra o lote no CRM para ver a amostra das mensagens e aprovar ou recusar. Nada é enviado antes da aprovação."],
@@ -180,7 +180,7 @@ export const billetApprovalMail = (name: string, polo: string, month: string, st
 export const billetSenderPausedMail = (name: string, tutor: string, reason: string, waiting: number, link: string): MailBody =>
   build(`Boletos pausados no número do tutor ${tutor}`, {
     preheader: `${waiting} boleto(s) aguardam na fila. Só o administrador retoma.`,
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "Envio de boletos pausado em um número",
     name,
     paragraphs: [`O envio de boletos pelo número do tutor ${tutor} foi pausado por segurança. O atendimento normal do número continua.`, "Confira o número na área Boletos. A retomada é manual, só pelo administrador, com um motivo registrado."],
@@ -190,9 +190,9 @@ export const billetSenderPausedMail = (name: string, tutor: string, reason: stri
   });
 
 export const testMail = (): MailBody =>
-  build("Chat Acadêmico: e-mail de teste", {
+  build("Plataforma Ingressa: e-mail de teste", {
     preheader: "O envio de e-mails do sistema está funcionando.",
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: "O envio de e-mails está funcionando",
     name: "",
     paragraphs: ["Esta mensagem confirma que a conta de e-mail configurada consegue enviar mensagens do sistema.", "Os e-mails reais (redefinição de senha, convite do Portal do Aluno e avisos) usam este mesmo modelo."],
@@ -285,7 +285,7 @@ export const affiliateReferralMail = (
 ): MailBody =>
   build(`${r.alreadyKnown ? "Nova indicação (já estava no CRM)" : "Nova indicação"}: ${r.person}`, {
     preheader: `${r.affiliate} indicou ${r.person}. Faça o primeiro contato pelo WhatsApp.`,
-    area: "Chat Acadêmico",
+    area: "Plataforma Ingressa",
     title: r.alreadyKnown ? "Indicação de uma pessoa que já está no CRM" : "Nova indicação de afiliado",
     name,
     paragraphs: [

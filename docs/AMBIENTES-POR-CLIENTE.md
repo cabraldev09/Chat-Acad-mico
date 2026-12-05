@@ -29,7 +29,7 @@ ao criar o `config.env`. Para desligar o cron depois, apague `/etc/cron.d/chat-a
 | `deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome N] [--plano basico\|completo] [--qr N] [--dry-run]` | cria banco e usuário, segredos, contêiner com limites, roda as migrações, cria o administrador **por convite** (`ADMIN_INVITE`, ESP-015) e publica o subdomínio; rodar de novo só completa o que falta |
 | `deploy/tenants/suspender-cliente.sh <cliente>` | o endereço responde "Ambiente suspenso" (503) e o contêiner para; **nada é apagado** |
 | `deploy/tenants/reativar-cliente.sh <cliente>` | volta como estava |
-| `deploy/tenants/backup-cliente.sh <cliente>\|--todos [--so-banco] [--testar]` | banco e arquivos do cliente em `/opt/backups/clientes/<cliente>`, criptografados com o `BACKUP_PASSPHRASE` da operação; `--testar` restaura num banco descartável |
+| `deploy/tenants/backup-cliente.sh <cliente>\|--todos [--so-banco] [--testar]` | banco e arquivos do cliente em `/opt/backups/clientes/<cliente>`, sempre criptografados com a **senha própria do cliente** (`<cliente>/backup.env`, ESP-019 C3); com `BACKUP_RCLONE_REMOTE`, também em `clientes/<cliente>/backups` fora do servidor; `--testar` restaura num banco descartável |
 | `deploy/tenants/atualizar-clientes.sh` | põe os clientes na imagem da operação, um por vez; um que falha volta ao que rodava e **para a rodada** (os seguintes continuam como estavam) |
 | `deploy/tenants/capacidade.sh [--json]` | memória e CPU de cada contêiner; alerta acima de 80% da memória do servidor (`HEALTHCHECK_URL_CAPACITY`) |
 | `deploy/tenants/processar-pedidos.sh` | executa os pedidos dos botões do painel (cron, a cada minuto) |
@@ -55,8 +55,8 @@ faz um quando a versão traz migração). Procedimento manual, no servidor, como
 C=escola-norte; DB=cli_${C//-/_}                     # o banco do cliente: cli_ + nome com _ no lugar de -
 deploy/tenants/suspender-cliente.sh "$C"              # o endereço mostra "Ambiente suspenso" e a API do cliente para
 F=$(ls -t /opt/backups/clientes/$C/banco-*.dump* | head -1); echo "$F"   # confira a data: o de antes da atualização
-# com BACKUP_PASSPHRASE na operação o arquivo termina em .enc e precisa ser aberto; sem ele, use: cp "$F" /tmp/cliente.dump
-BACKUP_PASSPHRASE_ENV=$(grep -E '^BACKUP_PASSPHRASE=' /opt/chat-academico/deploy/vps/.env | cut -d= -f2- | tr -d '"') \
+# o arquivo é aberto com a senha própria do cliente (backup.env dele; ESP-019 C3)
+BACKUP_PASSPHRASE_ENV=$(grep -E '^BACKUP_PASSPHRASE=' /opt/chat-academico-clientes/$C/backup.env | cut -d= -f2-) \
   openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE_ENV -in "$F" -out /tmp/cliente.dump
 docker exec -i chat-clientes-db pg_restore -U postgres --role="$DB" --clean --if-exists --no-owner --no-acl --single-transaction -d "$DB" < /tmp/cliente.dump
 rm -f /tmp/cliente.dump
@@ -71,7 +71,8 @@ restauração falhar. Este procedimento não roda no CI (o CI testa a restauraç
   de cliente alcança a API dos outros por ali; em `chat-clientes-db` todos alcançam o banco dos clientes. O que separa é a credencial: cada
   API só aceita os próprios logins, e cada usuário de banco só conecta no próprio banco (`REVOKE CONNECT ... FROM PUBLIC`, também no banco
   `postgres`). Nenhum cliente entra na rede da operação.
-- Os backups dos clientes usam a mesma `BACKUP_PASSPHRASE` da operação: quem tem a senha abre os backups de todos.
+- Backups dos clientes (ESP-019 C3, fecha a S-R6): cada cliente tem a senha própria, e os backups, anexos e sessões dele também saem do
+  servidor, para a pasta dele. A senha de cada cliente sai cifrada com a chave de recuperação do dono (`docs/RECUPERACAO.md`).
 - Também por `chat-clientes-proxy`, um cliente alcança a API da operação (8080 e 8081). Correção pendente (S-R4): tirar a API da operação
   dessa rede e buscar as métricas pelo endereço público de cada cliente, ou uma rede por cliente só com o Caddy.
 
@@ -91,7 +92,7 @@ permissão de um caminho dentro de `painel/`:
 |---|---|---|
 | S-R4 | tirar a API da operação da rede `chat-clientes-proxy` | decisão do dono; antes de clientes que não sejam de confiança |
 | S-R5 | backup do banco de cada cliente **sempre** antes de atualizá-lo (hoje só quando a operação tem migração) | antes do 1º cliente pagante |
-| S-R6 | cópia dos backups dos clientes para fora da VPS e senha própria dos clientes | decisão do dono; antes do 1º cliente pagante |
+| S-R6 | feito na ESP-019 C (`docs/RECUPERACAO.md`); falta o dono criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES` | antes do 1º cliente pagante |
 | S-R7 | procedimento para trocar o token de métricas de um cliente | junto com a S-R5 |
 | `template1` | `REVOKE CONNECT ON DATABASE template1 FROM PUBLIC` (hoje um cliente lista os nomes dos outros bancos) | junto com a S-R5 |
 | `config.env` | é lido pelo bash como código: precisa ser do root, permissão 600 | documentado aqui; conferir na instalação |

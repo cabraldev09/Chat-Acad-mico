@@ -99,6 +99,11 @@ class Ticket extends Model<Ticket> {
   @Column
   botReminderAt: Date;
 
+  // retakes of the AI agent sent since the person last wrote (cleared with botReminderAt)
+  @Default(0)
+  @Column
+  botReminderCount: number;
+
   @Column
   slaAlertedMessageId: string;
 

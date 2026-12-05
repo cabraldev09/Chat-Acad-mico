@@ -37,10 +37,13 @@ const routeGets = (me) => (url) => {
   if (url === "/billets") return Promise.resolve({ data: overview(me) });
   if (url.startsWith("/billets/cycles/")) return Promise.resolve({ data: cycle });
   if (/^\/billets\/months\/[0-9-]+\/polos$/.test(url)) return Promise.resolve({ data: monthPolos });
+  if (/^\/billets\/months\/[0-9-]+\/summary$/.test(url)) return Promise.resolve({ data: summaryOf });
   if (url === "/billets/batches/5") return Promise.resolve({ data: batch });
   if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
   return Promise.reject(new Error(`não esperado: ${url}`));
 };
+const summaryOf = { month: "2027-02", polos: [{ id: 1, name: "Polo Exemplo", siaaCode: "1893", selected: true, imported: true, students: 1, billets: { ok: 1, conferir: 0, bloqueado: 0, semBoleto: 0 }, batches: { rascunho: 0, aguardando: 1, aprovado: 0, concluido: 0 }, sends: { total: 0, delivered: 0, sent: 0, failed: 0, queued: 0 } }] };
+const openTab = (name) => fireEvent.click(screen.getByRole("tab", { name: new RegExp(name) }));
 // 2B: the polos of the month (one without the code of the SIAA)
 const monthPolos = {
   month: "2027-02", term: "2027/1",
@@ -83,6 +86,10 @@ describe("tela Boletos", () => {
   it("coordenação só lê: sem importar, sem ajustar, sem opt-in, sem montar lote", async () => {
     api.get.mockImplementation(routeGets({ admin: false, approver: false, coordination: true }));
     mount();
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    expect(screen.queryByRole("tab", { name: /Importar/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Polos e números/ })).toBeNull();
+    openTab("Alunos");
     await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
     expect(screen.queryByText("PDFs dos boletos")).toBeNull();
     expect(screen.queryByRole("button", { name: "Ajustar" })).toBeNull();
@@ -94,12 +101,14 @@ describe("tela Boletos", () => {
   it("administrador vê a importação e as ações dos alunos", async () => {
     api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
     mount();
-    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
-    expect(screen.getByText("PDFs dos boletos")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    openTab("Importar");
+    await waitFor(() => expect(screen.getByText("PDFs dos boletos")).toBeTruthy());
     // the reader of the spreadsheet (Construtor 2, pages/Billets/siaaRelacao.js) is plugged in: the button is on
     expect(screen.getByRole("button", { name: "Relação do SIAA" }).disabled).toBe(false);
     expect(screen.queryByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeNull();
-    expect(screen.getByText("Ajustar")).toBeTruthy();
+    openTab("Alunos");
+    await waitFor(() => expect(screen.getByText("Ajustar")).toBeTruthy());
     expect(screen.getByText("Retirar opt-in")).toBeTruthy();
   });
 
@@ -107,6 +116,8 @@ describe("tela Boletos", () => {
     api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
     api.put.mockResolvedValue({ data: { ...monthPolos, polos: [{ ...monthPolos.polos[0], selected: true, selectedBy: 1, selectedAt: "2027-02-01T12:00:00Z" }, monthPolos.polos[1]] } });
     mount();
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    openTab("Polos e números");
     await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
     expect(screen.getByText(/semestre 2027\/1/)).toBeTruthy();
     expect(screen.getByText(/sem código do SIAA: fica fora do ciclo/)).toBeTruthy();
@@ -124,6 +135,8 @@ describe("tela Boletos", () => {
     api.get.mockImplementation((url) => (/^\/billets\/months\/[0-9-]+\/polos$/.test(url) ? Promise.resolve({ data: withDraft }) : routeGets({ admin: true, approver: false, coordination: false })(url)));
     api.put.mockResolvedValue({ data: { ...withDraft, polos: [{ ...withDraft.polos[0], selected: false }, withDraft.polos[1]] } });
     mount();
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    openTab("Polos e números");
     await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
     fireEvent.click(screen.getByRole("checkbox", { name: "Enviar o polo Polo Exemplo" }));
     fireEvent.click(screen.getByRole("button", { name: "Salvar seleção" }));
@@ -137,6 +150,8 @@ describe("tela Boletos", () => {
     api.get.mockImplementation(routeGets({ admin: true, approver: false, coordination: false }));
     api.put.mockResolvedValue({ data: { ...monthPolos, polos: [{ ...monthPolos.polos[0], selected: true }, monthPolos.polos[1]] } });
     mount();
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    openTab("Polos e números");
     await waitFor(() => expect(screen.getByTestId("month-polos")).toBeTruthy());
     fireEvent.click(screen.getByRole("checkbox", { name: "Enviar o polo Polo Exemplo" }));
     fireEvent.click(screen.getByRole("button", { name: "Salvar seleção" }));
@@ -170,8 +185,19 @@ describe("tela Boletos", () => {
   it("2B: a coordenação não vê a seleção dos polos", async () => {
     api.get.mockImplementation(routeGets({ admin: false, approver: false, coordination: true }));
     mount();
-    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
     expect(screen.queryByTestId("month-polos")).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Polos e números/ })).toBeNull();
+  });
+
+  it("os cartões mostram o resumo de cada polo e escolher outro polo recarrega o mês dele", async () => {
+    const two = { ...summaryOf, polos: [...summaryOf.polos, { ...summaryOf.polos[0], id: 2, name: "Polo Dois", sends: { total: 4, delivered: 3, sent: 0, failed: 1, queued: 0 } }] };
+    api.get.mockImplementation((url) => (/\/summary$/.test(url) ? Promise.resolve({ data: two }) : routeGets({ admin: false, approver: false, coordination: true })(url)));
+    mount();
+    await waitFor(() => expect(screen.getByText("Polo Dois")).toBeTruthy());
+    expect(screen.getByText("1 com falha")).toBeTruthy();
+    fireEvent.click(screen.getByText("Polo Dois"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/\/billets\/cycles\/[0-9-]+\/2$/)));
   });
 
   it("o administrador que não é aprovador não aprova; o aprovador aprova o lote aberto pelo link", async () => {

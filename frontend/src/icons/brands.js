@@ -1,5 +1,5 @@
 import React from "react";
-import { siWhatsapp, siTelegram, siMessenger, siInstagram, siFacebook } from "simple-icons";
+import { siWhatsapp, siTelegram, siMessenger, siInstagram, siFacebook, siPix } from "simple-icons";
 
 // Official brand glyphs (Simple Icons) in their brand colors. Same props as the
 // Lucide icons so they can be used anywhere an icon is expected.
@@ -45,6 +45,7 @@ export const TelegramBrand = make(siTelegram);
 export const MessengerBrand = make(siMessenger, { gradient: "messenger" });
 export const InstagramBrand = make(siInstagram, { gradient: "instagram" });
 export const FacebookBrand = make(siFacebook);
+export const PixBrand = make(siPix);
 
 export default {
   whatsapp: WhatsAppBrand,

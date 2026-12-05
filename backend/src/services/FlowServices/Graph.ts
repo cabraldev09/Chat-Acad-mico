@@ -1,4 +1,4 @@
-import { isMasked, maskSecret } from "../../helpers/Secrets";
+import { isMasked, maskSecret, unmaskPasted } from "../../helpers/Secrets";
 // The shape of a flow and the rules a flow must obey before it can talk to people.
 import { FIXED_EXITS, cleanStage } from "./StageSpec";
 
@@ -29,7 +29,7 @@ export interface Issue {
 export const WAITING = ["buttons", "ask", "delay", "polo", "stage"];
 // blocks that end the conversation inside the flow
 export const TERMINAL = ["end", "ai", "transfer", "flow"];
-export const NODE_TYPES = ["start", "message", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "random", "goto", "end", "comment"];
+export const NODE_TYPES = ["start", "message", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "setfield", "random", "goto", "end", "comment"];
 // what the block "Estado comercial" can do (see CommercialServices)
 export const COMMERCIAL_OPS = ["ensure_lead", "sync_stage", "task", "note", "handoff_brief", "start_analysis"] as const;
 
@@ -47,7 +47,8 @@ export const TITLE: Record<string, string> = {
   flow: "Chamar fluxo",
   commercial: "Estado comercial",
   transfer: "Transferir",
-  webhook: "Webhook",
+  webhook: "Requisição de API",
+  setfield: "Atualizar campo",
   random: "Teste A/B",
   goto: "Ir para",
   end: "Fim",
@@ -88,26 +89,48 @@ export const outboundTargets = (g: Graph): string[] => {
   return [...out];
 };
 
+const isApi = (n: FlowNode): boolean => n.type === "webhook" && Array.isArray(n.data?.headers);
+const hasTools = (n: FlowNode): boolean => n.type === "stage" && Array.isArray(n.data?.http);
+
 // a copy of a flow does not carry the keys of the original
 export const stripGraphSecrets = (g: Graph): Graph => ({
   ...g,
-  nodes: g.nodes.map(n => (n.type === "stage" && Array.isArray(n.data?.http) ? { ...n, data: { ...n.data, http: n.data.http.map((t: any) => (t ? { ...t, headerValue: "" } : t)) } } : n))
+  nodes: g.nodes.map(n => {
+    if (hasTools(n)) return { ...n, data: { ...n.data, http: n.data.http.map((t: any) => (t ? { ...t, headerValue: "" } : t)) } };
+    if (isApi(n)) return { ...n, data: { ...n.data, headers: n.data.headers.map((h: any) => (h ? { ...h, value: "" } : h)) } };
+    return n;
+  })
 });
 
 export const maskGraphSecrets = (g: Graph): Graph => ({
   ...g,
-  nodes: g.nodes.map(n =>
-    n.type === "stage" && Array.isArray(n.data?.http)
-      ? { ...n, data: { ...n.data, http: n.data.http.map((t: any) => (t && t.headerValue ? { ...t, headerValue: maskSecret(String(t.headerValue)) } : t)) } }
-      : n
-  )
+  nodes: g.nodes.map(n => {
+    if (hasTools(n)) return { ...n, data: { ...n.data, http: n.data.http.map((t: any) => (t && t.headerValue ? { ...t, headerValue: maskSecret(String(t.headerValue)) } : t)) } };
+    if (isApi(n)) return { ...n, data: { ...n.data, headers: n.data.headers.map((h: any) => (h && h.value ? { ...h, value: maskSecret(String(h.value)) } : h)) } };
+    return n;
+  })
 });
 
 export const restoreGraphSecrets = (incoming: Graph, stored: Graph): Graph => ({
   ...incoming,
   nodes: incoming.nodes.map(n => {
-    if (n.type !== "stage" || !Array.isArray(n.data?.http)) return n;
     const before = stored.nodes.find(x => x.id === n.id);
+    if (isApi(n)) {
+      return {
+        ...n,
+        data: {
+          ...n.data,
+          headers: n.data.headers.map((raw: any) => {
+            const h = raw ? { ...raw, value: unmaskPasted(raw.value) } : raw;
+            if (!h || !isMasked(h.value)) return h;
+            const old = before && before.type === "webhook" && Array.isArray(before.data?.headers) ? before.data.headers.find((o: any) => o && o.name === h.name) : null;
+            // the same rule as the tools: a key does not follow the block to another host
+            return old && old.value && hostOf(before?.data?.url) === hostOf(n.data.url) ? { ...h, value: old.value } : { ...h, value: "" };
+          })
+        }
+      };
+    }
+    if (!hasTools(n)) return n;
     return {
       ...n,
       data: {
@@ -139,12 +162,13 @@ export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boole
     case "ask":
     case "crm":
     case "commercial":
+    case "setfield":
     case "delay":
       return [{ handle: "out", required: true, label: "saída" }];
     case "webhook":
       return [
         { handle: "out", required: true, label: "saída" },
-        { handle: "error", required: false, label: "saída se falhar" }
+        { handle: "error", required: false, label: "saída se der erro" }
       ];
     case "polo":
       return [
@@ -176,6 +200,47 @@ export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boole
     default:
       return [];
   }
+};
+
+const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const FIELD_ACTIONS = ["set", "clear", "add", "append"];
+const KEY = /^[A-Za-z_][\w]{0,39}$/;
+const keyOf = (raw: unknown): string => String(raw || "").replace(/^var:/, "").trim();
+
+// what is wrong in a block "Requisição de API" (texts for the person who builds the flow)
+export const apiIssues = (d: any): string[] => {
+  const out: string[] = [];
+  const url = String(d.url || "").trim();
+  // the variables go only after the address of the server: the host is what the administrator approved
+  if (!/^https?:\/\/[^/{}\s?#]+([/?#]|$)/i.test(url)) out.push("informe o endereço (http ou https), com as variáveis só depois do domínio.");
+  if (d.method && !API_METHODS.includes(String(d.method).toUpperCase())) out.push("escolha um método válido.");
+  const headers = Array.isArray(d.headers) ? d.headers : [];
+  if (headers.length > 10) out.push("no máximo 10 cabeçalhos.");
+  if (headers.some((h: any) => h && String(h.name || "").trim() && !/^[A-Za-z0-9-]{1,60}$/.test(String(h.name).trim()))) out.push("o nome de um cabeçalho só pode ter letras, números e hífen.");
+  const body = String(d.body || "").trim();
+  if (body) {
+    try {
+      JSON.parse(body.replace(/\{\{\s*[\w.:]+\s*\}\}/g, "x"));
+    } catch (e) {
+      out.push("o corpo precisa ser um JSON válido (as variáveis vão entre aspas, como \"{{nome}}\").");
+    }
+  }
+  const map = Array.isArray(d.map) ? d.map : [];
+  if (map.length > 10) out.push("guarde no máximo 10 valores da resposta.");
+  if (map.some((m: any) => m && (String(m.path || "").trim() || keyOf(m.field)) && (!String(m.path || "").trim() || !KEY.test(keyOf(m.field)))))
+    out.push("cada valor guardado precisa do caminho na resposta e de um campo (letras, números e _).");
+  return out;
+};
+
+export const fieldOpIssues = (d: any): string[] => {
+  const ops = Array.isArray(d.ops) ? d.ops : [];
+  if (!ops.length) return ["adicione pelo menos uma alteração."];
+  if (ops.length > 10) return ["no máximo 10 alterações."];
+  const out: string[] = [];
+  if (ops.some((o: any) => !KEY.test(keyOf(o?.field)) || keyOf(o?.field).startsWith("__"))) out.push("escolha o campo de cada alteração (letras, números e _).");
+  if (ops.some((o: any) => !FIELD_ACTIONS.includes(String(o?.action || "set")))) out.push("escolha o que fazer em cada campo.");
+  if (ops.some((o: any) => o?.action === "add" && !/^-?\d+([.,]\d+)?$|\{\{/.test(String(o.value ?? "").trim()))) out.push("para somar, informe um número.");
+  return out;
 };
 
 export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: string } = {}): Issue[] => {
@@ -222,7 +287,8 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
       if (d.to === "queue" && !d.queueId) err(`${title}: escolha a fila.`, n.id);
       if (d.to === "user" && !d.userId) err(`${title}: escolha o atendente.`, n.id);
     }
-    if (n.type === "webhook" && !/^https?:\/\//i.test(String(d.url || ""))) err(`${title}: informe o endereço (http ou https).`, n.id);
+    if (n.type === "webhook") apiIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
+    if (n.type === "setfield") fieldOpIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
     if (n.type === "delay" && !(Number(d.minutes) > 0)) err(`${title}: informe quantos minutos esperar.`, n.id);
     if (n.type === "goto" && !byId.has(String(d.target || ""))) err(`${title}: escolha para qual bloco voltar.`, n.id);
     if (n.type === "random" && (d.branches || []).length < 2) err(`${title}: precisa de pelo menos 2 ramos.`, n.id);

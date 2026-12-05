@@ -56,7 +56,7 @@
   flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
   color: #9fd2ff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
 }
-.lg-foot { font-size: 12.5px; color: rgba(255,255,255,.55); }
+.lg-foot { margin-bottom: 0; font-size: 12.5px; color: rgba(255,255,255,.55); }
 
 /* ---- form side ---- */
 .lg-side { display: grid; place-items: center; padding: 32px 24px; }
@@ -102,7 +102,7 @@
 .lg-note { margin: 2px 0 0; text-align: center; font-size: 13px; color: #7a889b; }
 
 /* ---- dark theme ---- */
-:root[data-theme="dark"] .lg-root { background: #0d131c; }
+:root[data-theme="dark"] .lg-root { background: #0d131c; --ingressa-ink: #ffffff; }
 :root[data-theme="dark"] .lg-card-head h2 { color: #f1f5f9; }
 :root[data-theme="dark"] .lg-card-head p, :root[data-theme="dark"] .lg-note { color: #9aa7b8; }
 :root[data-theme="dark"] .lg-field > span:first-child { color: #cbd5e1; }
@@ -129,3 +129,5 @@
 }
 @media (max-width: 380px) { .lg-copy h1 { font-size: 21px; max-width: 64%; } .lg-mark { right: 10px; } }
 @media (prefers-reduced-motion: reduce) { .lg-glow, .lg-art, .lg-copy, .lg-card { animation: none; } .lg-submit svg { transition: none; } }
+
+.lg-by { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px 0 0; font-size: 12px; opacity: .85; }

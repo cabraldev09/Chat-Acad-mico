@@ -79,10 +79,11 @@ export const testBilletConnection = async (cfg: EfiConfig): Promise<void> => {
   }
 };
 
-// One-step boleto charge. `repass` routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
-// account by its "payee_code" (the Wallet ID, the only thing needed); whatever is not routed stays with the account that
-// owns the credentials. `feeMode` says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each
-// receiving account in proportion to what it gets (the default of Efí).
+// One-step boleto charge. Each repasse routes `percentage` (1% = 100, so 10000 = all of it) of the amount to another Efí
+// account by its "payee_code" (the Wallet ID, the only thing needed): the consultant and the polo (helpers/FeeSplit). Whatever is not
+// routed stays with the account that owns the credentials; the sum may not pass 100% and one account may not appear twice. `feeMode`
+// says who pays the Efí fee: 1 = only the account that issued the charge, 2 = each receiving account in proportion to what it gets
+// (the default of Efí).
 // Docs: https://dev.efipay.com.br/en/docs/api-cobrancas/split-de-pagamento/
 export const createBolix = async (
   cfg: EfiConfig,
@@ -95,15 +96,25 @@ export const createBolix = async (
     dueDate: string; // YYYY-MM-DD
     description: string;
     notificationUrl?: string;
-    repass?: { payeeCode: string; percentage: number; feeMode?: 1 | 2 } | null;
+    // the split of the enrollment fee (helpers/FeeSplit: the consultant, the polo and the platform): the receivers and who pays the Efí fee
+    repass?: { repasses: Array<{ payeeCode: string; percentage: number }>; feeMode?: 1 | 2 } | null;
+    // the same, flat (the monthly invoice of a client of the reseller, ESP-018); the shares never pass 10000 together
+    repasses?: Array<{ payeeCode: string; percentage: number }>;
+    feeMode?: 1 | 2;
+    // a company paying (the monthly invoice of a client of the reseller): name and CNPJ instead of a person's CPF
+    cnpj?: string | null;
   }
 ): Promise<BilletCharge> => {
   const item: any = { name: p.description.slice(0, 255), value: p.amountCents, amount: 1 };
-  if (p.repass) {
-    item.marketplace = {
-      mode: p.repass.feeMode === 1 ? 1 : 2,
-      repasses: [{ payee_code: p.repass.payeeCode, percentage: Math.min(10000, Math.max(1, Math.round(p.repass.percentage))) }]
-    };
+  const list = p.repasses && p.repasses.length ? p.repasses : p.repass && p.repass.repasses.length ? p.repass.repasses : [];
+  if (list.length) {
+    let left = 10000;
+    const repasses = list.map(r => {
+      const pct = Math.min(left, Math.max(1, Math.round(r.percentage)));
+      left -= pct;
+      return { payee_code: r.payeeCode, percentage: pct };
+    }).filter(r => r.percentage > 0);
+    item.marketplace = { mode: (p.feeMode || p.repass?.feeMode) === 1 ? 1 : 2, repasses };
   }
   const data = await request(cfg, {
     method: "POST",
@@ -115,16 +126,31 @@ export const createBolix = async (
         banking_billet: {
           expire_at: p.dueDate,
           message: p.description.slice(0, 80),
-          customer: {
-            name: p.name.slice(0, 255),
-            cpf: p.cpf,
-            ...(p.phone && p.phone.length >= 10 ? { phone_number: p.phone.slice(-11) } : {})
-          }
+          customer: p.cnpj
+            ? { juridical_person: { corporate_name: p.name.slice(0, 255), cnpj: p.cnpj } }
+            : {
+                name: p.name.slice(0, 255),
+                cpf: p.cpf,
+                ...(p.phone && p.phone.length >= 10 ? { phone_number: p.phone.slice(-11) } : {})
+              }
         }
       }
     }
   });
   return data.data || data;
+};
+
+// Segurança S-C3: Efí has no lookup of a Wallet ID (payee_code); it only accepts or refuses one in a charge. So the check creates a charge in
+// the two-step flow (POST /v1/charge: items only, no payment method, so no boleto is issued and nobody is charged) with a repass of 1% to the
+// code, and cancels it at once. A refusal comes as the usual error (efiStatus 4xx).
+export const checkPayeeCode = async (cfg: EfiConfig, payeeCode: string): Promise<void> => {
+  const data = await request(cfg, {
+    method: "POST",
+    url: "/v1/charge",
+    data: { items: [{ name: "Conferência do repasse da plataforma", value: 500, amount: 1, marketplace: { mode: 2, repasses: [{ payee_code: payeeCode, percentage: 100 }] } }] }
+  });
+  const id = (data?.data || data)?.charge_id;
+  if (id) await request(cfg, { method: "PUT", url: `/v1/charge/${id}/cancel` }).catch(err => logger.warn(`Efí: a cobrança de conferência ${id} não foi cancelada: ${err.message}`));
 };
 
 export const getBilletCharge = async (cfg: EfiConfig, chargeId: string): Promise<BilletCharge> => {

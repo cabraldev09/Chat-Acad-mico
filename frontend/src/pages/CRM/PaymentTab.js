@@ -37,7 +37,14 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 const brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const statusMap = { pending: ["Aguardando pagamento", "pending"], paid: ["Pago", "paid"], cancelled: ["Cancelada", "muted"], expired: ["Expirada", "muted"], scheduled: ["Agendada", "muted"] };
+const statusMap = { pending: ["Aguardando pagamento", "pending"], paid: ["Pago", "paid"], cancelled: ["Cancelada", "muted"], expired: ["Expirada", "muted"], scheduled: ["Agendada", "muted"], refunded: ["Estornada", "muted"] };
+// ESP-018: the fee of the platform on this charge (the reseller's), shown to the client: "Taxa da plataforma: 7,82% (R$ 11,73), pelo repasse da Efí"
+export const platformFeeText = (p) => {
+  if (!p || p.platformFeePct === null || p.platformFeePct === undefined || p.platformFeeAmount === null || p.platformFeeAmount === undefined) return null;
+  const pct = Number(p.platformFeePct).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  const how = p.platformFeeMode === "split" ? "pelo repasse da Efí" : "na fatura mensal da plataforma";
+  return `Taxa da plataforma: ${pct}% (${brl(p.platformFeeAmount)}), ${how}${p.status === "refunded" ? "; estornada, não é cobrada" : ""}`;
+};
 // a status this screen does not know (a new one on the server) must not take the screen down
 const statusOf = (status) => statusMap[status] || [String(status || "—"), "muted"];
 
@@ -133,6 +140,7 @@ const PaymentTab = ({ lead, acts = [], onChanged, onEditSummary }) => {
             <div style={{ flex: 1 }}>
               <div className={classes.title}>Taxa de matrícula paga</div>
               <div className={classes.hint}>{paid.paidAt ? format(parseISO(paid.paidAt), "dd/MM/yyyy 'às' HH:mm") : ""} · {paid.method === "bolix" ? "Boleto com Pix" : "Pix"} Efí{paid.endToEndId ? ` · ${paid.endToEndId.slice(0, 14)}…` : ""}</div>
+              {platformFeeText(paid) && <div className={classes.hint}>{platformFeeText(paid)}</div>}
             </div>
             <div className={classes.amount} style={{ color: "#15803d" }}>{brl(paid.paidAmount || paid.amount)}</div>
           </div>
@@ -247,7 +255,8 @@ const PaymentTab = ({ lead, acts = [], onChanged, onEditSummary }) => {
           <div className={classes.hint} style={{ fontWeight: 600, marginBottom: 4 }}>Histórico</div>
           {history_.map((p) => (
             <div key={p.id} className={classes.row}>
-              <span style={{ flex: 1 }}>{brl(p.amount)} · {format(parseISO(p.createdAt), "dd/MM HH:mm")}</span>
+              <span style={{ flex: 1 }}>{brl(p.amount)} · {format(parseISO(p.createdAt), "dd/MM HH:mm")}
+                {platformFeeText(p) && <span className={classes.hint} style={{ display: "block" }}>{platformFeeText(p)}</span>}</span>
               <span className={`${classes.status} ${classes[statusOf(p.status)[1]]}`}>{statusOf(p.status)[0]}</span>
             </div>
           ))}

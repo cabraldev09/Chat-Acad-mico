@@ -20,9 +20,15 @@ describe("marca da empresa (instalação nova e instalação atual)", () => {
     expect(container.innerHTML).not.toMatch(/cruzeiro/i);
   });
 
-  it("sem nome nenhum (nunca configurada): o nome do produto", () => {
-    withCompany({ configured: false }, <BrandLogo />);
-    expect(screen.getByText("Chat Acadêmico")).toBeTruthy();
+  it("sem nome nenhum (nunca configurada): a logo da plataforma, Ingressa", () => {
+    const { container } = withCompany({ configured: false }, <BrandLogo />);
+    expect(screen.getByRole("img", { name: "Ingressa" })).toBeTruthy();
+    expect(container.textContent).toBe("ingressa");
+  });
+
+  it("com o nome de produto como nome da empresa e sem logo: também a logo da plataforma", () => {
+    withCompany({ name: "Chat Acadêmico" }, <BrandLogo />);
+    expect(screen.getByRole("img", { name: "Ingressa" })).toBeTruthy();
   });
 
   it("logo enviado pelo administrador: a imagem do servidor, com o nome da empresa no alt", () => {
@@ -99,6 +105,6 @@ describe("tela de conversas sem conversa aberta", () => {
 
   it("sem nome (nunca configurada): o nome do produto", async () => {
     await mountTickets({ configured: false });
-    expect(screen.getByText("Chat Acadêmico")).toBeTruthy();
+    expect(screen.getByText("Plataforma Ingressa")).toBeTruthy();
   });
 });

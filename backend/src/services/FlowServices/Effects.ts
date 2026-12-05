@@ -68,6 +68,19 @@ const MAX_PER_HOUR = 40;
 // the answers that fill a field of the lead (the other ones stay only inside the flow)
 const LEAD_FIELDS = ["nome", "email", "cidade", "curso", "modalidade", "forma_ingresso", "semestre_transferencia", "prazo_decisao", "motivacao", "turno", "tipo_curso", "escolaridade", "primeira_graduacao"];
 
+// what the block "API" sends when its body is empty (the same as the old block "Webhook"): the ids and what the person answered
+export const defaultApiBody = (ticketId: number, contactId: number, flow: string, vars: Record<string, any>) => ({
+  ticketId,
+  contactId,
+  flow,
+  collected: Object.entries(vars).filter(([k]) => !k.startsWith("__")).reduce((o: Record<string, any>, [k, v]) => ({ ...o, [k]: v }), {})
+});
+
+// only the host goes to the log: a path or query can carry a key or a person's data
+const hostOf = (url: string): string => {
+  try { return new URL(url).host; } catch (e) { return "?"; }
+};
+
 const firstName = (n: string): string => String(n || "").trim().split(/\s+/)[0] || "";
 
 // what the AI is told when it has to open the conversation of a stage (nobody wrote yet)
@@ -482,14 +495,19 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       await UpdateTicketService({ ticketData: { status: "closed" }, ticketId: ticket.id });
     },
 
-    async webhook(url, vars) {
-      if (!(await isUrlSafe(url))) return false;
+    // the block "API": public addresses only, no redirects, 8 s and 100 KB at most; the headers (keys) never go to the log
+    async webhook(req, vars) {
+      if (!(await isUrlSafe(req.url))) return { ok: false, status: 0 };
+      const sendsBody = !["GET", "DELETE"].includes(req.method);
+      const body = req.body !== undefined ? req.body : sendsBody ? defaultApiBody(ticket.id, ticket.contactId, flowName, vars) : undefined;
       try {
-        await safeRequest({ url, method: "POST", data: { ticketId: ticket.id, contactId: ticket.contactId, flow: flowName, collected: Object.entries(vars).filter(([k]) => !k.startsWith("__")).reduce((o: Record<string, any>, [k, v]) => ({ ...o, [k]: v }), {}) }, timeout: 5000 });
-        return true;
+        const res = await safeRequest({ url: req.url, method: req.method as any, headers: req.headers, ...(body !== undefined ? { data: body } : {}), timeout: 8000, maxContentLength: 100000, maxBodyLength: 100000, validateStatus: () => true });
+        const ok = res.status >= 200 && res.status < 300;
+        if (!ok) logger.warn(`flow api ${req.method} ${hostOf(req.url)} answered ${res.status}`);
+        return { ok, status: res.status, data: res.data };
       } catch (err) {
-        logger.warn(`flow webhook failed: ${err.message}`);
-        return false;
+        logger.warn(`flow api ${req.method} ${hostOf(req.url)} failed: ${err.message}`);
+        return { ok: false, status: 0 };
       }
     },
 
@@ -673,7 +691,8 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
     },
     async handToAi() { actions.push("Passa a conversa para o agente de IA"); },
     async close() { actions.push("Finaliza a conversa"); },
-    async webhook(url) { actions.push(`Chama o webhook ${url}`); return true; },
+    // nothing leaves the simulator: the request is shown and the answer is taken as a success with no data
+    async webhook(req) { actions.push(`Chamaria ${req.method} ${req.url}`); return { ok: true, status: 200, data: {} }; },
     who() { return { name, first: firstName(name) }; },
     async commercial(node, vars) {
       const world = worldOf(vars);

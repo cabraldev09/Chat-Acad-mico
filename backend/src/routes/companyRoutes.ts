@@ -24,6 +24,7 @@ r.delete("/company/logo", isAuth, isSystemAdmin, Company.deleteLogo);
 // the setup assistant (the administrator) and the invites of the team (the administration, and the coordination into its own polos)
 const invites = rateLimit({ windowMs: 60 * 60 * 1000, max: 200, key: req => `invite:${(req as any).user?.id || req.ip}` });
 r.get("/setup/status", isAuth, isSystemAdmin, Setup.status);
+r.get("/invites", isAuth, isAdmin, Setup.options);
 r.post("/invites", isAuth, isAdmin, invites, Setup.invite);
 r.post("/invites/:userId/resend", isAuth, isAdmin, invites, Setup.resend);
 

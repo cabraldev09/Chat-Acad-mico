@@ -3,7 +3,7 @@ import { Lightbulb, MessageCircle, Palette } from "lucide-react";
 
 import { CopyButton } from "./shared";
 import ArtMaker from "./ArtMaker";
-import { IDEAS, MESSAGES, courseOfDay, fill } from "./promoContent";
+import { IDEAS, MESSAGES, courseOfDay, fill, hashtagOf } from "./promoContent";
 import { brandName, useCompany } from "../../context/Company/CompanyContext";
 
 const whatsapp = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -16,7 +16,7 @@ const DailyIdea = ({ nome, link, courses, onMakeArt }) => {
   const [picked, setPicked] = useState(today);
   const idea = IDEAS[picked];
   const curso = idea.needsCourse ? courseOfDay(courses, new Date()) : "";
-  const text = fill(idea.needsCourse && !curso ? idea.fallback : idea.text, { nome, link, curso, instituicao: brandName(company) });
+  const text = fill(idea.needsCourse && !curso ? idea.fallback : idea.text, { nome, link, curso, instituicao: brandName(company), hashtag: hashtagOf(company.name) });
   return (
     <section className="ca-idea" aria-label="Ideia para divulgar hoje">
       <div className="ca-idea-head">
@@ -48,7 +48,7 @@ export const Messages = ({ nome, link, courses }) => {
   const [key, setKey] = useState(MESSAGES[0].key);
   const [curso, setCurso] = useState("");
   const msg = MESSAGES.find((m) => m.key === key) || MESSAGES[0];
-  const text = useMemo(() => fill(msg.text, { nome, link, curso, instituicao: brandName(company) }), [msg, nome, link, curso, company]);
+  const text = useMemo(() => fill(msg.text, { nome, link, curso, instituicao: brandName(company), hashtag: hashtagOf(company.name) }), [msg, nome, link, curso, company]);
   return (
     <div className="ca-box">
       <h3>Mensagens prontas</h3>

@@ -135,3 +135,33 @@ export const pendingInvites = async (): Promise<number[]> => {
   return [...new Set(rows.map(r => r.userId))];
 };
 
+// The screen Usuários (administration and coordination): the roles and the polos the person may invite into, and who still has an open
+// invite (to resend it), cut like the invite itself: the coordination sees only people of its own polos who are not of the management.
+// No link and no personal data here: the list gives the ids (the screen already shows the people) and when each invite ends.
+export interface InviteOptions { roles: string[]; polos: Array<{ id: number; name: string }>; mailReady: boolean; pending: Array<{ userId: number; expiresAt: Date; expired: boolean }> }
+export const inviteOptions = async (by: any): Promise<InviteOptions> => {
+  const who = caller(by);
+  if (who.role !== "admin" && who.role !== "coordenacao") throw new AppError("ERR_NO_PERMISSION", 403);
+  const roles = INVITE_ROLES.filter(r => who.role === "admin" || (r !== "admin" && r !== "coordenacao"));
+  const own = who.role === "admin" ? null : await poloIdsOf(who.id);
+  const polos = (await Polo.findAll({ where: own ? { id: own } : {}, attributes: ["id", "name"], order: [["name", "ASC"]] } as any)).map(p => ({ id: p.id, name: p.name }));
+  const { default: PasswordReset } = await import("../../models/PasswordReset");
+  const pending: InviteOptions["pending"] = [];
+  for (const userId of await pendingInvites()) {
+    // eslint-disable-next-line no-await-in-loop
+    const user = await User.findByPk(userId, { attributes: ["id", "role", "profile", "lastSeenAt"] });
+    // eslint-disable-next-line no-await-in-loop
+    if (!user || user.lastSeenAt || !(await inviteIsPending(userId))) continue;
+    if (own) {
+      const role = roleOf(user);
+      if (role === "admin" || role === "coordenacao") continue;
+      // eslint-disable-next-line no-await-in-loop
+      if (!(await poloIdsOf(userId)).some(p => own.includes(p))) continue;
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const last = await PasswordReset.findOne({ where: { userId, purpose: "invite", usedAt: null } as any, order: [["id", "DESC"]], attributes: ["expiresAt"] });
+    if (!last) continue;
+    pending.push({ userId, expiresAt: last.expiresAt, expired: new Date(last.expiresAt).getTime() < Date.now() });
+  }
+  return { roles, polos, mailReady: await mailConfigured().catch(() => false), pending };
+};

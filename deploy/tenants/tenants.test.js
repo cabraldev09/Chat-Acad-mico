@@ -22,7 +22,8 @@ case "$1" in
       *.Image*) echo "sha256:abc" ;;
     esac
     exit 0 ;;
-  exec) cat > "$FAKE_DIR/last-stdin"; exit 0 ;;
+  exec) if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"; else cat > "$FAKE_DIR/last-stdin"; fi; exit 0 ;;
+  run) if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; fi; exit 0 ;;
   compose)
     # what the shell hands to compose (it would win over the client's compose.env)
     echo "compose-shell-env GIT_SHA=\${GIT_SHA:-} TENANT_IMAGE=\${TENANT_IMAGE:-}" >> "$FAKE_LOG"
@@ -49,11 +50,11 @@ const setup = () => {
   // the lock of processar-pedidos.sh (util-linux; not on every machine that runs these tests): one run at a time here anyway
   fs.writeFileSync(path.join(bin, "flock"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
   fs.mkdirSync(tenants);
-  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\n");
+  fs.writeFileSync(path.join(tenants, "config.env"), "BASE_DOMAIN=clientes.teste.local\nAPP_URL_TEMPLATE=https://{cliente}.app.teste.local\nTENANT_MEM=900m\nPLATFORM_PAYEE_CODE=DONOWALLET01\n");
   // the server's memory (server_mem_pct): 50% in use unless a test says otherwise; never the real machine's
   const meminfo = path.join(fake, "meminfo");
   fs.writeFileSync(meminfo, "MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    8000000 kB\n");
-  const env = { ...process.env, MEMINFO_FILE: meminfo, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
+  const env = { ...process.env, BACKUP_ROOT: path.join(root, "clientes-backups"), MEMINFO_FILE: meminfo, PATH: `${bin}:${process.env.PATH}`, CHAT_ROOT: chat, TENANTS_ROOT: tenants, FAKE_LOG: path.join(fake, "log"), FAKE_DIR: fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
   const sh = (script, args = [], extra = {}) => spawnSync("bash", [path.join(HERE, script), ...args], { env: { ...env, ...extra }, encoding: "utf8" });
   const dockerLog = () => (fs.existsSync(env.FAKE_LOG) ? fs.readFileSync(env.FAKE_LOG, "utf8") : "");
   return { root, tenants, fake, meminfo, sh, dockerLog };
@@ -90,7 +91,7 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   assert.strictEqual(mode(envFile), "600");
   assert.strictEqual(mode(path.join(t.tenants, ".db.env")), "600");
   const env = fs.readFileSync(envFile, "utf8");
-  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo"]) {
+  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo", "PLATFORM_FEE_PCT=7.82", "PLATFORM_PAYEE_CODE=DONOWALLET01"]) {
     assert.ok(env.includes(`${line}\n`), `faltou ${line}`);
   }
   assert.ok(!/ADMIN_PASSWORD/.test(env), "o administrador não veio por convite");
@@ -296,3 +297,47 @@ test("S-R1: o cron dos pedidos não escreve o resultado por um link nem executa 
   assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-sul/estado"), "utf8").trim(), "ativo", "executou um pedido que era link");
   assert.ok(fs.existsSync(fake), "apagou o arquivo de fora");
 });
+
+// ESP-019 C3 (Segurança S-R6): each client's backups are encrypted with a key of its own (not the operation's), kept by root outside the
+// client's .env, never printed; with BACKUP_RCLONE_REMOTE they also go to the client's own folder outside the server
+test("C3: cada cliente nasce com a própria senha de backup; o backup sai com ela e vai para a pasta dele fora do servidor", () => {
+  const t = setup();
+  const remote = path.join(t.root, "fora-do-servidor");
+  fs.mkdirSync(path.join(t.root, "chat/deploy/vps"), { recursive: true });
+  const key = path.join(t.root, "recuperacao.key"), pub = path.join(t.root, "recuperacao.pub");
+  spawnSync("openssl", ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", key]);
+  spawnSync("openssl", ["pkey", "-in", key, "-pubout", "-out", pub]);
+  fs.writeFileSync(path.join(t.root, "chat/deploy/vps/.env"), `BACKUP_PASSPHRASE=chave-da-operacao\nBACKUP_RCLONE_REMOTE=${remote}\nBACKUP_RECOVERY_PUBKEY=${pub}\n`);
+  const outs = [];
+  for (const c of ["escola-a", "escola-b"]) { const r = t.sh("novo-cliente.sh", [c, "--email", "a@b.com"]); assert.strictEqual(r.status, 0, r.stderr); outs.push(r.stdout + r.stderr); }
+  const keyFile = s => path.join(t.tenants, s, "backup.env");
+  const keyOf = s => fs.readFileSync(keyFile(s), "utf8").match(/^BACKUP_PASSPHRASE=([0-9a-f]{64})$/m)[1];
+  const [ka, kb] = [keyOf("escola-a"), keyOf("escola-b")];
+  assert.notStrictEqual(ka, kb);
+  assert.strictEqual(mode(keyFile("escola-a")), "600");
+  assert.ok(!fs.readFileSync(path.join(t.tenants, "escola-a/.env"), "utf8").includes(ka), "a senha de backup foi para o .env do contêiner");
+  const again = t.sh("novo-cliente.sh", ["escola-a"]);
+  assert.strictEqual(keyOf("escola-a"), ka, "rodar de novo trocou a senha (os backups antigos não abririam mais)");
+  const b = t.sh("backup-cliente.sh", ["escola-a"]);
+  outs.push(again.stdout + again.stderr, b.stdout + b.stderr, t.dockerLog());
+  const hasRclone = spawnSync("sh", ["-c", "command -v rclone"]).status === 0;
+  assert.strictEqual(b.status, hasRclone ? 0 : 1, b.stderr + b.stdout);
+  const dir = path.join(t.root, "clientes-backups", "escola-a");
+  const dump = fs.readdirSync(dir).find(f => /^banco-.*\.dump\.enc$/.test(f));
+  assert.ok(dump, `sem dump cifrado: ${fs.readdirSync(dir)}`);
+  const open = key => spawnSync("openssl", ["enc", "-d", "-aes-256-cbc", "-pbkdf2", "-pass", "env:K", "-in", path.join(dir, dump)], { env: { ...process.env, K: key }, encoding: "utf8" });
+  assert.match(open(ka).stdout, /DUMP-DO-BANCO.*cli_escola_a/);
+  // a wrong key fails, or (about 1 time in 256 with AES-CBC) passes the padding check and gives garbage: either way it must not read the dump
+  const reads = k => { const r = open(k); return r.status === 0 && /DUMP-DO-BANCO/.test(r.stdout || ""); };
+  assert.ok(!reads("chave-da-operacao"), "a senha da operação abriu o backup do cliente");
+  assert.ok(!reads(kb), "a senha de B abriu o backup de A");
+  if (hasRclone) {
+    const sent = fs.readdirSync(path.join(remote, "clientes/escola-a/backups"));
+    assert.ok(sent.includes(dump) && sent.some(f => /^dados-.*\.tar\.gz\.enc$/.test(f)), `cópia externa: ${sent}`);
+    assert.ok(!fs.existsSync(path.join(remote, "clientes/escola-b")), "o backup de A foi para a pasta de B");
+    const escrow = spawnSync("openssl", ["pkeyutl", "-decrypt", "-inkey", key, "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256", "-in", path.join(remote, "clientes/escola-a/chave-de-backup.rsa")], { encoding: "utf8" });
+    assert.strictEqual(escrow.stdout, ka, "a senha de A não está fora do servidor (só a chave privada do dono a abre)");
+  }
+  for (const k of [ka, kb]) assert.ok(!outs.join("\n").includes(k), "uma senha de backup apareceu na saída");
+});
+

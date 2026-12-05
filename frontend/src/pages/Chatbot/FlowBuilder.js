@@ -14,6 +14,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import Inspector from "./Inspector";
 import Simulator from "./Simulator";
+import Runs from "./Runs";
 import { BLOCKS, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
@@ -398,10 +399,11 @@ const Builder = () => {
           </ReactFlow>
         </div>
         {sideVisible && <div className={classes.side}>
-          <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="fullWidth" indicatorColor="primary" textColor="primary">
+          <Tabs value={tab} onChange={(e, v) => { if (tab === 3) setPath([]); setTab(v); }} variant="fullWidth" indicatorColor="primary" textColor="primary">
             <Tab className={classes.tab} label="Bloco" />
             <Tab className={classes.tab} label={errors.length ? `Problemas (${issues.length})` : issues.length ? `Avisos (${issues.length})` : "Problemas"} />
             <Tab className={classes.tab} label="Testar" />
+            <Tab className={classes.tab} label="Execuções" />
           </Tabs>
           <div className={classes.sideBody}>
             {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={lists} nodes={nodes} flowId={id} kind={kind} />}
@@ -415,6 +417,7 @@ const Builder = () => {
                 </div>
               ))
             )}
+            {tab === 3 && <Runs flowId={id} onFocus={(nid) => { setPath([nid]); const n = nodes.find((x) => x.id === nid); if (n && rf) rf.setCenter(n.position.x + 125, n.position.y + 60, { zoom: 1, duration: 300 }); }} />}
             {tab === 2 && <Simulator flowId={id} kind={kind} getGraph={graphNow} onPath={setPath} onClose={() => { setTab(0); setPath([]); }} />}
           </div>
         </div>}

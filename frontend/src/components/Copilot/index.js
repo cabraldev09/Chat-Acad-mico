@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Button, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, LinearProgress, makeStyles } from "@material-ui/core";
+import { Button, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, LinearProgress, makeStyles, useTheme } from "@material-ui/core";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Route, Sparkles, Send, Settings2, Workflow, X, FileText, GraduationCap, UserPlus } from "lucide-react";
 import { toast } from "react-toastify";
 import api from "../../services/api";
@@ -7,29 +7,25 @@ import toastError from "../../errors/toastError";
 import EnrollDialog from "../../pages/CRM/EnrollDialog";
 const ProposalStudio = lazy(() => import("../../pages/CRM/ProposalStudio"));
 import CopilotSettings from "./Settings";
-import { wa } from "../chat/chatTheme";
 
-// the same accent as the conversation bar above it (chat/chatTheme), so the two rows read as one header
-const useStyles = makeStyles(theme => { const A = wa(theme).accent; const AT = wa(theme).chipOnText; return {
-  root: { flex: "none", minWidth: 0, position: "relative", zIndex: 5, color: theme.palette.text.primary, background: theme.palette.background.paper },
-  header: { display: "flex", alignItems: "center", gap: 8, padding: "3px 8px 3px 12px", minHeight: 36, flexWrap: "wrap", [theme.breakpoints.down("xs")]: { flexWrap: "nowrap", gap: 4, padding: "2px 6px 2px 10px" }, background: "var(--surface-2, #f8fafc)" },
-  // the progress to the enrollment is the bottom edge of the row: one thin line, no extra border
-  progress: { height: 2, backgroundColor: "var(--line, #e2e8f0)", "& .MuiLinearProgress-bar": { backgroundColor: A } },
-  // on the phone the row keeps only what matters: the step, the count and the suggestion
-  hideXs: { [theme.breakpoints.down("xs")]: { display: "none !important" } },
-  showXs: { display: "none", [theme.breakpoints.down("xs")]: { display: "block" } },
-  emblem: { display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, flexShrink: 0, color: AT, background: `${A}1a`, [theme.breakpoints.down("xs")]: { display: "none" } },
+const useStyles = makeStyles(theme => { const accent = theme.palette.primary.main; return ({
+  root: { flex: "none", minWidth: 0, position: "relative", zIndex: 5, color: theme.palette.text.primary, background: theme.palette.background.paper, borderBottom: "2px solid var(--line-strong, #cbd5e1)" },
+  header: { display: "flex", alignItems: "center", gap: 8, padding: "5px 12px", minHeight: 44, flexWrap: "nowrap", [theme.breakpoints.down("xs")]: { padding: "5px 8px" }, background: "var(--surface-2, #f8fafc)", borderBottom: "1px solid var(--line, #e2e8f0)" },
+  emblem: { display: "grid", placeItems: "center", width: 26, height: 26, borderRadius: 8, flexShrink: 0, color: accent, background: `${accent}1a`, [theme.breakpoints.down("xs")]: { display: "none" } },
   title: { fontSize: 14, fontWeight: 700, lineHeight: 1.4 },
   muted: { fontSize: 12.5, color: "var(--text-2, #475569)", lineHeight: 1.5 },
   body: { fontSize: 13.5, lineHeight: 1.55, color: "var(--text-1, #0f172a)" },
   body2: { fontSize: 13, lineHeight: 1.5, color: "var(--text-1, #0f172a)", opacity: 0.85 },
   note: { display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", marginBottom: 10, borderRadius: 10, fontSize: 13, color: "var(--text-1, #0f172a)", background: "rgba(217,119,6,.10)", border: "1px solid rgba(217,119,6,.35)" },
-  link: { textTransform: "none", fontSize: 12.5, fontWeight: 600, color: AT, padding: "2px 6px", minHeight: 0 },
+  link: { textTransform: "none", fontSize: 12.5, fontWeight: 600, color: accent, padding: "2px 6px", minHeight: 0 },
   badge: { display: "inline-flex", whiteSpace: "nowrap", borderRadius: 20, padding: "2px 9px", fontSize: 11, fontWeight: 700, background: "var(--surface, #fff)", color: "var(--text-1, #0f172a)", border: "1px solid var(--line-strong, #cbd5e1)" },
-  primary: { background: A, color: "#fff", borderRadius: 999, textTransform: "none", fontWeight: 600, boxShadow: "none", minHeight: 30, "&:hover": { background: A, filter: "brightness(1.08)", boxShadow: "none" },
-    [theme.breakpoints.down("xs")]: { minWidth: 32, width: 32, height: 32, padding: 0, "& .MuiButton-startIcon": { margin: 0 } } },
+  primary: { background: accent, color: "#fff", borderRadius: 9, textTransform: "none", fontWeight: 600, boxShadow: "none", "&:hover": { background: accent, filter: "brightness(.92)", boxShadow: "none" },
+    [theme.breakpoints.down("xs")]: { minWidth: 32, width: 32, height: 32, padding: 0, borderRadius: 999, "& .MuiButton-startIcon": { margin: 0 } } },
   button: { textTransform: "none", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "var(--text-1, #0f172a)", border: "1px solid var(--line-strong, #cbd5e1)", background: "var(--surface, #fff)", padding: "3px 10px", "&:hover": { background: "var(--surface-2, #f1f5f9)" } },
   wide: { [theme.breakpoints.down("xs")]: { display: "none !important" } },
+  // on the phone the row keeps the step, the count and the suggestion; the gear moves into the open panel
+  hideXs: { [theme.breakpoints.down("xs")]: { display: "none !important" } },
+  showXs: { display: "none", [theme.breakpoints.down("xs")]: { display: "block" } },
   line: { fontSize: 13, lineHeight: 1.4, color: "var(--text-2, #475569)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   // open, the copilot floats over the conversation (the messages never move): a panel on the right; on the phone a sheet from the bottom
   content: {
@@ -43,12 +39,12 @@ const useStyles = makeStyles(theme => { const A = wa(theme).accent; const AT = w
   stepRow: { display: "flex", alignItems: "center", gap: 10, minHeight: 32 },
   stepLabel: { flex: 1, minWidth: 0, fontSize: 13, color: "var(--text-1, #0f172a)" },
   stepMore: { display: "grid", gap: 8, justifyItems: "start", padding: "4px 0 2px 38px" },
-  selected: { background: `${A}14`, borderColor: `${A}59`, "& $stepButton": { fontWeight: 700 } },
-  dot: { width: 28, height: 28, borderRadius: "50%", border: "1px solid var(--line-strong, #cbd5e1)", flexShrink: 0, display: "grid", placeItems: "center", fontSize: 11, background: "var(--surface, #fff)", color: "var(--text-2, #475569)", cursor: "pointer", font: "inherit", padding: 0, "&:disabled": { cursor: "default" }, "&:focus-visible": { outline: `2px solid ${A}`, outlineOffset: 2 } },
-  done: { color: AT, background: `${A}1f`, borderColor: "transparent" },
-  current: { color: "#fff", background: A, borderColor: A },
-  lineButton: { flex: "1 1 160px", minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "4px 2px", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-2, #475569)", textAlign: "left", "& b": { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, "&:focus-visible": { outline: `2px solid ${A}`, borderRadius: 6 } },
-  count: { flex: "none", fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 999, background: `${A}1a`, color: AT },
+  selected: { background: `${accent}14`, borderColor: `${accent}59`, "& $stepButton": { fontWeight: 700 } },
+  dot: { width: 28, height: 28, borderRadius: "50%", border: "1px solid var(--line-strong, #cbd5e1)", flexShrink: 0, display: "grid", placeItems: "center", fontSize: 11, background: "var(--surface, #fff)", color: "var(--text-2, #475569)", cursor: "pointer", font: "inherit", padding: 0, "&:disabled": { cursor: "default" }, "&:focus-visible": { outline: `2px solid ${accent}`, outlineOffset: 2 } },
+  done: { color: accent, background: `${accent}1f`, borderColor: "transparent" },
+  current: { color: "#fff", background: accent, borderColor: accent },
+  lineButton: { flex: "1 1 160px", minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "4px 2px", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-2, #475569)", textAlign: "left", "& b": { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, "&:focus-visible": { outline: `2px solid ${accent}`, borderRadius: 6 } },
+  count: { flex: "none", fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 999, background: `${accent}1a`, color: accent },
   error: { padding: "10px 16px", fontSize: 12, display: "flex", gap: 12, alignItems: "center" },
   // why the AI cannot suggest now (no key, limit reached, turned off): visible under the button, not only in a tooltip
   aiNote: { padding: "4px 12px", fontSize: 12, lineHeight: 1.4, textAlign: "right", color: theme.palette.type === "dark" ? "#fcd34d" : "#92400e", background: "var(--surface-2, #f8fafc)", borderBottom: "1px solid var(--line, #e2e8f0)", overflowWrap: "anywhere" },
@@ -60,7 +56,7 @@ const useStyles = makeStyles(theme => { const A = wa(theme).accent; const AT = w
   nav: { display: "flex", alignItems: "center", gap: 6 },
   navTitle: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: "var(--text-1, #0f172a)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   group: { fontSize: 11, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2, #475569)", padding: "8px 8px 2px" },
-  stepButton: { flex: 1, minWidth: 0, textAlign: "left", border: 0, background: "transparent", padding: "4px 0", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-1, #0f172a)", "&:focus-visible": { outline: `2px solid ${A}`, borderRadius: 6 } },
+  stepButton: { flex: 1, minWidth: 0, textAlign: "left", border: 0, background: "transparent", padding: "4px 0", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-1, #0f172a)", "&:focus-visible": { outline: `2px solid ${accent}`, borderRadius: 6 } },
   ready: { whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.5, color: "var(--text-1, #0f172a)", padding: "8px 10px", borderRadius: 8, background: "var(--surface, #fff)", border: "1px solid var(--line, #e2e8f0)", width: "100%", boxSizing: "border-box" },
   // "Is this person a lead?": a compact card in the flow of the page (never over the messages or the bar above), wrapping on the phone
   ask: {
@@ -75,8 +71,12 @@ const useStyles = makeStyles(theme => { const A = wa(theme).accent; const AT = w
     [theme.breakpoints.down("xs")]: { flex: "1 1 auto", "& b": { fontSize: 12.5, lineHeight: 1.25 }, "& span": { display: "none" } }
   },
   askActions: { display: "flex", gap: 8, flex: "none", [theme.breakpoints.down("xs")]: { gap: 6, "& > *": { padding: "0 10px" } } },
-  askButton: { height: 32, borderRadius: 8, textTransform: "none", fontWeight: 600, fontSize: 13, padding: "0 14px", boxShadow: "none", "&:hover": { boxShadow: "none" } }
-}; });
+  askButton: { height: 32, borderRadius: 8, textTransform: "none", fontWeight: 600, fontSize: 13, padding: "0 14px", boxShadow: "none", "&:hover": { boxShadow: "none" } },
+  // one line: the current step as a pill with the progress inside it, the next step beside it and the button at the end
+  pill: { flex: "0 1 auto", minWidth: 0, display: "inline-flex", alignItems: "center", gap: 8, border: `1px solid ${accent}55`, borderRadius: 999, padding: "4px 10px 4px 12px", cursor: "pointer", font: "inherit", fontSize: 13, color: "var(--text-1, #0f172a)", maxWidth: "100%",
+    background: `linear-gradient(90deg, ${accent}2b var(--p, 0%), transparent var(--p, 0%))`, "& b": { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, "&:hover": { borderColor: accent }, "&:focus-visible": { outline: `2px solid ${accent}`, outlineOffset: 2 } },
+  next: { flex: "1 1 0", minWidth: 0, display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--text-2, #475569)", "& span": { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }, "& b": { color: "var(--text-1, #0f172a)", flex: "none" }, [theme.breakpoints.down("xs")]: { display: "none" } }
+}); });
 
 export default function Copilot({ ticket }) {
   // A separate instance per ticket prevents a late request from showing another contact's suggestion.
@@ -84,6 +84,8 @@ export default function Copilot({ ticket }) {
 }
 function Panel({ ticket }) {
   const c = useStyles();
+  const theme = useTheme();
+  const accentOf = theme.palette.primary.main;
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   // the conversation comes first: the list of steps starts closed and remembers the choice of the person (this browser)
@@ -196,21 +198,17 @@ function Panel({ ticket }) {
   return <section className={c.root} aria-label="Copiloto do consultor" ref={rootRef}>
     <div className={c.header}>
       <div className={c.emblem} style={{ position: "relative" }} aria-hidden="true"><Route size={15} /><Sparkles size={10} className={c.emblemStar} /></div>
-      <button type="button" className={c.lineButton} onClick={() => { setViewKey(null); setOpen(v => !v); }} aria-expanded={open} title="Ver as etapas">
-        <b style={{ color: "var(--text-1, #0f172a)" }}>{current ? current.label : "Processo concluído"}</b>
+      <button type="button" className={c.pill} style={{ "--p": `${required.length ? Math.round(completed / required.length * 100) : 0}%` }} onClick={() => { setViewKey(null); setOpen(v => !v); }} aria-expanded={open} title="Ver as etapas">
+        <b>{current ? current.label : "Processo concluído"}</b>
         <span className={c.count}>{completed}/{required.length}</span>
         {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
+      <div className={c.next} title={nextStep || ""}>{nextStep && <><Sparkles size={13} aria-hidden="true" style={{ color: accentOf, flex: "none" }} /><b>Próximo passo:</b><span>{nextStep}</span><IconButton size="small" aria-label="Fechar o próximo passo" onClick={() => setNextStep(null)}><X size={13} /></IconButton></>}</div>
       {data.canManage && <IconButton size="small" className={c.hideXs} title="Editar o processo da equipe" aria-label="Editar processo" onClick={() => setEditor(true)}><Settings2 size={17} /></IconButton>}
       <Button variant="contained" size="small" className={c.primary} disabled={busy} title={suggestHint} aria-label={suggestLabel} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <Workflow size={14} />} onClick={suggest}><span className={c.wide}>{busy ? "Aguarde…" : suggestLabel}</span></Button>
     </div>
     {data.aiNote && <div className={c.aiNote} role="status">{data.aiNote}</div>}
-    <LinearProgress variant="determinate" className={c.progress} value={required.length ? completed / required.length * 100 : 0} aria-label="Progresso até a matrícula" />
-    {nextStep && <div className={c.nextStep} role="status">
-      <Sparkles size={14} aria-hidden="true" style={{ color: "#00a884", flex: "none" }} />
-      <span><b>Próximo passo:</b> {nextStep}</span>
-      <IconButton size="small" aria-label="Fechar o próximo passo" onClick={() => setNextStep(null)}><X size={14} /></IconButton>
-    </div>}
+    <LinearProgress variant="determinate" value={required.length ? completed / required.length * 100 : 0} style={{ height: 2 }} aria-label="Progresso até a matrícula" />
     {/* a conversation with nobody in the CRM yet (copied from the phone, or a contact just saved): the person says what it is, in one tap,
         instead of eleven steps that depend on a lead. The reading of the copied conversations also decides it by itself. */}
     {!data.hasLead && <div className={c.ask} role="status">

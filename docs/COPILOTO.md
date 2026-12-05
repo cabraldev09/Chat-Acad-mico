@@ -41,14 +41,15 @@ Para desligar apenas o consumo de IA, desative as sugestões. O roteiro e seus t
 - Rotas: `POST/GET /tickets/:id/copilot/brief`.
 
 ## Sugestão de resposta
-- Usa as últimas 20 mensagens e o resumo do cliente, quando houver.
-- Variações: Outra versão, Mais curta, Mais formal, Mais calorosa. Cada uma conta no limite.
+- Usa as últimas 40 mensagens e o resumo do cliente, quando houver. O nome do cliente e os dados pessoais são trocados por marcadores antes de ir para a IA.
+- A tela não oferece variações da sugestão (a rota ainda aceita `mode`: regenerar, mais_curta, mais_formal, mais_calorosa).
+- **Jeito de escrever de cada consultor** (`CopilotServices/StyleExamples.ts`): a IA recebe até 6 mensagens curtas que o próprio consultor enviou nos últimos 120 dias (as de conversas que viraram matrícula vêm primeiro), só como exemplo de estilo. Entram só mensagens de 25 a 280 caracteres sem valor, link, data ou número; nomes e dados pessoais viram marcadores. Nada é guardado: é lido na hora do pedido. O gestor desliga em Configurações > Copiloto > "Aprender com as mensagens de cada consultor" (ligado por padrão).
 - Mostra "Baseado em:" com os títulos da base de conhecimento usados.
 - **Não há envio de um clique para texto da IA.** "Usar e editar" coloca o texto na caixa de mensagem, e o consultor revisa e envia. O "Enviar" direto continua só para o texto pronto do gestor.
 - **Medição:**
   - a sugestão levada para a caixa fica marcada como "taken";
   - a próxima mensagem do consultor na conversa, em até 15 minutos, marca a sugestão como `used` (90% ou mais das palavras), `edited` (30% ou mais) ou `discarded`.
-- 👍 / 👎 em sugestões e resumos. No 👎, um motivo opcional.
+- A rota de opinião (👍 / 👎) existe, mas a tela atual não mostra esses botões.
 - Configurações → Copiloto → **Uso pela equipe**: sugestões, resumos, taxa de "enviada como veio" e de "editada", e os 👍/👎 por consultor (`GET /copilot/usage`).
 - O custo aparece em Agentes de IA, nas chamadas do tipo `copilot`. Essas chamadas não contam como "conversas atendidas" pelo agente.
 
