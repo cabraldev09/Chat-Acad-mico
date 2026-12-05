@@ -43,9 +43,9 @@ describe("página pública de vendas (/site)", () => {
     expect(card.querySelector(".sl-big-more").hidden).toBe(true);
   });
 
-  it("a órbita é decoração e o título diz o que ela mostra", () => {
+  it("a linha dos canais é decoração e o título diz o que ela mostra", () => {
     const { container } = page();
-    expect(container.querySelector(".sl-orbit-stage").getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector(".sl-orbit-mini").getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
   });
 
@@ -61,7 +61,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "caixa", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "analises", "recursos", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
