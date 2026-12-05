@@ -103,8 +103,17 @@ Antes de trocar de hospedagem ou de banco:
 2. Guarde o arquivo em lugar seguro.
 3. O passo a passo completo da troca de servidor (banco, arquivos, variáveis e o `JWT_SECRET`) está em `docs/MIGRACAO.md`.
 
+## Depois da implantação: Comece aqui
+
+Administração e coordenação têm, no topo do menu lateral, a entrada **Comece aqui** (`/comece-aqui`). É a trilha da operação, em quatro
+fases: preparar a instituição (empresa, polos, cursos, proposta), montar a equipe (usuários, etapas do funil), ligar os canais (conexão,
+agente de IA, fluxo) e os primeiros resultados (lead, campanha, matrícula). Cada passo marca sozinho quando os dados existem
+(`GET /system/getting-started`, só contagens) e o botão leva ao lugar de fazer. A entrada mostra quantos obrigatórios faltam, sai do menu
+quando tudo está feito e pode ser escondida por cada pessoa (preferência `gettingStartedHidden`).
+
 ## Checklist final
 
+- [ ] Comece aqui com todos os passos obrigatórios feitos.
 - [ ] Prontidão do sistema toda verde.
 - [ ] Chave de IA salva e teto de gasto definido.
 - [ ] Número oficial conectado e modelos aprovados.

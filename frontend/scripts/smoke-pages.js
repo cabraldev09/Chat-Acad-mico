@@ -85,7 +85,7 @@ const ROUTES = [
   "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas",
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
   "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",
-  "/configuracoes", "/crm/retencao",
+  "/configuracoes", "/comece-aqui", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos",
 ];
 const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];

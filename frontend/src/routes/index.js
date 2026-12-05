@@ -41,6 +41,7 @@ const PortalActivate = lazy(() => import("../pages/Portal").then((m) => ({ defau
 const NotFound = lazy(() => import("../pages/NotFound/"));
 const Tickets = lazy(() => import("../pages/Tickets/"));
 const Setup = lazy(() => import("../pages/Setup"));
+const GettingStarted = lazy(() => import("../pages/GettingStarted"));
 const Connections = lazy(() => import("../pages/Connections/"));
 const Onboarding = lazy(() => import("../pages/Onboarding"));
 const Tutoria = lazy(() => import("../pages/Tutoria"));
@@ -174,6 +175,7 @@ const Routes = () => {
                 {/* the conversations are the home of the system */}
                 <Route exact path="/" component={Home} isPrivate />
                 <Route exact path="/implantacao" component={Setup} isPrivate systemAdminOnly />
+                <Route exact path="/comece-aqui" component={GettingStarted} isPrivate managerOnly />
                 <Route exact path="/tickets/:ticketId?" component={Tickets} isPrivate />
                 <Route exact path="/connections" component={Connections} isPrivate />
                 <Route exact path="/contacts" component={Contacts} isPrivate />

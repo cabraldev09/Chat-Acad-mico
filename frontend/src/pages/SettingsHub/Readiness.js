@@ -157,6 +157,7 @@ export default function Readiness() {
           <div style={{ flex: "1 1 220px", minWidth: 0 }}>
             <div style={{ fontWeight: 700 }}>{required.length ? `Faltam ${required.length} ${required.length === 1 ? "ajuste obrigatório" : "ajustes obrigatórios"} antes de o time usar o sistema` : pending.length ? "Pronto para o time usar, com recomendações" : "Tudo pronto para o time usar"}</div>
             <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>{done.length} de {items.length} itens em ordem. O botão de cada item leva direto ao lugar de resolver.</div>
+            <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>Os primeiros passos da operação (cursos, proposta, primeiro lead) ficam em <Link to="/comece-aqui" style={{ color: "var(--accent)", fontWeight: 600 }}>Comece aqui</Link>.</div>
           </div>
           <button type="button" onClick={load} disabled={busy} style={btn}>
             <RefreshCw size={14} className={busy ? "ui-spin" : undefined} /> Conferir de novo
