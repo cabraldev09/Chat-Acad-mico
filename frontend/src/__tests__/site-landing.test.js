@@ -72,7 +72,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "integracoes", "plataforma", "assistente", "na-pratica", "recursos", "diferenciais", "analises", "funil", "produto", "como-funciona", "seguranca", "demonstracao", "perguntas", "comecar"]);
+    expect(ids).toEqual(["inicio", "integracoes", "plataforma", "assistente", "na-pratica", "recursos", "diferenciais", "analises", "funil", "produto", "como-funciona", "seguranca", "precos", "demonstracao", "perguntas", "comecar"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -100,9 +100,7 @@ describe("página pública de vendas (/site)", () => {
     expect(text("analises")).toMatch(/Rematrícula/);
     expect(text("analises")).toMatch(/Boletos de cada polo/);
     expect(text("funil")).toMatch(/Metas e ritmo do polo/);
-    // the hiring card is part of the form, not a section of its own
     expect(container.querySelector("#contratacao")).toBeNull();
-    expect(text("demonstracao")).toMatch(/O valor depende do número de atendentes e de canais/);
     // the real screens are only in "Por dentro do sistema"
     const shots = [...container.querySelectorAll("main img")].filter((i) => /\.webp/.test(i.getAttribute("src") || "") && !/3d|glass/i.test(i.getAttribute("src")));
     shots.forEach((i) => expect(i.closest("#produto")).toBeTruthy());
@@ -191,7 +189,7 @@ describe("página pública de vendas (/site)", () => {
     expect([...container.querySelectorAll('a[href="/login"]')].some((a) => /Já tenho acesso/.test(a.textContent))).toBe(true);
   });
 
-  it("não tem emoji, preço nem contagem regressiva", () => {
+  it("não tem emoji nem contagem regressiva, e preço só na seção de planos e nas perguntas", () => {
     const { container } = page();
     // what the person reads (the CSS in <style> is not text of the page)
     const copy = container.cloneNode(true);
@@ -199,8 +197,25 @@ describe("página pública de vendas (/site)", () => {
     const text = copy.textContent;
     // © ® ™ are typography, not emoji
     expect(/(?![©®™])\p{Extended_Pictographic}/u.test(text)).toBe(false);
-    expect(text).not.toMatch(/R\$\s?\d/);
+    copy.querySelectorAll("#precos, #perguntas").forEach((s) => s.remove());
+    expect(copy.textContent).not.toMatch(/R\$\s?\d/);
     expect(text).not.toMatch(/\b\d{1,2}:\d{2}:\d{2}\b|termina em|últimas horas|contagem regressiva/i);
+  });
+
+  it("os planos: três cartões com o do meio em destaque, o Gestão Completa e o que está em construção marcado como Em breve", () => {
+    const { container } = page();
+    const sec = container.querySelector("#precos");
+    const cards = [...sec.querySelectorAll(".sl-pr")];
+    expect(cards.map((c) => c.querySelector("h3").textContent)).toEqual(["Essencial", "Profissional", "Avançado"]);
+    expect(cards[1].classList.contains("hot")).toBe(true);
+    expect(cards[1].textContent).toMatch(/Mais escolhido/);
+    expect(cards.map((c) => c.querySelector(".sl-pr-price b").textContent)).toEqual(["497", "997", "1.897"]);
+    cards.forEach((c) => expect(c.querySelector("a").getAttribute("href")).toMatch(/^https:\/\/wa\.me\//));
+    expect(sec.querySelector(".sl-pr-full h3").textContent).toBe("Gestão Completa");
+    const soon = [...sec.querySelectorAll(".sl-soon li")];
+    expect(soon).toHaveLength(6);
+    soon.forEach((li) => expect(li.textContent).toMatch(/Em breve/));
+    expect(sec.textContent).toMatch(/7,82%/);
   });
 
   it("os passos de Como funciona avançam sozinhos, e o mouse leva a barra até o passo", () => {

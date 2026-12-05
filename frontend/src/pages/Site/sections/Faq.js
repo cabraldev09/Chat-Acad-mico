@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 
 const FAQ = [
+  ["As funcionalidades em construção já funcionam?", "Ainda não. As que aparecem como Em breve na seção de planos estão sendo construídas e entram nos planos quando estiverem prontas."],
   ["Para quem é a Plataforma Ingressa?", "Para mantenedores de polo de faculdade EAD e semipresencial e para as suas equipes de captação, tutoria e coordenação: do primeiro contato do futuro aluno até a matrícula e o acompanhamento do estudante."],
   ["Consigo acompanhar as metas do meu polo?", "Sim. A gestão vê a meta do semestre de cada polo, o ritmo esperado e a previsão, e cada consultor vê o próprio desempenho. Cada consultor atende a fila do polo a que pertence."],
   ["Dá para atender mais de uma universidade no mesmo sistema?", "Dá. Um sistema só atende as universidades do grupo, cada uma com a sua marca, o seu nome nas mensagens e as suas páginas públicas."],
@@ -14,7 +15,7 @@ const FAQ = [
   ["A equipe consegue assumir uma conversa?", "A qualquer momento. A assistente passa para o consultor do polo certo, com o resumo do que já foi conversado, e a conversa segue no mesmo lugar. Fora do horário, o lead entra na fila com prioridade."],
   ["Dá para testar antes de ligar para os alunos?", "Dá. Existe um modo de teste em que você conversa como se fosse um lead, vê o que a assistente decidiu em cada mensagem e corrige as respostas. Nada é enviado a ninguém e nenhum lead é criado."],
   ["Como ficam os dados das pessoas?", "Os dados ficam em ambiente protegido, com perfis de acesso por função e histórico de alterações. Você pode pedir a exclusão dos dados a qualquer momento. Veja a Política de Privacidade e a página de exclusão de dados."],
-  ["Quanto custa?", "O valor depende do número de atendentes e de canais. Peça uma demonstração e enviamos uma proposta."],
+  ["Quanto custa?", "Os planos vão de R$ 497 a R$ 1.897 por mês, mais a implantação, e o Gestão Completa é sob consulta. O que muda é o número de usuários, polos, números de WhatsApp e os módulos. A taxa da Meta por conversa da API oficial é repassada à parte."],
 ];
 
 const Faq = () => {

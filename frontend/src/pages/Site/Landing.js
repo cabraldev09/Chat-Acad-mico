@@ -19,6 +19,7 @@ import Gallery from "./sections/Gallery";
 import Proof from "./sections/Proof";
 import Practice from "./sections/Practice";
 import How from "./sections/How";
+import Pricing from "./sections/Pricing";
 import Demo from "./sections/Demo";
 import Security from "./sections/Security";
 import Closing from "./sections/Closing";
@@ -27,7 +28,7 @@ import Faq from "./sections/Faq";
 // The public sales page, in the NicoChat structure: the opening, the channels around the mark, a short summary with the five areas as an
 // index, then one band per area, each told once (01 atendimento com IA, 02 canais e campanhas, 03 proposta e matrícula, 04 alunos e
 // tutoria, 05 gestão do polo), the system from the inside (the only part with real screens: assets/site/screens.js), how to start,
-// security, hiring with the form, the questions and a dark closing band. The motion runs only on screen and stops for reduced motion.
+// security, the plans (pricing.js), the demonstration form, the questions and a dark closing band. The motion runs only on screen and stops for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
 
 const Landing = () => {
@@ -60,6 +61,7 @@ const Landing = () => {
         <Proof />
         <How />
         <Security />
+        <Pricing />
         <Demo />
         <Faq />
         <Closing />
