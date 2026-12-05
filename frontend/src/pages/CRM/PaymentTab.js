@@ -38,7 +38,7 @@ const useStyles = makeStyles((theme) => ({
 
 const brl = (n) => Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const statusMap = { pending: ["Aguardando pagamento", "pending"], paid: ["Pago", "paid"], cancelled: ["Cancelada", "muted"], expired: ["Expirada", "muted"], scheduled: ["Agendada", "muted"], refunded: ["Estornada", "muted"] };
-// ESP-018: the fee of the platform on this charge (the reseller's), shown to the client: "Taxa da plataforma: 5% (R$ 7,50), pelo repasse da Efí"
+// ESP-018: the fee of the platform on this charge (the reseller's), shown to the client: "Taxa da plataforma: 7,82% (R$ 11,73), pelo repasse da Efí"
 export const platformFeeText = (p) => {
   if (!p || p.platformFeePct === null || p.platformFeePct === undefined || p.platformFeeAmount === null || p.platformFeeAmount === undefined) return null;
   const pct = Number(p.platformFeePct).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
