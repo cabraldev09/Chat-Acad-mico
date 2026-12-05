@@ -71,7 +71,7 @@ function MemoryCard({ memory }) {
       </div>
       <div style={{ fontSize: 13, color: over ? "#b45309" : "var(--text-2)", overflowWrap: "anywhere" }}>
         {over ? <AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} /> : null}
-        Limite de números QR configurado (WHATSAPP_MAX_QR): <strong>{memory.configuredMaxQr}</strong>. Sugerido pela memória: <strong>{memory.suggestedMaxQr}</strong>, contando 1 GB de reserva e {memory.perQrMb} MB por número. {memory.registered} cadastrado(s).
+        Limite de números QR configurado (WHATSAPP_MAX_QR): <strong>{memory.configuredMaxQr}</strong>. Sugerido pela memória: <strong>{memory.suggestedMaxQr}</strong>, contando {size(memory.reserveMb || 1024)} de reserva e {memory.perQrMb} MB por número. {memory.registered} cadastrado(s).
       </div>
       {memory.perNumber.length > 0 && (
         <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
