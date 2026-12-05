@@ -12,8 +12,8 @@ import About from "./sections/About";
 import Assistant from "./sections/Assistant";
 import Integrations from "./sections/Integrations";
 import Differentials from "./sections/Differentials";
+import Analyses from "./sections/Analyses";
 import Resources from "./sections/Resources";
-import Inbox from "./sections/Inbox";
 import Funnel from "./sections/Funnel";
 import Gallery from "./sections/Gallery";
 import Proof from "./sections/Proof";
@@ -53,8 +53,8 @@ const Landing = () => {
         <Assistant />
         <Integrations />
         <Differentials />
+        <Analyses />
         <Resources />
-        <Inbox />
         <Funnel />
         <Gallery />
         <Proof />

@@ -8,14 +8,18 @@ export const reduced = () => typeof window !== "undefined" && typeof window.matc
 
 // fade and rise of the blocks as they enter the screen. The blocks can appear after the page mounts (the site shell waits for the company
 // of the installation on a first visit), so new ones are picked up as they are added.
+// A block that re-renders with a new className (a card that opens, a tab) loses the classes added by hand, and the page would hide it again.
+// So the mark is also an attribute, which React never touches (the CSS accepts both).
+const show = (el) => { el.classList.add("in"); el.setAttribute("data-in", ""); };
+
 export const useReveal = () => {
   useEffect(() => {
     const io = reduced() || typeof IntersectionObserver === "undefined" ? null
-      : new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.12 });
+      : new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { show(e.target); io.unobserve(e.target); } }), { threshold: 0.12 });
     let n = 0;
     const scan = () => document.querySelectorAll(".sl-rv:not([data-rv])").forEach((e) => {
       e.setAttribute("data-rv", "");
-      if (!io) { e.classList.add("in"); return; }
+      if (!io) { show(e); return; }
       e.style.transitionDelay = `${(n % 4) * 70}ms`;
       n += 1;
       io.observe(e);

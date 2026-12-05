@@ -152,7 +152,7 @@ const ITEMS = [
   },
 ];
 
-const Row = ({ item, i }) => {
+export const Row = ({ item, i }) => {
   const [ref, on] = useInView(0.25);
   const { Scene } = item;
   return (
