@@ -90,7 +90,7 @@ describe("página pública de vendas (/site)", () => {
     expect(fee).toContain("Conta do polo");
     expect(fee).not.toMatch(/Conta da instituição/);
     expect(fee).toMatch(/7,82%/);
-    expect(container.querySelector("#diferenciais").textContent).toMatch(/consultor recebe a parte dele na hora/);
+    expect(container.querySelector("#diferenciais").textContent).toMatch(/polo decide se repassa um valor ao consultor/);
   });
 
   it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {

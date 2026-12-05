@@ -33,7 +33,7 @@ const GROUPS = [
   {
     title: "Cobrança",
     items: [
-      [Banknote, "Taxa de matrícula automática", "Boleto com Pix; o consultor recebe a parte dele na hora, direto na conta.", ["Boleto com Pix", "Divisão automática", "Consultor recebe na hora"]],
+      [Banknote, "Taxa de matrícula automática", "O consultor gera o boleto com Pix; se o polo repassar um valor, ele cai na hora na conta do consultor.", ["Boleto com Pix", "Divisão automática", "O polo decide o repasse"]],
       [FileText, "Boletos dos alunos", "Envio dos boletos de cada polo, por WhatsApp, com conferência antes de sair.", ["Por polo", "Por WhatsApp", "Conferência antes de sair"]],
     ],
   },

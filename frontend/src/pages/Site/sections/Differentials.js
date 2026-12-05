@@ -108,7 +108,7 @@ const FeeScene = () => (
       <div className="sl-flow b"><i /></div>
     </div>
     <div className="sl-accts">
-      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "55%" }} /></b><small>recebe a parte dele na hora</small></div>
+      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "55%" }} /></b><small>recebe na hora o que o polo repassar</small></div>
       <div className="sl-acct b"><span>Conta do polo</span><b><i style={{ "--w": "80%" }} /></b><small>fica com o restante</small></div>
     </div>
     <p className="sl-fee-tag"><PixBrand size={16} /><span><b>7,82%</b> da Plataforma Ingressa por taxa de matrícula paga</span></p>
@@ -141,8 +141,8 @@ const ITEMS = [
   {
     Scene: FeeScene,
     title: "Taxa de matrícula cobrada e dividida sozinha",
-    text: "A taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. Quando ele paga, o consultor recebe a parte dele na hora, direto na conta, e o polo fica com o restante. A Plataforma Ingressa cobra 7,82% por taxa de matrícula paga.",
-    points: ["Boleto e QR Code Pix no mesmo documento", "O consultor recebe na hora, direto na conta Efí, a parte definida pela gestão", "Pagamento confirmado sozinho, com aviso ao consultor", "Plataforma Ingressa: 7,82% por taxa de matrícula paga"],
+    text: "O consultor gera a cobrança pela Plataforma Ingressa: a taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. O polo decide se repassa um valor ao consultor; quando o aluno paga, esse valor cai na hora, direto na conta dele, e o polo fica com o restante. A Plataforma Ingressa cobra 7,82% por taxa de matrícula paga.",
+    points: ["Boleto e QR Code Pix no mesmo documento", "O polo decide se repassa um valor ao consultor, que recebe na hora, direto na conta Efí", "Pagamento confirmado sozinho, com aviso ao consultor", "Plataforma Ingressa: 7,82% por taxa de matrícula paga"],
   },
   {
     Scene: GradeScene,
