@@ -1,7 +1,7 @@
 # API v1 (integrações)
 
 Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token no cabeçalho `Authorization: Bearer <token>`
-(`middleware/isAuthApi.ts`). Os tokens são criados pelo administrador em **API e webhooks** (`/integrations`).
+(`middleware/isAuthApi.ts`). Os tokens são criados pelo administrador em **Configurações > API e webhooks** (`/configuracoes?secao=integracoes`; o endereço antigo `/integrations` leva para lá).
 
 ## Tokens
 

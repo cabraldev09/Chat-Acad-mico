@@ -109,7 +109,7 @@ const ListCard = ({ title, hint, list, items, onChanged }) => {
         <div key={item.id} className={classes.row} style={item.active ? undefined : { opacity: 0.6 }}>
           <span className={classes.name}>{item.value}</span>
           {item.system && <span className={classes.muted}>do sistema</span>}
-          <Switch size="small" color="primary" checked={!!item.active} onChange={() => toggle(item)} inputProps={{ "aria-label": item.active ? `Ocultar ${item.value}` : `Mostrar ${item.value}` }} />
+          <label style={{ display: "inline-flex" }}><Switch size="small" color="primary" checked={!!item.active} onChange={() => toggle(item)} inputProps={{ "aria-label": item.active ? `Ocultar ${item.value}` : `Mostrar ${item.value}` }} /></label>
           {!item.system && <Button className={classes.icon} aria-label={`Excluir ${item.value}`} title="Excluir" onClick={() => remove(item)}><Trash2 size={16} /></Button>}
         </div>
       ))}
@@ -155,7 +155,7 @@ const FieldsAndLists = () => {
           <div key={f.id} className={classes.row} style={f.active ? undefined : { opacity: 0.6 }}>
             <span className={classes.name}>{f.name}<br /><span className={classes.muted}>{FIELD_TYPE_LABEL[f.type] || f.type}{f.group ? ` · ${f.group}` : ""}</span></span>
             {(f.requiredStageIds || []).map((id) => stageName(id) && <Chip key={id} size="small" label={`Obrigatório em ${stageName(id)}`} />)}
-            <Switch size="small" color="primary" checked={!!f.active} onChange={() => toggleField(f)} inputProps={{ "aria-label": f.active ? `Ocultar ${f.name}` : `Mostrar ${f.name}` }} />
+            <label style={{ display: "inline-flex" }}><Switch size="small" color="primary" checked={!!f.active} onChange={() => toggleField(f)} inputProps={{ "aria-label": f.active ? `Ocultar ${f.name}` : `Mostrar ${f.name}` }} /></label>
             <Button className={classes.icon} aria-label={`Editar ${f.name}`} title="Editar" onClick={() => setEditing(f)}><Pencil size={16} /></Button>
             <Button className={classes.icon} aria-label={`Excluir ${f.name}`} title="Excluir" onClick={() => removeField(f)}><Trash2 size={16} /></Button>
           </div>

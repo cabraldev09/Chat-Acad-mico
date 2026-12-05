@@ -82,13 +82,13 @@ const ROLES = {
 const ROUTES = [
   "/tickets", "/contacts", "/connections", "/quickAnswers", "/schedules", "/reports", "/ambientacao",
   "/estatisticas", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
-  "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas", "/crm/config",
+  "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas",
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
-  "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/integrations", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",
-  "/users", "/polos", "/Queues", "/tags", "/configuracoes", "/crm/retencao",
+  "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",
+  "/configuracoes", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros", "backup", "boletos"];
+const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
 const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)
