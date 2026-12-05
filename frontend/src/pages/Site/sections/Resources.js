@@ -5,13 +5,12 @@ import { contactHref } from "../config";
 import { spot, useTilt } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
-import symbol from "../../../assets/ingressa-symbol-white.svg";
 import GlassIcon from "../GlassIcon";
 import GLASS from "../../../assets/glass";
 import inbox from "../../../assets/site/inbox.webp";
 import flows from "../../../assets/site/flows.webp";
 
-// "Canais e recursos": large gradient cards, each with its own scene over the faint symbol of the platform. The round "+" opens the detail
+// "Canais e recursos": large gradient cards, each with its own scene on a clean gradient. The round "+" opens the detail
 // (three points and the call to see it in a demonstration). A light follows the mouse inside the card. The pictures of the parts are real
 // screens of the system with example data; the others are drawn. Nothing here promises a result, price or deadline.
 // Each part is told once: the assistant has its own band (Assistant), the funnel and the statistics theirs (Funnel).
@@ -51,7 +50,6 @@ const Card = ({ c }) => {
   const tilt = useTilt(3);
   return (
     <article className={`sl-big sl-rv ${c.wide ? "wide" : ""} ${open ? "open" : ""}`} onMouseMove={spot}>
-      <img className="sl-big-bg" src={symbol} alt="" aria-hidden="true" />
       <div className="sl-big-pic" {...tilt}>{c.scene}</div>
       <button type="button" className="sl-plus" aria-expanded={open} aria-controls={`big-${c.id}`} aria-label={open ? `Fechar ${c.title}` : `Ver mais sobre ${c.title}`} onClick={() => setOpen((v) => !v)}><Plus size={20} /></button>
       <div className="sl-big-body">

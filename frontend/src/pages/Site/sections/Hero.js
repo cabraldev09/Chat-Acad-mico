@@ -88,7 +88,7 @@ const Hero = () => (
           <span className="sl-roles-stack" aria-hidden="true">{ROLES.map((I, k) => <span key={k}><I size={18} /></span>)}</span>
           <p>Feito para o mantenedor de polo e a sua equipe de captação, tutoria e coordenação</p>
         </div>
-        <p className="sl-meta-badge sl-word" style={{ animationDelay: "840ms" }}><WhatsAppBrand size={22} />Integração oficial com as APIs da<MetaLogo height={14} /></p>
+        <p className="sl-meta-badge sl-word" style={{ animationDelay: "840ms" }}><WhatsAppBrand size={22} /><span>Integração oficial com as APIs da <MetaLogo height={14} /></span></p>
       </div>
       <Machine />
     </div>
