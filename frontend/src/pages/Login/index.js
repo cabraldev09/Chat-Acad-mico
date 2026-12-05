@@ -62,7 +62,6 @@ const Login = () => {
         </div>
 
         {!platform && <span className="lg-foot">{brandFooter(company)}</span>}
-        <div className="lg-by-brand"><span>Plataforma</span><IngressaLogo tone="white" height={22} /></div>
       </section>
 
       <section className="lg-side">

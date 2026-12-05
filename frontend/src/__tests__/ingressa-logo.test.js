@@ -17,3 +17,10 @@ describe("logo da Ingressa", () => {
     expect(b.container.querySelector("img").getAttribute("src")).not.toBe(a.container.querySelector("img").getAttribute("src"));
   });
 });
+
+describe("logo da Ingressa em fundo escuro", () => {
+  it("o nome usa a variável --ingressa-ink, para o tema escuro poder pôr branco", () => {
+    const { container } = render(<IngressaLogo />);
+    expect(container.innerHTML).toMatch(/var\(--ingressa-ink, #0F1B3D\)/i);
+  });
+});
