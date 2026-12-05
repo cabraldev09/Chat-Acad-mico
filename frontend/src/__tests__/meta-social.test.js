@@ -6,7 +6,8 @@ import { describe, it, expect, afterEach } from "vitest";
 afterEach(cleanup);
 import MetaLogo from "../components/MetaLogo";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../icons/channels3d";
-import { SocialLinks, socialLinks } from "../pages/Site/social";
+import { SocialLinks, socialLinks, socialValues } from "../pages/Site/social";
+import { CompanyContext } from "../context/Company/CompanyContext";
 import Security from "../pages/Site/sections/Security";
 import Hero from "../pages/Site/sections/Hero";
 
@@ -51,5 +52,20 @@ describe("redes sociais da Ingressa", () => {
       expect(a.getAttribute("target")).toBe("_blank");
       expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     }
+  });
+});
+
+describe("redes sociais preenchidas na área do administrador", () => {
+  const withCompany = (company) => render(<CompanyContext.Provider value={{ company, loaded: true, reload: () => Promise.resolve() }}><SocialLinks /></CompanyContext.Provider>);
+  it("lê os endereços da empresa e mostra só os que existem", () => {
+    withCompany({ socialInstagram: "https://www.instagram.com/ingressa", socialFacebook: "", socialLinkedin: "" });
+    expect(screen.getByLabelText("Instagram da Ingressa").getAttribute("href")).toBe("https://www.instagram.com/ingressa");
+    expect(screen.queryByLabelText("Facebook da Ingressa")).toBeNull();
+    expect(screen.queryByLabelText("LinkedIn da Ingressa")).toBeNull();
+  });
+  it("sem nada preenchido, a linha some", () => {
+    const { container } = withCompany({});
+    expect(container.querySelector(".st-social")).toBeNull();
+    expect(socialValues(null)).toEqual({ instagram: "", facebook: "", linkedin: "" });
   });
 });

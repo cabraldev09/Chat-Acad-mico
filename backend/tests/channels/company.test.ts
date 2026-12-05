@@ -26,6 +26,14 @@ describe("empresa da instalação", () => {
     expect(code(() => cleanCompanyInput({ supportEmail: "x@" }))).toBe("ERR_COMPANY_EMAIL");
     expect(cleanCompanyInput({ supportEmail: " Oi@Exemplo.COM " }).support_email).toBe("oi@exemplo.com");
     expect(code(() => cleanCompanyInput({ supportPhone: "999" }))).toBe("ERR_COMPANY_PHONE");
+    // social networks: https and the domain of the network, nothing else
+    expect(cleanCompanyInput({ socialInstagram: " https://www.instagram.com/ingressa " }).social_instagram).toBe("https://www.instagram.com/ingressa");
+    expect(cleanCompanyInput({ socialFacebook: "https://fb.me/ingressa", socialLinkedin: "https://br.linkedin.com/company/ingressa" })).toEqual({ social_facebook: "https://fb.me/ingressa", social_linkedin: "https://br.linkedin.com/company/ingressa" });
+    expect(cleanCompanyInput({ socialInstagram: "" }).social_instagram).toBe("");
+    for (const bad of ["http://instagram.com/x", "https://evil.com/instagram.com", "https://instagram.com.evil.com/x", "javascript:alert(1)", "instagram.com/x", "https://user:pw@instagram.com/x"]) {
+      expect(code(() => cleanCompanyInput({ socialInstagram: bad }))).toBe("ERR_COMPANY_SOCIAL");
+    }
+    expect(code(() => cleanCompanyInput({ socialLinkedin: "https://instagram.com/x" }))).toBe("ERR_COMPANY_SOCIAL");
     expect(cleanCompanyInput({ supportPhone: "+55 (11) 3333-4444" }).support_phone).toBe("551133334444");
     expect(code(() => cleanCompanyInput({ timezone: "Lua/Base" }))).toBe("ERR_INVALID_TIMEZONE");
     expect(cleanCompanyInput({ timezone: "America/Manaus" })).toEqual({ appTimezone: "America/Manaus" });
