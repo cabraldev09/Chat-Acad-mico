@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SITE_META, siteHtml } from "../pages/Site/meta";
 
-const INDEX = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Chat Acadêmico</title></head><body><div id="root"></div></body></html>';
+const INDEX = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Plataforma Ingressa</title></head><body><div id="root"></div></body></html>';
 
 describe("prévia do link do /site (WhatsApp, Instagram, buscadores)", () => {
   it("a página do /site sai com título, descrição e imagem que as prévias leem sem rodar o site", () => {

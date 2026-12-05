@@ -1,6 +1,9 @@
 import React, { useRef, useState } from "react";
 
 const FAQ = [
+  ["Para quem é a Plataforma Ingressa?", "Para mantenedores de polo de faculdade EAD e semipresencial e para as suas equipes de captação, tutoria e coordenação: do primeiro contato do futuro aluno até a matrícula e o acompanhamento do estudante."],
+  ["Consigo acompanhar as metas do meu polo?", "Sim. A gestão vê a meta do semestre de cada polo, o ritmo esperado e a previsão, e cada consultor vê o próprio desempenho. Cada consultor atende a fila do polo a que pertence."],
+  ["Dá para atender mais de uma universidade no mesmo sistema?", "Dá. Um sistema só atende as universidades do grupo, cada uma com a sua marca, o seu nome nas mensagens e as suas páginas públicas."],
   ["Funciona com a API oficial do WhatsApp?", "Sim. Você conecta o número do WhatsApp Business pela API oficial (Cloud API) da Meta. As conversas de Instagram e Messenger entram pelas integrações oficiais da Meta, e o Telegram pelo bot que você cria."],
   ["A assistente virtual inventa informação?", "Não. Ela só fala dos cursos que estão cadastrados no seu sistema e responde dados da instituição com o que a sua equipe aprovou. Quando não sabe, diz que vai confirmar, registra a dúvida para a equipe e passa a conversa para uma pessoa. Valores, bolsas e prazos não são prometidos pela assistente."],
   ["A proposta mostra quanto o aluno vai pagar até o fim do curso?", "Mostra. Além da mensalidade com a bolsa, a proposta traz a previsão semestre a semestre até a formatura, com o reajuste mínimo e o máximo das regras da instituição. Nos cursos parcelados, mostra o valor total, a taxa de certificação e as formas de pagamento."],

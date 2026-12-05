@@ -70,20 +70,20 @@ const Hero = () => (
           <span>Proposta de bolsa com a previsão até o fim do curso</span>
           <Arrow />
         </a>
-        <span className="sl-eb left sl-word" style={{ animationDelay: "90ms" }}>Chat Acadêmico</span>
+        <span className="sl-eb left sl-word" style={{ animationDelay: "90ms" }}>Plataforma Ingressa para polos de EAD e semipresencial</span>
         <h1 className="sl-h1">
-          <Rise as={React.Fragment} text="Atendimento e CRM para captar alunos pelo" />
+          <Rise as={React.Fragment} text="Atendimento e matrículas do seu polo pelo" />
           <span className="sl-sr">WhatsApp, Instagram, Messenger e Telegram</span>
           <Rotator />
         </h1>
-        <p className="sl-lead sl-word" style={{ animationDelay: "560ms" }}>Atenda seus futuros alunos <strong>24 horas por dia</strong> no WhatsApp, Instagram, Messenger e Telegram, organize o funil de matrículas e entregue cada conversa ao consultor certo, com o resumo do que já foi dito.</p>
+        <p className="sl-lead sl-word" style={{ animationDelay: "560ms" }}>A plataforma do mantenedor de polo: atenda seus futuros alunos <strong>24 horas por dia</strong> no WhatsApp, Instagram, Messenger e Telegram, acompanhe o funil de matrículas e as metas do polo e entregue cada conversa ao consultor certo, com o resumo do que já foi dito.</p>
         <div className="sl-hero-cta sl-word" style={{ animationDelay: "660ms" }}>
           <a href={contactHref()} className="st-btn p">Solicitar demonstração<Arrow /></a>
           <span className="sl-hero-note"><CalendarDays size={18} aria-hidden="true" /><strong>Demonstração com os cursos e os polos da sua instituição.</strong></span>
         </div>
         <div className="sl-roles sl-word" style={{ animationDelay: "760ms" }}>
           <span className="sl-roles-stack" aria-hidden="true">{ROLES.map((I, k) => <span key={k}><I size={18} /></span>)}</span>
-          <p>Feito para equipes de captação, tutoria e coordenação</p>
+          <p>Feito para o mantenedor de polo e a sua equipe de captação, tutoria e coordenação</p>
         </div>
         <p className="sl-meta-badge sl-word" style={{ animationDelay: "840ms" }}><WhatsAppBrand size={22} />API oficial do WhatsApp Business</p>
       </div>

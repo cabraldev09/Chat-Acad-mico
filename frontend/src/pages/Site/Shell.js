@@ -165,13 +165,14 @@ const SiteShell = ({ children }) => {
             <div className="st-foot-brand">
               <Link to="/site" className="st-brand"><IngressaLogo height={34} /></Link>
               {SITE.company ? <p><strong>{SITE.company}</strong>{SITE.cnpj ? <><br />CNPJ {SITE.cnpj}</> : null}</p> : null}
-              <p>Atendimento, CRM de matrículas e assistente virtual para instituições de ensino que recebem alunos pelo WhatsApp, Instagram, Messenger e Telegram.</p>
+              <p>Plataforma de atendimento e matrículas para mantenedores de polo de faculdade EAD e semipresencial: WhatsApp, Instagram, Messenger e Telegram, funil de matrículas, metas do polo e assistente virtual.</p>
               {hasContact ? <p><strong>Contato:</strong> <a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></p> : null}
             </div>
             <div className="st-foot-cols">
               <div>
                 <h4>Produto</h4>
                 <ul>
+                  <li><a href="/site#plataforma">A plataforma</a></li>
                   <li><a href="/site#diferenciais">Diferenciais</a></li>
                   <li><a href="/site#recursos">Recursos</a></li>
                   <li><a href="/site#como-funciona">Como funciona</a></li>
@@ -197,7 +198,7 @@ const SiteShell = ({ children }) => {
           </div>
           <div className="st-foot-bot">
             <span>© {new Date().getFullYear()} {SITE.company || SITE.name}. Todos os direitos reservados.</span>
-            <span className="st-foot-note">WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; o {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
+            <span className="st-foot-note">WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
           </div>
         </div>
       </footer>

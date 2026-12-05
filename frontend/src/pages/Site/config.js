@@ -19,7 +19,7 @@ const build = (company) => {
     whatsapp: company.supportPhone ? (company.supportPhone.length <= 11 ? `55${company.supportPhone}` : company.supportPhone) : "",
   } : company && company.legacy ? LEGACY : { company: "", cnpj: "", email: "", whatsapp: "" };
   return {
-    name: "Chat Acadêmico",
+    name: "Plataforma Ingressa",
     company: env("VITE_SITE_COMPANY", own.company),
     cnpj: env("VITE_SITE_CNPJ", own.cnpj),
     email: env("VITE_SITE_EMAIL", own.email),
@@ -37,7 +37,7 @@ export const setCompany = (company) => {
   hasContact = !!(SITE.whatsapp || SITE.email);
 };
 
-export const contactHref = (subject = "Quero conhecer o Chat Acadêmico") => {
+export const contactHref = (subject = "Quero conhecer a Plataforma Ingressa") => {
   if (SITE.whatsapp) return `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(subject)}`;
   if (SITE.email) return `mailto:${SITE.email}?subject=${encodeURIComponent(subject)}`;
   return "/login";

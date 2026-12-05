@@ -87,7 +87,7 @@ export const useCompanyForTests = (c: Partial<Company>, mec = false): void => {
   mecOn = mec;
 };
 // the name to show where the brand of the company goes; an installation not configured yet shows the name of the product
-export const PRODUCT_NAME = "Chat Acadêmico";
+export const PRODUCT_NAME = "Plataforma Ingressa";
 export const brandName = (): string => snapshot.name || PRODUCT_NAME;
 // the name with its preposition: ofBrand() "da Rede X" / "do Grupo X" / "de Rede X"; inBrand() "na Rede X" / "no Grupo X" / "em Rede X"
 export const ofBrand = (): string => `${snapshot.article === "a" ? "da" : snapshot.article === "o" ? "do" : "de"} ${brandName()}`;

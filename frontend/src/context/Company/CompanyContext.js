@@ -71,5 +71,5 @@ export const companyLogoUrl = (company) => {
 };
 
 // the name to show where the brand goes (an installation not configured yet: the name of the product), and the line of the footer
-export const brandName = (company) => (company && company.name) || "Chat Acadêmico";
+export const brandName = (company) => (company && company.name) || "Plataforma Ingressa";
 export const brandFooter = (company) => [brandName(company), company && company.footer].filter(Boolean).join(" · ");
