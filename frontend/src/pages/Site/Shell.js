@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import IngressaLogo from "../../components/IngressaLogo";
+import MetaLogo from "../../components/MetaLogo";
+import { SocialLinks } from "./social";
 import { glideTo } from "./smoothScroll";
 
 import { SITE, appHref, contactHref, hasContact, isPublicHost, setCompany } from "./config";
@@ -78,8 +80,8 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 .st-foot-cols a{transition:color .18s var(--ease);text-underline-offset:3px}
 .st-foot-cols a:hover{color:var(--brand);text-decoration:underline}
 .st-foot-bot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:32px;color:var(--muted);font-size:14px}
-.st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
-@media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}}
+.st-social{list-style:none;margin:0 0 16px;padding:0;display:flex;gap:10px}.st-social a{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid var(--border);transition:transform .18s var(--ease),box-shadow .18s var(--ease)}.st-social a:hover{transform:translateY(-2px);box-shadow:var(--shadow-card)}.st-foot-note{flex:1;min-width:260px;max-width:560px;text-align:right;font-size:12px;font-style:italic;color:var(--text)}
+@media(max-width:860px){.st-foot-top{grid-template-columns:1fr;gap:40px}.st-foot-cols{grid-template-columns:repeat(2,1fr)}.st-foot-bot{flex-direction:column;text-align:center}.st-foot-note{text-align:center}.st-foot-note .st-meta{margin:0 auto 6px!important}}
 @media(max-width:420px){.st-foot-cols{grid-template-columns:1fr}}
 [id][tabindex="-1"]:focus{outline:none}
 .sl-arrive h1,.sl-arrive h2{animation:slArrive 1.1s cubic-bezier(.22,1,.36,1)}
@@ -165,13 +167,15 @@ const SiteShell = ({ children }) => {
             <div className="st-foot-brand">
               <Link to="/site" className="st-brand"><IngressaLogo height={34} /></Link>
               {SITE.company ? <p><strong>{SITE.company}</strong>{SITE.cnpj ? <><br />CNPJ {SITE.cnpj}</> : null}</p> : null}
-              <p>Atendimento, CRM de matrículas e assistente virtual para instituições de ensino que recebem alunos pelo WhatsApp, Instagram, Messenger e Telegram.</p>
+              <p>Plataforma de atendimento e matrículas para mantenedores de polo de faculdade EAD e semipresencial: WhatsApp, Instagram, Messenger e Telegram, funil de matrículas, metas do polo e assistente virtual.</p>
+              <SocialLinks />
               {hasContact ? <p><strong>Contato:</strong> <a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></p> : null}
             </div>
             <div className="st-foot-cols">
               <div>
                 <h4>Produto</h4>
                 <ul>
+                  <li><a href="/site#plataforma">A plataforma</a></li>
                   <li><a href="/site#diferenciais">Diferenciais</a></li>
                   <li><a href="/site#recursos">Recursos</a></li>
                   <li><a href="/site#como-funciona">Como funciona</a></li>
@@ -197,7 +201,7 @@ const SiteShell = ({ children }) => {
           </div>
           <div className="st-foot-bot">
             <span>© {new Date().getFullYear()} {SITE.company || SITE.name}. Todos os direitos reservados.</span>
-            <span className="st-foot-note">WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; o {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
+            <span className="st-foot-note"><MetaLogo height={11} style={{ display: "block", margin: "0 0 6px auto" }} className="st-meta" />WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
           </div>
         </div>
       </footer>

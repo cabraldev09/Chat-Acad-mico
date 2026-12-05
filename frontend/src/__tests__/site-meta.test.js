@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SITE_META, siteHtml } from "../pages/Site/meta";
 
-const INDEX = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Chat Acadêmico</title></head><body><div id="root"></div></body></html>';
+const INDEX = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8" /><title>Plataforma Ingressa</title></head><body><div id="root"></div></body></html>';
 
 describe("prévia do link do /site (WhatsApp, Instagram, buscadores)", () => {
   it("a página do /site sai com título, descrição e imagem que as prévias leem sem rodar o site", () => {
@@ -19,6 +19,13 @@ describe("prévia do link do /site (WhatsApp, Instagram, buscadores)", () => {
     // only one title, and the rest of the page as it was
     expect(html.match(/<title>/g)).toHaveLength(1);
     expect(html).toContain('<div id="root"></div>');
+  });
+
+  it("a prévia fala da Ingressa, não do nome antigo", () => {
+    const html = siteHtml(INDEX, "https://ingressa.site");
+    expect(SITE_META.title).toMatch(/Ingressa/);
+    expect(html).toContain('<meta property="og:site_name" content="Plataforma Ingressa" />');
+    expect(html).not.toMatch(/Chat Acadêmico —|og:site_name" content="Chat Acadêmico/);
   });
 
   it("sem o endereço do site, a imagem fica no caminho do próprio site (sem inventar domínio)", () => {

@@ -11,6 +11,38 @@
   "outputDirectory": "build",
   "redirects": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/site",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.ingressa.site"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/site",
+      "permanent": false
+    },
+    {
       "source": "/login",
       "has": [
         {

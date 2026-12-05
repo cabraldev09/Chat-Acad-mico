@@ -3,6 +3,10 @@ import { BarChart3, Bot, GraduationCap, Inbox, KanbanSquare, Workflow } from "lu
 
 import { spot } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
+import { WhatsApp3D, Instagram3D } from "../../../icons/channels3d";
+
+// the big icon of the WhatsApp and Instagram cards is the soft 3D one (the supplied images; Messenger and Telegram have none); the small badge keeps the flat brand glyph
+const BIG = { wa: WhatsApp3D, ig: Instagram3D };
 import inbox from "../../../assets/site/inbox.webp";
 import crm from "../../../assets/site/crm.webp";
 import agent from "../../../assets/site/agent.webp";
@@ -24,14 +28,17 @@ const CARDS = [
   [BarChart3, "Estatísticas", "Funil, motivos de perda, origem dos leads e qualidade do atendimento.", null, "st"],
 ];
 
-const Art = ({ Icon, kind }) => (
+const Art = ({ Icon, kind }) => {
+  const Big = BIG[kind] || Icon;
+  return (
   <div className={`sl-art ${kind}`}>
-    <span className="sl-art-big"><Icon size={88} /></span>
+    <span className="sl-art-big"><Big size={BIG[kind] ? 96 : 88} /></span>
     {kind === "st" && <span className="sl-art-bars"><i /><i /><i /><i /><i /></span>}
     {kind === "tu" && <span className="sl-art-dots"><i /><i /><i /></span>}
     {kind !== "st" && kind !== "tu" && <span className="sl-art-msgs"><i /><i /></span>}
   </div>
-);
+  );
+};
 
 const Resources = () => (
   <section id="recursos" className="sl-res">

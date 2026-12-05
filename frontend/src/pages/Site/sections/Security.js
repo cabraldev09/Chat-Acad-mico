@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Lock, ShieldCheck, Users } from "lucide-react";
 
+import MetaLogo from "../../../components/MetaLogo";
 import { spot } from "../motion";
 
 const ITEMS = [
@@ -24,6 +25,7 @@ const Security = () => (
               <span className="sl-card-ic static" aria-hidden="true"><Icon size={24} /></span>
               <h3>{t}</h3>
               <p>{d}</p>
+              {t === "Integrações oficiais" && <MetaLogo height={14} style={{ marginTop: 14 }} />}
             </div>
           </article>
         ))}

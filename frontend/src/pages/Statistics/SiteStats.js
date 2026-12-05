@@ -18,7 +18,7 @@ const PERIODS = [[7, "7 dias"], [30, "30 dias"], [90, "90 dias"]];
 const STATUS = [["new", "Novo"], ["contacted", "Em contato"], ["done", "Concluído"]];
 const n = (v) => Number(v || 0).toLocaleString("pt-BR");
 const when = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const waOf = (phone, name) => `https://wa.me/${String(phone).replace(/\D/g, "")}?text=${encodeURIComponent(`Olá, ${String(name).split(" ")[0]}! Recebemos o seu pedido de demonstração do Chat Acadêmico.`)}`;
+const waOf = (phone, name) => `https://wa.me/${String(phone).replace(/\D/g, "")}?text=${encodeURIComponent(`Olá, ${String(name).split(" ")[0]}! Recebemos o seu pedido de demonstração da Plataforma Ingressa.`)}`;
 
 const Requests = () => {
   const [filter, setFilter] = useState("open");

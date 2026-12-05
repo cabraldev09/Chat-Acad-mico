@@ -10,7 +10,7 @@ import { applyBrandIcon } from "../../utils/brandIcon";
 // login (the login page shows the brand too), and kept in this browser so the next opening shows the brand at once. An installation that
 // was never configured has no brand of anybody: the screens show neutral texts and the setup assistant.
 const STORAGE_KEY = "company";
-const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", article: "", timezone: "", logo: "", mecRules: false, legacy: false, modules: null };
+const EMPTY = { configured: false, name: "", legalName: "", cnpj: "", footer: "", color: "", colorAccent: "", supportEmail: "", supportPhone: "", socialInstagram: "", socialFacebook: "", socialLinkedin: "", article: "", timezone: "", logo: "", mecRules: false, legacy: false, modules: null };
 
 const fromStorage = () => {
   try { const v = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null"); return v && typeof v === "object" ? { ...EMPTY, ...v } : null; } catch (e) { return null; }
@@ -71,5 +71,5 @@ export const companyLogoUrl = (company) => {
 };
 
 // the name to show where the brand goes (an installation not configured yet: the name of the product), and the line of the footer
-export const brandName = (company) => (company && company.name) || "Chat Acadêmico";
+export const brandName = (company) => (company && company.name) || "Plataforma Ingressa";
 export const brandFooter = (company) => [brandName(company), company && company.footer].filter(Boolean).join(" · ");

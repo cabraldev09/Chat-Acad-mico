@@ -18,7 +18,7 @@ const mark = {
 
 // silhouette={false}: the white file as it is (the academic report always showed it so), with no white silhouette over it
 // the installation has no logo of its own and no name of its own (nothing set, the name of the product, or Ingressa itself): the brand of the platform, Ingressa, takes over
-export const usesPlatformBrand = (company) => !!company && company.logo !== "builtin" && company.logo !== "custom" && (!company.name || company.name === "Chat Acadêmico" || company.name === "Ingressa");
+export const usesPlatformBrand = (company) => !!company && company.logo !== "builtin" && company.logo !== "custom" && (!company.name || company.name === "Chat Acadêmico" || company.name === "Plataforma Ingressa" || company.name === "Ingressa");
 
 const BrandLogo = ({ height = 40, tone = "color", silhouette = true, style, className }) => {
   const { company } = useCompany();
@@ -42,7 +42,7 @@ const BrandLogo = ({ height = 40, tone = "color", silhouette = true, style, clas
       className={className}
       style={{ ...mark, display: "inline-flex", alignItems: "center", height, fontWeight: 750, fontSize: Math.max(14, Math.round(height * 0.42)), letterSpacing: "-0.01em", lineHeight: 1.1, color: tone === "white" ? "#fff" : "var(--company-brand, #0b4279)", whiteSpace: "nowrap", ...style }}
     >
-      {company.name || "Chat Acadêmico"}
+      {company.name || "Plataforma Ingressa"}
     </span>
   );
 };
