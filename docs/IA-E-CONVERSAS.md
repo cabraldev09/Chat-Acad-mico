@@ -177,6 +177,24 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
   - **Sem laço:** um fluxo iniciado por um gatilho que muda a etapa ou a etiqueta não dispara o mesmo gatilho de novo, e no máximo
     dois gatilhos desse tipo podem se encadear (`FlowServices/TriggerSchedule.ts`).
 
+### Instagram: comentários e menções em story
+`services/ChannelServices/InstagramComments.ts`, eventos `instagram.comment` e `instagram.story_mention` em `FlowServices/Events.ts`.
+* **Comentário em post:** filtros de conta, post (escolhido entre os últimos 24, ou todos) e palavras (uma por linha ou vírgula;
+  maiúsculas e acentos não importam; a palavra precisa aparecer inteira). Quando vários gatilhos servem, vale o mais específico
+  (post escolhido, depois palavras, depois o mais antigo).
+  - **Resposta pública:** uma das variações (uma por linha) é sorteada e publicada como resposta ao comentário.
+  - **Mensagem privada:** a resposta privada que o Instagram permite uma vez por comentário, em até 7 dias.
+  - **Fluxo (opcional):** começa quando a pessoa responde a mensagem privada (uma vez, em até 7 dias). Sem fluxo, a resposta segue
+    para o agente ou a equipe como qualquer mensagem.
+  - Cada comentário vira uma linha em `InstagramCommentActions` (chave única `commentId`): um webhook repetido é atendido uma vez.
+    Os comentários da própria conta são ignorados. O botão **Execuções** do gatilho mostra quem comentou e como foi cada passo.
+* **Menção em story:** o story aparece na conversa como "Mencionou você em um story" e o fluxo do gatilho responde no direct. Com
+  esse gatilho ativo, o agente e os outros fluxos não respondem a menção.
+* **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
+  e última atividade, com o que fazer em cada item.
+* Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).
+  Contas conectadas antes disso precisam usar **Entrar de novo**.
+
 ## Conversas
 * **Fixar** (até 5, pessoal) e **Arquivar** (some da caixa para todos; a próxima mensagem do contato traz de volta). Menu da
   setinha no item da lista e botões no cabeçalho da conversa; a aba *Arquivadas* mostra as arquivadas.

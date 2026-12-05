@@ -501,6 +501,19 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       if (await runCampaignFlow(there, body)) trace(there, "o bot ou agente de IA da campanha começou no número das respostas");
       return;
     }
+    // Instagram: the answer to the private message of a comment starts the flow of that trigger; a story mention with its own trigger is
+    // answered by that trigger's flow (services/ChannelServices/InstagramComments.ts)
+    {
+      const ig = await import("../ChannelServices/InstagramComments");
+      if (await ig.runCommentFlow(ticket).catch(err => { logger.warn(`instagram comment flow: ${err}`); return false; })) {
+        trace(ticket, "a pessoa respondeu a mensagem privada de um comentário no Instagram: o fluxo do gatilho começou");
+        return;
+      }
+      if (await ig.storyTriggerAnswers(ticket, body).catch(() => false)) {
+        trace(ticket, "menção em story com gatilho próprio: o fluxo do gatilho responde, não o agente");
+        return;
+      }
+    }
     // the answer to a campaign with a bot: that bot qualifies the person (at any hour, ahead of the agent of the number)
     if (await runCampaignFlow(ticket, body)) {
       trace(ticket, "a pessoa respondeu a uma campanha com bot: o bot da campanha começou");

@@ -2537,6 +2537,50 @@ ALTER SEQUENCE public."Goals_id_seq" OWNED BY public."Goals".id;
 
 
 --
+-- Name: InstagramCommentActions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."InstagramCommentActions" (
+    id integer NOT NULL,
+    "whatsappId" integer NOT NULL,
+    "triggerId" integer,
+    "commentId" character varying(64) NOT NULL,
+    "mediaId" character varying(64),
+    "fromId" character varying(64) NOT NULL,
+    username character varying(64),
+    text text,
+    "publicReply" text,
+    "publicStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    "dmStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    error character varying(300),
+    "flowId" integer,
+    "flowStartedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: InstagramCommentActions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."InstagramCommentActions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: InstagramCommentActions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."InstagramCommentActions_id_seq" OWNED BY public."InstagramCommentActions".id;
+
+
+--
 -- Name: InstitutionSettings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5556,6 +5600,13 @@ ALTER TABLE ONLY public."Goals" ALTER COLUMN id SET DEFAULT nextval('public."Goa
 
 
 --
+-- Name: InstagramCommentActions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramCommentActions" ALTER COLUMN id SET DEFAULT nextval('public."InstagramCommentActions_id_seq"'::regclass);
+
+
+--
 -- Name: Institutions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6512,6 +6563,22 @@ ALTER TABLE ONLY public."GoalPolos"
 
 ALTER TABLE ONLY public."Goals"
     ADD CONSTRAINT "Goals_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: InstagramCommentActions InstagramCommentActions_commentId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramCommentActions"
+    ADD CONSTRAINT "InstagramCommentActions_commentId_key" UNIQUE ("commentId");
+
+
+--
+-- Name: InstagramCommentActions InstagramCommentActions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramCommentActions"
+    ADD CONSTRAINT "InstagramCommentActions_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7767,6 +7834,20 @@ CREATE INDEX goal_members_goal_idx ON public."GoalMembers" USING btree ("goalId"
 --
 
 CREATE UNIQUE INDEX goal_polos_unique ON public."GoalPolos" USING btree ("goalId", "poloId");
+
+
+--
+-- Name: instagram_comment_actions_trigger_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX instagram_comment_actions_trigger_id_created_at ON public."InstagramCommentActions" USING btree ("triggerId", "createdAt");
+
+
+--
+-- Name: instagram_comment_actions_whatsapp_id_from_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX instagram_comment_actions_whatsapp_id_from_id_created_at ON public."InstagramCommentActions" USING btree ("whatsappId", "fromId", "createdAt");
 
 
 --
@@ -9336,6 +9417,22 @@ ALTER TABLE ONLY public."GoalPolos"
 
 
 --
+-- Name: InstagramCommentActions InstagramCommentActions_triggerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramCommentActions"
+    ADD CONSTRAINT "InstagramCommentActions_triggerId_fkey" FOREIGN KEY ("triggerId") REFERENCES public."AutomationTriggers"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: InstagramCommentActions InstagramCommentActions_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramCommentActions"
+    ADD CONSTRAINT "InstagramCommentActions_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: InstitutionSettings InstitutionSettings_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10641,6 +10738,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270222000001-billet-pdf-saved-at.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270223000001-polo-fee-split.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

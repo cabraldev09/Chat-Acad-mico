@@ -345,6 +345,14 @@ const mimeFromType = (type: string): string =>
 const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) => {
   const config = getConfig(whatsapp);
   const prefix = type === "instagram" ? "ig_" : "fb_";
+  // a comment on a post of the account: the trigger "Comentário no Instagram" answers it (services/ChannelServices/InstagramComments.ts)
+  if (type === "instagram") {
+    for (const change of entry.changes || []) {
+      if (change?.field !== "comments" || !change.value) continue;
+      const { handleInstagramComment } = await import("../services/ChannelServices/InstagramComments");
+      await handleInstagramComment(whatsapp, change.value);
+    }
+  }
   for (const event of entry.messaging || []) {
     if (event.reaction?.mid) {
       const r = event.reaction;
@@ -371,9 +379,11 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
     }
 
     const attachments: any[] = msg.attachments || [];
+    // the person mentioned the account in a story: the story comes as the media and the trigger "Menção em story" may run
+    const storyMention = type === "instagram" && attachments.some(a => a?.type === "story_mention");
     let media: { filename?: string; mimetype: string; data: Buffer } | undefined;
     // a quick reply arrives with its title as text; the number is the payload
-    let body: string = msg.text || (msg.quick_reply && msg.quick_reply.payload) || "";
+    let body: string = msg.text || (msg.quick_reply && msg.quick_reply.payload) || (storyMention ? "Mencionou você em um story" : "");
     const first = attachments.find(a => a.payload?.url);
     if (first) {
       try {
@@ -405,6 +415,10 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
     // an Instagram or Messenger ad: the lead keeps which ad brought the person
     const referral = msg.referral || event.referral;
     if (referral && stored) await recordAdReferral(stored.ticket.contactId, type, adOfSocialReferral(referral));
+    if (storyMention && stored) {
+      const { emitEvent } = await import("../services/FlowServices/Events");
+      emitEvent("instagram.story_mention", { ticketId: stored.ticket.id, contactId: stored.ticket.contactId, whatsappId: whatsapp.id }).catch(err => logger.warn(`story mention trigger failed: ${err}`));
+    }
   }
 };
 

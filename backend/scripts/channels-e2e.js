@@ -373,6 +373,13 @@ const startGraphMock = () => {
     graph.sent.push({ path: "/ig/me/messages", body: req.body, token: req.query.access_token });
     return res.json({ recipient_id: "x", message_id: `m_ig_login_${graph.n}` });
   });
+  // comments: the public reply and the latest posts of the account
+  app.post("/ig/:id/replies", (req, res) => {
+    if (!String(req.query.access_token || "").startsWith("LONG-TOKEN")) return res.status(400).json({ error: { message: "bad token", code: 190 } });
+    graph.sent.push({ path: "/ig/replies", comment: req.params.id, message: req.query.message });
+    return res.json({ id: `reply_${req.params.id}` });
+  });
+  app.get("/ig/me/media", (req, res) => res.json({ data: [{ id: "MEDIA1", caption: "Vestibular com bolsa", media_type: "IMAGE", media_url: `http://localhost:${GRAPH_PORT}/pic.jpg`, permalink: "https://instagram.com/p/x", timestamp: "2026-12-01T10:00:00+0000" }] }));
   app.get("/ig/:id", (req, res) => res.json({ name: "Joana Souza", username: "joana", profile_pic: `http://localhost:${GRAPH_PORT}/pic.jpg` }));
   app.get("/me", (q, res) => res.json({ id: "PAGE1", name: "Mock Page" }));
   // the WhatsApp account (WABA) of the token and its templates: created as sent, listed with the status the test sets
@@ -861,6 +868,73 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(r.status === 200, `status ${r.status} ${JSON.stringify(r.data)}`);
       const s = graph.sent.slice(before).find(x => x.path === "/ig/me/messages");
       assert(s && s.body.recipient.id === "IGSIDLOGIN1" && s.token === "LONG-TOKEN" && s.body.message.text.includes("Olá Joana"), "payload");
+    });
+    // ---------------------------------------------------------------- Instagram: comments and story mentions (InstagramComments.ts)
+    const igChange = (value, account = "17841400") => ({ object: "instagram", entry: [{ id: account, time: Date.now(), changes: [{ field: "comments", value }] }] });
+    const igFlow = async (name, text) => {
+      const f = (await http.post("/flows", { name, entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, "publish");
+      return f.id;
+    };
+    let igCommentTrigger;
+    await test("Instagram comment trigger: needs an action; the posts of the account can be listed; the login asks for the comments permission", async () => {
+      const none = await http.post("/automation-triggers", { name: "Sem ação", event: "instagram.comment", config: { whatsappId: igConnId } }, auth());
+      assert(none.status === 400 && /ERR_TRIGGER_IG_NO_ACTION/.test(JSON.stringify(none.data)), `no action -> ${none.status}`);
+      const media = await http.get(`/channels/${igConnId}/instagram/media`, auth());
+      assert(media.status === 200 && media.data[0].id === "MEDIA1" && media.data[0].image, `media ${JSON.stringify(media.data)}`);
+      const u = new URL((await http.get("/channels/instagram/authorize", auth())).data.url);
+      assert(u.searchParams.get("scope").includes("instagram_business_manage_comments"), "comments scope");
+      assert(graph.hooks.some(h => h.subscribed === "17841400" && /comments/.test(h.fields)), "comments not in the webhook subscription");
+      const flowId = await igFlow("Bolsa pelo comentário", "Oi! Para a bolsa, me diga o curso que você quer.");
+      const r = await http.post("/automation-triggers", { name: "Comentou bolsa", event: "instagram.comment", flowId, config: { whatsappId: igConnId, keywords: "bolsa, matrícula", publicReplies: "Te chamei no direct!\nOlha o direct!", dmText: "Oi! Vi seu comentário sobre a bolsa. Posso te ajudar?" } }, auth());
+      assert(r.status === 201, `create -> ${r.status} ${JSON.stringify(r.data)}`);
+      igCommentTrigger = r.data.id;
+    });
+    await test("a comment with the word gets the public reply and ONE private message; a repeated webhook and an own comment do nothing", async () => {
+      const before = graph.sent.length;
+      const value = { id: "COMMENT1", text: "Quero saber da BOLSA", from: { id: "IGCOMMENTER1", username: "maria" }, media: { id: "MEDIA1" } };
+      assert((await appWebhook(igChange(value), "ig-app-secret")).status === 200, "webhook");
+      await waitFor(() => sql(`SELECT dmStatus FROM InstagramCommentActions WHERE commentId='COMMENT1'`) === "sent", 10000, "comment handled");
+      const sent = graph.sent.slice(before);
+      const reply = sent.find(x => x.path === "/ig/replies");
+      assert(reply && reply.comment === "COMMENT1" && /direct/.test(reply.message), `public reply ${JSON.stringify(reply)}`);
+      const dm = sent.find(x => x.path === "/ig/me/messages" && x.body.recipient.comment_id === "COMMENT1");
+      assert(dm && /bolsa/.test(dm.body.message.text) && dm.token === "LONG-TOKEN", "private reply");
+      await appWebhook(igChange(value), "ig-app-secret");
+      await appWebhook(igChange({ id: "COMMENT2", text: "bolsa", from: { id: "17841400", username: "escola_mock" }, media: { id: "MEDIA1" } }), "ig-app-secret");
+      await appWebhook(igChange({ id: "COMMENT3", text: "lindo post", from: { id: "IGCOMMENTER2", username: "ana" }, media: { id: "MEDIA1" } }), "ig-app-secret");
+      await new Promise(r => setTimeout(r, 1500));
+      assert(graph.sent.slice(before).filter(x => x.comment === "COMMENT1" || (x.body && x.body.recipient && x.body.recipient.comment_id === "COMMENT1")).length === 2, "the repeated webhook answered again");
+      assert(Number(sql(`SELECT COUNT(*) FROM InstagramCommentActions WHERE commentId IN ('COMMENT2','COMMENT3')`)) === 0, "an own comment or one without the word was answered");
+      const runs = (await http.get(`/automation-triggers/${igCommentTrigger}/comment-runs`, auth())).data;
+      assert(runs.length === 1 && runs[0].username === "maria" && runs[0].publicStatus === "sent" && runs[0].dmStatus === "sent", `runs ${JSON.stringify(runs)}`);
+    });
+    await test("when the person answers the private message, the flow of the trigger starts once", async () => {
+      const before = graph.sent.length;
+      await appWebhook(igEvent("IGCOMMENTER1", "m_igc_1", "Sim, quero!"), "ig-app-secret");
+      await waitFor(() => graph.sent.slice(before).some(x => x.path === "/ig/me/messages" && x.body.recipient.id === "IGCOMMENTER1" && /me diga o curso/.test(x.body.message.text)), 12000, "flow message");
+      assert(sql(`SELECT flowStartedAt IS NOT NULL FROM InstagramCommentActions WHERE commentId='COMMENT1'`) === "1", "flow not marked as started");
+      const mark = graph.sent.length;
+      await appWebhook(igEvent("IGCOMMENTER1", "m_igc_2", "Administração"), "ig-app-secret");
+      await new Promise(r => setTimeout(r, 1500));
+      assert(!graph.sent.slice(mark).some(x => x.body && x.body.message && /me diga o curso/.test(x.body.message.text)), "the flow started again");
+    });
+    await test("a story mention runs its trigger's flow in the direct", async () => {
+      const flowId = await igFlow("Obrigado pela menção", "Obrigado por marcar a gente no story!");
+      assert((await http.post("/automation-triggers", { name: "Menção", event: "instagram.story_mention", flowId, config: { whatsappId: igConnId } }, auth())).status === 201, "story trigger");
+      const before = graph.sent.length;
+      const story = { object: "instagram", entry: [{ id: "17841400", time: Date.now(), messaging: [{ sender: { id: "IGSTORY1" }, recipient: { id: "17841400" }, message: { mid: "m_story_1", attachments: [{ type: "story_mention", payload: { url: `http://localhost:${GRAPH_PORT}/pic.jpg` } }] } }] }] };
+      assert((await appWebhook(story, "ig-app-secret")).status === 200, "webhook");
+      await waitFor(() => graph.sent.slice(before).some(x => x.path === "/ig/me/messages" && x.body.recipient.id === "IGSTORY1" && /marcar a gente/.test(x.body.message.text)), 12000, "story flow message");
+      const t = ticketOf("ig_IGSTORY1");
+      assert(sql(`SELECT body FROM Messages WHERE ticketId=${t} AND fromMe=false ORDER BY id LIMIT 1`) === "Mencionou você em um story", "story kept in the conversation");
+    });
+    await test("the health card of the connection: account, access and comments", async () => {
+      const h = (await http.get(`/channels/${igConnId}/instagram/health`, auth())).data;
+      assert(h.account.ok && h.account.username === "@escola_mock" && h.daysLeft > 50 && h.webhookComments === "ok" && h.lastCommentAt, `health ${JSON.stringify(h)}`);
+      assert(!JSON.stringify(h).includes("LONG-TOKEN"), "token in the health card");
     });
     await test("a reply after the 24 h window gets a clear error", async () => {
       await appWebhook(igEvent("IGWINDOW1", "m_igl_3", "oi"), "ig-app-secret");

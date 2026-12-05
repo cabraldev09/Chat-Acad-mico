@@ -578,6 +578,8 @@ const messages = {
         ERR_EFI_POLO_PCT: "Informe a parte do polo, de 1% a 99%.",
         ERR_EFI_SPLIT_OVER_100: "A parte do vendedor somada à de um polo passa de 100%. Diminua uma das duas em Pagamentos.",
         ERR_TRIGGER_EVENT_UNAVAILABLE: "Esse acontecimento ainda não está disponível para gatilhos. Escolha outro da lista.",
+        ERR_TRIGGER_IG_NO_ACTION: "Escreva a resposta pública, a mensagem privada ou as duas.",
+        ERR_INSTAGRAM_MEDIA_UNAVAILABLE: "Não foi possível buscar os posts do Instagram. Confira a conexão em Conexões.",
         ERR_TRIGGER_DATETIME_TIME: "Informe o horário do gatilho (por exemplo, 09:00).",
         ERR_TRIGGER_DATETIME_DATE: "Informe o dia em que o gatilho vai rodar.",
         ERR_TRIGGER_DATETIME_WEEKDAYS: "Escolha pelo menos um dia da semana.",
