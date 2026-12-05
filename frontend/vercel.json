@@ -9,12 +9,15 @@
   "installCommand": "npm install --legacy-peer-deps",
   "buildCommand": "npm run build",
   "outputDirectory": "build",
-  "rewrites": [
+  "redirects": [
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.ingressa.site" }],
-      "destination": "/site.html"
-    },
+      "destination": "/site",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
     {
       "source": "/site",
       "destination": "/site.html"
