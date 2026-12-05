@@ -11,7 +11,7 @@ import CopilotSettings from "./Settings";
 const useStyles = makeStyles(theme => { const accent = theme.palette.primary.main; return ({
   root: { flex: "none", minWidth: 0, position: "relative", zIndex: 5, color: theme.palette.text.primary, background: theme.palette.background.paper, borderBottom: "2px solid var(--line-strong, #cbd5e1)" },
   header: { display: "flex", alignItems: "center", gap: 8, padding: "5px 12px", minHeight: 44, flexWrap: "nowrap", [theme.breakpoints.down("xs")]: { padding: "5px 8px" }, background: "var(--surface-2, #f8fafc)", borderBottom: "1px solid var(--line, #e2e8f0)" },
-  emblem: { display: "grid", placeItems: "center", width: 26, height: 26, borderRadius: 8, flexShrink: 0, color: accent, background: `${accent}1a` },
+  emblem: { display: "grid", placeItems: "center", width: 26, height: 26, borderRadius: 8, flexShrink: 0, color: accent, background: `${accent}1a`, [theme.breakpoints.down("xs")]: { display: "none" } },
   title: { fontSize: 14, fontWeight: 700, lineHeight: 1.4 },
   muted: { fontSize: 12.5, color: "var(--text-2, #475569)", lineHeight: 1.5 },
   body: { fontSize: 13.5, lineHeight: 1.55, color: "var(--text-1, #0f172a)" },
@@ -19,9 +19,13 @@ const useStyles = makeStyles(theme => { const accent = theme.palette.primary.mai
   note: { display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", marginBottom: 10, borderRadius: 10, fontSize: 13, color: "var(--text-1, #0f172a)", background: "rgba(217,119,6,.10)", border: "1px solid rgba(217,119,6,.35)" },
   link: { textTransform: "none", fontSize: 12.5, fontWeight: 600, color: accent, padding: "2px 6px", minHeight: 0 },
   badge: { display: "inline-flex", whiteSpace: "nowrap", borderRadius: 20, padding: "2px 9px", fontSize: 11, fontWeight: 700, background: "var(--surface, #fff)", color: "var(--text-1, #0f172a)", border: "1px solid var(--line-strong, #cbd5e1)" },
-  primary: { background: accent, color: "#fff", borderRadius: 9, textTransform: "none", fontWeight: 600, boxShadow: "none", "&:hover": { background: accent, filter: "brightness(.92)", boxShadow: "none" } },
+  primary: { background: accent, color: "#fff", borderRadius: 9, textTransform: "none", fontWeight: 600, boxShadow: "none", "&:hover": { background: accent, filter: "brightness(.92)", boxShadow: "none" },
+    [theme.breakpoints.down("xs")]: { minWidth: 32, width: 32, height: 32, padding: 0, borderRadius: 999, "& .MuiButton-startIcon": { margin: 0 } } },
   button: { textTransform: "none", borderRadius: 8, fontSize: 12, fontWeight: 600, color: "var(--text-1, #0f172a)", border: "1px solid var(--line-strong, #cbd5e1)", background: "var(--surface, #fff)", padding: "3px 10px", "&:hover": { background: "var(--surface-2, #f1f5f9)" } },
   wide: { [theme.breakpoints.down("xs")]: { display: "none !important" } },
+  // on the phone the row keeps the step, the count and the suggestion; the gear moves into the open panel
+  hideXs: { [theme.breakpoints.down("xs")]: { display: "none !important" } },
+  showXs: { display: "none", [theme.breakpoints.down("xs")]: { display: "block" } },
   line: { fontSize: 13, lineHeight: 1.4, color: "var(--text-2, #475569)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   // open, the copilot floats over the conversation (the messages never move): a panel on the right; on the phone a sheet from the bottom
   content: {
@@ -200,7 +204,7 @@ function Panel({ ticket }) {
         {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </button>
       <div className={c.next} title={nextStep || ""}>{nextStep && <><Sparkles size={13} aria-hidden="true" style={{ color: accentOf, flex: "none" }} /><b>Próximo passo:</b><span>{nextStep}</span><IconButton size="small" aria-label="Fechar o próximo passo" onClick={() => setNextStep(null)}><X size={13} /></IconButton></>}</div>
-      {data.canManage && <IconButton size="small" title="Editar o processo da equipe" aria-label="Editar processo" onClick={() => setEditor(true)}><Settings2 size={17} /></IconButton>}
+      {data.canManage && <IconButton size="small" className={c.hideXs} title="Editar o processo da equipe" aria-label="Editar processo" onClick={() => setEditor(true)}><Settings2 size={17} /></IconButton>}
       <Button variant="contained" size="small" className={c.primary} disabled={busy} title={suggestHint} aria-label={suggestLabel} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <Workflow size={14} />} onClick={suggest}><span className={c.wide}>{busy ? "Aguarde…" : suggestLabel}</span></Button>
     </div>
     {data.aiNote && <div className={c.aiNote} role="status">{data.aiNote}</div>}
@@ -216,6 +220,7 @@ function Panel({ ticket }) {
       </div>
     </div>}
     {open && <div className={c.content}>
+      {data.canManage && <div className={c.showXs}><Button size="small" className={c.link} startIcon={<Settings2 size={15} />} onClick={() => setEditor(true)}>Editar o processo da equipe</Button></div>}
       {error && <div className={c.note} role="status"><span style={{ flex: 1 }}>O processo pode estar desatualizado.</span><Button size="small" className={c.button} onClick={reload}>Atualizar</Button></div>}
       {data.hasLead && (() => {
         const shown = steps.find(s => s.key === viewKey) || current || steps[steps.length - 1];
