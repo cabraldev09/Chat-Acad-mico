@@ -52,6 +52,18 @@ describe("página pública de vendas (/site)", () => {
     for (const t of ["Captação e comercial", "Números de WhatsApp", "Cobrança", "Alunos e tutoria", "Gestão do polo", "IA que qualifica o lead", "Do oficial para o QR Code", "Taxa de matrícula automática", "Retenção", "Rematrícula", "IA que observa o time"]) expect(about).toContain(t);
   });
 
+  it("a seção do mantenedor é interativa: escolher um grupo e um recurso mostra o detalhe", () => {
+    const { container } = page();
+    const about = container.querySelector("#plataforma");
+    const tab = Array.from(about.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes("Cobrança"));
+    fireEvent.click(tab);
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Taxa de matrícula automática");
+    const btn = Array.from(about.querySelectorAll(".sl-ax-list button")).find((b) => b.textContent.includes("Boletos dos alunos"));
+    fireEvent.click(btn);
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
+  });
+
   it("a taxa de matrícula mostra só a conta do consultor e a do polo, com os 7,82% da plataforma", () => {
     const { container } = page();
     const fee = container.querySelector(".sl-fee").textContent;
