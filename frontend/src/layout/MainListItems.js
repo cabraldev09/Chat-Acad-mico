@@ -472,7 +472,7 @@ const MainListItems = (props) => {
           <Divider className={classes.divider} />
           <ListItemLink
             to="/configuracoes"
-            alsoActive={["/quickAnswers", "/users", "/polos", "/queues", "/tags", "/crm/config", "/settings", "/integrations"]}
+            alsoActive={["/quickAnswers", "/settings"]}
             primary="Configurações"
             icon={<SlidersIcon className="ico" />}
             collapsed={collapsed}

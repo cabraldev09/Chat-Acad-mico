@@ -586,17 +586,21 @@ const ActiveToggle = ({ row: course, endpoint = "/courses", label = "curso" }) =
   };
   return (
     // fixed width so "Ativo" / "Inativo" never changes the column width (no layout shift)
-    <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: 2, width: 128 }}>
+    // a label: the word beside the switch toggles it too, and the keyboard reaches it
+    <label style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: 2, width: 128, cursor: busy ? "default" : "pointer" }}>
       <Switch size="small" color="primary" checked={on} disabled={busy} onChange={change} />
       <b style={{ fontSize: 12, width: 52, textAlign: "left", color: on ? "#15803d" : "#64748b" }}>{on ? "Ativo" : "Inativo"}</b>
-    </span>
+    </label>
   );
 };
 
-const CrmSettings = () => {
+// `only`: one part of the page, opened from the menu of Configurações (no tabs and no title: the menu already says which)
+const CrmSettings = ({ only }) => {
   const { company } = useCompany();
   const classes = useStyles();
-  const [tab, setTab] = useState(0);
+  const single = only !== undefined && only !== null;
+  const [tab, setTab] = useState(single ? Number(only) : 0);
+  useEffect(() => { if (single) setTab(Number(only)); }, [single, only]);
   const [options, setOptions] = useState({});
   const [institutions, setInstitutions] = useState([]);
   const [importOpen, setImportOpen] = useState(false);
@@ -618,12 +622,16 @@ const CrmSettings = () => {
 
   return (
     <MainContainer>
-      <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
-      <Paper variant="outlined" style={{ marginBottom: 8 }}>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
-        </Tabs>
-      </Paper>
+      {!single && (
+        <>
+          <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
+          <Paper variant="outlined" style={{ marginBottom: 8 }}>
+            <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+              <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
+            </Tabs>
+          </Paper>
+        </>
+      )}
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
         {tab === 0 && (
           <CrudPage embedded title="Etapas" endpoint="/lead-stages" addLabel="Nova etapa" socketEvent="leadStage"
@@ -818,14 +826,14 @@ const CrmSettings = () => {
             rowActions={(r, load) => (
               <>
                 <Tooltip title={r.isDefault ? "O modelo padrão fica sempre ativo" : r.active === false ? "Ativar" : "Desativar"}>
-                  <span>
+                  <label style={{ display: "inline-flex" }}>
                     <Switch size="small" color="primary" checked={r.active !== false} disabled={!!r.isDefault}
                       inputProps={{ "aria-label": `${r.active === false ? "Ativar" : "Desativar"} o modelo ${r.name}` }}
                       onChange={async (e) => {
                         const on = e.target.checked;
                         try { await api.put(`/proposal-templates/${r.id}`, { active: on }); toast.success(on ? "Modelo ativado." : "Modelo desativado: não aparece nas propostas novas."); load(); } catch (err) { toastError(err); }
                       }} />
-                  </span>
+                  </label>
                 </Tooltip>
                 <Tooltip title="Duplicar">
                   <IconButton size="small" aria-label={`Duplicar o modelo ${r.name}`} onClick={async () => {
