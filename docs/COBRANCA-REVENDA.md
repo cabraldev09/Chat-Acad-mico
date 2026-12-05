@@ -1,34 +1,34 @@
 # Cobrança da revenda: mensalidade + taxa da plataforma (ESP-018)
 
-Pedido do dono (02/12/2026): cobrar de cada cliente da revenda a **mensalidade** e **5% de cada taxa de matrícula**.
+Pedido do dono (02/12/2026): cobrar de cada cliente da revenda a **mensalidade** e **7,82% de cada taxa de matrícula paga**.
 Tudo testado só com a Efí simulada (`backend/scripts/billing-e2e.js`). **Na operação atual nada muda:** a taxa da plataforma e a geração
 de faturas ficam desligadas por padrão. Ligar em produção envolve dinheiro: Auditor + aprovação do dono.
 
 ## No ambiente de cada cliente: a taxa da plataforma
 - Definida só pelo revendedor, no `.env` do cliente (criado por `deploy/tenants/novo-cliente.sh` a partir do `config.env` dos clientes):
-  `PLATFORM_FEE_PCT` (padrão 5; vazio ou 0 = desligada) e `PLATFORM_PAYEE_CODE` (Wallet ID da Efí do dono). O cliente vê, não altera.
+  `PLATFORM_FEE_PCT` (padrão 7,82 nos clientes novos, com até duas casas decimais; vazio ou 0 = desligada) e `PLATFORM_PAYEE_CODE` (Wallet ID da Efí do dono). O cliente vê, não altera.
 - Em toda cobrança de taxa de matrícula (boleto com Pix), o split da Efí leva **o consultor, o polo (quando tem conta e percentual) e a
   plataforma**, num plano só (`helpers/FeeSplit.ts`; a regra do consultor mais a plataforma sozinhos está em `helpers/PlatformFee.ts`):
-  - a soma nunca passa de 100%. Quem reserva primeiro é a plataforma, depois o consultor (um consultor com 100% fica com 95%) e o polo
-    fica com o que sobrar (30% de consultor, 20% de polo e 5% de plataforma saem como 30, 20 e 5; consultor 60%, polo 50%: o polo cai para 35%);
-  - se a Efí recusar (4xx), a ordem do que sai é: **primeiro a plataforma** (os 5% ficam **"a faturar"**), **depois o polo**, **depois o
-    consultor**, e por fim sai sem split (como antes). Recusa do Wallet ID do polo: a cobrança sai só com o consultor e os 5% ficam "a faturar";
+  - a soma nunca passa de 100%. Quem reserva primeiro é a plataforma, depois o consultor (um consultor com 100% fica com 92,18%) e o polo
+    fica com o que sobrar (30% de consultor, 20% de polo e 7,82% de plataforma saem como 30, 20 e 7,82; consultor 60%, polo 50%: o polo cai para 32%);
+  - se a Efí recusar (4xx), a ordem do que sai é: **primeiro a plataforma** (os 7,82% ficam **"a faturar"**), **depois o polo**, **depois o
+    consultor**, e por fim sai sem split (como antes). Recusa do Wallet ID do polo: a cobrança sai só com o consultor e os 7,82% ficam "a faturar";
   - o aluno **nunca** fica sem cobrança;
-  - Pix simples ou cliente sem Wallet ID da plataforma: os 5% ficam "a faturar".
+  - Pix simples ou cliente sem Wallet ID da plataforma: os 7,82% ficam "a faturar".
 - O pagamento guarda `platformFeePct`, `platformFeeAmount` e `platformFeeMode` (`split` | `fatura`).
 - **Estorno:**
   - a Efí avisando (`refunded`) ou a administração marcando (`POST /payments/:id/refunded`) deixa o pagamento "estornado";
   - o pagamento guarda **quem disse** (`refundSource`): `efi` quando a cobrança na Efí está estornada (a marcação à mão consulta a Efí
     antes), `manual` quando não;
-  - só os 5% de um estorno **`efi`** viram **crédito** na apuração do mês. O admin do cliente é quem paga a revenda: um estorno só marcado
+  - só os 7,82% de um estorno **`efi`** viram **crédito** na apuração do mês. O admin do cliente é quem paga a revenda: um estorno só marcado
     por ele aparece ao revendedor como **"a conferir"**, sem crédito (Segurança S-C1). Se o dono confirmar que o dinheiro voltou ao aluno
     por fora da Efí, o acerto é dele, na fatura seguinte.
 - **Taxa paga fora do sistema:** a matrícula confirmada no mês sem cobrança paga no sistema conta pelo valor da taxa da última proposta
   enviada, "a faturar".
-- **Transparência:** na aba de cobranças do lead aparece "Taxa da plataforma: 5% (R$ 7,50), pelo repasse da Efí" (ou "na fatura mensal").
+- **Transparência:** na aba de cobranças do lead aparece "Taxa da plataforma: 7,82% (R$ 11,73), pelo repasse da Efí" (ou "na fatura mensal").
 - `GET /revenda/cobranca?mes=AAAA-MM` (token só de leitura do painel): só contagens e valores, nenhum aluno. Traz:
   - taxas cobradas e pagas;
-  - os 5% por split e os "a faturar";
+  - os 7,82% por split e os "a faturar";
   - as pagas fora do sistema;
   - os estornos (crédito) e os estornos "a conferir";
   - o Wallet ID da plataforma: só os 4 últimos caracteres e se a Efí o aceitou.
@@ -47,8 +47,8 @@ Configurações → Clientes da revenda → **Cobrança dos clientes** (só o ad
   - Mensalidade = valor por polo × o maior entre os polos do cliente e o mínimo.
 - **Apuração do mês** (tela e CSV `GET /revenda/apuracao?mes=&formato=csv`), por cliente:
   - taxas pagas;
-  - os 5% recebidos por split;
-  - os 5% a faturar;
+  - os 7,82% recebidos por split;
+  - os 7,82% a faturar;
   - os estornos (só os confirmados pela Efí) e, abaixo, os "a conferir", que não entram no total;
   - o Wallet ID de cada cliente (final e "aceito pela Efí", "recusado pela Efí", "ainda não conferido" ou "sem Wallet ID");
   - mensalidade, **total = mensalidade + a faturar − estornos**, e a situação.
