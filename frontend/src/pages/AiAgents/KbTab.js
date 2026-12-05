@@ -12,6 +12,8 @@ import { matchesSearch } from "../../utils/search";
 
 const useStyles = makeStyles((theme) => ({
   intro: { fontSize: 13.5, color: theme.palette.text.secondary, marginBottom: theme.spacing(1.5) },
+  // the four ways to add wrap onto two lines on narrow screens instead of hiding off the edge
+  modes: { minHeight: 0, "& .MuiTabs-flexContainer": { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 4 }, "& .MuiTabs-indicator": { display: "none" }, "& .MuiTab-root": { minWidth: 0, flex: "1 1 auto", minHeight: 40, padding: "6px 12px" } },
   add: { borderRadius: 14, border: `1px solid ${theme.palette.divider}`, padding: theme.spacing(1.5), marginBottom: theme.spacing(2) },
   list: { display: "flex", flexDirection: "column", gap: theme.spacing(0.75) },
   doc: { display: "flex", alignItems: "center", gap: theme.spacing(1), padding: theme.spacing(0.75, 1.25), borderRadius: 12, border: `1px solid ${theme.palette.divider}` },
@@ -155,7 +157,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
         Cole textos, envie arquivos ou aponte uma página. O agente lê só os trechos que combinam com a pergunta do aluno, o que reduz o gasto. <b>Perguntas frequentes</b> são respondidas na hora, sem usar IA.
       </Typography>
       <div className={classes.add}>
-        <Tabs value={mode} onChange={(e, v) => setMode(v)} indicatorColor="primary" textColor="primary" variant="scrollable" scrollButtons="off">
+        <Tabs className={classes.modes} value={mode} onChange={(e, v) => setMode(v)} indicatorColor="primary" textColor="primary">
           <Tab label="Colar texto" />
           <Tab label="Pergunta frequente" />
           <Tab label="Enviar arquivo" />

@@ -478,7 +478,8 @@ async function sweepRole(browser, name, def, detailRoutes = []) {
   const fuzz = async (label) => {
     if (!FUZZ) return;
     const labels = await page.evaluate(() => [...new Set([...document.querySelectorAll("button, [role=button]")]
-      .filter((b) => b.offsetParent && !b.disabled && /^(novo|nova|adicionar|editar|criar|cadastrar)\b/i.test((b.innerText || "").trim()))
+      // "Nova senha" is not a form: it issues a real link to the student and cancels the one the sweep opens on the portal
+      .filter((b) => b.offsetParent && !b.disabled && /^(novo|nova|adicionar|editar|criar|cadastrar)\b/i.test((b.innerText || "").trim()) && !/^nova senha\b/i.test((b.innerText || "").trim()))
       .map((b) => (b.innerText || "").trim().split("\n")[0]))].slice(0, 3)).catch(() => []);
     for (const text of labels) {
       try {

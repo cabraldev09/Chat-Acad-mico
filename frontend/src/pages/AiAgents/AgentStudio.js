@@ -95,7 +95,9 @@ const useStyles = makeStyles((theme) => ({
   status: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, borderRadius: 999, padding: "2px 10px", marginTop: 2 },
   nav: {
     display: "flex", flexDirection: "column", gap: 2, overflowY: "auto", flex: 1, minHeight: 0, ...theme.scrollbarStyles,
-    [theme.breakpoints.down("sm")]: { flexDirection: "row", overflowX: "auto", overflowY: "hidden", flex: "none", paddingBottom: 4 },
+    // phone and tablet: every section stays in view as a grid of chips, nothing hidden past the edge
+    [theme.breakpoints.down("sm")]: { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, overflow: "visible", flex: "none" },
+    [theme.breakpoints.down("xs")]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
   },
   navItem: {
     display: "flex", alignItems: "center", gap: 12, border: 0, borderRadius: 10, padding: "10px 14px", background: "transparent", color: theme.palette.text.secondary,
@@ -103,6 +105,7 @@ const useStyles = makeStyles((theme) => ({
     "&:hover": { background: theme.palette.action.hover, color: theme.palette.text.primary },
     "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 1 },
     "&[disabled]": { opacity: 0.45, cursor: "default" },
+    [theme.breakpoints.down("sm")]: { gap: 8, padding: "8px 10px", fontSize: 13.5, minWidth: 0, border: `1px solid ${theme.palette.divider}`, "& > span": { overflow: "hidden", textOverflow: "ellipsis" } },
   },
   navOn: { background: "rgba(6,147,227,.10)", color: theme.palette.primary.main, "&:hover": { background: "rgba(6,147,227,.14)", color: theme.palette.primary.main } },
   foot: { display: "flex", flexDirection: "column", gap: 8, paddingTop: theme.spacing(2), marginTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}`, [theme.breakpoints.down("sm")]: { flexDirection: "row", borderTop: 0, paddingTop: 0, marginTop: theme.spacing(1), "& > *": { flex: 1 } } },
@@ -352,7 +355,7 @@ const AgentStudio = () => {
                 return (
                   <button key={s.key} type="button" data-section={s.key} disabled={off} title={off ? "Disponível depois de criar o agente" : undefined}
                     className={`${classes.navItem} ${section === s.key ? classes.navOn : ""}`} aria-current={section === s.key ? "page" : undefined} onClick={() => go(s.key)}>
-                    <Icon size={20} strokeWidth={LINE} />{s.label}
+                    <Icon size={20} strokeWidth={LINE} style={{ flex: "none" }} /><span>{s.label}</span>
                   </button>
                 );
               })}
