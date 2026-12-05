@@ -141,6 +141,8 @@ import {
   PlayCircle as PhPlayCircle,
   Plug as PhPlug,
   Plugs as PhPlugs,
+  Wrench as PhWrench,
+  Brain as PhBrain,
   PlugsConnected as PhPlugsConnected,
   Plus as PhPlus,
   PlusCircle as PhPlusCircle,
@@ -435,6 +437,8 @@ export const Volume2 = /*#__PURE__*/ make(PhSpeakerHigh, "Volume2", "duotone");
 export const VolumeX = /*#__PURE__*/ make(PhSpeakerSlash, "VolumeX", "duotone");
 export const Wallet = /*#__PURE__*/ make(PhWallet, "Wallet", "duotone");
 export const Wand2 = /*#__PURE__*/ make(PhPencilLine, "Wand2", "duotone");
+export const Wrench = /*#__PURE__*/ make(PhWrench, "Wrench", "duotone");
+export const Brain = /*#__PURE__*/ make(PhBrain, "Brain", "duotone");
 export const Webhook = /*#__PURE__*/ make(PhWebhooksLogo, "Webhook", "duotone");
 export const Wifi = /*#__PURE__*/ make(PhWifiHigh, "Wifi", "duotone");
 export const WifiOff = /*#__PURE__*/ make(PhWifiSlash, "WifiOff", "duotone");

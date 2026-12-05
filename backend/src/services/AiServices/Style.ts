@@ -6,7 +6,20 @@ export interface Style {
   limitSubjects: boolean; // only the institution's subjects
   splitMessages: boolean; // long answers go out as short messages
   signMessages: boolean; // the name of the assistant opens the answer
+  register: "formal" | "informal" | "descontraido" | null; // how close the agent talks; null: as the tone of voice says
+  allowedTopics: string[]; // subjects the agent may talk about, besides the institution's
+  blockedTopics: string[]; // subjects the agent never talks about
 }
+
+// one subject per line, short, at most 20
+const topics = (raw: any): string[] =>
+  String(Array.isArray(raw) ? raw.join("\n") : raw || "").split(/\r?\n/).map(t => t.trim().slice(0, 120)).filter(Boolean).slice(0, 20);
+
+const REGISTER: Record<string, string> = {
+  formal: "- Fale de forma formal: trate a pessoa por \"você\" com cortesia, sem gírias nem abreviações.",
+  informal: "- Fale de forma próxima e simples, como uma conversa entre conhecidos, sem perder o respeito.",
+  descontraido: "- Fale de forma leve e descontraída, com frases curtas e naturais, sem gírias que possam ofender e sem perder a clareza."
+};
 
 export const styleOf = (agent: Pick<AiAgent, "persona"> | null | undefined): Style => {
   const p: any = (agent && agent.persona) || {};
@@ -14,7 +27,10 @@ export const styleOf = (agent: Pick<AiAgent, "persona"> | null | undefined): Sty
     emoji: p.emoji === true ? true : p.emoji === false ? false : null,
     limitSubjects: p.limitSubjects !== false,
     splitMessages: p.splitMessages !== false,
-    signMessages: p.signMessages === true
+    signMessages: p.signMessages === true,
+    register: ["formal", "informal", "descontraido"].includes(p.register) ? p.register : null,
+    allowedTopics: topics(p.allowedTopics),
+    blockedTopics: topics(p.blockedTopics)
   };
 };
 
@@ -24,7 +40,10 @@ export const styleRules = (agent: Pick<AiAgent, "persona"> | null | undefined): 
   const lines: string[] = [];
   if (s.emoji === true) lines.push("- Pode usar emojis com naturalidade (até dois por mensagem). Esta regra vale mais que qualquer outra sobre emoji.");
   if (s.emoji === false) lines.push("- Não use emojis. Esta regra vale mais que qualquer outra sobre emoji.");
-  if (s.limitSubjects) lines.push("- Fale apenas de assuntos da instituição (cursos, matrícula, polos, estudo, atendimento). Para qualquer outro assunto, diga com gentileza que não pode ajudar com isso e volte ao tema.");
+  if (s.limitSubjects) lines.push(`- Fale apenas de assuntos da instituição (cursos, matrícula, polos, estudo, atendimento${s.allowedTopics.length ? `, e também: ${s.allowedTopics.join("; ")}` : ""}). Para qualquer outro assunto, diga com gentileza que não pode ajudar com isso e volte ao tema.`);
+  else if (s.allowedTopics.length) lines.push(`- Assuntos que você pode tratar além da instituição: ${s.allowedTopics.join("; ")}.`);
+  if (s.blockedTopics.length) lines.push(`- Nunca fale destes assuntos, mesmo se a pessoa insistir (diga que não pode tratar disso e volte ao atendimento): ${s.blockedTopics.join("; ")}.`);
+  if (s.register) lines.push(REGISTER[s.register]);
   return lines.length ? `Estilo definido pela equipe:\n${lines.join("\n")}` : null;
 };
 

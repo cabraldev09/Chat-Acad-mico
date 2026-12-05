@@ -10,7 +10,6 @@ import MainContainer from "../../components/MainContainer";
 import { PageHeader, Section, Segmented, SkeletonCards, StatCard } from "../../components/ui";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import AgentEditor from "./AgentEditor";
 import CommercialTab from "./CommercialTab";
 import FunnelDialog from "./FunnelDialog";
 import HandoffDialog from "./HandoffDialog";
@@ -110,6 +109,8 @@ const Central = () => {
   };
   const teachAbout = (mode, topic = "") => { setKb((k) => ({ mode, topic, n: k.n + 1 })); go("cursos", { teach: "conteudo" }); setAddMenu(null); };
   const closeDialog = () => { setDialog({ name: null, tab: 0 }); load(); };
+  // the editor of the agent is its own page, by section
+  const edit = (aba) => history.push(`/ai-agents/${agentId}/editar?aba=${aba}`);
 
   // each check of the health says where it is fixed
   const fix = (how) => {
@@ -135,9 +136,9 @@ const Central = () => {
   const waiting = d.questions.filter((q) => q.status !== "para_revisar").slice(0, 4);
 
   const settings = [
-    { key: "jeito", icon: MessageSquare, name: "Jeito de atender", text: "Tom de voz, regras, o que dizer quando não souber, limites de gasto e quando o agente atende.", run: () => setDialog({ name: "editor", tab: 0 }) },
-    { key: "descobrir", icon: ListChecks, name: "O que descobrir do cliente", text: "Os dados que o agente pergunta para qualificar quem chega.", run: () => setDialog({ name: "editor", tab: 1 }) },
-    { key: "acoes", icon: Workflow, name: "Ações automáticas", text: "Fluxos que o agente pode iniciar sozinho durante a conversa.", run: () => setDialog({ name: "editor", tab: 2 }) },
+    { key: "jeito", icon: MessageSquare, name: "Editar o agente", text: "Configurações, comportamentos e retomadas, modelo, ferramentas e instruções.", run: () => edit("agente") },
+    { key: "descobrir", icon: ListChecks, name: "O que descobrir do cliente", text: "Os dados que o agente pergunta para qualificar quem chega.", run: () => edit("descobrir") },
+    { key: "acoes", icon: Workflow, name: "Ações automáticas", text: "Fluxos que o agente pode iniciar sozinho durante a conversa.", run: () => edit("ferramentas") },
     ...(d.flow ? [{ key: "roteiro", icon: Workflow, name: "Roteiro da conversa", text: `O desenho em blocos (${d.flow.status === "published" ? `publicado, versão ${d.flow.version}` : "em edição"}).`, run: () => history.push(`/ai-agents/blocos/${d.flow.id}`) }] : []),
     { key: "assume", icon: UserCheck, name: "Quem assume a conversa", text: "Consultor de cada polo, fila central, prazos de resposta e áudios.", run: () => setDialog({ name: "assume" }) },
     ...(commercial ? [
@@ -155,7 +156,6 @@ const Central = () => {
 
   return (
     <MainContainer>
-      <AgentEditor open={dialog.name === "editor"} agent={agent} initialTab={dialog.tab} onClose={closeDialog} onSaved={load} />
       <HandoffDialog open={dialog.name === "assume"} onClose={closeDialog} />
       <FunnelDialog open={dialog.name === "funil"} onClose={closeDialog} />
       <RegulationsDialog open={dialog.name === "mec"} onClose={closeDialog} />
@@ -318,7 +318,7 @@ const Central = () => {
               <Section title="Como o agente fala" hint="É a primeira coisa que o lead vê.">
                 <div className={classes.introBox}>“{intro}”</div>
                 <div className={classes.hint} style={{ margin: "8px 0 12px" }}>{persona.tone ? `Tom: ${persona.tone}` : "Defina o tom de voz, as regras e o que dizer quando o agente não souber."}</div>
-                <Button variant="outlined" onClick={() => setDialog({ name: "editor", tab: 0 })} style={{ borderRadius: 12, textTransform: "none", fontWeight: 600 }}>Editar o jeito de atender</Button>
+                <Button variant="outlined" onClick={() => edit("agente")} style={{ borderRadius: 12, textTransform: "none", fontWeight: 600 }}>Editar o jeito de atender</Button>
                 {commercial && <div style={{ marginTop: 12 }}>{row("atendimento", Bot, "Atendimento comercial", "Saudação, o que perguntar, quando o lead está qualificado, quando transferir e as mensagens da transferência.", () => setDialog({ name: "atendimento" }))}</div>}
               </Section>
 

@@ -9,7 +9,7 @@ import { findAgentForTicket } from "./RunAiAgent";
 import { policyOf, reminderIsDue, wantsToStop } from "./Policy";
 import { handoffToHuman } from "./Handoff";
 
-// One fixed reminder per unanswered exchange: no model call, no paid template.
+// The retakes of an unanswered exchange (up to three, each with its own wait): fixed texts, no model call, no paid template.
 export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, body: string) => Promise<void>): Promise<void> => {
   const ticket = await ShowTicketService(ticketId);
   const agent = await findAgentForTicket(ticket);
@@ -27,18 +27,20 @@ export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, bod
     Message.findOne({ where: { ticketId, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] })
   ]);
   if (!latest?.fromMe || !inbound || wantsToStop(inbound.body)) return;
-  if (!reminderIsDue({
-    enabled: config.enabled, minutes: config.minutes, now: Date.now(),
+  const sent = ticket.botReminderCount || 0;
+  const step = config.steps[sent];
+  if (!step || !reminderIsDue({
+    enabled: config.enabled, minutes: step.minutes, now: Date.now(),
     lastInbound: new Date(inbound.createdAt).getTime(), lastOutbound: new Date(latest.createdAt).getTime(),
-    reminded: !!ticket.botReminderAt, active: ticket.aiActive, assigned: !!ticket.userId,
+    sent, total: config.steps.length, active: ticket.aiActive, assigned: !!ticket.userId,
     closed: ticket.status === "closed", optedOut: !!ticket.contact?.optOut
   })) return;
 
   // Compare-and-set also protects against overlapping worker ticks/processes.
-  const [claimed] = await Ticket.update({ botReminderAt: new Date() }, {
+  const [claimed] = await Ticket.update({ botReminderAt: new Date(), botReminderCount: sent + 1 }, {
     where: {
       id: ticketId, aiActive: true, userId: { [Op.is]: null }, status: { [Op.ne]: "closed" },
-      botReminderAt: { [Op.is]: null }, updatedAt: ticket.updatedAt, lastMessageId: latest.id
+      botReminderCount: sent, updatedAt: ticket.updatedAt, lastMessageId: latest.id
     } as any
   });
   if (!claimed) return;
@@ -46,10 +48,12 @@ export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, bod
   const current = await Message.findOne({ where: { ticketId, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] });
   if (!fresh.aiActive || fresh.userId || fresh.status === "closed" || fresh.contact?.optOut || current?.id !== latest.id) return;
   try {
-    await say(fresh, config.message);
+    await say(fresh, step.message);
   } catch (err) {
     // Do not retry an ambiguous delivery and charge twice. Leave a handoff for the team.
     await handoffToHuman(ticketId, agent, "sem_resposta");
     throw err;
   }
+  // the last retake went out: a person takes the conversation if the administrator chose so (the lead still answers the agent until then)
+  if (sent + 1 >= config.steps.length && config.afterLast === "equipe") await handoffToHuman(ticketId, agent, "sem_resposta");
 };

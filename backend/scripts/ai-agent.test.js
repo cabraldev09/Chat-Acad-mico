@@ -98,6 +98,18 @@ test('economical defaults require explicit admin activation of follow-up, FAQ an
   assert.equal(policy.policyOf({ followUp: { enabled: true, minutes: -10 } }).followUp.minutes, 5);
   assert.equal(policy.policyOf({ followUp: { minutes: Infinity } }).followUp.minutes, 30);
 });
+test('follow-up cadence: up to three retakes, legacy single retake kept, after-last defaults to waiting', () => {
+  const legacy = policy.followUpOf({ followUp: { enabled: true, minutes: 40, message: 'Oi?' } });
+  assert.deepEqual(legacy.steps, [{ minutes: 40, message: 'Oi?' }]);
+  assert.equal(legacy.afterLast, 'nada');
+  const many = policy.followUpOf({ followUp: { enabled: true, afterLast: 'equipe', steps: [{ minutes: 10, message: 'a' }, { minutes: 2000, message: '' }, { minutes: 60, message: 'c' }, { minutes: 90, message: 'd' }] } });
+  assert.equal(many.steps.length, 3);
+  assert.equal(many.steps[1].minutes, 1380);
+  assert.ok(many.steps[1].message.length > 0);
+  assert.equal(many.minutes, 10);
+  assert.equal(many.afterLast, 'equipe');
+  assert.equal(policy.followUpOf({ followUp: { afterLast: 'outra coisa' } }).afterLast, 'nada');
+});
 test('missing next step is specific; existing questions and handoff markers are preserved', () => {
   assert.equal(policy.withNextStep('Certo.', [{ key: 'cidade', label: 'Cidade' }], true), 'Certo.\n\nEm qual cidade você quer estudar?');
   assert.equal(policy.withNextStep('Qual curso?', [], true), 'Qual curso?');
@@ -113,9 +125,9 @@ test('provider usage includes all Anthropic cache tokens and avoids counting Ope
   assert.deepEqual(policy.usageCounts({ prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 80 }, completion_tokens: 5 }), { input: 100, output: 5, cacheRead: 80, cacheWrite: 0 });
 });
 const now = Date.now();
-const due = { enabled: true, minutes: 30, now, lastInbound: now - 3600000, lastOutbound: now - 1800001, reminded: false, active: true, assigned: false, closed: false, optedOut: false };
+const due = { enabled: true, minutes: 30, now, lastInbound: now - 3600000, lastOutbound: now - 1800001, sent: 0, total: 1, active: true, assigned: false, closed: false, optedOut: false };
 test('reminder is due after configured silence', () => assert.equal(policy.reminderIsDue(due), true));
-for (const [name, patch] of Object.entries({ disabled: { enabled: false }, assigned: { assigned: true }, closed: { closed: true }, optOut: { optedOut: true }, alreadyReminded: { reminded: true }, inactive: { active: false }, recentReply: { lastOutbound: now - 1000 }, inboundLast: { lastInbound: now - 1000 }, expiredWindow: { lastInbound: now - 24 * 3600000 }, unknownInbound: { lastInbound: 0 } })) {
+for (const [name, patch] of Object.entries({ disabled: { enabled: false }, assigned: { assigned: true }, closed: { closed: true }, optOut: { optedOut: true }, alreadyReminded: { sent: 1 }, cadenceDone: { sent: 3, total: 3 }, inactive: { active: false }, recentReply: { lastOutbound: now - 1000 }, inboundLast: { lastInbound: now - 1000 }, expiredWindow: { lastInbound: now - 24 * 3600000 }, unknownInbound: { lastInbound: 0 } })) {
   test(`reminder blocked: ${name}`, () => assert.equal(policy.reminderIsDue({ ...due, ...patch }), false));
 }
 for (const provider of ['openai', 'anthropic']) {
@@ -252,11 +264,33 @@ for (const mode of ['outsideHours', 'activeFlow', 'won', 'lost', 'optOut', 'alre
     if (mode === 'won') h.state.lead = { wonAt: new Date() };
     if (mode === 'lost') h.state.lead = { lostAt: new Date() };
     if (mode === 'optOut') h.ticket.contact.optOut = true;
-    if (mode === 'alreadyReminded') h.ticket.botReminderAt = new Date();
+    if (mode === 'alreadyReminded') { h.ticket.botReminderAt = new Date(); h.ticket.botReminderCount = 1; }
     if (mode === 'classicMenu') h.ticket.chatbotNodeId = 3;
     await h.run(); assert.equal(h.sent.length, 0); assert.equal(h.state.claims, 0);
   });
 }
+test('cadence: the second retake goes out after its own wait and claims the next count', async () => {
+  const h = followUpHarness();
+  h.agent.persona.followUp = { enabled: true, steps: [{ minutes: 10, message: 'Primeira' }, { minutes: 30, message: 'Segunda' }] };
+  h.ticket.botReminderCount = 1;
+  await h.run();
+  assert.deepEqual(h.sent, ['Segunda']);
+  assert.equal(h.handoffs.length, 0);
+});
+test('cadence: the second retake waits while its time has not passed', async () => {
+  const h = followUpHarness();
+  h.agent.persona.followUp = { enabled: true, steps: [{ minutes: 10, message: 'Primeira' }, { minutes: 60, message: 'Segunda' }] };
+  h.ticket.botReminderCount = 1;
+  await h.run();
+  assert.equal(h.sent.length, 0); assert.equal(h.state.claims, 0);
+});
+test('cadence: after the last retake the team takes over when chosen', async () => {
+  const h = followUpHarness();
+  h.agent.persona.followUp = { enabled: true, afterLast: 'equipe', steps: [{ minutes: 30, message: 'Última' }] };
+  await h.run();
+  assert.deepEqual(h.sent, ['Última']);
+  assert.deepEqual(h.handoffs, ['sem_resposta']);
+});
 test('inbound arriving during reminder claim cancels delivery', async () => {
   const h = followUpHarness(); h.state.afterClaim = () => { h.state.latest = h.inbound; };
   await h.run(); assert.equal(h.sent.length, 0);
