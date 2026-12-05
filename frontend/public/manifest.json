@@ -1,5 +1,5 @@
 {
-	"short_name": "Chat Acadêmico",
+	"short_name": "Ingressa",
 	"name": "Chat Acadêmico",
 	"icons": [
 		{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
@@ -10,6 +10,6 @@
 	],
 	"start_url": ".",
 	"display": "standalone",
-	"theme_color": "#0B4279",
+	"theme_color": "#2F5BFF",
 	"background_color": "#ffffff"
 }
