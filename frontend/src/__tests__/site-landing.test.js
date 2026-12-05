@@ -65,6 +65,34 @@ describe("página pública de vendas (/site)", () => {
     expect(text).not.toMatch(/Chat Acadêmico/);
   });
 
+  it("mostra ao mantenedor tudo o que o sistema tem, em grupos", () => {
+    const { container } = page();
+    const about = container.querySelector("#plataforma").textContent;
+    for (const t of ["Captação e comercial", "Números de WhatsApp", "Cobrança", "Alunos e tutoria", "Gestão do polo", "IA que qualifica o lead", "Do oficial para o QR Code", "Taxa de matrícula automática", "Retenção", "Rematrícula", "IA que observa o time"]) expect(about).toContain(t);
+  });
+
+  it("a seção do mantenedor é interativa: escolher um grupo e um recurso mostra o detalhe", () => {
+    const { container } = page();
+    const about = container.querySelector("#plataforma");
+    const tab = Array.from(about.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes("Cobrança"));
+    fireEvent.click(tab);
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Taxa de matrícula automática");
+    const btn = Array.from(about.querySelectorAll(".sl-ax-list button")).find((b) => b.textContent.includes("Boletos dos alunos"));
+    fireEvent.click(btn);
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
+  });
+
+  it("a taxa de matrícula mostra só a conta do consultor e a do polo, com os 7,82% da plataforma", () => {
+    const { container } = page();
+    const fee = container.querySelector(".sl-fee").textContent;
+    expect(fee).toContain("Conta do consultor");
+    expect(fee).toContain("Conta do polo");
+    expect(fee).not.toMatch(/Conta da instituição/);
+    expect(fee).toMatch(/7,82%/);
+    expect(container.querySelector("#diferenciais").textContent).toMatch(/consultor recebe a parte dele na hora/);
+  });
+
   it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {
     const { container } = page();
     const dif = container.querySelector("#diferenciais");
@@ -74,10 +102,10 @@ describe("página pública de vendas (/site)", () => {
     expect(titles[1]).toMatch(/fim do curso/i);
     expect(titles[2]).toMatch(/taxa de matrícula/i);
     expect(titles[3]).toMatch(/grade/i);
-    // the split goes to the consultant's own account and to the polo's, and the rest stays with the institution
+    // the split goes to the consultant's own account and the rest to the polo's
     expect(dif.textContent).toMatch(/conta do consultor/i);
     expect(dif.textContent).toMatch(/conta do polo/i);
-    expect(dif.textContent).toMatch(/conta da instituição/i);
+    expect(dif.textContent).not.toMatch(/conta da instituição/i);
     expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
     const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
     expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);
