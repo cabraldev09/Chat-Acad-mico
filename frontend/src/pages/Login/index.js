@@ -8,7 +8,7 @@ import BrandRings from "../../components/BrandRings";
 import { i18n } from "../../translate/i18n";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import "./login.css";
-import { brandFooter, useCompany } from "../../context/Company/CompanyContext";
+import { brandFooter, brandName, useCompany } from "../../context/Company/CompanyContext";
 
 // The sign-in screen, after the "Split Login" of 21st.dev (mohammadshehadeh): the brand on a deep navy side with soft lights
 // in the color of the company with its rings in orbit (BrandRings), and a plain form on the other side. On a phone the brand side
@@ -41,7 +41,7 @@ const Login = () => {
 
   return (
     <div className="lg-root">
-      <section className="lg-brand" aria-label={platform ? "Ingressa" : "Chat Acadêmico"}>
+      <section className="lg-brand" aria-label={platform ? "Plataforma Ingressa" : brandName(company)}>
         <div className="lg-dots" aria-hidden="true" />
         <div className="lg-glow lg-glow-a" aria-hidden="true" />
         <div className="lg-glow lg-glow-b" aria-hidden="true" />
@@ -51,7 +51,7 @@ const Login = () => {
         <BrandLogo tone="white" height={46} />
 
         <div className="lg-copy">
-          {!platform && <span className="lg-kicker">Chat Acadêmico</span>}
+          {!platform && <span className="lg-kicker">{brandName(company)}</span>}
           <h1>Todos os atendimentos <span>em um só lugar.</span></h1>
           <p>Converse com leads e alunos em todos os canais, deixe a IA cuidar do que se repete e acompanhe cada resultado.</p>
           <ul className="lg-points">

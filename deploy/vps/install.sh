@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala o Chat Acadêmico (API) em um VPS Ubuntu 22/24 novo (Hostinger, Contabo, Hetzner...). Rode como root.
+# Instala a Plataforma Ingressa (API) em um VPS Ubuntu 22/24 novo (Hostinger, Contabo, Hetzner...). Rode como root.
 # O repositório é privado: passe um token do GitHub só de leitura (usado no primeiro clone e apagado em seguida) e a chave
 # pública de deploy (a que corresponde ao segredo VPS_SSH_KEY do GitHub Actions), para as atualizações automáticas entrarem:
 #   GH_TOKEN=github_pat_... DEPLOY_PUBKEY="ssh-ed25519 AAAA... deploy" bash install.sh

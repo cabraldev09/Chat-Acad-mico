@@ -25,7 +25,7 @@ describe("textos da empresa: instalação atual igual, instalação nova sem a m
   it("instalação nova, ainda sem nome: nada da operação atual em nenhum e-mail; o nome do produto e frases neutras", () => {
     useCompanyForTests({}, false);
     setInstitution("");
-    expect(brandName()).toBe("Chat Acadêmico");
+    expect(brandName()).toBe("Plataforma Ingressa");
     expect(institutionName()).toBe("nossa instituição");
     for (const m of MAIL_CATALOG) {
       const mail = m.build();

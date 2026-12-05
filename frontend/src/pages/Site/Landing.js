@@ -8,6 +8,7 @@ import { SITE_META } from "./meta";
 import { reduced, useReveal } from "./motion";
 import { countVisit, hit } from "./track";
 import Hero from "./sections/Hero";
+import About from "./sections/About";
 import Assistant from "./sections/Assistant";
 import Integrations from "./sections/Integrations";
 import Differentials from "./sections/Differentials";
@@ -46,6 +47,7 @@ const Landing = () => {
       <style>{css}</style>
       <main className={`sl ${reduced() ? "sl-still" : ""}`}>
         <Hero />
+        <About />
         <Assistant />
         <Integrations />
         <Differentials />
@@ -60,7 +62,7 @@ const Landing = () => {
         <Closing />
         <Faq />
       </main>
-      {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer o Chat Acadêmico")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
+      {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer a Plataforma Ingressa")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
     </SiteShell>
   );
 };

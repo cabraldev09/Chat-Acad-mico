@@ -13,7 +13,7 @@ const Proof = ({ testimonials = TESTIMONIALS, logos = LOGOS }) => {
       <div className="st-wrap">
         <div className="sl-rv sl-head">
           <span className="sl-eb">Quem usa</span>
-          <h2 className="sl-h2">Instituições que já atendem com o Chat Acadêmico</h2>
+          <h2 className="sl-h2">Quem já atende e matricula com a Plataforma Ingressa</h2>
         </div>
         {marks.length > 0 && (
           <ul className="sl-proof-logos sl-rv" aria-label="Instituições">

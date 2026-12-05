@@ -3,10 +3,10 @@
 // (login, the enrolment form a lead receives) keep index.html, with no advertising of the product in their preview.
 
 export const SITE_META = {
-  title: "Chat Acadêmico — atendimento e CRM para instituições de ensino",
-  description: "Reúna WhatsApp, Instagram, Messenger e Telegram em uma caixa de entrada, organize o funil de matrículas e atenda 24 horas com uma assistente virtual que passa para a equipe certa.",
+  title: "Plataforma Ingressa — atendimento e matrículas para polos de EAD e semipresencial",
+  description: "A plataforma do mantenedor de polo: WhatsApp, Instagram, Messenger e Telegram numa caixa de entrada, funil de matrículas, metas do polo e uma assistente virtual que atende 24 horas e passa para o consultor certo.",
   image: "/site-og.jpg",
-  imageAlt: "Chat Acadêmico: atendimento, proposta de bolsa e matrícula pelo WhatsApp",
+  imageAlt: "Plataforma Ingressa: atendimento, proposta de bolsa e matrícula pelo WhatsApp",
 };
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -22,7 +22,7 @@ export const siteHtml = (html, base, meta = SITE_META) => {
     root ? `<link rel="canonical" href="${root}/site" />` : "",
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="pt_BR" />`,
-    `<meta property="og:site_name" content="Chat Acadêmico" />`,
+    `<meta property="og:site_name" content="Plataforma Ingressa" />`,
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     root ? `<meta property="og:url" content="${root}/site" />` : "",

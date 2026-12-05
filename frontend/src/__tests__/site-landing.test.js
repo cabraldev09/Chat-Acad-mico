@@ -10,7 +10,7 @@ import * as track from "../pages/Site/track";
 // the page talks to the API only through track.js: the visits, the clicks and the form are checked here without a network
 vi.mock("../pages/Site/track", () => ({ countVisit: vi.fn(), hit: vi.fn(), sendDemo: vi.fn(() => Promise.resolve({ data: { ok: true } })) }));
 
-const company = { name: "Chat Acadêmico", legalName: "Empresa Teste", supportPhone: "69999990000", supportEmail: "contato@exemplo.com" };
+const company = { name: "Plataforma Ingressa", legalName: "Empresa Teste", supportPhone: "69999990000", supportEmail: "contato@exemplo.com" };
 
 const setMotion = (reduce) => {
   window.matchMedia = (q) => ({ matches: reduce && /reduce/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
@@ -33,8 +33,17 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "assistente", "integracoes", "diferenciais", "recursos", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  it("fala com o mantenedor de polo e usa o nome Plataforma Ingressa, sem o nome antigo", () => {
+    const { container } = page();
+    const text = container.textContent;
+    expect(container.querySelector("#plataforma").textContent).toMatch(/mantém um polo de EAD e semipresencial/);
+    expect(container.querySelector("#inicio").textContent).toMatch(/Plataforma Ingressa para polos de EAD e semipresencial/);
+    expect(container.querySelector("footer").textContent).toMatch(/mantenedores de polo de faculdade EAD e semipresencial/);
+    expect(text).not.toMatch(/Chat Acadêmico/);
   });
 
   it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {

@@ -105,6 +105,6 @@ describe("tela de conversas sem conversa aberta", () => {
 
   it("sem nome (nunca configurada): o nome do produto", async () => {
     await mountTickets({ configured: false });
-    expect(screen.getByText("Chat Acadêmico")).toBeTruthy();
+    expect(screen.getByText("Plataforma Ingressa")).toBeTruthy();
   });
 });
