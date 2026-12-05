@@ -7066,7 +7066,8 @@ const postMeta = (id, payload, secret, badSig) => {
         assert((await http.put(`/flows/${flow.id}`, { graph: shown.graph }, auth())).status === 200, "save with the hidden key");
         assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish again");
 
-        const from = "5511910000031";
+        // numbers no other test uses: a conversation that already went through a flow does not start a new one
+        const from = "5511910000091";
         let before = graph.sent.length;
         await inboundCloud(from, "wamid.api-1", "minha matricula");
         await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question");
@@ -7077,7 +7078,7 @@ const postMeta = (id, payload, secret, badSig) => {
 
         // the other system fails: the error exit
         fail = true;
-        const from2 = "5511910000032";
+        const from2 = "5511910000092";
         before = graph.sent.length;
         await inboundCloud(from2, "wamid.api-3", "matricula");
         await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question (2)");
