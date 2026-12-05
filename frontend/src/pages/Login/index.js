@@ -61,6 +61,7 @@ const Login = () => {
         </div>
 
         <span className="lg-foot">{brandFooter(company)}</span>
+        <div className="lg-by-brand"><span>Plataforma</span><IngressaLogo tone="white" height={22} /></div>
       </section>
 
       <section className="lg-side">
@@ -97,7 +98,7 @@ const Login = () => {
           </button>
 
           <p className="lg-note">Acesso restrito à equipe. Alunos entram pelo portal do aluno.</p>
-          <p className="lg-by"><span>Plataforma</span><IngressaLogo height={20} /></p>
+          <p className="lg-by"><span>Plataforma</span><IngressaLogo height={24} /></p>
         </form>
       </section>
     </div>
