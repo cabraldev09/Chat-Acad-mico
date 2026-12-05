@@ -373,7 +373,7 @@ let backend;
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
       assert((await http.get("/company", as(consultor))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(consultor))).status === 403, "a consultant changed the company");
       const pub = await http.get("/company/public");
-      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "socialFacebook", "socialInstagram", "socialLinkedin", "supportEmail", "supportPhone", "timezone"]), `public fields: ${Object.keys(pub.data)}`);
       assert(pub.data.legacy === false && pub.data.mecRules === false, "a new installation is marked as the current operation, or with its educational content on");
     });
 
@@ -384,6 +384,8 @@ let backend;
       await bad({ name: "Rede Teste", color: "azul" }, "ERR_COMPANY_COLOR");
       await bad({ name: "Rede Teste", supportEmail: "não é e-mail" }, "ERR_COMPANY_EMAIL");
       await bad({ name: "Rede Teste", supportPhone: "123" }, "ERR_COMPANY_PHONE");
+      await bad({ name: "Rede Teste", socialInstagram: "http://instagram.com/x" }, "ERR_COMPANY_SOCIAL");
+      await bad({ name: "Rede Teste", socialLinkedin: "https://evil.example/linkedin.com" }, "ERR_COMPANY_SOCIAL");
       await bad({ name: "Rede Teste", timezone: "Lua/Base" }, "ERR_INVALID_TIMEZONE");
       assert(psql(DB, `SELECT value FROM "Settings" WHERE key = 'company_name'`) === "Rede Assistente", "a refused change was saved");
       const ok = await http.put("/company", { name: "Rede Teste de Polos", legalName: "Rede Teste Ltda", cnpj: "11222333000181", color: "#123ABC", colorAccent: "#00AA55", footer: "Cursos a distância", supportEmail: "Suporte@Exemplo.com", supportPhone: "(11) 3333-4444", timezone: "America/Manaus" }, as(admin));
