@@ -91,7 +91,7 @@ test("criar: segredos próprios com permissão 600, nunca impressos; banco só d
   assert.strictEqual(mode(envFile), "600");
   assert.strictEqual(mode(path.join(t.tenants, ".db.env")), "600");
   const env = fs.readFileSync(envFile, "utf8");
-  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo", "PLATFORM_FEE_PCT=5", "PLATFORM_PAYEE_CODE=DONOWALLET01"]) {
+  for (const line of ["DB_NAME=cli_escola_norte", "DB_HOST=chat-clientes-db", "API_DOMAIN=escola-norte.clientes.teste.local", "FRONTEND_URL=https://escola-norte.app.teste.local", "ADMIN_EMAIL=diretora@escola.com", "ADMIN_INVITE=true", "WHATSAPP_MAX_QR=5", "PLANO=completo", "PLATFORM_FEE_PCT=7.82", "PLATFORM_PAYEE_CODE=DONOWALLET01"]) {
     assert.ok(env.includes(`${line}\n`), `faltou ${line}`);
   }
   assert.ok(!/ADMIN_PASSWORD/.test(env), "o administrador não veio por convite");

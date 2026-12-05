@@ -201,6 +201,23 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
   modelos travados (`outbound_allow_templates`).
 - O nome do PDF no envio é `boleto-<mes>-<ano>.pdf`, sem nome, RGM ou CPF.
 
+## Pendente: conferência de pagamento no SIAA
+Ainda não existe. Hoje o sistema não sabe se o aluno pagou o boleto (não há campo de pago nos boletos do mês) e não acessa o SIAA: só lê a planilha e os PDFs que o administrador sobe. O dono vai construir isso com o OpenBot.
+
+O que o dono pediu (para quem for fazer):
+- um robô que entra no SIAA, confere se os alunos pagaram o boleto e avisa o gestor do polo para liberar o aluno no SIAA;
+- horário de rodar configurável, uma vez por dia;
+- um responsável pela automação (recebe o resumo e os erros);
+- o gestor que libera o SIAA em cada polo: hoje não há campo próprio, é um usuário `coordenacao` membro do polo.
+
+Pontos de atenção:
+- a senha do SIAA nunca vai em chat, código ou log: só pela tela do sistema, guardada criptografada como as outras chaves;
+- o robô só lê, nunca muda nada no SIAA, e não guarda CPF nem a página;
+- aviso no sino e por e-mail sem dado pessoal no texto (use `NotificationServices/Notify.ts` e `managerIdsOfPolos`);
+- molde de tarefa diária: `workers/ConsultantReview.ts` (horário, data da última execução, só no processo líder);
+- o que falta para começar: endereço do SIAA, um usuário de teste só de leitura e capturas da tela de pagamento (com nomes e CPFs borrados).
+- depois de pronto, atualizar a seção "Cobrança" do site (`Site/sections/About.js`) com a conferência de pagamento.
+
 ## Para ligar no servidor (só com o dono)
 
 - `BILLET_APPROVER_EMAILS` no `.env` do servidor (`deploy/vps/docker-compose.yml` lê o `.env`): os e-mails de quem aprova, separados

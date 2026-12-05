@@ -17,7 +17,7 @@ import AutomationTrigger from "../models/AutomationTrigger";
 import { advance, firstNode, resume, RunState } from "../services/FlowServices/Engine";
 import { simEffects } from "../services/FlowServices/Effects";
 import { generateFlow } from "../services/FlowServices/Generate";
-import { Graph, maskGraphSecrets, parseGraph, restoreGraphSecrets, stripGraphSecrets, validateGraph } from "../services/FlowServices/Graph";
+import { Graph, TITLE, maskGraphSecrets, parseGraph, restoreGraphSecrets, stripGraphSecrets, validateGraph } from "../services/FlowServices/Graph";
 import { flowStats, hasActiveAiAgent, parseEntry } from "../services/FlowServices/Runner";
 import { TEMPLATES, autoLayout, blankGraph, legacyToGraph } from "../services/FlowServices/Templates";
 import { hasSested } from "../services/CampaignServices/Templates";
@@ -125,7 +125,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 export const show = async (req: Request, res: Response): Promise<Response> => res.json(await present(await load(req.params.id), true));
 
 export const templates = async (_req: Request, res: Response): Promise<Response> =>
-  res.json((await visibleTemplates()).map(t => ({ key: t.key, name: t.name, description: t.description, entry: t.entry, blocks: t.graph.nodes.length })));
+  res.json((await visibleTemplates()).map(t => ({ key: t.key, name: t.name, group: t.group, description: t.description, entry: t.entry, blocks: t.graph.nodes.length })));
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const b = req.body || {};
@@ -250,6 +250,47 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
   await AutomationTrigger.update({ flowId: null, active: false } as any, { where: { flowId: flow.id } });
   await flow.destroy();
   return res.json({ ok: true });
+};
+
+const RUN_STATUS = ["waiting", "delayed", "done", "handoff"];
+const RUNS_PER_PAGE = 30;
+
+// GET /flows/:id/runs: who went through the flow and where each run is now. No text of the conversation and no name: the number of the
+// conversation opens it, with the permissions of the conversation.
+export const runs = async (req: Request, res: Response): Promise<Response> => {
+  const flow = await load(req.params.id);
+  const status = RUN_STATUS.includes(String(req.query.status || "")) ? String(req.query.status) : null;
+  const page = Math.max(1, Math.min(1000, Number(req.query.page) || 1));
+  const where: any = { flowId: flow.id, ...(status ? { status } : {}) };
+  const { rows, count } = await ChatFlowRun.findAndCountAll({
+    where,
+    attributes: ["id", "ticketId", "nodeId", "status", "resumeAt", "createdAt", "updatedAt"],
+    order: [["createdAt", "DESC"], ["id", "DESC"]],
+    limit: RUNS_PER_PAGE,
+    offset: (page - 1) * RUNS_PER_PAGE
+  });
+  const graph = parseGraph(flow.published || flow.draft);
+  const titleOf = (nodeId: string | null): string | null => {
+    const node = nodeId ? graph.nodes.find(n => n.id === nodeId) : null;
+    if (!node) return null;
+    const label = String(node.data?.title || node.data?.label || node.data?.text || "").replace(/\s+/g, " ").trim().slice(0, 40);
+    return label ? `${TITLE[node.type] || node.type}: ${label}` : TITLE[node.type] || node.type;
+  };
+  return res.json({
+    runs: rows.map(r => ({
+      id: r.id,
+      ticketId: r.ticketId,
+      status: r.status,
+      nodeId: ["waiting", "delayed"].includes(r.status) ? r.nodeId : null,
+      node: ["waiting", "delayed"].includes(r.status) ? titleOf(r.nodeId) : null,
+      resumeAt: r.status === "delayed" ? r.resumeAt : null,
+      startedAt: r.createdAt,
+      updatedAt: r.updatedAt
+    })),
+    count,
+    page,
+    pages: Math.max(1, Math.ceil(count / RUNS_PER_PAGE))
+  });
 };
 
 export const stats = async (req: Request, res: Response): Promise<Response> => res.json(await flowStats((await load(req.params.id)).id));

@@ -29,11 +29,11 @@ Detalhes de cada tipo de número: `docs/WHATSAPP-NUMEROS.md`.
 
 ## 3. Polos, filas e funil
 
-Em **Configurações > Equipe e cadastros**:
+Em **Configurações**, no menu à esquerda (seções **Equipe** e **CRM e cursos**):
 
 1. **Polos e equipes:** cadastre os polos e as cidades que cada um atende. As filas de cada polo são criadas sozinhas.
 2. **Filas:** confira as filas de atendimento (Admissão, Tutoria etc.). Cada conversa nova cai numa fila.
-3. **Funil, cursos e propostas:** confira as etapas do funil e os modelos de proposta.
+3. **Etapas do funil, Cursos e Modelos de proposta:** confira as etapas do funil e os modelos de proposta.
 4. **Etiquetas:** crie só as que a equipe vai usar.
 
 Depois, em **Configurações**:
@@ -46,7 +46,7 @@ Depois, em **Configurações**:
 
 ## 4. Cadastrar os usuários
 
-Abra **Configurações > Equipe e cadastros > Usuários** e clique em **Adicionar usuário** para cada pessoa.
+Abra **Configurações > Usuários** e clique em **Adicionar usuário** para cada pessoa.
 
 | Campo | O que pôr |
 |---|---|

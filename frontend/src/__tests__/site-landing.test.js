@@ -30,10 +30,38 @@ beforeEach(() => { setMotion(false); window.scrollTo = () => {}; Element.prototy
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("página pública de vendas (/site)", () => {
+  it("os cartões dos canais abrem e fecham com o botão +", () => {
+    const { container } = page();
+    const card = container.querySelector("#recursos .sl-big");
+    const btn = card.querySelector(".sl-plus");
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(btn);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(card.querySelector(".sl-big-more").hidden).toBe(false);
+    expect(card.querySelector(".sl-big-more a").textContent).toBe("Ver na demonstração");
+    fireEvent.click(btn);
+    expect(card.querySelector(".sl-big-more").hidden).toBe(true);
+  });
+
+  it("a órbita é decoração e o título diz o que ela mostra", () => {
+    const { container } = page();
+    expect(container.querySelector(".sl-orbit-stage").getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
+  });
+
+  it("a faixa azul mostra o funil com os quatro recursos e a imagem com texto alternativo", () => {
+    const { container } = page();
+    const sec = container.querySelector("#funil");
+    expect(sec.querySelector("h2").textContent).toMatch(/Todo o funil, em um único lugar/);
+    expect(sec.querySelectorAll(".sl-fun-list li")).toHaveLength(4);
+    expect(sec.querySelector(".sl-fun-shot img").getAttribute("alt")).toMatch(/CRM/);
+    expect(sec.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
+  });
+
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "recursos", "caixa", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -46,6 +74,34 @@ describe("página pública de vendas (/site)", () => {
     expect(text).not.toMatch(/Chat Acadêmico/);
   });
 
+  it("mostra ao mantenedor tudo o que o sistema tem, em grupos", () => {
+    const { container } = page();
+    const about = container.querySelector("#plataforma").textContent;
+    for (const t of ["Captação e comercial", "Números de WhatsApp", "Cobrança", "Alunos e tutoria", "Gestão do polo", "IA que qualifica o lead", "Do oficial para o QR Code", "Taxa de matrícula automática", "Retenção", "Rematrícula", "IA que observa o time"]) expect(about).toContain(t);
+  });
+
+  it("a seção do mantenedor é interativa: escolher um grupo e um recurso mostra o detalhe", () => {
+    const { container } = page();
+    const about = container.querySelector("#plataforma");
+    const tab = Array.from(about.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes("Cobrança"));
+    fireEvent.click(tab);
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Taxa de matrícula automática");
+    const btn = Array.from(about.querySelectorAll(".sl-ax-list button")).find((b) => b.textContent.includes("Boletos dos alunos"));
+    fireEvent.click(btn);
+    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
+  });
+
+  it("a taxa de matrícula mostra só a conta do consultor e a do polo, com os 7,82% da plataforma", () => {
+    const { container } = page();
+    const fee = container.querySelector(".sl-fee").textContent;
+    expect(fee).toContain("Conta do consultor");
+    expect(fee).toContain("Conta do polo");
+    expect(fee).not.toMatch(/Conta da instituição/);
+    expect(fee).toMatch(/7,82%/);
+    expect(container.querySelector("#diferenciais").textContent).toMatch(/polo decide se repassa um valor ao consultor/);
+  });
+
   it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {
     const { container } = page();
     const dif = container.querySelector("#diferenciais");
@@ -55,10 +111,10 @@ describe("página pública de vendas (/site)", () => {
     expect(titles[1]).toMatch(/fim do curso/i);
     expect(titles[2]).toMatch(/taxa de matrícula/i);
     expect(titles[3]).toMatch(/grade/i);
-    // the split goes to the consultant's own account and to the polo's, and the rest stays with the institution
+    // the split goes to the consultant's own account and the rest to the polo's
     expect(dif.textContent).toMatch(/conta do consultor/i);
     expect(dif.textContent).toMatch(/conta do polo/i);
-    expect(dif.textContent).toMatch(/conta da instituição/i);
+    expect(dif.textContent).not.toMatch(/conta da instituição/i);
     expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
     const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
     expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);

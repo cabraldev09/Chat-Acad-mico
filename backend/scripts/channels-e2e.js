@@ -7105,6 +7105,73 @@ const postMeta = (id, payload, secret, badSig) => {
       // the other tests talk to the AI agent and the old menu: no flow may stay live
       assert((await http.post(`/flows/${flowId}/unpublish`, {}, auth())).data.status === "draft", "unpublish triage");
     });
+    await test("visual flows: the API block calls another system with the answer in the address and a key in a header, keeps what it answered, an OR condition and a field update follow, a failure takes the error exit, and only the management sees the runs", async () => {
+      const seen = [];
+      let fail = false;
+      const sys = require("http").createServer((req, res) => {
+        seen.push({ url: req.url, method: req.method, auth: req.headers.authorization || "" });
+        res.setHeader("Content-Type", "application/json");
+        if (fail) { res.statusCode = 503; res.end("{}"); return; }
+        res.end(JSON.stringify({ dados: { situacao: "Ativa", curso: "Pedagogia" } }));
+      });
+      await new Promise(r => sys.listen(0, "127.0.0.1", r));
+      const port = sys.address().port;
+      try {
+        const g = { nodes: [
+          { id: "s", type: "start", data: {} },
+          { id: "rgm", type: "ask", data: { text: "Qual é o seu RGM?", field: "rgm", validate: "number" } },
+          { id: "api", type: "webhook", data: { method: "GET", url: `http://127.0.0.1:${port}/alunos/{{rgm}}`, headers: [{ name: "Authorization", value: "Bearer chave-e2e-9876" }], map: [{ path: "dados.situacao", field: "situacao" }] } },
+          { id: "conta", type: "setfield", data: { ops: [{ field: "consultas", action: "add", value: "1" }, { field: "resumo", action: "set", value: "{{situacao}} ({{consultas}})" }] } },
+          { id: "cond", type: "condition", data: { rules: [{ id: "r1", label: "Encontrou", match: "any", all: [{ field: "var:situacao", op: "eq", value: "Trancada" }, { field: "var:situacao", op: "starts", value: "ativ" }] }] } },
+          { id: "ok", type: "message", data: { text: "Situação: {{resumo}}." } },
+          { id: "nao", type: "message", data: { text: "Não encontrei a matrícula." } },
+          { id: "erro", type: "message", data: { text: "O sistema não respondeu agora." } },
+          { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "rgm" }, { id: "2", source: "rgm", target: "api" }, { id: "3", source: "api", target: "conta" }, { id: "4", source: "api", target: "erro", sourceHandle: "error" },
+          { id: "5", source: "conta", target: "cond" }, { id: "6", source: "cond", target: "ok", sourceHandle: "r1" }, { id: "7", source: "cond", target: "nao", sourceHandle: "else" },
+          { id: "8", source: "ok", target: "e" }, { id: "9", source: "nao", target: "e" }, { id: "10", source: "erro", target: "e" }] };
+        const flow = (await http.post("/flows", { name: "Consulta de matrícula", entry: { type: "keyword", keywords: ["matricula"] }, graph: g }, auth())).data;
+        const pub = await http.post(`/flows/${flow.id}/publish`, {}, auth());
+        assert(pub.status === 200, `publish ${pub.status} ${JSON.stringify(pub.data.issues || pub.data)}`);
+        // the key comes back hidden, and saving the hidden value keeps the key
+        const shown = (await http.get(`/flows/${flow.id}`, auth())).data;
+        const header = shown.graph.nodes.find(n => n.id === "api").data.headers[0].value;
+        assert(header === "••••9876", `the key was shown: ${header}`);
+        assert((await http.put(`/flows/${flow.id}`, { graph: shown.graph }, auth())).status === 200, "save with the hidden key");
+        assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish again");
+
+        // numbers no other test uses: a conversation that already went through a flow does not start a new one
+        const from = "5511910000091";
+        let before = graph.sent.length;
+        await inboundCloud(from, "wamid.api-1", "minha matricula");
+        await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question");
+        await inboundCloud(from, "wamid.api-2", "12 34");
+        await waitFor(() => sentTexts(before).some(t => t.includes("Situação: Ativa (1).")), 15000, "the answer of the other system");
+        assert(seen.length === 1 && seen[0].method === "GET" && seen[0].url === "/alunos/1234", `the call ${JSON.stringify(seen)}`);
+        assert(seen[0].auth === "Bearer chave-e2e-9876", "the saved key did not go in the header");
+
+        // the other system fails: the error exit
+        fail = true;
+        const from2 = "5511910000092";
+        before = graph.sent.length;
+        await inboundCloud(from2, "wamid.api-3", "matricula");
+        await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question (2)");
+        await inboundCloud(from2, "wamid.api-4", "999");
+        await waitFor(() => sentTexts(before).some(t => t.includes("O sistema não respondeu agora.")), 15000, "the error exit");
+
+        // the runs: the management sees both, without names or texts; a consultant does not
+        const runs = await http.get(`/flows/${flow.id}/runs`, auth());
+        assert(runs.status === 200 && runs.data.count >= 2 && runs.data.runs.every(r => !("vars" in r) && !("contactId" in r)), `runs ${runs.status} ${JSON.stringify(runs.data)}`);
+        const done = await http.get(`/flows/${flow.id}/runs`, { params: { status: "done" }, ...auth() });
+        assert(done.data.runs.length >= 2 && done.data.runs.every(r => r.status === "done"), `filter ${JSON.stringify(done.data)}`);
+        await http.post("/users", { name: "Consultor Execuções", email: "cons-execucoes@x.com", password: "senha123", role: "consultor" }, auth());
+        const ct = (await http.post("/auth/login", { email: "cons-execucoes@x.com", password: "senha123" })).data.token;
+        assert((await http.get(`/flows/${flow.id}/runs`, asUser(ct))).status === 403, "a consultant read the runs of a flow");
+        assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).data.status === "draft", "unpublish");
+      } finally {
+        sys.close();
+      }
+    });
     await test("visual flows: the person chooses the polo (number, name, city, typo), the lead and the conversation go to that polo, the whole path", async () => {
       const vil = (await http.post("/polos", { name: "Polo Vilhena", code: "VIL", city: "Vilhena", state: "RO" }, auth())).data;
       const g = {

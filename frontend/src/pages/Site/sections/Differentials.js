@@ -1,6 +1,7 @@
 import React from "react";
 
 import { Marquee, useInView } from "../motion";
+import { PixBrand } from "../../../icons/brands";
 
 // "Diferenciais": what an education sales team gets here and does not get from a plain chat tool. Each claim is what the system does today:
 // the scholarship proposal (ProposalController, ProposalServices/calc.ts), the projection up to the end of the course, the enrolment fee charged
@@ -61,23 +62,56 @@ const ProjectionScene = () => (
   </div>
 );
 
+// A QR Code drawn as an example (not a real code): 21 x 21 cells, the three corner finders and a pattern that never changes, with the Pix mark in the middle.
+const QR_N = 21;
+const QR_CELLS = (() => {
+  const cells = [];
+  let seed = 7;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  const finder = (x, y) => (x < 7 && y < 7) || (x > 13 && y < 7) || (x < 7 && y > 13);
+  for (let y = 0; y < QR_N; y++) {
+    for (let x = 0; x < QR_N; x++) {
+      if (finder(x, y)) continue;
+      if (x >= 7 && x <= 13 && y >= 7 && y <= 13) continue; // room for the Pix mark
+      if (rnd() > 0.52) cells.push([x, y]);
+    }
+  }
+  return cells;
+})();
+const FINDERS = [[0, 0], [14, 0], [0, 14]];
+
+const PixQr = () => (
+  <span className="sl-qrx" aria-hidden="true">
+    <svg viewBox={`-1 -1 ${QR_N + 2} ${QR_N + 2}`} shapeRendering="crispEdges">
+      {FINDERS.map(([x, y]) => (
+        <g key={`${x}-${y}`}>
+          <rect x={x} y={y} width="7" height="7" fill="#071f38" />
+          <rect x={x + 1} y={y + 1} width="5" height="5" fill="#fff" />
+          <rect x={x + 2} y={y + 2} width="3" height="3" fill="#071f38" />
+        </g>
+      ))}
+      {QR_CELLS.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="#071f38" />)}
+    </svg>
+    <span className="sl-qrx-pix"><PixBrand size={22} /></span>
+  </span>
+);
+
 const FeeScene = () => (
   <div className="sl-dsc sl-fee">
     <div className="sl-bolix">
-      <span className="sl-qr" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <i key={i} className={[0, 1, 3, 5, 6, 7, 9, 12, 13, 15, 17, 18, 19, 21, 23, 24].includes(i) ? "on" : ""} />)}</span>
+      <PixQr />
       <span><b>Taxa de matrícula</b><small>boleto com Pix</small><span className="sl-barcode" /></span>
       <span className="sl-paid">Paga</span>
     </div>
-    <div className="sl-split three">
+    <div className="sl-split">
       <div className="sl-flow"><i /></div>
-      <div className="sl-flow c"><i /></div>
       <div className="sl-flow b"><i /></div>
     </div>
-    <div className="sl-accts three">
-      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "60%" }} /></b><small>parte definida pela gestão</small></div>
-      <div className="sl-acct c"><span>Conta do polo</span><b><i style={{ "--w": "45%" }} /></b><small>parte definida pela gestão</small></div>
-      <div className="sl-acct b"><span>Conta da instituição</span><b><i style={{ "--w": "30%" }} /></b><small>o restante</small></div>
+    <div className="sl-accts">
+      <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "55%" }} /></b><small>recebe na hora o que o polo repassar</small></div>
+      <div className="sl-acct b"><span>Conta do polo</span><b><i style={{ "--w": "80%" }} /></b><small>fica com o restante</small></div>
     </div>
+    <p className="sl-fee-tag"><PixBrand size={16} /><span><b>7,82%</b> da Plataforma Ingressa por taxa de matrícula paga</span></p>
   </div>
 );
 
@@ -107,8 +141,8 @@ const ITEMS = [
   {
     Scene: FeeScene,
     title: "Taxa de matrícula cobrada e dividida sozinha",
-    text: "A taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. Quando o consultor e o polo têm a conta Efí cadastrada, a parte que a gestão definir para cada um cai direto na conta do consultor e na conta do polo, e o restante fica com a instituição.",
-    points: ["Boleto e QR Code Pix no mesmo documento", "Divisão em percentual definida pela gestão, para consultor e polo", "Pagamento confirmado sozinho, com aviso ao consultor"],
+    text: "O consultor gera a cobrança pela Plataforma Ingressa: a taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. O polo decide se repassa um valor ao consultor; quando o aluno paga, esse valor cai na hora, direto na conta dele, e o polo fica com o restante. A Plataforma Ingressa cobra 7,82% por taxa de matrícula paga.",
+    points: ["Boleto e QR Code Pix no mesmo documento", "O polo decide se repassa um valor ao consultor, que recebe na hora, direto na conta Efí", "Pagamento confirmado sozinho, com aviso ao consultor", "Plataforma Ingressa: 7,82% por taxa de matrícula paga"],
   },
   {
     Scene: GradeScene,
