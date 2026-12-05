@@ -521,6 +521,7 @@ const messages = {
         ERR_AI_RATE_REQUIRED: "Falta preço de IA para controlar o orçamento em dólares. Confira o consumo e os preços dos modelos.",
         ERR_AI_PROVIDER_INVALID: "Selecione OpenAI ou Anthropic como provedor.",
         ERR_AI_PERSONA_INVALID: "Confira as instruções e opções do agente.",
+        ERR_AI_INSTRUCTIONS_TOO_LONG: "As instruções passam de 15.000 caracteres. Encurte o texto.",
         ERR_AI_SLOTS_INVALID: "Informe até 10 campos, com nomes preenchidos e identificadores únicos.",
         ERR_AI_NO_API_KEY: "Falta a chave de API. Informe-a no agente ou na página Agentes de IA.",
         ERR_AI_NO_AGENT: "Nenhum agente de IA ligado atende esta conversa.",

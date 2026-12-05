@@ -168,7 +168,7 @@ async function seed(auth, userIds) {
   const agent = await tryPost("/ai-agents", { name: `Agente Varredura ${RUN_ID}`, provider: "openai", model: "gpt-4o-mini", active: false });
   const agentId = agent && agent.data && agent.data.id;
   if (agentId) {
-    ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/${agentId}/central`));
+    ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/${agentId}/central`, `/ai-agents/${agentId}/editar`, `/ai-agents/${agentId}/editar?aba=ferramentas`));
     const blocks = await http.post("/flows", { name: `Blocos Varredura ${RUN_ID}`, kind: "agent", agentId }, auth).catch(() => null);
     const blocksId = blocks && [200, 201].includes(blocks.status) && blocks.data && blocks.data.id;
     // erased with the agent (deleting the agent deletes its flows)
