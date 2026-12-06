@@ -33,6 +33,16 @@ const useStyles = makeStyles((theme) => ({
   hint: { padding: "8px 16px", borderTop: "1px solid var(--line)", fontSize: "var(--fs-xs, 12px)", color: "var(--text-2)" },
 }));
 
+// where the shortcut must not act: an editable thing has the focus, or a window (dialog) other than ours is open
+const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"], .ql-editor, .ProseMirror, .CodeMirror, .monaco-editor';
+export const shouldLeaveKey = (target, doc = typeof document !== "undefined" ? document : null) => {
+  const el = target && target.closest ? target : doc && doc.activeElement;
+  if (el && el.closest && el.closest(EDITABLE)) return true;
+  if (el && el.isContentEditable) return true;
+  // another window is open (a modal of the screen): the key belongs to it
+  return !!(doc && doc.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]'));
+};
+
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 
 const MenuSearch = ({ items, collapsed }) => {
@@ -47,10 +57,14 @@ const MenuSearch = ({ items, collapsed }) => {
   const close = useCallback(() => { setOpen(false); setQ(""); setAt(0); }, []);
   const go = useCallback((item) => { if (!item) return; close(); history.push(item.to); }, [close, history]);
 
-  // Ctrl+K (Cmd+K on a Mac) opens it from any screen
+  // Ctrl+K (Cmd+K on a Mac) opens it from any screen, but never takes the key from somebody who is typing (a text field, an editor, a
+  // field of a window that is open: in an editor the key means "insert a link") nor from another window that is already open
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "k") { e.preventDefault(); setOpen(true); }
+      if (!((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === "k")) return;
+      if (e.defaultPrevented || e.isComposing || shouldLeaveKey(e.target)) return;
+      e.preventDefault();
+      setOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -72,11 +86,11 @@ const MenuSearch = ({ items, collapsed }) => {
   return (
     <>
       {collapsed ? (
-        <IconButton className={classes.iconOnly} aria-label={`Buscar tela (${hint})`} title={`Buscar tela (${hint})`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
+        <IconButton className={classes.iconOnly} aria-label={`Buscar tela (${hint})`} aria-haspopup="dialog" aria-expanded={open} title={`Buscar tela (${hint})`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           <Search size={20} aria-hidden="true" />
         </IconButton>
       ) : (
-        <button type="button" className={classes.trigger} aria-label={`Buscar tela (${hint})`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
+        <button type="button" className={classes.trigger} aria-label={`Buscar tela (${hint})`} aria-haspopup="dialog" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           <Search size={16} aria-hidden="true" />
           <span className={classes.triggerLabel}>Buscar tela</span>
           <span className={classes.kbd} aria-hidden="true">{hint}</span>
@@ -87,7 +101,7 @@ const MenuSearch = ({ items, collapsed }) => {
           <TextField
             autoFocus fullWidth variant="outlined" size="small" placeholder="Buscar tela" value={q}
             onChange={(e) => { const v = e.target.value; setQ(v); setAt(0); }} onKeyDown={onKeyDown}
-            inputProps={{ "aria-label": "Buscar tela", role: "combobox", "aria-expanded": true, "aria-controls": "menu-search-list", "aria-autocomplete": "list", "aria-activedescendant": found[at] ? `menu-search-${found[at].id}` : undefined }}
+            inputProps={{ "aria-label": "Buscar tela", role: "combobox", "aria-expanded": found.length > 0, "aria-controls": "menu-search-list", "aria-autocomplete": "list", "aria-activedescendant": found[at] ? `menu-search-${found[at].id}` : undefined }}
             InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} aria-hidden="true" /></InputAdornment> }}
           />
         </div>
