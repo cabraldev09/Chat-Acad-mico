@@ -2556,7 +2556,8 @@ CREATE TABLE public."InstagramCommentActions" (
     "flowId" integer,
     "flowStartedAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "followAskedAt" timestamp with time zone
 );
 
 
@@ -2578,6 +2579,49 @@ CREATE SEQUENCE public."InstagramCommentActions_id_seq"
 --
 
 ALTER SEQUENCE public."InstagramCommentActions_id_seq" OWNED BY public."InstagramCommentActions".id;
+
+
+--
+-- Name: InstagramComments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."InstagramComments" (
+    id integer NOT NULL,
+    "whatsappId" integer NOT NULL,
+    "commentId" character varying(64) NOT NULL,
+    "mediaId" character varying(64),
+    "fromId" character varying(64) NOT NULL,
+    username character varying(64),
+    text text,
+    "hideStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    "hiddenReason" character varying(20),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "publicReply" text,
+    "publicReplyAt" timestamp with time zone,
+    "privateReplyAt" timestamp with time zone,
+    "repliedBy" integer
+);
+
+
+--
+-- Name: InstagramComments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."InstagramComments_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: InstagramComments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."InstagramComments_id_seq" OWNED BY public."InstagramComments".id;
 
 
 --
@@ -5649,6 +5693,13 @@ ALTER TABLE ONLY public."InstagramCommentActions" ALTER COLUMN id SET DEFAULT ne
 
 
 --
+-- Name: InstagramComments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments" ALTER COLUMN id SET DEFAULT nextval('public."InstagramComments_id_seq"'::regclass);
+
+
+--
 -- Name: Institutions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6628,6 +6679,22 @@ ALTER TABLE ONLY public."InstagramCommentActions"
 
 ALTER TABLE ONLY public."InstagramCommentActions"
     ADD CONSTRAINT "InstagramCommentActions_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: InstagramComments InstagramComments_commentId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_commentId_key" UNIQUE ("commentId");
+
+
+--
+-- Name: InstagramComments InstagramComments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7912,6 +7979,13 @@ CREATE INDEX instagram_comment_actions_trigger_id_created_at ON public."Instagra
 --
 
 CREATE INDEX instagram_comment_actions_whatsapp_id_from_id_created_at ON public."InstagramCommentActions" USING btree ("whatsappId", "fromId", "createdAt");
+
+
+--
+-- Name: instagram_comments_whatsapp_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX instagram_comments_whatsapp_id_created_at ON public."InstagramComments" USING btree ("whatsappId", "createdAt");
 
 
 --
@@ -9497,6 +9571,22 @@ ALTER TABLE ONLY public."InstagramCommentActions"
 
 
 --
+-- Name: InstagramComments InstagramComments_repliedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_repliedBy_fkey" FOREIGN KEY ("repliedBy") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: InstagramComments InstagramComments_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: InstitutionSettings InstitutionSettings_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10805,6 +10895,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000001-instagram-comments.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000002-instagram-comment-follow.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000003-instagram-comment-replies.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
