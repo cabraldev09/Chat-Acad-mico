@@ -1659,12 +1659,12 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         assert(mine.status === 201, `N-2 tutor creates its student: ${mine.status} ${JSON.stringify(mine.data)}`);
         for (const body of [{ rgm: rgmOf(stA), name: "Sondagem" }, { rgm: `N2Y${stB}`, name: "Sondagem", email: mailOf(stB) }, { rgm: ` ${rgmOf(stN)} `, name: "Sondagem" }]) {
           const r = await http.post("/students", body, as(tutor));
-          assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+          assert(r.status === 403 && r.data.error === "Aluno de outro responsável: fale com a administração." && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
         }
         const tOwn = await http.post("/students", { rgm: `N2T${stA}`, name: "Repetido" }, as(tutor));
         assert(tOwn.status === 409 && /Já existe um aluno com este RGM/.test(tOwn.data.error), `N-2 tutor, its own student keeps the 409: ${tOwn.status} ${JSON.stringify(tOwn.data)}`);
         const tPut = await http.put(`/students/${mine.data.id}`, { email: mailOf(stA) }, as(tutor));
-        assert(tPut.status === 403 && tPut.data.error === outside && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
+        assert(tPut.status === 403 && tPut.data.error === "Aluno de outro responsável: fale com a administração." && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
         assert(sql(`SELECT COUNT(*) FROM Students WHERE name IN ('Sondagem', 'Repetido')`) === "0", "N-2: a probe of the tutor created a student");
       }
 
@@ -1780,6 +1780,21 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const adm = await enroll(admin, { rgm: outRgm, poloId: Number(gA) });
       assert(adm.status === 409 && adm.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
       assert(extra() === "3" && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "N-2: a probe created an enrollment or a student");
+      // the first enrollment: a portal student registered by hand (no lead) of another polo is never linked to the lead nor moved to the
+      // polo or the tutor of the coordination; generic words; nothing is created
+      const l3 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, onboardingStatus, createdAt, updatedAt) VALUES ('Lead Primeira G36', ${gA}, 'CRM', ${stageWon.id}, false, 'none', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Students (rgm, name, email, poloId, responsibleUserId, leadId, createdAt, updatedAt) VALUES ('G36HAND', 'Aluno A Mao G36', 'g36hand@exemplo.com', ${gB}, ${idTB}, NULL, NOW(), NOW())`);
+      const handOf = () => sql(`SELECT CONCAT(COALESCE(poloId, 0), '|', COALESCE(responsibleUserId, 0), '|', COALESCE(leadId, 0)) FROM Students WHERE rgm = 'G36HAND'`);
+      const handBefore = handOf();
+      const counts = () => sql(`SELECT CONCAT((SELECT COUNT(*) FROM Students), '|', (SELECT COUNT(*) FROM LeadEnrollments), '|', (SELECT COUNT(*) FROM Leads WHERE id = ${l3} AND enrolledAt IS NOT NULL))`);
+      const countsBefore = counts();
+      for (const rgm of ["G36HAND", "G36NOPOLO"]) {
+        const first = await http.post(`/leads/${l3}/enroll`, { rgm, poloId: Number(gA), tutorId: idTA, fee: "exempt" }, as(cG));
+        assert(first.status === 409 && first.data.error === "RGM indisponível: fale com a administração", `N-2 first enrollment ${rgm}: ${first.status} ${JSON.stringify(first.data)}`);
+      }
+      assert(handOf() === handBefore && handBefore === `${gB}|${idTB}|0`, `N-2: the student by hand changed: ${handOf()}`);
+      assert(sql(`SELECT COALESCE(leadId, 0) FROM Students WHERE rgm = 'G36NOPOLO'`) === "0", "N-2: the student with no polo was linked");
+      assert(counts() === countsBefore, `N-2: the first enrollment created something: ${counts()}`);
     });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
