@@ -18,6 +18,8 @@ import * as Selection from "../services/BilletServices/Selection";
 import * as Summary from "../services/BilletServices/Summary";
 import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
 import * as Settings from "../services/BilletServices/Settings";
+import { logAccess } from "../services/BilletServices/Status";
+import BilletAccessLog from "../models/BilletAccessLog";
 import * as Templates from "../services/BilletServices/Templates";
 import * as QrPanel from "../services/BilletServices/QrPanel";
 import * as QrQueue from "../services/BilletServices/QrQueue";
@@ -259,6 +261,8 @@ export const pdf = async (req: Request, res: Response): Promise<void> => {
   const b = await billetFrom(req);
   const full = Cycle.pdfOf(b);
   if (!full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
+  // S-3: every opening of a PDF is logged (who, role, route, when); a PDF that cannot be logged is not served
+  await logAccess(req, b.id, "items/pdf", "viewed");
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", "inline; filename=\"boleto.pdf\"");
   res.setHeader("Cache-Control", "private, no-store");
@@ -451,10 +455,22 @@ export const messagePdf = async (req: Request, res: Response): Promise<void> => 
   // Segurança B-4: the coordination reads only the slips of its polos, also through a conversation it can read
   if (b && roleOf(req.user as any) === "coordenacao") await assertPolo(req, b.poloId);
   const full = b ? Cycle.pdfOf(b) : null;
-  if (!full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
+  if (!b || !full || !fs.existsSync(full)) throw new AppError("ERR_BILLET_PDF_GONE", 404);
+  await logAccess(req, b.id, "messages/billet-pdf", "viewed");
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", "inline; filename=\"boleto.pdf\"");
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   fs.createReadStream(full).pipe(res);
+};
+
+// S-3: who opened (or was refused) the PDF of the slips. Only the administrator reads it; there is no route that edits or erases a line.
+export const accessLog = async (req: Request, res: Response): Promise<Response> => {
+  const where: any = {};
+  const billetId = Number(req.query.billetId);
+  if (Number.isInteger(billetId) && billetId > 0) where.billetId = billetId;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+  const rows = await BilletAccessLog.findAll({ where, order: [["id", "DESC"]], limit });
+  const users = new Map((rows.length ? await User.findAll({ where: { id: [...new Set(rows.map(r => r.userId).filter(Boolean))] } as any, attributes: ["id", "name"] }) : []).map(u => [u.id, u.name]));
+  return res.json({ lines: rows.map(r => ({ id: r.id, billetId: r.billetId, user: r.userId ? { id: r.userId, name: users.get(r.userId) || null } : null, role: r.role, route: r.route, action: r.action, channel: r.channel, at: r.at })) });
 };

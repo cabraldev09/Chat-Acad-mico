@@ -442,10 +442,15 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
       let x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, { ...as(admin), responseType: "arraybuffer" });
       assert(x.status === 200 && x.headers["content-type"] === "application/pdf" && Buffer.from(x.data).slice(0, 5).toString() === "%PDF-" && /no-store/.test(x.headers["cache-control"]), `admin pdf: ${x.status}`);
+      // S-3: the opening is a line of the log (who, role, route); a refusal is a "denied" line
+      const logOf = (route, action, role) => Number(q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE route = '${route}' AND action = '${action}' AND role = '${role}'`));
+      assert(logOf("messages/billet-pdf", "viewed", "admin") >= 1, "the opening of the PDF by the administrator is not in the log");
       x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(tutors.A.token));
       assert(x.status === 403 || x.status === 404, `tutor pdf: ${x.status}`);
+      await waitFor(() => logOf("messages/billet-pdf", "denied", "tutor") >= 1, 5000, "the denied line of the tutor");
       x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(consultor.token));
       assert(x.status === 403 || x.status === 404, `consultant without access: ${x.status}`);
+      await waitFor(() => logOf("messages/billet-pdf", "denied", "consultor") >= 1, 5000, "the denied line of the consultant");
       assert((await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(tutors.A.token))).status === 403, "tutor by the area");
       // ESP-024 D.2: not even the consultant who owns the conversation opens the slip of the SIAA
       const ownerOfA1 = q1(`SELECT coalesce("userId"::text, 'NULL') FROM "Tickets" WHERE id = ${S.A1.ticket}`);
@@ -466,6 +471,11 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       x = await http.post(`/messages/${encodeURIComponent(msg)}/media`, {}, as(admin));
       assert(x.status === 403, `media again: ${show(x)}`);
       assert(filesIn(PUBLIC).length === publicBefore, "a file reached the public folder");
+    });
+    await test("registro de acesso ao PDF: 12 meses; a linha de 13 meses sai na rodada da retenção, a de 11 fica (85)", async () => {
+      q1(`INSERT INTO "BilletAccessLog" ("billetId", "userId", role, route, action, at, "createdAt", "updatedAt") VALUES (NULL, ${adminId}, 'admin', 'items/pdf', 'viewed', NOW() - interval '13 months', NOW(), NOW()), (NULL, ${adminId}, 'admin', 'items/pdf', 'viewed', NOW() - interval '11 months', NOW(), NOW())`);
+      await waitFor(() => q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at < NOW() - interval '12 months'`) === "0", 15000, "the old line leaving");
+      assert(q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at BETWEEN NOW() - interval '12 months' AND NOW() - interval '10 months'`) === "1", "the line of 11 months was erased");
     });
     await test("B-4: pela conversa, a coordenação só abre o PDF de boleto do seu polo; o administrador abre os dois", async () => {
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
@@ -498,6 +508,9 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(JSON.stringify(ids) === JSON.stringify([S.A1.id, S.A2.id, S.A3.id, S.A4.id].sort()), `tutor A sees ${JSON.stringify(ids)}`);
       const body = JSON.stringify(mine.data);
       assert(!/amount|Cents|dueDate|venc|pdf|phone|5569988/i.test(body.replace(/"monthName":"[^"]*"/g, "")), `the tutor sees too much: ${body.slice(0, 300)}`);
+      // ESP-024 (1a): only the STATE of payment (never the amount, the due date or "vencido", which would tell the date)
+      assert(mine.data.students.every(s => ["nao_verificado", "pago_informado", "pago"].includes(s.payStatus) && !("situation" in s)), `payStatus: ${JSON.stringify(mine.data.students[0])}`);
+      assert(JSON.stringify(mine.data.counts) === JSON.stringify({ pagos: 0, pagoInformado: 0, naoVerificados: mine.data.students.length }), `counts: ${JSON.stringify(mine.data.counts)}`);
       assert(mine.data.number && mine.data.number.state === "ativo", `own number: ${JSON.stringify(mine.data.number)}`);
       const other = await http.get("/billets/mine", as(tutors.E.token));
       assert(!other.data.students.some(s => [S.A1.id, S.A2.id].includes(s.studentId)), "tutor E sees tutor A's students");

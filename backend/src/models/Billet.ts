@@ -30,6 +30,24 @@ export default class Billet extends Model<Billet> {
   // who reopened a slip whose PDF had been erased (a new PDF attached by the administrator), and when
   @Column pdfReopenedBy: number;
   @Column pdfReopenedAt: Date;
+  // ESP-024 (1a): the state of payment. nao_verificado (default) | pago_informado (valid for 14 days) | pago (only with a recorded payment).
+  // "Vencido" is derived from the calendar, never kept.
+  @Default("nao_verificado") @Column payStatus: string;
+  @Column(DataType.DATEONLY) paidAt: string;
+  // manual | planilha | tela
+  @Column paidSource: string;
+  @Column paidBy: number;
+  @Column paidNote: string;
+  @Column paidInformedUntil: Date;
+  @Column canceledAt: Date;
+  @Column canceledBy: number;
+  @Column canceledReason: string;
+  // "em análise": the administrator holds the slip (blocks the sending and the reminder)
+  @Column holdAt: Date;
+  @Column holdBy: number;
+  @Column holdReason: string;
+  @Column supersededById: number;
+  @Column replacesBilletId: number;
   @Column createdBy: number;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;

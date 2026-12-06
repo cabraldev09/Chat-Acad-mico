@@ -29,6 +29,20 @@ describe("D.2: o consultor não recebe boleto do SIAA", () => {
       if (area >= 0) expect(area).toBeLessThan(r.chain.findIndex(c => ROLE_GUARDS.includes(c)));
     }
   });
+  it("o registro de acesso ao PDF (S-3) só tem leitura, só do administrador: nenhuma rota edita ou apaga uma linha", () => {
+    const list = routes().filter(r => /access-log/.test(r.path));
+    expect(list.map(r => `${r.method} ${r.path}`)).toEqual(["GET /billets/access-log"]);
+    expect(list[0].chain).toContain("isSystemAdmin");
+    // the two routes that serve a PDF log the opening (and a refusal) before anything else is decided
+    expect(routes().find(r => r.path === "/billets/items/:id/pdf" && r.method === "GET")!.chain).toContain('accessLogger("items/pdf")');
+    expect(read("src/routes/messageRoutes.ts")).toMatch(/billet-pdf", isAuth, accessLogger\("messages\/billet-pdf"\)/);
+    const ctl = read("src/controllers/BilletController.ts");
+    expect(ctl).toMatch(/logAccess\(req, b\.id, "items\/pdf", "viewed"\)/);
+    expect(ctl).toMatch(/logAccess\(req, b\.id, "messages\/billet-pdf", "viewed"\)/);
+    // no other file of the area serves a PDF without the log
+    const servers = walk(path.join(ROOT, "src")).filter(f => /createReadStream/.test(fs.readFileSync(f, "utf8")) && /billet/i.test(fs.readFileSync(f, "utf8")));
+    expect(servers.map(f => path.relative(ROOT, f)).sort()).toEqual(["src/controllers/BilletController.ts"]);
+  });
   it("/billets/mine é do tutor (antes respondia 200, vazio, a qualquer usuário)", () => {
     const mine = routes().find(r => r.path === "/billets/mine")!;
     expect(mine.chain).toContain("billetTutor");

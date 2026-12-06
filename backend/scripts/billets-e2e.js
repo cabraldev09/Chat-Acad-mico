@@ -38,7 +38,8 @@ const test = async (name, fn) => {
   try { await fn(); results.push([true, name]); console.log(`  ✓ ${name}`); }
   catch (e) { results.push([false, `${name} -> ${e.message}`]); console.log(`  ✗ ${name}\n      ${e.message}`); }
 };
-const http = axios.create({ baseURL: API, validateStatus: () => true });
+// one connection per request: a test that runs the migrations or waits for seconds leaves a kept-alive connection the server closed ("socket hang up")
+const http = axios.create({ baseURL: API, validateStatus: () => true, httpAgent: new (require("http").Agent)({ keepAlive: false }) });
 const as = t => ({ headers: { Authorization: `Bearer ${t}` } });
 const show = r => `${r.status} ${JSON.stringify(r.data).slice(0, 300)}`;
 const upload = (url, files, tok) => {
@@ -702,6 +703,125 @@ let backend;
       r = await http.put(`/users/${donoId}`, { name: "Dono Teste" }, as(dono));
       assert(r.status === 200, `the approver edits its own name: ${show(r)}`);
       assert((await http.delete(`/users/${y}`, as(dono))).status === 200, "clean up");
+    });
+
+    console.log("\nESP-024 1a: estado do boleto, contagens e registro de acesso ao PDF");
+    await test("estado do boleto derivado (nunca pago por inferência), contagens por polo e o registro de quem abre o PDF (35, 43, 49, 50, 84, 85)", async () => {
+      const billetOf = sid => Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${sid} AND kind = 'mensal' ORDER BY id LIMIT 1`));
+      const b1 = billetOf(S1);
+      const view = async (token = admin) => (await http.get(cycleA, as(token))).data;
+      const stateOf = (v, sid) => v.students.find(x => x.id === sid);
+      // the slips of today: nobody said they were paid, so none is "pago" (and "vencido" is the calendar alone)
+      let v = await view();
+      assert(v.students.every(st => ["aguardando", "registrado", "enviado", "pago", "pago_informado", "em_analise", "cancelado", "vencido_sem_confirmacao", null].includes(st.situation)), "a situation that does not exist");
+      assert(v.billets.every(b => b.payStatus === "nao_verificado" && b.paidAt === null && b.paidSource === null && b.canceledAt === null && b.onHold === false), "a slip is not 'nao_verificado'");
+      assert(!v.students.some(st => st.situation === "pago" || st.situation === "pago_informado") && v.counts.payment.pagos === 0 && v.counts.payment.paidCents === 0, "something was paid with no payment recorded");
+      const s1 = stateOf(v, S1);
+      assert(s1.course === null || typeof s1.course === "string", "course");
+      const amount1 = Number(psql(DB, `SELECT "pdfAmountCents" FROM "Billets" WHERE id = ${b1}`));
+      assert(s1.billet && s1.billet.id === b1 && s1.billet.payStatus === "nao_verificado" && s1.billet.dueDate === "2027-03-10" && s1.billet.effectiveDueDate === "2027-03-10" && s1.billet.amountCents === amount1 && s1.billet.hasPdf === true, `the slip of S1: ${JSON.stringify(s1.billet)}`);
+      assert(["registrado", "enviado"].includes(s1.situation) && s1.situation === s1.billet.situation, `situation ${s1.situation}`);
+      const keys = Object.keys(v.counts.payment).sort().join(",");
+      assert(keys === "aguardando,cancelados,emAnalise,enviados,pagoInformado,pagos,pendentes,paidCents,total,totalCents,vencidosSemConfirmacao".split(",").sort().join(","), `counts.payment keys: ${keys}`);
+      assert(v.counts.payment.total === v.counts.payment.pendentes + v.counts.payment.aguardando + v.counts.payment.vencidosSemConfirmacao + v.counts.payment.pagos + v.counts.payment.pagoInformado + v.counts.payment.emAnalise + v.counts.payment.cancelados, `the parts do not sum: ${JSON.stringify(v.counts.payment)}`);
+      // a due date in the past, with no payment: "vencido_sem_confirmacao" (the calendar), never "pago" and never "did not pay"
+      const due = psql(DB, `SELECT "pdfDueDate" FROM "Billets" WHERE id = ${b1}`);
+      psql(DB, `UPDATE "Billets" SET "pdfDueDate" = '2026-01-05' WHERE id = ${b1}`);
+      v = await view();
+      assert(stateOf(v, S1).situation === "vencido_sem_confirmacao" && stateOf(v, S1).billet.payStatus === "nao_verificado" && v.counts.payment.vencidosSemConfirmacao >= 1, `overdue: ${JSON.stringify(stateOf(v, S1))}`);
+      // a payment recorded (the next PR makes the action; here the stored fields) is "pago" with its date and source, and counts in the paid amount
+      psql(DB, `UPDATE "Billets" SET "payStatus" = 'pago', "paidAt" = '2026-02-01', "paidSource" = 'manual' WHERE id = ${b1}`);
+      v = await view();
+      assert(stateOf(v, S1).situation === "pago" && stateOf(v, S1).billet.paidAt === "2026-02-01" && stateOf(v, S1).billet.paidSource === "manual" && v.counts.payment.pagos === 1 && v.counts.payment.paidCents === amount1, `paid: ${JSON.stringify(stateOf(v, S1))} ${JSON.stringify(v.counts.payment)}`);
+      // "pago informado" expires: after its day it is "nao_verificado" again (and the overdue date counts again)
+      psql(DB, `UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidAt" = NULL, "paidSource" = NULL, "paidInformedUntil" = NOW() + interval '3 days' WHERE id = ${b1}`);
+      assert(stateOf(await view(), S1).situation === "pago_informado", "pago informado");
+      psql(DB, `UPDATE "Billets" SET "paidInformedUntil" = NOW() - interval '1 minute' WHERE id = ${b1}`);
+      assert(stateOf(await view(), S1).situation === "vencido_sem_confirmacao" && stateOf(await view(), S1).billet.payStatus === "nao_verificado", "pago informado did not expire");
+      psql(DB, `UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidInformedUntil" = NULL, "holdAt" = NOW() WHERE id = ${b1}`);
+      assert(stateOf(await view(), S1).situation === "em_analise", "em análise");
+      psql(DB, `UPDATE "Billets" SET "holdAt" = NULL, "canceledAt" = NOW() WHERE id = ${b1}`);
+      assert(stateOf(await view(), S1).situation === "cancelado" && (await view()).counts.payment.cancelados === 1, "cancelado");
+      psql(DB, `UPDATE "Billets" SET "canceledAt" = NULL, "pdfDueDate" = '${due}' WHERE id = ${b1}`);
+      // the cards of the polos have the same numbers as the relation; the coordination reads its own polo, never another
+      const mine = await view();
+      const sum = (await http.get(`/billets/months/${MONTH}/summary`, as(admin))).data.polos.find(p => p.id === poloA);
+      assert(JSON.stringify(sum.payment) === JSON.stringify(mine.counts.payment), `summary ${JSON.stringify(sum.payment)} vs relation ${JSON.stringify(mine.counts.payment)}`);
+      assert((await http.get(`/billets/months/${MONTH}/summary`, as(admin))).data.polos.every(p => p.payment && typeof p.payment.total === "number"), "a polo with no payment numbers");
+      assert((await http.get(cycleA, as(coord.token))).data.students.length === mine.students.length && (await http.get(cycleB, as(coord.token))).status === 404, "the coordination and the polos");
+      for (const t of [consultor.token, tutorQa.token]) assert((await http.get(cycleA, as(t))).status === 403, "the relation read by consultant or tutor");
+
+      // S-3: every opening of the PDF is a line of the log (who, role, route, when); a refusal is a "denied" line; only the administrator reads it
+      const countLog = (where = "TRUE") => Number(psql(DB, `SELECT COUNT(*) FROM "BilletAccessLog" WHERE ${where}`));
+      const lastLog = () => psql(DB, `SELECT COALESCE("billetId"::text, '-') || '|' || COALESCE("userId"::text, '-') || '|' || COALESCE(role, '-') || '|' || route || '|' || action FROM "BilletAccessLog" ORDER BY id DESC LIMIT 1`);
+      const waitLog = async (n, label) => waitFor(() => countLog() >= n, 5000, label);
+      const base = countLog();
+      const url = `/billets/items/${b1}/pdf`;
+      let x = await http.get(url, { ...as(admin), responseType: "arraybuffer" });
+      assert(x.status === 200, `admin pdf: ${x.status}`);
+      assert(countLog() === base + 1 && lastLog() === `${b1}|${psql(DB, `SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`)}|admin|items/pdf|viewed`, `admin line: ${lastLog()}`);
+      x = await http.get(url, { ...as(coord.token), responseType: "arraybuffer" });
+      assert(x.status === 200 && countLog() === base + 2 && lastLog() === `${b1}|${coord.id}|coordenacao|items/pdf|viewed`, `coordination line: ${x.status} ${lastLog()}`);
+      x = await http.get(url, { ...as(dono), responseType: "arraybuffer" });
+      assert(x.status === 200 && countLog() === base + 3 && /\|admin\|items\/pdf\|viewed$/.test(lastLog()), `approver line: ${x.status} ${lastLog()}`);
+      // refused: the consultant and the tutor (403) are logged as "denied", with who they are; the file is not served
+      for (const [label, t, id, role] of [["consultor", consultor, null, "consultor"], ["tutor", tutorQa, null, "tutor"]]) {
+        const before = countLog();
+        x = await http.get(url, { ...as(t.token), responseType: "arraybuffer" });
+        assert(x.status === 403 && String(Buffer.from(x.data).slice(0, 5)) !== "%PDF-", `${label}: ${x.status}`);
+        await waitLog(before + 1, `the denied line of the ${label}`);
+        assert(lastLog() === `${b1}|${t.id}|${role}|items/pdf|denied`, `${label} line: ${lastLog()}`);
+      }
+      // a slip of another polo for the coordination: 404 and a "denied" line; an id that does not exist: a "denied" line with no slip
+      const bB = billetOf(S4);
+      let before = countLog();
+      x = await http.get(`/billets/items/${bB}/pdf`, { ...as(coord.token), responseType: "arraybuffer" });
+      assert(x.status === 404, `other polo: ${x.status}`);
+      await waitLog(before + 1, "the denied line of the other polo");
+      assert(lastLog() === `${bB}|${coord.id}|coordenacao|items/pdf|denied`, `other polo line: ${lastLog()}`);
+      before = countLog();
+      x = await http.get("/billets/items/999999/pdf", { ...as(coord.token), responseType: "arraybuffer" });
+      await waitLog(before + 1, "the denied line of a slip that is none");
+      assert(x.status === 404 && lastLog() === `-|${coord.id}|coordenacao|items/pdf|denied`, `none: ${x.status} ${lastLog()}`);
+      // only the administrator reads the log, and nobody edits or erases a line
+      const logged = await http.get("/billets/access-log", as(admin));
+      assert(logged.status === 200 && logged.data.lines.length >= 6 && logged.data.lines[0].user && logged.data.lines[0].action, `the log: ${show(logged)}`);
+      assert(!/(@|\d{3}\.?\d{3}\.?\d{3}-?\d{2}|19900|199,00|RGM)/.test(JSON.stringify(logged.data)), "the log has a name of a student, an amount, a CPF or an e-mail");
+      assert((await http.get(`/billets/access-log?billetId=${b1}`, as(admin))).data.lines.every(l => l.billetId === b1), "the filter by slip");
+      for (const t of [coord.token, consultor.token, tutorQa.token]) assert((await http.get("/billets/access-log", as(t))).status === 403, "the log read by someone who is not the administrator");
+      for (const m of ["post", "put", "patch", "delete"]) assert([403, 404].includes((await http[m]("/billets/access-log", ...(m === "delete" ? [as(admin)] : [{}, as(admin)]))).status), `${m} on the log`);
+      assert(countLog() >= base + 7, "a line was erased");
+    });
+
+    await test("migração 20270302000001: os 20 boletos de antes ficam não verificados, nada mais muda e reverter remove só o que ela criou (35)", async () => {
+      const MIG = `${DB}_mig`;
+      const migEnv = { ...env, DB_NAME: MIG };
+      const dir = path.join(ROOT, "dist/database/migrations");
+      const names = fs.readdirSync(dir).filter(f => /^\d+-.*\.js$/.test(f)).sort();
+      const mine = names.find(f => /^20270302000001-billet-pay-status\.js$/.test(f));
+      assert(mine, "the migration is not built");
+      const before = names[names.indexOf(mine) - 1];
+      const run = args => execFileSync("npx", ["sequelize", ...args], { cwd: ROOT, env: migEnv, stdio: "pipe" });
+      try {
+        psql("postgres", `CREATE DATABASE ${MIG}`);
+        run(["db:migrate", "--to", before]);
+        psql(MIG, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Migração', true, NOW(), NOW())`);
+        psql(MIG, `INSERT INTO "BilletCycles" (month, "poloId", status, "createdAt", "updatedAt") SELECT '2027-03', id, 'aberto', NOW(), NOW() FROM "Polos" WHERE name = 'Polo Migração'`);
+        for (let i = 1; i <= 20; i += 1) psql(MIG, `INSERT INTO "Billets" ("cycleId", "poloId", kind, "pdfRgm", "pdfAmountCents", "pdfDueDate", "checkStatus", "createdAt", "updatedAt") SELECT c.id, c."poloId", 'mensal', '9000${String(i).padStart(2, "0")}', ${10000 + i}, '2027-03-10', 'ok', NOW(), NOW() FROM "BilletCycles" c LIMIT 1`);
+        const snapshot = () => psql(MIG, `SELECT COUNT(*) || '|' || COALESCE(SUM("pdfAmountCents"), 0) || '|' || string_agg("pdfRgm", ',' ORDER BY id) FROM "Billets"`);
+        const was = snapshot();
+        run(["db:migrate"]);
+        assert(psql(MIG, `SELECT COUNT(*) FROM "Billets" WHERE "payStatus" = 'nao_verificado' AND "holdAt" IS NULL AND "canceledAt" IS NULL AND "supersededById" IS NULL AND "paidAt" IS NULL`) === "20", "the old slips are not all 'nao_verificado'");
+        assert(snapshot() === was, "the migration changed a slip");
+        for (const t of ["BilletEvents", "BilletPayments", "BilletAccessLog"]) assert(psql(MIG, `SELECT to_regclass('"${t}"') IS NOT NULL`) === "t" && psql(MIG, `SELECT COUNT(*) FROM "${t}"`) === "0", `${t} after the migration`);
+        run(["db:migrate:undo", "--name", mine]);
+        assert(snapshot() === was, "the reversal changed a slip");
+        assert(psql(MIG, `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'Billets' AND column_name IN ('payStatus','paidAt','paidSource','paidBy','paidNote','paidInformedUntil','canceledAt','canceledBy','canceledReason','holdAt','holdBy','holdReason','supersededById','replacesBilletId')`) === "0", "a column of the migration stayed");
+        for (const t of ["BilletEvents", "BilletPayments", "BilletAccessLog"]) assert(psql(MIG, `SELECT to_regclass('"${t}"') IS NULL`) === "t", `${t} stayed`);
+        // and it goes up again
+        run(["db:migrate"]);
+        assert(psql(MIG, `SELECT COUNT(*) FROM "Billets" WHERE "payStatus" = 'nao_verificado'`) === "20", "the second run");
+      } finally { try { psql("postgres", `DROP DATABASE IF EXISTS ${MIG} WITH (FORCE)`); } catch (e) { /* gone */ } }
     });
 
     console.log("\n3A e 3C: modelos");

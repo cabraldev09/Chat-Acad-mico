@@ -853,6 +853,44 @@ ALTER SEQUENCE public."AutomationTriggers_id_seq" OWNED BY public."AutomationTri
 
 
 --
+-- Name: BilletAccessLog; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletAccessLog" (
+    id integer NOT NULL,
+    "billetId" integer,
+    "userId" integer,
+    role character varying(16),
+    route character varying(32) NOT NULL,
+    action character varying(20) NOT NULL,
+    channel character varying(16),
+    at timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletAccessLog_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletAccessLog_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletAccessLog_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletAccessLog_id_seq" OWNED BY public."BilletAccessLog".id;
+
+
+--
 -- Name: BilletBatchEvents; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1012,6 +1050,45 @@ ALTER SEQUENCE public."BilletCycles_id_seq" OWNED BY public."BilletCycles".id;
 
 
 --
+-- Name: BilletEvents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletEvents" (
+    id integer NOT NULL,
+    "billetId" integer NOT NULL,
+    field character varying(24) NOT NULL,
+    "fromValue" character varying(60),
+    "toValue" character varying(60),
+    "actorId" integer,
+    origin character varying(12) DEFAULT 'manual'::character varying NOT NULL,
+    reason character varying(300),
+    at timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletEvents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletEvents_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletEvents_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletEvents_id_seq" OWNED BY public."BilletEvents".id;
+
+
+--
 -- Name: BilletImports; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1048,6 +1125,46 @@ CREATE SEQUENCE public."BilletImports_id_seq"
 --
 
 ALTER SEQUENCE public."BilletImports_id_seq" OWNED BY public."BilletImports".id;
+
+
+--
+-- Name: BilletPayments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletPayments" (
+    id integer NOT NULL,
+    "billetId" integer NOT NULL,
+    "paidAt" date NOT NULL,
+    "amountCents" integer,
+    source character varying(8) NOT NULL,
+    "importedBy" integer,
+    "importedAt" timestamp with time zone NOT NULL,
+    "undoneAt" timestamp with time zone,
+    "undoneBy" integer,
+    "undoneReason" character varying(300),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletPayments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletPayments_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletPayments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletPayments_id_seq" OWNED BY public."BilletPayments".id;
 
 
 --
@@ -1157,7 +1274,21 @@ CREATE TABLE public."Billets" (
     "updatedAt" timestamp with time zone NOT NULL,
     "pdfSavedAt" timestamp with time zone,
     "pdfReopenedBy" integer,
-    "pdfReopenedAt" timestamp with time zone
+    "pdfReopenedAt" timestamp with time zone,
+    "payStatus" character varying(16) DEFAULT 'nao_verificado'::character varying NOT NULL,
+    "paidAt" date,
+    "paidSource" character varying(8),
+    "paidBy" integer,
+    "paidNote" character varying(300),
+    "paidInformedUntil" timestamp with time zone,
+    "canceledAt" timestamp with time zone,
+    "canceledBy" integer,
+    "canceledReason" character varying(300),
+    "holdAt" timestamp with time zone,
+    "holdBy" integer,
+    "holdReason" character varying(300),
+    "supersededById" integer,
+    "replacesBilletId" integer
 );
 
 
@@ -5376,6 +5507,13 @@ ALTER TABLE ONLY public."AutomationTriggers" ALTER COLUMN id SET DEFAULT nextval
 
 
 --
+-- Name: BilletAccessLog id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAccessLog" ALTER COLUMN id SET DEFAULT nextval('public."BilletAccessLog_id_seq"'::regclass);
+
+
+--
 -- Name: BilletBatchEvents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5404,10 +5542,24 @@ ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: BilletEvents id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletEvents" ALTER COLUMN id SET DEFAULT nextval('public."BilletEvents_id_seq"'::regclass);
+
+
+--
 -- Name: BilletImports id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."BilletImports" ALTER COLUMN id SET DEFAULT nextval('public."BilletImports_id_seq"'::regclass);
+
+
+--
+-- Name: BilletPayments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments" ALTER COLUMN id SET DEFAULT nextval('public."BilletPayments_id_seq"'::regclass);
 
 
 --
@@ -6255,6 +6407,14 @@ ALTER TABLE ONLY public."AutomationTriggers"
 
 
 --
+-- Name: BilletAccessLog BilletAccessLog_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAccessLog"
+    ADD CONSTRAINT "BilletAccessLog_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: BilletBatchEvents BilletBatchEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6287,11 +6447,35 @@ ALTER TABLE ONLY public."BilletCycles"
 
 
 --
+-- Name: BilletEvents BilletEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletEvents"
+    ADD CONSTRAINT "BilletEvents_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: BilletImports BilletImports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."BilletImports"
     ADD CONSTRAINT "BilletImports_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletPayments BilletPayments_billetId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments"
+    ADD CONSTRAINT "BilletPayments_billetId_key" UNIQUE ("billetId");
+
+
+--
+-- Name: BilletPayments BilletPayments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments"
+    ADD CONSTRAINT "BilletPayments_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7498,6 +7682,20 @@ CREATE INDEX automationtriggers_event_idx ON public."AutomationTriggers" USING b
 
 
 --
+-- Name: billet_access_log_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_access_log_at ON public."BilletAccessLog" USING btree (at);
+
+
+--
+-- Name: billet_access_log_billet; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_access_log_billet ON public."BilletAccessLog" USING btree ("billetId", at);
+
+
+--
 -- Name: billet_batch_items_unique; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7509,6 +7707,13 @@ CREATE UNIQUE INDEX billet_batch_items_unique ON public."BilletBatchItems" USING
 --
 
 CREATE UNIQUE INDEX billet_cycles_month_polo ON public."BilletCycles" USING btree (month, "poloId");
+
+
+--
+-- Name: billet_events_billet; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_events_billet ON public."BilletEvents" USING btree ("billetId", at);
 
 
 --
@@ -8985,6 +9190,22 @@ ALTER TABLE ONLY public."AutomationTriggers"
 
 
 --
+-- Name: BilletAccessLog BilletAccessLog_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAccessLog"
+    ADD CONSTRAINT "BilletAccessLog_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletAccessLog BilletAccessLog_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAccessLog"
+    ADD CONSTRAINT "BilletAccessLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: BilletBatchEvents BilletBatchEvents_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9089,6 +9310,22 @@ ALTER TABLE ONLY public."BilletCycles"
 
 
 --
+-- Name: BilletEvents BilletEvents_actorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletEvents"
+    ADD CONSTRAINT "BilletEvents_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletEvents BilletEvents_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletEvents"
+    ADD CONSTRAINT "BilletEvents_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: BilletImports BilletImports_cycleId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9102,6 +9339,30 @@ ALTER TABLE ONLY public."BilletImports"
 
 ALTER TABLE ONLY public."BilletImports"
     ADD CONSTRAINT "BilletImports_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletPayments BilletPayments_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments"
+    ADD CONSTRAINT "BilletPayments_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletPayments BilletPayments_importedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments"
+    ADD CONSTRAINT "BilletPayments_importedBy_fkey" FOREIGN KEY ("importedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletPayments BilletPayments_undoneBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletPayments"
+    ADD CONSTRAINT "BilletPayments_undoneBy_fkey" FOREIGN KEY ("undoneBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -9161,6 +9422,14 @@ ALTER TABLE ONLY public."BilletSends"
 
 
 --
+-- Name: Billets Billets_canceledBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_canceledBy_fkey" FOREIGN KEY ("canceledBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Billets Billets_chargedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9193,6 +9462,22 @@ ALTER TABLE ONLY public."Billets"
 
 
 --
+-- Name: Billets Billets_holdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_holdBy_fkey" FOREIGN KEY ("holdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_paidBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_paidBy_fkey" FOREIGN KEY ("paidBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Billets Billets_pdfReopenedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9201,11 +9486,27 @@ ALTER TABLE ONLY public."Billets"
 
 
 --
+-- Name: Billets Billets_replacesBilletId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_replacesBilletId_fkey" FOREIGN KEY ("replacesBilletId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Billets Billets_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."Billets"
     ADD CONSTRAINT "Billets_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES public."Students"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Billets Billets_supersededById_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Billets"
+    ADD CONSTRAINT "Billets_supersededById_fkey" FOREIGN KEY ("supersededById") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -10805,6 +11106,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270302000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

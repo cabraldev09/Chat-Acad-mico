@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 
 import AppError from "../../errors/AppError";
 import { getAppTz } from "../../helpers/AppTime";
+import Billet from "../../models/Billet";
 import BilletBatch from "../../models/BilletBatch";
 import BilletCycle from "../../models/BilletCycle";
 import BilletSend from "../../models/BilletSend";
@@ -17,6 +18,7 @@ import { NO_CHANNEL } from "./QrChannel";
 import { dailyCap, estimateOf, localDay } from "./QrRules";
 import { qrPace } from "./QrSettings";
 import { PAUSE_TEXT } from "./QrQueue";
+import { effectivePayStatus } from "./StatusRules";
 
 // ESP-021 2C, items 2 and 5: the channel of the cycle of a polo, the panel of a batch by tutor, the numbers of the tutors (pause and resume)
 // and the screen of the tutor (only their own students, with no amount, due date, PDF or phone: C-07).
@@ -121,23 +123,26 @@ export const senderList = async () => {
 // the tutor's screen (C-07): only the students whose responsibleUserId is the caller, name and state; the query is filtered on the server.
 // No amount, due date, PDF, link or phone, ever.
 export const myStudents = async (userId: number) => {
-  const sends = await BilletSend.findAll({ where: { tutorId: userId } as any, attributes: ["batchId", "studentId", "status", "reason", "whatsappId"], order: [["id", "DESC"]], limit: 2000 });
+  const sends = await BilletSend.findAll({ where: { tutorId: userId } as any, attributes: ["batchId", "billetId", "studentId", "status", "reason", "whatsappId"], order: [["id", "DESC"]], limit: 2000 });
   const mine = new Set((await Student.findAll({ where: { id: sends.map(s => s.studentId).filter(Boolean), responsibleUserId: userId } as any, attributes: ["id"] })).map(s => s.id));
   const rows = sends.filter(s => mine.has(s.studentId));
   const students = new Map((rows.length ? await Student.findAll({ where: { id: rows.map(r => r.studentId) } as any, attributes: ["id", "name"] }) : []).map(s => [s.id, s.name]));
   const batches = new Map((rows.length ? await BilletBatch.findAll({ where: { id: [...new Set(rows.map(r => r.batchId))] } as any, attributes: ["id", "cycleId", "poloId"] }) : []).map(b => [b.id, b]));
   const cycles = new Map((batches.size ? await BilletCycle.findAll({ where: { id: [...batches.values()].map(b => b.cycleId) } as any, attributes: ["id", "month"] }) : []).map(c => [c.id, c.month]));
   const polos = new Map((batches.size ? await Polo.findAll({ where: { id: [...batches.values()].map(b => b.poloId) } as any, attributes: ["id", "name"] }) : []).map(p => [p.id, p.name]));
+  // ESP-024 (1a): only the STATE of payment (nao_verificado | pago_informado | pago): never the amount, the due date, or "vencido" (that would tell the date)
+  const payOf = new Map((rows.length ? await Billet.findAll({ where: { id: [...new Set(rows.map(r => r.billetId).filter(Boolean))] } as any, attributes: ["id", "payStatus", "paidInformedUntil"] }) : []).map(b => [b.id, effectivePayStatus({ payStatus: b.payStatus, paidInformedUntil: b.paidInformedUntil }, new Date())]));
   const me = await User.findByPk(userId, { attributes: ["id", "whatsappId"] });
   const conn = me?.whatsappId ? await Whatsapp.findByPk(me.whatsappId, { attributes: ["id", "status", "ownerId", "name"] }) : null;
   const own = conn && Number(conn.ownerId) === Number(userId) ? conn : null;
   const sender = own ? await BilletSender.findByPk(own.id) : null;
   return {
     number: own ? { name: own.name, ...stateOf(sender || undefined, own) } : null,
+    counts: { pagos: rows.filter(r => payOf.get(r.billetId) === "pago").length, pagoInformado: rows.filter(r => payOf.get(r.billetId) === "pago_informado").length, naoVerificados: rows.filter(r => (payOf.get(r.billetId) || "nao_verificado") === "nao_verificado").length },
     students: rows.map(r => {
       const b = batches.get(r.batchId);
       const month = b ? cycles.get(b.cycleId) || "" : "";
-      return { batchId: r.batchId, studentId: r.studentId, name: students.get(r.studentId) || null, month, monthName: monthName(month), polo: b ? polos.get(b.poloId) || null : null, state: BUCKET[r.status] || "falhou", reason: r.status === "sem_canal" ? NO_CHANNEL[r.reason || ""] || null : null };
+      return { batchId: r.batchId, studentId: r.studentId, name: students.get(r.studentId) || null, month, monthName: monthName(month), polo: b ? polos.get(b.poloId) || null : null, state: BUCKET[r.status] || "falhou", payStatus: payOf.get(r.billetId) || "nao_verificado", reason: r.status === "sem_canal" ? NO_CHANNEL[r.reason || ""] || null : null };
     })
   };
 };
