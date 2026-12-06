@@ -519,7 +519,7 @@ const messages = {
         ERR_FILE_ACCESS_EXPIRED: "O link do arquivo expirou ou foi revogado. Reabra a conversa para atualizar o acesso.",
         ERR_AI_TOKEN_CAP: "O orçamento reservado da IA atingiu o limite. O atendimento continuará com a equipe.",
         ERR_AI_RATE_REQUIRED: "Falta preço de IA para controlar o orçamento em dólares. Confira o consumo e os preços dos modelos.",
-        ERR_AI_PROVIDER_INVALID: "Selecione OpenAI ou Anthropic como provedor.",
+        ERR_AI_PROVIDER_INVALID: "Selecione OpenAI, Anthropic ou Gemini como provedor.",
         ERR_AI_PERSONA_INVALID: "Confira as instruções e opções do agente.",
         ERR_AI_INSTRUCTIONS_TOO_LONG: "As instruções passam de 15.000 caracteres. Encurte o texto.",
         ERR_AI_SLOTS_INVALID: "Informe até 10 campos, com nomes preenchidos e identificadores únicos.",
