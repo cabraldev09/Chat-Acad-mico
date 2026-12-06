@@ -4,6 +4,7 @@ import { Op } from "sequelize";
 import AppError from "../errors/AppError";
 import SocialPost from "../models/SocialPost";
 import Whatsapp from "../models/Whatsapp";
+import SocialAccount from "../models/SocialAccount";
 import Polo from "../models/Polo";
 import User from "../models/User";
 import { roleOf } from "../helpers/Roles";
@@ -11,6 +12,9 @@ import { coordinationReachesConnection, polosOfCoordination } from "../helpers/P
 import { signedFileUrl } from "../helpers/SignedFile";
 import { getConfig } from "../channels/types";
 import { automationProblem, canTouch, channelOf, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import { POSTS_TIKTOK_ENABLED, TIKTOK_PUBLISH_SCOPE, getTiktokApp, isTiktokAppReady, tiktokAudited, tiktokEnabled } from "../helpers/TiktokApp";
+import { tiktokOptionsProblem } from "../services/PostServices/TiktokRules";
+import { openConfig } from "../helpers/Secrets";
 import ChatFlow from "../models/ChatFlow";
 import { PUBLISH_PERMISSION, POSTS_IG_ENABLED, instagramEnabled, publishingQuota } from "../services/PostServices/Instagram";
 import { getPublicUrl } from "../helpers/PublicUrl";
@@ -37,6 +41,7 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
     network: p.network,
     kind: p.kind,
     whatsappId: p.whatsappId || null,
+    accountId: p.accountId || null,
     connectionName: extra.connectionName || null,
     caption: p.caption || "",
     firstComment: p.firstComment || "",
@@ -62,10 +67,12 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
 
 const viewsOf = async (rows: SocialPost[]) => {
   const conns = await Whatsapp.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.whatsappId).filter(Boolean))] } } as any, attributes: ["id", "name"] });
+  const accs = await SocialAccount.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.accountId).filter(Boolean))] } } as any, attributes: ["id", "name"] });
+  const accName = new Map(accs.map(a => [a.id, a.name]));
   const users = await User.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.createdBy).filter(Boolean))] } } as any, attributes: ["id", "name"] });
   const connName = new Map(conns.map(c => [c.id, c.name]));
   const userName = new Map(users.map(u => [u.id, u.name]));
-  return rows.map(r => postView(r, { connectionName: connName.get(r.whatsappId) || null, createdByName: userName.get(r.createdBy) || null }));
+  return rows.map(r => postView(r, { connectionName: (r.accountId ? accName.get(r.accountId) : connName.get(r.whatsappId)) || null, createdByName: userName.get(r.createdBy) || null }));
 };
 
 // the Instagram and Facebook Page connections this person may publish on (the same ones the Conexões screen shows them)
@@ -77,6 +84,16 @@ const reachableConnections = async (req: Request): Promise<Whatsapp[]> => {
   return out;
 };
 
+// the TikTok accounts this person may publish on: the administration, all; the coordination, the ones of its polos (the same rule as
+// the connections: the account belongs to the person who connected it, null = the management)
+export const reachableAccounts = async (req: Request): Promise<SocialAccount[]> => {
+  const all = await SocialAccount.findAll({ where: { network: "tiktok" } as any, order: [["name", "ASC"]] });
+  const out: SocialAccount[] = [];
+  // eslint-disable-next-line no-await-in-loop
+  for (const a of all) if (await coordinationReachesConnection(req, a.ownerId)) out.push(a);
+  return out;
+};
+
 const loadOwn = async (req: Request): Promise<SocialPost> => {
   const post = await SocialPost.findByPk(Number(req.params.id));
   const { role, polos } = await scopeOf(req);
@@ -85,7 +102,12 @@ const loadOwn = async (req: Request): Promise<SocialPost> => {
 };
 
 // the connection and the polo a person chose must be theirs to choose
-const checkChoices = async (req: Request, input: { network: string; whatsappId: number | null; poloId: number | null }): Promise<void> => {
+const checkChoices = async (req: Request, input: { network: string; whatsappId: number | null; accountId: number | null; poloId: number | null }): Promise<void> => {
+  if (input.accountId) {
+    const a = await SocialAccount.findByPk(input.accountId, { attributes: ["id", "network", "ownerId"] });
+    if (!a || a.network !== input.network) throw new AppError("ERR_POST_CONNECTION", 400);
+    if (!(await coordinationReachesConnection(req, a.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
   if (input.whatsappId) {
     const w = await Whatsapp.findByPk(input.whatsappId, { attributes: ["id", "channel", "ownerId"] });
     if (!w || w.channel !== channelOf(input.network)) throw new AppError("ERR_POST_CONNECTION", 400);
@@ -105,6 +127,11 @@ const fieldsFrom = async (req: Request) => {
   const schedule = body.status === "scheduled";
   const problem = postProblem(input, { schedule });
   if (problem) throw new AppError(problem, 400);
+  // TikTok, before the audit of the app: only private posts (the queue checks it again)
+  if (schedule && input.network === "tiktok") {
+    const tiktokIssue = tiktokOptionsProblem(input.options, { audited: await tiktokAudited() });
+    if (tiktokIssue) throw new AppError(tiktokIssue, 400);
+  }
   await checkChoices(req, input);
   // the comment automation that starts when the post goes out (optional)
   const automation = normalizeAutomation(body.automation);
@@ -115,6 +142,7 @@ const fieldsFrom = async (req: Request) => {
     network: input.network,
     kind: input.kind,
     whatsappId: input.whatsappId,
+    accountId: input.accountId,
     caption: input.caption,
     firstComment: input.firstComment,
     media: JSON.stringify(input.media),
@@ -181,11 +209,15 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
 export const overview = async (req: Request, res: Response): Promise<Response> => {
   const { polos } = await scopeOf(req);
   const conns = await reachableConnections(req);
+  const accounts = await reachableAccounts(req);
+  const tiktokApp = await getTiktokApp();
   const poloRows = await Polo.findAll({ where: polos ? ({ id: { [Op.in]: polos.length ? polos : [0] } } as any) : {}, attributes: ["id", "name"], order: [["name", "ASC"]] });
   return res.json({
     isAdmin: roleOf(req.user) === "admin",
     // the switch of the network (off: scheduling works, nothing goes out) and whether the Meta can download the files
-    publishing: { instagram: await instagramEnabled(), facebook: await facebookEnabled() },
+    publishing: { instagram: await instagramEnabled(), facebook: await facebookEnabled(), tiktok: await tiktokEnabled() },
+    // TikTok: whether the app is registered and audited (before the audit, only private posts)
+    tiktok: { configured: isTiktokAppReady(tiktokApp), audited: await tiktokAudited() },
     publicUrlOk: /^https:\/\//.test(getPublicUrl()),
     connections: conns.map(w => {
       const c = getConfig(w);
@@ -199,6 +231,17 @@ export const overview = async (req: Request, res: Response): Promise<Response> =
         id: w.id, network: page ? "facebook" : "instagram", name: w.name,
         username: page ? (c.pageName || null) : c.username ? `@${c.username}` : null, status: w.status, canPublish
       };
+    }),
+    // the accounts of the networks that are only for publishing (TikTok): their ids are of SocialAccounts, not of connections
+    accounts: accounts.map(a => {
+      let scopes: string[] = [];
+      try {
+        const c = openConfig(JSON.parse(a.config || "{}"));
+        scopes = Array.isArray(c.scopes) ? c.scopes : [];
+      } catch (e) {
+        scopes = [];
+      }
+      return { id: a.id, network: a.network, name: a.name, status: a.status, canPublish: scopes.includes(TIKTOK_PUBLISH_SCOPE) ? "ok" : "missing" };
     }),
     polos: poloRows.map(p => ({ id: p.id, name: p.name }))
   });
@@ -226,7 +269,7 @@ export const limit = async (req: Request, res: Response): Promise<Response> => {
 
 // the switches of the publishing on each network: the administrator alone (route with isSystemAdmin), after the network approves the
 // permission. Only the networks sent are changed.
-const SWITCHES: Record<string, string> = { instagram: POSTS_IG_ENABLED, facebook: POSTS_FB_ENABLED };
+const SWITCHES: Record<string, string> = { instagram: POSTS_IG_ENABLED, facebook: POSTS_FB_ENABLED, tiktok: POSTS_TIKTOK_ENABLED };
 export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
   const body = req.body || {};
   const out: Record<string, boolean> = {};

@@ -11,6 +11,8 @@ import openSocket from "../../services/socket-io";
 import toastError from "../../errors/toastError";
 import PostEditor from "./PostEditor";
 import PublishingBanner from "./PublishingBanner";
+import TiktokAccounts from "./TiktokAccounts";
+import { tiktokResult } from "./tiktok";
 import {
   addDays, dayKey, groupByDay, kindOf, networkOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel,
 } from "./calendar";
@@ -80,6 +82,16 @@ const Posts = () => {
   const [overview, setOverview] = useState({ connections: [], polos: [], isAdmin: false });
   const [editing, setEditing] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [tiktokOpen, setTiktokOpen] = useState(false);
+  // the return of the TikTok login (?tiktok=ok|erro): says how it went and opens the accounts
+  useEffect(() => {
+    const r = tiktokResult(window.location.search);
+    if (!r) return;
+    if (r.ok) toast.success(r.text);
+    else toast.error(r.text);
+    setTiktokOpen(true);
+    window.history.replaceState({}, "", window.location.pathname);
+  }, []);
 
   const days = useMemo(() => weekDays(start), [start]);
 
@@ -158,10 +170,11 @@ const Posts = () => {
     <MainContainer>
       <PageHeader
         title="Publicações"
-        subtitle="Prepare e agende os posts do Instagram e da Página do Facebook. O rascunho fica só aqui; o agendado sai no horário escolhido."
+        subtitle="Prepare e agende os posts do Instagram, da Página do Facebook e do TikTok. O rascunho fica só aqui; o agendado sai no horário escolhido."
         actions={(
           <>
             <Segmented label="Como ver as publicações" items={[["semana", "Semana"], ["lista", "Lista"]]} value={view} onChange={setView} />
+            <Button variant="outlined" onClick={() => setTiktokOpen(true)} style={{ height: 36 }}>Contas do TikTok</Button>
             <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={newPost} style={{ height: 36 }}>Nova publicação</Button>
           </>
         )}
@@ -259,6 +272,7 @@ const Posts = () => {
         )}
       </Dialog>
 
+      <TiktokAccounts open={tiktokOpen} onClose={() => setTiktokOpen(false)} onChanged={loadOverview} />
       <PostEditor open={!!editing} post={editing && editing.id ? editing : null} overview={overview} onClose={() => setEditing(null)} onSaved={saved} />
     </MainContainer>
   );

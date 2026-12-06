@@ -7,6 +7,8 @@ import toastError from "../../errors/toastError";
 import IconAction from "../../components/IconAction";
 import { NETWORKS, fromLocalParts, kindOf, kindsOf, maxFiles, networkOf, toLocalParts } from "./calendar";
 import PostAutomation, { automationPayload } from "./PostAutomation";
+import TiktokOptions from "./TiktokOptions";
+import { emptyTiktokOptions } from "./tiktok";
 
 // The editor of a post: the account, the type, the files, the caption, the first comment, the day and the time, and a preview.
 // "Salvar rascunho" keeps it as it is; "Agendar" asks for a post ready to go out (the server checks the same rules).
@@ -32,13 +34,21 @@ const useStyles = makeStyles((theme) => ({
   counter: { fontSize: 11.5, textAlign: "right", color: "var(--text-2, #64748b)", marginTop: -10 },
 }));
 
-// the accounts of a network (the Instagram accounts, or the Facebook Pages)
-export const accountsOf = (connections, network) => (connections || []).filter((c) => (c.network || "instagram") === network);
+// the accounts of a network: the Instagram accounts and the Facebook Pages are connections (whatsappId); a TikTok account is an account
+// of its own (accountId). `source` is the overview ({ connections, accounts }) or just the list of connections.
+export const accountsOf = (source, network) => {
+  const own = networkOf(network).ownAccounts;
+  const list = Array.isArray(source) ? (own ? [] : source) : ((own ? source && source.accounts : source && source.connections) || []);
+  return list.filter((c) => (c.network || "instagram") === network);
+};
+export const accountField = (network) => (networkOf(network).ownAccounts ? "accountId" : "whatsappId");
 
-export const emptyPost = (connections, network = "instagram") => {
-  const accounts = accountsOf(connections, network);
+export const emptyPost = (source, network = "instagram") => {
+  const accounts = accountsOf(source, network);
+  const only = accounts.length === 1 ? accounts[0].id : "";
   return {
-    network, kind: kindsOf(network)[0].value, whatsappId: accounts.length === 1 ? accounts[0].id : "", caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null, automation: null, options: {},
+    network, kind: kindsOf(network)[0].value, whatsappId: "", accountId: "", [accountField(network)]: only, caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null, automation: null,
+    options: network === "tiktok" ? emptyTiktokOptions() : {},
   };
 };
 
@@ -48,7 +58,9 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
   const classes = useStyles();
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down("xs"));
-  const [form, setForm] = useState(() => post || emptyPost(overview.connections));
+  const [form, setForm] = useState(() => post || emptyPost(overview));
+  // what still stops a TikTok post (the privacy not chosen, the commercial content...), shown next to the form
+  const [tiktokIssue, setTiktokIssue] = useState(null);
   const [when, setWhen] = useState(() => toLocalParts(post && post.scheduledAt));
   const [busy, setBusy] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -56,9 +68,12 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
 
   useEffect(() => {
     if (!open) return;
-    setForm(post ? { ...post, network: post.network || "instagram", options: post.options || {}, whatsappId: post.whatsappId || "", poloId: post.poloId || "" } : emptyPost(overview.connections));
+    setForm(post
+      ? { ...post, network: post.network || "instagram", options: post.network === "tiktok" ? { ...emptyTiktokOptions(), ...(post.options || {}) } : post.options || {}, whatsappId: post.whatsappId || "", accountId: post.accountId || "", poloId: post.poloId || "" }
+      : emptyPost(overview));
     setWhen(toLocalParts(post && post.scheduledAt));
-  }, [open, post, overview.connections]);
+    setTiktokIssue(null);
+  }, [open, post, overview]);
 
   // the 24-hour limit of the chosen account (asked only with the publishing on: before, the account may not have the permission)
   const network = form.network || "instagram";
@@ -74,8 +89,11 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
 
   const kind = kindOf(form.kind, network);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const accounts = accountsOf(overview.connections, network);
-  const connection = accounts.find((c) => c.id === Number(form.whatsappId));
+  const accounts = accountsOf(overview, network);
+  const field = accountField(network);
+  const connection = accounts.find((c) => c.id === Number(form[field]));
+  const tiktok = network === "tiktok";
+  const showFirstComment = net.firstComment !== false;
   const max = maxFiles(kind);
   const story = form.kind === "story";
 
@@ -107,9 +125,10 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
   const payload = (status) => ({
     network,
     kind: form.kind,
-    whatsappId: form.whatsappId || null,
+    whatsappId: tiktok ? null : form.whatsappId || null,
+    accountId: tiktok ? form.accountId || null : null,
     caption: story ? "" : form.caption,
-    firstComment: story ? "" : form.firstComment,
+    firstComment: story || !showFirstComment ? "" : form.firstComment,
     media: form.media.map(({ file, name }) => ({ file, name })),
     poloId: form.poloId || null,
     scheduledAt: fromLocalParts(when.day, when.time),
@@ -143,7 +162,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
               <TextField select variant="outlined" size="small" id="post-network" label="Rede" value={network} disabled={!!form.id} onChange={(e) => {
                 const value = e.target.value;
                 // another network: other accounts and other kinds; the text and the date stay
-                setForm((f) => ({ ...emptyPost(overview.connections, value), id: f.id, caption: f.caption, poloId: f.poloId }));
+                setForm((f) => ({ ...emptyPost(overview, value), id: f.id, caption: f.caption, poloId: f.poloId }));
               }}>
                 {NETWORKS.map((n) => <MenuItem key={n.value} value={n.value}>{n.label}</MenuItem>)}
               </TextField>
@@ -157,7 +176,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
                 {kindsOf(network).map((k) => <MenuItem key={k.value} value={k.value}>{k.label}</MenuItem>)}
               </TextField>
             </div>
-            <TextField select variant="outlined" size="small" id="post-account" label={net.account} value={form.whatsappId || ""} onChange={(e) => set({ whatsappId: e.target.value })}
+            <TextField select variant="outlined" size="small" id="post-account" label={net.account} value={form[field] || ""} onChange={(e) => { const value = e.target.value; setForm((f) => ({ ...f, [field]: value })); }}
               helperText={accounts.length ? "" : net.none}>
               {accounts.map((c) => <MenuItem key={c.id} value={c.id}>{c.username || c.name}</MenuItem>)}
             </TextField>
@@ -168,6 +187,10 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
               </div>
             )}
             {!publishingOn && <div className={classes.hint}>A publicação está desligada: o post fica agendado e só sai quando a administração ligar.</div>}
+            {tiktok && form.accountId ? (
+              <TiktokOptions accountId={Number(form.accountId)} value={form.options} videoUrl={form.media[0] && form.media[0].url}
+                onChange={(patch) => setForm((f) => ({ ...f, options: { ...emptyTiktokOptions(), ...(f.options || {}), ...patch } }))} onProblem={setTiktokIssue} />
+            ) : null}
 
             <div className={classes.files}>
               {form.media.map((m, i) => (
@@ -196,8 +219,8 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
                 {network === "facebook" && form.kind === "text" && (
                   <TextField variant="outlined" size="small" id="post-link" label="Link (opcional)" placeholder="https://" value={(form.options && form.options.link) || ""} onChange={(e) => { const link = e.target.value; setForm((f) => ({ ...f, options: { ...(f.options || {}), link } })); }} />
                 )}
-                <TextField variant="outlined" multiline minRows={2} id="post-first-comment" label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }}
-                  helperText={network === "facebook" ? "Publicado logo depois do post, pela própria Página." : "Publicado logo depois do post, pela própria conta. Bom para hashtags e links."} />
+                {showFirstComment && <TextField variant="outlined" multiline minRows={2} id="post-first-comment" label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }}
+                  helperText={network === "facebook" ? "Publicado logo depois do post, pela própria Página." : "Publicado logo depois do post, pela própria conta. Bom para hashtags e links."} />}
               </>
             )}
 
@@ -231,10 +254,11 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
           </aside>
         </div>
       </DialogContent>
-      <DialogActions>
+      <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
         <Button onClick={onClose} disabled={!!busy}>Cancelar</Button>
         <Button variant="outlined" onClick={() => save("draft")} disabled={!!busy || uploading}>{busy === "draft" ? "Salvando..." : "Salvar rascunho"}</Button>
-        <Button variant="contained" color="primary" onClick={() => save("scheduled")} disabled={!!busy || uploading}>{busy === "scheduled" ? "Agendando..." : "Agendar"}</Button>
+        {tiktok && tiktokIssue ? <span className={classes.hint} style={{ marginTop: 0, flex: "1 1 200px" }}>Para agendar: {tiktokIssue}</span> : null}
+        <Button variant="contained" color="primary" onClick={() => save("scheduled")} disabled={!!busy || uploading || (tiktok && (!form.accountId || !!tiktokIssue))}>{busy === "scheduled" ? "Agendando..." : "Agendar"}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -96,6 +96,27 @@ describe("publicações: regras da Página do Facebook", () => {
   });
 });
 
+describe("publicações: regras do TikTok", () => {
+  const options = { privacyLevel: "SELF_ONLY", allowComment: false, allowDuet: false, allowStitch: false, commercial: { on: false }, durationSec: 30 };
+  const base = { network: "tiktok", accountId: 21, scheduledAt: later, kind: "video", media: [vid()], options };
+  const check = (raw: any) => postProblem(normalizePost({ ...base, ...raw }), { schedule: true, now });
+  it("um vídeo pela conta do TikTok (não por uma conexão), com a privacidade escolhida", () => {
+    expect(check({})).toBeNull();
+    expect(check({ accountId: null, whatsappId: 7 })).toBe("ERR_POST_CONNECTION");
+    expect(check({ kind: "image", media: [img()] })).toBe("ERR_POST_KIND");
+    expect(check({ media: [img()] })).toBe("ERR_POST_MEDIA_TYPE");
+    expect(check({ options: { ...options, privacyLevel: "" } })).toBe("ERR_TIKTOK_PRIVACY");
+    expect(check({ options: { ...options, commercial: { on: true } } })).toBe("ERR_TIKTOK_COMMERCIAL");
+    expect(postProblem(normalizePost({ ...base, options: {} }), { schedule: false, now })).toBeNull();
+  });
+  it("sem primeiro comentário nem conexão, e só as opções do TikTok ficam", () => {
+    const p = normalizePost({ ...base, whatsappId: 7, firstComment: "Oi", options: { ...options, link: "https://a.test", privacyLevel: "SELF_ONLY", commercial: { on: false, branded: true } } });
+    expect(p).toMatchObject({ whatsappId: null, accountId: 21, firstComment: null });
+    expect(p.options).toEqual({ privacyLevel: "SELF_ONLY", allowComment: false, allowDuet: false, allowStitch: false, commercial: { on: false, yourBrand: false, branded: false }, durationSec: 30 });
+    expect(normalizePost({ network: "instagram", whatsappId: 7, accountId: 21 }).accountId).toBeNull();
+  });
+});
+
 describe("publicações: quem vê e quem mexe", () => {
   it("a administração vê tudo; a coordenação, os posts dos seus polos e os que ela criou", () => {
     expect(postScope("admin", 1, null)).toBeNull();

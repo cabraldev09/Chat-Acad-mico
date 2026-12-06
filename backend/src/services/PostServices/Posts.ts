@@ -2,17 +2,22 @@ import path from "path";
 import { Op } from "sequelize";
 
 import { commentTriggerProblem } from "../ChannelServices/InstagramComments";
+import { tiktokOptionsOf, tiktokOptionsProblem } from "./TiktokRules";
 
 // Publicações (docs/PUBLICACOES.md): the rules of a post, the same for every network. What only one network checks (Instagram wants
 // JPEG, MP4 or MOV) is in its publisher (Publishers.ts). A draft may be incomplete; a scheduled post must be ready to go out.
 
 // the networks the screen offers; a new one is a new key here, its kinds and a publisher in Networks.ts
-export const NETWORKS = ["instagram", "facebook"] as const;
-// what each network publishes. Facebook (Page): a text (with or without a link), 1 to 10 photos, or a video.
+export const NETWORKS = ["instagram", "facebook", "tiktok"] as const;
+// what each network publishes. Facebook (Page): a text (with or without a link), 1 to 10 photos, or a video. TikTok: one video.
 export const NETWORK_KINDS: Record<string, string[]> = {
   instagram: ["image", "carousel", "reel", "story"],
-  facebook: ["text", "image", "video"]
+  facebook: ["text", "image", "video"],
+  tiktok: ["video"]
 };
+// a network that is only for publishing: the post goes out by an account of its own (SocialAccounts, accountId), not by a connection
+export const ACCOUNT_NETWORKS = ["tiktok"];
+export const usesAccount = (network: string): boolean => ACCOUNT_NETWORKS.includes(network);
 export const KINDS = ["image", "carousel", "reel", "story", "text", "video"] as const;
 // the channel of the connection a post goes out by (Whatsapps.channel): the Page is the Messenger connection of it
 const CHANNEL_OF: Record<string, string> = { instagram: "instagram", facebook: "messenger" };
@@ -54,6 +59,7 @@ export const optionsOf = (network: string, raw: any): Record<string, any> => {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const out: Record<string, any> = {};
   if (network === "instagram" && typeof o.shareToFeed === "boolean") out.shareToFeed = o.shareToFeed;
+  if (network === "tiktok") return { ...tiktokOptionsOf(o) };
   if (network === "facebook" && o.link !== undefined && o.link !== null && String(o.link).trim()) out.link = String(o.link).trim().slice(0, 1001);
   return out;
 };
@@ -62,6 +68,7 @@ export interface PostInput {
   network: string;
   kind: string;
   whatsappId: number | null;
+  accountId: number | null;
   caption: string | null;
   firstComment: string | null;
   media: PostMedia[];
@@ -72,12 +79,14 @@ export interface PostInput {
 
 // what comes from the screen, in the shape the rules read. A file name that is not a plain name of the public folder is dropped;
 // one with an extension the networks do not take stays, so the check can say why.
+// TikTok has no first comment (its API does not write comments): it is dropped there.
 export const normalizePost = (raw: any): PostInput => ({
   network: String(raw?.network || "instagram"),
   kind: String(raw?.kind || "image"),
-  whatsappId: id(raw?.whatsappId),
+  whatsappId: usesAccount(String(raw?.network)) ? null : id(raw?.whatsappId),
+  accountId: usesAccount(String(raw?.network)) ? id(raw?.accountId) : null,
   caption: text(raw?.caption, CAPTION_MAX),
-  firstComment: text(raw?.firstComment, CAPTION_MAX),
+  firstComment: usesAccount(String(raw?.network)) ? null : text(raw?.firstComment, CAPTION_MAX),
   media: (Array.isArray(raw?.media) ? raw.media : [])
     .slice(0, MEDIA_MAX + 1)
     .map((m: any) => ({ file: String(m?.file || ""), name: m?.name ? String(m.name).slice(0, 120) : null }))
@@ -112,7 +121,11 @@ export const postProblem = (p: PostInput, { schedule, now = new Date() }: { sche
   if (p.media.some(m => !m.type)) return "ERR_POST_MEDIA_TYPE";
   if (p.network === "facebook" && linkOf(p.options.link) === "") return "ERR_POST_LINK";
   if (!schedule) return null;
-  if (!p.whatsappId) return "ERR_POST_CONNECTION";
+  if (usesAccount(p.network) ? !p.accountId : !p.whatsappId) return "ERR_POST_CONNECTION";
+  if (p.network === "tiktok") {
+    const problem = tiktokOptionsProblem(p.options);
+    if (problem) return problem;
+  }
   const n = p.media.length;
   if (p.kind === "text") {
     if (n) return "ERR_POST_MEDIA_COUNT";

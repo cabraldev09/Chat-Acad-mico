@@ -7,6 +7,8 @@ export default class SocialPost extends Model<SocialPost> {
   @PrimaryKey @AutoIncrement @Column id: number;
   @Default("instagram") @Column network: string;
   @Column whatsappId: number;
+  // the account of a network that is not a conversation channel (TikTok, SocialAccounts)
+  @Column accountId: number;
   @Default("image") @Column kind: string;
   @Column(DataType.TEXT) caption: string;
   @Column(DataType.TEXT) firstComment: string;

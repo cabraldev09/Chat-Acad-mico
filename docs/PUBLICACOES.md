@@ -1,7 +1,7 @@
 # Publicações (posts agendados nas redes)
 
 Tela **Publicações** no menu lateral (`/publicacoes`), logo abaixo de Campanhas. Serve para preparar, agendar e acompanhar os posts
-do Instagram e da Página do Facebook (cada rede é um valor de `network` na mesma tabela). No editor, a pessoa escolhe a rede, o tipo e
+do Instagram, da Página do Facebook e do TikTok (cada rede é um valor de `network` na mesma tabela). No editor, a pessoa escolhe a rede, o tipo e
 a conta daquela rede.
 
 ## Quem usa
@@ -125,6 +125,42 @@ a conta daquela rede.
 - **Caixa de comentários:** esta versão não tem a caixa de comentários na tela de atendimento (nem para o Instagram). Os comentários da
   Página ficam só no gatilho e nas execuções.
 
+## Publicar no TikTok (desligado por padrão)
+- **Chaves:** `posts_tiktok_enabled` (padrão `false`, no aviso do topo de Publicações, `PUT /posts/settings` com `{ tiktok: true }`);
+  `tiktok_audited` (padrão `false`, em Contas do TikTok, só a administração); `tiktok_upload_mode` (`file`, o padrão, ou `url`).
+- **App:** a administração cadastra em Publicações > **Contas do TikTok** a `client key` (`tiktok_client_key`) e o `client secret`
+  (`tiktok_client_secret`, guardado lacrado). Rotas: `GET|PUT /posts/tiktok/app` (só a administração).
+- **Contas:** a tabela `SocialAccounts` (o TikTok não é um canal de conversa). A gestão conecta pelo **Login Kit** (OAuth v2,
+  `GET /posts/tiktok/authorize`, volta em `/oauth/tiktok/callback` com o estado assinado) com os escopos `user.info.basic`,
+  `video.publish` e `video.upload`. O código vira o acesso (24 h) e o refresh token (365 dias) em `POST /v2/oauth/token/`; os dois ficam
+  lacrados em `config`. O acesso é renovado sozinho 5 minutos antes de vencer (e uma vez se o TikTok recusar com `access_token_invalid`);
+  refresh recusado deixa a conta **Desconectada** e pede para conectar de novo. Remover a conta revoga o acesso no TikTok e volta os
+  agendados dela para rascunho. A coordenação vê as contas que ela mesma conectou (a mesma regra das conexões).
+- **Tela do post** (exigida pelo TikTok na auditoria; `TiktokOptions.js`, regras em `tiktok.js` e de novo no servidor em
+  `TiktokRules.ts`): a tela consulta `creator_info` ao abrir e mostra **Publicando como {apelido}**; a privacidade vem das opções da conta,
+  **sem nenhuma marcada de antemão**; comentários, dueto e costura começam desligados e os que a conta desligou no TikTok ficam bloqueados;
+  **Divulgar conteúdo comercial** com "Sua marca" (rótulo Conteúdo promocional) e/ou "Conteúdo de marca" (rótulo Parceria paga; não pode
+  ser privado), e o texto de consentimento com a Declaração de Uso de Música (e a Política de Conteúdo de Marca com conteúdo de marca); a
+  duração do vídeo, lida do arquivo, é conferida com `max_video_post_duration_sec`. Sem auditoria, a tela só libera **Só eu** e explica.
+  Só vídeo, sem primeiro comentário e sem automação de comentários.
+- **Publicação** (`services/PostServices/Tiktok.ts`, Content Posting API, Direct Post): `POST /v2/post/publish/creator_info/query/`
+  (confere de novo privacidade, duração e interações) → `POST /v2/post/publish/video/init/` com `post_info` (título = legenda,
+  `privacy_level`, `disable_comment`, `disable_duet`, `disable_stitch`, `brand_content_toggle`, `brand_organic_toggle`) e `source_info`
+  (`FILE_UPLOAD`: o sistema envia o arquivo por `PUT` no `upload_url`, em uma parte até 64 MB e em partes de 10 MB acima disso;
+  `PULL_FROM_URL`: o TikTok baixa pelo endereço público assinado, o que exige o domínio verificado no painel do TikTok) →
+  `POST /v2/post/publish/status/fetch/` a cada 30 s até `PUBLISH_COMPLETE` (no máximo 30 minutos).
+- **Novas tentativas e nunca duas vezes:** as da fila. O `init` é marcado **antes** (`publishStartedAt`); recusa com resposta pode tentar
+  de novo, sem resposta vira "Falhou" pedindo para conferir no TikTok. Com o `publish_id` guardado, a volta seguinte só consulta a
+  situação. `FAILED` no TikTok envia de novo (o que falhou não aparece). Erros: sem `video.publish`, privacidade fora das opções,
+  vídeo longo demais, `unaudited_client_can_only_post_to_private_accounts`, `url_ownership_unverified` e `privacy_level_option_mismatch`
+  não tentam de novo; `spam_risk_too_many_posts`, `rate_limit_exceeded` e `reached_active_user_cap` adiam 1 hora sem contar tentativa;
+  erro 5xx tenta de novo.
+- **Antes da auditoria** (o padrão): o TikTok só aceita posts privados (`SELF_ONLY`), de contas **privadas**, e poucas contas por dia
+  podem usar o app. Depois do e-mail de aprovação, a administração marca **O TikTok já auditou o app**.
+- **Atenção na auditoria:** o TikTok pede que o post saia com a pessoa vendo a tela. O nosso agendamento publica depois, pelo servidor;
+  na revisão, explique que a pessoa vê e confirma tudo (privacidade, interações, conteúdo comercial e consentimento) ao agendar e que o
+  sistema consulta `creator_info` de novo na hora de publicar. Se o TikTok recusar o agendamento, a saída é publicar na hora.
+
 ## O que o dono precisa pedir à Meta
 1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
    da própria empresa. As que já existem: `instagram_business_basic` e `instagram_business_manage_comments` (primeiro comentário).
@@ -140,8 +176,18 @@ a conta daquela rede.
 6. **Comentários da Página:** pedir `pages_read_engagement` e `pages_manage_engagement` (além de `pages_messaging` do login), assinar o
    campo **feed** do objeto Page no webhook do app e, depois da aprovação, ligar os comentários e usar Entrar de novo em cada Página.
 
+7. **TikTok** (developers.tiktok.com, não é a Meta): criar o app da empresa, adicionar **Login Kit** e **Content Posting API** com o
+   **Direct Post** ligado, cadastrar o endereço de volta (`{PUBLIC_URL}/oauth/tiktok/callback`, mostrado em Contas do TikTok), pedir os
+   escopos `user.info.basic`, `video.publish` e `video.upload`, copiar a client key e o client secret para Contas do TikTok e ligar a
+   publicação. Para o modo "pelo endereço", verificar o domínio do `PUBLIC_URL` no painel. Depois, enviar o app para a **auditoria**
+   (vídeo do fluxo da tela); até lá, só posts privados de contas privadas.
+
 ## Banco
-Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`instagram` ou `facebook`), `whatsappId` (a conexão), `kind`,
+Tabela `SocialAccounts` (migração `20270307000001-social-accounts.ts`): as contas das redes que são só de publicação (TikTok):
+`network`, `externalId` (o `open_id`, único por rede), `name`, `avatarUrl`, `config` (tokens lacrados, escopos, validades), `status`
+(`CONNECTED` ou `DISCONNECTED`) e `ownerId` (quem conectou; vazio = a gestão). `SocialPosts.accountId` aponta para ela (vazio ao apagar).
+
+Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`instagram`, `facebook` ou `tiktok`), `whatsappId` (a conexão), `accountId` (a conta do TikTok), `kind`,
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,
 `publishedAt`, `externalId`, `permalink`, `error`, `poloId`, `createdBy` e as colunas da fila (`attempts`, `nextAttemptAt`,
 `claimedAt`, `progress`).

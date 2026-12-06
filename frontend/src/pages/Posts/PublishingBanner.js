@@ -26,6 +26,11 @@ export const PUBLISHING = {
     need: "a Meta precisa aprovar a permissão pages_manage_posts e cada Página precisa usar Entrar de novo em Conexões > Conectar Página do Facebook.",
     missing: (c) => `A Página ${c.username || c.name} não deu a permissão de publicar (pages_manage_posts). Use Entrar de novo nela em Conexões.`,
   },
+  tiktok: {
+    name: "no TikTok",
+    need: "o app do TikTok precisa estar cadastrado (Contas do TikTok) com o Direct Post aprovado. Até a auditoria do TikTok, os vídeos saem só como privados.",
+    missing: (c) => `A conta ${c.name} do TikTok não deu a permissão de publicar (video.publish). Conecte de novo em Contas do TikTok.`,
+  },
 };
 
 const PublishingBanner = ({ overview, onChanged, networks = Object.keys(PUBLISHING) }) => {
@@ -75,7 +80,7 @@ const PublishingBanner = ({ overview, onChanged, networks = Object.keys(PUBLISHI
           <span className={classes.text}>O endereço público do sistema não é https: as redes não conseguem buscar os arquivos. Peça ao suporte para ajustar o PUBLIC_URL do servidor.</span>
         </div>
       )}
-      {(overview.connections || []).filter((c) => c.canPublish === "missing" && publishing[c.network || "instagram"] && PUBLISHING[c.network || "instagram"]).map((c) => (
+      {[...(overview.connections || []), ...(overview.accounts || []).map((a) => ({ ...a, id: `acc-${a.id}` }))].filter((c) => c.canPublish === "missing" && publishing[c.network || "instagram"] && PUBLISHING[c.network || "instagram"]).map((c) => (
         <div key={c.id} className={`${classes.box} ${classes.warn}`} role="alert">
           <span className={classes.text}>{PUBLISHING[c.network || "instagram"].missing(c)}</span>
         </div>

@@ -79,8 +79,10 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
     await fail("Passou mais de 24 h do horário e a publicação não saiu (estava desligada ou o servidor estava parado). Reagende.", row.attempts || 0);
     return;
   }
-  const connection = row.whatsappId ? await Whatsapp.findByPk(row.whatsappId) : null;
-  if (!connection || connection.channel !== channelOf(row.network)) {
+  const connection: any = publisher.loadAccount
+    ? await publisher.loadAccount(row)
+    : row.whatsappId ? await Whatsapp.findByPk(row.whatsappId).then(w => (w && w.channel === channelOf(row.network) ? w : null)) : null;
+  if (!connection) {
     await fail("A conta escolhida não existe mais. Escolha outra conta e agende de novo.", (row.attempts || 0) + 1);
     return;
   }

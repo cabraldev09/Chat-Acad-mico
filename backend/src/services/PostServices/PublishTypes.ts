@@ -8,8 +8,10 @@ import { PostMedia } from "./Posts";
 // made, and the id the network gave. Each network keeps its own keys.
 export type Progress = Record<string, any>;
 
-export interface PublishContext {
-  connection: Whatsapp;
+// the account a post goes out by: the connection (Instagram, Facebook Page) or, for a network that is only for publishing, its own
+// account (TikTok, models/SocialAccount.ts)
+export interface PublishContext<A = Whatsapp> {
+  connection: A;
   kind: string;
   caption: string | null;
   media: PostMedia[];
@@ -38,12 +40,14 @@ export class PublishError extends Error {
   }
 }
 
-export interface Publisher {
+export interface Publisher<A = Whatsapp> {
   // the switch of the network (off: the posts wait, scheduled)
   enabled: () => Promise<boolean>;
-  run: (ctx: PublishContext) => Promise<PublishResult>;
+  // the account of the post, when it is not a connection of Whatsapps (null: it does not exist any more)
+  loadAccount?: (post: { accountId?: number | null }) => Promise<A | null>;
+  run: (ctx: PublishContext<A>) => Promise<PublishResult>;
   // the comment the account writes right after the post (optional)
-  comment?: (connection: Whatsapp, externalId: string, text: string) => Promise<void>;
+  comment?: (connection: A, externalId: string, text: string) => Promise<void>;
   // how much of the daily limit the account used (null = unknown)
-  quota?: (connection: Whatsapp) => Promise<{ used: number; total: number } | null>;
+  quota?: (connection: A) => Promise<{ used: number; total: number } | null>;
 }
