@@ -22,7 +22,7 @@ export const setupStatus = async () => {
     AiAgent.findAll({ attributes: ["id", "name", "active"] })
   ]);
   const pending = new Set(await pendingInvites());
-  const aiKey = !!((await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
+  const aiKey = !!((await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || (await getSecretSetting("ai_gemini_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
   const steps = {
     company: !!company.name,
     polos: polos > 0,

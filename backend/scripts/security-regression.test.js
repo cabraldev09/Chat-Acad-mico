@@ -53,6 +53,7 @@ test('paused or overloaded consultants do not receive assignments', () => {
 test('operation settings reject invalid costs, arbitrary keys and non-booleans', () => {
   for (const value of ['NaN', 'Infinity', '-10', {}, null]) assert.throws(() => validateOperationSetting('ai_daily_usd_cap', value));
   assert.throws(() => validateOperationSetting('ai_openai_key', 'exfiltrate'));
+  assert.throws(() => validateOperationSetting('ai_gemini_key', 'exfiltrate'));
   assert.throws(() => validateOperationSetting('outbound_allow_templates', 'yes'));
   assert.equal(validateOperationSetting('outbound_allow_templates', true), 'true');
   assert.equal(validateOperationSetting('outbound_meta_template_usd', '0.02'), '0.02');
@@ -99,6 +100,24 @@ test('copilot manual progress can reopen a detected step but cannot confirm enro
   assert.equal(completionOf('enroll', false, { enroll: true }), false);
   assert.equal(completionOf('enroll', true, { enroll: false }), true);
 });
+
+// the Gemini key is kept like the others: sealed in the database, hidden from the generic settings, and never in an error text or an address
+test('Gemini key is sealed, hidden from generic settings and never echoed in provider errors', async () => {
+  const { SEALED_SETTINGS } = require('../dist/helpers/SecretSettings');
+  assert.ok(SEALED_SETTINGS.includes('ai_gemini_key'));
+  const { explainProviderError } = require('../dist/services/AiServices/Provider');
+  const key = 'AIzaSyD0000000000000000000000000000000';
+  const f = explainProviderError({ response: { status: 400, data: { error: { message: `API key not valid: ${key}`, status: 'INVALID_ARGUMENT' } } } });
+  assert.equal(f.code, 'key_refused');
+  assert.doesNotMatch(JSON.stringify(f), /AIzaSy/);
+  assert.doesNotMatch(JSON.stringify(explainProviderError({ response: { status: 500, data: { error: { message: `boom ${key}` } } } })), /AIzaSy/);
+  const { geminiChat } = require('../dist/services/AiServices/Gemini');
+  let seen;
+  await geminiChat(async (url, _body, config) => { seen = { url, config }; return { data: { candidates: [{ content: { parts: [{ text: 'ok' }] } }] } }; }, key, { model: 'gemini-2.5-flash', messages: [{ role: 'user', content: 'oi' }] });
+  assert.doesNotMatch(seen.url, /AIza|key=/);
+  assert.equal(seen.config.headers['x-goog-api-key'], key);
+});
+
 test('MCP: each tool asks for the scope of its API v1 route; a token without it is refused before the tool runs', async () => {
   const { handleRpc, toolsFor } = require('../dist/services/McpServices/Protocol');
   const { MCP_TOOLS, leadSummary } = require('../dist/services/McpServices/Catalog');

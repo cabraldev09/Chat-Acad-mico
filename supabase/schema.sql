@@ -3808,6 +3808,123 @@ ALTER SEQUENCE public."PoloMembers_id_seq" OWNED BY public."PoloMembers".id;
 
 
 --
+-- Name: PoloPageLinks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPageLinks" (
+    id integer NOT NULL,
+    "pageId" integer NOT NULL,
+    kind character varying(12) DEFAULT 'custom'::character varying NOT NULL,
+    label character varying(80) NOT NULL,
+    url character varying(500),
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    clicks integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPageLinks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPageLinks_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPageLinks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPageLinks_id_seq" OWNED BY public."PoloPageLinks".id;
+
+
+--
+-- Name: PoloPageSubmissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPageSubmissions" (
+    id integer NOT NULL,
+    "pageId" integer NOT NULL,
+    "leadId" integer,
+    "phoneHash" character varying(64) NOT NULL,
+    created boolean DEFAULT true NOT NULL,
+    welcome character varying(12) DEFAULT 'off'::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPageSubmissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPageSubmissions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPageSubmissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPageSubmissions_id_seq" OWNED BY public."PoloPageSubmissions".id;
+
+
+--
+-- Name: PoloPages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPages" (
+    id integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "institutionId" integer,
+    slug character varying(60) NOT NULL,
+    title character varying(120) NOT NULL,
+    intro text,
+    "courseId" integer,
+    color character varying(9),
+    "captureEnabled" boolean DEFAULT true NOT NULL,
+    "linksEnabled" boolean DEFAULT true NOT NULL,
+    "welcomeEnabled" boolean DEFAULT false NOT NULL,
+    "welcomeTemplate" character varying(512),
+    "welcomeLanguage" character varying(12) DEFAULT 'pt_BR'::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPages_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPages_id_seq" OWNED BY public."PoloPages".id;
+
+
+--
 -- Name: Polos; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5838,6 +5955,27 @@ ALTER TABLE ONLY public."PoloMembers" ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
+-- Name: PoloPageLinks id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks" ALTER COLUMN id SET DEFAULT nextval('public."PoloPageLinks_id_seq"'::regclass);
+
+
+--
+-- Name: PoloPageSubmissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions" ALTER COLUMN id SET DEFAULT nextval('public."PoloPageSubmissions_id_seq"'::regclass);
+
+
+--
+-- Name: PoloPages id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages" ALTER COLUMN id SET DEFAULT nextval('public."PoloPages_id_seq"'::regclass);
+
+
+--
 -- Name: Polos id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6916,6 +7054,38 @@ ALTER TABLE ONLY public."PoloInstitutions"
 
 ALTER TABLE ONLY public."PoloMembers"
     ADD CONSTRAINT "PoloMembers_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPageLinks PoloPageLinks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks"
+    ADD CONSTRAINT "PoloPageLinks_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPages PoloPages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPages PoloPages_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_slug_key" UNIQUE (slug);
 
 
 --
@@ -8500,6 +8670,34 @@ CREATE UNIQUE INDEX polo_members_polo_id_user_id_role ON public."PoloMembers" US
 
 
 --
+-- Name: polo_page_links_page_id_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_links_page_id_position ON public."PoloPageLinks" USING btree ("pageId", "position");
+
+
+--
+-- Name: polo_page_submissions_page_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_submissions_page_id_created_at ON public."PoloPageSubmissions" USING btree ("pageId", "createdAt");
+
+
+--
+-- Name: polo_page_submissions_phone_hash_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_submissions_phone_hash_created_at ON public."PoloPageSubmissions" USING btree ("phoneHash", "createdAt");
+
+
+--
+-- Name: polo_pages_polo_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_pages_polo_id ON public."PoloPages" USING btree ("poloId");
+
+
+--
 -- Name: polos_siaa_code; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9889,6 +10087,54 @@ ALTER TABLE ONLY public."PoloMembers"
 
 
 --
+-- Name: PoloPageLinks PoloPageLinks_pageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks"
+    ADD CONSTRAINT "PoloPageLinks_pageId_fkey" FOREIGN KEY ("pageId") REFERENCES public."PoloPages"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_pageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_pageId_fkey" FOREIGN KEY ("pageId") REFERENCES public."PoloPages"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: PoloPages PoloPages_courseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES public."Courses"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPages PoloPages_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_institutionId_fkey" FOREIGN KEY ("institutionId") REFERENCES public."Institutions"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPages PoloPages_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: Polos Polos_enrollPoloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10805,6 +11051,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270302000001-polo-pages.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

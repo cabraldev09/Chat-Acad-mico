@@ -5,6 +5,7 @@ import AiRule from "../../models/AiRule";
 import { getSecretSetting } from "../../helpers/SecretSettings";
 import { logUsage } from "./Usage";
 import { withRetry } from "./Provider";
+import { geminiChat } from "./Gemini";
 import { KINDS, Proposal, RuleKind, formatTraining, parseProposals } from "./TrainingText";
 
 export { KINDS, MAX_EXAMPLES, MAX_RULES, formatTraining, parseJson, parseProposals } from "./TrainingText";
@@ -36,6 +37,11 @@ const OPENAI_URL = () => process.env.OPENAI_API_URL || "https://api.openai.com";
 export const askModel = async (agent: AiAgent, system: string, messages: Array<{ role: "user" | "assistant"; content: string }>, maxTokens = 1200): Promise<string> => {
   const apiKey = agent.apiKey || (await getSecretSetting(`ai_${agent.provider}_key`));
   if (!apiKey) throw new Error("ERR_AI_NO_API_KEY");
+  if (agent.provider === "gemini") {
+    const data = await withRetry(() => geminiChat((url, body, config) => axios.post(url, body, config), apiKey, { model: agent.model, max_completion_tokens: maxTokens, messages: [{ role: "system", content: system }, ...messages] }, 90000));
+    await logUsage({ agentId: agent.id, model: agent.model, kind: "test", usage: data.usage });
+    return String(data.choices?.[0]?.message?.content || "").trim();
+  }
   if (agent.provider === "openai") {
     const data = await withRetry(async compat => (await axios.post(
       `${OPENAI_URL()}/v1/chat/completions`,

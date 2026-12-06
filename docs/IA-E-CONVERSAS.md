@@ -73,8 +73,24 @@ inventa preços. A estimativa inclui os testes e considera o modelo usado em cad
 
 Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o agente leria, e cada resposta do teste informa em quais documentos ela se baseou.
 
+### Gemini (Google)
+* Terceiro provedor, ao lado de OpenAI e Anthropic. A chave fica em **Agentes de IA → Chaves** (`ai_gemini_key`, guardada cifrada
+  como as outras). Com ela salva, os modelos Gemini aparecem na escolha de modelo dos Ajustes do agente (`GET /ai-agents/providers`
+  diz só se cada chave existe, nunca a chave).
+* Chamada pela API REST oficial (`generateContent` da v1beta, com chamada de função), em `AiServices/Gemini.ts`: o pedido no formato
+  do chat da OpenAI é traduzido para o Gemini e a resposta volta no mesmo formato, então ferramentas, resumo, revisão de resposta,
+  teto diário e contagem de uso são os mesmos. A chave vai no cabeçalho `x-goog-api-key`, nunca no endereço.
+* Os modelos 2.5 Flash respondem sem raciocínio (ele consumiria o limite curto de resposta); o 2.5 Pro usa o menor orçamento de
+  raciocínio (128 tokens), cobrado como saída.
+* Erros: chave inválida (o Gemini responde 400), cota esgotada e bloqueio pelos filtros de segurança do Google viram mensagens claras.
+* Preço de referência em `AiServices/Prices.ts` (tabela pública do Google para prompts de até 200 mil tokens); confira com a sua conta.
+* Ainda não usa o Gemini: busca por sentido (embeddings da OpenAI), transcrição de áudio, leitura de PDF escaneado e de prints,
+  análise curricular e geração de fluxos. Essas partes seguem com a chave da Anthropic ou da OpenAI.
+* LGPD: no nível gratuito da API, o Google pode usar o conteúdo para melhorar os produtos dele. Use uma chave de projeto com
+  faturamento ativo.
+
 ### Limites honestos
-* OpenAI e Anthropic usam ferramentas, resumo e as mesmas orientações. A resposta depende do modelo; testes automáticos não garantem aderência absoluta a instruções livres nem conversão comercial.
+* OpenAI, Anthropic e Gemini usam ferramentas, resumo e as mesmas orientações. A resposta depende do modelo; testes automáticos não garantem aderência absoluta a instruções livres nem conversão comercial.
 * A busca por sentido depende da chave da OpenAI. Sem ela (ou desligada), a busca é só por palavras, e perguntas com sinônimos
   pouco comuns podem não achar o trecho; cadastre uma pergunta frequente com as variações.
 * PDF escaneado só é lido com uma chave de IA e dentro dos limites abaixo. A leitura por imagem pode errar letras de uma digitalização
