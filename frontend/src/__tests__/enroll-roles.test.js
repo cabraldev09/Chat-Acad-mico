@@ -1,5 +1,4 @@
 import fs from "fs";
-import path from "path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -61,7 +60,7 @@ describe("botão \"Registrar matrícula\" do Copiloto", () => {
 
 describe("transferência para a tutoria", () => {
   it("a pergunta \"O aluno se matriculou?\" só é feita a quem pode confirmar a matrícula (o tutor, o acadêmico e o relacionamento não a veem)", () => {
-    const src = fs.readFileSync(path.resolve(__dirname, "../components/TransferTicketModal/index.js"), "utf8");
+    const src = fs.readFileSync("src/components/TransferTicketModal/index.js", "utf8");
     expect(src).toMatch(/if \(!enrollAsk && department === "role:tutoria" && canEnrollLead\(user\)\) \{/);
     expect(src).toMatch(/import \{ canEnrollLead \} from "..\/..\/utils\/access"/);
   });
