@@ -477,6 +477,18 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       await waitFor(() => q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at < NOW() - interval '12 months'`) === "0", 15000, "the old line leaving");
       assert(q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at BETWEEN NOW() - interval '12 months' AND NOW() - interval '10 months'`) === "1", "the line of 11 months was erased");
     });
+    await test("pago informado vencido volta a pagamento não verificado, sozinho, com a linha da trilha e o aviso à administração (39)", async () => {
+      const id = S.A2.billetId;
+      q1(`UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidInformedUntil" = NOW() - interval '1 minute' WHERE id = ${id}`);
+      await waitFor(() => q1(`SELECT "payStatus" || '|' || ("paidInformedUntil" IS NULL)::text FROM "Billets" WHERE id = ${id}`) === "nao_verificado|true", 15000, "the pago informado expiring");
+      assert(q1(`SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${id} AND field = 'payStatus' AND "fromValue" = 'pago_informado' AND "toValue" = 'nao_verificado' AND origin = 'sistema' AND "actorId" IS NULL`) === "1", "the expiry is not one line of the trail");
+      assert(Number(q1(`SELECT COUNT(*) FROM "Notifications" WHERE kind = 'billet_pay' AND title = 'Pago informado venceu'`)) >= 1, "the administration was not told");
+      // one that is still valid is left alone
+      q1(`UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidInformedUntil" = NOW() + interval '2 days' WHERE id = ${id}`);
+      await sleep(3000);
+      assert(q1(`SELECT "payStatus" FROM "Billets" WHERE id = ${id}`) === "pago_informado", "a valid pago informado was reset");
+      q1(`UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidInformedUntil" = NULL WHERE id = ${id}`);
+    });
     await test("B-4: pela conversa, a coordenação só abre o PDF de boleto do seu polo; o administrador abre os dois", async () => {
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
       const url = `/messages/${encodeURIComponent(msg)}/billet-pdf`;

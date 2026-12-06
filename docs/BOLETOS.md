@@ -253,3 +253,21 @@ Pontos de atenção:
 - **`GET /billets/cycles/:mes/:polo`:** cada aluno ganha `course`, `situation` e `billet` (estado do boleto mensal, com `send`: o último envio); `counts.payment` traz as contagens do polo. **`GET /billets/months/:mes/summary`:** cada polo ganha `payment` (as mesmas chaves). Contrato com exemplos: `Shared/tecnologia/contrato_boletos_estados.md`.
 - **`GET /billets/mine` (tutor):** continua sem valor, vencimento, PDF e telefone; ganha só `payStatus` e `counts { pagos, pagoInformado, naoVerificados }`.
 - **Registro de acesso (S-3):** toda abertura de PDF (`GET /billets/items/:id/pdf` e `GET /messages/:id/billet-pdf`) grava uma linha em `BilletAccessLog` (boleto, usuário, papel, rota, hora); uma recusa grava `denied`. Um PDF que não pôde ser registrado não é servido. **Só o administrador lê** (`GET /billets/access-log`); nenhuma rota edita ou apaga linha. Só ids: sem nome, RGM, CPF ou valor. Retenção de **12 meses** (a rodada de retenção apaga as mais antigas). O relatório do titular (ESP-012) inclui as linhas dos boletos do aluno (`acessosAosBoletos`); como o registro só tem ids, o apagamento do titular não deixa dado pessoal nele.
+
+## Ações de pagamento: baixa manual, pago informado, em análise, cancelar e desfazer (ESP-024, PR 1b)
+
+Chave **`billets_payment_check_enabled`**, **desligada por padrão** (Configurações › Boletos dos alunos). Desligada, toda ação abaixo responde 409 `ERR_BILLET_PAYMENT_OFF` e nada muda. Todas com **motivo obrigatório** (5 a 300 caracteres, **sem CPF**: se parecer um, 400) e **idempotentes** (repetir a mesma ação responde `changed: false` e não grava nada de novo). Cada mudança é **uma linha** em `BilletEvents` (campo, de, para, quem, origem, motivo, quando).
+
+| Ação | Rota | Quem | Efeito |
+|---|---|---|---|
+| **Baixa manual** | `POST /billets/items/:id/payment` `{ reason, paidAt? }` | só o administrador | `BilletPayments` (uma linha por boleto), `payStatus = pago`, data (padrão hoje, nunca no futuro), `paidSource = manual`. Recusa boleto "sem boleto", bloqueado, substituído ou cancelado |
+| **Desfazer a baixa** | `POST /billets/items/:id/payment/undo` | só o administrador | marca `undone*` na baixa, volta a `nao_verificado`, o envio e o lembrete voltam a valer, avisa os aprovadores no sino (sem dado de aluno) |
+| **Pago informado** | `POST /billets/items/:id/paid-informed` | só o administrador | `pago_informado` por 14 dias (`billets_paid_informed_days`, 3 a 30); depois volta sozinho a `nao_verificado` (uma rotina grava a linha e avisa a administração). Não é "pago" |
+| **Em análise** | `POST /billets/items/:id/hold` e `/hold/release` | só o administrador | `holdAt`: bloqueia o envio e o lembrete |
+| **Cancelar** | `POST /billets/items/:id/cancel` | só o administrador | `canceledAt`; sai de todo lote que não foi enviado. Não cancela um boleto pago |
+| **Aluno diz que pagou** | `POST /billets/items/:id/claim` `{ note? }` | coordenação **do polo** e administrador | **só um aviso** ao administrador (sino) e uma linha da trilha; **não muda nada** do boleto nem bloqueia |
+| **Trilha** | `GET /billets/items/:id/events` | só o administrador | as linhas de `BilletEvents` do boleto |
+
+- **A coordenação não marca pago, não marca "pago informado" e não segura nem cancela boleto.** O consultor e o tutor, 403 em tudo.
+- **O que a ação bloqueia:** boleto pago, "pago informado" vigente, em análise ou cancelado **sai do plano do lote** (o conteúdo muda e o lote que estava aprovado volta a rascunho para nova aprovação) e, se já estava na fila, **não sai no momento do envio** (a linha vira `cancelado` com o motivo `baixa_registrada`, `pago_informado`, `em_analise` ou `boleto_cancelado`). Desfazer a baixa ou liberar a análise devolve o boleto ao plano do próximo lote.
+- **Sem fonte de baixa** (planilha, tela do SIAA), **nenhum boleto vira `pago` sozinho** e nenhum lembrete é montado: a única fonte hoje é esta, a manual.

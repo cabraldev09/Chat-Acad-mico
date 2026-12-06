@@ -7,7 +7,8 @@ import { ModuleSource, moduleOfSetting, moduleSwitch } from "../../helpers/Insta
 // empty setting is "off"). billets_enabled: the area and its routes exist (off = 404 and no menu). billets_templates_enabled: the templates of the slips may go out
 // through the official number even with outbound_allow_templates off (3A, scope "billets"). finance_consent_in_form: the enrollment form
 // shows the financial consent (its text is a draft the owner approves). billets_qr_fallback: never used in this version (3B).
-export const BILLET_SWITCHES = ["billets_enabled", "billets_templates_enabled", "finance_consent_in_form", "billets_qr_fallback"] as const;
+// billets_payment_check_enabled (ESP-024 C): the manual actions on the payment of a slip (baixa, "pago informado", "em análise", cancelar); off = none is allowed
+export const BILLET_SWITCHES = ["billets_enabled", "billets_templates_enabled", "finance_consent_in_form", "billets_qr_fallback", "billets_payment_check_enabled"] as const;
 export type BilletSwitch = typeof BILLET_SWITCHES[number];
 
 export const switchOn = async (key: BilletSwitch): Promise<boolean> => {
@@ -102,4 +103,10 @@ export const isApproverEmail = (email: string | null | undefined): boolean => !!
 export const assertApproverAccount = (targetEmail: string | null | undefined, actorEmail: string | null | undefined): void => {
   if (actorEmail === undefined) return;
   if (isApproverEmail(targetEmail) && !isApproverEmail(actorEmail)) throw new AppError("ERR_BILLET_APPROVER_ACCOUNT", 403);
+};
+
+// "pago informado" is valid for this many days (ESP-024 C.3: 14 by default, 3 to 30)
+export const paidInformedDays = async (): Promise<number> => {
+  const n = Number(await getSetting("billets_paid_informed_days", "14"));
+  return Number.isInteger(n) && n >= 3 && n <= 30 ? n : 14;
 };
