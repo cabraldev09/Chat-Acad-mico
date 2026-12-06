@@ -4,6 +4,7 @@ import { canReadConnections, canReadContacts, canReadIndicators, canReadLeads, c
 import * as Crm from "../controllers/ApiV1CrmController";
 import * as ApiV1 from "../controllers/ApiV1Controller";
 import * as Windows from "../controllers/BilletWindowController";
+import * as Mcp from "../controllers/ApiV1McpController";
 import rateLimit from "../middleware/rateLimit";
 
 // requests per token (after the token is known): a leaked or looping integration cannot take the server. 429 with Retry-After.
@@ -49,6 +50,10 @@ router.get("/leituras", isAuthApi, perToken, canWorkReadings, ApiV1.takeReadings
 router.post("/leituras/:id", isAuthApi, perToken, canWorkReadings, ApiV1.answerReading);
 // ESP-024 (S-8): the scope NAMED in the token (never the full access) and the polo of the window; it reads nothing
 router.post("/billets/collect/windows/:id/events", isAuthApi, perTokenCollect, canReportCollect, Windows.reportEvent);
+// "Operar pelo Claude": the MCP server over these same routes. Any valid token connects; each tool asks for the scope of the route that does
+// the same thing (services/McpServices/Catalog), and tools/list shows only the tools of the token's scopes (docs/API-V1.md)
+router.post("/mcp", isAuthApi, perToken, Mcp.handle);
+router.get("/mcp", isAuthApi, perToken, Mcp.noStream);
 router.get("/indicadores", isAuthApi, perToken, perTokenIndicators, canReadIndicators, ApiV1.indicators);
 
 export default router;

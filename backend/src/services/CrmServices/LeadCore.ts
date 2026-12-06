@@ -100,9 +100,12 @@ export const pickOwner = async (pool?: number[]): Promise<number | null> => {
   }
   let users = await User.findAll({
     where: { [Op.and]: [ids.length ? { id: { [Op.in]: ids } } : {}, pool ? { id: { [Op.in]: pool } } : {}] } as any,
-    attributes: ["id"],
+    attributes: ["id", "acceptsNewTickets"],
     order: [["id", "ASC"]]
   });
+  // "Pausar recebimento de leads" (Configurações → Usuários, or the person's own Meu dia): a paused person is out of the round, as in the
+  // round of the conversations (AutomationServices/AssignmentPolicy)
+  users = users.filter(u => u.acceptsNewTickets !== false);
   // nobody picked on purpose: the round goes to those who HAVE a WhatsApp number (a lead given to someone who cannot answer just waits)
   if (!ids.length && users.length) {
     const withNumber = (await sequelize.query(`SELECT DISTINCT "ownerId" FROM "Whatsapps" WHERE channel = 'whatsapp' AND "ownerId" IS NOT NULL`, { type: QueryTypes.SELECT })) as any[];

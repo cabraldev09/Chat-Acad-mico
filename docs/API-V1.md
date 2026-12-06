@@ -41,6 +41,7 @@ Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token
 | `GET /leituras?limite=` e `POST /leituras/:id` | `readings:work` | só leituras de leads desses polos (as sem polo ficam para tokens de todos os polos) |
 | `POST /billets/collect/windows/:id/events` | `billets:collect` | **só** o agente de coleta dos boletos (ESP-024): o escopo sozinho e **um único polo**, o da janela; o acesso total (`*`) **não vale** aqui; só o campo `event`; nada é lido (veja `docs/BOLETOS.md`) |
 | `POST /insights` | `insights:write` | grava para a gestão geral; **não é filtrada por polo** (veja "Recomendações do OpenBot") |
+| `POST /mcp` (servidor MCP) | qualquer token válido conecta; cada ferramenta pede o escopo da rota equivalente | as mesmas regras de polo das rotas (veja "Servidor MCP") |
 
 ### Trabalho no CRM pela API (alterar, mover, tarefas, notas, lote e eventos)
 
@@ -143,6 +144,48 @@ Corpo (exemplo fictício):
   `GET /leads` (só os leads dos polos do token) com o telefone ou o e-mail enviados.
 - **Quem avisar:** o responsável por cada integração que usa um token com polos e lê o id da resposta. Os tokens de todos os polos,
   os antigos e o de Configurações continuam com a resposta de antes (e, por isso, ainda permitem descobrir se a pessoa existe).
+
+## Servidor MCP: operar pelo Claude (`POST /api/v1/mcp`)
+
+Um servidor MCP (Model Context Protocol) sobre esta mesma API, para o Claude trabalhar no CRM a pedido de uma pessoa
+(`controllers/ApiV1McpController.ts`, `services/McpServices/`). Usa **os mesmos tokens** (`Authorization: Bearer <token>`), os mesmos
+escopos, os mesmos polos e o mesmo limite de 120 chamadas por minuto por token. Na tela: **Configurações > API e webhooks**, bloco
+"Operar pelo Claude" (só administrador, como os tokens), com o endereço e a configuração para copiar; o servidor nunca mostra um token, a
+pessoa cola o seu no lugar de `COLE_SEU_TOKEN_AQUI`.
+
+- **Transporte:** HTTP "Streamable", sem sessão e sem fluxo de eventos: uma mensagem JSON-RPC 2.0 por `POST`, uma resposta JSON.
+  Métodos: `initialize` (versões `2025-06-18`, `2025-03-26`, `2024-11-05`), `ping`, `tools/list` e `tools/call`. Uma notificação (sem
+  `id`) recebe `202` sem corpo; lote (lista de mensagens) recebe `400`; `GET /mcp` recebe `405`; método desconhecido `-32601`; ferramenta
+  desconhecida ou argumento fora do esquema `-32602`. Token ausente, errado ou vencido: `401`, como no resto da API.
+- **`tools/list`** mostra só as ferramentas dos escopos do token. Chamar uma ferramenta sem o escopo devolve um resultado com `isError`
+  e o texto "Este token não tem permissão…" (`ERR_API_TOKEN_SCOPE`), sem executar nada. Os erros do negócio (lead de outro polo, etapa
+  não permitida, data inválida) voltam do mesmo jeito, em português e com o código.
+
+| Ferramenta | Escopo | O que faz |
+|---|---|---|
+| `buscar_lead` | `leads:read` | Procura pelo pedaço do nome (3 letras ou mais) ou do telefone (4 dígitos ou mais), até 20, só nos polos do token. Devolve id, etapa, funil, polo, curso, id do responsável, se é matriculado, datas e o link `/crm?lead=<id>`. **Nunca** nome, telefone, e-mail, CPF, endereço, anotações ou campos personalizados (`leadSummary`, lista fechada). |
+| `mover_etapa` | `leads:write` | O mesmo `POST /leads/:id/etapa` (`moveLeadStage`): por `etapaId` ou `chave`; perda pede `motivoPerda`. |
+| `criar_tarefa` | `tasks:write` | O mesmo `POST /leads/:id/tarefas` (`createLeadTask`): `titulo`, `prazo` (ISO), `tipo`, `responsavelId` opcional (dos polos do token). |
+| `ver_funil` | `leads:read` | Quantos leads há agora em cada etapa de um funil (o padrão, sem `funilId`), só dos polos do token. |
+| `ver_metas` | `indicators:read` | A meta do semestre atual por polo (alvo, feito, falta, percentual e previsão), a mesma de Metas dos polos (`buildPoloBoard`), só os polos do token. |
+| `ler_conversa` | `readings:work` | As últimas 40 mensagens da conversa mais recente do lead, **pseudonimizadas pelo mesmo código da fila de leituras** (`maskedConversation` em `ReadingServices/Queue.ts`): nomes do contato, do consultor e do lead viram `[NOME]`; CPF, telefone, e-mail e números de 6 dígitos ou mais viram marcadores. |
+
+- **Nunca matricula ninguém.** Nenhuma ferramenta confirma matrícula: `mover_etapa` recusa a etapa de matrícula (ganho) e não devolve um
+  aluno para uma etapa aberta (`ERR_API_STAGE_NOT_ALLOWED`), como a rota da API.
+- **Polos:** um lead de outro polo responde "Lead não encontrado nos polos deste token" (`ERR_LEAD_NOT_FOUND`), igual a um lead que não
+  existe.
+- **Dados pessoais:** a conversa sai só pseudonimizada, como em `GET /leituras` (decisão do dono, issue #201 e PR #205), e por isso pede o
+  mesmo escopo `readings:work`. Qualquer campo novo numa ferramenta passa pela mesma regra e tem teste. O registro de erros grava só o
+  nome da ferramenta e o código, nunca os argumentos.
+- **Token recomendado:** um token só para o Claude, com os escopos das ferramentas que a pessoa vai usar, os polos dela e validade curta.
+- **Como conectar (Claude Code):**
+
+```bash
+claude mcp add --transport http ingressa "$API/api/v1/mcp" --header "Authorization: Bearer COLE_SEU_TOKEN_AQUI"
+```
+
+- Testes: `tests/channels/mcp-server.test.ts` (envelope, 401, escopo e polo de cada ferramenta, pseudonimização do lead e da conversa,
+  `mover_etapa` recusando a matrícula) e o caso MCP de `npm run test:security`.
 
 ## Migração dos tokens antigos (sem parar integração)
 
