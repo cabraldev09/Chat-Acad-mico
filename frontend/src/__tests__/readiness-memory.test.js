@@ -12,7 +12,7 @@ import Readiness from "../pages/SettingsHub/Readiness";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-const memory = { totalMb: 8192, availableMb: 4096, processMb: 300, limitedByContainer: true, perQrMb: 400, registered: 4, connected: 2, measured: false, measuredMb: null, estimatedMb: 800, perNumber: [{ id: 1, name: "WhatsApp de Ana", mb: null }], configuredMaxQr: 20, suggestedMaxQr: 17 };
+const memory = { totalMb: 8192, availableMb: 4096, processMb: 300, limitedByContainer: true, perQrMb: 400, reserveMb: 1024, registered: 4, connected: 2, measured: false, measuredMb: null, estimatedMb: 800, perNumber: [{ id: 1, name: "WhatsApp de Ana", mb: null }], configuredMaxQr: 20, suggestedMaxQr: 17 };
 const view = () => render(<MemoryRouter><Readiness /></MemoryRouter>);
 
 describe("Prontidão: memória do servidor", () => {
