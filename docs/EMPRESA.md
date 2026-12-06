@@ -16,6 +16,7 @@ CRM → Configurações → **Empresa e marca** (só o administrador; `GET/PUT /
 | Cores | `company_color`, `company_color_accent` | Cor principal e de destaque do tema claro. Vazio: as cores do sistema. |
 | Frase de rodapé | `company_footer` | Login, portal e páginas públicas. |
 | Suporte | `support_email`, `support_phone` | Contato mostrado nas telas e páginas. |
+| Redes sociais | `social_instagram`, `social_facebook`, `social_linkedin` | Ícones no rodapé do site público. Só `https://` e do próprio site da rede (instagram.com, facebook.com/fb.com/fb.me, linkedin.com/lnkd.in; `ERR_COMPANY_SOCIAL`). Vazio: o ícone não aparece. Uma variável `VITE_SITE_INSTAGRAM`, `VITE_SITE_FACEBOOK` ou `VITE_SITE_LINKEDIN` do deploy, quando existe, vale primeiro. |
 | Como o nome aparece | `company_article` | "a" (da Rede X), "o" (do Grupo X) ou vazio (de Rede X), nos e-mails. |
 | Fuso horário | `appTimezone` | Todo "hoje", todo limite de dia e toda data mostrada (backend `getAppTz()`, frontend `appTz()`). |
 
@@ -29,6 +30,8 @@ Os trechos fixos com o nome da operação atual passaram a vir da configuração
 - **Nome da empresa** (`helpers/Company`: `brandName()`, `brandFooter()`, `ofBrand()`): cabeçalho e rodapé dos e-mails, remetente padrão,
   formulário público de leads, login, portal do aluno, página de curso, Central do Afiliado (textos de divulgação usam `{{instituicao}}`),
   relatório acadêmico, site público (razão social, CNPJ e contato vêm da empresa; variáveis `VITE_SITE_*` continuam valendo primeiro).
+- **Agente comercial pronto:** a chave do modelo é `graduacao_comercial` (a antiga, com o nome da operação, continua aceita e cria o
+  mesmo agente; nada gravado muda).
 - **Nome da instituição que a IA usa** (`institutionName()`, Configurações → Geral): sem nome escolhido, o nome da empresa, senão
   "nossa instituição". Agente comercial pronto, fluxos prontos, gerador de fluxos, pesquisa NPS e textos do MEC.
 - **Logo dos e-mails e do formulário:** o logo da empresa (PNG ou JPG); sem logo, o nome em texto.
@@ -40,6 +43,9 @@ Os trechos fixos com o nome da operação atual passaram a vir da configuração
 `mec_rules_enabled` (Configurações → Empresa e marca, chave "Regras do MEC e conteúdo educacional pronto"): ligado na instalação que já
 existia, desligado numa nova. Ligado: o agente comercial recebe as regras do MEC e os textos da operação (polos, taxas, calendário), o catálogo
 padrão pode ser carregado e as grades que acompanham o sistema são importadas. Desligado: nada disso aparece (`ERR_CATALOG_NOT_AVAILABLE`).
+Numa instalação que não é a operação atual, os textos das regras que o agente recebe saem neutros: "os polos liberados para isso" no
+lugar das cidades da operação atual, sem o estado e sem a marca (`CommercialServices/OperationText.ts`, QA-R07). A operação atual recebe
+os textos como sempre.
 
 ## Dados da operação atual
 
@@ -63,15 +69,27 @@ dados existem (`GET /setup/status`), então dá para sair e voltar:
 5. **IA (opcional):** cria o agente comercial pelo modelo, com o nome e o tom escolhidos; liga e desliga cada agente.
 
 "Pronta" = empresa, pelo menos um polo, uma pessoa da equipe e uma conexão. Configurações → Prontidão do sistema mostra os mesmos itens no
-topo, com o botão para o assistente.
+topo, com o botão para o assistente. O que o assistente deixa opcional só vira **obrigatório** na Prontidão quando a instalação usa: os itens
+da Meta (número oficial, webhook, modelos) quando há número oficial cadastrado; a chave de IA quando há agente de IA ligado; o número da
+Tutoria quando há tutor na equipe. Antes disso são recomendações (um cliente só com números QR fica "pronto" nos dois lugares). Na operação
+atual, que usa os três, nada muda. Depois do login, a página inicial leva o administrador de uma instalação sem empresa ao assistente.
 
 ## Convite de funcionário
 
 `POST /invites` (administração; coordenação só para os próprios polos e nunca para administrador ou coordenação) cria a pessoa com uma senha
 que ninguém conhece e um link de **uso único**, válido por **7 dias** (o mesmo fluxo de "Esqueci minha senha", `PasswordResets.purpose =
-invite`). A pessoa abre o link, vê "Crie a sua senha" e entra. Com o e-mail configurado o link vai por e-mail; o administrador sempre recebe o
-link na tela para enviar de outro jeito (uma instalação nova ainda não tem e-mail). `POST /invites/:userId/resend` gera um link novo e o
-antigo deixa de valer. A pessoa convidada já entra no time do polo escolhido.
+invite`). A pessoa abre o link, vê "Crie a sua senha" e entra. Com o e-mail configurado o link vai por e-mail; só o **administrador** recebe
+também o link na tela, para enviar de outro jeito (uma instalação nova ainda não tem e-mail). O convite da **coordenação** vai só por e-mail:
+sem e-mail configurado, é recusado (`ERR_MAIL_NOT_CONFIGURED`) e ninguém é criado. `POST /invites/:userId/resend` gera um link novo (o
+antigo deixa de valer) só para convite **pendente**: quem já criou a senha, entrou ou pediu "Esqueci minha senha" recebe 409
+(`ERR_INVITE_NOT_PENDING`), sem link. A coordenação reenvia para quem está em qualquer um dos seus polos (a pessoa pode estar em mais de um).
+A pessoa convidada já entra no time do polo escolhido.
+
+**Tela Usuários** (administração e coordenação): o botão **Convidar** abre o mesmo convite, com o que cada um pode escolher vindo de
+`GET /invites` (a coordenação vê só os perfis fora da gestão e só os seus polos, e o polo é obrigatório; sem e-mail configurado, o convite
+fica bloqueado com o aviso para pedir ao administrador). Quem ainda não criou a senha aparece com **Convite pendente** (ou **Convite
+vencido**, depois dos 7 dias) e o botão **Reenviar convite**, só nessas linhas: o administrador vê o link novo na tela, a coordenação recebe
+"Novo convite enviado por e-mail". `GET /invites` traz à coordenação só os convites pendentes dos seus polos, sem a gestão.
 
 ## Primeiro administrador
 
@@ -101,6 +119,14 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
   trocar o que foi escolhido), instalação nova sem marca, permissões, validação, fuso, logo (tipos, tamanho, troca e remoção).
 - `frontend/src/__tests__/company-brand.test.js`: logo do sistema, logo enviado, nome sem logo, fuso.
 - `frontend/src/__tests__/setup-assistant.test.js`: planilha da equipe, passos do assistente, convite com o link.
+- `backend/scripts/new-install-journey.js` (`npm run test:journey`, local, não roda no CI): a jornada de um cliente novo **pelas telas**, do
+  jeito real (banco vazio, migrações, administrador por convite, API em modo de produção sem as chaves de teste, build de produção das telas):
+  senha pelo convite, assistente nos 5 passos, número QR com a escolha do histórico (ESP-016), convidados entrando, Prontidão igual ao
+  assistente, varredura do menu do administrador, do `/site` e da Central do Afiliado (textos, títulos e **imagens**, inclusive a hashtag das
+  legendas), prévia dos e-mails, modelos de agente de IA (com as chaves), um agente comercial criado com as Regras do MEC ligadas (QA-R07) e
+  dados do banco sem nenhuma menção à operação atual; na tela Usuários, o
+  administrador reenvia um convite pendente e vê o link novo (o antigo deixa de valer), a coordenação convida no seu polo sem ver o link (o
+  convite chega por e-mail, num servidor de e-mail de teste), reenvia, e com todos dentro não sobra nenhum "Reenviar convite". Tudo descartável.
 - `company-e2e.js`, assistente: de 0 a pronta (empresa, polo, dois convidados, conexão; a prontidão confirma), convite de uso único que vence
   e é cancelado por um novo, ninguém entra antes de criar a senha, recorte por polo (coordenação só nos seus polos, nunca a gestão),
   e-mail repetido, perfil desconhecido; o primeiro administrador vem das variáveis do ambiente.

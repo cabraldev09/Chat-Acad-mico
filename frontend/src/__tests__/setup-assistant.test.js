@@ -78,6 +78,40 @@ describe("assistente de implantação", () => {
     expect(screen.getByText(/envie o link você mesmo/)).toBeTruthy();
   });
 
+  it("planilha: convida as linhas certas e deixa na caixa as que não foram, com o motivo de cada uma", async () => {
+    mockApi(STATUS({ polos: true }), [{ id: 3, name: "Centro" }]);
+    api.post.mockImplementation((url, body) => (body.email === "carla@x.com"
+      ? Promise.reject({ response: { status: 409, data: { error: "ERR_USER_EMAIL_EXISTS" } } })
+      : Promise.resolve({ data: { userId: 9, name: body.name, email: body.email, role: body.role, poloId: body.poloId, link: "http://front/redefinir-senha/abc", mailed: false } })));
+    render(<MemoryRouter><Setup /></MemoryRouter>);
+    const box = await screen.findByLabelText("Planilha da equipe");
+    const sheet = ["Ana Lima;ana@x.com;Consultor;Centro", "Bruno Reis;bruno@x.com;Consultor;Norte", "Carla Dias;carla@x.com;Tutor;Centro", "Davi;;Consultor;Centro"];
+    fireEvent.change(box, { target: { value: sheet.join("\n") } });
+    fireEvent.click(screen.getByText("Convidar 2 da planilha"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    // the lines not invited stay in the box (the invited one leaves), each with its reason
+    await waitFor(() => expect(screen.getByLabelText("Planilha da equipe").value).toBe([sheet[1], sheet[2], sheet[3]].join("\n")));
+    expect(screen.getByText(/Não convidado: Já existe outra pessoa com este e-mail/)).toBeTruthy();
+    expect(screen.getByText(/Corrija: polo não encontrado/)).toBeTruthy();
+    // a line refused by the server is not sent again until it is changed
+    expect(screen.queryByText(/Convidar \d+ da planilha/)).toBeNull();
+    const { toast } = await import("react-toastify");
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/3 linha\(s\) não convidada\(s\)/));
+  });
+
+  it("empresa ainda não salva: não diz \"Tudo salvo.\"", async () => {
+    mockApi({ ...STATUS({ company: false }), company: { name: "", configured: false } });
+    api.get.mockImplementation((url) => {
+      if (url === "/setup/status") return Promise.resolve({ data: { ...STATUS({ company: false }), company: { name: "", configured: false } } });
+      if (url === "/company") return Promise.resolve({ data: { name: "", timezone: "America/Sao_Paulo" } });
+      return Promise.resolve({ data: [] });
+    });
+    render(<MemoryRouter><Setup /></MemoryRouter>);
+    await screen.findByText("Dados da empresa");
+    await screen.findByText(/Preencha os dados e clique em Salvar/);
+    expect(screen.queryByText("Tudo salvo.")).toBeNull();
+  });
+
   it("instalação pronta: Concluir liberado", async () => {
     mockApi({ ...STATUS({ polos: true, team: true, whatsapp: true }), ready: true });
     render(<MemoryRouter><Setup /></MemoryRouter>);

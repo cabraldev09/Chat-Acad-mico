@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 
 import AppError from "../errors/AppError";
 import { setupStatus } from "../services/SystemServices/SetupStatus";
-import { inviteStaff, resendInvite } from "../services/UserServices/InviteStaff";
+import { inviteOptions, inviteStaff, resendInvite } from "../services/UserServices/InviteStaff";
 import { getIO } from "../libs/socket";
 
 // GET /setup/status (administrator): the five steps of the setup assistant
@@ -21,3 +21,6 @@ export const resend = async (req: Request, res: Response): Promise<Response> => 
   if (!Number.isInteger(userId) || userId < 1) throw new AppError("ERR_NO_USER_FOUND", 404);
   return res.json(await resendInvite(req.user, userId, req.ip || ""));
 };
+
+// GET /invites (administration and coordination): the roles and polos to invite into and the open invites, cut by who asks
+export const options = async (req: Request, res: Response): Promise<Response> => res.json(await inviteOptions(req.user));

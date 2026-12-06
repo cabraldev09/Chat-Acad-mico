@@ -7,9 +7,12 @@ import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, Fields, Fold, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
 import BilletQrSettings from "./BilletQrSettings";
+import { notifyBilletsChanged } from "../../hooks/useBilletsArea";
 
-// Configurações > Boletos (ESP-021, só o administrador). Tudo começa desligado. Aqui ficam a chave da área, as situações do SIAA
+// Configurações > Boletos (ESP-021, só o administrador). A chave da área segue o plano da instalação enquanto ninguém a salvou (no plano
+// "completo", o padrão, vem ligada: docs/PLANOS.md); as outras começam desligadas. Aqui ficam a chave da área, as situações do SIAA
 // que contam como aluno ativo, como ler os PDFs, os modelos da Meta dos boletos, o termo de aceite da ficha e o registro do
 // opt-in dos alunos atuais pela matrícula, e o ritmo e as variantes do envio pelo número QR do tutor (2C). O envio pelo número oficial e o
 // e-mail (Parte 3) ainda não existem nesta versão.
@@ -50,7 +53,13 @@ export default function BilletSettings() {
 
   const put = async (body, ok) => {
     setBusy(true);
-    try { const { data: d } = await api.put("/billet-settings", body); fill(d); if (ok) toast.success(ok); } catch (e) { toastError(e); } finally { setBusy(false); }
+    try {
+      const { data: d } = await api.put("/billet-settings", body);
+      fill(d);
+      // o menu lateral desta tela refaz a checagem na hora (os outros conectados recebem o aviso do servidor)
+      if (body.switches && body.switches.billets_enabled !== undefined) notifyBilletsChanged();
+      if (ok) toast.success(ok);
+    } catch (e) { toastError(e); } finally { setBusy(false); }
   };
   const setSwitch = async (key, on, ask) => {
     if (on && ask && !(await confirmDialog(ask))) return;
@@ -58,7 +67,7 @@ export default function BilletSettings() {
   };
 
   if (failed) return <ErrorState title="Não foi possível carregar os boletos." text="Nada foi alterado. Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} />;
   // a shorter retention erases at once every PDF already past the new limit (Auditor, G-02): said on the screen, and asked again on save
   const savedDays = data.pdfRetentionDays || 7;
   const fewerDays = Number(keepDays) > 0 && Number(keepDays) < savedDays;
@@ -68,6 +77,8 @@ export default function BilletSettings() {
   };
 
   const sw = data.switches || {};
+  const fromPlan = (data.switchSources || {}).billets_enabled === "plano";
+  const areaLabel = sw.billets_enabled ? (fromPlan ? "Ligada (padrão do plano)" : "Ligada") : (fromPlan ? "Desligada (padrão do plano)" : "Desligada");
   const statusesDirty = statuses.split("\n").map((s) => s.trim()).filter(Boolean).join("|") !== (data.activeStatuses || []).join("|");
   const rulesDirty = ["rgm", "amount", "due"].some((k) => (rules[k] || "") !== ((data.parseRules || {})[k] || ""));
   const namesDirty = Object.keys(data.templateKinds || {}).some((k) => (names[k] || "") !== ((data.templates && data.templates[k] && data.templates[k].name) || ""));
@@ -108,8 +119,14 @@ export default function BilletSettings() {
   return (
     <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
       <SetCard title="Área de boletos" sub="Liga a tela Boletos no menu: importar a situação dos alunos e os PDFs, conferir e montar os lotes para a aprovação. O lote aprovado sai pelo número QR do tutor de cada aluno, numa fila espaçada.">
-        <Toggle label={sw.billets_enabled ? "Ligada" : "Desligada"} checked={sw.billets_enabled} disabled={busy}
+        <Toggle label={areaLabel} checked={sw.billets_enabled} disabled={busy}
           onChange={(on) => setSwitch("billets_enabled", on, { title: "Ligar a área de boletos?", message: "A administração e a coordenação passam a ver a tela Boletos. Nada é enviado aos alunos sem um lote aprovado.", confirmText: "Ligar" })} />
+        {data.plan && (
+          <div style={hint}>
+            Plano da instalação: {data.plan.known ? data.plan.label : `“${data.plan.id}” (plano desconhecido)`}.
+            {fromPlan ? " A chave segue o plano até alguém salvar; depois vale o que foi salvo." : " A chave já foi salva: vale o que foi salvo, não o plano."}
+          </div>
+        )}
         <div style={hint}>Aprovadores configurados no servidor: {data.approvers}{data.approvers ? "" : " (sem aprovador, nenhum lote pode ser enviado para aprovação)"}. {data.iAmApprover ? "Você é um dos aprovadores." : ""}</div>
       </SetCard>
 

@@ -28,6 +28,7 @@ import {
   Briefcase as PhBriefcase,
   Bug as PhBug,
   Buildings as PhBuildings,
+  Storefront as PhStorefront,
   Calculator as PhCalculator,
   Calendar as PhCalendar,
   CalendarBlank as PhCalendarBlank,
@@ -140,6 +141,8 @@ import {
   PlayCircle as PhPlayCircle,
   Plug as PhPlug,
   Plugs as PhPlugs,
+  Wrench as PhWrench,
+  Brain as PhBrain,
   PlugsConnected as PhPlugsConnected,
   Plus as PhPlus,
   PlusCircle as PhPlusCircle,
@@ -166,7 +169,7 @@ import {
   Smiley as PhSmiley,
   SpeakerHigh as PhSpeakerHigh,
   SpeakerSlash as PhSpeakerSlash,
-  SpinnerGap as PhSpinnerGap,
+  CircleNotch as PhCircleNotch,
   Square as PhSquare,
   SquaresFour as PhSquaresFour,
   Stack as PhStack,
@@ -251,6 +254,7 @@ export const Bot = /*#__PURE__*/ make(PhRobot, "Bot", "duotone");
 export const Briefcase = /*#__PURE__*/ make(PhBriefcase, "Briefcase", "duotone");
 export const Bug = /*#__PURE__*/ make(PhBug, "Bug", "duotone");
 export const Building2 = /*#__PURE__*/ make(PhBuildings, "Building2", "duotone");
+export const Store = /*#__PURE__*/ make(PhStorefront, "Store", "duotone");
 export const Calculator = /*#__PURE__*/ make(PhCalculator, "Calculator", "duotone");
 export const Calendar = /*#__PURE__*/ make(PhCalendar, "Calendar", "duotone");
 export const CalendarCheck2 = /*#__PURE__*/ make(PhCalendarCheck, "CalendarCheck2", "duotone");
@@ -339,7 +343,8 @@ export const ListChecks = /*#__PURE__*/ make(PhListChecks, "ListChecks", "duoton
 export const ListOrdered = /*#__PURE__*/ make(PhListNumbers, "ListOrdered", "duotone");
 export const ListTodo = /*#__PURE__*/ make(PhListChecks, "ListTodo", "duotone");
 export const ListTree = /*#__PURE__*/ make(PhTreeStructure, "ListTree", "duotone");
-export const Loader2 = /*#__PURE__*/ make(PhSpinnerGap, "Loader2", "regular");
+// a single arc with round ends, like the loading ring of the system (BrandLoader)
+export const Loader2 = /*#__PURE__*/ make(PhCircleNotch, "Loader2", "bold");
 export const Lock = /*#__PURE__*/ make(PhLock, "Lock", "duotone");
 export const Mail = /*#__PURE__*/ make(PhEnvelope, "Mail", "duotone");
 export const MailOpen = /*#__PURE__*/ make(PhEnvelopeOpen, "MailOpen", "duotone");
@@ -432,6 +437,8 @@ export const Volume2 = /*#__PURE__*/ make(PhSpeakerHigh, "Volume2", "duotone");
 export const VolumeX = /*#__PURE__*/ make(PhSpeakerSlash, "VolumeX", "duotone");
 export const Wallet = /*#__PURE__*/ make(PhWallet, "Wallet", "duotone");
 export const Wand2 = /*#__PURE__*/ make(PhPencilLine, "Wand2", "duotone");
+export const Wrench = /*#__PURE__*/ make(PhWrench, "Wrench", "duotone");
+export const Brain = /*#__PURE__*/ make(PhBrain, "Brain", "duotone");
 export const Webhook = /*#__PURE__*/ make(PhWebhooksLogo, "Webhook", "duotone");
 export const Wifi = /*#__PURE__*/ make(PhWifiHigh, "Wifi", "duotone");
 export const WifiOff = /*#__PURE__*/ make(PhWifiSlash, "WifiOff", "duotone");

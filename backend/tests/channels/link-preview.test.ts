@@ -16,6 +16,13 @@ describe("prévia de link na conversa", () => {
     expect(parseCard("<p>nada</p>", "https://exemplo.com.br/a")).toBe(null);
     expect(parseCard('<meta property="og:title" content="X"><meta property="og:image" content="javascript:alert(1)">', "https://a.com")?.image).toBe(null);
   });
+  it("título com caracteres codificados (hexadecimais, nomeados e &amp; duplo) aparece legível", () => {
+    const t = (v: string) => parseCard(`<meta property="og:title" content="${v}">`, "https://a.com")?.title;
+    expect(t("FORBIA &#xb7; TER&#xc7;A 20H #08")).toBe("FORBIA · TERÇA 20H #08");
+    expect(t("Forma&ccedil;&atilde;o &ndash; aula&nbsp;1 &hellip;")).toBe("Formação – aula 1 …");
+    expect(t("Ver &amp;#39;texto&amp;#39;")).toBe("Ver &#39;texto&#39;");
+    expect(t("&#128640; Lan&#231;amento")).toBe("\u{1F680} Lançamento");
+  });
   it("endereço da rede interna ou que não é http não é buscado", async () => {
     expect(await linkPreview("http://127.0.0.1:8080/admin")).toBe(null);
     expect(await linkPreview("http://169.254.169.254/latest/meta-data")).toBe(null);

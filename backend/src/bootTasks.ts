@@ -11,6 +11,7 @@ export const LEADER_TASKS = [
   "startCampaignRunner",
   "startCrmReminders",
   "startCommercialFollowUp",
+  "startResellerBilling",
   "startBudgetAlerts",
   "startOperationAlerts",
   "startLeadSlaAlert",

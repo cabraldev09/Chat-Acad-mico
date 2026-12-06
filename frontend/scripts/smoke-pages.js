@@ -82,13 +82,13 @@ const ROLES = {
 const ROUTES = [
   "/tickets", "/contacts", "/connections", "/quickAnswers", "/schedules", "/reports", "/ambientacao",
   "/estatisticas", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
-  "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas", "/crm/config",
+  "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas",
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
-  "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/integrations", "/crm/propostas", "/estatisticas/captacao",
-  "/users", "/polos", "/Queues", "/tags", "/configuracoes", "/crm/retencao",
+  "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",
+  "/configuracoes", "/comece-aqui", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "cadastros", "regras", "email", "retencao", "erros", "backup", "boletos"];
+const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
 const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)
@@ -168,7 +168,7 @@ async function seed(auth, userIds) {
   const agent = await tryPost("/ai-agents", { name: `Agente Varredura ${RUN_ID}`, provider: "openai", model: "gpt-4o-mini", active: false });
   const agentId = agent && agent.data && agent.data.id;
   if (agentId) {
-    ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/${agentId}/central`));
+    ["admin", "coordenacao"].forEach((role) => detailRoutesByRole[role].push(`/ai-agents/${agentId}/central`, `/ai-agents/${agentId}/editar`, `/ai-agents/${agentId}/editar?aba=ferramentas`));
     const blocks = await http.post("/flows", { name: `Blocos Varredura ${RUN_ID}`, kind: "agent", agentId }, auth).catch(() => null);
     const blocksId = blocks && [200, 201].includes(blocks.status) && blocks.data && blocks.data.id;
     // erased with the agent (deleting the agent deletes its flows)
@@ -478,7 +478,8 @@ async function sweepRole(browser, name, def, detailRoutes = []) {
   const fuzz = async (label) => {
     if (!FUZZ) return;
     const labels = await page.evaluate(() => [...new Set([...document.querySelectorAll("button, [role=button]")]
-      .filter((b) => b.offsetParent && !b.disabled && /^(novo|nova|adicionar|editar|criar|cadastrar)\b/i.test((b.innerText || "").trim()))
+      // "Nova senha" is not a form: it issues a real link to the student and cancels the one the sweep opens on the portal
+      .filter((b) => b.offsetParent && !b.disabled && /^(novo|nova|adicionar|editar|criar|cadastrar)\b/i.test((b.innerText || "").trim()) && !/^nova senha\b/i.test((b.innerText || "").trim()))
       .map((b) => (b.innerText || "").trim().split("\n")[0]))].slice(0, 3)).catch(() => []);
     for (const text of labels) {
       try {

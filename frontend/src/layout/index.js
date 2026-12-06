@@ -29,6 +29,7 @@ import { Notices } from "../components/Notices";
 import { i18n } from "../translate/i18n";
 import { useThemeContext } from "../context/DarkMode";
 import BrandLogo from "../components/BrandLogo";
+import IngressaLogo from "../components/IngressaLogo";
 
 const drawerWidth = 264;
 const drawerCollapsedWidth = 72;
@@ -67,6 +68,12 @@ const useStyles = makeStyles((theme) => ({
   },
   headerIcon: {
     color: theme.palette.text.secondary,
+  },
+  platformSign: {
+    display: "flex",
+    justifyContent: "center",
+    padding: "8px 0 10px",
+    opacity: 0.85,
   },
   drawerPaper: {
     position: "relative",
@@ -224,6 +231,9 @@ const LoggedInLayout = ({ children }) => {
             <MainListItems drawerClose={drawerClose} collapsed={!shown} />
           </List>
           <div className={classes.sidebarFooter}>
+            <div className={classes.platformSign} title="Plataforma Ingressa">
+              <IngressaLogo tone="white" height={shown ? 22 : 26} text={shown} />
+            </div>
             <SidebarUserMenu collapsed={!shown} />
           </div>
         </div>

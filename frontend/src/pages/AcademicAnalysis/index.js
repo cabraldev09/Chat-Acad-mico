@@ -16,6 +16,7 @@ import {
   BackButton, PendingDistribution, Portal, StudentMessagePreview, cn, completionOf, readableName,
 } from "../Analysis/orig";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // "Análise acadêmica", as in the original system: the banner, the card to send a document, the history of analyses with
 // filters, and the result page (dashboard, journey by period, forecast, rules, message for the student, manual review).
@@ -222,7 +223,7 @@ const List = () => {
             <p className="mt-2 px-1 text-xs text-slate-500">Pesquise e filtre as análises pelo aluno, período ou situação. Exibindo as 100 mais recentes.</p>
           </form>
 
-          {rows === null ? <p className="text-sm text-slate-500">Carregando…</p> : filtered.length ? (
+          {rows === null ? <BrandLoader size={28} /> : filtered.length ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {filtered.map((r) => {
                 const accent = r.status === "MANUAL_REVIEW_REQUIRED" || r.status === "ENROLLMENT_INACTIVE" ? "border-l-amber-500" : r.status === "LIMIT_REACHED" ? "border-l-rose-500" : "border-l-sky-500";
@@ -342,7 +343,7 @@ const Detail = ({ id }) => {
     try { await navigator.clipboard.writeText(text); toast.success("Mensagem copiada."); } catch (e) { toast.error("Não foi possível copiar; selecione o texto manualmente."); }
   };
 
-  if (!a || !a.snapshot) return <div className="orig flex-1 p-8 text-sm text-slate-500">Carregando…</div>;
+  if (!a || !a.snapshot) return <BrandLoader size={28} />;
   const s = a.snapshot;
   const result = s.result || {};
   const forecast = a.forecast;

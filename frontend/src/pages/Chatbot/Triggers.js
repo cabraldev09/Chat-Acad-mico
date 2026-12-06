@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListSubheader, MenuItem, Paper, Switch, TextField, Tooltip, Typography, makeStyles } from "@material-ui/core";
-import { Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { Check, Image as ImageIcon, ListChecks, Pencil, Plus, Trash2, Zap } from "lucide-react";
 
 import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
@@ -16,7 +16,107 @@ const useStyles = makeStyles((theme) => ({
   empty: { textAlign: "center", color: theme.palette.text.secondary, padding: theme.spacing(5, 2) },
   days: { display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 4px" },
   fieldLabel: { fontSize: 12.5, color: theme.palette.text.secondary, marginTop: 8 },
+  // the post of an Instagram trigger: the chosen one (or all) and the grid to choose from
+  post: { display: "flex", alignItems: "center", gap: 12, border: theme.border.divider, borderRadius: 12, padding: 10, marginTop: 8, minWidth: 0 },
+  postThumb: { width: 48, height: 48, borderRadius: 8, objectFit: "cover", flex: "none", background: theme.palette.action.hover, display: "grid", placeItems: "center" },
+  postText: { flex: 1, minWidth: 0, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" },
+  posts: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))" },
+  postCard: { position: "relative", border: theme.border.divider, borderRadius: 10, overflow: "hidden", padding: 0, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "inherit", "&[aria-pressed=true]": { outline: `2px solid ${theme.palette.primary.main}` } },
+  postImg: { width: "100%", aspectRatio: "1 / 1", objectFit: "cover", display: "block", background: theme.palette.action.hover },
+  postCap: { fontSize: 12, padding: "6px 8px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  postOn: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: "50%", background: theme.palette.primary.main, color: "#fff", display: "grid", placeItems: "center" },
+  runs: { display: "grid", gap: 8 },
+  run: { border: theme.border.divider, borderRadius: 10, padding: "10px 12px", fontSize: 13.5, minWidth: 0, overflowWrap: "anywhere" },
+  runHead: { display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontWeight: 600 },
+  steps: { display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 },
 }));
+
+const STATUS = { sent: "enviada", failed: "falhou", none: "não configurada" };
+
+// the post of a comment trigger: all posts, or one chosen from the latest of the account
+const PostPicker = ({ connectionId, value, onChange, label, help }) => {
+  const classes = useStyles();
+  const [open, setOpen] = useState(false);
+  const [posts, setPosts] = useState(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!connectionId) { setPosts([]); return; }
+    setPosts(null); setError(false);
+    api.get(`/channels/${connectionId}/instagram/media`).then(({ data }) => setPosts(data)).catch(() => { setError(true); setPosts([]); });
+  }, [connectionId]);
+  const chosen = (posts || []).find((p) => p.id === value);
+  return (
+    <div>
+      <div className={classes.fieldLabel}>{label}</div>
+      <div className={classes.post}>
+        {chosen && chosen.image ? <img className={classes.postThumb} src={chosen.image} alt="" /> : <span className={classes.postThumb}><ImageIcon size={20} /></span>}
+        <span className={classes.postText}>{!value ? "Todos os posts" : chosen ? chosen.caption || "Post sem legenda" : `Post ${value}`}</span>
+        <Button size="small" variant="outlined" onClick={() => setOpen(true)} disabled={!connectionId}>Escolher</Button>
+      </div>
+      <div className={classes.hint} style={{ marginTop: 4 }}>{connectionId ? help : "Escolha a conta do Instagram para ver os posts."}</div>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Escolher o post</DialogTitle>
+        <DialogContent>
+          {posts === null && <div className={classes.empty}>Carregando os posts...</div>}
+          {error && <div className={classes.empty}>Não foi possível buscar os posts. Confira a conexão do Instagram em Conexões.</div>}
+          {posts && !error && posts.length === 0 && <div className={classes.empty}>Nenhum post encontrado nesta conta.</div>}
+          {posts && posts.length > 0 && (
+            <div className={classes.posts}>
+              {posts.map((p) => (
+                <button key={p.id} type="button" className={classes.postCard} aria-pressed={p.id === value} onClick={() => { onChange(p.id); setOpen(false); }} title={p.caption}>
+                  {p.image ? <img className={classes.postImg} src={p.image} alt="" loading="lazy" /> : <span className={classes.postImg} />}
+                  <div className={classes.postCap}>{p.caption || "Sem legenda"}</div>
+                  {p.id === value && <span className={classes.postOn}><Check size={14} /></span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button variant="outlined" color="secondary" onClick={() => { onChange(""); setOpen(false); }}>Todos os posts</Button>
+          <Button variant="contained" color="primary" onClick={() => setOpen(false)}>Fechar</Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+};
+
+// what a comment trigger did with the last comments
+const CommentRuns = ({ trigger, onClose }) => {
+  const classes = useStyles();
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!trigger) return;
+    setRows(null); setError(false);
+    api.get(`/automation-triggers/${trigger.id}/comment-runs`).then(({ data }) => setRows(data)).catch(() => { setError(true); setRows([]); });
+  }, [trigger]);
+  return (
+    <Dialog open={!!trigger} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>Execuções: {trigger ? trigger.name : ""}</DialogTitle>
+      <DialogContent>
+        {rows === null && <div className={classes.empty}>Carregando...</div>}
+        {error && <div className={classes.empty}>Não foi possível carregar as execuções.</div>}
+        {rows && !error && rows.length === 0 && <div className={classes.empty}>Nenhum comentário respondido ainda.</div>}
+        <div className={classes.runs}>
+          {(rows || []).map((r) => (
+            <div key={r.id} className={classes.run}>
+              <div className={classes.runHead}><span>{r.username ? `@${r.username}` : "Alguém"}</span><span className={classes.hint}>{new Date(r.createdAt).toLocaleString("pt-BR")}</span></div>
+              <div style={{ marginTop: 4 }}>{r.text || "(sem texto)"}</div>
+              <div className={classes.steps}>
+                <Chip size="small" label={`Resposta pública: ${STATUS[r.publicStatus] || r.publicStatus}`} color={r.publicStatus === "failed" ? "secondary" : "default"} />
+                <Chip size="small" label={`Mensagem privada: ${STATUS[r.dmStatus] || r.dmStatus}`} color={r.dmStatus === "failed" ? "secondary" : "default"} />
+                {r.flowStarted && <Chip size="small" label="Respondeu e o fluxo começou" color="primary" />}
+              </div>
+              {r.error && <div className={classes.hint} style={{ marginTop: 6 }}>{r.error}</div>}
+            </div>
+          ))}
+        </div>
+      </DialogContent>
+      <DialogActions><Button variant="contained" color="primary" onClick={onClose}>Fechar</Button></DialogActions>
+    </Dialog>
+  );
+};
 
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 // required parts of a trigger: no "(opcional)" in the label
@@ -48,7 +148,7 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
   const save = async () => {
     setBusy(true);
     try {
-      const body = { name: f.name || (event ? event.label : "Gatilho"), event: f.event, flowId: f.flowId, config: f.config };
+      const body = { name: f.name || (event ? event.label : "Gatilho"), event: f.event, flowId: f.flowId || null, config: f.config };
       if (trigger) await api.put(`/automation-triggers/${trigger.id}`, body);
       else await api.post("/automation-triggers", body);
       toast.success("Gatilho salvo.");
@@ -77,6 +177,13 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
         {event && (event.filters || []).filter(visible).map((flt) => {
           const label = REQUIRED_KINDS.includes(flt.kind) ? flt.label : `${flt.label} (opcional)`;
           const set = (value) => setF({ ...f, config: { ...f.config, [flt.key]: value } });
+          if (flt.kind === "keywords" || flt.kind === "textarea") {
+            return <TextField key={flt.key} fullWidth multiline minRows={flt.kind === "textarea" ? 3 : 2} size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} helperText={flt.help} />;
+          }
+          if (flt.kind === "post") {
+            const conn = f.config.whatsappId || (lists.instagram.length === 1 ? lists.instagram[0].id : "");
+            return <PostPicker key={flt.key} connectionId={conn} value={f.config[flt.key] || ""} onChange={set} label={label} help={flt.help} />;
+          }
           if (flt.kind === "text") return <TextField key={flt.key} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
           if (flt.kind === "date" || flt.kind === "time") return <TextField key={flt.key} type={flt.kind} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
           if (flt.kind === "choice") {
@@ -98,7 +205,7 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
               </div>
             );
           }
-          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos }[flt.kind] || [];
+          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: lists.instagram }[flt.kind] || [];
           return (
             <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
               <MenuItem value="">Qualquer</MenuItem>
@@ -106,14 +213,15 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             </TextField>
           );
         })}
-        <TextField select fullWidth size="small" variant="outlined" margin="dense" label="Executar o fluxo" value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
+        <TextField select fullWidth size="small" variant="outlined" margin="dense" label={event && event.flowOptional ? `${event.flowLabel || "Executar o fluxo"} (opcional)` : "Executar o fluxo"} value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
+          {event && event.flowOptional && <MenuItem value="">Nenhum: a conversa segue com o agente ou a equipe</MenuItem>}
           {flows.map((fl) => <MenuItem key={fl.id} value={fl.id}>{fl.name}{fl.status !== "published" ? " (rascunho: publique para valer)" : ""}</MenuItem>)}
         </TextField>
-        <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo roda na conversa aberta da pessoa. Se ela não tiver uma conversa aberta, nada é enviado. O mesmo gatilho não repete na mesma conversa em menos de 10 minutos.</div>
+        {event && event.flowOptional ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo começa quando a pessoa responder a mensagem privada, em até 7 dias.</div> : <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo roda na conversa aberta da pessoa. Se ela não tiver uma conversa aberta, nada é enviado. O mesmo gatilho não repete na mesma conversa em menos de 10 minutos.</div>}
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" onClick={save} disabled={busy || !f.event || !f.flowId}>Salvar</Button>
+        <Button variant="contained" color="primary" onClick={save} disabled={busy || !f.event || (!f.flowId && !(event && event.flowOptional))}>Salvar</Button>
       </DialogActions>
     </Dialog>
   );
@@ -123,7 +231,8 @@ const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
   const [events, setEvents] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [] });
+  const [runsOf, setRunsOf] = useState(null);
   const [edit, setEdit] = useState(null); // null | {} (new) | trigger
   const [del, setDel] = useState(null);
 
@@ -135,6 +244,7 @@ const Triggers = ({ flows }) => {
     api.get("/tags").then(({ data }) => setLists((l) => ({ ...l, tags: Array.isArray(data) ? data : data.tags || [] }))).catch(() => undefined);
     fetchAllUsersPage().then(({ data }) => setLists((l) => ({ ...l, users: data.users || [] }))).catch(() => undefined);
     api.get("/courses").then(({ data }) => setLists((l) => ({ ...l, courses: (Array.isArray(data) ? data : []).filter((c) => c.active !== false) }))).catch(() => undefined);
+    api.get("/whatsapp").then(({ data }) => setLists((l) => ({ ...l, instagram: (Array.isArray(data) ? data : []).filter((w) => w.channel === "instagram") }))).catch(() => undefined);
     api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: (Array.isArray(data) ? data : (data && data.polos) || []).filter((p) => p.active !== false) }))).catch(() => undefined);
   }, [load]);
 
@@ -154,9 +264,10 @@ const Triggers = ({ flows }) => {
             <span><Switch size="small" color="primary" checked={t.active} onChange={() => toggle(t)} inputProps={{ "aria-label": "Ativar ou pausar" }} /></span>
             <span style={{ fontWeight: 600 }}>{t.name}</span>
             <span>{t.eventLabel}{t.event === "datetime" && scheduleText(t.config) && <span className={classes.hint} style={{ display: "block" }}>{scheduleText(t.config)}</span>}</span>
-            <span>{t.flowName ? <>{t.flowName}{!t.flowPublished && <Typography component="span" className={classes.hint}> · rascunho</Typography>}</> : <span className={classes.hint}>sem fluxo</span>}</span>
+            <span>{t.flowName ? <>{t.flowName}{!t.flowPublished && <Typography component="span" className={classes.hint}> · rascunho</Typography>}</> : <span className={classes.hint}>{t.event === "instagram.comment" ? "só responde o comentário" : "sem fluxo"}</span>}</span>
             <span className={classes.hint} title={t.lastRunAt ? `Última vez: ${new Date(t.lastRunAt).toLocaleString("pt-BR")}` : "Ainda não rodou"}>{t.runCount}</span>
             <span style={{ display: "flex" }}>
+              {t.event === "instagram.comment" && <Tooltip title="Execuções"><IconButton size="small" onClick={() => setRunsOf(t)} aria-label="Execuções"><ListChecks size={16} /></IconButton></Tooltip>}
               <Tooltip title="Editar"><IconButton size="small" onClick={() => setEdit(t)} aria-label="Editar"><Pencil size={16} /></IconButton></Tooltip>
               <Tooltip title="Excluir"><IconButton size="small" onClick={() => setDel(t)} aria-label="Excluir"><Trash2 size={16} /></IconButton></Tooltip>
             </span>
@@ -164,6 +275,7 @@ const Triggers = ({ flows }) => {
         ))}
       </Paper>
       <TriggerDialog open={!!edit} onClose={() => setEdit(null)} trigger={edit && edit.id ? edit : null} events={events} flows={flows} lists={lists} onSaved={() => { setEdit(null); load(); }} />
+      <CommentRuns trigger={runsOf} onClose={() => setRunsOf(null)} />
       <ConfirmationModal open={!!del} onClose={() => setDel(null)} title={`Excluir o gatilho “${del ? del.name : ""}”?`} onConfirm={remove}>O fluxo não é apagado; só deixa de rodar por este acontecimento.</ConfirmationModal>
     </>
   );

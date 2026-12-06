@@ -10,7 +10,10 @@ import { getPublicUrl } from "./PublicUrl";
 export const IG_AUTH_URL = process.env.INSTAGRAM_AUTH_URL || "https://www.instagram.com/oauth/authorize";
 export const IG_TOKEN_URL = process.env.INSTAGRAM_TOKEN_URL || "https://api.instagram.com/oauth/access_token";
 export const IG_GRAPH = process.env.INSTAGRAM_GRAPH_URL || "https://graph.instagram.com";
-export const IG_SCOPES = ["instagram_business_basic", "instagram_business_manage_messages"];
+// comments: the triggers "Comentário em post" read the comments and answer them (services/ChannelServices/InstagramComments.ts)
+export const IG_SCOPES = ["instagram_business_basic", "instagram_business_manage_messages", "instagram_business_manage_comments"];
+// what the account sends to the app webhook
+export const IG_WEBHOOK_FIELDS = "messages,messaging_postbacks,message_reactions,messaging_seen,comments";
 
 export interface MetaApp {
   appId: string;
