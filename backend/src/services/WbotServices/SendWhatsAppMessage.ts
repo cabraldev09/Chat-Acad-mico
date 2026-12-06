@@ -14,7 +14,7 @@ import Whatsapp from "../../models/Whatsapp";
 import { logger } from "../../utils/logger";
 import { getAdapter } from "../../channels";
 import CreateMessageService from "../MessageServices/CreateMessageService";
-import { LinkButton, linksFallbackText } from "../../helpers/LinkButtons";
+import { CardButton, linksFallbackText } from "../../helpers/LinkButtons";
 import { SYSTEM_AUTHOR, rememberAuthor } from "../../helpers/MessageAuthor";
 import {
   isUnofficial,
@@ -34,7 +34,7 @@ interface Request {
   // a question with options: channels that have buttons send them natively (the text stays in the history)
   choices?: { question: string; options: Array<{ id: string; label: string }> };
   // up to 3 buttons that open a page (helpers/LinkButtons): Instagram and Messenger send a card; the other channels the text with the links
-  links?: LinkButton[];
+  links?: CardButton[];
   // the same key twice never sends twice (a retry of a send that already reached WhatsApp answers with the first one)
   deliveryKey?: string;
   // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)

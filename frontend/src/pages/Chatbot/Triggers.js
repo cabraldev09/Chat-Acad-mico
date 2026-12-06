@@ -107,7 +107,8 @@ const CommentRuns = ({ trigger, onClose }) => {
               <div className={classes.steps}>
                 <Chip size="small" label={`Resposta pública: ${STATUS[r.publicStatus] || r.publicStatus}`} color={r.publicStatus === "failed" ? "secondary" : "default"} />
                 <Chip size="small" label={`Mensagem privada: ${STATUS[r.dmStatus] || r.dmStatus}`} color={r.dmStatus === "failed" ? "secondary" : "default"} />
-                {r.flowStarted && <Chip size="small" label="Respondeu e o fluxo começou" color="primary" />}
+                {r.followAsked && !r.flowStarted && <Chip size="small" label="Pedimos para seguir o perfil" />}
+                {r.flowStarted && <Chip size="small" label="Respondeu e recebeu o que o gatilho entrega" color="primary" />}
               </div>
               {r.error && <div className={classes.hint} style={{ marginTop: 6 }}>{r.error}</div>}
             </div>

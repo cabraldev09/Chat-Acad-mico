@@ -41,7 +41,7 @@ export interface ChannelAdapter {
     whatsapp: Whatsapp,
     contact: Contact,
     text: string,
-    buttons: Array<{ label: string; url: string }>
+    buttons: Array<{ label: string; url?: string; payload?: string }>
   ): Promise<{ id: string }>;
   sendMedia(
     whatsapp: Whatsapp,

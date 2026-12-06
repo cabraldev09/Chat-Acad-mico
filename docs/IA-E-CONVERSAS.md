@@ -212,6 +212,15 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
 * **Comentário em post:** filtros de conta, post (escolhido entre os últimos 24, ou todos) e palavras (uma por linha ou vírgula;
   maiúsculas e acentos não importam; a palavra precisa aparecer inteira). Quando vários gatilhos servem, vale o mais específico
   (post escolhido, depois palavras, depois o mais antigo).
+  - **Como a palavra aparece** (`matchMode`): palavra inteira em qualquer parte (padrão, como antes), contém (também dentro de outra
+    palavra), começa com (o começo do comentário) ou frase exata (o comentário inteiro; pontuação e espaços repetidos não contam).
+  - **Exigir seguir o perfil** (`requireFollow`, **desligado por padrão**): a Meta só informa se a pessoa segue
+    (`is_user_follow_business` do perfil do usuário na API de mensagens) depois que ela escreve, então a conferência acontece quando a
+    pessoa responde a mensagem privada. Se não segue, o sistema pede **uma vez** com os botões "Abrir o perfil" e "Já sigo" (postback;
+    o toque chega como a mensagem "Já sigo") e guarda quando pediu (`InstagramCommentActions.followAskedAt`, migração
+    `20270304000002`). Tocou "Já sigo": confere de novo; segue, entrega os botões e o fluxo; ainda não segue, avisa que não encontrou.
+    Se a pessoa escreve outra coisa depois do pedido, a conversa segue com o agente ou a equipe. Se a Meta não responder a consulta,
+    a entrega acontece mesmo assim (o lead não fica preso).
   - **Resposta pública:** uma das variações (uma por linha) é sorteada e publicada como resposta ao comentário.
   - **Mensagem privada:** a resposta privada que o Instagram permite uma vez por comentário, em até 7 dias.
   - **Fluxo (opcional):** começa quando a pessoa responde a mensagem privada (uma vez, em até 7 dias). Sem fluxo, a resposta segue

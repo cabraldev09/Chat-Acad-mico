@@ -377,7 +377,10 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
       await applyReaction(r.mid, r.action === "unreact" ? "" : r.emoji || "", false, `${prefix}${event.sender.id}`);
       continue;
     }
-    const msg = event.message;
+    // a tap on a postback button (the "Já sigo" of a comment trigger) comes as a message with its title, like a quick reply
+    const msg = event.message || (event.postback && !event.postback.is_echo
+      ? { mid: String(event.postback.mid || `pb_${event.sender?.id}_${event.timestamp || Date.now()}`), text: String(event.postback.title || event.postback.payload || "").slice(0, 200) }
+      : null);
     if (!msg || msg.is_echo) continue;
     const senderId: string = event.sender.id;
 

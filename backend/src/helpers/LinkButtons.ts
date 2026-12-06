@@ -6,6 +6,12 @@ export interface LinkButton {
   label: string;
   url: string;
 }
+// a button of the system itself that answers back instead of opening a page (the "Já sigo" of a trigger that asks to follow): a postback
+export interface CardButton {
+  label: string;
+  url?: string;
+  payload?: string;
+}
 
 // the limits of the Meta: up to 3 buttons per card, the button title up to 20 characters, the card title up to 80
 export const MAX_LINK_BUTTONS = 3;
@@ -37,15 +43,15 @@ export const cleanLinkButtons = (raw: unknown): LinkButton[] | null => {
 };
 
 // the text a channel without buttons sends (and the one the conversation keeps): the message, then one line per link
-export const linksFallbackText = (text: string, buttons: LinkButton[]): string => {
+export const linksFallbackText = (text: string, buttons: CardButton[]): string => {
   const body = String(text || "").trim();
-  const lines = buttons.map(b => `${b.label}: ${b.url}`);
+  const lines = buttons.map(b => (b.url ? `${b.label}: ${b.url}` : `[${b.label}]`));
   return [body, lines.join("\n")].filter(Boolean).join("\n\n");
 };
 
 // The Send API messages for Instagram and Messenger: the generic template has a title of up to 80 characters. A short text is the
 // card title itself; a longer one goes first as a text message and the card follows with a neutral title.
-export const linkMessages = (text: string, buttons: LinkButton[], cardTitle?: string): Array<Record<string, any>> => {
+export const linkMessages = (text: string, buttons: CardButton[], cardTitle?: string): Array<Record<string, any>> => {
   const body = String(text || "").trim();
   const fits = body.length > 0 && body.length <= CARD_TITLE_MAX;
   const title = fits ? body : String(cardTitle || "").trim().slice(0, CARD_TITLE_MAX) || DEFAULT_CARD_TITLE;
@@ -54,7 +60,7 @@ export const linkMessages = (text: string, buttons: LinkButton[], cardTitle?: st
       type: "template",
       payload: {
         template_type: "generic",
-        elements: [{ title, buttons: buttons.slice(0, MAX_LINK_BUTTONS).map(b => ({ type: "web_url", url: b.url, title: b.label.slice(0, LINK_LABEL_MAX) })) }]
+        elements: [{ title, buttons: buttons.slice(0, MAX_LINK_BUTTONS).map(b => (b.url ? { type: "web_url", url: b.url, title: b.label.slice(0, LINK_LABEL_MAX) } : { type: "postback", title: b.label.slice(0, LINK_LABEL_MAX), payload: String(b.payload || b.label).slice(0, 1000) })) }]
       }
     }
   };
