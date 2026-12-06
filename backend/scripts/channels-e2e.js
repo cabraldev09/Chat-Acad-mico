@@ -1555,6 +1555,63 @@ const postMeta = (id, payload, secret, badSig) => {
         okSrv.close(); badSrv.close();
       }
     });
+    await test("X-1/X-2/X-3/X-7: only the notes written by a person or by the API leave (API and note.created, never with \"*\"); the system's notes stay; erasing the person erases the old values of the record of changes; events without leads:read carry no values; bad numbers are 400", async () => {
+      const api = (t, method, url, body) => http.request({ method, url, data: body, headers: { Authorization: `Bearer ${t}` } });
+      const mk = async body => { const r = await http.post("/api-tokens", body, auth()); assert(r.status === 201, `token ${r.status} ${JSON.stringify(r.data)}`); return r.data.token; };
+      const full = await mk({ name: "x1 tudo", scopes: ["leads:read", "leads:write", "notes:read", "notes:write", "events:read"] });
+      const evOnly = await mk({ name: "x3 só eventos", scopes: ["events:read"] });
+      const stage = Number(sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 1`));
+      const contact = Number(sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Titular X1', '5569955550301', 'titular.x1@exemplo.com', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lx = Number(sql(`INSERT INTO Leads (name, phone, email, source, stageId, contactId, isHistorical, createdAt, updatedAt) VALUES ('Titular X1', '5569955550301', 'titular.x1@exemplo.com', 'API', ${stage}, ${contact}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const dead = "http://127.0.0.1:9/hook";
+      const hookNotes = (await http.post("/webhooks-config", { name: "X1 notas", url: dead, events: ["note.created"], active: true }, auth())).data;
+      const hookAll = (await http.post("/webhooks-config", { name: "X1 todos", url: dead, events: ["*"], active: true }, auth())).data;
+      const delivered = hook => sql(`SELECT COALESCE(string_agg(payload, E'\\n'), '') FROM WebhookDeliveries WHERE webhookId=${hook}`).split("\n").filter(Boolean).map(p => JSON.parse(p)).filter(p => p.event === "note.created" && Number(p.data.leadId) === lx);
+      try {
+        // X-1: a note of the screen, a note of the API and two the system writes (the AI's summary with name and phone; a handoff summary)
+        assert((await http.post(`/leads/${lx}/activities`, { type: "note", body: "Nota escrita na tela" }, auth())).status < 300, "the screen note");
+        assert((await api(full, "post", `/api/v1/leads/${lx}/notas`, { text: "Nota da integração" })).status === 201, "the API note");
+        execFileSync("node", ["-e", `require("./dist/database"); const { addActivity } = require("./dist/services/CrmServices/LeadCore"); addActivity(${lx}, null, "note", "Resumo do atendimento. Nome: Titular X1. Telefone: 5569955550301").then(() => addActivity(${lx}, ${sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`)}, "note", "Resumo da conversa no repasse: o aluno pediu o boleto")).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } });
+        const notes = (await api(full, "get", `/api/v1/leads/${lx}/notas`)).data.map(n => n.text).sort();
+        assert(JSON.stringify(notes) === JSON.stringify(["Nota da integração", "Nota escrita na tela"]), `the API notes: ${JSON.stringify(notes)}`);
+        await waitFor(async () => delivered(hookNotes.id).length === 2, 12000, "the note.created of the two common notes");
+        assert(!delivered(hookNotes.id).some(p => /Resumo/.test(p.data.text)), "a system note left by the webhook");
+        assert(delivered(hookAll.id).length === 0, "\"*\" received note.created");
+        // the screen still shows every note
+        assert((await http.get(`/leads/${lx}/activities`, auth())).data.filter(a => a.type === "note").length === 4, "the screen lost a note");
+        // X-7: numbers of the query
+        for (const u of ["/api/v1/leads?limite=-1", "/api/v1/leads?limite=1.5", "/api/v1/leads?pagina=0", "/api/v1/eventos?desde_id=1e400", "/api/v1/eventos?limite=abc"]) {
+          // eslint-disable-next-line no-await-in-loop
+          const r = await api(full, "get", u);
+          assert(r.status === 400 && r.data.error === "ERR_API_INVALID_NUMBER", `${u}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        assert((await api(full, "get", "/api/v1/leads?limite=2&pagina=1")).status === 200, "a good page was refused");
+        // X-3: the values of the fields only for a token that also reads leads
+        const since = Number(sql(`SELECT COALESCE(MAX(id), 0) FROM LeadActivities`));
+        assert((await api(full, "patch", `/api/v1/leads/${lx}`, { name: "Titular X1 Corrigido", email: "novo.x1@exemplo.com" })).status === 200, "patch");
+        const evOf = async t => (await api(t, "get", `/api/v1/eventos?desde_id=${since}&limite=500`)).data.events.filter(e => e.leadId === lx && e.kind === "field");
+        const withValues = await evOf(full);
+        assert(withValues.some(e => e.field === "email" && e.from === "titular.x1@exemplo.com" && e.to === "novo.x1@exemplo.com"), `the full token: ${JSON.stringify(withValues)}`);
+        const noValues = await evOf(evOnly);
+        assert(noValues.some(e => e.field === "email") && noValues.every(e => !("from" in e) && !("to" in e)), `events:read alone read values: ${JSON.stringify(noValues)}`);
+        // an enrollment with the free remark of the consultant ("Obs."): the activity keeps it in its meta (and in the text) until the person is erased
+        const poloX = (await http.post("/polos", { name: "Polo X2 Teste", code: "X2T", state: "RO" }, auth())).data;
+        const enr = await http.post(`/leads/${lx}/enroll`, { rgm: nextRgm(), poloId: poloX.id, tutorId: "auto", fee: "exempt", whatsappId: Number(sql(`SELECT id FROM Whatsapps ORDER BY id LIMIT 1`)), note: "Obs livre OBS-SEGREDO-77 do consultor" }, auth());
+        assert(enr.status === 200, `enroll with a remark: ${enr.status} ${JSON.stringify(enr.data).slice(0, 300)}`);
+        assert(sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).includes("OBS-SEGREDO-77"), "the remark is not in the meta of the enrollment (the test would prove nothing)");
+        // X-2: erasing the person erases the old values of the record of changes
+        assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, auth())).status === 200, "erase");
+        const afterErase = await evOf(full);
+        assert(afterErase.some(e => e.field === "email") && !JSON.stringify(afterErase).match(/titular|x1@|Corrigido/i), `old values after erasing: ${JSON.stringify(afterErase)}`);
+        assert(!sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).match(/titular|x1@|Corrigido/i), "the history kept the person's values");
+        // the free remark of the enrollment, the RGM and the names of the meta are gone too; the ids and the kind stay
+        const metas = sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`);
+        assert(!/OBS-SEGREDO-77|Polo X2 Teste|"rgm":"\d/.test(metas), `the meta kept a free text: ${metas.slice(0, 400)}`);
+        assert(/"kind":"enrollment"/.test(metas) && new RegExp(`"poloId":${poloX.id}`).test(metas), "the ids and the kind of the enrollment are gone");
+      } finally {
+        for (const h of [hookNotes, hookAll]) await http.put(`/webhooks-config/${h.id}`, { active: false }, auth()).catch(() => undefined);
+      }
+    });
     await test("CRM orders newest leads first, with the same order on the board and subsequent pages", async () => {
       const ids = [];
       try {
