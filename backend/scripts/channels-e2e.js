@@ -1594,11 +1594,20 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(withValues.some(e => e.field === "email" && e.from === "titular.x1@exemplo.com" && e.to === "novo.x1@exemplo.com"), `the full token: ${JSON.stringify(withValues)}`);
         const noValues = await evOf(evOnly);
         assert(noValues.some(e => e.field === "email") && noValues.every(e => !("from" in e) && !("to" in e)), `events:read alone read values: ${JSON.stringify(noValues)}`);
+        // an enrollment with the free remark of the consultant ("Obs."): the activity keeps it in its meta (and in the text) until the person is erased
+        const poloX = (await http.post("/polos", { name: "Polo X2 Teste", code: "X2T", state: "RO" }, auth())).data;
+        const enr = await http.post(`/leads/${lx}/enroll`, { rgm: nextRgm(), poloId: poloX.id, tutorId: "auto", fee: "exempt", whatsappId: Number(sql(`SELECT id FROM Whatsapps ORDER BY id LIMIT 1`)), note: "Obs livre OBS-SEGREDO-77 do consultor" }, auth());
+        assert(enr.status === 200, `enroll with a remark: ${show(enr)}`);
+        assert(sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).includes("OBS-SEGREDO-77"), "the remark is not in the meta of the enrollment (the test would prove nothing)");
         // X-2: erasing the person erases the old values of the record of changes
         assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, auth())).status === 200, "erase");
         const afterErase = await evOf(full);
         assert(afterErase.some(e => e.field === "email") && !JSON.stringify(afterErase).match(/titular|x1@|Corrigido/i), `old values after erasing: ${JSON.stringify(afterErase)}`);
         assert(!sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).match(/titular|x1@|Corrigido/i), "the history kept the person's values");
+        // the free remark of the enrollment, the RGM and the names of the meta are gone too; the ids and the kind stay
+        const metas = sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`);
+        assert(!/OBS-SEGREDO-77|Polo X2 Teste|"rgm":"\d/.test(metas), `the meta kept a free text: ${metas.slice(0, 400)}`);
+        assert(/"kind":"enrollment"/.test(metas) && new RegExp(`"poloId":${poloX.id}`).test(metas), "the ids and the kind of the enrollment are gone");
       } finally {
         for (const h of [hookNotes, hookAll]) await http.put(`/webhooks-config/${h.id}`, { active: false }, auth()).catch(() => undefined);
       }

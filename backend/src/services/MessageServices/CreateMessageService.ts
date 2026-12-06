@@ -9,6 +9,7 @@ import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import Tag from "../../models/Tag";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
+import { logger } from "../../utils/logger";
 import { hookInbound, hookHumanReply } from "../CrmServices/LeadCore";
 import { captureNpsAnswer } from "../CrmServices/Nps";
 import { captureTeamReply } from "../AiServices/Learning";
@@ -191,8 +192,11 @@ const CreateMessageService = async ({
   // G-06: what the student writes in the 48 hours after a slip (amount, due date, doubts about the payment) does not leave by a webhook
   // either: the same window that keeps it from the AI (billetQuietWindows)
   if (!message.fromMe && message.ticket) {
-    const { billetQuietWindows, inBilletQuiet } = await import("../BilletServices/Conversation");
-    if (inBilletQuiet(await billetQuietWindows(message.ticket.contactId, message.ticket.whatsappId), message as any)) return message;
+    // safe failure (the AI's rule does the same with .catch): if the window cannot be read, the message does not leave by a webhook
+    const quiet = await import("../BilletServices/Conversation")
+      .then(async m => m.inBilletQuiet(await m.billetQuietWindows(message.ticket.contactId, message.ticket.whatsappId), message as any))
+      .catch(err => { logger.warn(`webhook of message ${message.id} not sent: the window of the slip could not be read (${(err as Error)?.message || err})`); return true; });
+    if (quiet) return message;
   }
   dispatchWebhook(message.fromMe ? "message.sent" : "message.received", {
     messageId: message.id,
