@@ -99,3 +99,24 @@ test('copilot manual progress can reopen a detected step but cannot confirm enro
   assert.equal(completionOf('enroll', false, { enroll: true }), false);
   assert.equal(completionOf('enroll', true, { enroll: false }), true);
 });
+test('MCP: each tool asks for the scope of its API v1 route; a token without it is refused before the tool runs', async () => {
+  const { handleRpc, toolsFor } = require('../dist/services/McpServices/Protocol');
+  const { MCP_TOOLS, leadSummary } = require('../dist/services/McpServices/Catalog');
+  const expected = { buscar_lead: 'leads:read', mover_etapa: 'leads:write', criar_tarefa: 'tasks:write', ver_funil: 'leads:read', ver_metas: 'indicators:read', ler_conversa: 'readings:work' };
+  assert.deepEqual(Object.fromEntries(MCP_TOOLS.map(t => [t.name, t.scope])), expected);
+  // no tool enrolls: no name, description or scope of a tool writes an enrollment
+  for (const t of MCP_TOOLS) assert.doesNotMatch(t.name, /matric/i);
+  let ran = 0;
+  const run = async () => { ran += 1; return { ok: true }; };
+  const reader = { id: 1, scopes: ['leads:read'], poloIds: [1], legacy: false };
+  assert.deepEqual(toolsFor(reader).map(t => t.name).sort(), ['buscar_lead', 'ver_funil']);
+  for (const name of ['mover_etapa', 'criar_tarefa', 'ver_metas', 'ler_conversa']) {
+    const out = await handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { leadId: 1, titulo: 'x', prazo: '2026-12-10T10:00:00Z' } } }, { caller: reader, run });
+    assert.equal(out.result.isError, true);
+    assert.match(out.result.content[0].text, /ERR_API_TOKEN_SCOPE/);
+  }
+  assert.equal(ran, 0);
+  // the lead that leaves has no personal field, whatever the model carries
+  const out = JSON.stringify(leadSummary({ id: 3, name: 'Ana Paula', phone: '5569999990000', email: 'a@b.c', cpf: '12345678909', customFields: { x: 'y' } }));
+  for (const leak of ['Ana', '99999', 'a@b', '12345678909', 'customFields']) assert.ok(!out.includes(leak), leak);
+});
