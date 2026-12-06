@@ -14,6 +14,9 @@ export interface ReadRow {
   situation: string;
   objection: string | null;
   evaluation: any | null;
+  // the column of the funnel where the lead was decided, from the CRM (never from the AI): the one it left to be lost or enrolled, else
+  // the one it is in now; null when unknown
+  stage?: string | null;
 }
 
 export interface NoteSummary { avg: number | null; n: number }
@@ -37,7 +40,49 @@ export interface ReadingCoaching {
   showedSubjects: Rate;
   improve: ImproveItem[];
   whyNot: WhyItem[];
+  byStage: StageCoaching;
 }
+
+// where the consultant loses (the columns with the most losses, with the reasons) and where he enrolls, and what he did in the conversations
+// that became an enrollment (how often he sent the grade, the proposal, made the follow-up)
+export interface StageCoaching {
+  lost: Array<{ stage: string; n: number; reasons: Array<{ reason: string; n: number }> }>;
+  won: Array<{ stage: string; n: number }>;
+  wonPattern: Array<{ key: string; label: string; pct: number; n: number }>;
+}
+export const NO_STAGE = "Sem etapa";
+const WON_HABITS: Array<{ key: "sentProposal" | "sentGrade" | "followUp"; label: string }> = [
+  { key: "sentProposal", label: "Enviou a proposta" },
+  { key: "sentGrade", label: "Enviou a grade" },
+  { key: "followUp", label: "Fez o retorno" }
+];
+
+export const stageCoachingOf = (rows: ReadRow[]): StageCoaching => {
+  const lost = new Map<string, { stage: string; n: number; reasons: Map<string, number> }>();
+  rows.filter(r => !r.enrolled && !r.toConfirm && r.situation !== "em_andamento").forEach(r => {
+    const stage = r.stage || NO_STAGE;
+    const item = lost.get(stage) || { stage, n: 0, reasons: new Map<string, number>() };
+    item.n += 1;
+    const reason = whyGroupOf(r);
+    item.reasons.set(reason, (item.reasons.get(reason) || 0) + 1);
+    lost.set(stage, item);
+  });
+  const won = new Map<string, number>();
+  const enrolled = rows.filter(r => r.enrolled);
+  enrolled.forEach(r => { const stage = r.stage || NO_STAGE; won.set(stage, (won.get(stage) || 0) + 1); });
+  const evaluated = enrolled.filter(r => r.evaluation && typeof r.evaluation === "object");
+  const wonPattern = WON_HABITS.map(h => ({ ...h, ...rate(evaluated.map(r => r.evaluation[h.key])) }))
+    .filter(h => h.n > 0 && h.pct !== null)
+    .map(h => ({ key: h.key, label: h.label, pct: h.pct as number, n: h.n }))
+    .sort((a, b) => b.pct - a.pct || b.n - a.n);
+  const byN = (a: { n: number; stage?: string; reason?: string }, b: { n: number; stage?: string; reason?: string }) =>
+    b.n - a.n || String(a.stage || a.reason).localeCompare(String(b.stage || b.reason));
+  return {
+    lost: [...lost.values()].map(x => ({ stage: x.stage, n: x.n, reasons: [...x.reasons].map(([reason, n]) => ({ reason, n })).sort(byN).slice(0, 3) })).sort(byN).slice(0, 3),
+    won: [...won].map(([stage, n]) => ({ stage, n })).sort(byN).slice(0, 3),
+    wonPattern
+  };
+};
 
 const EXAMPLES = 3;
 const pctOf = (a: number, b: number): number | null => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
@@ -98,12 +143,13 @@ export const coachingOf = (userId: number, name: string, rows: ReadRow[]): Readi
     showedCompletion: rate(transfers.map(r => r.evaluation.showedCompletion)),
     showedSubjects: rate(transfers.map(r => r.evaluation.showedSubjects)),
     improve: [...improve.values()].sort((a, b) => byCount(a, b) || a.code.localeCompare(b.code)).slice(0, 5),
-    whyNot: [...why.values()].sort((a, b) => byCount(a, b) || a.reason.localeCompare(b.reason)).slice(0, 5)
+    whyNot: [...why.values()].sort((a, b) => byCount(a, b) || a.reason.localeCompare(b.reason)).slice(0, 5),
+    byStage: stageCoachingOf(rows)
   };
 };
 
 // one reading as kept in ConversationReadings.result: only the leads (colleagues, friends and short conversations stay out)
-export const readRowOf = (userId: number, leadId: number | null, resultText: string | null, leadEnrolled: boolean): ReadRow | null => {
+export const readRowOf = (userId: number, leadId: number | null, resultText: string | null, leadEnrolled: boolean, stage: string | null = null): ReadRow | null => {
   let r: any;
   try { r = JSON.parse(resultText || "null"); } catch { return null; }
   if (!r || typeof r !== "object" || r.isLead !== true) return null;
@@ -114,7 +160,8 @@ export const readRowOf = (userId: number, leadId: number | null, resultText: str
     toConfirm: !leadEnrolled && r.situation === "matriculado",
     situation: String(r.situation || "em_andamento"),
     objection: typeof r.objection === "string" ? r.objection : null,
-    evaluation: r.evaluation && typeof r.evaluation === "object" ? r.evaluation : null
+    evaluation: r.evaluation && typeof r.evaluation === "object" ? r.evaluation : null,
+    stage: stage ? String(stage) : null
   };
 };
 
@@ -124,7 +171,11 @@ export const readingCoaching = async (users: Array<{ id: number; name: string }>
   const byUser = new Map<number, ReadRow[]>();
   if (users.length) {
     const { rows, LEAD_IN_INSTITUTION } = await import("../AnalyticsServices/AnalyticsService");
-    const found = await rows(`SELECT r.userId, r.leadId, r.result, CASE WHEN l.enrolledAt IS NULL THEN 0 ELSE 1 END AS enrolled
+    // the column where the lead was decided: the one it left to a lost or won column (its last such move), else the one it is in now
+    const decided = `(SELECT CAST(CAST(a.meta AS json)->>'from' AS INTEGER) FROM LeadActivities a JOIN LeadStages ts ON ts.id = CAST(CAST(a.meta AS json)->>'to' AS INTEGER)
+        WHERE a.leadId = l.id AND a.type = 'stage' AND a.meta IS NOT NULL AND a.meta LIKE '{%' AND ts.type IN ('lost', 'won') ORDER BY a.createdAt DESC, a.id DESC LIMIT 1)`;
+    const found = await rows(`SELECT r.userId, r.leadId, r.result, CASE WHEN l.enrolledAt IS NULL THEN 0 ELSE 1 END AS enrolled,
+          (SELECT st.name FROM LeadStages st WHERE st.id = COALESCE(${decided}, l.stageId)) AS stage
         FROM ConversationReadings r JOIN Tickets t ON t.id = r.ticketId JOIN Leads l ON l.id = r.leadId
       WHERE r.kind = 'importacao' AND r.status = 'feita' AND r.userId IN (:ids) AND ${LEAD_IN_INSTITUTION}
         AND COALESCE(t.lastMessageAt, r.doneAt) >= :from AND COALESCE(t.lastMessageAt, r.doneAt) <= :to
@@ -132,7 +183,7 @@ export const readingCoaching = async (users: Array<{ id: number; name: string }>
     // one lead with two conversations (two tickets) counts once, by its latest reading (the newest come first)
     const seen = new Set<string>();
     found.forEach(f => {
-      const row = readRowOf(Number(f.userId), f.leadId, f.result, Number(f.enrolled) === 1);
+      const row = readRowOf(Number(f.userId), f.leadId, f.result, Number(f.enrolled) === 1, f.stage || null);
       if (!row || seen.has(`${row.userId}:${row.leadId}`)) return;
       seen.add(`${row.userId}:${row.leadId}`);
       byUser.set(row.userId, [...(byUser.get(row.userId) || []), row]);

@@ -248,11 +248,19 @@ export interface Metrics {
   // average minutes (working hours only) from the creation of the lead to its first contact, and how many leads it is made of (for the weighted total)
   firstContactMinutes: number | null;
   firstContactSamples: number;
+  // leads of the person that arrived in the period (helpers/LeadOrigin), and the money (Revenue.ts): the enrollment fee paid and the monthly
+  // fee contracted, with how many of those enrollments had no proposal and took the monthly fee of the course (estimated)
+  newLeads: number;
+  feePaid: number;
+  feePayments: number;
+  monthlyContracted: number;
+  monthlyEstimated: number;
 }
 
 const blank = (userId: number): Metrics => ({
   userId, messagesSent: 0, attendances: 0, peopleContacted: 0, reactivated: 0, leadsWorked: 0, pendingReply: 0, pendingReplySince: null, forgottenReply: 0, inProgress: 0, tasksOpen: 0, tasksOverdue: 0,
-  tasksDone: 0, followUpsDue: 0, proposalsSent: 0, proposalsViewed: 0, enrollments: 0, conversion: null, firstContactMinutes: null, firstContactSamples: 0
+  tasksDone: 0, followUpsDue: 0, proposalsSent: 0, proposalsViewed: 0, enrollments: 0, conversion: null, firstContactMinutes: null, firstContactSamples: 0,
+  newLeads: 0, feePaid: 0, feePayments: 0, monthlyContracted: 0, monthlyEstimated: 0
 });
 
 export const computeMetrics = async (userIds: number[], period: Period, now: Date = new Date()): Promise<Map<number, Metrics>> => {
@@ -335,13 +343,23 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
   });
   acc.forEach((v, id) => { const m = out.get(id); if (m) { m.firstContactMinutes = Math.round(v.sum / v.n); m.firstContactSamples = v.n; } });
 
+  // leads that arrived in the period (the imported portfolio stays out: the same rule of the CRM panel)
+  (await rows(`SELECT l.ownerId AS userId, COUNT(*) AS n FROM Leads l WHERE l.ownerId IN (:ids) AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to GROUP BY l.ownerId`, rep)).forEach(r => set(r, "newLeads"));
+  // the money: the fee paid and the monthly fee contracted (Revenue.ts)
+  const { revenueByConsultant } = await import("./Revenue");
+  (await revenueByConsultant(period, userIds)).forEach(r => {
+    const m = out.get(r.userId);
+    if (m) Object.assign(m, { feePaid: r.feePaid, feePayments: r.feePayments, monthlyContracted: r.monthlyContracted, monthlyEstimated: r.monthlyEstimated });
+  });
+
   out.forEach(m => { m.conversion = m.leadsWorked > 0 ? Math.round((m.enrollments / m.leadsWorked) * 1000) / 10 : null; });
   return out;
 };
 
 // ---------------------------------------------------------------- history (per day, same rules)
-export const computeSeries = async (userIds: number[], period: Period): Promise<Map<number, Array<{ day: string; messagesSent: number; attendances: number; peopleContacted: number; enrollments: number }>>> => {
-  const out = new Map<number, Array<{ day: string; messagesSent: number; attendances: number; peopleContacted: number; enrollments: number }>>();
+export interface SeriesDay { day: string; messagesSent: number; attendances: number; peopleContacted: number; enrollments: number; feePaid: number }
+export const computeSeries = async (userIds: number[], period: Period): Promise<Map<number, SeriesDay[]>> => {
+  const out = new Map<number, SeriesDay[]>();
   if (!userIds.length) return out;
   const tz = getAppTz();
   const rep = { ids: userIds, from: period.start, to: period.end, tz };
@@ -351,6 +369,8 @@ export const computeSeries = async (userIds: number[], period: Period): Promise<
     rep
   );
   const won = await rows(`SELECT userId, day, COUNT(*) AS n FROM (SELECT l.ownerId AS userId, ${dayOf("l.wonAt")} AS day FROM Leads l WHERE l.ownerId IN (:ids) AND l.wonAt BETWEEN :from AND :to AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION} UNION ALL SELECT e.ownerId AS userId, ${dayOf("e.enrolledAt")} AS day FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId WHERE e.ownerId IN (:ids) AND e.enrolledAt BETWEEN :from AND :to AND ${LEAD_IN_INSTITUTION}) w GROUP BY userId, day`, rep);
+  const { feePaidByDay } = await import("./Revenue");
+  const fee = await feePaidByDay(period, userIds);
   const days: string[] = [];
   for (let d = dayBounds(period.from).start; d.getTime() <= period.end.getTime(); d = shiftDays(d, 1)) days.push(iso(d));
   for (const id of userIds) {
@@ -359,7 +379,8 @@ export const computeSeries = async (userIds: number[], period: Period): Promise<
       messagesSent: Number(sent.find(r => Number(r.userId) === id && r.day === day)?.m || 0),
       attendances: Number(sent.find(r => Number(r.userId) === id && r.day === day)?.a || 0),
       peopleContacted: Number(sent.find(r => Number(r.userId) === id && r.day === day)?.p || 0),
-      enrollments: Number(won.find(r => Number(r.userId) === id && r.day === day)?.n || 0)
+      enrollments: Number(won.find(r => Number(r.userId) === id && r.day === day)?.n || 0),
+      feePaid: fee.get(id)?.get(day) || 0
     })));
   }
   return out;
@@ -429,7 +450,7 @@ export interface ConsultantBundle {
   metrics: Metrics;
   presence: Presence;
   goals: any[];
-  series: Array<{ day: string; messagesSent: number; attendances: number; peopleContacted: number; enrollments: number }>;
+  series: SeriesDay[];
 }
 
 export const bundlesFor = async (userIds: number[], period: Period, opts: { goals?: boolean } = {}): Promise<ConsultantBundle[]> => {
@@ -463,6 +484,9 @@ export const totalsOf = (bundles: ConsultantBundle[]): Record<string, number | n
   const samples = bundles.reduce((s, b) => s + (b.metrics.firstContactMinutes === null ? 0 : b.metrics.firstContactSamples), 0);
   total.firstContactMinutes = samples > 0 ? Math.round(bundles.reduce((s, b) => s + (b.metrics.firstContactMinutes === null ? 0 : b.metrics.firstContactMinutes * b.metrics.firstContactSamples), 0) / samples) : null;
   total.conversion = (total.leadsWorked as number) > 0 ? Math.round(((total.enrollments as number) / (total.leadsWorked as number)) * 1000) / 10 : null;
+  // money is added cent by cent; how many enrollments took the monthly fee of the course
+  (["feePaid", "monthlyContracted"] as const).forEach(k => { total[k] = bundles.reduce((s, b) => s + Math.round(Number(b.metrics[k] || 0) * 100), 0) / 100; });
+  total.monthlyEstimated = bundles.reduce((s, b) => s + Number(b.metrics.monthlyEstimated || 0), 0);
   return total;
 };
 
