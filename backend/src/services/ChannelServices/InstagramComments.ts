@@ -8,6 +8,7 @@ import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import { getConfig } from "../../channels/types";
 import { IG_GRAPH } from "../../helpers/MetaApp";
+import { LinkButton, cleanLinkButtons } from "../../helpers/LinkButtons";
 import { logger } from "../../utils/logger";
 
 // Instagram comments: a person comments on a post, the trigger "Comentário no Instagram" that fits (connection, post, words) answers in
@@ -70,8 +71,13 @@ export const pickCommentTrigger = <T extends { id: number; config: string }>(tri
 };
 
 // a trigger of comments must do something: answer in public, send the private message, or both
-export const commentTriggerProblem = (config: Record<string, any>): string | null =>
-  !variantsOf(config.publicReplies).length && !String(config.dmText || "").trim() ? "ERR_TRIGGER_IG_NO_ACTION" : null;
+export const commentTriggerProblem = (config: Record<string, any>): string | null => {
+  const dm = !!String(config.dmText || "").trim();
+  if (!variantsOf(config.publicReplies).length && !dm) return "ERR_TRIGGER_IG_NO_ACTION";
+  // the buttons go after the person answers the private message: without it they never go
+  if (config.dmLinks && !dm) return "ERR_TRIGGER_IG_LINKS_NEED_DM";
+  return null;
+};
 
 const graphOf = async (whatsapp: Whatsapp): Promise<string> => {
   if (getConfig(whatsapp).mode === "oauth") return IG_GRAPH;
@@ -140,21 +146,44 @@ export const handleInstagramComment = async (whatsapp: Whatsapp, value: any): Pr
   await trigger.update({ runCount: trigger.runCount + 1, lastRunAt: new Date() });
 };
 
-// The person answered the private message of a comment: the flow of that trigger starts in this conversation (once).
+// the buttons of a trigger, sent in the message after the private reply (the Meta documents the private reply with text only)
+export const linksOfConfig = (config: Record<string, any>): { text: string; buttons: LinkButton[] } | null => {
+  const raw = config && config.dmLinks;
+  const buttons = raw ? cleanLinkButtons(raw.buttons) : null;
+  const text = String(raw?.text || "").trim();
+  return buttons && buttons.length && text ? { text, buttons } : null;
+};
+
+// The person answered the private message of a comment: the link buttons of that trigger go (once) and its flow starts in this conversation.
+// The private reply itself goes as text only (the Meta documents it with a text message), so the buttons wait for this answer.
 export const runCommentFlow = async (ticket: Ticket): Promise<boolean> => {
   const number = String((ticket as any).contact?.number || "");
   if (!number.startsWith("ig_")) return false;
   const pending = await InstagramCommentAction.findOne({
-    where: { whatsappId: ticket.whatsappId, fromId: number.slice(3), dmStatus: "sent", flowId: { [Op.ne]: null }, flowStartedAt: null, createdAt: { [Op.gt]: new Date(Date.now() - DM_WINDOW_MS) } } as any,
+    where: { whatsappId: ticket.whatsappId, fromId: number.slice(3), dmStatus: "sent", flowStartedAt: null, createdAt: { [Op.gt]: new Date(Date.now() - DM_WINDOW_MS) } } as any,
     order: [["createdAt", "DESC"]]
   });
   if (!pending) return false;
+  const trigger = pending.triggerId ? await AutomationTrigger.findByPk(pending.triggerId, { attributes: ["id", "config"] }) : null;
+  const links = trigger ? linksOfConfig(parse(trigger.config)) : null;
+  if (!pending.flowId && !links) return false;
   const [claimed] = await InstagramCommentAction.update({ flowStartedAt: new Date() } as any, { where: { id: pending.id, flowStartedAt: null } as any });
   if (!claimed) return false;
+  if (links) {
+    try {
+      const { default: SendWhatsAppMessage } = await import("../WbotServices/SendWhatsAppMessage");
+      const { default: ShowTicketService } = await import("../TicketServices/ShowTicketService");
+      // the conversation with its connection and contact (the send picks the channel by them)
+      await SendWhatsAppMessage({ body: links.text, ticket: await ShowTicketService(ticket.id), automated: true, links: links.buttons });
+    } catch (err) {
+      logger.warn(`Instagram comment ${pending.id}: link buttons not sent: ${(err as any)?.message || err}`);
+    }
+  }
+  if (!pending.flowId) return true;
   const flow = await ChatFlow.findByPk(pending.flowId, { attributes: ["id", "status"] });
-  if (!flow || flow.status !== "published") return false;
+  if (!flow || flow.status !== "published") return !!links;
   const { startFlowForTicket } = await import("../FlowServices/Runner");
-  return startFlowForTicket(flow.id, ticket.id);
+  return (await startFlowForTicket(flow.id, ticket.id)) || !!links;
 };
 
 // the last comments a trigger handled (the "Execuções" of the trigger)

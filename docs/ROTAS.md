@@ -1,6 +1,6 @@
-# Rotas da API (778)
+# Rotas da API (779)
 
-Públicas: 47 · logado (qualquer perfil): 371 · gestão: 222 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 47 · logado (qualquer perfil): 372 · gestão: 222 · admin: 109 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -298,6 +298,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /payments/:id/send → canAccessPayment
 - POST /messages/:ticketId/contact → canSendTicket
 - POST /messages/:ticketId/poll → canSendTicket
+- POST /messages/:ticketId/links → canSendTicket
 - POST /messages/:ticketId/sticker → canSendTicket
 - POST /messages/:ticketId → canSendTicket
 - DELETE /messages/:messageId → canWriteMessage

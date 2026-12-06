@@ -7,6 +7,7 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import { LinkButtonsFields } from "../../components/LinkButtonsEditor";
 
 const useStyles = makeStyles((theme) => ({
   intro: { color: theme.palette.text.secondary, fontSize: 14, maxWidth: 760, marginBottom: theme.spacing(2) },
@@ -179,6 +180,17 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
           const set = (value) => setF({ ...f, config: { ...f.config, [flt.key]: value } });
           if (flt.kind === "keywords" || flt.kind === "textarea") {
             return <TextField key={flt.key} fullWidth multiline minRows={flt.kind === "textarea" ? 3 : 2} size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} helperText={flt.help} />;
+          }
+          if (flt.kind === "links") {
+            const v = f.config[flt.key] || { text: "", buttons: [] };
+            return (
+              <div key={flt.key}>
+                <div className={classes.fieldLabel}>{label}</div>
+                <TextField fullWidth multiline minRows={2} size="small" variant="outlined" margin="dense" label="Texto com os botões" value={v.text || ""} onChange={(e) => set({ ...v, text: e.target.value })} InputLabelProps={{ shrink: true }} />
+                <LinkButtonsFields idPrefix={`tr-${flt.key}`} buttons={v.buttons || []} onChange={(buttons) => set({ ...v, buttons })} />
+                {flt.help && <div className={classes.hint} style={{ marginTop: 4 }}>{flt.help}</div>}
+              </div>
+            );
           }
           if (flt.kind === "post") {
             const conn = f.config.whatsappId || (lists.instagram.length === 1 ? lists.instagram[0].id : "");

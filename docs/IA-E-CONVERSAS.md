@@ -216,10 +216,19 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
   - **Mensagem privada:** a resposta privada que o Instagram permite uma vez por comentário, em até 7 dias.
   - **Fluxo (opcional):** começa quando a pessoa responde a mensagem privada (uma vez, em até 7 dias). Sem fluxo, a resposta segue
     para o agente ou a equipe como qualquer mensagem.
+  - **Botões de link (opcional):** até 3 botões que abrem uma página. **Decisão:** a doc da Meta de respostas privadas só mostra
+    texto (`message.text`), então a resposta privada sai como texto e os botões vão na mensagem seguinte, uma vez, assim que a pessoa
+    responde (antes do fluxo, se houver). Sem a mensagem privada os botões não são aceitos (`ERR_TRIGGER_IG_LINKS_NEED_DM`).
   - Cada comentário vira uma linha em `InstagramCommentActions` (chave única `commentId`): um webhook repetido é atendido uma vez.
     Os comentários da própria conta são ignorados. O botão **Execuções** do gatilho mostra quem comentou e como foi cada passo.
 * **Menção em story:** o story aparece na conversa como "Mencionou você em um story" e o fluxo do gatilho responde no direct. Com
   esse gatilho ativo, o agente e os outros fluxos não respondem a menção.
+* **Botões de link** (`helpers/LinkButtons.ts`): no Instagram e no Messenger saem como o modelo genérico da Meta (um cartão com até
+  3 botões `web_url`, nome do botão até 20 letras; texto de até 80 letras vira o título do cartão, texto maior vai antes numa
+  mensagem própria). No WhatsApp e nos outros canais os links vão escritos embaixo do texto ("Nome: endereço"), e é isso que a
+  conversa guarda em todos os canais. Três lugares usam: o bloco de fluxo **Mensagem com botões de link** (variáveis no texto e no
+  endereço; um endereço que ficar inválido é deixado de fora), o gatilho de comentário e o item **Botões de link** do "+" da conversa
+  (`POST /messages/:ticketId/links`, mesma permissão de enviar mensagem). Nenhuma permissão nova da Meta.
 * **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
   e última atividade, com o que fazer em cada item.
 * Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).

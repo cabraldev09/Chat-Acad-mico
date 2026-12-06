@@ -35,6 +35,14 @@ export interface ChannelAdapter {
     question: string,
     options: Array<{ id: string; label: string }>
   ): Promise<{ id: string }>;
+  // a text with up to 3 buttons that open a page (Instagram and Messenger: the generic template of the Meta, helpers/LinkButtons);
+  // channels without this get the text with the links written under it
+  sendLinks?(
+    whatsapp: Whatsapp,
+    contact: Contact,
+    text: string,
+    buttons: Array<{ label: string; url: string }>
+  ): Promise<{ id: string }>;
   sendMedia(
     whatsapp: Whatsapp,
     contact: Contact,

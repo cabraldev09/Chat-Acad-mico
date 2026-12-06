@@ -28,7 +28,7 @@ export interface EventDef {
 export interface FilterDef {
   key: string;
   label: string;
-  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea";
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea" | "links";
   // a help line under the field
   help?: string;
   // a "choice" lists its values
@@ -89,7 +89,8 @@ export const EVENTS: EventDef[] = [
       { key: "mediaId", label: "Post", kind: "post", help: "Vazio: vale para todos os posts." },
       { key: "keywords", label: "Palavras no comentário", kind: "keywords", help: "Uma por linha ou separadas por vírgula. Vazio: qualquer comentário. Maiúsculas e acentos não importam." },
       { key: "publicReplies", label: "Resposta pública no comentário", kind: "textarea", help: "Uma variação por linha; uma delas é sorteada a cada comentário." },
-      { key: "dmText", label: "Mensagem privada (direct)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." }
+      { key: "dmText", label: "Mensagem privada (direct)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." },
+      { key: "dmLinks", label: "Botões de link", kind: "links", help: "Até 3 botões que abrem uma página. A resposta privada do Instagram aceita só texto: os botões vão na mensagem seguinte, assim que a pessoa responder." }
     ],
     note: "Responde o comentário em público, manda uma mensagem privada e, quando a pessoa responde, o fluxo escolhido começa na conversa. O Instagram permite uma mensagem privada por comentário, em até 7 dias. Precisa da permissão de comentários: reconecte a conta se ela foi conectada antes desta opção."
   },

@@ -159,6 +159,23 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
     return { id: data.message_id };
   },
 
+  // Messenger and Instagram: a card with up to 3 buttons that open a page (the generic template); a long text goes first on its own
+  async sendLinks(whatsapp, contact: Contact, text, buttons) {
+    const { accessToken } = getConfig(whatsapp);
+    const { linkMessages } = await import("../helpers/LinkButtons");
+    let last = "";
+    for (const message of linkMessages(text, buttons)) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data } = await axios.post(
+        `${baseOf(type, whatsapp)}/me/messages`,
+        { recipient: { id: externalIdOf(contact, prefix) }, message, messaging_type: "RESPONSE" },
+        { params: { access_token: accessToken } }
+      );
+      last = data.message_id;
+    }
+    return { id: last };
+  },
+
   async sendMedia(whatsapp, contact: Contact, media: OutboundMedia, caption) {
     const { accessToken } = getConfig(whatsapp);
     const kind = mediaKindOf(media.mimetype);
@@ -211,7 +228,8 @@ const withWindowError = (adapter: ChannelAdapter): ChannelAdapter => {
     ...adapter,
     sendText: wrap(adapter.sendText),
     sendMedia: wrap(adapter.sendMedia),
-    ...(adapter.sendChoices ? { sendChoices: wrap(adapter.sendChoices) } : {})
+    ...(adapter.sendChoices ? { sendChoices: wrap(adapter.sendChoices) } : {}),
+    ...(adapter.sendLinks ? { sendLinks: wrap(adapter.sendLinks) } : {})
   };
 };
 
