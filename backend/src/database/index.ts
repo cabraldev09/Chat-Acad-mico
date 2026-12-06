@@ -48,6 +48,8 @@ import BilletBatchEvent from "../models/BilletBatchEvent";
 import BilletImport from "../models/BilletImport";
 import BilletSend from "../models/BilletSend";
 import BilletSender from "../models/BilletSender";
+import BilletCollectWindow from "../models/BilletCollectWindow";
+import BilletAlertLog from "../models/BilletAlertLog";
 import ConsentTerm from "../models/ConsentTerm";
 import TemplateSubmission from "../models/TemplateSubmission";
 import StudentToken from "../models/StudentToken";
@@ -192,6 +194,8 @@ const models = [
   BilletImport,
   BilletSend,
   BilletSender,
+  BilletCollectWindow,
+  BilletAlertLog,
   ConsentTerm,
   TemplateSubmission,
   StudentToken,

@@ -17,6 +17,7 @@ import MonthPolos from "./MonthPolos";
 import PoloCards from "./PoloCards";
 import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
+import CollectWindows from "./CollectWindows";
 import { appTz } from "../../utils/appTime";
 import BrandLoader from "../../components/BrandLoader";
 
@@ -209,7 +210,7 @@ const Billets = () => {
   const [ovFailed, setOvFailed] = useState(false);
   const [month, setMonth] = useState(thisMonth());
   const [poloId, setPoloId] = useState("");
-  const [tab, setTab] = useState("resumo");
+  const [tab, setTab] = useState(() => (Number(new URLSearchParams(search).get("janela")) ? "janelas" : "resumo"));
   const [summary, setSummary] = useState(null);
   const [sumFailed, setSumFailed] = useState(false);
   const [batchFilter, setBatchFilter] = useState("mes");
@@ -390,8 +391,11 @@ const Billets = () => {
                 <Tab value="lotes" label="Lotes" />
                 <Tab value="pendencias" label={`Pendências${view && view.pending ? ` (${view.pending.length})` : ""}`} />
                 {me.admin && <Tab value="config" label="Polos e números" />}
+                <Tab value="janelas" label="Janelas do SIAA" />
               </Tabs>
             </Paper>
+
+            {tab === "janelas" && <CollectWindows admin={!!me.admin} polos={ov.polos} focusId={Number(new URLSearchParams(search).get("janela")) || null} />}
 
             {tab === "config" && me.admin && (
               <>

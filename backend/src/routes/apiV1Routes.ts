@@ -1,8 +1,9 @@
 import express from "express";
 import isAuthApi from "../middleware/isAuthApi";
-import { canReadConnections, canReadContacts, canReadIndicators, canReadLeads, canReadTickets, canSendMessages, canWorkReadings, canWriteInsights, canWriteContacts, canWriteLeads, canReadTasks, canWriteTasks, canReadNotes, canWriteNotes, canReadEvents } from "../middleware/apiScope";
+import { canReadConnections, canReadContacts, canReadIndicators, canReadLeads, canReadTickets, canSendMessages, canWorkReadings, canWriteInsights, canWriteContacts, canWriteLeads, canReadTasks, canWriteTasks, canReadNotes, canWriteNotes, canReadEvents, canReportCollect } from "../middleware/apiScope";
 import * as Crm from "../controllers/ApiV1CrmController";
 import * as ApiV1 from "../controllers/ApiV1Controller";
+import * as Windows from "../controllers/BilletWindowController";
 import rateLimit from "../middleware/rateLimit";
 
 // requests per token (after the token is known): a leaked or looping integration cannot take the server. 429 with Retry-After.
@@ -19,6 +20,9 @@ const perTokenInsights = rateLimit({ windowMs: 3600000, max: Number(process.env.
 
 // many leads at once: each call counts for up to 100 leads, so a few per minute
 const perTokenBatch = rateLimit({ windowMs: 60000, max: Number(process.env.API_V1_BATCH_RATE_MAX || 10), key: req => `api-v1-batch:${tokenKey(req)}` });
+
+// the collection agent of the boletos (ESP-024, S-8): few events per minute (billets collect rate)
+const perTokenCollect = rateLimit({ windowMs: 60000, max: Number(process.env.BILLET_COLLECT_RATE_MAX || 30), key: req => `api-v1-collect:${tokenKey(req)}` });
 
 // every route asks for its own scope of the token (docs/API-V1.md)
 const router = express.Router();
@@ -43,6 +47,8 @@ router.get("/eventos", isAuthApi, perToken, canReadEvents, Crm.events);
 // the queue of readings: an outside worker (OpenBot) takes masked conversations and gives back the codes (docs/API-V1.md)
 router.get("/leituras", isAuthApi, perToken, canWorkReadings, ApiV1.takeReadings);
 router.post("/leituras/:id", isAuthApi, perToken, canWorkReadings, ApiV1.answerReading);
+// ESP-024 (S-8): the scope NAMED in the token (never the full access) and the polo of the window; it reads nothing
+router.post("/billets/collect/windows/:id/events", isAuthApi, perTokenCollect, canReportCollect, Windows.reportEvent);
 router.get("/indicadores", isAuthApi, perToken, perTokenIndicators, canReadIndicators, ApiV1.indicators);
 
 export default router;
