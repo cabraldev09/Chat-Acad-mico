@@ -17,13 +17,15 @@ export const tick = async (): Promise<void> => {
   try {
     const agents = await AiAgent.findAll({ where: { active: true } });
     for (const agent of agents.filter(a => policyOf(a.persona).followUp.enabled)) {
-      const minutes = policyOf(agent.persona).followUp.minutes;
+      const cadence = policyOf(agent.persona).followUp;
+      // the shortest wait of the cadence: the exact wait of the next retake is checked for each conversation
+      const minutes = Math.min(...cadence.steps.map(st => st.minutes));
       const waiting = await Ticket.findAll({
         where: {
           id: { [Op.gt]: cursors.get(agent.id) || 0 },
           status: { [Op.ne]: "closed" }, userId: { [Op.is]: null }, aiActive: true,
           isGroup: false, isHistorical: false, aiTurns: { [Op.gt]: 0 },
-          botReminderAt: { [Op.is]: null }, lastMessageFromMe: true,
+          botReminderCount: { [Op.lt]: cadence.steps.length }, lastMessageFromMe: true,
           lastMessageAt: { [Op.lt]: new Date(Date.now() - minutes * 60000), [Op.gt]: new Date(Date.now() - 23 * 3600000) },
           ...(agent.queueId ? { queueId: agent.queueId } : {}),
           ...(agent.whatsappId ? { whatsappId: agent.whatsappId } : {})

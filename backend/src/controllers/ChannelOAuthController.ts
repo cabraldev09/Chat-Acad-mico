@@ -16,6 +16,7 @@ import {
   IG_AUTH_URL,
   IG_GRAPH,
   IG_SCOPES,
+  IG_WEBHOOK_FIELDS,
   IG_TOKEN_URL,
   appWebhookUrl,
   getMetaApp,
@@ -110,6 +111,9 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
     });
     const short = (await axios.post(IG_TOKEN_URL, form.toString(), { headers: { "Content-Type": "application/x-www-form-urlencoded" }, timeout: 20000 })).data;
     const shortToken: string = short.access_token || short.data?.[0]?.access_token;
+    // what the person allowed on the login screen (the comments permission may have been left out)
+    const granted = short.permissions || short.data?.[0]?.permissions;
+    const permissions = (Array.isArray(granted) ? granted : String(granted || "").split(",")).map((p: any) => String(p).trim()).filter(Boolean);
     if (!shortToken) throw new Error("O Instagram não devolveu o acesso.");
 
     // 2. long-lived token (60 days, renewed by the worker)
@@ -132,7 +136,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
     let subscribed = true;
     try {
       await axios.post(`${IG_GRAPH}/${igUserId}/subscribed_apps`, null, {
-        params: { subscribed_fields: "messages,messaging_postbacks,message_reactions,messaging_seen", access_token: token },
+        params: { subscribed_fields: IG_WEBHOOK_FIELDS, access_token: token },
         timeout: 20000
       });
     } catch (err) {
@@ -140,7 +144,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
       logger.warn(`Instagram subscribed_apps failed for ${username}: ${providerReason(err)}`);
     }
 
-    const config = sealConfig(JSON.stringify({ mode: "oauth", accessToken: token, igUserId, username, tokenExpiresAt: expiresAt, subscribed, connectedAt: new Date().toISOString() })) as string;
+    const config = sealConfig(JSON.stringify({ mode: "oauth", accessToken: token, igUserId, username, tokenExpiresAt: expiresAt, subscribed, permissions, subscribedFields: subscribed ? IG_WEBHOOK_FIELDS : null, connectedAt: new Date().toISOString() })) as string;
 
     // reconnecting the same connection (or the same account, already connected once) updates it; otherwise a new one is created
     let whatsapp: Whatsapp | null = state.whatsappId ? await Whatsapp.findByPk(state.whatsappId) : null;

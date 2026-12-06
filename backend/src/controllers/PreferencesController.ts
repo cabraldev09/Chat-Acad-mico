@@ -52,6 +52,8 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   }
   // the person's own saved queues of the board ("Filas"): known filters only, a short name, at most 20
   if (Array.isArray(req.body?.savedFilters)) current.savedFilters = cleanQueues(req.body.savedFilters, 20);
+  // "Comece aqui" taken out of the side menu by the person (the screen stays reachable and can bring it back)
+  if (typeof req.body?.gettingStartedHidden === "boolean") current.gettingStartedHidden = req.body.gettingStartedHidden;
   if (typeof req.body?.acceptsNewTickets === "boolean") await user.update({ acceptsNewTickets: req.body.acceptsNewTickets });
   await user.update({ preferences: JSON.stringify(current) });
   return res.json({ ...current, availability: { acceptsNewTickets: user.acceptsNewTickets, maxOpenTickets: user.maxOpenTickets } });

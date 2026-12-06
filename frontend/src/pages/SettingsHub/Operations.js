@@ -7,6 +7,7 @@ import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, SaveBar, Fields, Fold } from "./ui";
 import MetaCosts from "./MetaCosts";
+import BrandLoader from "../../components/BrandLoader";
 
 // The rules of the operation live in one endpoint; each part is shown in the group where it belongs:
 // "prazos" in Horário e prazos, "acompanhamento" and "equipe" in Distribuição e lembretes, "limites" in Limites e orçamento,
@@ -56,7 +57,7 @@ export default function Operations({ part = "acompanhamento" }) {
   useEffect(() => { load(); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <SetCard title="Não foi possível carregar"><Button variant="outlined" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></SetCard>;
-  if (!settings || (needsSummary && !summary)) return <Typography variant="body2" color="textSecondary">Carregando...</Typography>;
+  if (!settings || (needsSummary && !summary)) return <BrandLoader size={28} />;
 
   const keysOf = (fields) => fields.map(([k]) => k).filter((k) => has(settings, k));
   const dirtyOf = (keys) => keys.some((k) => String(settings[k]) !== String(saved[k]));

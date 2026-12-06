@@ -4,18 +4,19 @@ import MetaTemplates from "./MetaTemplates";
 import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
+import Reseller from "./Reseller";
 import Captacao from "./Captacao";
 import BilletSettings from "./BilletSettings";
-import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { Link, useHistory, useLocation } from "react-router-dom";
+import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
-  ArrowUpRight, BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, KeyRound, ListTree, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet,
+  BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, Search, Shuffle,
+  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
 } from "lucide-react";
 
-import MainContainer from "../../components/MainContainer";
+import MainContainer, { EmbeddedContext } from "../../components/MainContainer";
 import SectionBoundary from "../../components/SectionBoundary";
 import MainHeader from "../../components/MainHeader";
 import Title from "../../components/Title";
@@ -36,15 +37,38 @@ import { ErrorState } from "../../components/ui";
 import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import PlanUsage from "./PlanUsage";
+import BrandLoader from "../../components/BrandLoader";
+
+// the lists that used to be pages of their own open here, beside the menu (loaded only when opened)
+const UsersPage = lazy(() => import("../Users"));
+const PolosPage = lazy(() => import("../Polos"));
+const QueuesPage = lazy(() => import("../Queues"));
+const TagsPage = lazy(() => import("../Tags"));
+const WebhooksPage = lazy(() => import("../Webhooks"));
+const CrmLists = lazy(() => import("../CRM/Settings"));
+// the parts of the old page "Funil, cursos e propostas", by the number of its tab
+const CRM_PART = { etapas: 0, cursos: 1, universidades: 2, propostas: 3, funis: 4, campos: 5 };
 
 // Configurações: where the rules of the system are set. Each group holds the real controls (saved as soon as they change);
-// "Cadastros" shows the lists that are not in the side menu (people, polos, queues...), never a second way to what the menu already has.
+// The lists that are not in the side menu (people, polos, queues, the CRM lists...) open here beside the menu, never a second way to what
+// the menu already has.
 // grouped in a few sections with short titles; each group lists the words a person would search for (the search finds the setting,
 // not only the name of the group)
 const GROUPS = [
   { id: "prontidao", section: "Começar", label: "Prontidão do sistema", icon: ListChecks, hint: "O que falta para o time usar", keywords: "pendências falta configurar checklist" },
+  { id: "plano", section: "Começar", label: "Plano e uso", icon: Layers, hint: "Limites do plano, o que está em uso e as áreas que ele liga", admin: true, system: true, keywords: "plano assinatura limite usuários polos números módulos áreas ligadas boletos teste grátis instalação revenda contrato uso" },
   { id: "empresa", section: "Começar", label: "Empresa e marca", icon: Building2, hint: "Nome, CNPJ, logo, cores, fuso e contatos", admin: true, system: true, keywords: "empresa nome cnpj razão social logo marca cor cores fuso horário suporte telefone e-mail rodapé" },
-  { id: "cadastros", section: "Equipe", label: "Equipe e cadastros", icon: ListTree, hint: "Usuários, polos, filas, etiquetas e funil", keywords: "usuários pessoas polos filas etiquetas funil etapas cursos propostas" },
+  { id: "usuarios", section: "Equipe", label: "Usuários", icon: Users, hint: "Quem acessa o sistema e o perfil de cada um", embed: true, keywords: "usuários pessoas membros equipe convidar perfil senha acesso consultor tutor coordenação horário número" },
+  { id: "polos", section: "Equipe", label: "Polos e equipes", icon: MapPin, hint: "Polos, cidades atendidas e quem trabalha em cada um", embed: true, keywords: "polos unidades cidades equipe consultores tutoria coordenação membros departamentos" },
+  { id: "filas", section: "Equipe", label: "Filas", icon: Inbox, hint: "Filas de atendimento das conversas", embed: true, keywords: "filas departamentos setores atendimento cor saudação" },
+  { id: "etiquetas", section: "Equipe", label: "Etiquetas", icon: Tags, hint: "Etiquetas de contatos e leads", embed: true, keywords: "etiquetas tags marcadores cor" },
+  { id: "etapas", section: "CRM e cursos", label: "Etapas do funil", icon: KanbanSquare, hint: "Colunas do funil, ganho, perda e quando esfria", embed: true, keywords: "etapas colunas funil kanban ganho perdido matriculado esfriar parado motivos de perda" },
+  { id: "funis", section: "CRM e cursos", label: "Funis", icon: Filter, hint: "Um funil por tipo de curso ou de equipe", embed: true, keywords: "funis pipelines funil nível curso pós técnico graduação" },
+  { id: "cursos", section: "CRM e cursos", label: "Cursos", icon: BookOpen, hint: "Catálogo de cursos, valores e importação", embed: true, keywords: "cursos catálogo produtos valores mensalidade importar planilha modalidade nível categoria" },
+  { id: "universidades", section: "CRM e cursos", label: "Universidades", icon: GraduationCap, hint: "Instituições do grupo, endereço e CNPJ", embed: true, keywords: "universidades instituições faculdades marcas cnpj endereço" },
+  { id: "propostas", section: "CRM e cursos", label: "Modelos de proposta", icon: Briefcase, hint: "Bolsa, parcelas, reajustes e textos da proposta", embed: true, keywords: "modelos proposta bolsa desconto parcelas reajuste taxa matrícula pix cartão textos" },
+  { id: "campos", section: "CRM e cursos", label: "Campos e listas", icon: TextCursorInput, hint: "Campos extras do lead e listas de opções", embed: true, keywords: "campos adicionais personalizados extras listas opções origem motivo" },
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
   { id: "horario", section: "Atendimento", label: "Horário e prazos", icon: Clock, hint: "Expediente e prazos de resposta", keywords: "horário expediente comercial dias semana prazo sla lead sem resposta alerta escalar gestão responder em até meta tempo de resposta" },
   { id: "atendimento", section: "Atendimento", label: "Distribuição e lembretes", icon: Shuffle, hint: "Quem recebe, retornos e lembretes", keywords: "distribuição rodízio consultores cadastrar crm primeiro contato cliente volta mesmo consultor fora do horário aviso chatbot lembrete agente ia tá por aí proposta cobrança retorno tarefas disponibilidade capacidade equipe" },
@@ -61,10 +85,12 @@ const GROUPS = [
   { id: "entregas", section: "Sistema", label: "Entregas e arquivos", icon: SlidersHorizontal, hint: "Mensagens interrompidas e acesso a arquivos", keywords: "entrega mensagem interrompida conferir arquivo revogar link" },
   { id: "retencao", section: "Sistema", label: "Retenção de dados", icon: Archive, hint: "Prazo para apagar conversas e áudios antigos", admin: true, system: true, keywords: "retenção lgpd apagar conversas áudios prazo dias simulação privacidade" },
   { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
+  { id: "revenda", section: "Sistema", label: "Clientes da revenda", icon: Store, hint: "Ambientes dos clientes: criar, suspender e acompanhar", admin: true, system: true, keywords: "revenda cliente ambiente subdomínio suspender reativar plano painel revendedor" },
+  { id: "integracoes", section: "Sistema", label: "API e webhooks", icon: Plug, hint: "Tokens das integrações e avisos para outros sistemas", admin: true, system: true, embed: true, keywords: "api chaves de api token integrações webhook aviso sistema externo openbot escopos" },
   { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, keywords: "erro falha tela navegador" },
 ];
 // old links (alerts, bookmarks) to groups that were renamed or merged
-const ALIASES = { meta: "limites", custos: "limites", operacao: "limites" };
+const ALIASES = { meta: "limites", custos: "limites", operacao: "limites", cadastros: "usuarios", equipe: "usuarios", api: "integracoes", webhooks: "integracoes", funil: "etapas" };
 const plainText = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 const useStyles = makeStyles((theme) => ({
@@ -87,6 +113,9 @@ const useStyles = makeStyles((theme) => ({
   back: { display: "none !important", [theme.breakpoints.down("sm")]: { display: "inline-flex !important" } },
   railHint: { fontSize: 11.5, opacity: 0.75 },
   panel: { display: "grid", gap: theme.spacing(2), maxWidth: 820 },
+  // a list that used to be its own page (people, polos, CRM lists): the whole width, its own title and buttons
+  panelWide: { maxWidth: "none", minWidth: 0 },
+  embed: { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 480 },
   head: { marginBottom: theme.spacing(0.5) },
   h: { fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" },
   sub: { fontSize: 13.5, color: theme.palette.text.secondary, marginTop: 2 },
@@ -94,14 +123,6 @@ const useStyles = makeStyles((theme) => ({
   cardTitle: { fontWeight: 700, fontSize: 15 },
   hint: { fontSize: 12.5, color: theme.palette.text.secondary },
   row: { display: "flex", gap: theme.spacing(1), alignItems: "flex-start", flexWrap: "wrap" },
-  grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: theme.spacing(1.5) },
-  tile: {
-    display: "flex", gap: 12, alignItems: "flex-start", padding: theme.spacing(1.75), borderRadius: 14, textDecoration: "none", color: "inherit", position: "relative",
-    background: theme.palette.cards.background, border: theme.border.divider, transition: "transform .15s, box-shadow .15s, border-color .15s",
-    "&:hover": { transform: "translateY(-2px)", boxShadow: "0 8px 22px rgba(11,66,121,.14)", borderColor: theme.palette.primary.main },
-  },
-  tileIcon: { width: 38, height: 38, borderRadius: 11, display: "grid", placeItems: "center", flexShrink: 0, background: "rgba(6,147,227,.12)", color: theme.palette.primary.main },
-  count: { fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1, fontVariantNumeric: "tabular-nums" },
   conn: { display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: theme.border.divider, "&:first-of-type": { borderTop: 0 } },
   dot: { width: 9, height: 9, borderRadius: "50%", flexShrink: 0 },
 }));
@@ -251,50 +272,6 @@ const Pagamentos = () => {
   return <EfiSettings stages={stages} />;
 };
 
-const REGISTRY = [
-  { to: "/users", icon: Users, title: "Usuários", what: "pessoas com acesso", key: "users" },
-  { to: "/polos", icon: Building2, title: "Polos e equipes", what: "polos", key: "polos" },
-  { to: "/queues", icon: ListTree, title: "Filas", what: "filas de atendimento", key: "queues" },
-  { to: "/tags", icon: Tags, title: "Etiquetas", what: "etiquetas", key: "tags" },
-  { to: "/crm/config", icon: GraduationCap, title: "Funil, cursos e propostas", what: "etapas do funil", key: "stages" },
-  { to: "/integrations", icon: KeyRound, title: "API e webhooks", what: "tokens e avisos", key: null, admin: true, system: true },
-];
-
-const Cadastros = ({ admin, system }) => {
-  const classes = useStyles();
-  const [counts, setCounts] = useState({});
-  useEffect(() => {
-    const count = (key, url, pick) => api.get(url).then(({ data }) => setCounts((c) => ({ ...c, [key]: pick(data) }))).catch(() => undefined);
-    const len = (d) => (Array.isArray(d) ? d.length : (d.rows || d.polos || d.users || d.queues || d.tags || d.quickAnswers || []).length);
-    count("users", "/users", (d) => (d.count !== undefined ? d.count : len(d)));
-    count("polos", "/polos", len);
-    count("queues", "/queue", len);
-    count("tags", "/tags", len);
-    count("stages", "/lead-stages", len);
-  }, []);
-  return (
-    <>
-      <div className={classes.grid}>
-        {REGISTRY.filter((r) => r.key !== "connections" && (!r.admin || admin) && (!r.system || system)).map((r) => {
-          const Icon = r.icon;
-          const n = r.key ? counts[r.key] : null;
-          return (
-            <Link key={r.to} to={r.to} className={classes.tile}>
-              <span className={classes.tileIcon}><Icon size={20} /></span>
-              <span style={{ minWidth: 0 }}>
-                <span style={{ display: "block", fontWeight: 700, fontSize: 14.5 }}>{r.title}</span>
-                {n !== null && n !== undefined ? <span className={classes.count}>{n}</span> : null}
-                <span className={classes.hint} style={{ display: "block" }}>{r.what}</span>
-              </span>
-              <ArrowUpRight size={15} style={{ position: "absolute", top: 12, right: 12, opacity: 0.35 }} />
-            </Link>
-          );
-        })}
-      </div>
-    </>
-  );
-};
-
 // the rules of the academic engine (curricular and academic analysis): how many extra disciplines a semester takes
 const RegrasAcademicas = () => {
   const classes = useStyles();
@@ -302,7 +279,7 @@ const RegrasAcademicas = () => {
   const [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/analysis/rules").then(({ data }) => { setR(data); setSaved(data); }).catch(toastError); }, []);
-  if (!r) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!r) return <BrandLoader size={28} />;
   const add = r.additionalSemesterCapacityRule || { type: "SAME_AS_LAST_PERIOD" };
   const save = async () => {
     setBusy(true);
@@ -342,7 +319,7 @@ const Email = () => {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get("/mail/settings").then(({ data }) => { setF(data); setSavedF(data); }).catch(toastError); }, []);
-  if (!f) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!f) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(f) !== JSON.stringify(savedF) || !!pass.trim() || !!key.trim() || !!inbound.trim();
   const set = (k) => (e) => { const value = e.target.value; setF((cur) => ({ ...cur, [k]: value })); };
   const resend = f.provider === "resend";
@@ -538,7 +515,7 @@ const ErrosDeTela = () => {
             </label>
           </div>
           <div className={classes.hint}>Uma aba aberta antes de uma atualização continua com o código velho: um erro que só aparece em versões antigas já foi corrigido, basta atualizar a página. Versão atual desta tela: <b style={{ fontFamily: "monospace" }}>{BUILD}</b>.</div>
-          {groups === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {groups === null && <BrandLoader size={28} />}
           {groups && shown.length === 0 && <Typography className={classes.hint}>{groups.length ? "Nada na versão atual. Desmarque o filtro para ver as versões antigas." : "Nenhum erro registrado nesse período."}</Typography>}
           {shown.map((g) => {
             const k = kind(g);
@@ -564,7 +541,7 @@ const ErrosDeTela = () => {
             <Button variant="outlined" onClick={loadRows}>Buscar</Button>
           </div>
           <div className={classes.hint}>O código aparece na tela de erro de quem teve o problema. Aqui ficam a tela, a mensagem e o trecho que falhou.</div>
-          {rows === null && <Typography className={classes.hint}>Carregando...</Typography>}
+          {rows === null && <BrandLoader size={28} />}
           {rows && rows.length === 0 && <Typography className={classes.hint}>Nenhum erro registrado.</Typography>}
           {(rows || []).map((r) => (
             <div key={r.id} style={{ borderTop: "1px solid rgba(127,140,160,.25)", paddingTop: 10 }}>
@@ -613,7 +590,8 @@ const SettingsHub = () => {
   }, [group, values]);
   const crm = useCrm(true);
 
-  useEffect(() => { if (groups.some((g) => g.id === wanted)) setGroup(wanted); }, [wanted, groups]);
+  // a group this profile cannot open (an old link, a bookmark of someone else) falls back to the first one, never the last one seen
+  useEffect(() => { if (wanted) setGroup(groups.some((g) => g.id === wanted) ? wanted : "prontidao"); }, [wanted, groups]);
   const panelRef = React.useRef(null);
   const open = (id) => {
     setGroup(id); setListOnPhone(false); history.replace(`/configuracoes?secao=${id}`);
@@ -663,13 +641,30 @@ const SettingsHub = () => {
             })}
             {found.length === 0 && <div className={classes.hint} style={{ padding: 8 }}>Nada encontrado com “{q}”.</div>}
           </nav>}
-          {showPanel && <div ref={panelRef} className={classes.scrollArea}><div className={classes.panel}>
+          {showPanel && <div ref={panelRef} className={classes.scrollArea}><div className={`${classes.panel} ${current.embed ? classes.panelWide : ""}`}>
             <Button className={classes.back} size="small" onClick={() => setListOnPhone(true)} style={{ justifySelf: "start", textTransform: "none" }}>← Todas as configurações</Button>
-            <div className={classes.head}>
-              <div className={classes.h}>{current.label}</div>
-              <div className={classes.sub}>{current.hint}</div>
-            </div>
-            {!values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <Typography className={classes.hint}>Carregando...</Typography> : (
+            {!current.embed && (
+              <div className={classes.head}>
+                <div className={classes.h}>{current.label}</div>
+                <div className={classes.sub}>{current.hint}</div>
+              </div>
+            )}
+            {current.embed ? (
+              <SectionBoundary name={current.id} resetKey={current.id}>
+                <EmbeddedContext.Provider value>
+                  <Suspense fallback={<BrandLoader size={28} />}>
+                    <div className={classes.embed}>
+                      {current.id === "usuarios" && <UsersPage />}
+                      {current.id === "polos" && <PolosPage />}
+                      {current.id === "filas" && <QueuesPage />}
+                      {current.id === "etiquetas" && <TagsPage />}
+                      {current.id in CRM_PART && <CrmLists only={CRM_PART[current.id]} />}
+                      {current.id === "integracoes" && system && <WebhooksPage />}
+                    </div>
+                  </Suspense>
+                </EmbeddedContext.Provider>
+              </SectionBoundary>
+            ) : !values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <BrandLoader size={28} /> : (
               <SectionBoundary name={current.id} resetKey={current.id}>
                 {current.id === "prontidao" && <Readiness />}
                 {current.id === "copiloto" && <CopilotSettings />}
@@ -677,6 +672,7 @@ const SettingsHub = () => {
                 {current.id === "limites" && <Operations part="limites" />}
                 {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
 
+                {current.id === "plano" && system && <PlanUsage />}
                 {current.id === "empresa" && <CompanyForm />}
                 {current.id === "geral" && <Geral values={values} save={save} />}
                 {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}
@@ -692,11 +688,11 @@ const SettingsHub = () => {
                 )}
                 {current.id === "pagamentos" && system && <Pagamentos />}
                 {current.id === "boletos" && system && <BilletSettings />}
-                {current.id === "cadastros" && <Cadastros admin={admin} system={system} />}
                 {current.id === "regras" && admin && <RegrasAcademicas />}
                 {current.id === "email" && system && <><Email /><EmailModels /></>}
                 {current.id === "retencao" && system && <DataRetention />}
                 {current.id === "backup" && system && <CatalogBackup />}
+                {current.id === "revenda" && system && <Reseller />}
                 {current.id === "erros" && admin && <ErrosDeTela />}
               </SectionBoundary>
             )}

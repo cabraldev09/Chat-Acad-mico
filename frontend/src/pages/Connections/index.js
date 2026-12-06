@@ -48,6 +48,7 @@ import QrcodeModal from "../../components/QrcodeModal";
 import { i18n } from "../../translate/i18n";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import toastError from "../../errors/toastError";
+import InstagramHealth from "../../components/InstagramHealth";
 import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles(theme => ({
@@ -155,6 +156,7 @@ const Connections = () => {
 		}
 	};
 	const [igDialog, setIgDialog] = useState({ open: false, whatsApp: null });
+	const [igHealth, setIgHealth] = useState(null);
 	// back from the Instagram login: the result comes in the address
 	useEffect(() => {
 		const q = new URLSearchParams(window.location.search);
@@ -364,6 +366,11 @@ const Connections = () => {
 						{i18n.t("connections.buttons.qrcode")}
 					</Button>
 				)}
+				{whatsApp.channel === "instagram" && isAdmin && (
+					<Button size="small" variant="outlined" color="primary" onClick={() => setIgHealth(whatsApp)} style={{ marginRight: 6 }}>
+						Saúde
+					</Button>
+				)}
 				{whatsApp.status === "DISCONNECTED" && igLogin(whatsApp) && (
 					<Button size="small" variant="contained" color="primary" onClick={() => setIgDialog({ open: true, whatsApp })}>
 						Entrar de novo
@@ -552,6 +559,7 @@ const Connections = () => {
 				canConfigure={isStrictAdmin(user)}
 				onClose={() => setIgDialog({ open: false, whatsApp: null })}
 			/>
+			<InstagramHealth whatsApp={igHealth} onClose={() => setIgHealth(null)} />
 			<WhatsAppModal
 				open={whatsAppModalOpen}
 				onClose={handleCloseWhatsAppModal}

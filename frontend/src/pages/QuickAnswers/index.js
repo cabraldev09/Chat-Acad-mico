@@ -16,6 +16,7 @@ import QuickAnswersModal from "../../components/QuickAnswersModal";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import { toast } from "react-toastify";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_QUICK_ANSWERS") {
@@ -277,7 +278,7 @@ const QuickAnswers = () => {
             {searchParam ? "Nenhuma resposta encontrada para essa busca." : "Nenhuma resposta rápida ainda. Use o botão acima para criar a primeira."}
           </div>
         )}
-        {loading && <div className={classes.empty}>Carregando...</div>}
+        {loading && <BrandLoader size={28} />}
       </div>
     </MainContainer>
   );

@@ -12,6 +12,7 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import Triggers from "./Triggers";
+import TemplateGallery from "./TemplateGallery";
 
 const useStyles = makeStyles((theme) => ({
   body: { flex: 1, overflowY: "auto", overflowX: "hidden", ...theme.scrollbarStyles, paddingBottom: theme.spacing(3) },
@@ -40,14 +41,15 @@ const NewFlow = ({ open, onClose, onCreated }) => {
   const classes = useStyles();
   const [mode, setMode] = useState("blank");
   const [name, setName] = useState("");
-  const [templates, setTemplates] = useState([]);
+  const [templates, setTemplates] = useState(null);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
   const [template, setTemplate] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setMode("blank"); setName(""); setDescription(""); setTemplate("");
-    api.get("/flow-templates").then(({ data }) => { setTemplates(data); setTemplate(data[0] ? data[0].key : ""); }).catch(() => undefined);
+    setMode("blank"); setName(""); setDescription(""); setTemplate(""); setTemplates(null); setTemplatesFailed(false);
+    api.get("/flow-templates").then(({ data }) => { setTemplates(data); setTemplate(data[0] ? data[0].key : ""); }).catch(() => setTemplatesFailed(true));
   }, [open]);
 
   const create = async () => {
@@ -55,7 +57,7 @@ const NewFlow = ({ open, onClose, onCreated }) => {
     try {
       let data;
       if (mode === "ai") ({ data } = await api.post("/flows/generate", { description, name: name || undefined }));
-      else ({ data } = await api.post("/flows", { name: name || (mode === "template" ? (templates.find((t) => t.key === template) || {}).name : "Novo fluxo"), template: mode === "template" ? template : undefined }));
+      else ({ data } = await api.post("/flows", { name: name || (mode === "template" ? ((templates || []).find((t) => t.key === template) || {}).name : "Novo fluxo"), template: mode === "template" ? template : undefined }));
       onCreated(data);
     } catch (e) { toastError(e); }
     setBusy(false);
@@ -77,18 +79,14 @@ const NewFlow = ({ open, onClose, onCreated }) => {
             {EXAMPLES.map((x) => <div key={x} role="button" tabIndex={0} onClick={() => setDescription(x)} style={{ fontSize: 12.5, padding: "5px 8px", borderRadius: 8, border: "1px solid rgba(127,140,160,.3)", marginBottom: 4, cursor: "pointer" }}>{x}</div>)}
           </div>
         )}
-        {choice("template", <Workflow size={20} color="#0693E3" />, "Começar de um modelo", "Boas-vindas com qualificação, fora do horário ou interesse em bolsa. Tudo editável.")}
-        {mode === "template" && (
-          <TextField select fullWidth variant="outlined" size="small" label="Modelo" value={template} onChange={(e) => setTemplate(e.target.value)} InputLabelProps={{ shrink: true }} style={{ marginBottom: 12 }}>
-            {templates.map((t) => <MenuItem key={t.key} value={t.key}>{t.name}</MenuItem>)}
-          </TextField>
-        )}
+        {choice("template", <Workflow size={20} color="#0693E3" />, "Começar de um modelo", "Modelos de captação, atendimento, retomada e Instagram. Tudo editável.")}
+        {mode === "template" && <TemplateGallery templates={templates} failed={templatesFailed} value={template} onChange={setTemplate} />}
         {choice("blank", <Plus size={20} />, "Em branco", "Só o bloco de início: você monta o resto no quadro.")}
         <TextField fullWidth variant="outlined" size="small" label="Nome do fluxo (opcional)" value={name} onChange={(e) => setName(e.target.value)} InputLabelProps={{ shrink: true }} style={{ marginTop: 8 }} />
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" onClick={create} disabled={busy || (mode === "ai" && description.trim().length < 10)}>{busy ? "Criando..." : mode === "ai" ? "Criar com IA" : "Criar"}</Button>
+        <Button variant="contained" color="primary" onClick={create} disabled={busy || (mode === "ai" && description.trim().length < 10) || (mode === "template" && !template)}>{busy ? "Criando..." : mode === "ai" ? "Criar com IA" : "Criar"}</Button>
       </DialogActions>
     </Dialog>
   );

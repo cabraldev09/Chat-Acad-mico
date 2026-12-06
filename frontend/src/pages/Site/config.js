@@ -7,7 +7,7 @@ const env = (name, fallback = "") => String(import.meta.env[name] || (typeof win
 const LEGACY = {
   company: "65.694.680 João Vitor Cardoso Cabral", // razão social (certificado MEI)
   cnpj: "65.694.680/0001-36",
-  email: "contatochatacademico@gmail.com",
+  email: "atendimento@ingressa.site",
   whatsapp: "5569992283812",
 };
 
@@ -19,7 +19,7 @@ const build = (company) => {
     whatsapp: company.supportPhone ? (company.supportPhone.length <= 11 ? `55${company.supportPhone}` : company.supportPhone) : "",
   } : company && company.legacy ? LEGACY : { company: "", cnpj: "", email: "", whatsapp: "" };
   return {
-    name: "Chat Acadêmico",
+    name: "Plataforma Ingressa",
     company: env("VITE_SITE_COMPANY", own.company),
     cnpj: env("VITE_SITE_CNPJ", own.cnpj),
     email: env("VITE_SITE_EMAIL", own.email),
@@ -37,8 +37,18 @@ export const setCompany = (company) => {
   hasContact = !!(SITE.whatsapp || SITE.email);
 };
 
-export const contactHref = (subject = "Quero conhecer o Chat Acadêmico") => {
+export const contactHref = (subject = "Quero conhecer a Plataforma Ingressa") => {
   if (SITE.whatsapp) return `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(subject)}`;
   if (SITE.email) return `mailto:${SITE.email}?subject=${encodeURIComponent(subject)}`;
   return "/login";
 };
+
+// The public site and the system live on different addresses: ingressa.site (and www) show the site, app.ingressa.site is the system.
+// On the public address the links to the system (login) point to the system's address; anywhere else they stay on the same address.
+export const PUBLIC_HOSTS = ["ingressa.site", "www.ingressa.site"];
+export const APP_ORIGIN = "https://app.ingressa.site";
+export const isPublicHost = (host = typeof window !== "undefined" ? window.location.hostname : "") => PUBLIC_HOSTS.includes(host);
+export const appHref = (path, host) => (isPublicHost(host) ? `${APP_ORIGIN}${path}` : path);
+
+// the address with "www." is the one of the public site: its "/" shows the site, not the login (the system is on the other address)
+export const isSiteHost = (hostname) => /^www\.[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(hostname || ""));

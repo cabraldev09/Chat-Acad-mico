@@ -1,0 +1,53 @@
+name: Diagnóstico do e-mail do sistema (somente leitura)
+
+# Não altera nada. Mostra o motivo real das falhas de envio de e-mail (linhas "mail to ... failed" do log da API, com os endereços já
+# mascarados pelo sistema) e testa, a partir da VPS, se o servidor SMTP responde. Não lê nem mostra senha.
+# Roda só quando alguém clica em "Run workflow". Usa a chave de deploy (VPS_SSH_KEY) e a identidade de deploy/vps/known_hosts.
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "Servidor SMTP a testar"
+        default: "smtp.hostinger.com"
+
+permissions:
+  contents: read
+
+jobs:
+  ler:
+    runs-on: ubuntu-latest
+    env:
+      VPS_KNOWN_HOSTS: deploy/vps/known_hosts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Prepara o SSH e confere a identidade do servidor
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          VPS_HOST=$(grep -v '^#' "$VPS_KNOWN_HOSTS" | awk 'NF{print $1; exit}'); echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
+          install -m 700 -d ~/.ssh
+          body=$(printf '%s' "$KEY" | grep -v '^-----' | tr -d ' \r\n\t')
+          { echo "-----BEGIN OPENSSH PRIVATE KEY-----"; printf '%s' "$body" | fold -w 70; echo; echo "-----END OPENSSH PRIVATE KEY-----"; } > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          grep -v '^#' deploy/vps/known_hosts > ~/.ssh/known_hosts
+          want=$(awk '{print $3}' ~/.ssh/known_hosts)
+          seen=$(ssh-keyscan -T 15 -t ed25519 "$VPS_HOST" 2>/dev/null | awk '$2=="ssh-ed25519"{print $3}')
+          [ -n "$seen" ] && [ "$seen" = "$want" ] || { echo "::error::A chave do servidor não confere"; exit 1; }
+      - name: Lê o log e testa o SMTP
+        env:
+          SMTP_HOST: ${{ inputs.host }}
+        run: |
+          case "$SMTP_HOST" in *[!A-Za-z0-9.-]*|"") echo "::error::Servidor inválido"; exit 1;; esac
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "SMTP_HOST=$SMTP_HOST bash -s" <<'REMOTE'
+          echo "== falhas de envio de e-mail nas últimas 24 h (motivo real) =="
+          docker logs --since 24h chat-academico-api-1 2>&1 | grep -E "mail to .* failed" | sed -E 's/[0-9]{6,}/#/g' | cut -c1-300 | tail -15 || true
+          echo "== servidor SMTP: resolve e abre a porta? =="
+          getent hosts "$SMTP_HOST" | head -3
+          for p in 465 587; do
+            if timeout 10 bash -c "exec 3<>/dev/tcp/$SMTP_HOST/$p" 2>/dev/null; then echo "porta $p: abre"; else echo "porta $p: NÃO abre (bloqueada ou fora do ar)"; fi
+          done
+          echo "== TLS na 465 (certificado e resposta de boas-vindas) =="
+          echo QUIT | timeout 15 openssl s_client -connect "$SMTP_HOST:465" -servername "$SMTP_HOST" 2>/dev/null | grep -E "subject=|issuer=|Verification|^220|^[0-9]{3} " | head -6
+          echo "== configuração (só servidor, porta e usuário; nunca a senha) =="
+          docker exec chat-academico-api-1 node -e "const s=require('/app/backend/dist/database').default;(async()=>{const [r]=await s.query(\"SELECT key, CASE WHEN key ILIKE '%pass%' OR key ILIKE '%key%' THEN '(oculto)' ELSE left(value,60) END v FROM \\\"Settings\\\" WHERE key ILIKE 'mail%' OR key ILIKE 'smtp%' OR key ILIKE 'email%'\");r.forEach(x=>console.log(x.key+' = '+x.v));process.exit(0)})().catch(e=>{console.log('consulta falhou: '+e.message);process.exit(0)})" 2>&1 | tail -15
+          REMOTE

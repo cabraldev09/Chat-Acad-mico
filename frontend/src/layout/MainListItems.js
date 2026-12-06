@@ -38,13 +38,17 @@ import LibraryIcon from "lucide-react/dist/esm/icons/library";
 import BookOpenCheckIcon from "lucide-react/dist/esm/icons/book-open-check";
 import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
+import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 
 import api from "../services/api";
 import openSocket from "../services/socket-io";
+import useBilletsArea from "../hooks/useBilletsArea";
 import { i18n } from "../translate/i18n";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import { AuthContext } from "../context/Auth/AuthContext";
+import { screenInPlan } from "../utils/planModules";
+import { useCompany } from "../context/Company/CompanyContext";
 
 const useStyles = makeStyles((theme) => ({
   navItem: {
@@ -149,6 +153,7 @@ const useStyles = makeStyles((theme) => ({
 function ListItemLink(props) {
   const { icon, primary, to, collapsed, adornment, alsoActive } = props;
   const classes = useStyles();
+  const { company } = useCompany();
 
   // The link component must stay the SAME between renders: a new one (the inline alsoActive arrays are new on every render) unmounts the
   // <a> the person just clicked, the focus falls to the page and the menu jumps. So it depends on the text of the list, not on the array.
@@ -171,6 +176,9 @@ function ListItemLink(props) {
     },
     [to, classes.navItemActive, alsoKey]
   );
+
+  // a screen of a module that is not in the plan of this installation (resale) is not offered
+  if (!screenInPlan(company, to)) return null;
 
   return (
     <li>
@@ -271,16 +279,21 @@ const MainListItems = (props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
 
-  // Boletos (ESP-021): only when the area is on and the person reads it (administrator, coordination, approver); 404 or 403 hide it
-  const [billetsArea, setBilletsArea] = useState(false);
+  // "Comece aqui": the first steps of the managers, at the top of the menu until they are all done or the person takes it out
+  const [gettingStarted, setGettingStarted] = useState(null);
   useEffect(() => {
-    if (!user || !user.id) { setBilletsArea(false); return; }
-    // the tutor sees only the state of the sends of their own students (ESP-021 2C), never the area itself
-    if (user.role === "tutor") { api.get("/billets/mine").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false)); return; }
-    if (!(isManager(user) || user.profile === "admin")) { setBilletsArea(false); return; }
-    api.get("/billets/area").then(() => setBilletsArea(true)).catch(() => setBilletsArea(false));
+    if (!user || !user.id || !isManager(user)) return undefined;
+    const load = () => Promise.all([api.get("/system/getting-started"), api.get("/me/preferences")])
+      .then(([{ data }, { data: prefs }]) => setGettingStarted({ missing: Number(data.missing) || 0, finished: data.done >= data.total, hidden: !!(prefs && prefs.gettingStartedHidden) }))
+      .catch(() => {});
+    load();
+    window.addEventListener("getting-started:changed", load);
+    return () => window.removeEventListener("getting-started:changed", load);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user && user.id]);
+
+  // Boletos (ESP-021): on as soon as the area is on (by the plan of the installation or saved) for who reads it; checked again live
+  const billetsArea = useBilletsArea(user);
 
   // answers the team gave that the owner has not reviewed yet
   useEffect(() => {
@@ -335,6 +348,15 @@ const MainListItems = (props) => {
   return (
     <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
       <span ref={dock.label} className="dock-label" aria-hidden="true" />
+      {gettingStarted && !gettingStarted.hidden && !gettingStarted.finished && (
+        <ListItemLink
+          to="/comece-aqui"
+          primary="Comece aqui"
+          icon={<RocketIcon className="ico" />}
+          collapsed={collapsed}
+          adornment={gettingStarted.missing > 0 && <span className={classes.countBadge} title="Passos obrigatórios que faltam">{gettingStarted.missing}</span>}
+        />
+      )}
       {/* the conversations come first: they are the home of the system */}
       <ListItemLink
         to="/tickets"
@@ -456,7 +478,7 @@ const MainListItems = (props) => {
       {isManager(user) && (
         <ListItemLink
           to="/estatisticas"
-          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao"]}
+          alsoActive={["/reports", "/estatisticas/tutoria", "/estatisticas/captacao", "/estatisticas/site"]}
           primary="Estatísticas"
           icon={<BarChartIcon className="ico" />}
           collapsed={collapsed}
@@ -473,7 +495,7 @@ const MainListItems = (props) => {
           <Divider className={classes.divider} />
           <ListItemLink
             to="/configuracoes"
-            alsoActive={["/quickAnswers", "/users", "/polos", "/queues", "/tags", "/crm/config", "/settings", "/integrations"]}
+            alsoActive={["/quickAnswers", "/settings"]}
             primary="Configurações"
             icon={<SlidersIcon className="ico" />}
             collapsed={collapsed}

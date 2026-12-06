@@ -22,6 +22,7 @@ import { ErrorState } from "../../components/ui";
 import StatsHubBar from "../../components/StatsHub";
 import { DonutChart, GlowPanel, GlowRank, GlowStat, RangePicker, rangeDates, useCycle } from "../../components/peak";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Atendimento. Every figure appears once:
 //   Visão geral  what is happening now and what happened in the period (volume, matrículas, resolução, atendimentos). The management
@@ -411,7 +412,7 @@ const ReportsClassic = ({ embedded = false, days: daysProp, date: dateProp }) =>
                   </>
                 );
               })() : (
-                <div className={classes.empty}>{p ? "Nenhum atendimento neste período." : failed.data ? <ErrorState title="Não foi possível carregar os atendimentos." onRetry={retry} compact /> : "Carregando..."}</div>
+                <div className={classes.empty}>{p ? "Nenhum atendimento neste período." : failed.data ? <ErrorState title="Não foi possível carregar os atendimentos." onRetry={retry} compact /> : <BrandLoader size={28} />}</div>
               )}
             </div>
 

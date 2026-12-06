@@ -1,9 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import { Button, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
 import { Plus, Trash2 } from "lucide-react";
 
 import NumberField from "../../components/NumberField";
-import { ACTION_LABEL, BLOCKS, TRANSFER_LABEL, newId } from "./nodes";
+import { ACTION_LABEL, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
 
 const FIELDS = [
@@ -17,10 +17,21 @@ const CONDITION_FIELDS = [
   ["hours", "Horário de atendimento"], ["tag", "Etiquetas do lead"], ["lead.course", "Curso do lead"], ["lead.polo", "Polo do lead"], ["lead.stage", "Etapa do funil"],
   ["var:polo", "Polo escolhido neste fluxo"], ["lead.city", "Cidade do lead"], ["lead.source", "Origem do lead"], ["channel", "Canal da conversa"], ["message", "Última mensagem da pessoa"],
 ];
-const OPS = [["eq", "é igual a"], ["neq", "é diferente de"], ["contains", "contém"], ["notcontains", "não contém"], ["in", "é um de (separe por vírgula)"], ["empty", "está vazio"], ["notempty", "não está vazio"]];
+const OPS = [
+  ["eq", "é igual a"], ["neq", "é diferente de"], ["contains", "contém"], ["notcontains", "não contém"], ["starts", "começa com"], ["in", "é um de (separe por vírgula)"],
+  ["gt", "é maior que (número)"], ["lt", "é menor que (número)"], ["empty", "está vazio"], ["notempty", "não está vazio"],
+];
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const MAX_ROWS = 10;
+const keyOnly = (v) => String(v || "").replace(/[^\w]/g, "").slice(0, 40);
 const VALIDATE = [["text", "Texto livre"], ["email", "E-mail"], ["phone", "Telefone"], ["number", "Número"]];
 
-const T = (props) => <TextField fullWidth size="small" variant="outlined" margin="dense" InputLabelProps={{ shrink: true }} {...props} />;
+// every field gets its own id, so its label is tied to it (screen readers read the name of the field)
+let fieldSeq = 0;
+const T = (props) => {
+  const [id] = useState(() => { fieldSeq += 1; return `insp-${fieldSeq}`; });
+  return <TextField id={id} fullWidth size="small" variant="outlined" margin="dense" InputLabelProps={{ shrink: true }} {...props} />;
+};
 
 const Section = ({ children }) => <div style={{ display: "grid", gap: 4 }}>{children}</div>;
 
@@ -30,6 +41,87 @@ const VarsHint = () => (
     Variáveis: {"{{primeiro_nome}}"}, {"{{nome}}"} e o nome de qualquer resposta guardada, como {"{{curso}}"}.
   </Typography>
 );
+
+// a list of rows (headers, values to keep, operations) with a button to add and one to remove each
+const rowsOf = (list) => (Array.isArray(list) ? list : []);
+
+// the block "Requisição de API": method, address, headers, body and what to keep from the answer
+export const ApiInspector = ({ d, set }) => {
+  const method = String(d.method || "POST").toUpperCase();
+  const headers = rowsOf(d.headers);
+  const map = rowsOf(d.map);
+  const patch = (key, list, i, change) => set({ [key]: list.map((x, k) => (k === i ? { ...x, ...change } : x)) });
+  return (
+    <Section>
+      <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0, 1fr)", gap: 6 }}>
+        <T select label="Método" value={method} onChange={(e) => set({ method: e.target.value })}>
+          {METHODS.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
+        </T>
+        <T label="Endereço (https://…)" value={d.url || ""} onChange={(e) => set({ url: e.target.value })} placeholder="https://api.exemplo.com/alunos/{{cpf}}" />
+      </div>
+      <Typography variant="caption" color="textSecondary">Só endereços públicos. Variáveis como {"{{curso}}"} podem ir no caminho ou na consulta, depois do domínio.</Typography>
+
+      <b style={{ fontSize: 13, marginTop: 8 }}>Cabeçalhos</b>
+      {headers.map((h, i) => (
+        <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) 34px", gap: 6, alignItems: "start" }}>
+          <T label="Nome" value={h.name || ""} onChange={(e) => patch("headers", headers, i, { name: e.target.value.replace(/[^A-Za-z0-9-]/g, "") })} placeholder="Authorization" />
+          <T label="Valor" type="password" autoComplete="new-password" value={h.value || ""} onChange={(e) => patch("headers", headers, i, { value: e.target.value })} />
+          <IconButton size="small" aria-label="Tirar o cabeçalho" style={{ marginTop: 10 }} onClick={() => set({ headers: headers.filter((_, k) => k !== i) })}><Trash2 size={16} /></IconButton>
+        </div>
+      ))}
+      {headers.length < MAX_ROWS && <Button size="small" variant="outlined" startIcon={<Plus size={15} />} onClick={() => set({ headers: [...headers, { name: "", value: "" }] })}>Adicionar cabeçalho</Button>}
+      {headers.length > 0 && <Typography variant="caption" color="textSecondary">Os valores ficam guardados e aparecem escondidos. Para trocar uma chave, apague o valor e digite a nova.</Typography>}
+
+      {!["GET", "DELETE"].includes(method) && (
+        <>
+          <T label="Corpo em JSON (opcional)" multiline rows={4} value={d.body || ""} onChange={(e) => set({ body: e.target.value })} placeholder={'{ "nome": "{{nome}}", "curso": "{{curso}}" }'} />
+          <Typography variant="caption" color="textSecondary">Vazio, o bloco envia as respostas guardadas no fluxo. As variáveis vão entre aspas.</Typography>
+        </>
+      )}
+
+      <b style={{ fontSize: 13, marginTop: 8 }}>Guardar da resposta</b>
+      {map.map((m, i) => (
+        <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) 34px", gap: 6, alignItems: "start" }}>
+          <T label="Caminho na resposta" value={m.path || ""} onChange={(e) => patch("map", map, i, { path: e.target.value.replace(/\s/g, "") })} placeholder="dados.situacao" />
+          <T label="Guardar em" value={m.field || ""} onChange={(e) => patch("map", map, i, { field: keyOnly(e.target.value) })} placeholder="situacao" />
+          <IconButton size="small" aria-label="Tirar o valor" style={{ marginTop: 10 }} onClick={() => set({ map: map.filter((_, k) => k !== i) })}><Trash2 size={16} /></IconButton>
+        </div>
+      ))}
+      {map.length < MAX_ROWS && <Button size="small" variant="outlined" startIcon={<Plus size={15} />} onClick={() => set({ map: [...map, { path: "", field: "" }] })}>Adicionar valor</Button>}
+      <Typography variant="caption" color="textSecondary">
+        O valor vira uma variável (use {"{{situacao}}"} nas mensagens ou em uma Condição) e, se for um campo do lead (curso, cidade…), vai para o cadastro. O código da resposta fica em {"{{api_status}}"}. Se o sistema não responder ou devolver erro, o fluxo segue pela saída “Deu erro”.
+      </Typography>
+    </Section>
+  );
+};
+
+// the block "Atualizar campo"
+export const FieldOpsInspector = ({ d, set }) => {
+  const ops = rowsOf(d.ops);
+  const patch = (i, change) => set({ ops: ops.map((x, k) => (k === i ? { ...x, ...change } : x)) });
+  return (
+    <Section>
+      {ops.map((o, i) => (
+        <div key={i} style={{ border: "1px solid rgba(127,140,160,.3)", borderRadius: 12, padding: 10, marginTop: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) 34px", gap: 6, alignItems: "start" }}>
+            <T select label="O que fazer" value={o.action || "set"} onChange={(e) => patch(i, { action: e.target.value })}>
+              {Object.entries(FIELD_ACTIONS).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+            </T>
+            <T label="Campo" value={String(o.field || "").replace(/^var:/, "")} onChange={(e) => patch(i, { field: keyOnly(e.target.value) })} placeholder="tentativas" />
+            <IconButton size="small" aria-label="Tirar a alteração" style={{ marginTop: 10 }} onClick={() => set({ ops: ops.filter((_, k) => k !== i) })}><Trash2 size={16} /></IconButton>
+          </div>
+          {o.action !== "clear" && (
+            <T label={o.action === "add" ? "Número a somar" : "Valor"} value={o.value ?? ""} onChange={(e) => patch(i, { value: e.target.value })} placeholder={o.action === "add" ? "1" : "{{curso}}"} />
+          )}
+        </div>
+      ))}
+      {ops.length < MAX_ROWS && <Button size="small" variant="outlined" startIcon={<Plus size={15} />} onClick={() => set({ ops: [...ops, { field: "", action: "set", value: "" }] })}>Adicionar alteração</Button>}
+      <Typography variant="caption" color="textSecondary">
+        O campo é uma variável do fluxo, como {"{{tentativas}}"}. Com o nome de um campo do lead (curso, cidade, modalidade…), o valor vai para o cadastro. “Somar” conta números (por exemplo, quantas vezes a pessoa passou aqui).
+      </Typography>
+    </Section>
+  );
+};
 
 const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
   if (!node) {
@@ -109,9 +201,15 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
                 <T label="Nome da condição" value={r.label} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, label: e.target.value } : x)) })} />
                 <IconButton size="small" aria-label="Tirar a condição" onClick={() => set({ rules: d.rules.filter((x) => x.id !== r.id) })}><Trash2 size={16} /></IconButton>
               </div>
+              {(r.all || []).length > 1 && (
+                <T select label="A condição vale quando" value={r.match === "any" ? "any" : "all"} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, match: e.target.value } : x)) })}>
+                  <MenuItem value="all">Todas as regras valem (E)</MenuItem>
+                  <MenuItem value="any">Qualquer regra vale (OU)</MenuItem>
+                </T>
+              )}
               {(r.all || []).map((c, ci) => (
                 <div key={ci} style={{ display: "grid", gap: 2, marginTop: 4 }}>
-                  <T select label={ci === 0 ? "Quando" : "E também"} value={CONDITION_FIELDS.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: e.target.value === "__var" ? "var:" : e.target.value } : y)) } : x)) })}>
+                  <T select label={ci === 0 ? "Quando" : r.match === "any" ? "Ou então" : "E também"} value={CONDITION_FIELDS.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: e.target.value === "__var" ? "var:" : e.target.value } : y)) } : x)) })}>
                     {CONDITION_FIELDS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                     <MenuItem value="__var">Uma resposta do fluxo</MenuItem>
                   </T>
@@ -124,10 +222,13 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
                       <T label="Valor" value={c.value ?? ""} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, value: e.target.value } : y)) } : x)) })}
                         helperText={c.field === "hours" ? "open ou closed" : undefined} />
                     )}
+                    {(r.all || []).length > 1 && (
+                      <IconButton size="small" aria-label="Tirar a regra" style={{ marginTop: 10 }} onClick={() => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.filter((_, k) => k !== ci) } : x)) })}><Trash2 size={15} /></IconButton>
+                    )}
                   </div>
                 </div>
               ))}
-              <Button size="small" onClick={() => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: [...(x.all || []), { field: "tag", op: "contains", value: "" }] } : x)) })}>+ outra condição (E)</Button>
+              <Button size="small" onClick={() => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: [...(x.all || []), { field: "tag", op: "contains", value: "" }] } : x)) })}>+ outra regra</Button>
             </div>
           ))}
           <Button size="small" variant="outlined" startIcon={<Plus size={15} />} onClick={() => set({ rules: [...(d.rules || []), { id: newId("r"), label: `Condição ${(d.rules || []).length + 1}`, all: [{ field: "tag", op: "contains", value: "" }] }] })}>Adicionar condição</Button>
@@ -255,12 +356,9 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
         </Section>
       )}
 
-      {node.type === "webhook" && (
-        <Section>
-          <T label="Endereço (https://…)" value={d.url || ""} onChange={(e) => set({ url: e.target.value })} />
-          <Typography variant="caption" color="textSecondary">Envia o que a pessoa respondeu. Só endereços públicos são aceitos.</Typography>
-        </Section>
-      )}
+      {node.type === "webhook" && <ApiInspector d={d} set={set} />}
+
+      {node.type === "setfield" && <FieldOpsInspector d={d} set={set} />}
 
       {node.type === "random" && (
         <Section>

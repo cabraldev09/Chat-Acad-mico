@@ -14,6 +14,10 @@ import { isPg } from "../../helpers/sqlDialect";
 import { addActivity } from "../CrmServices/LeadCore";
 import { norm } from "./Kb";
 import { policyOf } from "./Policy";
+import { toolEnabled, toolTagsOf } from "./AgentOptions";
+import LeadTag from "../../models/LeadTag";
+import Tag from "../../models/Tag";
+import { fire } from "../../helpers/Fire";
 import { safeRequest } from "../../helpers/SafeUrl";
 import { StageData, checkField } from "../FlowServices/StageSpec";
 import { ACADEMIC_TOOLS, AcademicCtx, findCourse, runAcademicTool } from "../CommercialServices/Academic";
@@ -159,8 +163,15 @@ export const toolDefs = (agent: AiAgent) => [
       properties: slotsOf(agent).reduce((acc: any, s) => ({ ...acc, [s.key]: { type: "string", description: s.label } }), {})
     }
   },
+  // only the tags the administrator chose, by name: the model cannot reach any other tag
+  ...(toolEnabled(agent.persona, "colocar_etiqueta") && toolTagsOf(agent.persona).length ? [{
+    name: "colocar_etiqueta",
+    description: "Coloca uma etiqueta no lead desta conversa. Use só quando a situação descrita pela etiqueta for verdadeira pelo que a pessoa disse.",
+    input_schema: { type: "object", properties: { etiqueta: { type: "string", enum: toolTagsOf(agent.persona).map(t => t.name) } }, required: ["etiqueta"] }
+  }] : []),
   ...functionTools(agent)
-].filter(t => t.name !== "simular_bolsa" || policyOf(agent.persona).simulateScholarship);
+].filter(t => (t.name !== "simular_bolsa" || policyOf(agent.persona).simulateScholarship)
+  && (!["buscar_curso", "listar_polos"].includes(t.name) || toolEnabled(agent.persona, t.name as any)));
 
 const like = (text: string) => (isPg() ? { [Op.iLike]: `%${text}%` } : { [Op.like]: `%${text}%` });
 
@@ -262,6 +273,17 @@ export const runTool = async (name: string, input: any, ctx: Ctx): Promise<any> 
   }
   // the commercial agent's tools answer from the academic data (no table prices); they come before the classic tools of the same name
   if (ctx.stage && ctx.stage.hooks.includes("commercial") && ctx.academic && (ACADEMIC_TOOLS as readonly string[]).includes(name)) return runAcademicTool(name, input, ctx.academic);
+  if (name === "colocar_etiqueta") {
+    const tag = toolTagsOf(ctx.agent.persona).find(t => t.name === String(input.etiqueta || ""));
+    if (!tag) return { erro: "Etiqueta não permitida." };
+    if (ctx.dryRun || !ctx.ticket) return { colocada: false, aviso: "Simulação: no teste a etiqueta não é colocada." };
+    const lead = await Lead.findOne({ where: { contactId: ctx.ticket.contactId }, attributes: ["id", "contactId"] });
+    if (!lead) return { colocada: false, aviso: "Esta conversa ainda não tem lead no CRM." };
+    if (!(await Tag.findByPk(tag.id, { attributes: ["id"] }))) return { colocada: false, aviso: "A etiqueta não existe mais." };
+    const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: tag.id }, defaults: { leadId: lead.id, tagId: tag.id } as any });
+    if (added) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "tag", tagId: tag.id });
+    return { colocada: true, etiqueta: tag.name };
+  }
   if (name === "buscar_curso") {
     const courses = await findCourses(String(input.nome || ""));
     if (!courses.length) return { encontrados: 0, aviso: "Nenhum curso com esse nome no catálogo." };

@@ -84,12 +84,17 @@ em funcionamento.
   contar só o que é da universidade escolhida. O que não tem universidade própria conta para a padrão.
 - Sem escolha, vale o grupo inteiro. O cache de cada tela é separado por universidade.
 
+## Campanhas por universidade
+
+- Em Envio em massa → Campanhas, com duas ou mais universidades ativas, aparece o filtro "Universidade" ao lado da busca (`universityFilters`, `frontend/src/hooks/useUniversities.js`, o mesmo carregamento do seletor das Estatísticas).
+- `GET /campaigns` devolve `institutionId` em toda campanha. A que nasceu antes das universidades (sem ID gravado) vem com a universidade do histórico (`withInstitution`, `CampaignServices/InstitutionOf.ts`), a mesma regra de duplicar a campanha.
+
 ## Próximas etapas
 
 - Configurações próprias por universidade (`InstitutionSettings`), caindo na configuração geral: Efí, número da tutoria, formulário.
 - Polos que servem várias universidades (`PoloInstitutions`).
 - Logo da universidade nos e-mails e no portal do aluno e do afiliado.
-- Filtro "Universidade" em Metas, Campanhas e Custos.
+- Filtro "Universidade" em Metas e Custos (o de Campanhas já existe, veja abaixo).
 
 ## Bot da SESTED (número oficial compartilhado com o comercial)
 

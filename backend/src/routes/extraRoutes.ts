@@ -290,6 +290,7 @@ r.post("/flows/:id/unpublish", isAuth, isManager, Flow.unpublish);
 r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
+r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);
@@ -297,6 +298,7 @@ r.get("/automation-triggers", isAuth, isManager, Trigger.index);
 r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
+r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);
@@ -356,6 +358,8 @@ r.get("/channels/instagram/authorize", isAuth, isManager, ChannelOAuth.authorize
 r.get("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.getApp);
 r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
+r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
+r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 
@@ -557,6 +561,11 @@ r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
   // memory: the numbers behind the "Memória do servidor" items (null when they could not be read); with the containers apart, the one that runs the browsers
   return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null) });
 });
+// "Comece aqui": the first steps of the managers, each one done when its data exist (only counts)
+r.get("/system/getting-started", isAuth, isManager, async (_req, res) => {
+  const { gettingStarted } = await import("../services/SystemServices/GettingStarted");
+  return res.json(await gettingStarted());
+});
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {
   const { affiliateLeads } = await import("../services/SystemServices/Readiness");
@@ -631,6 +640,10 @@ r.post("/payments/efi/webhook", isAuth, isSystemAdmin, Payment.registerWebhook);
 r.get("/payments/efi/wallets", isAuth, isSystemAdmin, Payment.listWallets);
 r.put("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.saveUserWallet);
 r.delete("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.clearUserWallet);
+// the polos' part of the enrollment fee: only the administration (the coordination edits its polos and could redirect the money)
+r.get("/payments/efi/polo-wallets", isAuth, isSystemAdmin, Payment.listPoloWallets);
+r.put("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.savePoloWallet);
+r.delete("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.clearPoloWallet);
 r.get("/me/efi", isAuth, Payment.myEfi);
 r.put("/me/efi", isAuth, Payment.saveMyEfi);
 r.delete("/me/efi", isAuth, Payment.clearMyEfi);
@@ -662,6 +675,8 @@ r.post("/leads/:id/payments", isAuth, canAccessLead, Payment.createForLead);
 r.get("/payments/:id", isAuth, canAccessPayment, Payment.show);
 r.post("/payments/:id/refresh", isAuth, canAccessPayment, Payment.refresh);
 r.post("/payments/:id/cancel", isAuth, canAccessPayment, Payment.cancel);
+// ESP-018: a paid fee given back to the student (recorded by the administration; the platform fee of it becomes a credit of the client)
+r.post("/payments/:id/refunded", isAuth, isAdmin, canAccessPayment, Payment.refunded);
 r.post("/payments/:id/send", isAuth, canAccessPayment, Payment.send);
 
 export default r;

@@ -45,17 +45,23 @@ export const aiError = (err: any, where: string, model?: string): AppError => {
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 // The call is repeated when the provider is busy (429 without balance problem, 5xx, network) and when it does not know a parameter.
-export const withRetry = async <T>(run: (compat: boolean) => Promise<T>): Promise<T> => {
+// the model refused the sampling chosen by the administrator (reasoning models accept only their own temperature): asked again without it
+export const refusesSampling = (err: any): boolean =>
+  err?.response?.status === 400 && /temperature/i.test(String(err?.response?.data?.error?.message || ""));
+
+export const withRetry = async <T>(run: (compat: boolean, plain: boolean) => Promise<T>): Promise<T> => {
   let compat = false;
+  let plain = false;
   let lastErr: any;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      return await run(compat);
+      return await run(compat, plain);
     } catch (err) {
       lastErr = err;
       const status = err?.response?.status;
       const message = String(err?.response?.data?.error?.message || "");
+      if (refusesSampling(err) && !plain) { plain = true; attempt -= 1; continue; }
       if (status === 400 && /max_completion_tokens|max_tokens|unsupported parameter/i.test(message) && !compat) { compat = true; continue; }
       const busy = (status === 429 && !/quota|billing|credit/i.test(message)) || (status && status >= 500) || ["ECONNRESET", "EAI_AGAIN"].includes(String(err?.code));
       if (!busy) throw err;

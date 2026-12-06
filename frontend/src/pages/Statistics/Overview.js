@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { brl, minutesText, num, useAnalytics, useUniversities } from "../../components/analytics/kit";
+import { brl, minutesText, num, useAnalytics } from "../../components/analytics/kit";
+import { useUniversities } from "../../hooks/useUniversities";
 import { useChartTheme } from "../../components/charts";
 import { ConsultantDrawer } from "../../components/analytics/ConsultantDetail";
 import { appTz } from "../../utils/appTime";

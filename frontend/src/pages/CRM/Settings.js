@@ -25,6 +25,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 import Funnels from "./Funnels";
 import FieldsAndLists from "./FieldsAndLists";
 import { useCompany } from "../../context/Company/CompanyContext";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   formHead: { fontSize: 12.5, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: theme.palette.text.secondary, marginTop: theme.spacing(1.5), paddingTop: theme.spacing(1), borderTop: `1px solid ${theme.palette.divider}` },
@@ -164,6 +165,75 @@ const SellerWallets = () => {
   );
 };
 
+// The polos' part of the enrollment fee: the Wallet ID of each polo's Efí account and its share (only the administration; the code comes back
+// masked). The consultant's share and the polo's together fit in 100%; the institution keeps the rest.
+const PoloWallets = () => {
+  const classes = useStyles();
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [typed, setTyped] = useState({});
+  const [pcts, setPcts] = useState({});
+  const [busy, setBusy] = useState(0);
+  const load = () => {
+    setFailed(false);
+    return api.get("/payments/efi/polo-wallets").then(({ data: d }) => setData(d)).catch((e) => {
+      // an API that is not updated yet does not know this list (404): the block stays hidden, with no error
+      if (e?.response?.status === 404) { setData({ hidden: true }); return; }
+      setFailed(true);
+      toastError(e);
+    });
+  };
+  useEffect(() => { load(); }, []);
+  if (data?.hidden) return null;
+  const box = { borderTop: "1px solid rgba(128,128,128,.25)", paddingTop: 16, display: "grid", gap: 10 };
+  const head = (
+    <div>
+      <Typography variant="subtitle1" style={{ fontWeight: 600 }}>Repasse ao polo</Typography>
+      <Typography className={classes.hint}>
+        O polo do lead recebe a parte dele da taxa de matrícula direto na conta Efí do polo. A parte do vendedor{data ? ` (${data.consultantPct}%)` : ""} somada à do polo não pode passar de 100%; a instituição fica com o restante. Polo sem Wallet ID: a parte dele fica com a instituição.
+      </Typography>
+    </div>
+  );
+  if (failed) return <div style={box}>{head}<Button variant="outlined" size="small" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></div>;
+  if (!data) return <div style={box}>{head}<BrandLoader size={24} /></div>;
+  const pctOf = (p) => (pcts[p.id] !== undefined ? pcts[p.id] : p.pct || "");
+  const ready = (p) => Number(pctOf(p)) >= 1 && (p.informed || (typed[p.id] || "").replace(/\s+/g, "").length >= 6);
+  const save = async (p) => {
+    setBusy(p.id);
+    try {
+      await api.put(`/payments/efi/polo-wallets/${p.id}`, { payeeCode: typed[p.id] || "", pct: pctOf(p) });
+      toast.success(`Repasse do polo ${p.name} salvo`);
+      setTyped((t) => ({ ...t, [p.id]: "" }));
+      setPcts((t) => { const n = { ...t }; delete n[p.id]; return n; });
+      await load();
+    } catch (e) { toastError(e); }
+    setBusy(0);
+  };
+  const remove = async (p) => {
+    setBusy(p.id);
+    try { await api.delete(`/payments/efi/polo-wallets/${p.id}`); toast.success(`Repasse do polo ${p.name} removido`); await load(); } catch (e) { toastError(e); }
+    setBusy(0);
+  };
+  return (
+    <div style={box}>
+      {head}
+      {data.polos.length === 0 && <Typography className={classes.hint}>Nenhum polo cadastrado.</Typography>}
+      {data.polos.map((p) => (
+        <div key={p.id} className={classes.row} style={{ borderTop: "1px solid rgba(128,128,128,.15)", paddingTop: 8 }}>
+          <div style={{ minWidth: 180, flex: "1 1 180px" }}>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>{p.name}{p.active ? "" : " (inativo)"}</div>
+            <div className={classes.hint}>{p.informed ? <>Wallet ID <b style={{ fontFamily: "monospace" }}>{p.masked}</b> · {p.pct}% da taxa</> : "sem repasse"}</div>
+          </div>
+          <TextField size="small" variant="outlined" label={p.informed ? "Novo Wallet ID (opcional)" : "Wallet ID do polo"} value={typed[p.id] || ""} onChange={(e) => { const value = e.target.value; setTyped((t) => ({ ...t, [p.id]: value })); }} style={{ width: 240, maxWidth: "100%" }} />
+          <TextField size="small" variant="outlined" type="number" label="Parte (%)" value={pctOf(p)} onChange={(e) => { const value = e.target.value; setPcts((t) => ({ ...t, [p.id]: value })); }} inputProps={{ min: 1, max: 99 }} style={{ width: 100 }} />
+          <Button variant="contained" color="primary" style={{ height: 40 }} disabled={busy === p.id || !ready(p)} onClick={() => save(p)}>Salvar</Button>
+          {p.informed && <Button color="secondary" style={{ height: 40 }} disabled={busy === p.id} onClick={() => remove(p)}>Remover</Button>}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 // Pagamentos (Efí): what connects the account first (environment, Client_Id and Client_Secret, one button that saves and tests);
 // how the boleto is charged and how the seller gets their part stay folded below. One save for the whole section.
 const EFI_KEYS = ["env", "clientId", "dueDays", "chargeDaysBefore", "moveStageId", "consultantPct", "maxCharge", "feeMode", "companyPayeeCode"];
@@ -179,7 +249,7 @@ export const EfiSettings = ({ stages }) => {
   const load = () => { setFailed(false); return api.get("/payments/efi/settings").then(({ data }) => { setSaved(data); setV(data); setSecret(data.clientSecret); }).catch((e) => { setFailed(true); toastError(e); }); };
   useEffect(() => { load(); }, []);
   if (failed) return <SetCard title="Não foi possível carregar os pagamentos"><Button variant="outlined" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></SetCard>;
-  if (!v) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!v) return <BrandLoader size={28} />;
   const dirty = secret !== saved.clientSecret || EFI_KEYS.some((k) => String(v[k] ?? "") !== String(saved[k] ?? ""));
   const connected = !!saved.clientId && !!saved.clientSecret;
   const set = (k) => (e) => { const value = e.target.value; setV((cur) => ({ ...cur, [k]: value })); };
@@ -240,8 +310,9 @@ export const EfiSettings = ({ stages }) => {
             <TextField size="small" variant="outlined" label="Wallet ID da empresa (opcional)" value={v.companyPayeeCode || ""} onChange={set("companyPayeeCode")} helperText="Evita que seja informado como o de um vendedor" />
           </Fields>
           <SaveBar dirty={dirty} busy={!!busy} onSave={() => save(false)} onDiscard={() => { setV(saved); setSecret(saved.clientSecret); }} />
-          <Typography className={classes.hint}>Sem o Wallet ID do vendedor, a taxa fica toda com a empresa e a comissão aparece “a repassar” em Comissões.</Typography>
+          <Typography className={classes.hint}>Sem o Wallet ID do vendedor, a parte dele fica com a empresa e a comissão aparece “a repassar” em Comissões. A parte de cada polo é definida em “Repasse ao polo”, abaixo.</Typography>
           <SellerWallets />
+          <PoloWallets />
         </Fold>
       </SetCard>
     </>
@@ -261,7 +332,7 @@ export const HoursAndAlerts = ({ s, save }) => {
   const [busy, setBusy] = useState(false);
   const reset = () => { if (s.businessHours) setHours(s.businessHours); if (s.slaMinutes !== undefined) setSla(String(s.slaMinutes)); };
   useEffect(reset, [s.businessHours, s.slaMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!hours) return <Typography className={classes.hint}>Carregando...</Typography>;
+  if (!hours) return <BrandLoader size={28} />;
   const dirty = JSON.stringify(hours) !== JSON.stringify(s.businessHours) || String(sla) !== String(s.slaMinutes ?? "");
 
   const setDay = (d, patch) => {
@@ -515,17 +586,21 @@ const ActiveToggle = ({ row: course, endpoint = "/courses", label = "curso" }) =
   };
   return (
     // fixed width so "Ativo" / "Inativo" never changes the column width (no layout shift)
-    <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: 2, width: 128 }}>
+    // a label: the word beside the switch toggles it too, and the keyboard reaches it
+    <label style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: 2, width: 128, cursor: busy ? "default" : "pointer" }}>
       <Switch size="small" color="primary" checked={on} disabled={busy} onChange={change} />
       <b style={{ fontSize: 12, width: 52, textAlign: "left", color: on ? "#15803d" : "#64748b" }}>{on ? "Ativo" : "Inativo"}</b>
-    </span>
+    </label>
   );
 };
 
-const CrmSettings = () => {
+// `only`: one part of the page, opened from the menu of Configurações (no tabs and no title: the menu already says which)
+const CrmSettings = ({ only }) => {
   const { company } = useCompany();
   const classes = useStyles();
-  const [tab, setTab] = useState(0);
+  const single = only !== undefined && only !== null;
+  const [tab, setTab] = useState(single ? Number(only) : 0);
+  useEffect(() => { if (single) setTab(Number(only)); }, [single, only]);
   const [options, setOptions] = useState({});
   const [institutions, setInstitutions] = useState([]);
   const [importOpen, setImportOpen] = useState(false);
@@ -547,12 +622,16 @@ const CrmSettings = () => {
 
   return (
     <MainContainer>
-      <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
-      <Paper variant="outlined" style={{ marginBottom: 8 }}>
-        <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
-          <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
-        </Tabs>
-      </Paper>
+      {!single && (
+        <>
+          <MainHeader><Title>Funil, cursos e propostas</Title></MainHeader>
+          <Paper variant="outlined" style={{ marginBottom: 8 }}>
+            <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto">
+              <Tab label="Etapas do funil" /><Tab label="Cursos" /><Tab label="Universidades" /><Tab label="Modelos de proposta" /><Tab label="Funis" /><Tab label="Campos e listas" />
+            </Tabs>
+          </Paper>
+        </>
+      )}
       <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
         {tab === 0 && (
           <CrudPage embedded title="Etapas" endpoint="/lead-stages" addLabel="Nova etapa" socketEvent="leadStage"
@@ -747,14 +826,14 @@ const CrmSettings = () => {
             rowActions={(r, load) => (
               <>
                 <Tooltip title={r.isDefault ? "O modelo padrão fica sempre ativo" : r.active === false ? "Ativar" : "Desativar"}>
-                  <span>
+                  <label style={{ display: "inline-flex" }}>
                     <Switch size="small" color="primary" checked={r.active !== false} disabled={!!r.isDefault}
                       inputProps={{ "aria-label": `${r.active === false ? "Ativar" : "Desativar"} o modelo ${r.name}` }}
                       onChange={async (e) => {
                         const on = e.target.checked;
                         try { await api.put(`/proposal-templates/${r.id}`, { active: on }); toast.success(on ? "Modelo ativado." : "Modelo desativado: não aparece nas propostas novas."); load(); } catch (err) { toastError(err); }
                       }} />
-                  </span>
+                  </label>
                 </Tooltip>
                 <Tooltip title="Duplicar">
                   <IconButton size="small" aria-label={`Duplicar o modelo ${r.name}`} onClick={async () => {

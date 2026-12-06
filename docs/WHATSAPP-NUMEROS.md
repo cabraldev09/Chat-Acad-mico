@@ -11,6 +11,10 @@
 
 ## Quem cria e quem vê as conexões
 - **A gestão** (`admin` e `coordenacao`) adiciona, edita e apaga conexões, incluindo o Instagram.
+- **Instagram pelo login:** pede `instagram_business_basic`, `instagram_business_manage_messages` e
+  `instagram_business_manage_comments`, e inscreve o webhook em mensagens, reações e `comments`. O app da Meta precisa ter essas
+  permissões aprovadas. O botão **Saúde** da conexão mostra se a permissão de comentários e o aviso de comentários estão ativos
+  (gatilhos de comentário em `IA-E-CONVERSAS.md`).
 - **Número próprio por QR Code (desde 25/11/2026):** consultor, tutor e relacionamento conectam o próprio WhatsApp em Conexões,
   no botão **"Conectar meu WhatsApp"** (`POST /whatsapp/mine`, `canConnectOwnQr`).
   - É um número por pessoa (`ERR_QR_ALREADY_HAS`) e respeita o limite de números QR do servidor (`WHATSAPP_MAX_QR`).

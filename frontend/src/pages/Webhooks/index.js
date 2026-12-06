@@ -35,6 +35,7 @@ import api from "../../services/api";
 import { getBackendUrl } from "../../config";
 import { publicApiBase } from "../../utils/publicApiBase";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   wrap: { display: "flex", flexDirection: "column", flex: 1, overflowY: "auto", overflowX: "hidden", gap: theme.spacing(2) },
@@ -150,7 +151,7 @@ const ApiTokens = () => {
           Não foi possível carregar os tokens. <Button size="small" onClick={load}>Tentar de novo</Button>
         </Typography>
       ) : tokens === null ? (
-        <Typography variant="body2" color="textSecondary" style={{ marginTop: 12 }}>Carregando…</Typography>
+        <BrandLoader size={28} />
       ) : !tokens.length ? (
         <Typography variant="body2" color="textSecondary" style={{ marginTop: 12 }}>Nenhum token criado.</Typography>
       ) : (

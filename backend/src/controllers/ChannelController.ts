@@ -106,3 +106,23 @@ export const safety = async (req: Request, res: Response): Promise<Response> => 
   if (!whatsapp) throw new AppError("ERR_NO_WAPP_FOUND", 404);
   return res.json(await getSafetyStatus(whatsapp));
 };
+
+// Instagram: the health card of the connection and the latest posts (to choose the post of a comment trigger)
+const instagramOf = async (id: string) => {
+  const whatsapp = await Whatsapp.findByPk(id);
+  if (!whatsapp || whatsapp.channel !== "instagram") throw new AppError("ERR_NO_WAPP_FOUND", 404);
+  return whatsapp;
+};
+export const instagramHealth = async (req: Request, res: Response): Promise<Response> => {
+  const { instagramHealth: health } = await import("../services/ChannelServices/InstagramComments");
+  return res.json(await health(await instagramOf(req.params.whatsappId)));
+};
+export const instagramMedia = async (req: Request, res: Response): Promise<Response> => {
+  const { recentMedia } = await import("../services/ChannelServices/InstagramComments");
+  try {
+    return res.json(await recentMedia(await instagramOf(req.params.whatsappId)));
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError("ERR_INSTAGRAM_MEDIA_UNAVAILABLE", 502);
+  }
+};

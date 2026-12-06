@@ -19,7 +19,7 @@ const css = `
 @media(max-width:600px){.sg-toc{columns:1}}
 `;
 
-const who = () => SITE.company || `a empresa responsável pelo ${SITE.name}`;
+const who = () => SITE.company || `a empresa responsável pela ${SITE.name}`;
 const contact = (subject) => (hasContact ? <a href={contactHref(subject)}>{SITE.email || "WhatsApp"}</a> : <span>o contato informado pelo seu administrador no sistema</span>);
 
 const Legal = ({ title, description, children }) => {
@@ -37,8 +37,8 @@ const Legal = ({ title, description, children }) => {
 };
 
 export const Privacy = () => (
-  <Legal title="Política de Privacidade" description="Como o Chat Acadêmico trata dados pessoais: o que coleta, para quê, com quem compartilha, por quanto tempo guarda e como você exerce seus direitos pela LGPD.">
-    <p>Esta política explica como o {SITE.name} trata dados pessoais. O {SITE.name} é um sistema de atendimento e CRM usado por instituições de ensino para conversar com pessoas interessadas em estudar e com alunos pelo WhatsApp, Instagram, Messenger e Telegram. Ele é oferecido por {who()}{SITE.cnpj ? ` (CNPJ ${SITE.cnpj})` : ""}.</p>
+  <Legal title="Política de Privacidade" description="Como a Plataforma Ingressa trata dados pessoais: o que coleta, para quê, com quem compartilha, por quanto tempo guarda e como você exerce seus direitos pela LGPD.">
+    <p>Esta política explica como a {SITE.name} trata dados pessoais. A {SITE.name} é um sistema de atendimento e CRM usado por instituições de ensino para conversar com pessoas interessadas em estudar e com alunos pelo WhatsApp, Instagram, Messenger e Telegram. Ele é oferecido por {who()}{SITE.cnpj ? ` (CNPJ ${SITE.cnpj})` : ""}.</p>
     <div className="sg-box">
       <b>Quem é quem.</b> Cada instituição que usa o sistema decide para que usa os dados das suas conversas e é a <b>controladora</b> desses dados (Lei nº 13.709/2018, LGPD). {who()} atua como <b>operadora</b>: trata os dados em nome da instituição, apenas para prestar o serviço. Sobre os dados de quem acessa o sistema (usuários) e de quem visita este site, {who()} é a controladora.
     </div>
@@ -72,7 +72,7 @@ export const Privacy = () => (
     <p>As bases legais usadas são, conforme o caso, a execução de procedimentos preliminares ou de contrato a pedido da pessoa (por exemplo, a matrícula), o consentimento, o legítimo interesse da instituição em atender quem a procurou, e o cumprimento de obrigação legal.</p>
 
     <h2>3. Dados recebidos das plataformas da Meta</h2>
-    <p>Quando uma instituição conecta o WhatsApp Business, o Instagram ou o Messenger, o {SITE.name} recebe da Meta, pelas APIs oficiais e com as permissões autorizadas pela própria instituição, as mensagens enviadas e recebidas naquele canal e os dados básicos do remetente (nome, identificador e foto de perfil, quando disponíveis). Usamos esses dados <b>somente</b> para:</p>
+    <p>Quando uma instituição conecta o WhatsApp Business, o Instagram ou o Messenger, a {SITE.name} recebe da Meta, pelas APIs oficiais e com as permissões autorizadas pela própria instituição, as mensagens enviadas e recebidas naquele canal e os dados básicos do remetente (nome, identificador e foto de perfil, quando disponíveis). Usamos esses dados <b>somente</b> para:</p>
     <ul>
       <li>mostrar as conversas à equipe da instituição e permitir que ela responda;</li>
       <li>enviar as respostas e mensagens que a instituição escolhe enviar, dentro das regras de uso e das janelas de atendimento da Meta;</li>
@@ -117,11 +117,11 @@ export const Privacy = () => (
 );
 
 export const Terms = () => (
-  <Legal title="Termos de Uso" description="Condições para usar o Chat Acadêmico: quem pode usar, responsabilidades da instituição, uso aceitável dos canais da Meta, assistente virtual, pagamento e encerramento.">
-    <p>Estes termos regulam o uso do {SITE.name}, sistema de atendimento e CRM oferecido por {who()}{SITE.cnpj ? ` (CNPJ ${SITE.cnpj})` : ""} a instituições de ensino. Ao criar uma conta ou usar o sistema, a instituição e as pessoas que ela autoriza concordam com estas condições.</p>
+  <Legal title="Termos de Uso" description="Condições para usar a Plataforma Ingressa: quem pode usar, responsabilidades da instituição, uso aceitável dos canais da Meta, assistente virtual, pagamento e encerramento.">
+    <p>Estes termos regulam o uso da {SITE.name}, sistema de atendimento e CRM oferecido por {who()}{SITE.cnpj ? ` (CNPJ ${SITE.cnpj})` : ""} a instituições de ensino. Ao criar uma conta ou usar o sistema, a instituição e as pessoas que ela autoriza concordam com estas condições.</p>
 
     <h2>1. O serviço</h2>
-    <p>O {SITE.name} reúne conversas de WhatsApp, Instagram, Messenger e Telegram, organiza o funil de matrículas, oferece uma assistente virtual configurável, campanhas, fluxos, relatórios e áreas de pós-matrícula. Os recursos podem mudar ao longo do tempo.</p>
+    <p>A {SITE.name} reúne conversas de WhatsApp, Instagram, Messenger e Telegram, organiza o funil de matrículas, oferece uma assistente virtual configurável, campanhas, fluxos, relatórios e áreas de pós-matrícula. Os recursos podem mudar ao longo do tempo.</p>
 
     <h2>2. Conta e acesso</h2>
     <ul>
@@ -162,8 +162,8 @@ export const Terms = () => (
 );
 
 export const DataDeletion = () => (
-  <Legal title="Exclusão de dados" description="Como pedir a exclusão dos seus dados pessoais tratados pelo Chat Acadêmico, inclusive os recebidos pelo WhatsApp, Instagram e Messenger.">
-    <p>Você pode pedir a exclusão dos dados pessoais que o {SITE.name} guarda sobre você, inclusive conversas e dados de perfil recebidos pelo WhatsApp, Instagram, Messenger ou Telegram.</p>
+  <Legal title="Exclusão de dados" description="Como pedir a exclusão dos seus dados pessoais tratados pela Plataforma Ingressa, inclusive os recebidos pelo WhatsApp, Instagram e Messenger.">
+    <p>Você pode pedir a exclusão dos dados pessoais que a {SITE.name} guarda sobre você, inclusive conversas e dados de perfil recebidos pelo WhatsApp, Instagram, Messenger ou Telegram.</p>
 
     <h2>Como pedir</h2>
     <ol style={{ margin: "10px 0 0", paddingLeft: 22, display: "grid", gap: 8, fontSize: 16.5, color: "#2b3a52" }}>
@@ -180,7 +180,7 @@ export const DataDeletion = () => (
     </ul>
 
     <h2>Quem usa o Facebook, o Instagram ou o WhatsApp</h2>
-    <p>Se você removeu o {SITE.name} das configurações do seu perfil na Meta, ou quer apagar os dados que recebemos por esses canais, o procedimento é o mesmo descrito acima. Os dados que a própria Meta guarda sobre você são geridos por ela, nas configurações da sua conta.</p>
+    <p>Se você removeu a {SITE.name} das configurações do seu perfil na Meta, ou quer apagar os dados que recebemos por esses canais, o procedimento é o mesmo descrito acima. Os dados que a própria Meta guarda sobre você são geridos por ela, nas configurações da sua conta.</p>
 
     <h2>Se você é da equipe de uma instituição</h2>
     <p>Peça ao administrador da sua instituição para excluir ou anonimizar o seu usuário. Ele consegue fazer isso no sistema.</p>

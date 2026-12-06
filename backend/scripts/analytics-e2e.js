@@ -1654,6 +1654,18 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         const adm = await http.post("/students", { rgm: rgmOf(stB), name: "Repetido" }, as(admin));
         assert(adm.status === 409 && /Já existe um aluno com este RGM/.test(adm.data.error), `N-2 administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
         assert(sql(`SELECT COUNT(*) FROM Students WHERE name='Sondagem'`) === "0", "N-2: a probe created a student");
+        // the tutor sees only the students it follows: a RGM or e-mail of any other student gets the same generic words
+        const mine = await http.post("/students", { rgm: `N2T${stA}`, name: "Aluno do Tutor N2", email: `n2t${stA}@exemplo.com` }, as(tutor));
+        assert(mine.status === 201, `N-2 tutor creates its student: ${mine.status} ${JSON.stringify(mine.data)}`);
+        for (const body of [{ rgm: rgmOf(stA), name: "Sondagem" }, { rgm: `N2Y${stB}`, name: "Sondagem", email: mailOf(stB) }, { rgm: ` ${rgmOf(stN)} `, name: "Sondagem" }]) {
+          const r = await http.post("/students", body, as(tutor));
+          assert(r.status === 403 && r.data.error === outside && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        const tOwn = await http.post("/students", { rgm: `N2T${stA}`, name: "Repetido" }, as(tutor));
+        assert(tOwn.status === 409 && /Já existe um aluno com este RGM/.test(tOwn.data.error), `N-2 tutor, its own student keeps the 409: ${tOwn.status} ${JSON.stringify(tOwn.data)}`);
+        const tPut = await http.put(`/students/${mine.data.id}`, { email: mailOf(stA) }, as(tutor));
+        assert(tPut.status === 403 && tPut.data.error === outside && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name IN ('Sondagem', 'Repetido')`) === "0", "N-2: a probe of the tutor created a student");
       }
 
       // ---- connections
@@ -1752,6 +1764,22 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the administration keeps the automatic entry of a tutor of another polo into the polo's tutoring
       const byAdmin = await enroll(admin, { poloId: Number(gA2), tutorId: idTB });
       assert(byAdmin.status === 200 && extra() === "2" && inQueueOf(gA2, idTB) === "1", `administration: ${byAdmin.status} ${JSON.stringify(byAdmin.data).slice(0, 200)}`);
+      // N-2: a RGM of a person of another polo (or of none) is refused to the coordination with generic words, never "Já existe um
+      // aluno"; one of its polos keeps the precise words; the administration is unchanged; no probe creates an enrollment or a student
+      const outRgm = nextRgm();
+      const inB = await enroll(admin, { rgm: outRgm, poloId: Number(gB), tutorId: idTB });
+      assert(inB.status === 200 && extra() === "3", `administration into B: ${inB.status} ${JSON.stringify(inB.data).slice(0, 200)}`);
+      sql(`INSERT INTO Students (rgm, name, poloId, createdAt, updatedAt) VALUES ('G36NOPOLO', 'Aluno Sem Polo G36', NULL, NOW(), NOW())`);
+      const studentsBefore = sql(`SELECT COUNT(*) FROM Students`);
+      for (const rgm of [outRgm, "G36NOPOLO"]) {
+        const r = await enroll(cG, { rgm, poloId: Number(gA), tutorId: idTA });
+        assert(r.status === 409 && r.data.error === "RGM indisponível: fale com a administração", `N-2 enroll ${rgm}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const own = await enroll(cG, { rgm: "G36S1", poloId: Number(gA), tutorId: idTA });
+      assert(own.status === 409 && own.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, its polo keeps the precise words: ${own.status} ${JSON.stringify(own.data)}`);
+      const adm = await enroll(admin, { rgm: outRgm, poloId: Number(gA) });
+      assert(adm.status === 409 && adm.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+      assert(extra() === "3" && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "N-2: a probe created an enrollment or a student");
     });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the
