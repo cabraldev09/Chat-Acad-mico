@@ -73,6 +73,8 @@ const isTutor = (req: Request): boolean => roleOf(req.user) === "tutor";
 // which data matched). A student it sees keeps the precise 409; the administration is unchanged. The tutor too (N-2, rest): a tutor sees
 // only the students it follows, so a RGM or e-mail of any other student gets the same generic words.
 export const OUTSIDE_STUDENT = "Fora dos seus polos: só a administração altera este aluno";
+// the tutor has no polos to speak of: its own words (Segurança, O-1)
+export const OTHER_TUTOR_STUDENT = "Aluno de outro responsável: fale com a administração.";
 // the polos whose students the person sees besides its own (null = sees every student: the administration)
 const visiblePolosOf = async (req: Request): Promise<number[] | null> => (isTutor(req) ? [] : polosOfCoordination(req));
 const assertNoHiddenStudent = async (req: Request, polos: number[] | null, match: { rgm?: string; email?: string | null }, exceptId?: number): Promise<void> => {
@@ -83,7 +85,7 @@ const assertNoHiddenStudent = async (req: Request, polos: number[] | null, match
   if (!or.length) return;
   const found = await Student.findAll({ where: { [Op.or]: or }, attributes: ["id", "poloId", "responsibleUserId"] });
   const hidden = found.some(x => x.id !== exceptId && x.responsibleUserId !== me(req) && !(x.poloId && polos.includes(Number(x.poloId))));
-  if (hidden) throw new AppError(OUTSIDE_STUDENT, 403);
+  if (hidden) throw new AppError(isTutor(req) ? OTHER_TUTOR_STUDENT : OUTSIDE_STUDENT, 403);
 };
 const emailOf = (v: unknown): string | null => (v ? String(v).trim().toLowerCase() : null);
 const frontBase = (): string => String(process.env.FRONTEND_URL || "").split(",")[0].trim().replace(/\/$/, "") || "http://localhost:3000";
