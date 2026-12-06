@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useContext } from "react";
 import { useHistory } from "react-router-dom";
 
 import Button from "@material-ui/core/Button";
@@ -27,6 +27,8 @@ import ButtonWithSpinner from "../ButtonWithSpinner";
 import toastError from "../../errors/toastError";
 import useQueues from "../../hooks/useQueues";
 import EnrollDialog from "../../pages/CRM/EnrollDialog";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { canEnrollLead } from "../../utils/access";
 
 const useStyles = makeStyles((theme) => ({
   maxWidth: {
@@ -55,6 +57,7 @@ const sameSide = (user, segment) => {
 };
 
 const TransferTicketModal = ({ modalOpen, onClose, ticketid, ticketSegment }) => {
+	const { user } = useContext(AuthContext) || {};
 	const history = useHistory();
 	const [options, setOptions] = useState([]);
 	const [queues, setQueues] = useState([]);
@@ -145,8 +148,8 @@ const TransferTicketModal = ({ modalOpen, onClose, ticketid, ticketSegment }) =>
 			toast.error(i18n.t("transferTicketModal.chooseDestination"));
 			return;
 		}
-		// the tutoring takes students: a lead that is not enrolled yet is asked first
-		if (!enrollAsk && department === "role:tutoria") {
+		// the tutoring takes students: a lead that is not enrolled yet is asked first (only who may confirm an enrollment: the others would get 403)
+		if (!enrollAsk && department === "role:tutoria" && canEnrollLead(user)) {
 			try {
 				const { data: cop } = await api.get(`/tickets/${ticketid}/copilot`);
 				if (cop && cop.leadId) {
