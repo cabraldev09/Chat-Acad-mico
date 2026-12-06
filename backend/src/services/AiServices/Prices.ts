@@ -23,7 +23,21 @@ export const DEFAULT_PRICES: Record<string, { in: number; out: number }> = {
   // Anthropic
   "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "claude-sonnet-5-5": { in: 2, out: 10 },
-  "claude-opus-5-5": { in: 4, out: 20 }
+  "claude-opus-5-5": { in: 4, out: 20 },
+  // Google Gemini (prompts up to 200 thousand tokens; the thinking is charged as output)
+  "gemini-2.5-flash-lite": { in: 0.1, out: 0.4 },
+  "gemini-2.5-flash": { in: 0.3, out: 2.5 },
+  "gemini-2.5-pro": { in: 1.25, out: 10 }
+};
+
+// what the provider charges for the cached part of the prompt, as a share of the normal input price: Claude reads at 10% and writes at
+// 125%; GPT reads at 50%; Gemini reads the implicit cache at 25% (the most it charges for the 2.5 models). The same in the cost of the
+// day (Usage.ts) and in the panel of the agent.
+export const cacheFactorsOf = (model: string): [number, number] => {
+  const m = String(model || "").toLowerCase();
+  if (m.startsWith("claude")) return [0.1, 1.25];
+  if (m.startsWith("gemini") || m.startsWith("models/gemini")) return [0.25, 1];
+  return [0.5, 1];
 };
 
 // "gpt-4o-mini-2024-07-18" is priced as "gpt-4o-mini": the longest known name the model starts with

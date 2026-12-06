@@ -41,7 +41,20 @@ export const MODEL_CHOICES = {
     { id: "gpt-5-mini", name: "GPT-5 mini", tier: "Equilibrado", price: [0.25, 2], hint: "Raciocina antes de responder; pode ignorar a temperatura." },
     { id: "gpt-4.1", name: "GPT-4.1", tier: "Avançado", price: [2, 8], hint: "Mais capaz, e mais caro." },
   ],
+  gemini: [
+    { id: "gemini-2.5-flash-lite", name: "Gemini 2.5 Flash-Lite", tier: "Econômico", price: [0.1, 0.4], hint: "O mais barato do Google. Bom para conversas simples." },
+    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", tier: "Equilibrado", price: [0.3, 2.5], hint: "Rápido e segue bem as instruções." },
+    { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", tier: "Avançado", price: [1.25, 10], hint: "O mais capaz do Google, e o mais caro." },
+  ],
 };
+
+// the providers in the list: Gemini only when its key is saved in Agentes de IA, Chaves (or the agent already uses it)
+const PROVIDERS = [
+  { id: "anthropic", name: "Anthropic (Claude)" },
+  { id: "openai", name: "OpenAI (GPT)" },
+  { id: "gemini", name: "Google (Gemini)" },
+];
+export const providerOptions = (keys, current) => PROVIDERS.filter((o) => o.id !== "gemini" || !!(keys && keys.gemini) || current === "gemini");
 const TIER_COLOR = { "Econômico": "#15803d", Equilibrado: "#0369a1", "Avançado": "#b45309" };
 const AVATAR_COLORS = ["#0b4279", "#0693e3", "#0f766e", "#16a34a", "#d97706", "#7c3aed", "#db2777", "#475569"];
 
@@ -217,6 +230,7 @@ const AgentStudio = () => {
   const [connections, setConnections] = useState([]);
   const [institutions, setInstitutions] = useState([]);
   const [tags, setTags] = useState([]);
+  const [providerKeys, setProviderKeys] = useState(null);
 
   const load = useCallback(() => {
     if (isNew) return;
@@ -235,6 +249,7 @@ const AgentStudio = () => {
 
   useEffect(() => {
     api.get("/queue").then(({ data }) => setQueues(Array.isArray(data) ? data : [])).catch(() => undefined);
+    api.get("/ai-agents/providers").then(({ data }) => setProviderKeys(data || null)).catch(() => undefined);
     api.get("/whatsapp").then(({ data }) => setConnections(Array.isArray(data) ? data : [])).catch(() => undefined);
     api.get("/tags").then(({ data }) => setTags(Array.isArray(data) ? data : (data && data.tags) || [])).catch(() => undefined);
     api.get("/institutions").then(({ data }) => {
@@ -344,7 +359,7 @@ const AgentStudio = () => {
               <span className={classes.avatar} style={{ background: color }} aria-hidden="true">{initialsOf(p.assistantName || v.name)}</span>
               <div style={{ minWidth: 0, maxWidth: "100%" }}>
                 <div className={classes.name} title={v.name}>{v.name.trim() || "Novo agente de IA"}</div>
-                <div className={classes.sub}>{v.provider === "openai" ? "OpenAI" : "Claude"} · {v.model || "sem modelo"}</div>
+                <div className={classes.sub}>{v.provider === "openai" ? "OpenAI" : v.provider === "gemini" ? "Gemini" : "Claude"} · {v.model || "sem modelo"}</div>
                 <span className={classes.status} style={v.active ? { color: "#15803d", background: "rgba(22,163,74,.12)" } : { color: "#64748b", background: "rgba(100,116,139,.14)" }}>{v.active ? "Ligado" : "Desligado"}{dirty ? " · não salvo" : ""}</span>
               </div>
             </div>
@@ -582,8 +597,7 @@ const AgentStudio = () => {
                       <>
                         <TextField select variant="outlined" margin="dense" label="Provedor" style={{ minWidth: 240 }} disabled={!canSetKey && !!(agent && agent.apiKey)} helperText={!canSetKey && agent && agent.apiKey ? "Este agente usa a chave própria do administrador: só ele troca o provedor." : undefined}
                           value={v.provider} onChange={(e) => { const prov = e.target.value; setDirty(true); setV((cur) => ({ ...cur, provider: prov, model: MODEL_CHOICES[prov][0].id })); }}>
-                          <MenuItem value="anthropic">Anthropic (Claude)</MenuItem>
-                          <MenuItem value="openai">OpenAI (GPT)</MenuItem>
+                          {providerOptions(providerKeys, v.provider).map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
                         </TextField>
                         <div className={classes.models} role="radiogroup" aria-label="Modelo" style={{ marginTop: 8 }}>
                           {choices.map((m) => (

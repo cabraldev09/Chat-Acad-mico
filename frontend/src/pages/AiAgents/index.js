@@ -140,7 +140,7 @@ const AiAgents = () => {
                   <span className={`${classes.icon} ${a.active ? "" : classes.iconOff}`}><Icon size={22} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className={classes.name} title={a.name}>{a.name}</div>
-                    <div className={classes.hint}>{a.provider === "openai" ? "GPT" : "Claude"} · {a.model}</div>
+                    <div className={classes.hint}>{a.provider === "openai" ? "GPT" : a.provider === "gemini" ? "Gemini" : "Claude"} · {a.model}</div>
                   </div>
                   <Tooltip title={a.active ? "Desligar o agente" : "Ligar o agente"}><label style={{ display: "inline-flex", margin: 0 }}><Switch size="small" color="primary" checked={!!a.active} onChange={() => toggle(a)} inputProps={{ "aria-label": a.active ? "Desligar o agente" : "Ligar o agente" }} /></label></Tooltip>
                 </div>
