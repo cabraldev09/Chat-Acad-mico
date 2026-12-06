@@ -31,6 +31,15 @@ A pré-visualização vale por cima da chave da empresa. Os outros perfis a igno
 **Quando a mudança chega.** Não é instantâneo para quem está com o sistema aberto: `GET /company/public` responde com `Cache-Control: public, max-age=60` e o navegador guarda a empresa no `localStorage` (para mostrar a marca na hora).
 Por isso ligar ou desligar uma chave vale **depois de recarregar a tela e em até cerca de 1 minuto**. Na dúvida (sem o campo, erro de rede) a tela de sempre aparece.
 
+## Menu lateral novo (T01, PR 2, chave `ui_v2_menu`)
+O menu de sempre já tinha grupos; o novo arruma o que faltava (roteiro `Shared/analise/especificacoes/telas/T01-menu-e-navegacao.md`):
+- **Busca rápida de tela:** botão no alto do menu e atalho Ctrl+K (Cmd+K no Mac). Digitar filtra (sem acento, por nome, grupo e palavras do item), setas escolhem, Enter abre, Esc fecha.
+  Só acha o que o menu mostra para a pessoa; o 403 da rota continua valendo. Com o menu recolhido vira um botão de ícone; no celular o alvo tem 44 px.
+- **Grupos:** Atendimento, CRM, Cursos e alunos, Tutoria, Automação e IA (agora com Agendamentos e Campanhas), **Análises** (Estatísticas, Meu desempenho ou Minha tutoria) e **Administração** (Configurações). Grupo sem item não aparece.
+- **Nada muda:** os itens de cada perfil, os nomes, as rotas e os contadores são os de sempre. Quem decide é `frontend/src/layout/menuModel.js` (dados); `MenuV2.js` e `MenuSearch.js` só desenham.
+  `src/__tests__/menu-v2.test.js` compara, para 7 perfis, os itens do menu novo com os do menu de sempre. Com a chave desligada, o menu é o de sempre.
+- CRM, propostas e as análises curricular e acadêmica ficam intactos (só o item é o mesmo, no mesmo lugar).
+
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
 - Espaço em grade de 8 px (`--sp-1` 4, `--sp-2` 8, `--sp-3` 16, `--sp-4` 24, `--sp-5` 32); alvo de toque `--touch-min` 44 px; altura de campo e botão `--ctl-h` 40 px.
