@@ -23,7 +23,7 @@ export const PAGE_KINDS = [
 ];
 export const NETWORKS = [
   { value: "instagram", label: "Instagram", short: "Instagram", account: "Conta do Instagram", none: "Nenhuma conta do Instagram disponível. A administração conecta em Conexões.", open: "Abrir no Instagram", comments: true },
-  { value: "facebook", label: "Página do Facebook", short: "Facebook", account: "Página do Facebook", none: "Nenhuma Página do Facebook disponível. A administração conecta em Conexões > Conectar Página do Facebook.", open: "Abrir no Facebook", comments: false },
+  { value: "facebook", label: "Página do Facebook", short: "Facebook", account: "Página do Facebook", none: "Nenhuma Página do Facebook disponível. A administração conecta em Conexões > Conectar Página do Facebook.", open: "Abrir no Facebook", comments: true },
 ];
 export const networkOf = (n) => NETWORKS.find((x) => x.value === n) || NETWORKS[0];
 const KINDS_OF = { instagram: KINDS, facebook: PAGE_KINDS };

@@ -114,7 +114,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
     poloId: form.poloId || null,
     scheduledAt: fromLocalParts(when.day, when.time),
     options: form.options || {},
-    automation: story || !net.comments ? null : automationPayload(form.automation),
+    automation: story || !net.comments || (network === "facebook" && form.kind === "video") ? null : automationPayload(form.automation),
     status,
   });
 
@@ -205,7 +205,8 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
               <TextField type="date" variant="outlined" size="small" id="post-day" label="Dia" InputLabelProps={{ shrink: true }} value={when.day} onChange={(e) => { const day = e.target.value; setWhen((w) => ({ ...w, day })); }} />
               <TextField type="time" variant="outlined" size="small" id="post-time" label="Hora" InputLabelProps={{ shrink: true }} value={when.time} onChange={(e) => { const time = e.target.value; setWhen((w) => ({ ...w, time })); }} />
             </div>
-            {net.comments && <PostAutomation open={open} kind={form.kind} value={form.automation || null} onChange={(automation) => set({ automation })} />}
+            {net.comments && !(network === "facebook" && form.kind === "video") && <PostAutomation open={open} kind={form.kind} value={form.automation || null} onChange={(automation) => set({ automation })} />}
+            {network === "facebook" && form.kind !== "video" && form.automation ? <div className={classes.hint}>Na Página, a resposta privada vai pelo Messenger e só funciona com os comentários da Página ligados pela administração.</div> : null}
             {(overview.polos || []).length > 0 && (
               <TextField select variant="outlined" size="small" id="post-polo" label="Polo" value={form.poloId || ""} onChange={(e) => set({ poloId: e.target.value })} helperText="Quem coordena o polo também vê e edita esta publicação.">
                 <MenuItem value="">{overview.isAdmin ? "Sem polo (só a administração)" : "Sem polo (só você e a administração)"}</MenuItem>

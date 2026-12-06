@@ -81,6 +81,13 @@ describe("publicações: regras da Página do Facebook", () => {
     expect(check({ kind: "story", media: [img()] })).toBe("ERR_POST_KIND");
     expect(postProblem(normalizePost({ network: "instagram", kind: "text", caption: "Oi" }), { schedule: false, now })).toBe("ERR_POST_KIND");
   });
+  it("automação de comentários: vale para texto e fotos da Página, não para o vídeo", () => {
+    const a = normalizeAutomation({ enabled: true, publicReplies: "Oi" });
+    expect(automationProblem(a, "text", "facebook")).toBeNull();
+    expect(automationProblem(a, "image", "facebook")).toBeNull();
+    expect(automationProblem(a, "video", "facebook")).toBe("ERR_POST_AUTOMATION_FB_VIDEO");
+    expect(automationProblem(a, "video", "tiktok")).toBe("ERR_POST_AUTOMATION_NETWORK");
+  });
   it("hashtags só contam no Instagram; opções de outra rede são descartadas", () => {
     const caption = Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(" ");
     expect(check({ kind: "text", caption })).toBeNull();

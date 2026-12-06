@@ -16,6 +16,7 @@ import {
   saveFacebookApp
 } from "../helpers/FacebookApp";
 import { connectFacebookPages, facebookAuthorizeUrl, fbReason } from "../services/ChannelServices/FacebookPages";
+import { FB_COMMENTS_ENABLED, facebookCommentsEnabled } from "../services/ChannelServices/FacebookComments";
 import { frontBase } from "../services/MailServices/Notify";
 import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
@@ -36,6 +37,8 @@ const appView = async () => {
     appSecret: maskSecret(app.appSecret) || "",
     configured: isFacebookAppReady(app),
     loginEnabled: await facebookLoginEnabled(),
+    // the comments of the Page become Messenger conversations (asks pages_read_engagement, pages_manage_engagement and the "feed" field)
+    commentsEnabled: await facebookCommentsEnabled(),
     redirectUri: facebookRedirectUri(),
     webhookUrl: appWebhookUrl(),
     verifyToken: meta.verifyToken,
@@ -48,13 +51,14 @@ const appView = async () => {
 export const getApp = async (_req: Request, res: Response): Promise<Response> => res.json(await appView());
 
 export const putApp = async (req: Request, res: Response): Promise<Response> => {
-  const { appId, appSecret, loginEnabled } = req.body || {};
+  const { appId, appSecret, loginEnabled, commentsEnabled } = req.body || {};
   if (appId !== undefined && appId !== "" && !/^\d{6,25}$/.test(String(appId).trim())) throw new AppError("ERR_FACEBOOK_APP_ID", 400);
   await saveFacebookApp({
     appId: appId === undefined ? undefined : String(appId),
     appSecret: typeof appSecret === "string" && !isMasked(appSecret) ? appSecret : undefined
   });
   if (loginEnabled !== undefined) await setSetting(FB_LOGIN_ENABLED, loginEnabled === true || loginEnabled === "true" ? "true" : "false");
+  if (commentsEnabled !== undefined) await setSetting(FB_COMMENTS_ENABLED, commentsEnabled === true || commentsEnabled === "true" ? "true" : "false");
   return res.json(await appView());
 };
 

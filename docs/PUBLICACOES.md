@@ -103,7 +103,27 @@ a conta daquela rede.
   "Falhou" pedindo para conferir na Página, sem tentar sozinho. Vídeo com erro de processamento no Facebook é enviado de novo (o que deu
   erro não aparece). Erros: acesso vencido (190) e permissão (10, 200, 3) não tentam de novo; limite de chamadas (4, 17, 32, 613) adia
   1 hora sem contar tentativa; bloqueio (368) não tenta de novo.
-- **A automação de comentários** do editor ainda é só do Instagram (`ERR_POST_AUTOMATION_NETWORK` nas outras redes).
+- **A automação de comentários** do editor vale para texto e fotos da Página (cria o gatilho "Comentário na Página" com o id do post);
+  não vale para o vídeo da Página (`ERR_POST_AUTOMATION_FB_VIDEO`), porque o Facebook devolve o id do vídeo, não o do post que os
+  comentários trazem.
+
+## Comentário na Página vira conversa no Messenger (desligado por padrão)
+- **Chave:** `facebook_comments_enabled` (padrão `false`), em Conexões > Conectar Página do Facebook (só a administração). Ligada, o login
+  pede também `pages_read_engagement` e `pages_manage_engagement` e inscreve a Página no campo **feed** do webhook; cada Página usa
+  **Entrar de novo**. Desligada, os comentários que chegarem são ignorados.
+- **Gatilho:** "Comentário na Página" (evento `facebook.comment`, em Chatbot e fluxos > Gatilhos), com o mesmo modelo do Instagram:
+  Página, id do post (opcional), palavras (inteiras, sem diferença de acento e maiúscula), resposta pública com até 10 variações (uma é
+  sorteada), mensagem privada e o fluxo que começa quando a pessoa responde. Vence o mais específico (post, depois palavras, depois o mais
+  antigo).
+- **Como funciona** (`services/ChannelServices/FacebookComments.ts`): o webhook `feed` da Página (`item=comment`, `verb=add`) chega em
+  `channels/meta.ts`; comentário da própria Página, edição, remoção e reação são ignorados. Resposta pública:
+  `POST /{comment-id}/comments`. Resposta privada: Send API `POST /me/messages` com `recipient.comment_id` (o Facebook aceita **uma** por
+  comentário, em até 7 dias). A resposta da Meta traz o id da pessoa no Messenger (`recipient_id`): quando ela responde, o fluxo do gatilho
+  começa naquela conversa, uma vez (`runCommentFlow`).
+- **Uma resposta só por comentário:** a linha em `InstagramCommentActions` (a mesma tabela do Instagram, `commentId` único) é a trava; o
+  mesmo comentário entregue duas vezes não é respondido de novo. As execuções aparecem no botão **Execuções** do gatilho.
+- **Caixa de comentários:** esta versão não tem a caixa de comentários na tela de atendimento (nem para o Instagram). Os comentários da
+  Página ficam só no gatilho e nas execuções.
 
 ## O que o dono precisa pedir à Meta
 1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
@@ -117,6 +137,8 @@ a conta daquela rede.
 5. **Publicar na Página:** pedir também `pages_manage_posts` e `pages_read_engagement` (e `pages_manage_engagement` para o primeiro
    comentário). Quem entra precisa ter a tarefa **Criar conteúdo** (CREATE_CONTENT) na Página. A doc antiga cita `publish_video` para
    vídeo: hoje a Meta cobre vídeo da Página com `pages_manage_posts`; **conferir** na revisão do app se ela pedir.
+6. **Comentários da Página:** pedir `pages_read_engagement` e `pages_manage_engagement` (além de `pages_messaging` do login), assinar o
+   campo **feed** do objeto Page no webhook do app e, depois da aprovação, ligar os comentários e usar Entrar de novo em cada Página.
 
 ## Banco
 Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`instagram` ou `facebook`), `whatsappId` (a conexão), `kind`,

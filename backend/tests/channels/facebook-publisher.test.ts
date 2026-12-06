@@ -40,7 +40,10 @@ vi.mock("../../src/services/NotificationServices/Notify", () => ({ notify: (...a
 const PERMS = ["pages_show_list", "pages_messaging", "pages_manage_metadata", "pages_manage_posts", "pages_read_engagement"];
 const pages: Record<number, any> = {};
 vi.mock("../../src/models/Whatsapp", () => ({ default: { findByPk: vi.fn(async (id: number) => pages[id] || null) } }));
-vi.mock("../../src/models/AutomationTrigger", () => ({ default: { create: vi.fn() } }));
+const triggers: any[] = [];
+vi.mock("../../src/models/AutomationTrigger", () => ({
+  default: { create: vi.fn(async (v: any) => { const t = { id: 100 + triggers.length, ...v, destroy: vi.fn() }; triggers.push(t); return t; }) }
+}));
 vi.mock("../../src/models/SocialPost", () => ({
   default: {
     findAll: vi.fn(async ({ where, limit }: any) => rows.filter(r => matches(r, where)).slice(0, limit || 100)),
@@ -90,6 +93,7 @@ const happy = (over: Record<string, any> = {}) => {
 const only = (method: string, path: string) => calls.filter(c => c.method === method && c.url.endsWith(path));
 
 beforeEach(() => {
+  triggers.length = 0;
   rows.length = 0;
   calls.length = 0;
   notify.mockClear();
@@ -264,5 +268,17 @@ describe("publicação na Página do Facebook: falhas e nunca publicar duas veze
     await run();
     expect(p).toMatchObject({ status: "published", firstCommentStatus: "failed" });
     expect(p.error).toMatch(/primeiro comentário/);
+  });
+});
+
+describe("publicação na Página do Facebook: automação de comentários do post", () => {
+  it("quando o post sai, cria o gatilho de comentário da Página com o id do post (uma vez)", async () => {
+    const p = post({ automation: JSON.stringify({ keywords: "bolsa", publicReplies: "Oi", dmText: "Te chamei", flowId: 4 }), triggerId: null });
+    await run();
+    expect(p.status).toBe("published");
+    expect(triggers).toHaveLength(1);
+    expect(triggers[0]).toMatchObject({ event: "facebook.comment", flowId: 4, active: true });
+    expect(JSON.parse(triggers[0].config)).toMatchObject({ whatsappId: 8, mediaId: "901_555", keywords: "bolsa", dmText: "Te chamei" });
+    expect(p.triggerId).toBe(triggers[0].id);
   });
 });

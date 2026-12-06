@@ -353,6 +353,14 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
       await handleInstagramComment(whatsapp, change.value);
     }
   }
+  // a comment on a post of the Page: the trigger "Comentário na Página do Facebook" answers it (services/ChannelServices/FacebookComments.ts)
+  if (type === "messenger") {
+    for (const change of entry.changes || []) {
+      if (change?.field !== "feed" || !change.value) continue;
+      const { handleFacebookFeed } = await import("../services/ChannelServices/FacebookComments");
+      await handleFacebookFeed(whatsapp, String(entry.id || ""), change.value);
+    }
+  }
   for (const event of entry.messaging || []) {
     if (event.reaction?.mid) {
       const r = event.reaction;

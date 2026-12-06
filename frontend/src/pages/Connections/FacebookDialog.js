@@ -98,6 +98,13 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
     setBusy(false);
   };
 
+  const toggleComments = async (value) => {
+    const ok = await confirmDialog(value
+      ? { title: "Ligar os comentários da Página?", message: "Os gatilhos de Comentário na Página passam a responder. O login passa a pedir pages_read_engagement e pages_manage_engagement e a Página manda os comentários (campo feed): cada Página precisa usar Entrar de novo. Só ligue depois que a Meta aprovar essas permissões.", confirmText: "Ligar" }
+      : { title: "Desligar os comentários da Página?", message: "Os gatilhos de Comentário na Página param de responder.", confirmText: "Desligar" });
+    if (ok) saveApp({ commentsEnabled: value });
+  };
+
   const toggleLogin = async (value) => {
     const ok = await confirmDialog(value
       ? { title: "Ligar o login do Facebook?", message: "Só ligue depois que a Meta aprovar as permissões das Páginas. Antes disso, só quem tem função no app consegue entrar.", confirmText: "Ligar" }
@@ -130,6 +137,10 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
             <FormControlLabel
               control={<Switch color="primary" checked={!!app.loginEnabled} onChange={(e) => toggleLogin(e.target.checked)} disabled={busy || !app.configured} />}
               label="Login do Facebook ligado"
+            />
+            <FormControlLabel
+              control={<Switch color="primary" checked={!!app.commentsEnabled} onChange={(e) => toggleComments(e.target.checked)} disabled={busy || !app.configured} />}
+              label="Comentários da Página viram conversa no Messenger"
             />
             <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
               {STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}

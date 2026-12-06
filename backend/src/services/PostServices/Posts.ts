@@ -160,10 +160,12 @@ export const normalizeAutomation = (raw: any): PostAutomation | null => {
 };
 
 // it must answer in public, in private or both; a story receives no comments; the networks without the comment trigger do not take it
-export const AUTOMATION_NETWORKS = ["instagram"];
+// (the video of a Page comes back as a video id, not the id of the post its comments carry: no automation for it)
+export const AUTOMATION_NETWORKS = ["instagram", "facebook"];
 export const automationProblem = (a: PostAutomation | null, kind: string, network = "instagram"): string | null => {
   if (!a) return null;
   if (!AUTOMATION_NETWORKS.includes(network)) return "ERR_POST_AUTOMATION_NETWORK";
+  if (network === "facebook" && kind === "video") return "ERR_POST_AUTOMATION_FB_VIDEO";
   if (kind === "story") return "ERR_POST_AUTOMATION_STORY";
   return commentTriggerProblem(a);
 };

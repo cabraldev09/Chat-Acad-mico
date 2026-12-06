@@ -140,10 +140,11 @@ export const handleInstagramComment = async (whatsapp: Whatsapp, value: any): Pr
   await trigger.update({ runCount: trigger.runCount + 1, lastRunAt: new Date() });
 };
 
-// The person answered the private message of a comment: the flow of that trigger starts in this conversation (once).
+// The person answered the private message of a comment (Instagram, or a Facebook Page by the Messenger, FacebookComments.ts): the flow of
+// that trigger starts in this conversation (once).
 export const runCommentFlow = async (ticket: Ticket): Promise<boolean> => {
   const number = String((ticket as any).contact?.number || "");
-  if (!number.startsWith("ig_")) return false;
+  if (!number.startsWith("ig_") && !number.startsWith("fb_")) return false;
   const pending = await InstagramCommentAction.findOne({
     where: { whatsappId: ticket.whatsappId, fromId: number.slice(3), dmStatus: "sent", flowId: { [Op.ne]: null }, flowStartedAt: null, createdAt: { [Op.gt]: new Date(Date.now() - DM_WINDOW_MS) } } as any,
     order: [["createdAt", "DESC"]]
