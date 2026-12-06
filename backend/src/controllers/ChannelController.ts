@@ -126,3 +126,17 @@ export const instagramMedia = async (req: Request, res: Response): Promise<Respo
     throw new AppError("ERR_INSTAGRAM_MEDIA_UNAVAILABLE", 502);
   }
 };
+
+// Instagram: the moderation of the comments of the connection (off by default). Stored in the connection's config, next to its keys.
+export const instagramModeration = async (req: Request, res: Response): Promise<Response> => {
+  const { moderationOf } = await import("../services/ChannelServices/InstagramModeration");
+  return res.json(moderationOf(getConfig(await instagramOf(req.params.whatsappId))));
+};
+export const saveInstagramModeration = async (req: Request, res: Response): Promise<Response> => {
+  const { cleanModeration } = await import("../services/ChannelServices/InstagramModeration");
+  const { saveConfig } = await import("../services/ChannelServices/CloudToken");
+  const whatsapp = await instagramOf(req.params.whatsappId);
+  const rule = cleanModeration(req.body);
+  await saveConfig(whatsapp, { commentModeration: rule });
+  return res.json(rule);
+};

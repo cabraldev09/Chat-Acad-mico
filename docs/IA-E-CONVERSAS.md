@@ -229,6 +229,13 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
   conversa guarda em todos os canais. Três lugares usam: o bloco de fluxo **Mensagem com botões de link** (variáveis no texto e no
   endereço; um endereço que ficar inválido é deixado de fora), o gatilho de comentário e o item **Botões de link** do "+" da conversa
   (`POST /messages/:ticketId/links`, mesma permissão de enviar mensagem). Nenhuma permissão nova da Meta.
+* **Moderação dos comentários** (Conexões, botão **Moderação** da conexão Instagram; só a gestão, `GET/PUT
+  /channels/:whatsappId/instagram/moderation`): **desligada por padrão**, uma regra por conexão. Ligada, oculta no post
+  (`POST /{comment-id}?hide=true`) o comentário com telefone, CPF (com dígito conferido), e-mail ou palavra da lista (palavra inteira,
+  sem diferença de acento). Quem comentou ainda vê o próprio comentário. A gestão que alcança a conexão recebe um aviso no sino com o
+  motivo ("um telefone", "um CPF"...), **sem copiar o comentário nem o dado**; se a Meta recusar, o aviso pede para conferir a
+  permissão. Todo comentário que o webhook traz fica em `InstagramComments` (chave única `commentId`): um webhook repetido não é
+  ocultado nem avisado de novo, e o gatilho de comentário continua respondendo normalmente. `services/ChannelServices/InstagramModeration.ts`.
 * **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
   e última atividade, com o que fazer em cada item.
 * Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).

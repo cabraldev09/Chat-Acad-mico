@@ -99,6 +99,15 @@ export const handleInstagramComment = async (whatsapp: Whatsapp, value: any): Pr
   if (!commentId || !fromId) return;
   if (fromId === String(config.igUserId || "") || (username && username === String(config.username || ""))) return;
 
+  // every comment is kept (the "Comentários" of the connection) and the moderation of the connection hides the ones with personal data;
+  // a failure here never stops the trigger
+  try {
+    const { recordComment } = await import("./InstagramModeration");
+    await recordComment(whatsapp, { commentId, mediaId, fromId, username, text });
+  } catch (err) {
+    logger.warn(`Instagram comment ${commentId}: not kept (${(err as any)?.message || err})`);
+  }
+
   const triggers = await AutomationTrigger.findAll({ where: { event: COMMENT_EVENT, active: true } as any, order: [["id", "ASC"]] });
   const trigger = pickCommentTrigger(triggers, { whatsappId: whatsapp.id, mediaId, text });
   if (!trigger) return;

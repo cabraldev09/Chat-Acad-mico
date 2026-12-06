@@ -360,6 +360,9 @@ r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
 r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
 r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);
+// the moderation of the comments of an Instagram connection (hide the ones with phone, CPF, e-mail or a word of the list): the management
+r.get("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.instagramModeration);
+r.put("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.saveInstagramModeration);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 
