@@ -9721,9 +9721,10 @@ const postMeta = (id, payload, secret, badSig) => {
       await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${rita.leadId} AND status='answered'`) === "4", 10000, "the score");
       await waitFor(() => viaRel(before).some(x => x.body && x.body.type === "text" && /Obrigado pela nota/.test(x.body.text.body)), 10000, "the thanks by the relationship number");
       assert(viaTutor(before).length === 0, "something went out from the tutor's number");
-      // a detractor stays in the queue for the team to call
-      assert(sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", `detractor conversation ${sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`)}`);
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, "the alert task");
+      // a detractor stays in the queue for the team to call. The thanks goes out BEFORE the label, the alert and the task are written (Nps.ts,
+      // captureNpsAnswer), so on a slow runner these are read a moment later: wait for them, as the twin test of Davi does
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", 10000, "the detractor conversation waiting in the queue");
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, 10000, "the alert task");
 
       // Caio wrote to the institution's number a minute ago: the survey goes with buttons, and a number typed to the TUTOR is not the answer
       await textOnRel(caio.from, "wamid.rel-c1", "oi, tudo bem?", "Caio");
