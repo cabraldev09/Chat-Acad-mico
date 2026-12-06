@@ -85,7 +85,7 @@ export const Privacy = () => (
       <li><b>A instituição</b> que você contatou e a sua equipe autorizada.</li>
       <li><b>Meta Platforms</b>, quando uma conversa passa pelo WhatsApp, Instagram ou Messenger, segundo a política da própria Meta.</li>
       <li><b>Provedores de infraestrutura</b> que hospedam o sistema e o banco de dados e prestadores de envio de e-mail.</li>
-      <li><b>Provedores de inteligência artificial</b> (por exemplo, Anthropic ou OpenAI), apenas quando a instituição ativa a assistente virtual: o texto da conversa necessário para gerar a resposta é enviado ao provedor escolhido, sob contrato, e não é usado por nós para outras finalidades. Ao analisar arquivos para treinar a assistente, telefones, CPF e e-mails são ocultados antes do envio.</li>
+      <li><b>Provedores de inteligência artificial</b> (por exemplo, Anthropic, OpenAI ou Google), apenas quando a instituição ativa a assistente virtual: o texto da conversa necessário para gerar a resposta é enviado ao provedor escolhido, sob contrato, e não é usado por nós para outras finalidades. Ao analisar arquivos para treinar a assistente, telefones, CPF e e-mails são ocultados antes do envio.</li>
       <li><b>Autoridades</b>, quando houver obrigação legal ou ordem judicial.</li>
     </ul>
     <p>Alguns desses prestadores podem processar dados fora do Brasil. Nesses casos, adotamos as garantias previstas na LGPD para a transferência internacional.</p>

@@ -696,7 +696,7 @@ export const central = async (req: Request, res: Response): Promise<Response> =>
   const received = n7("lead_received");
   const week = { conversations: received, qualified: n7("qualified"), qualifiedRate: received ? Math.round((n7("qualified") / received) * 100) : null, readyForProposal: n7("ready_for_proposal"), handedOver: Number(handoffs[0]?.n || 0), unanswered: n7("unknown") };
 
-  const hasKey = !!(agent.apiKey || (await getSecretSetting(agent.provider === "openai" ? "ai_openai_key" : "ai_anthropic_key")));
+  const hasKey = !!(agent.apiKey || (await getSecretSetting(`ai_${["openai", "gemini"].includes(agent.provider) ? agent.provider : "anthropic"}_key`)));
   const handoff = await handoffData();
   const { default: PoloCoverage } = await import("../models/PoloCoverage");
   const polos = await Polo.findAll({ where: { active: true }, attributes: ["id", "name"] });

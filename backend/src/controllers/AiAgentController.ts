@@ -43,6 +43,7 @@ import crypto from "crypto";
 import { approve, discard } from "../services/AiServices/Learning";
 import { respond } from "../services/AiServices/RunAiAgent";
 import { priceOf, tokensToday } from "../services/AiServices/Usage";
+import { cacheFactorsOf } from "../services/AiServices/Prices";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
 import { INSTRUCTIONS_MAX, normalizeOptions, toolTagsOf } from "../services/AiServices/AgentOptions";
 import Tag from "../models/Tag";
@@ -113,7 +114,7 @@ const crud = makeCrud(AiAgent, {
     } else if (!existing) {
       data.institutionId = (await defaultInstitution())?.id || undefined;
     }
-    if (data.provider !== undefined && !["openai", "anthropic"].includes(data.provider)) throw new AppError("ERR_AI_PROVIDER_INVALID");
+    if (data.provider !== undefined && !["openai", "anthropic", "gemini"].includes(data.provider)) throw new AppError("ERR_AI_PROVIDER_INVALID");
     const limits: Record<string, [number, number, number]> = {
       maxTokens: [350, 100, 1200], maxHistory: [12, 6, 24], waitSeconds: [4, 0, 15],
       handoffAfterTurns: [14, 1, 100], dailyTokenCap: [300000, 0, 100000000]
@@ -212,12 +213,21 @@ export const getKeys = async (_req: Request, res: Response): Promise<Response> =
   res.json({
     anthropic: maskSecret(await getSecretSetting("ai_anthropic_key")) || "",
     openai: maskSecret(await getSecretSetting("ai_openai_key")) || "",
+    gemini: maskSecret(await getSecretSetting("ai_gemini_key")) || "",
     // the administrator key of the OpenAI organization: only to read the real costs (Configurações → Custos), never to answer
     openaiAdmin: maskSecret(await getSecretSetting("ai_openai_admin_key")) || ""
   });
 
+// which providers have a general key saved (only yes or no, never the key): the agent settings list the Gemini models only when it has one
+export const providers = async (_req: Request, res: Response): Promise<Response> =>
+  res.json({
+    anthropic: !!(await getSecretSetting("ai_anthropic_key")),
+    openai: !!(await getSecretSetting("ai_openai_key")),
+    gemini: !!(await getSecretSetting("ai_gemini_key"))
+  });
+
 export const setKeys = async (req: Request, res: Response): Promise<Response> => {
-  const { anthropic, openai, openaiAdmin } = req.body;
+  const { anthropic, openai, gemini, openaiAdmin } = req.body;
   if (openaiAdmin !== undefined && !isMasked(openaiAdmin)) {
     await setSecretSetting("ai_openai_admin_key", String(openaiAdmin || "").trim());
   }
@@ -226,6 +236,9 @@ export const setKeys = async (req: Request, res: Response): Promise<Response> =>
   }
   if (openai !== undefined && !isMasked(openai)) {
     await setSecretSetting("ai_openai_key", openai);
+  }
+  if (gemini !== undefined && !isMasked(gemini)) {
+    await setSecretSetting("ai_gemini_key", String(gemini || "").trim());
   }
   return res.json({ ok: true });
 };
@@ -611,7 +624,7 @@ export const usage = async (req: Request, res: Response): Promise<Response> => {
   const prices = new Map(await Promise.all([...new Set(rows.map(r => String(r.model)))].map(async model => [model, await priceOf(model)] as const)));
   const costUsd = rows.length && rows.some(r => !prices.get(r.model)) ? null : rows.reduce((sum, row) => {
     const price = prices.get(row.model);
-    return sum + (price ? ((Number(row.input || 0) + Number(row.cacheRead || 0) * (row.model.startsWith("claude") ? 0.1 : 0.5) + Number(row.cacheWrite || 0) * (row.model.startsWith("claude") ? 1.25 : 1)) * price.in + Number(row.output || 0) * price.out) / 1e6 : 0);
+    return sum + (price ? ((Number(row.input || 0) + Number(row.cacheRead || 0) * cacheFactorsOf(row.model)[0] + Number(row.cacheWrite || 0) * cacheFactorsOf(row.model)[1]) * price.in + Number(row.output || 0) * price.out) / 1e6 : 0);
   }, 0);
 
   const live = rows.filter(r => r.kind !== "test");
@@ -619,8 +632,8 @@ export const usage = async (req: Request, res: Response): Promise<Response> => {
   const output = live.reduce((a, r) => a + Number(r.output || 0), 0);
   const cacheRead = live.reduce((a, r) => a + Number(r.cacheRead || 0), 0);
   const cacheWrite = live.reduce((a, r) => a + Number(r.cacheWrite || 0), 0);
-  // what the provider charges for the cached part of the prompt, as a share of the normal input price (Claude: reading 10%, writing 125%; GPT: reading 50%)
-  const [readX, writeX] = agent.provider === "openai" ? [0.5, 1] : [0.1, 1.25];
+  // what the provider charges for the cached part of the prompt, as a share of the normal input price (Claude: reading 10%, writing 125%; GPT: reading 50%; Gemini: reading 25%)
+  const [readX, writeX] = cacheFactorsOf(agent.model);
   const promptTotal = input + cacheRead + cacheWrite;
   return res.json({
     days,
