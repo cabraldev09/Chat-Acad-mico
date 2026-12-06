@@ -1012,6 +1012,42 @@ ALTER SEQUENCE public."BilletCycles_id_seq" OWNED BY public."BilletCycles".id;
 
 
 --
+-- Name: BilletExportLogs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletExportLogs" (
+    id integer NOT NULL,
+    "userId" integer,
+    "poloId" integer NOT NULL,
+    month character varying(7) NOT NULL,
+    kind character varying(20) NOT NULL,
+    rows integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletExportLogs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletExportLogs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletExportLogs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletExportLogs_id_seq" OWNED BY public."BilletExportLogs".id;
+
+
+--
 -- Name: BilletImports; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5404,6 +5440,13 @@ ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: BilletExportLogs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs" ALTER COLUMN id SET DEFAULT nextval('public."BilletExportLogs_id_seq"'::regclass);
+
+
+--
 -- Name: BilletImports id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6284,6 +6327,14 @@ ALTER TABLE ONLY public."BilletBatches"
 
 ALTER TABLE ONLY public."BilletCycles"
     ADD CONSTRAINT "BilletCycles_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7509,6 +7560,13 @@ CREATE UNIQUE INDEX billet_batch_items_unique ON public."BilletBatchItems" USING
 --
 
 CREATE UNIQUE INDEX billet_cycles_month_polo ON public."BilletCycles" USING btree (month, "poloId");
+
+
+--
+-- Name: billet_export_logs_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_export_logs_created_idx ON public."BilletExportLogs" USING btree ("createdAt");
 
 
 --
@@ -9086,6 +9144,22 @@ ALTER TABLE ONLY public."BilletCycles"
 
 ALTER TABLE ONLY public."BilletCycles"
     ADD CONSTRAINT "BilletCycles_termSetBy_fkey" FOREIGN KEY ("termSetBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -10805,6 +10879,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
