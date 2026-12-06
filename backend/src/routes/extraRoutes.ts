@@ -21,6 +21,7 @@ import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
 import * as StageAutomations from "../controllers/StageAutomationController";
+import * as TaskTemplates from "../controllers/TaskTemplateController";
 import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
@@ -55,6 +56,7 @@ import analyticsInstitution from "../middleware/analyticsInstitution";
 import * as Retention from "../controllers/RetentionController";
 import * as Payment from "../controllers/PaymentController";
 import * as PoloCtl from "../controllers/PoloController";
+import * as Team from "../controllers/TeamController";
 import * as Aff from "../controllers/AffiliateController";
 import * as Commission from "../controllers/CommissionController";
 import * as Goal from "../controllers/GoalController";
@@ -386,6 +388,12 @@ r.put("/polos/:id/members", isAuth, isManager, PoloCtl.setMembers);
 r.post("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.addMember);
 r.delete("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.removeMember);
 r.delete("/polos/:id", isAuth, isManager, PoloCtl.remove);
+// Gestão da equipe e dos polos (Configurações → Usuários e Polos e equipes): números do mês, ranking e funil do polo, transferir carteira.
+// A coordenação vê só as pessoas e os polos dela (services/TeamServices/TeamOverview.ts).
+r.get("/team", isAuth, isManager, Team.index);
+r.get("/team/polos", isAuth, isManager, Team.polos);
+r.get("/team/polos/:id", isAuth, isManager, Team.polo);
+r.post("/team/:userId/transfer", isAuth, isManager, Team.transfer);
 
 // ------------------------------------------------------------------- cost per enrollment (Estatísticas > Captação): administration and coordination
 r.get("/marketing/spend", isAuth, isManager, Marketing.listSpend);
@@ -525,6 +533,13 @@ r.get("/lead-tasks/counts", isAuth, Lead.tasksCounts);
 // several tasks at once: conclude, postpone, hand over (hand over only for the management, checked inside)
 r.post("/lead-tasks/bulk", isAuth, Lead.tasksBulk);
 r.post("/lead-tasks/release-unreachable", isAuth, isManager, Lead.releaseUnreachable);
+// a task of the daily routine (no lead): concluded or reopened only by its own person (checked inside)
+r.put("/lead-tasks/:taskId/routine-done", isAuth, Lead.setRoutineDone);
+// the daily routine of the team: only the management; the coordination only for its polos (checked inside)
+r.get("/task-templates", isAuth, isManager, TaskTemplates.index);
+r.post("/task-templates", isAuth, isManager, TaskTemplates.store);
+r.put("/task-templates/:id", isAuth, isManager, TaskTemplates.update);
+r.delete("/task-templates/:id", isAuth, isManager, TaskTemplates.remove);
 r.get("/onboarding", isAuth, Lead.onboardingList);
 r.get("/onboarding/rules", isAuth, Lead.onboardingRules);
 // the audit of the tutoring (pending cases, protocols): only the administration and the academic coordination, never the tutor

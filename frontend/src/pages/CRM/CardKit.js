@@ -81,6 +81,10 @@ const useStyles = makeStyles((theme) => ({
   },
   quick: { display: "flex", gap: 8, flexWrap: "wrap", "& > *": { flex: "1 1 120px" } },
   grid: { display: "grid", gap: theme.spacing(1) },
+  taskLine: {
+    fontSize: 12, color: theme.palette.text.secondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0,
+    borderLeft: "3px solid", paddingLeft: 6, lineHeight: 1.4,
+  },
   preview: { border: theme.border.divider, borderRadius: 12, padding: theme.spacing(1.25), display: "grid", gap: 6, background: theme.palette.cards.background },
 }));
 
@@ -123,6 +127,23 @@ export const NextStepChip = ({ lead, onSchedule }) => {
   );
 };
 
+// the next open task itself, under the next step: its title and what the person wrote so as not to forget (the server sends it only to who
+// may see the lead in full: the card of the queue has no nextTask). An urgent task gets a red stripe.
+export const PRIORITY_TONE = { high: "#dc2626", normal: "#64748b", low: "#94a3b8" };
+export const nextTaskText = (task) => (task ? [task.title, task.note].filter(Boolean).join(" · ") : "");
+export const NextTaskLine = ({ lead }) => {
+  const classes = useStyles();
+  const task = lead.nextTask;
+  if (!task || !task.title) return null;
+  const text = nextTaskText(task);
+  const color = PRIORITY_TONE[task.priority] || PRIORITY_TONE.normal;
+  return (
+    <div className={classes.taskLine} style={{ borderLeftColor: color, color: task.priority === "high" ? color : undefined }} title={text} aria-label={`Próxima tarefa: ${text}`}>
+      {task.priority === "high" && <b>Urgente: </b>}{text}
+    </div>
+  );
+};
+
 // ------------------------------------------------------------------ "Agendar": a task in two taps
 const TASK_TYPES = { whatsapp: "WhatsApp", ligar: "Ligar", email: "E-mail", visita: "Visita", proposta: "Proposta", documentos: "Documentos", matricula: "Matrícula", outro: "Outro" };
 const at = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 0, 0, 0); return d; };
@@ -133,16 +154,18 @@ const QUICK = [
 ];
 const localInput = (d) => format(d, "yyyy-MM-dd'T'HH:mm");
 
+export const PRIORITIES = { high: "Alta", normal: "Normal", low: "Baixa" };
+
 export const QuickTaskDialog = ({ lead, onClose, onDone }) => {
   const classes = useStyles();
-  const [task, setTask] = useState({ title: "Retomar o contato", type: "whatsapp", dueAt: "" });
+  const [task, setTask] = useState({ title: "Retomar o contato", type: "whatsapp", dueAt: "", note: "", priority: "normal" });
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (lead) setTask({ title: "Retomar o contato", type: "whatsapp", dueAt: localInput(at(1, 9)) }); }, [lead]);
+  useEffect(() => { if (lead) setTask({ title: "Retomar o contato", type: "whatsapp", dueAt: localInput(at(1, 9)), note: "", priority: "normal" }); }, [lead]);
   const save = async () => {
     if (!task.title.trim() || !task.dueAt) return;
     setSaving(true);
     try {
-      await api.post(`/leads/${lead.id}/tasks`, { ...task, title: task.title.trim(), dueAt: new Date(task.dueAt).toISOString() });
+      await api.post(`/leads/${lead.id}/tasks`, { ...task, title: task.title.trim(), note: task.note.trim(), dueAt: new Date(task.dueAt).toISOString() });
       toast.success("Próximo passo agendado.", { autoClose: 2500 });
       onDone();
       onClose();
@@ -153,9 +176,15 @@ export const QuickTaskDialog = ({ lead, onClose, onDone }) => {
       <DialogTitle>Próximo passo{lead ? `: ${lead.name}` : ""}</DialogTitle>
       <DialogContent className={classes.grid}>
         <TextField size="small" variant="outlined" label="Tarefa" value={task.title} onChange={(e) => setTask({ ...task, title: e.target.value })} inputProps={{ maxLength: 120 }} autoFocus />
-        <TextField select size="small" variant="outlined" label="Tipo" value={task.type} onChange={(e) => setTask({ ...task, type: e.target.value })}>
-          {Object.entries(TASK_TYPES).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
-        </TextField>
+        <TextField size="small" variant="outlined" label="Anotação" placeholder="O que não pode esquecer" value={task.note} onChange={(e) => setTask({ ...task, note: e.target.value })} multiline rows={2} inputProps={{ maxLength: 1000 }} />
+        <div className={classes.quick}>
+          <TextField select size="small" variant="outlined" label="Tipo" value={task.type} onChange={(e) => setTask({ ...task, type: e.target.value })}>
+            {Object.entries(TASK_TYPES).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+          </TextField>
+          <TextField select size="small" variant="outlined" label="Prioridade" value={task.priority} onChange={(e) => setTask({ ...task, priority: e.target.value })}>
+            {Object.entries(PRIORITIES).map(([k, v]) => <MenuItem key={k} value={k}>{v}</MenuItem>)}
+          </TextField>
+        </div>
         <div className={classes.quick}>
           {QUICK.map((q) => (
             <Button key={q.label} size="small" variant={task.dueAt === localInput(q.when()) ? "contained" : "outlined"} color="primary" disableElevation

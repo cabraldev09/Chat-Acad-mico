@@ -26,14 +26,52 @@ export const me = async (req: Request, res: Response): Promise<Response> => {
   return res.json({ period: period(req), ...bundle, targets: { dailyMessages: config.dailyMessagesTarget, dailyAttendances: config.dailyAttendancesTarget }, focus: await focusFor(id, analyticsInstitutionScope()) });
 };
 
-// One consultant seen by the management: the very same bundle the person reads in /analytics/me
+// The detail of one consultant (Estatísticas and Meu desempenho): his funnel against the team, how he works the sales process and what to
+// train, by column of the funnel. "teamIds" is who he is compared with: the consultants the manager sees, or, on his own screen, every
+// consultant (only averages leave here, never a colleague's number).
+export const consultantDetail = async (userId: number, teamIds: number[], p: ReturnType<typeof resolvePeriod>) => {
+  const { consultantFunnel } = await import("../services/AnalyticsServices/ConsultantFunnel");
+  const { processMetrics } = await import("../services/AnalyticsServices/ProcessMetrics");
+  const { summarizeProcess } = await import("../services/AnalyticsServices/ProcessSummary");
+  const { readingCoaching: summarize } = await import("../services/ReadingServices/Coaching");
+  const { configOf } = await import("../services/CopilotServices/Settings");
+  const { rows: query } = await import("../services/AnalyticsServices/AnalyticsService");
+  const labels = await stepLabelOf();
+  const [funnel, [proc], snaps, reading, config] = await Promise.all([
+    consultantFunnel(userId, teamIds, p),
+    processMetrics([{ id: userId, name: "" }], p, labels),
+    query(`SELECT doneKeys FROM CopilotSnapshots WHERE userId = :id AND updatedAt BETWEEN :from AND :to LIMIT 5000`, { id: userId, from: p.start, to: p.end }).catch(() => [] as any[]),
+    summarize([{ id: userId, name: "" }], p.start, p.end),
+    configOf()
+  ]);
+  const c = reading.consultants[0];
+  return {
+    funnel,
+    process: {
+      replyMedianMin: proc ? proc.replyMedianMin : null,
+      replyWithinSlaPct: proc ? proc.replyWithinSlaPct : null,
+      processAvg: proc ? proc.processAvg : null,
+      ...summarizeProcess(snaps, config.steps)
+    },
+    coaching: c
+      ? { read: c.read, evaluated: c.evaluated, notes: c.notes, followUp: c.followUp, improve: c.improve.slice(0, 3).map(i => ({ code: i.code, label: i.label, how: i.how, n: i.n })), byStage: c.byStage }
+      : null
+  };
+};
+
+// One consultant seen by the management: the very same bundle the person reads in /analytics/me, plus the detail (funnel, process, training)
 export const consultant = async (req: Request, res: Response): Promise<Response> => {
   const target = Number(req.params.userId);
   if (!Number.isInteger(target) || !(await canSeeConsultant(req.user, target))) throw new AppError("ERR_NO_PERMISSION", 403);
   const p = resolvePeriod(req.query);
   const [bundle] = await bundlesFor([target], p);
   const config = await getConfig();
-  return res.json({ period: period(req), ...bundle, targets: { dailyMessages: config.dailyMessagesTarget, dailyAttendances: config.dailyAttendancesTarget }, focus: await focusFor(target, analyticsInstitutionScope()) });
+  const own = Number(req.user.id) === target && !isManagerRole(roleOf(req.user));
+  const team = own ? await (await import("../services/AnalyticsServices/Performance")).allConsultantIds() : await visibleConsultantIds(req.user);
+  return res.json({
+    period: period(req), ...bundle, targets: { dailyMessages: config.dailyMessagesTarget, dailyAttendances: config.dailyAttendancesTarget }, focus: await focusFor(target, analyticsInstitutionScope()),
+    detail: await consultantDetail(target, team, p)
+  });
 };
 
 // The management center: only the consultants the requester is allowed to see
@@ -41,7 +79,9 @@ export const team = async (req: Request, res: Response): Promise<Response> => {
   if (!isManagerRole(roleOf(req.user))) throw new AppError("ERR_NO_PERMISSION", 403);
   const p = resolvePeriod(req.query);
   // the screen asks again on every tab change and on every reconnection: a few seconds of memory spares the database the whole count
-  const key = `analytics-team:${req.user.id}:${p.from}:${p.to}:${analyticsInstitutionId() || 0}`;
+  // compare=1: also the totals of the period of the same length right before (the arrows of the overview)
+  const compare = String(req.query.compare || "") === "1";
+  const key = `analytics-team:${req.user.id}:${p.from}:${p.to}:${analyticsInstitutionId() || 0}:${compare ? 1 : 0}`;
   // a short memory: the screen follows the team in real time (each arrival, departure or action asks again)
   return res.json(await remember(key, Number(process.env.DASHBOARD_CACHE_MS ?? 3000), async () => {
     const ids = await visibleConsultantIds(req.user);
@@ -58,9 +98,20 @@ export const team = async (req: Request, res: Response): Promise<Response> => {
       // what the OpenBot recommends to the management (no personal data): the administrators only; the coordination gets an empty list
       openbotInsights: roleOf(req.user) === "admin" ? await (await import("../services/InsightServices/OpenbotInsights")).activeInsights() : [],
       unassigned: await unassignedTasks(),
+      previous: compare ? await previousTotals(ids, p) : null,
       config
     };
   }));
+};
+
+// the period of the same length right before this one: only the numbers (no presence, goals or alerts), for the team and each polo
+const previousTotals = async (ids: number[], p: ReturnType<typeof resolvePeriod>) => {
+  const { computeMetrics } = await import("../services/AnalyticsServices/AnalyticsService");
+  const length = p.end.getTime() - p.start.getTime();
+  const before = { ...p, range: "custom" as const, start: new Date(p.start.getTime() - length - 1), end: new Date(p.start.getTime() - 1) };
+  const metrics = await computeMetrics(ids, before);
+  const bundles = ids.map(id => ({ user: { id, name: "", poloIds: [] }, metrics: metrics.get(id) })) as any[];
+  return { start: before.start.toISOString(), end: before.end.toISOString(), totals: await groupTotals(bundles, before), polos: (await byPolo(bundles, before)).map(x => ({ poloId: x.poloId, totals: x.totals })) };
 };
 
 // what the daily review of the AI found repeating goes into the same list, ordered by how urgent it is
@@ -327,7 +378,9 @@ export const meOverview = async (req: Request, res: Response): Promise<Response>
     team,
     tips: tipsFor({ metrics: bundle.metrics, grades }, team),
     coaching: coaching ? { reviewed: coaching.reviewed, items: coaching.items || [], strengths: coaching.strengths || [] } : null,
-    process: processSummary
+    process: processSummary,
+    // the same detail the management opens (funnel against the average of the consultants, how the person works, what to train)
+    detail: await consultantDetail(id, await (await import("../services/AnalyticsServices/Performance")).allConsultantIds(), p)
   });
 };
 

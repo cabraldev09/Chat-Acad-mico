@@ -81,7 +81,7 @@ const ROLES = {
 // every address of the private area (parameters filled with something that exists or does not)
 const ROUTES = [
   "/tickets", "/contacts", "/connections", "/quickAnswers", "/schedules", "/reports", "/ambientacao",
-  "/estatisticas", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
+  "/estatisticas", "/estatisticas?aba=mais", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
   "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas",
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
   "/cursos", "/campaigns", "/publicacoes", "/chatbot", "/ai-agents", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",

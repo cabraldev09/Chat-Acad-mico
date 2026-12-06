@@ -514,6 +514,21 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const csv = (await http.get("/analytics/team/export.csv?range=today", { ...as(coord), responseType: "text" })).data;
       assert(/João Vitor/.test(csv) && !/Gabrielli/.test(csv) && !/Laura/.test(csv), "the export leaked another polo");
     });
+    await test("taxa paga por consultor: só a taxa de matrícula paga no período conta, pelo dono do lead e pelo valor pago", async () => {
+      const fee = async () => (await A(admin, `/analytics/consultant/${ids.laura}?range=today`)).data.metrics.feePaid;
+      const before = await fee();
+      const stage = sql(`SELECT id FROM LeadStages ORDER BY id LIMIT 1`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('Lead taxa', '5569911112222', 'WhatsApp', ${stage}, ${ids.laura}, false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const pay = (txid, kind, status, amount, paid, paidAt) => sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, paidAmount, status, description, method, dueDate, paidAt, createdAt, updatedAt) VALUES (${lead}, 'efi', '${kind}', '${txid}${Date.now()}', ${amount}, ${paid}, '${status}', 'Taxa', 'pix', (NOW() AT TIME ZONE 'America/Porto_Velho')::date, ${paidAt}, NOW(), NOW())`);
+      pay("TXA", "matricula", "paid", 199, 149.9, "NOW()");
+      pay("TXB", "matricula", "pending", 199, "NULL", "NULL");
+      pay("TXC", "mensalidade", "paid", 300, 300, "NOW()");
+      pay("TXD", "matricula", "paid", 99, 99, "NOW() - INTERVAL '40 days'");
+      const after = await fee();
+      assert(Math.abs(after - before - 149.9) < 0.001, `taxa paga: antes ${before}, depois ${after} (esperado +149,90)`);
+      const row = (await A(admin, "/analytics/team?range=today")).data.consultants.find(c => c.user.id === ids.laura);
+      assert(row && Math.abs(Number(row.metrics?.feePaid ?? row.feePaid) - after) < 0.001, `o ranking não bate com o detalhe: ${JSON.stringify(row && (row.metrics || row)).slice(0, 200)}`);
+    });
     await test("Equipe agora lists the whole team (tutors, academic and relationship too), each with its area; the coordination sees its polo", async () => {
       const team = (await A(admin, "/analytics/team?range=today")).data.team;
       const byId = new Map(team.map(m => [m.user.id, m]));
