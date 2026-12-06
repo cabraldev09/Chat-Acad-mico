@@ -6,6 +6,7 @@ import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
 import { managerIdsOfPolos, notify } from "../NotificationServices/Notify";
 import { publisherOf } from "./Networks";
+import { attachAutomation } from "./PostAutomation";
 import { PostMedia, parseJson } from "./Posts";
 import { Progress, PublishError } from "./PublishTypes";
 
@@ -114,6 +115,14 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
       }
     }
     await save(row.id, patch);
+    // the comment automation chosen with the post starts now, for the id the network gave
+    let note: string | null = null;
+    try {
+      note = await attachAutomation(row, result.externalId);
+    } catch (err) {
+      note = `Publicado, mas a automação de comentários não foi criada: ${(err as Error).message}`;
+    }
+    if (note) await save(row.id, { error: [patch.error, note].filter(Boolean).join(" ").slice(0, 500) });
     emit(row, "published");
   } catch (raw) {
     const err = raw instanceof PublishError ? raw : new PublishError(String((raw as Error)?.message || raw));

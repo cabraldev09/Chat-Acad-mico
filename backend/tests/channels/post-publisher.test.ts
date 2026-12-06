@@ -42,6 +42,10 @@ vi.mock("../../src/services/NotificationServices/Notify", () => ({ notify: (...a
 vi.mock("../../src/models/Whatsapp", () => ({
   default: { findByPk: vi.fn(async (id: number) => (id === 7 ? { id: 7, channel: "instagram", status: "CONNECTED", cfg: { mode: "oauth", accessToken: "tok-de-teste", igUserId: "777" } } : null)) }
 }));
+const triggers: any[] = [];
+vi.mock("../../src/models/AutomationTrigger", () => ({
+  default: { create: vi.fn(async (v: any) => { const t = { id: 100 + triggers.length, ...v, destroy: vi.fn() }; triggers.push(t); return t; }) }
+}));
 vi.mock("../../src/models/SocialPost", () => ({
   default: {
     findAll: vi.fn(async ({ where, limit }: any) => rows.filter(r => matches(r, where)).slice(0, limit || 100)),
@@ -92,6 +96,7 @@ const happy = (over: Record<string, any> = {}) => {
 const only = (method: string, path: string) => calls.filter(c => c.method === method && c.url.endsWith(path));
 
 beforeEach(() => {
+  triggers.length = 0;
   rows.length = 0;
   calls.length = 0;
   notify.mockClear();
@@ -258,5 +263,38 @@ describe("publicação no Instagram: falhas, limite e nunca publicar duas vezes"
     expect(publishBackoffMs(2)).toBe(8 * 60000);
     expect(publishBackoffMs(3)).toBe(32 * 60000);
     expect(publishBackoffMs(9)).toBe(2 * 3600000);
+  });
+});
+
+describe("automação ligada ao post agendado", () => {
+  const automation = JSON.stringify({ keywords: "bolsa, matrícula", publicReplies: "Te chamei no direct!", dmText: "Oi! Aqui está o link da bolsa.", flowId: 3 });
+  it("quando o post sai, o gatilho de comentário nasce ativo para o id novo do post", async () => {
+    const p = post({ automation, triggerId: null });
+    await run();
+    expect(p.status).toBe("published");
+    expect(triggers).toHaveLength(1);
+    const t = triggers[0];
+    expect(t).toMatchObject({ event: "instagram.comment", active: true, flowId: 3, createdBy: 5 });
+    expect(JSON.parse(t.config)).toEqual({ whatsappId: 7, mediaId: "m1", keywords: "bolsa, matrícula", publicReplies: "Te chamei no direct!", dmText: "Oi! Aqui está o link da bolsa." });
+    expect(t.name).toMatch(/Vestibular aberto/);
+    expect(p.triggerId).toBe(t.id);
+  });
+  it("sem automação, nenhum gatilho; e o post publicado não cria outro numa nova volta", async () => {
+    post();
+    await run();
+    expect(triggers).toHaveLength(0);
+    const q = post({ automation, triggerId: null });
+    await run();
+    await run(later(120000));
+    expect(triggers).toHaveLength(1);
+    expect(q.triggerId).toBe(triggers[0].id);
+  });
+  it("publicado sem o id do post (contêiner já publicado antes): não dá para ligar a automação e a tela diz", async () => {
+    graph = happy({ "GET /c9": { status_code: "PUBLISHED" } });
+    const p = post({ automation, status: "publishing", progress: JSON.stringify({ containerId: "c9", containerAt: NOW.toISOString() }) });
+    await run();
+    expect(p.status).toBe("published");
+    expect(triggers).toHaveLength(0);
+    expect(p.error).toMatch(/automação/);
   });
 });

@@ -6,6 +6,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import IconAction from "../../components/IconAction";
 import { KINDS, fromLocalParts, kindOf, toLocalParts } from "./calendar";
+import PostAutomation, { automationPayload } from "./PostAutomation";
 
 // The editor of a post: the account, the type, the files, the caption, the first comment, the day and the time, and a preview.
 // "Salvar rascunho" keeps it as it is; "Agendar" asks for a post ready to go out (the server checks the same rules).
@@ -32,7 +33,7 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 export const emptyPost = (connections) => ({
-  network: "instagram", kind: "image", whatsappId: connections && connections.length === 1 ? connections[0].id : "", caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null,
+  network: "instagram", kind: "image", whatsappId: connections && connections.length === 1 ? connections[0].id : "", caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null, automation: null,
 });
 
 const isVideo = (m) => m.type === "video";
@@ -103,6 +104,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
     poloId: form.poloId || null,
     scheduledAt: fromLocalParts(when.day, when.time),
     options: form.options || {},
+    automation: story ? null : automationPayload(form.automation),
     status,
   });
 
@@ -128,11 +130,11 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
         <div className={classes.body}>
           <div className={classes.form}>
             <div className={classes.row}>
-              <TextField select variant="outlined" size="small" label="Conta do Instagram" value={form.whatsappId || ""} onChange={(e) => set({ whatsappId: e.target.value })}
+              <TextField select variant="outlined" size="small" id="post-account" label="Conta do Instagram" value={form.whatsappId || ""} onChange={(e) => set({ whatsappId: e.target.value })}
                 helperText={(overview.connections || []).length ? "" : "Nenhuma conta do Instagram disponível. A administração conecta em Conexões."}>
                 {(overview.connections || []).map((c) => <MenuItem key={c.id} value={c.id}>{c.username || c.name}</MenuItem>)}
               </TextField>
-              <TextField select variant="outlined" size="small" label="Tipo" value={form.kind} onChange={(e) => {
+              <TextField select variant="outlined" size="small" id="post-kind" label="Tipo" value={form.kind} onChange={(e) => {
                 const value = e.target.value;
                 setForm((f) => ({ ...f, kind: value, media: kindOf(value).multiple ? f.media : f.media.slice(0, 1) }));
               }}>
@@ -169,19 +171,20 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
 
             {!story && (
               <>
-                <TextField variant="outlined" multiline minRows={4} label="Legenda" value={form.caption || ""} onChange={(e) => set({ caption: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }} />
+                <TextField variant="outlined" multiline minRows={4} id="post-caption" label="Legenda" value={form.caption || ""} onChange={(e) => set({ caption: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }} />
                 <div className={classes.counter}>{String(form.caption || "").length} de {CAPTION_MAX}</div>
-                <TextField variant="outlined" multiline minRows={2} label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }}
+                <TextField variant="outlined" multiline minRows={2} id="post-first-comment" label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }}
                   helperText="Publicado logo depois do post, pela própria conta. Bom para hashtags e links." />
               </>
             )}
 
             <div className={classes.row}>
-              <TextField type="date" variant="outlined" size="small" label="Dia" InputLabelProps={{ shrink: true }} value={when.day} onChange={(e) => { const day = e.target.value; setWhen((w) => ({ ...w, day })); }} />
-              <TextField type="time" variant="outlined" size="small" label="Hora" InputLabelProps={{ shrink: true }} value={when.time} onChange={(e) => { const time = e.target.value; setWhen((w) => ({ ...w, time })); }} />
+              <TextField type="date" variant="outlined" size="small" id="post-day" label="Dia" InputLabelProps={{ shrink: true }} value={when.day} onChange={(e) => { const day = e.target.value; setWhen((w) => ({ ...w, day })); }} />
+              <TextField type="time" variant="outlined" size="small" id="post-time" label="Hora" InputLabelProps={{ shrink: true }} value={when.time} onChange={(e) => { const time = e.target.value; setWhen((w) => ({ ...w, time })); }} />
             </div>
+            <PostAutomation open={open} kind={form.kind} value={form.automation || null} onChange={(automation) => set({ automation })} />
             {(overview.polos || []).length > 0 && (
-              <TextField select variant="outlined" size="small" label="Polo" value={form.poloId || ""} onChange={(e) => set({ poloId: e.target.value })} helperText="Quem coordena o polo também vê e edita esta publicação.">
+              <TextField select variant="outlined" size="small" id="post-polo" label="Polo" value={form.poloId || ""} onChange={(e) => set({ poloId: e.target.value })} helperText="Quem coordena o polo também vê e edita esta publicação.">
                 <MenuItem value="">{overview.isAdmin ? "Sem polo (só a administração)" : "Sem polo (só você e a administração)"}</MenuItem>
                 {overview.polos.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField>

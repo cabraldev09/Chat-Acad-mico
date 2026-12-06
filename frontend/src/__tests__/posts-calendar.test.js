@@ -120,4 +120,18 @@ describe("tela Publicações", () => {
     expect(await screen.findByText(/@escola não deu a permissão de publicar/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Ligar a publicação" })).toBeNull();
   });
+  it("automação do post: escolhida no editor, vai junto ao salvar", async () => {
+    api.get.mockImplementation((url) => (url === "/flows" ? Promise.resolve({ data: [{ id: 3, name: "Bolsa", status: "published" }] }) : routes([])(url)));
+    api.post.mockResolvedValue({ data: { id: 9, kind: "image", status: "draft", media: [], automation: { keywords: "bolsa" } } });
+    mount();
+    fireEvent.click((await screen.findAllByRole("button", { name: /Nova publicação/ }))[0]);
+    fireEvent.click(await screen.findByLabelText("Responder os comentários deste post"));
+    fireEvent.change(screen.getByLabelText("Palavras no comentário"), { target: { value: "bolsa" } });
+    fireEvent.change(screen.getByLabelText("Mensagem privada (direct)"), { target: { value: "Oi! Te mando o link." } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar rascunho" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const [url, body] = api.post.mock.calls[0];
+    expect(url).toBe("/posts");
+    expect(body.automation).toMatchObject({ enabled: true, keywords: "bolsa", dmText: "Oi! Te mando o link.", publicReplies: "" });
+  });
 });

@@ -10,7 +10,8 @@ import { roleOf } from "../helpers/Roles";
 import { coordinationReachesConnection, polosOfCoordination } from "../helpers/PoloAccess";
 import { signedFileUrl } from "../helpers/SignedFile";
 import { getConfig } from "../channels/types";
-import { canTouch, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import { automationProblem, canTouch, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import ChatFlow from "../models/ChatFlow";
 import { PUBLISH_PERMISSION, POSTS_IG_ENABLED, instagramEnabled, publishingQuota } from "../services/PostServices/Instagram";
 import { getPublicUrl } from "../helpers/PublicUrl";
 import { setSetting } from "../helpers/AppSettings";
@@ -46,6 +47,8 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
     permalink: p.permalink || null,
     error: p.error || null,
     firstCommentStatus: p.firstCommentStatus || "none",
+    automation: parseJson(p.automation, null),
+    triggerId: p.triggerId || null,
     attempts: p.attempts || 0,
     poloId: p.poloId || null,
     createdBy: p.createdBy || null,
@@ -101,6 +104,11 @@ const fieldsFrom = async (req: Request) => {
   const problem = postProblem(input, { schedule });
   if (problem) throw new AppError(problem, 400);
   await checkChoices(req, input);
+  // the comment automation that starts when the post goes out (optional)
+  const automation = normalizeAutomation(body.automation);
+  const automationIssue = automationProblem(automation, input.kind);
+  if (automationIssue) throw new AppError(automationIssue, 400);
+  if (automation?.flowId && !(await ChatFlow.findByPk(automation.flowId, { attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
   return {
     network: input.network,
     kind: input.kind,
@@ -111,6 +119,7 @@ const fieldsFrom = async (req: Request) => {
     options: JSON.stringify(input.options),
     scheduledAt: input.scheduledAt,
     poloId: input.poloId,
+    automation: automation ? JSON.stringify(automation) : null,
     status: schedule ? "scheduled" : "draft",
     // a (re)scheduled post starts a clean queue: due at its time, no attempts, no error
     nextAttemptAt: schedule ? input.scheduledAt : null,

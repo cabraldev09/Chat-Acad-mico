@@ -23,6 +23,9 @@ export default class SocialPost extends Model<SocialPost> {
   @Column nextAttemptAt: Date;
   @Column claimedAt: Date;
   @Default("{}") @Column(DataType.TEXT) progress: string;
+  // the comment automation of the post (JSON: keywords, publicReplies, dmText, flowId) and the trigger created when it went out
+  @Column(DataType.TEXT) automation: string;
+  @Column triggerId: number;
   @Column poloId: number;
   @Column createdBy: number;
   @CreatedAt createdAt: Date;

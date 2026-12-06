@@ -2,7 +2,7 @@ import { Op } from "sequelize";
 import { describe, expect, it } from "vitest";
 
 import {
-  CAPTION_MAX, MEDIA_MAX, canTouch, mediaTypeOf, normalizePost, postProblem, postScope
+  CAPTION_MAX, MEDIA_MAX, automationProblem, canTouch, mediaTypeOf, normalizeAutomation, normalizePost, postProblem, postScope
 } from "../../src/services/PostServices/Posts";
 
 const now = new Date("2027-03-10T12:00:00Z");
@@ -90,5 +90,20 @@ describe("publicações: imagem que não é JPEG", () => {
     expect((await sharp(path.join(dir, "1-a-ig.jpg")).metadata()).format).toBe("jpeg");
     expect(await toJpeg("2-b.jpg", dir)).toBe("2-b.jpg");
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("publicações: automação de comentários do post", () => {
+  it("desligada fica nula; ligada guarda só os campos do gatilho de comentário, cortados", () => {
+    expect(normalizeAutomation(null)).toBeNull();
+    expect(normalizeAutomation({ enabled: false, dmText: "Oi" })).toBeNull();
+    const a = normalizeAutomation({ enabled: true, keywords: "bolsa", publicReplies: " Oi \r\n Olá ", dmText: "x".repeat(1200), flowId: "4", extra: "fora" });
+    expect(a).toEqual({ keywords: "bolsa", publicReplies: "Oi \n Olá", dmText: "x".repeat(1000), flowId: 4 });
+  });
+  it("precisa responder em público ou no privado, e story não recebe comentário", () => {
+    expect(automationProblem({ keywords: "bolsa", publicReplies: "", dmText: "", flowId: null }, "image")).toBe("ERR_TRIGGER_IG_NO_ACTION");
+    expect(automationProblem({ keywords: "", publicReplies: "Oi", dmText: "", flowId: null }, "story")).toBe("ERR_POST_AUTOMATION_STORY");
+    expect(automationProblem({ keywords: "", publicReplies: "", dmText: "Oi", flowId: null }, "reel")).toBeNull();
+    expect(automationProblem(null, "story")).toBeNull();
   });
 });

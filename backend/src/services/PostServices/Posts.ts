@@ -1,6 +1,8 @@
 import path from "path";
 import { Op } from "sequelize";
 
+import { commentTriggerProblem } from "../ChannelServices/InstagramComments";
+
 // Publicações (docs/PUBLICACOES.md): the rules of a post, the same for every network. What only one network checks (Instagram wants
 // JPEG, MP4 or MOV) is in its publisher (Publishers.ts). A draft may be incomplete; a scheduled post must be ready to go out.
 
@@ -108,4 +110,21 @@ export const parseJson = <T>(raw: unknown, fallback: T): T => {
   } catch (e) {
     return fallback;
   }
+};
+
+// ---- the comment automation of a post (the "Comentário em post" trigger of services/ChannelServices/InstagramComments.ts, created for
+// the post when it goes out). The same fields and limits as that trigger (controllers/TriggerController.configFor).
+export interface PostAutomation { keywords: string; publicReplies: string; dmText: string; flowId: number | null }
+
+export const normalizeAutomation = (raw: any): PostAutomation | null => {
+  if (!raw || typeof raw !== "object" || raw.enabled === false) return null;
+  const area = (v: unknown) => String(v ?? "").replace(/\r/g, "").trim().slice(0, 1000);
+  return { keywords: String(raw.keywords ?? "").trim().slice(0, 300), publicReplies: area(raw.publicReplies), dmText: area(raw.dmText), flowId: id(raw.flowId) };
+};
+
+// it must answer in public, in private or both; a story receives no comments
+export const automationProblem = (a: PostAutomation | null, kind: string): string | null => {
+  if (!a) return null;
+  if (kind === "story") return "ERR_POST_AUTOMATION_STORY";
+  return commentTriggerProblem(a);
 };

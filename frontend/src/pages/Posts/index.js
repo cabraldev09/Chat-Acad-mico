@@ -244,6 +244,8 @@ const Posts = () => {
                 {detail.media && detail.media.length > 1 ? <div className={classes.muted}>{detail.media.length} itens</div> : null}
                 {detail.caption ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 14 }}>{detail.caption}</div> : null}
                 {detail.firstComment ? <div className={classes.muted}>Primeiro comentário: {detail.firstComment}</div> : null}
+                {detail.triggerId ? <div className={classes.muted}>Automação de comentários ligada: veja em Chatbot e fluxos, na aba Gatilhos.</div> : null}
+                {detail.automation && !detail.triggerId && detail.status !== "published" ? <div className={classes.muted}>Automação de comentários: liga quando o post sair.</div> : null}
                 <div className={classes.muted}>{detail.connectionName || "Sem conta escolhida"}{detail.createdByName ? ` · criado por ${detail.createdByName}` : ""}</div>
               </div>
             </DialogContent>

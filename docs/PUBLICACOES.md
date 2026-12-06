@@ -49,6 +49,16 @@ do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na m
 - **Atrasado:** um post que passou mais de 24 h do horário sem sair (chave desligada, servidor parado) não sai sozinho: fica "Falhou"
   pedindo para reagendar.
 
+## Automação de comentários ligada ao post
+- No editor, **Responder os comentários deste post** (imagem, carrossel e reels; story não recebe comentários): palavras, resposta
+  pública (uma variação por linha), mensagem privada e o fluxo que começa quando a pessoa responde. São os mesmos campos do gatilho
+  "Comentário em post" (`InstagramComments.ts`, docs `IA-E-CONVERSAS.md`).
+- Quando o post sai, `services/PostServices/PostAutomation.ts` cria esse gatilho, já ativo, com o id novo do post (`mediaId`) e guarda
+  o id em `triggerId` (uma vez por post). Daí em diante é um gatilho comum: aparece em Chatbot e fluxos, na aba Gatilhos, onde pode ser
+  mudado ou desligado. Apagar a publicação da lista não apaga o gatilho.
+- Se o Instagram não devolver o id do post, o gatilho não é criado e a publicação mostra o aviso para criar à mão.
+- Migração `20270306000002-social-post-automation.ts` (colunas `automation` e `triggerId`).
+
 ## O que o dono precisa pedir à Meta
 1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
    da própria empresa. As que já existem: `instagram_business_basic` e `instagram_business_manage_comments` (primeiro comentário).
