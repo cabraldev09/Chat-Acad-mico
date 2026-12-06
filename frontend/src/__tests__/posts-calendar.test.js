@@ -105,4 +105,19 @@ describe("tela Publicações", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Lista" }));
     await waitFor(() => expect(screen.getByText("O Instagram recusou o vídeo.")).toBeTruthy());
   });
+  it("publicação desligada: avisa que agenda mas não publica; a administração liga depois de confirmar", async () => {
+    api.get.mockImplementation(routes([]));
+    api.put.mockResolvedValue({ data: { instagram: true } });
+    mount();
+    expect(await screen.findByText(/A publicação no Instagram está desligada/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ligar a publicação" }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/posts/settings", { instagram: true }));
+  });
+  it("ligada: conta sem a permissão de publicar aparece no aviso", async () => {
+    const on = { ...overview, isAdmin: false, publicUrlOk: true, publishing: { instagram: true }, connections: [{ id: 7, name: "Instagram @escola", username: "@escola", canPublish: "missing" }] };
+    api.get.mockImplementation((url) => (url === "/posts/overview" ? Promise.resolve({ data: on }) : routes([])(url)));
+    mount();
+    expect(await screen.findByText(/@escola não deu a permissão de publicar/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ligar a publicação" })).toBeNull();
+  });
 });

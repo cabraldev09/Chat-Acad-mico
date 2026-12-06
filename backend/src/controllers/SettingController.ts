@@ -52,6 +52,8 @@ export const update = async (
   if (key.startsWith("reseller_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // Captação: the Meta Conversions API and the public page of the analysis are switched on only on their own screen (administrator)
   if (key.startsWith("meta_capi_") || key.startsWith("aproveitamento_")) throw new AppError("ERR_NO_PERMISSION", 403);
+  // Publicações: the switch that sends posts to the networks is turned on only on its own route (administrator, PUT /posts/settings)
+  if (key.startsWith("posts_")) throw new AppError("ERR_NO_PERMISSION", 403);
   // the price of a model enters the daily cap of the AI in dollars: like the caps (Limites e orçamento), the administrator's alone
   if (key.startsWith("ai_price_") && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the coordination writes only the settings of its screens (an allow list): the rest of the table (the e-mail server, the readings,

@@ -11,6 +11,9 @@ import { coordinationReachesConnection, polosOfCoordination } from "../helpers/P
 import { signedFileUrl } from "../helpers/SignedFile";
 import { getConfig } from "../channels/types";
 import { canTouch, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import { PUBLISH_PERMISSION, POSTS_IG_ENABLED, instagramEnabled, publishingQuota } from "../services/PostServices/Instagram";
+import { getPublicUrl } from "../helpers/PublicUrl";
+import { setSetting } from "../helpers/AppSettings";
 
 // Publicações (docs/PUBLICACOES.md): the posts of the social networks, for the administration and the coordination (routes with
 // isManager). The coordination sees and changes the posts of its polos and the ones it created; it schedules only on the connections it
@@ -170,10 +173,43 @@ export const overview = async (req: Request, res: Response): Promise<Response> =
   const poloRows = await Polo.findAll({ where: polos ? ({ id: { [Op.in]: polos.length ? polos : [0] } } as any) : {}, attributes: ["id", "name"], order: [["name", "ASC"]] });
   return res.json({
     isAdmin: roleOf(req.user) === "admin",
+    // the switch of the network (off: scheduling works, nothing goes out) and whether the Meta can download the files
+    publishing: { instagram: await instagramEnabled() },
+    publicUrlOk: /^https:\/\//.test(getPublicUrl()),
     connections: conns.map(w => {
       const c = getConfig(w);
-      return { id: w.id, name: w.name, username: c.username ? `@${c.username}` : null, status: w.status };
+      const permissions: string[] = Array.isArray(c.permissions) ? c.permissions : [];
+      // "unknown": a connection by pasted key, or one connected before the system read the permissions
+      const canPublish = c.mode !== "oauth" || !permissions.length ? "unknown" : permissions.includes(PUBLISH_PERMISSION) ? "ok" : "missing";
+      return { id: w.id, name: w.name, username: c.username ? `@${c.username}` : null, status: w.status, canPublish };
     }),
     polos: poloRows.map(p => ({ id: p.id, name: p.name }))
   });
+};
+
+// a post that failed goes back to the queue now (the publisher asks the network about what it already created, so it never goes out twice)
+export const retry = async (req: Request, res: Response): Promise<Response> => {
+  const post = await loadOwn(req);
+  if (post.status !== "failed") throw new AppError("ERR_POST_NOT_FAILED", 409);
+  const problem = postProblem(normalizePost({ ...post.toJSON(), media: parseJson(post.media, []), options: parseJson(post.options, {}), scheduledAt: new Date() }), { schedule: true });
+  if (problem) throw new AppError(problem, 400);
+  post.set({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null } as any);
+  await post.save();
+  return res.json((await viewsOf([post]))[0]);
+};
+
+// how much of the 24-hour limit of publications the account used (asked to the network now; unknown when it does not answer)
+export const limit = async (req: Request, res: Response): Promise<Response> => {
+  const w = await Whatsapp.findByPk(Number(req.params.whatsappId));
+  if (!w || w.channel !== "instagram") throw new AppError("ERR_NOT_FOUND", 404);
+  if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  const quota = await publishingQuota(w);
+  return res.json(quota || { unknown: true });
+};
+
+// the switch of the publishing on Instagram: the administrator alone (route with isSystemAdmin), after the Meta approves the permission
+export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
+  const on = req.body?.instagram === true || req.body?.instagram === "true";
+  await setSetting(POSTS_IG_ENABLED, on ? "true" : "false");
+  return res.json({ instagram: on });
 };

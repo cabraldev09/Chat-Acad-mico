@@ -47,7 +47,9 @@ export const LEADER_TASKS = [
   "startKbEmbeddings",
   "startStageAutomations",
   // ESP-021 2C: the spaced queue of the slips on the QR numbers of the tutors
-  "startBilletQrQueue"
+  "startBilletQrQueue",
+  // Publicações: the scheduled posts of the social networks (docs/PUBLICACOES.md)
+  "startPostPublisher"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

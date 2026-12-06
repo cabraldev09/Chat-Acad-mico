@@ -45,12 +45,23 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
   const [when, setWhen] = useState(() => toLocalParts(post && post.scheduledAt));
   const [busy, setBusy] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [quota, setQuota] = useState(null);
 
   useEffect(() => {
     if (!open) return;
     setForm(post ? { ...post, whatsappId: post.whatsappId || "", poloId: post.poloId || "" } : emptyPost(overview.connections));
     setWhen(toLocalParts(post && post.scheduledAt));
   }, [open, post, overview.connections]);
+
+  // the 24-hour limit of the chosen account (asked only with the publishing on: before, the account may not have the permission)
+  const publishingOn = !!(overview.publishing && overview.publishing.instagram);
+  useEffect(() => {
+    setQuota(null);
+    if (!open || !publishingOn || !form.whatsappId) return undefined;
+    let alive = true;
+    api.get(`/posts/limit/${form.whatsappId}`).then(({ data }) => { if (alive) setQuota(data); }).catch(() => { if (alive) setQuota({ unknown: true }); });
+    return () => { alive = false; };
+  }, [open, publishingOn, form.whatsappId]);
 
   const kind = kindOf(form.kind);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -129,6 +140,12 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
               </TextField>
             </div>
             <div className={classes.hint}>{kind.hint}</div>
+            {quota && (
+              <div className={classes.hint}>
+                {quota.unknown ? "Não foi possível consultar o limite de publicações desta conta agora." : `Limite da conta: ${quota.used} de ${quota.total} publicações pela API nas últimas 24 h.`}
+              </div>
+            )}
+            {!publishingOn && <div className={classes.hint}>A publicação está desligada: o post fica agendado e só sai quando a administração ligar.</div>}
 
             <div className={classes.files}>
               {form.media.map((m, i) => (

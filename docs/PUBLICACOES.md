@@ -24,6 +24,37 @@ do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na m
 - **Calendário:** semana de segunda a domingo, com os rascunhos sem data à parte, e a visão em lista. No celular os dias ficam um
   embaixo do outro.
 
+## Publicar no Instagram (desligado por padrão)
+- **Chave:** `posts_instagram_enabled` (padrão `false`). Só a administração liga ou desliga, no aviso do topo da tela
+  (`PUT /posts/settings`, `isSystemAdmin`). A rota genérica de configurações recusa as chaves `posts_`.
+- **Desligada:** agendar funciona e o post fica "Agendado", mas nada é enviado. A tela diz isso no topo e no editor.
+- **Ligada:** o login do Instagram passa a pedir também `instagram_business_content_publish` (com a chave desligada o login fica como
+  antes, porque pedir uma permissão ainda não aprovada faria o login falhar). Cada conta precisa usar **Entrar de novo** em Conexões;
+  a tela avisa a conta que ainda não deu a permissão.
+- **Como sai (API de publicação de conteúdo):** `workers/PostPublisher.ts` roda no processo líder (lista `bootTasks.ts`) a cada 30 s e
+  marca sinal de vida `publicacoes` (`WorkerBeat`). Para cada post vencido, `services/PostServices/PublishQueue.ts`:
+  1. reserva o post (`claimedAt`), para nenhuma outra volta pegar o mesmo;
+  2. confere o limite de 24 h da conta (`GET /{ig-user-id}/content_publishing_limit`); no limite, adia 1 hora sem contar tentativa;
+  3. cria o contêiner (`POST /{ig-user-id}/media`) com o endereço público assinado do arquivo (`PUBLIC_URL`, precisa ser https).
+     Carrossel: um contêiner por item (`is_carousel_item`) e, quando todos ficam prontos, o do carrossel (`media_type=CAROUSEL`,
+     `children`). Reels: `media_type=REELS`. Story: `media_type=STORIES`. Imagem PNG ou WEBP vira uma cópia JPEG antes (`Jpeg.ts`);
+  4. consulta `status_code` até `FINISHED` (imagem: algumas vezes na hora; vídeo: volta a cada 30 s, até 15 min);
+  5. publica (`POST /{ig-user-id}/media_publish`) e depois escreve o primeiro comentário (`POST /{media-id}/comments`, permissão de
+     comentários que já existe). Se o comentário falhar, o post continua publicado e a tela mostra o aviso.
+- **Novas tentativas:** até 4, esperando 2, 8 e 32 minutos. Erro de permissão, acesso vencido ou arquivo recusado não tenta de novo. Na
+  última falha, o sino avisa quem criou e a gestão do polo (`post_failed`), com o motivo. O botão **Tentar de novo** devolve à fila.
+- **Nunca publica duas vezes:** a reserva, a trava da volta e o `progress` do post. Antes de publicar de novo, o sistema pergunta ao
+  Instagram como está o contêiner: se já está `PUBLISHED`, só marca como publicado. Se o Instagram não responde ao pedido de
+  publicação, o post fica "Falhou" pedindo para conferir no Instagram, sem tentar sozinho.
+- **Atrasado:** um post que passou mais de 24 h do horário sem sair (chave desligada, servidor parado) não sai sozinho: fica "Falhou"
+  pedindo para reagendar.
+
+## O que o dono precisa pedir à Meta
+1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
+   da própria empresa. As que já existem: `instagram_business_basic` e `instagram_business_manage_comments` (primeiro comentário).
+2. Depois da aprovação: ligar a publicação na tela e usar **Entrar de novo** em cada conta do Instagram.
+3. O servidor precisa ter `PUBLIC_URL` em https (a Meta baixa os arquivos por esse endereço).
+
 ## Banco
 Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (hoje `instagram`), `whatsappId` (a conexão), `kind`,
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,

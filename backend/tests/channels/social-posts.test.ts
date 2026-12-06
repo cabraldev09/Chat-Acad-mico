@@ -76,3 +76,19 @@ describe("publicações: quem vê e quem mexe", () => {
     expect(canTouch({ poloId: null, createdBy: 1 }, "coordenacao", 5, [2, 3])).toBe(false);
   });
 });
+
+describe("publicações: imagem que não é JPEG", () => {
+  it("vira uma cópia JPEG ao lado da original (o Instagram só aceita JPEG); JPEG vai como está", async () => {
+    const fs = await import("fs");
+    const os = await import("os");
+    const path = await import("path");
+    const sharp = (await import("sharp")).default;
+    const { toJpeg } = await import("../../src/services/PostServices/Jpeg");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "posts-"));
+    await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 0.5 } } }).png().toFile(path.join(dir, "1-a.png"));
+    expect(await toJpeg("1-a.png", dir)).toBe("1-a-ig.jpg");
+    expect((await sharp(path.join(dir, "1-a-ig.jpg")).metadata()).format).toBe("jpeg");
+    expect(await toJpeg("2-b.jpg", dir)).toBe("2-b.jpg");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

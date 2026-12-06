@@ -589,6 +589,7 @@ const messages = {
         ERR_POST_DATE: "Escolha o dia e a hora da publicação.",
         ERR_POST_DATE_PAST: "Esse horário já passou. Escolha um horário futuro.",
         ERR_POST_LOCKED: "Esta publicação está saindo ou já saiu e não pode ser alterada.",
+        ERR_POST_NOT_FAILED: "Só uma publicação que falhou pode ser tentada de novo.",
         ERR_INSTAGRAM_MEDIA_UNAVAILABLE: "Não foi possível buscar os posts do Instagram. Confira a conexão em Conexões.",
         ERR_TRIGGER_DATETIME_TIME: "Informe o horário do gatilho (por exemplo, 09:00).",
         ERR_TRIGGER_DATETIME_DATE: "Informe o dia em que o gatilho vai rodar.",

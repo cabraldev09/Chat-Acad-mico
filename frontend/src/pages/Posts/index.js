@@ -10,6 +10,7 @@ import api from "../../services/api";
 import openSocket from "../../services/socket-io";
 import toastError from "../../errors/toastError";
 import PostEditor from "./PostEditor";
+import PublishingBanner from "./PublishingBanner";
 import {
   addDays, dayKey, groupByDay, kindOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel,
 } from "./calendar";
@@ -117,6 +118,14 @@ const Posts = () => {
     if (d && dayKey(weekStartOf(d)) !== dayKey(start)) setStart(weekStartOf(d));
     else load();
   };
+  const retry = async (p) => {
+    try {
+      await api.post(`/posts/${p.id}/retry`);
+      toast.success("A publicação voltou para a fila.");
+      setDetail(null);
+      load();
+    } catch (err) { toastError(err); }
+  };
   const remove = async (p) => {
     const published = p.status === "published";
     const ok = await confirmDialog({
@@ -157,6 +166,7 @@ const Posts = () => {
           </>
         )}
       />
+      <PublishingBanner overview={overview} onChanged={loadOverview} />
       <div className={classes.bar}>
         <span className={classes.nav}>
           <Button variant="outlined" className={classes.navBtn} onClick={() => setStart(addDays(start, -7))} aria-label="Semana anterior"><ChevronLeft size={16} /></Button>
@@ -224,7 +234,8 @@ const Posts = () => {
             <DialogContent dividers>
               <div className={classes.detailGrid}>
                 <Badge status={detail.status} />
-                {detail.status === "failed" && detail.error ? <div className={classes.error}>{detail.error}</div> : null}
+                {detail.error && ["failed", "scheduled", "published"].includes(detail.status) ? <div className={classes.error}>{detail.error}</div> : null}
+                {detail.status === "scheduled" && detail.attempts > 0 ? <div className={classes.muted}>Tentativa {detail.attempts} falhou; o sistema tenta de novo sozinho.</div> : null}
                 {detail.media && detail.media[0] ? (
                   detail.media[0].type === "video"
                     ? <video className={classes.detailMedia} src={detail.media[0].url} controls muted preload="metadata" />
@@ -239,6 +250,7 @@ const Posts = () => {
             <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
               <Button onClick={() => remove(detail)} style={{ color: "#b91c1c" }} disabled={detail.status === "publishing"}>Apagar</Button>
               {detail.permalink ? <Button component="a" href={detail.permalink} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink size={15} />}>Abrir no Instagram</Button> : null}
+              {detail.status === "failed" ? <Button variant="outlined" onClick={() => retry(detail)}>Tentar de novo</Button> : null}
               {editable(detail) ? <Button variant="contained" color="primary" onClick={() => { setEditing(detail); setDetail(null); }}>Editar</Button> : null}
             </DialogActions>
           </>

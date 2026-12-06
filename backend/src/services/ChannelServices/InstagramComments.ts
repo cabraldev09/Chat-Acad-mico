@@ -73,7 +73,7 @@ export const pickCommentTrigger = <T extends { id: number; config: string }>(tri
 export const commentTriggerProblem = (config: Record<string, any>): string | null =>
   !variantsOf(config.publicReplies).length && !String(config.dmText || "").trim() ? "ERR_TRIGGER_IG_NO_ACTION" : null;
 
-const graphOf = async (whatsapp: Whatsapp): Promise<string> => {
+export const graphOf = async (whatsapp: Whatsapp): Promise<string> => {
   if (getConfig(whatsapp).mode === "oauth") return IG_GRAPH;
   const { GRAPH } = await import("../../channels/meta");
   return GRAPH;
