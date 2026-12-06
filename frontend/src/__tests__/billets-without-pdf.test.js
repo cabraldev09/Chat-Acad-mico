@@ -20,7 +20,7 @@ const data = { month: "2027-03", poloId: 1, count: 3, withoutRgm: 1, students: [
 describe("RGMs ativos sem PDF", () => {
   it("lista o RGM, o nome e a situação; o administrador exporta, e a lista diz quem fica fora da planilha", async () => {
     api.get.mockImplementation((url) => (url.endsWith(".csv") ? Promise.resolve({ data: "RGM" }) : Promise.resolve({ data })));
-    global.URL.createObjectURL = vi.fn(() => "blob:x"); global.URL.revokeObjectURL = vi.fn();
+    globalThis.URL.createObjectURL = vi.fn(() => "blob:x"); globalThis.URL.revokeObjectURL = vi.fn();
     render(<WithoutPdf month="2027-03" poloId={1} admin />);
     await screen.findByText("RGMs ativos sem PDF (3)");
     expect(screen.getByText(/9000001 · Aluno Teste 01 · sem PDF/)).toBeTruthy();
