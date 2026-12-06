@@ -6,6 +6,8 @@ import { getConfig } from "../channels/types";
 import { kickWebhook, storeWebhook } from "../services/ChannelServices/MetaWebhookQueue";
 import { logger } from "../utils/logger";
 import { getMetaApp } from "../helpers/MetaApp";
+import { getFacebookApp } from "../helpers/FacebookApp";
+import { signatureMatches } from "../helpers/MetaSignature";
 import { safeEqual } from "../helpers/SafeEqual";
 import { describeCloudBody, noteWebhook } from "../channels/WebhookLog";
 import { markConnectionFailure } from "../middleware/metaWebhookGuard";
@@ -13,8 +15,8 @@ import { markConnectionFailure } from "../middleware/metaWebhookGuard";
 const router = express.Router();
 const validId = (v: string): boolean => /^[1-9]\d{0,9}$/.test(String(v)) && Number(v) <= 2147483647;
 
-// The Instagram accounts connected by the login all deliver to one webhook, the app's: the connection is found by the account id
-// of each entry. The verify token and the signature are the app's own (set once in Conexões > App da Meta).
+// The Instagram accounts and the Facebook Pages connected by the login all deliver to one webhook, the app's: the connection is found by
+// the account id (or the Page id) of each entry. The verify token and the signature are the app's own (set once in Conexões > App da Meta).
 router.get("/meta", async (req: Request, res: Response) => {
   const app = await getMetaApp();
   // the verify token is a secret: compared in constant time (safeEqual), like the signatures below
@@ -25,15 +27,13 @@ router.get("/meta", async (req: Request, res: Response) => {
 });
 
 router.post("/meta", async (req: Request, res: Response) => {
-  const app = await getMetaApp();
-  if (!app.appSecret) {
+  // the Instagram app (Instagram login) and the Facebook app (Pages login) deliver here, each signing with its own secret
+  const secrets = [(await getMetaApp()).appSecret, (await getFacebookApp()).appSecret].filter(Boolean);
+  if (!secrets.length) {
     markConnectionFailure(res, "app");
     return res.sendStatus(403);
   }
-  const signature = String(req.headers["x-hub-signature-256"] || "");
-  const raw: Buffer | undefined = (req as any).rawBody;
-  const expected = `sha256=${createHmac("sha256", app.appSecret).update(raw || Buffer.alloc(0)).digest("hex")}`;
-  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+  if (!signatureMatches((req as any).rawBody, String(req.headers["x-hub-signature-256"] || ""), secrets)) {
     logger.warn("Meta app webhook signature mismatch");
     markConnectionFailure(res, "app");
     return res.sendStatus(401);

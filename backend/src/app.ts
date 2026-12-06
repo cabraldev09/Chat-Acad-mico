@@ -18,6 +18,7 @@ import webchatRoutes from "./routes/webchatRoutes";
 import enrollmentFormPublicRoutes from "./routes/enrollmentFormPublicRoutes";
 import metaWebhookRoutes from "./routes/metaWebhookRoutes";
 import * as ChannelOAuth from "./controllers/ChannelOAuthController";
+import * as FacebookLogin from "./controllers/FacebookLoginController";
 import leadFormRoutes, { referralRouter } from "./routes/leadFormRoutes";
 import courseLandingRoutes from "./routes/courseLandingRoutes";
 import aproveitamentoRoutes from "./routes/aproveitamentoRoutes";
@@ -118,6 +119,8 @@ app.use("/p", publicLimiter, proposalPublicRoutes);
 app.use("/ficha-publica", cors({ origin: corsOrigin() }), publicLimiter, enrollmentFormPublicRoutes);
 // where Instagram sends the person back after the login (signed state; no cookie needed)
 app.use("/oauth/instagram/callback", publicLimiter, (req, res, next) => ChannelOAuth.callback(req, res).catch(next));
+// where the Facebook login (Pages) sends the person back (signed state, like the Instagram one)
+app.use("/oauth/facebook/callback", publicLimiter, (req, res, next) => FacebookLogin.callback(req, res).catch(next));
 const keepRaw = (req: any, _res: Response, buf: Buffer) => {
   req.rawBody = buf;
 };

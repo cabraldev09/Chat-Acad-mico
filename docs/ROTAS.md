@@ -1,6 +1,6 @@
-# Rotas da API (787)
+# Rotas da API (791)
 
-Públicas: 47 · logado (qualquer perfil): 371 · gestão: 230 · admin: 110 · internas (porta interna, só com o segredo): 8
+Públicas: 47 · logado (qualquer perfil): 372 · gestão: 231 · admin: 112 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 

@@ -42,6 +42,8 @@ import WhatsAppModal from "../../components/WhatsAppModal";
 import MyNumberDialog from "./MyNumberDialog";
 import HistoryChoiceDialog, { historyChoiceText } from "../../components/HistoryChoiceDialog";
 import InstagramDialog from "./InstagramDialog";
+import FacebookDialog from "./FacebookDialog";
+import { facebookLogin, facebookResult } from "./facebookState";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import QrcodeModal from "../../components/QrcodeModal";
@@ -164,6 +166,16 @@ const Connections = () => {
 		if (!r) return;
 		if (r === "ok") toast.success("Instagram conectado. As conversas do Direct já chegam aqui.");
 		else toast.error(q.get("motivo") || "Não foi possível conectar o Instagram.");
+		window.history.replaceState({}, "", window.location.pathname);
+	}, []);
+	// "Entrar com o Facebook" (Páginas): the dialog and the result of the login, back in the address
+	const [fbDialog, setFbDialog] = useState({ open: false, whatsApp: null });
+	useEffect(() => {
+		const r = facebookResult(window.location.search);
+		if (!r) return;
+		if (!r.ok) toast.error(r.text);
+		else if (r.warn) toast.warn(r.text);
+		else toast.success(r.text);
 		window.history.replaceState({}, "", window.location.pathname);
 	}, []);
 	const [myDialog, setMyDialog] = useState({ open: false, whatsApp: null });
@@ -376,7 +388,12 @@ const Connections = () => {
 						Entrar de novo
 					</Button>
 				)}
-				{whatsApp.status === "DISCONNECTED" && !igLogin(whatsApp) && (
+				{whatsApp.status === "DISCONNECTED" && facebookLogin(whatsApp) && (
+					<Button size="small" variant="contained" color="primary" onClick={() => setFbDialog({ open: true, whatsApp })}>
+						Entrar de novo
+					</Button>
+				)}
+				{whatsApp.status === "DISCONNECTED" && !igLogin(whatsApp) && !facebookLogin(whatsApp) && (
 					<>
 						<Button
 							size="small"
@@ -559,6 +576,12 @@ const Connections = () => {
 				canConfigure={isStrictAdmin(user)}
 				onClose={() => setIgDialog({ open: false, whatsApp: null })}
 			/>
+			<FacebookDialog
+				open={fbDialog.open}
+				whatsApp={fbDialog.whatsApp}
+				canConfigure={isStrictAdmin(user)}
+				onClose={() => setFbDialog({ open: false, whatsApp: null })}
+			/>
 			<InstagramHealth whatsApp={igHealth} onClose={() => setIgHealth(null)} />
 			<WhatsAppModal
 				open={whatsAppModalOpen}
@@ -583,6 +606,12 @@ const Connections = () => {
 						<button type="button" className={classes.tile} onClick={() => setIgDialog({ open: true, whatsApp: null })}>
 							<ChannelIcon channel="instagram" size={30} />
 							<span className={classes.tileText}><b>Conectar Instagram</b><small>Entre com a conta profissional e pronto</small></span>
+						</button>
+					)}
+					{isAdmin && (
+						<button type="button" className={classes.tile} onClick={() => setFbDialog({ open: true, whatsApp: null })}>
+							<ChannelIcon channel="messenger" size={30} />
+							<span className={classes.tileText}><b>Conectar Página do Facebook</b><small>Entre com o Facebook e escolha as Páginas</small></span>
 						</button>
 					)}
 					{isAdmin && (
@@ -642,6 +671,9 @@ const Connections = () => {
 												</span>
 												{igLogin(whatsApp) && igLogin(whatsApp).username && (
 													<div style={{ fontSize: 12, opacity: 0.65 }}>@{igLogin(whatsApp).username} · entrou com o Instagram</div>
+												)}
+												{facebookLogin(whatsApp) && facebookLogin(whatsApp).pageName && (
+													<div style={{ fontSize: 12, opacity: 0.65 }}>Página {facebookLogin(whatsApp).pageName} · entrou com o Facebook</div>
 												)}
 												{isAdmin && whatsApp.owner && (
 													<div style={{ fontSize: 12, opacity: 0.65 }}>Número de {whatsApp.owner.name}</div>

@@ -81,6 +81,11 @@ export const info = async (req: Request, res: Response): Promise<Response> => {
     // the last time the Meta called this connection and what became of it (empty until it calls after the server started)
     out.webhook = lastWebhook(whatsapp.id);
     out.webhookCheck = lastWebhookCheck(whatsapp.id);
+    // a Page connected by "Entrar com o Facebook" delivers to the webhook of the app, not to the URL of the connection
+    if (whatsapp.channel === "messenger" && getConfig(whatsapp).mode === "fb_login") {
+      out.webhookUrl = `${publicUrl}/webhooks/meta`;
+      out.viaLogin = true;
+    }
   }
   if (whatsapp.channel === "webchat") {
     const { token } = getConfig(whatsapp);

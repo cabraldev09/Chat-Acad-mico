@@ -59,11 +59,38 @@ do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na m
 - Se o Instagram não devolver o id do post, o gatilho não é criado e a publicação mostra o aviso para criar à mão.
 - Migração `20270306000002-social-post-automation.ts` (colunas `automation` e `triggerId`).
 
+## Entrar com o Facebook (Páginas) (desligado por padrão)
+- **Para quê:** conectar Páginas do Facebook sem colar token. Cada Página escolhida vira (ou atualiza) uma conexão do **Messenger**, com o
+  token da própria Página guardado lacrado (`sealConfig`, igual aos outros canais). O token de Página tirado de um acesso longo do usuário
+  não vence; para só se a pessoa trocar a senha ou tirar o app. O Messenger por **token colado** (Conexões > Outros canais) continua igual.
+- **Chave:** `facebook_login_enabled` (padrão `false`). Só a administração liga, em Conexões > **Conectar Página do Facebook**
+  (`PUT /channels/facebook/app`, `isSystemAdmin`). A rota genérica de configurações recusa as chaves `facebook_` e `tiktok_`.
+- **App:** é o app principal da Meta (ID do app e Chave secreta em Configurações do app > Básico), **não** o "app do Instagram" do login do
+  Instagram. Guardado em `facebook_app_id` e `facebook_app_secret` (lacrada, `SEALED_SETTINGS`). Endereço de volta:
+  `PUBLIC_URL/oauth/facebook/callback`. Webhook: o mesmo do app (`PUBLIC_URL/webhooks/meta`, mesmo token de verificação), objeto **Page**;
+  a assinatura vale com a chave do app do Instagram ou a do Facebook (`helpers/MetaSignature.ts`) e cada entrada vai para a conexão pelo id
+  da Página (`connectionForEntry` em `MetaWebhookQueue.ts`).
+- **Como funciona** (`services/ChannelServices/FacebookPages.ts`): diálogo `https://www.facebook.com/dialog/oauth` com estado assinado →
+  `GET /oauth/access_token` (código) → `GET /oauth/access_token?grant_type=fb_exchange_token` (acesso longo) → `GET /me/permissions` (o que
+  a pessoa deixou) → `GET /me/accounts` (Páginas e tokens) → `POST /{page-id}/subscribed_apps` (campos `messages, messaging_postbacks,
+  message_reactions, message_reads` e, com os comentários ligados, `feed`). Volta para Conexões dizendo quantas Páginas entraram e qual
+  permissão faltou. **Entrar de novo** numa conexão por token colado passa a Página dela para o login (se só uma Página foi escolhida).
+- **Permissões que o login pede:** sempre `pages_show_list`, `pages_messaging` e `pages_manage_metadata` (esta é a que deixa inscrever a
+  Página no webhook; a Meta exige). Com a publicação na Página ligada, também `pages_manage_posts` e `pages_read_engagement`. Com os
+  comentários da Página ligados, também `pages_read_engagement` e `pages_manage_engagement`. Uma permissão só é pedida com a sua chave
+  ligada, porque pedir uma ainda não aprovada faz o login falhar.
+- **Quem usa:** o app e a chave, só a administração; conectar Páginas, a gestão (`isManager`), como no Instagram. Conectada pela
+  coordenação, a conexão fica com ela como responsável.
+
 ## O que o dono precisa pedir à Meta
 1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
    da própria empresa. As que já existem: `instagram_business_basic` e `instagram_business_manage_comments` (primeiro comentário).
 2. Depois da aprovação: ligar a publicação na tela e usar **Entrar de novo** em cada conta do Instagram.
 3. O servidor precisa ter `PUBLIC_URL` em https (a Meta baixa os arquivos por esse endereço).
+4. **Páginas do Facebook** (login): no mesmo app da Meta, adicionar o produto **Login do Facebook para Empresas**, cadastrar o endereço de
+   volta, assinar o webhook do objeto Page e pedir na **Revisão do app** (acesso avançado) `pages_show_list`, `pages_messaging` e
+   `pages_manage_metadata`. A Meta pede vídeo do fluxo e verificação da empresa. Depois: ligar o login em Conexões > Conectar Página do
+   Facebook e entrar com cada Página.
 
 ## Banco
 Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (hoje `instagram`), `whatsappId` (a conexão), `kind`,
