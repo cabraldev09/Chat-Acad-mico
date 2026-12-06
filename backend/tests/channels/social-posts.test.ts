@@ -1,0 +1,78 @@
+import { Op } from "sequelize";
+import { describe, expect, it } from "vitest";
+
+import {
+  CAPTION_MAX, MEDIA_MAX, canTouch, mediaTypeOf, normalizePost, postProblem, postScope
+} from "../../src/services/PostServices/Posts";
+
+const now = new Date("2027-03-10T12:00:00Z");
+const later = "2027-03-11T15:00:00.000Z";
+const img = (file = "1-a.jpg") => ({ file, type: "image" });
+const vid = (file = "1-a.mp4") => ({ file, type: "video" });
+
+describe("publicações: regras do post", () => {
+  it("o tipo da mídia vem da extensão: imagem, vídeo ou não aceito", () => {
+    expect(mediaTypeOf("123-abc.JPG")).toBe("image");
+    expect(mediaTypeOf("123-abc.png")).toBe("image");
+    expect(mediaTypeOf("123-abc.mov")).toBe("video");
+    expect(mediaTypeOf("123-abc.pdf")).toBeNull();
+    expect(mediaTypeOf("../etc/passwd")).toBeNull();
+  });
+
+  it("normaliza o que vem da tela: rede, tipo, textos cortados, mídia só com nome de arquivo", () => {
+    const p = normalizePost({
+      network: "instagram", kind: "carousel", whatsappId: "7", caption: "  Oi  ", firstComment: "",
+      media: [{ file: "1-a.jpg", name: "foto.jpg" }, { file: "../x.jpg" }, { file: "2-b.mp4" }], scheduledAt: later, poloId: "3"
+    });
+    expect(p).toMatchObject({ network: "instagram", kind: "carousel", whatsappId: 7, caption: "Oi", firstComment: null, poloId: 3 });
+    expect(p.media).toEqual([{ file: "1-a.jpg", type: "image", name: "foto.jpg" }, { file: "2-b.mp4", type: "video", name: null }]);
+    expect(p.scheduledAt?.toISOString()).toBe(later);
+  });
+
+  it("rascunho pode ficar incompleto, mas não com rede ou tipo desconhecidos", () => {
+    expect(postProblem(normalizePost({ network: "instagram", kind: "image" }), { schedule: false, now })).toBeNull();
+    expect(postProblem(normalizePost({ network: "orkut", kind: "image" }), { schedule: false, now })).toBe("ERR_POST_NETWORK");
+    expect(postProblem(normalizePost({ network: "instagram", kind: "gif" }), { schedule: false, now })).toBe("ERR_POST_KIND");
+    expect(postProblem(normalizePost({ network: "instagram", kind: "image", caption: "x".repeat(CAPTION_MAX + 1) }), { schedule: false, now })).toBe("ERR_POST_CAPTION_LONG");
+    expect(postProblem(normalizePost({ network: "instagram", kind: "carousel", media: Array.from({ length: MEDIA_MAX + 1 }, (_, i) => img(`${i}-a.jpg`)) }), { schedule: false, now })).toBe("ERR_POST_MEDIA_COUNT");
+  });
+
+  it("mais de 30 hashtags a rede recusa", () => {
+    const caption = Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(" ");
+    expect(postProblem(normalizePost({ network: "instagram", kind: "image", caption }), { schedule: false, now })).toBe("ERR_POST_HASHTAGS");
+  });
+
+  it("para agendar: conta, data futura e a mídia certa para o tipo", () => {
+    const base = { network: "instagram", whatsappId: 7, scheduledAt: later };
+    const check = (raw: any) => postProblem(normalizePost({ ...base, ...raw }), { schedule: true, now });
+    expect(check({ kind: "image", media: [img()] })).toBeNull();
+    expect(check({ kind: "image", media: [img()], whatsappId: null })).toBe("ERR_POST_CONNECTION");
+    expect(check({ kind: "image", media: [img()], scheduledAt: null })).toBe("ERR_POST_DATE");
+    expect(check({ kind: "image", media: [img()], scheduledAt: "2027-03-10T10:00:00Z" })).toBe("ERR_POST_DATE_PAST");
+    expect(check({ kind: "image", media: [] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "image", media: [vid()] })).toBe("ERR_POST_MEDIA_TYPE");
+    expect(check({ kind: "reel", media: [vid()] })).toBeNull();
+    expect(check({ kind: "reel", media: [img()] })).toBe("ERR_POST_MEDIA_TYPE");
+    expect(check({ kind: "story", media: [img()] })).toBeNull();
+    expect(check({ kind: "story", media: [vid()] })).toBeNull();
+    expect(check({ kind: "story", media: [img(), img("2-b.jpg")] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "carousel", media: [img()] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "carousel", media: [img(), vid()] })).toBeNull();
+  });
+});
+
+describe("publicações: quem vê e quem mexe", () => {
+  it("a administração vê tudo; a coordenação, os posts dos seus polos e os que ela criou", () => {
+    expect(postScope("admin", 1, null)).toBeNull();
+    const where: any = postScope("coordenacao", 5, [2, 3]);
+    const or = where[Op.or];
+    expect(or[0]).toEqual({ createdBy: 5 });
+    expect(or[1].poloId[Op.in]).toEqual([2, 3]);
+    expect(postScope("coordenacao", 5, [])[Op.or][1].poloId[Op.in]).toEqual([0]);
+    expect(canTouch({ poloId: 9, createdBy: 1 }, "admin", 1, null)).toBe(true);
+    expect(canTouch({ poloId: 2, createdBy: 1 }, "coordenacao", 5, [2, 3])).toBe(true);
+    expect(canTouch({ poloId: null, createdBy: 5 }, "coordenacao", 5, [2, 3])).toBe(true);
+    expect(canTouch({ poloId: 9, createdBy: 1 }, "coordenacao", 5, [2, 3])).toBe(false);
+    expect(canTouch({ poloId: null, createdBy: 1 }, "coordenacao", 5, [2, 3])).toBe(false);
+  });
+});
