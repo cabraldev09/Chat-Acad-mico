@@ -119,7 +119,7 @@ ADMIN_NAME=$ADM_NAME
 UPLOAD_DIR=/data/public
 WWEBJS_AUTH_PATH=/data/wwebjs
 ZAPO_AUTH_PATH=/data/zapo/state.sqlite
-WHATSAPP_MAX_QR=10
+WHATSAPP_MAX_QR=3
 $DB_EXTRA
 ENV
   chmod 600 .env

@@ -1,4 +1,4 @@
-# Rotas da API (780)
+# Rotas da API (778)
 
 Públicas: 47 · logado (qualquer perfil): 371 · gestão: 222 · admin: 109 · internas (porta interna, só com o segredo): 8
 
