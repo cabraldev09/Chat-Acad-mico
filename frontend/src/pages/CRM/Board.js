@@ -29,7 +29,7 @@ import { NEXT_LABEL, TEMP_COLOR, TEMP_LABEL } from "../../utils/commercial";
 import { putStage } from "./moveStage";
 import CourseSelect from "../../components/CourseSelect";
 import {
-  cardOf, staleDaysOf, LeadPhoto, LastMessage, NextStepChip, QuickTaskDialog, SaveQueueDialog, ManageQueuesDialog, PRESET_QUEUES, QUEUE_KEYS, queueFilters, sameFilters, startRun,
+  cardOf, staleDaysOf, LeadPhoto, LastMessage, NextStepChip, NextTaskLine, nextTaskText, QuickTaskDialog, SaveQueueDialog, ManageQueuesDialog, PRESET_QUEUES, QUEUE_KEYS, queueFilters, sameFilters, startRun,
 } from "./CardKit";
 
 // 2026-11-01 → 01/11/2026
@@ -204,6 +204,7 @@ const LeadCard = React.memo(({ lead, stage, card, onOpen, onDragStart, onDragEnd
         <span title={`Último contato ${ago(lead.lastContactAt || lead.createdAt)}`} style={{ whiteSpace: "nowrap" }}>{short(lead.lastContactAt || lead.createdAt)}</span>
         <OwnerAvatar owner={lead.owner} />
       </div>
+      {!lead.inQueue && stage && stage.type === "open" && !lead.wonAt && <NextTaskLine lead={lead} />}
     </div>
   );
 });
@@ -739,7 +740,12 @@ const Board = () => {
                   <TableCell>{l.owner ? l.owner.name : l.inQueue ? <Button size="small" variant="contained" color="primary" disableElevation style={{ textTransform: "none", fontWeight: 600 }} onClick={(e) => { e.stopPropagation(); claim(l); }}>Assumir</Button> : <i>sem responsável</i>}</TableCell>
                   <TableCell align="center"><ScoreRing value={l.score} size={28} /></TableCell>
                   <TableCell>{ago(l.lastContactAt || l.createdAt)}</TableCell>
-                  <TableCell style={{ color: isOverdue(l.nextFollowUpAt) ? "#dc2626" : undefined }}>{l.nextFollowUpAt ? format(parseISO(l.nextFollowUpAt), "dd/MM HH:mm") : "—"}</TableCell>
+                  <TableCell style={{ color: isOverdue(l.nextFollowUpAt) ? "#dc2626" : undefined, maxWidth: 240 }}>
+                    {l.nextFollowUpAt ? format(parseISO(l.nextFollowUpAt), "dd/MM HH:mm") : "—"}
+                    {l.nextTask && l.nextTask.title && (
+                      <div title={nextTaskText(l.nextTask)} style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: l.nextTask.priority === "high" ? "#dc2626" : "var(--text-2, #64748b)" }}>{nextTaskText(l.nextTask)}</div>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
               {list.leads.length === 0 && (<TableRow><TableCell colSpan={8}><Typography align="center" color="textSecondary" style={{ padding: 24 }}>Nenhum lead encontrado.</Typography></TableCell></TableRow>)}
