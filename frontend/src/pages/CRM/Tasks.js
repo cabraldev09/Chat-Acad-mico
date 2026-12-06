@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Paper, Checkbox, makeStyles, FormControlLabel, Switch, Menu, MenuItem } from "@material-ui/core";
 import { useHistory, useLocation } from "react-router-dom";
-import { ArrowLeft, List as ListIcon, KanbanSquare, CalendarDays, CheckSquare, Check, X as XIcon, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList, GraduationCap, Undo2 } from "lucide-react";
+import { ArrowLeft, List as ListIcon, KanbanSquare, CalendarDays, CheckSquare, Check, X as XIcon, MessageCircle, Clock, UserCheck, ExternalLink, AlertTriangle, Phone, Mail, MapPin, FileText, Folder, ClipboardList, GraduationCap, Undo2, Filter, ListTodo } from "lucide-react";
 import { toast } from "react-toastify";
 import { format, parseISO, formatDistanceToNowStrict, isToday, isTomorrow, startOfDay } from "date-fns";
 import ptBR from "date-fns/locale/pt-BR";
@@ -21,6 +21,7 @@ import { isManager } from "../../utils/access";
 import EnrollDialog from "./EnrollDialog";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { TaskBoard, TaskCalendar } from "./TaskViews";
+import { groupOpenTasks, isTodayRoutine } from "./taskGroups";
 
 // Tarefas de acompanhamento: the next contacts combined with each lead. Urgent ones first, each row with what to do right away (open the
 // conversation, reschedule, hand to someone, conclude). The automatic tasks close by themselves when what they ask for happens.
@@ -44,7 +45,6 @@ const useStyles = makeStyles((theme) => ({
   },
   typeIcon: { width: 34, height: 34, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none" },
   dayHead: { display: "flex", alignItems: "center", gap: 8, padding: theme.spacing(1.5, 1.5, 0.25), fontSize: 12, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2, #64748b)" },
-  summary: { display: "flex", gap: 6, flexWrap: "wrap", padding: theme.spacing(1, 1.5) },
   summaryChip: { display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 99, fontSize: 12.5, background: "var(--surface-2, rgba(11,66,121,.06))", color: "var(--text-1, inherit)", border: "1px solid transparent", font: "inherit", cursor: "pointer", "& b": { fontVariantNumeric: "tabular-nums" } },
   summaryOn: { borderColor: "currentColor", fontWeight: 700 },
   lateTag: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 99, background: "rgba(220,38,38,.12)", color: "#dc2626" },
@@ -66,6 +66,12 @@ const useStyles = makeStyles((theme) => ({
     background: "var(--surface, #fff)", borderTop: "1px solid var(--line, rgba(148,163,184,.35))", boxShadow: "0 -6px 16px rgba(15,23,42,.08)",
   },
   empty: { padding: 40, textAlign: "center", color: "var(--text-2, #64748b)", fontSize: 14 },
+  note: { fontSize: 12.5, color: "var(--text-2, #64748b)", marginTop: 2, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+  groupCount: { minWidth: 20, height: 18, borderRadius: 99, padding: "0 6px", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "var(--line, #e5e7eb)", color: "var(--text-1, inherit)", letterSpacing: 0 },
+  // "Rotina de hoje": the tasks of the day the management gave to everyone (Configurações > Rotina e tarefas padrão)
+  routine: { margin: theme.spacing(0, 0, 1), padding: theme.spacing(1, 1.5), display: "grid", gap: 2 },
+  routineRow: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 13.5 },
+  filters: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: theme.spacing(0.5, 1.5, 1) },
 }));
 
 const TYPES = { ligar: "Ligar", whatsapp: "WhatsApp", email: "E-mail", visita: "Visita", proposta: "Proposta", documentos: "Documentos", matricula: "Matrícula", outro: "Outro" };
@@ -146,20 +152,26 @@ const Tasks = () => {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState({});
   const [reloadKey, setReloadKey] = useState(0);
+  const [routine, setRoutine] = useState([]);
+  const [showFilters, setShowFilters] = useState(false);
   useEffect(() => { if (manager) fetchAllUsers().then((list) => setTeam(list || [])).catch(() => undefined); }, [manager]);
 
   const params = useCallback(() => ({ scope: all ? "all" : "mine", userId: onlyPerson === null ? undefined : onlyPerson }), [all, onlyPerson]);
   const loadCounts = useCallback(() => {
     api.get("/lead-tasks/counts", { params: params() }).then(({ data }) => setCounts(data)).catch(() => undefined);
   }, [params]);
+  const loadRoutine = useCallback(() => {
+    api.get("/lead-tasks", { params: { status: "routine" } }).then(({ data }) => setRoutine(data || [])).catch(() => setRoutine([]));
+  }, []);
   const load = useCallback(() => {
     setFailed(false);
+    loadRoutine();
     if (view === "calendar") { setReloadKey((k) => k + 1); loadCounts(); return; }
     api.get("/lead-tasks", { params: { status: view === "board" ? "open" : TABS[tab][0], ...params() } })
       .then(({ data }) => { setRows(data); setTicked({}); })
       .catch(() => setFailed(true));
     loadCounts();
-  }, [tab, params, loadCounts, view]);
+  }, [tab, params, loadCounts, view, loadRoutine]);
   useEffect(() => { setRows(null); load(); }, [load]);
   // a task of mine changed elsewhere (given to me, closed by the system, moved by the sweep): the list follows
   useEffect(() => {
@@ -173,7 +185,8 @@ const Tasks = () => {
     return () => { clearTimeout(timer); socket.disconnect(); window.removeEventListener("tasks:changed", onChange); };
   }, [load]);
 
-  const list = rows || [];
+  // the routine of today is in its own block on top, not in the list
+  const list = (rows || []).filter((t) => !isTodayRoutine(t));
   const byPerson = onlyPerson === null ? list : onlyPerson === 0 ? list.filter((t) => !t.user) : list.filter((t) => t.user && t.user.id === onlyPerson);
   const kinds = byPerson.reduce((acc, t) => ({ ...acc, [kindOf(t)]: (acc[kindOf(t)] || 0) + 1 }), {});
   const shown = kind && kinds[kind] ? byPerson.filter((t) => kindOf(t) === kind) : byPerson;
@@ -196,7 +209,7 @@ const Tasks = () => {
     setTicked((cur) => ({ ...cur, [t.id]: now }));
     try {
       // says which one it is: a task the system closed a moment ago is not reopened by this click
-      await api.put(`/leads/${t.leadId}/tasks/${t.id}/done`, { done: now });
+      await api.put(t.leadId ? `/leads/${t.leadId}/tasks/${t.id}/done` : `/lead-tasks/${t.id}/routine-done`, { done: now });
       toast.success(now ? "Tarefa concluída. Ela fica registrada em Concluídas." : "Tarefa reaberta.", { autoClose: 3500, toastId: `task-${t.id}-${now}` });
       loadCounts();
       try { window.dispatchEvent(new Event("tasks:changed")); } catch (e) { /* old browser */ }
@@ -225,6 +238,68 @@ const Tasks = () => {
       changed();
     } catch (err) { toastError(err); }
   };
+  const routineDone = async (t) => {
+    const now = !t.doneAt;
+    setRoutine((cur) => cur.map((x) => (x.id === t.id ? { ...x, doneAt: now ? new Date().toISOString() : null } : x)));
+    try {
+      await api.put(`/lead-tasks/${t.id}/routine-done`, { done: now });
+      loadCounts();
+    } catch (err) {
+      setRoutine((cur) => cur.map((x) => (x.id === t.id ? { ...x, doneAt: t.doneAt } : x)));
+      toastError(err);
+    }
+  };
+  const activeFilters = (kind ? 1 : 0) + (all ? 1 : 0);
+  // one task of the list (with what was written in it, so nothing is forgotten)
+  const renderRow = (t) => {
+    const done = isDone(t);
+    const late = !done && isOverdue(t.dueAt);
+    const [TypeIcon, typeColor] = lookOf(kindOf(t));
+    return (
+      <div key={t.id} className={classes.row} style={{ borderLeftColor: URGENCY[urgencyOf(t, done)] }}>
+        {selecting && !done
+          ? <Checkbox color="secondary" checked={!!picked[t.id]} onChange={() => setPicked((cur) => ({ ...cur, [t.id]: !cur[t.id] }))} inputProps={{ "aria-label": "Selecionar a tarefa" }} />
+          : <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />}
+        <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 600, textDecoration: done ? "line-through" : "none", opacity: done ? 0.6 : 1, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {t.priority === "high" && !done && <span className={classes.chip} style={{ background: "rgba(220,38,38,.12)", color: "#b91c1c" }}><AlertTriangle size={12} /> Urgente</span>}
+            <span style={{ overflowWrap: "anywhere" }}>{t.title}</span>
+            {late && <span className={classes.lateTag}><Clock size={12} /> atrasada há {formatDistanceToNowStrict(parseISO(t.dueAt), { locale: ptBR })}</span>}
+          </div>
+          {t.note ? <div className={classes.note} style={{ opacity: done ? 0.6 : 1 }}>{t.note}</div> : null}
+          <div style={{ fontSize: 12.5, color: "var(--text-2, #64748b)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
+            <span style={{ fontWeight: 600, color: "var(--text-1, inherit)" }}>{t.lead ? t.lead.name : t.kind === "routine" ? "Rotina" : ""}</span>
+            {t.lead && t.lead.stage ? <StagePill stage={t.lead.stage} size="sm" /> : null}
+            {t.lead && t.lead.phone ? <span>{phoneOf(t.lead.phone)}</span> : null}
+            <span>{TYPES[kindOf(t)] || t.type}</span>
+            {all && <span>{t.user ? t.user.name : "Sem responsável"}</span>}
+            {done && t.closedReason && CLOSED[t.closedReason] ? <span>{CLOSED[t.closedReason]}</span> : null}
+          </div>
+        </div>
+        <span className={classes.due} style={{ color: late ? "#dc2626" : undefined, fontWeight: late ? 700 : 400 }}>
+          {done && t.doneAt ? `Concluída ${format(parseISO(t.doneAt), "dd/MM HH:mm")}${t.doneBy ? ` por ${t.doneBy.name.split(" ")[0]}` : ""}` : `${late ? "Venceu " : ""}${format(parseISO(t.dueAt), "dd/MM HH:mm")}`}
+        </span>
+        <div className={classes.actions}>
+          {!done && isConfirm(t) && <button type="button" className={`${classes.action} ${classes.actionMain}`} onClick={() => setEnrolling(t)}><GraduationCap size={14} /> Confirmar matrícula</button>}
+          {!done && isConfirm(t) && <button type="button" className={classes.action} onClick={() => notEnrollment(t)}><Undo2 size={14} /> Não é matrícula</button>}
+          {t.leadId && <button type="button" className={classes.action} onClick={() => openChat(t)}><MessageCircle size={14} /> {t.ticketId ? "Abrir conversa" : "Abrir lead"}</button>}
+          {!done && t.leadId && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "when" })}><Clock size={14} /> Remarcar</button>}
+          {!done && manager && t.leadId && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "who" })}><UserCheck size={14} /> Passar para</button>}
+          {t.ticketId && <button type="button" className={classes.action} aria-label="Abrir a ficha do lead" onClick={() => history.push(`/crm?lead=${t.leadId}`)}><ExternalLink size={14} /></button>}
+        </div>
+      </div>
+    );
+  };
+  // the open tasks in fixed groups (late, today, the next days, no date), priority then hour inside; the done ones by the day they closed
+  const sections = TABS[tab][0] === "done"
+    ? shown.reduce((acc, t) => {
+      const day = dayOf(t, true);
+      const last = acc[acc.length - 1];
+      if (last && last.label === day) last.items.push(t); else acc.push({ key: day, label: day, items: [t] });
+      return acc;
+    }, [])
+    : groupOpenTasks(shown).map((g) => ({ ...g, count: g.items.length }));
   const countOf = (key) => (counts && key !== "done" ? counts[key] : null);
   return (
     <MainContainer>
@@ -237,7 +312,6 @@ const Tasks = () => {
               <button key={k} type="button" aria-pressed={view === k} className={`${classes.viewBtn} ${view === k ? classes.viewOn : ""}`} onClick={() => setView(k)}><Icon size={15} aria-hidden="true" />{l}</button>
             ))}
           </span>
-          {manager && <FormControlLabel control={<Switch color="primary" checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Mostrar de todos" />}
         </MainHeaderButtonsWrapper>
       </MainHeader>
       {view === "list" && <Paper variant="outlined" style={{ marginBottom: 8 }}>
@@ -250,13 +324,49 @@ const Tasks = () => {
               </button>
             );
           })}
+          <button type="button" className={`${classes.tab} ${showFilters ? classes.tabOn : ""}`} style={{ marginLeft: "auto" }} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            <Filter size={15} aria-hidden="true" /> Filtros{activeFilters > 0 && <span className={classes.count}>{activeFilters}</span>}
+          </button>
           {TABS[tab][0] !== "done" && (
-            <button type="button" className={`${classes.tab} ${selecting ? classes.tabOn : ""}`} style={{ marginLeft: "auto" }} aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setPicked({}); }}>
+            <button type="button" className={`${classes.tab} ${selecting ? classes.tabOn : ""}`} aria-pressed={selecting} onClick={() => { setSelecting((v) => !v); setPicked({}); }}>
               <CheckSquare size={15} aria-hidden="true" /> {selecting ? "Cancelar seleção" : "Selecionar"}
             </button>
           )}
         </div>
+        {showFilters && (
+          <div className={classes.filters} role="group" aria-label="Filtros das tarefas">
+            {manager && <FormControlLabel control={<Switch color="primary" checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Mostrar de todos" />}
+            {Object.entries(kinds).map(([type, n]) => {
+              const [Icon, color] = lookOf(type);
+              const on = kind === type;
+              return (
+                <button key={type} type="button" className={`${classes.summaryChip} ${on ? classes.summaryOn : ""}`} aria-pressed={on} onClick={() => setKind(on ? null : type)} title={on ? "Mostrar todos os tipos" : `Mostrar só ${TYPES[type] || type}`}>
+                  <Icon size={14} style={{ color }} aria-hidden="true" /><b>{n}</b> {TYPES[type] || type}
+                </button>
+              );
+            })}
+            {kind && kinds[kind] ? <button type="button" className={classes.summaryChip} onClick={() => setKind(null)}>Mostrar todos os tipos</button> : null}
+            {!Object.keys(kinds).length && !manager && <span className={classes.note}>Nenhum filtro para esta lista.</span>}
+          </div>
+        )}
       </Paper>}
+      {view === "list" && routine.length > 0 && (
+        <Paper variant="outlined" className={classes.routine} role="region" aria-label="Rotina de hoje">
+          <div className={classes.dayHead} style={{ padding: "0 0 4px" }} role="heading" aria-level={3}>
+            <ListTodo size={14} aria-hidden="true" />Rotina de hoje<span className={classes.groupCount}>{routine.filter((t) => t.doneAt).length}/{routine.length}</span>
+          </div>
+          {routine.map((t) => (
+            <div key={t.id} className={classes.routineRow}>
+              <Checkbox color="primary" size="small" checked={!!t.doneAt} onChange={() => routineDone(t)} inputProps={{ "aria-label": t.doneAt ? `Reabrir: ${t.title}` : `Concluir: ${t.title}` }} />
+              <span style={{ flex: 1, minWidth: 0, textDecoration: t.doneAt ? "line-through" : "none", opacity: t.doneAt ? 0.6 : 1, overflowWrap: "anywhere" }}>
+                {t.priority === "high" && !t.doneAt && <b style={{ color: "#b91c1c" }}>Urgente: </b>}{t.title}
+                {t.note ? <span className={classes.note} style={{ display: "block", marginTop: 0 }}>{t.note}</span> : null}
+              </span>
+              <span style={{ fontSize: 12.5, whiteSpace: "nowrap", color: !t.doneAt && isOverdue(t.dueAt) ? "#dc2626" : "var(--text-2, #64748b)" }}>{format(parseISO(t.dueAt), "HH:mm")}</span>
+            </div>
+          ))}
+        </Paper>
+      )}
       {onlyPerson !== null && (
         <Paper variant="outlined" style={{ marginBottom: 8, padding: "8px 14px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ fontSize: 14 }}>{onlyPerson === 0 ? <>Mostrando as tarefas <b>sem responsável</b>. Escolha quem assume cada uma em "Passar para".</> : <>Mostrando só as tarefas de <b>{personName || "esta pessoa"}</b>.</>}</span>
@@ -278,62 +388,12 @@ const Tasks = () => {
         ) : shown.length === 0 ? (
           <div className={classes.empty}>{EMPTY[TABS[tab][0]]}</div>
         ) : <>
-          <div className={classes.summary} role="group" aria-label="Mostrar só um tipo de tarefa">
-            {Object.entries(kinds).map(([type, n]) => {
-              const [Icon, color] = lookOf(type);
-              const on = kind === type;
-              return (
-                <button key={type} type="button" className={`${classes.summaryChip} ${on ? classes.summaryOn : ""}`} aria-pressed={on} onClick={() => setKind(on ? null : type)} title={on ? "Mostrar todos os tipos" : `Mostrar só ${TYPES[type] || type}`}>
-                  <Icon size={14} style={{ color }} aria-hidden="true" /><b>{n}</b> {TYPES[type] || type}
-                </button>
-              );
-            })}
-            {kind && kinds[kind] ? <button type="button" className={classes.summaryChip} onClick={() => setKind(null)}>Mostrar todos</button> : null}
-          </div>
-          {shown.map((t, i) => {
-          const done = isDone(t);
-          const late = !done && isOverdue(t.dueAt);
-          const [TypeIcon, typeColor] = lookOf(kindOf(t));
-          const day = dayOf(t, !!t.doneAt);
-          const newDay = i === 0 || dayOf(shown[i - 1], !!shown[i - 1].doneAt) !== day;
-          return (
-            <React.Fragment key={t.id}>
-            {newDay && <div className={classes.dayHead} role="heading" aria-level={3}>{day}</div>}
-            <div className={classes.row} style={{ borderLeftColor: URGENCY[urgencyOf(t, done)] }}>
-              {selecting && !done
-                ? <Checkbox color="secondary" checked={!!picked[t.id]} onChange={() => setPicked((cur) => ({ ...cur, [t.id]: !cur[t.id] }))} inputProps={{ "aria-label": "Selecionar a tarefa" }} />
-                : <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />}
-              <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, textDecoration: done ? "line-through" : "none", opacity: done ? 0.6 : 1, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  {t.priority === "high" && !done && <span className={classes.chip} style={{ background: "rgba(220,38,38,.12)", color: "#b91c1c" }}><AlertTriangle size={12} /> Urgente</span>}
-                  <span style={{ overflowWrap: "anywhere" }}>{t.title}</span>
-                  {late && <span className={classes.lateTag}><Clock size={12} /> atrasada há {formatDistanceToNowStrict(parseISO(t.dueAt), { locale: ptBR })}</span>}
-                </div>
-                <div style={{ fontSize: 12.5, color: "var(--text-2, #64748b)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
-                  <span style={{ fontWeight: 600, color: "var(--text-1, inherit)" }}>{t.lead ? t.lead.name : ""}</span>
-                  {t.lead && t.lead.stage ? <StagePill stage={t.lead.stage} size="sm" /> : null}
-                  {t.lead && t.lead.phone ? <span>{phoneOf(t.lead.phone)}</span> : null}
-                  <span>{TYPES[kindOf(t)] || t.type}</span>
-                  {all && <span>{t.user ? t.user.name : "Sem responsável"}</span>}
-                  {done && t.closedReason && CLOSED[t.closedReason] ? <span>{CLOSED[t.closedReason]}</span> : null}
-                </div>
-              </div>
-              <span className={classes.due} style={{ color: late ? "#dc2626" : undefined, fontWeight: late ? 700 : 400 }}>
-                {done && t.doneAt ? `Concluída ${format(parseISO(t.doneAt), "dd/MM HH:mm")}${t.doneBy ? ` por ${t.doneBy.name.split(" ")[0]}` : ""}` : `${late ? "Venceu " : ""}${format(parseISO(t.dueAt), "dd/MM HH:mm")}`}
-              </span>
-              <div className={classes.actions}>
-                {!done && isConfirm(t) && <button type="button" className={`${classes.action} ${classes.actionMain}`} onClick={() => setEnrolling(t)}><GraduationCap size={14} /> Confirmar matrícula</button>}
-                {!done && isConfirm(t) && <button type="button" className={classes.action} onClick={() => notEnrollment(t)}><Undo2 size={14} /> Não é matrícula</button>}
-                <button type="button" className={classes.action} onClick={() => openChat(t)}><MessageCircle size={14} /> {t.ticketId ? "Abrir conversa" : "Abrir lead"}</button>
-                {!done && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "when" })}><Clock size={14} /> Remarcar</button>}
-                {!done && manager && <button type="button" className={classes.action} onClick={(e) => setMenu({ anchor: e.currentTarget, task: t, kind: "who" })}><UserCheck size={14} /> Passar para</button>}
-                {t.ticketId && <button type="button" className={classes.action} aria-label="Abrir a ficha do lead" onClick={() => history.push(`/crm?lead=${t.leadId}`)}><ExternalLink size={14} /></button>}
-              </div>
-            </div>
+          {sections.map((sec) => (
+            <React.Fragment key={sec.key}>
+              <div className={classes.dayHead} role="heading" aria-level={3}>{sec.label}{sec.count !== undefined && <span className={classes.groupCount}>{sec.count}</span>}</div>
+              {sec.items.map(renderRow)}
             </React.Fragment>
-          );
-        })}
+          ))}
         {selecting && (
           <div className={classes.bulk} role="region" aria-label="Tarefas selecionadas">
             <b style={{ marginRight: 6 }}>{chosen.length} {chosen.length === 1 ? "selecionada" : "selecionadas"}</b>

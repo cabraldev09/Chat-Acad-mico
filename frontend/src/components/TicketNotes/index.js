@@ -1,8 +1,8 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { makeStyles } from "@material-ui/core";
-import { Pin, PinOff, Trash2, StickyNote, AtSign, X, CalendarCheck2 } from "lucide-react";
+import { Pin, PinOff, Trash2, StickyNote, AtSign, X, CalendarCheck2, Check, Clock } from "lucide-react";
 import { toast } from "react-toastify";
-import { format, parseISO } from "date-fns";
+import { format, isToday, parseISO } from "date-fns";
 
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
@@ -37,6 +37,13 @@ const useStyles = makeStyles(() => ({
   list: { position: "absolute", left: 8, bottom: "100%", marginBottom: 4, zIndex: 5, background: "var(--surface, #fff)", border: "1px solid var(--line, rgba(148,163,184,.4))", borderRadius: 8, boxShadow: "0 8px 24px rgba(15,23,42,.15)", maxHeight: 220, overflowY: "auto", minWidth: 220, padding: 4, listStyle: "none", margin: 0 },
   item: { padding: "8px 10px", borderRadius: 6, cursor: "pointer", fontSize: 13.5 },
   itemOn: { background: "rgba(11,66,121,.08)" },
+  // "Próxima tarefa" over the conversation: one line, also on the phone
+  taskBar: { display: "flex", alignItems: "center", gap: 8, padding: "4px 8px 4px 10px", minWidth: 0, fontSize: 13, background: "var(--surface-2, rgba(11,66,121,.05))", borderBottom: "1px solid var(--line, rgba(148,163,184,.35))", borderLeft: "3px solid" },
+  taskText: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  taskWhen: { flex: "none", fontSize: 12.5, whiteSpace: "nowrap" },
+  taskBtn: { flex: "none", height: 30, padding: "0 10px", borderRadius: 8, border: "1px solid var(--line, rgba(148,163,184,.45))", background: "transparent", color: "inherit", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 },
+  taskBtnLabel: { "@media (max-width: 420px)": { display: "none" } },
+  field: { height: 36, boxSizing: "border-box", font: "inherit", fontSize: 13.5, padding: "0 8px", borderRadius: 8, border: "1px solid var(--line, rgba(148,163,184,.45))", background: "var(--surface, #fff)", color: "inherit" },
 }));
 
 export const useTicketNotes = (ticketId) => {
@@ -221,9 +228,13 @@ const DUES = [
   { key: "3dias", label: "Em 3 dias", date: () => at(3, 9) },
 ];
 
+const PRIORITIES = [["high", "Alta"], ["normal", "Normal"], ["low", "Baixa"]];
+
 export const QuickTask = ({ ticketId, leadId, onClose }) => {
   const classes = useStyles();
   const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+  const [priority, setPriority] = useState("normal");
   const [due, setDue] = useState("amanha");
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -232,7 +243,7 @@ export const QuickTask = ({ ticketId, leadId, onClose }) => {
     setSaving(true);
     try {
       const pick = DUES.find((d) => d.key === due) || DUES[1];
-      await api.post(`/leads/${leadId}/tasks`, { title: t, type: "whatsapp", dueAt: pick.date().toISOString(), ticketId });
+      await api.post(`/leads/${leadId}/tasks`, { title: t, note: note.trim(), priority, type: "whatsapp", dueAt: pick.date().toISOString(), ticketId });
       try { window.dispatchEvent(new Event("tasks:changed")); } catch (e) { /* old browser */ }
       toast.success("Tarefa criada.", { autoClose: 2500 });
       onClose();
@@ -251,12 +262,25 @@ export const QuickTask = ({ ticketId, leadId, onClose }) => {
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } if (e.key === "Escape") onClose(); }}
       />
+      <textarea
+        className={classes.area}
+        style={{ minHeight: 44, borderColor: "var(--line, rgba(148,163,184,.45))" }}
+        rows={2}
+        value={note}
+        maxLength={1000}
+        aria-label="Anotação"
+        placeholder="Anotação (opcional): o que não pode esquecer"
+        onChange={(e) => setNote(e.target.value)}
+      />
       <div className={classes.row} role="radiogroup" aria-label="Prazo">
         {DUES.map((d) => (
           <button key={d.key} type="button" role="radio" aria-checked={due === d.key} className={classes.btn}
             style={due === d.key ? { background: "var(--accent, #0b4279)", borderColor: "var(--accent, #0b4279)", color: "#fff" } : { borderColor: "var(--line, rgba(148,163,184,.45))" }}
             onClick={() => setDue(d.key)}>{d.label}</button>
         ))}
+        <select className={classes.field} aria-label="Prioridade" value={priority} onChange={(e) => setPriority(e.target.value)}>
+          {PRIORITIES.map(([k, l]) => <option key={k} value={k}>Prioridade {l.toLowerCase()}</option>)}
+        </select>
         <span style={{ flex: 1 }} />
         <button type="button" className={classes.btn} style={{ borderColor: "var(--line, rgba(148,163,184,.45))" }} onClick={onClose} disabled={saving}>Cancelar</button>
         <button type="button" className={classes.btn} style={{ background: "var(--accent, #0b4279)", borderColor: "var(--accent, #0b4279)", color: "#fff" }} onClick={save} disabled={saving || !title.trim()}>{saving ? "Salvando..." : "Criar tarefa"}</button>
@@ -265,18 +289,69 @@ export const QuickTask = ({ ticketId, leadId, onClose }) => {
   );
 };
 
-// the strip above the message box: an internal note, or a task for this lead
-export const TicketTools = ({ ticketId, setNotes }) => {
-  const classes = useStyles();
-  const [leadId, setLeadId] = useState(null);
-  const [mode, setMode] = useState(null);
+// the lead of the conversation and its open tasks that this person may touch (the quick task and "Próxima tarefa"); follows every change of a
+// task made on this screen or on another one of this browser (the window event "tasks:changed")
+export const useTicketLead = (ticketId) => {
+  const [ctx, setCtx] = useState({ leadId: null, tasks: [] });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setCtx({ leadId: null, tasks: [] }); }, [ticketId]);
   useEffect(() => {
-    setLeadId(null); setMode(null);
-    if (!ticketId) return;
+    if (!ticketId) return undefined;
     let alive = true;
-    api.get(`/tickets/${ticketId}/notes/context`).then(({ data }) => { if (alive) setLeadId(data && data.leadId); }).catch(() => undefined);
+    api.get(`/tickets/${ticketId}/notes/context`)
+      .then(({ data }) => { if (alive) setCtx({ leadId: (data && data.leadId) || null, tasks: (data && data.tasks) || [] }); })
+      .catch(() => undefined);
     return () => { alive = false; };
-  }, [ticketId]);
+  }, [ticketId, attempt]);
+  useEffect(() => {
+    const again = () => setAttempt((n) => n + 1);
+    window.addEventListener("tasks:changed", again);
+    return () => window.removeEventListener("tasks:changed", again);
+  }, []);
+  return ctx;
+};
+
+const tasksChanged = () => { try { window.dispatchEvent(new Event("tasks:changed")); } catch (e) { /* old browser */ } };
+const whenText = (due) => {
+  const d = parseISO(due);
+  return isToday(d) ? `Hoje ${format(d, "HH:mm")}` : format(d, "dd/MM HH:mm");
+};
+
+// "Próxima tarefa": the earliest open task of this lead over the conversation, so the person does not forget it while talking
+export const NextTaskBar = ({ leadId, tasks }) => {
+  const classes = useStyles();
+  const [busy, setBusy] = useState(false);
+  const task = tasks && tasks[0];
+  if (!leadId || !task) return null;
+  const late = task.dueAt && new Date(task.dueAt) < new Date();
+  const text = [task.title, task.note].filter(Boolean).join(" · ");
+  const color = task.priority === "high" || late ? "#dc2626" : "var(--accent, #0b4279)";
+  const act = async (fn, ok) => {
+    setBusy(true);
+    try { await fn(); toast.success(ok, { autoClose: 2500 }); tasksChanged(); } catch (err) { toastError(err); } finally { setBusy(false); }
+  };
+  const done = () => act(() => api.put(`/leads/${leadId}/tasks/${task.id}/done`, { done: true }), "Tarefa concluída.");
+  // one day from the later of its date and now (a late task does not stay late)
+  const postpone = () => act(() => {
+    const base = Math.max(new Date(task.dueAt).getTime() || 0, Date.now());
+    return api.put(`/leads/${leadId}/tasks/${task.id}`, { dueAt: new Date(base + 86400000).toISOString() });
+  }, "Tarefa adiada para amanhã.");
+  return (
+    <div className={classes.taskBar} style={{ borderLeftColor: color }} role="region" aria-label="Próxima tarefa">
+      <CalendarCheck2 size={15} aria-hidden="true" style={{ color, flex: "none" }} />
+      <span className={classes.taskText} title={text}><b>{task.title}</b>{task.note ? ` · ${task.note}` : ""}</span>
+      <span className={classes.taskWhen} style={{ color: late ? "#dc2626" : undefined, fontWeight: late ? 700 : 400 }}>{task.dueAt ? `${late ? "Atrasada " : ""}${whenText(task.dueAt)}` : "Sem data"}</span>
+      <button type="button" className={classes.taskBtn} disabled={busy} onClick={done} aria-label="Concluir a tarefa"><Check size={14} aria-hidden="true" /><span className={classes.taskBtnLabel}>Concluir</span></button>
+      <button type="button" className={classes.taskBtn} disabled={busy} onClick={postpone} aria-label="Adiar a tarefa para amanhã"><Clock size={14} aria-hidden="true" /><span className={classes.taskBtnLabel}>Adiar</span></button>
+    </div>
+  );
+};
+
+// the strip above the message box: an internal note, or a task for this lead
+export const TicketTools = ({ ticketId, setNotes, leadId }) => {
+  const classes = useStyles();
+  const [mode, setMode] = useState(null);
+  useEffect(() => { setMode(null); }, [ticketId]);
   if (mode === "note") return <NoteComposer ticketId={ticketId} setNotes={setNotes} startOpen onClose={() => setMode(null)} />;
   if (mode === "task" && leadId) return <QuickTask ticketId={ticketId} leadId={leadId} onClose={() => setMode(null)} />;
   return (

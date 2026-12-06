@@ -56,6 +56,7 @@ import { startFlowSchedules } from "./workers/FlowSchedules";
 import { startKbEmbeddings } from "./workers/KbEmbeddings";
 import { startStageAutomations } from "./workers/StageAutomations";
 import { startBilletQrQueue } from "./services/BilletServices/QrQueue";
+import { startDailyRoutine } from "./workers/DailyRoutine";
 import { loadAppTz } from "./helpers/AppTime";
 import { loadInstitution } from "./helpers/Institution";
 import { companyIsCurrentOperation, loadCompany, mecRulesOn } from "./helpers/Company";
@@ -88,7 +89,7 @@ const leaderTable: Record<LeaderTask, () => unknown> = {
   startChannelTokenRefresh, startCloudHealth, startPendingDigest, startWeeklyCoaching, startConsultantReview, startTutoringAudit, startRiskTasks,
   startConversationReading, startDataRetention, startHumanTranscription, startFollowUpAlert, startProfilePicSync, startPhoneNamesSync, startAckReconciler,
   startUnreadReconciler, startPaymentPoller, startMetaConversions, startOnboardingSla, startTaskSweep, startChatbotReminder, startFlowRunner,
-  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue
+  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startDailyRoutine
 };
 const boot = async () => {
   if (role !== "whatsapp") await ensureRls();
