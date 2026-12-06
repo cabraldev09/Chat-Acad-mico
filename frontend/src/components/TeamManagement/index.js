@@ -55,8 +55,8 @@ const pill = (paused) => ({
   color: paused ? "var(--c-warn, #b45309)" : "var(--c-won, #15803d)",
   background: paused ? "color-mix(in srgb, var(--c-warn, #b45309) 14%, transparent)" : "color-mix(in srgb, var(--c-won, #15803d) 13%, transparent)",
 });
-const sub = { display: "block", fontSize: 12, color: "var(--text-2)", overflowWrap: "anywhere" };
-const num = { fontVariantNumeric: "tabular-nums", fontWeight: 600 };
+const sub = { display: "block", fontSize: 12, color: "var(--text-2)", overflowWrap: "break-word" };
+const num = { fontVariantNumeric: "tabular-nums", fontWeight: 600, whiteSpace: "nowrap" };
 
 const RowActions = ({ user, canChange, canDelete, onEdit, onDelete, onTransfer, onTogglePause, onStats }) => {
   const [anchor, setAnchor] = useState(null);
@@ -89,12 +89,11 @@ export const TeamTable = ({ loading, error, onRetry, users, filtered, canChange,
     <ResponsiveTable>
       <TableHead>
         <TableRow>
-          <TableCell>Nome</TableCell>
+          <TableCell style={{ minWidth: 140 }}>Nome</TableCell>
           <TableCell>Polo</TableCell>
-          <TableCell>Perfil</TableCell>
           <TableCell>Situação</TableCell>
-          <TableCell align="right">Matrículas no mês</TableCell>
-          <TableCell align="right">Taxa paga no mês</TableCell>
+          <TableCell align="right">Matrículas</TableCell>
+          <TableCell align="right">Taxa paga</TableCell>
           <TableCell align="right">Carteira</TableCell>
           <TableCell align="right">Ações</TableCell>
         </TableRow>
@@ -107,15 +106,15 @@ export const TeamTable = ({ loading, error, onRetry, users, filtered, canChange,
           return (
             <TableRow key={u.id} data-testid={`team-row-${u.id}`}>
               <TableCell>
-                <span style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{u.name}</span>
+                <span style={{ fontWeight: 600, overflowWrap: "break-word" }}>{u.name}</span>
+                <span style={sub}>{roleLabel(u)}</span>
                 {u.email && <span style={sub}>{u.email}</span>}
                 {pending && <span style={{ ...sub, color: pending.expired ? "var(--c-lost, #b91c1c)" : "var(--c-warn, #b45309)" }}>{pending.expired ? "Convite vencido" : "Convite pendente"}</span>}
               </TableCell>
               <TableCell data-label="Polo">{(u.polos || []).length ? u.polos.map((p) => p.name).join(", ") : "Sem polo"}</TableCell>
-              <TableCell data-label="Perfil">{roleLabel(u)}</TableCell>
               <TableCell data-label="Situação">
                 <span style={pill(paused)}>{paused ? "Pausado" : "Recebendo leads"}</span>
-                <span style={{ ...sub, display: "inline" }}>{lastSeenText(u.lastSeenAt)}</span>
+                <span style={sub}>{lastSeenText(u.lastSeenAt)}</span>
               </TableCell>
               <TableCell align="right" data-label="Matrículas no mês"><span style={num}>{s.enrollments || 0}</span></TableCell>
               <TableCell align="right" data-label="Taxa paga no mês">
