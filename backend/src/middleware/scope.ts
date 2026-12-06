@@ -139,6 +139,16 @@ export const canClaimLead = async (req: Request, _res: Response, next: NextFunct
   next();
 };
 
+// POST /leads/:id/enroll (the first or another enrollment): the commercial side and the management confirm an enrollment; the tutor, the
+// academic and the relationship roles never do, not even for a lead they own or can read (they receive the student, they do not enroll
+// one). The role is checked BEFORE the lead, so the answer does not say whether the lead exists.
+export const ENROLL_ROLES = ["admin", "coordenacao", "consultor"];
+export const canEnrollLead = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  if (!ENROLL_ROLES.includes(reqRole(req))) throw new AppError("ERR_NO_PERMISSION", 403);
+  await assertLead(req, req.params.id);
+  next();
+};
+
 // GET /leads/:id: the lead of the queue is readable by every consultant, but only its card (req.leadInQueue: the screen hides the rest)
 export const canReadLead = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
   const scope = await leadReadScopeWhere(req);
