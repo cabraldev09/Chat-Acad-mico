@@ -8,13 +8,14 @@ import Reseller from "./Reseller";
 import Captacao from "./Captacao";
 import PoloPages from "./PoloPages";
 import BilletSettings from "./BilletSettings";
+import Routine from "./Routine";
 import React, { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
+  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
 } from "lucide-react";
 
 import MainContainer, { EmbeddedContext } from "../../components/MainContainer";
@@ -73,6 +74,7 @@ const GROUPS = [
   { id: "geral", section: "Atendimento", label: "Geral", icon: Settings2, hint: "Nome da instituição e fuso", keywords: "nome instituição fuso horário" },
   { id: "horario", section: "Atendimento", label: "Horário e prazos", icon: Clock, hint: "Expediente e prazos de resposta", keywords: "horário expediente comercial dias semana prazo sla lead sem resposta alerta escalar gestão responder em até meta tempo de resposta" },
   { id: "atendimento", section: "Atendimento", label: "Distribuição e lembretes", icon: Shuffle, hint: "Quem recebe, retornos e lembretes", keywords: "distribuição rodízio consultores cadastrar crm primeiro contato cliente volta mesmo consultor fora do horário aviso chatbot lembrete agente ia tá por aí proposta cobrança retorno tarefas disponibilidade capacidade equipe" },
+  { id: "rotina", section: "Atendimento", label: "Rotina e tarefas padrão", icon: ListTodo, hint: "Tarefas de todo dia e por etapa do funil", admin: true, keywords: "rotina tarefa tarefas padrão diária todo dia checklist atividade consultor etapa funil automação prioridade" },
   { id: "tutoria", section: "Atendimento", label: "Tutoria", icon: BellRing, hint: "Boas-vindas, número e prazo do 1º contato", keywords: "tutor boas-vindas ambientação número prazo primeiro contato" },
   { id: "copiloto", section: "Atendimento", label: "Copiloto", icon: Workflow, hint: "Processo de vendas e sugestões da IA", keywords: "processo etapas sugestão ia consultor limite acompanhamento automático conexões" },
   { id: "calendario", section: "Matrícula", label: "Calendário e documentos", icon: CalendarDays, hint: "Períodos, turmas, prazos e documentos", keywords: "período ingresso padrão calendário turma entrada prazo matrícula boleto documentos exigidos cobrar" },
@@ -680,6 +682,7 @@ const SettingsHub = () => {
                 {current.id === "atendimento" && <Atendimento values={values} save={save} crm={crm} />}
                 {current.id === "calendario" && <EnrollmentRules s={crm.s} setS={crm.setS} save={crm.save} />}
                 {current.id === "tutoria" && <Tutoria values={values} save={save} />}
+                {current.id === "rotina" && admin && <Routine />}
                 {current.id === "captacao" && (
                   <>
                     {system && <Captacao />}
