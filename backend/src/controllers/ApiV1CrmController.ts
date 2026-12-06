@@ -11,6 +11,7 @@ import PoloMember from "../models/PoloMember";
 import User from "../models/User";
 import Course from "../models/Course";
 import { apiCaller } from "../middleware/apiScope";
+import { hasScope, queryInt } from "../helpers/ApiTokens";
 import { createLeadCore } from "./ApiV1Controller";
 import { TASK_TYPES } from "../helpers/LeadTaskTypes";
 
@@ -172,10 +173,15 @@ export const doneTask = async (req: Request, res: Response): Promise<Response> =
   return res.json(publicTask(task));
 };
 
-// ------------------------------------------------------------------ notes (annotations of the lead; never the internal notes of a conversation)
+// ------------------------------------------------------------------ notes (annotations of the lead written by a person or by the API; never the
+// notes the system writes: handoff summaries, the AI's summary, tutoring protocols, internal notes of a conversation; X-1)
 export const notes = async (req: Request, res: Response): Promise<Response> => {
   const lead = await scopedLead(req);
-  const rows = await LeadActivity.findAll({ where: { leadId: lead.id, type: "note" }, order: [["id", "DESC"]], limit: 100 });
+  const rows = await LeadActivity.findAll({
+    where: { leadId: lead.id, type: "note", [Op.or]: [{ meta: { [Op.like]: '%"author":"person"%' } }, { meta: { [Op.like]: '%"via":"api"%' } }] } as any,
+    order: [["id", "DESC"]],
+    limit: 100
+  });
   return res.json(rows.map(a => ({ id: a.id, text: a.body, userId: a.userId || null, createdAt: a.createdAt })));
 };
 
@@ -217,8 +223,11 @@ export const batch = async (req: Request, res: Response): Promise<Response> => {
 // The record of what changed in the leads the token reaches, oldest first: stage moves and the changes of the responsible person and of
 // the fields. Read it from where you stopped with ?desde_id= (the "proximo_desde_id" of the last answer).
 export const events = async (req: Request, res: Response): Promise<Response> => {
-  const after = Math.max(0, Number(req.query.desde_id) || 0);
-  const lim = Math.min(Math.max(Number(req.query.limite || req.query.limit) || 100, 1), 500);
+  const after = queryInt(req.query.desde_id, 0, 0);
+  const lim = queryInt(req.query.limite ?? req.query.limit, 100, 1, 500);
+  // X-3: the values before and after of the fields (name, e-mail, city, custom fields) only for a token that also reads leads;
+  // otherwise only which field changed, and when
+  const values = hasScope(apiCaller(req).scopes, "leads:read");
   const since = req.query.desde ? new Date(String(req.query.desde)) : null;
   if (since && Number.isNaN(since.getTime())) throw new AppError("ERR_INVALID_DATE");
   const polos = polosOf(req);
@@ -242,7 +251,8 @@ export const events = async (req: Request, res: Response): Promise<Response> => 
       out.push({ ...base, kind: "stage", field: "stageId", from: meta.from ?? null, to: meta.to ?? null });
     } else {
       Object.entries(meta.changes || {}).forEach(([field, ch]: [string, any]) => {
-        out.push({ ...base, kind: field === "ownerId" ? "owner" : "field", field, from: ch?.from ?? null, to: ch?.to ?? null });
+        const kind = field === "ownerId" ? "owner" : "field";
+        out.push(kind === "field" && !values ? { ...base, kind, field } : { ...base, kind, field, from: ch?.from ?? null, to: ch?.to ?? null });
       });
     }
   }
