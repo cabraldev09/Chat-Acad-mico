@@ -9,7 +9,7 @@ import { fire } from "../helpers/Fire";
 import { Request, Response } from "express";
 import { getBusinessConfig, normalizeBusiness, resetBusinessCache, businessMinutes, standardWeek } from "../helpers/BusinessTime";
 import { dayBounds, shiftDays } from "../helpers/AppTime";
-import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, reqRole, crmPolosOf, poloSql, tutorPoloIdsOf } from "../middleware/scope";
+import { withLeadScope, withLeadReadScope, withOnboardingScope, isAdminReq, assertEnrollRole, reqRole, crmPolosOf, poloSql, tutorPoloIdsOf } from "../middleware/scope";
 import { redactQueueLead } from "../helpers/LeadQueue";
 import claimLead from "../services/CrmServices/ClaimLead";
 import { portable, nowSql, nowMinus, diffMinutes, diffHours, dayOf, countIf } from "../helpers/sqlDialect";
@@ -400,6 +400,9 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
   if (target && target.type === "open") {
     const current = await Lead.findByPk(req.params.id);
     if (current && current.enrolledAt) {
+      // N-1: undoing an enrollment is for who enrolls (administration, coordination, consultant); the role is checked BEFORE anything of the
+      // lead is said (the tutor, the academic and the relationship roles got the "confirm" question and, answered, the enrollment undone)
+      assertEnrollRole(req);
       if (req.body.undoEnroll !== true) throw new AppError("ERR_ENROLL_UNDO_CONFIRM", 409);
       const { undoEnrollment } = await import("../services/CrmServices/EnrollLead");
       await undoEnrollment(current, uid(req));
