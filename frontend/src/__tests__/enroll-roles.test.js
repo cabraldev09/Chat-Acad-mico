@@ -15,7 +15,7 @@ import { canEnrollLead } from "../utils/access";
 import Copilot from "../components/Copilot";
 
 // the Copiloto keeps "open" in localStorage between mounts: every test starts with it closed (the click on the pill opens it)
-beforeEach(() => { window.localStorage.setItem("copilot_open", "0"); });
+beforeEach(() => { try { if (window.localStorage) window.localStorage.setItem("copilot_open", "0"); } catch (e) { /* no storage here: it starts closed anyway */ } });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 // N-1: the server answers 403 to the tutor, the academic and the relationship roles when they confirm or undo an enrollment; the screens
