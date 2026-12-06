@@ -48,6 +48,8 @@ export const LEADER_TASKS = [
   "startStageAutomations",
   // ESP-021 2C: the spaced queue of the slips on the QR numbers of the tutors
   "startBilletQrQueue",
+  // the daily routine of the team (Configurações > Rotina e tarefas padrão)
+  "startDailyRoutine",
   // Publicações: the scheduled posts of the social networks (docs/PUBLICACOES.md)
   "startPostPublisher"
 ] as const;

@@ -3045,7 +3045,7 @@ CREATE TABLE public."LeadTasks" (
     "dueAt" timestamp with time zone NOT NULL,
     "doneAt" timestamp with time zone,
     "notifiedAt" timestamp with time zone,
-    "leadId" integer NOT NULL,
+    "leadId" integer,
     "userId" integer,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
@@ -3055,7 +3055,8 @@ CREATE TABLE public."LeadTasks" (
     priority character varying(10) DEFAULT 'normal'::character varying NOT NULL,
     "ticketId" integer,
     "createdById" integer,
-    "closedReason" character varying(40)
+    "closedReason" character varying(40),
+    note text
 );
 
 
@@ -4437,6 +4438,59 @@ ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
 
 
 --
+-- Name: SocialPosts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SocialPosts" (
+    id integer NOT NULL,
+    network character varying(20) DEFAULT 'instagram'::character varying NOT NULL,
+    "whatsappId" integer,
+    kind character varying(20) DEFAULT 'image'::character varying NOT NULL,
+    caption text,
+    "firstComment" text,
+    media text DEFAULT '[]'::text NOT NULL,
+    options text DEFAULT '{}'::text NOT NULL,
+    status character varying(12) DEFAULT 'draft'::character varying NOT NULL,
+    "scheduledAt" timestamp with time zone,
+    "publishedAt" timestamp with time zone,
+    "externalId" character varying(64),
+    permalink character varying(300),
+    error character varying(500),
+    "firstCommentStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "claimedAt" timestamp with time zone,
+    progress text DEFAULT '{}'::text NOT NULL,
+    "poloId" integer,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    automation text,
+    "triggerId" integer
+);
+
+
+--
+-- Name: SocialPosts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SocialPosts_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SocialPosts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SocialPosts_id_seq" OWNED BY public."SocialPosts".id;
+
+
+--
 -- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4643,6 +4697,47 @@ CREATE SEQUENCE public."Tags_id_seq"
 --
 
 ALTER SEQUENCE public."Tags_id_seq" OWNED BY public."Tags".id;
+
+
+--
+-- Name: TaskTemplates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."TaskTemplates" (
+    id integer NOT NULL,
+    title character varying(160) NOT NULL,
+    note text,
+    type character varying(20) DEFAULT 'outro'::character varying NOT NULL,
+    priority character varying(10) DEFAULT 'normal'::character varying NOT NULL,
+    "dueTime" character varying(5) DEFAULT '09:00'::character varying NOT NULL,
+    roles jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "userIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    "poloIds" jsonb DEFAULT '[]'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    "position" integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: TaskTemplates_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."TaskTemplates_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: TaskTemplates_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."TaskTemplates_id_seq" OWNED BY public."TaskTemplates".id;
 
 
 --
@@ -5894,6 +5989,13 @@ ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: SocialPosts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts" ALTER COLUMN id SET DEFAULT nextval('public."SocialPosts_id_seq"'::regclass);
+
+
+--
 -- Name: StageAutomationRuns id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5926,6 +6028,13 @@ ALTER TABLE ONLY public."Students" ALTER COLUMN id SET DEFAULT nextval('public."
 --
 
 ALTER TABLE ONLY public."Tags" ALTER COLUMN id SET DEFAULT nextval('public."Tags_id_seq"'::regclass);
+
+
+--
+-- Name: TaskTemplates id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TaskTemplates" ALTER COLUMN id SET DEFAULT nextval('public."TaskTemplates_id_seq"'::regclass);
 
 
 --
@@ -7054,6 +7163,14 @@ ALTER TABLE ONLY public."SiteStats"
 
 
 --
+-- Name: SocialPosts SocialPosts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: StageAutomationRuns StageAutomationRuns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7099,6 +7216,14 @@ ALTER TABLE ONLY public."Tags"
 
 ALTER TABLE ONLY public."Tags"
     ADD CONSTRAINT "Tags_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: TaskTemplates TaskTemplates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."TaskTemplates"
+    ADD CONSTRAINT "TaskTemplates_pkey" PRIMARY KEY (id);
 
 
 --
@@ -8555,6 +8680,20 @@ CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btre
 
 
 --
+-- Name: social_posts_scheduled_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX social_posts_scheduled_at ON public."SocialPosts" USING btree ("scheduledAt");
+
+
+--
+-- Name: social_posts_status_next_attempt_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX social_posts_status_next_attempt_at ON public."SocialPosts" USING btree (status, "nextAttemptAt");
+
+
+--
 -- Name: stage_automation_runs_due_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10008,6 +10147,38 @@ ALTER TABLE ONLY public."SendReleases"
 
 
 --
+-- Name: SocialPosts SocialPosts_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_triggerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_triggerId_fkey" FOREIGN KEY ("triggerId") REFERENCES public."AutomationTriggers"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE SET NULL;
+
+
+--
 -- Name: StageAutomationRuns StageAutomationRuns_automationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10747,6 +10918,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270224000001-site-demo-and-stats.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000001-social-posts.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000002-social-post-automation.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
