@@ -3,7 +3,7 @@ import { Op, fn, col } from "sequelize";
 import { usageCounts } from "./Policy";
 import AiUsage from "../../models/AiUsage";
 import { dayBounds } from "../../helpers/AppTime";
-import { priceInfoOf } from "./Prices";
+import { cacheFactorsOf, priceInfoOf } from "./Prices";
 import { currentActorId } from "../../helpers/Actor";
 
 interface Counts {
@@ -32,7 +32,7 @@ export const logUsage = async (a: {
   const price = await priceOf(a.model);
 
   const regularInput = Math.max(0, u.input - u.cacheRead - u.cacheWrite);
-  const [readX, writeX] = a.model.startsWith("claude") ? [0.1, 1.25] : [0.5, 1];
+  const [readX, writeX] = cacheFactorsOf(a.model);
   await AiUsage.create({
     agentId: a.agentId || null,
     ticketId: a.ticketId || null,
