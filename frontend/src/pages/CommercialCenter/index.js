@@ -1,19 +1,17 @@
 import React, { useEffect, useState } from "react";
-import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
-import { AlertTriangle, CheckCircle2, ChevronRight, Wifi, WifiOff, Settings2, Target, Users, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Wifi, WifiOff, Settings2, Users } from "lucide-react";
 import { colorOf, initialsOf } from "../../utils/avatar";
 import "../../styles/peak.css";
 
 import Tooltip from "@material-ui/core/Tooltip";
-import Drawer from "@material-ui/core/Drawer";
-import Button from "@material-ui/core/Button";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import NumberTicker from "../../components/NumberTicker";
-import { BRAND, BlockTitle, CompareBars, HistoryChart, Kpi, PRESENCE, Progress, num, useAnalytics, useKit } from "../../components/analytics/kit";
+import { BlockTitle, CompareBars, Progress, num, useAnalytics, useKit } from "../../components/analytics/kit";
 import { ManagementFeedback } from "../Reports/Management";
+import { ConsultantDrawer } from "../../components/analytics/ConsultantDetail";
 import { appTz } from "../../utils/appTime";
 
 const DAYS = [["1", "Seg"], ["2", "Ter"], ["3", "Qua"], ["4", "Qui"], ["5", "Sex"], ["6", "Sáb"], ["0", "Dom"]];
@@ -102,94 +100,10 @@ const ConfigPanel = ({ config, consultants, onSaved }) => {
   );
 };
 
-const Stat = ({ label, value, tone }) => (
-  <div style={{ display: "grid", gap: 2 }}>
-    <span style={{ fontSize: 11.5, opacity: 0.75 }}>{label}</span>
-    <b style={{ fontSize: 14, color: tone }}>{value}</b>
-  </div>
-);
+// the detail of one person opens in a wide panel on the side, over the list: the result, the funnel, how the person works and what to train
+// (components/analytics/ConsultantDetail)
+const Detail = ({ userId, period, onClose }) => <ConsultantDrawer userId={userId} period={period} onClose={onClose} />;
 
-// the detail of one person opens in a wide panel on the side, over the list: who they are, how they are right now and what they did in the period
-const Detail = ({ userId, period, defs, onClose }) => {
-  const c = useKit();
-  const history = useHistory();
-  const { data } = useAnalytics(`/analytics/consultant/${userId}`, period);
-  const body = (() => {
-    if (!data) return <div style={{ display: "grid", gap: 14 }}>{[0, 1, 2].map((i) => <div key={i} className="ui-skeleton" style={{ height: i === 0 ? 120 : 90, borderRadius: 16 }} />)}</div>;
-    const m = data.metrics;
-    const p = data.presence;
-    const wa = (WA[p.whatsapp.state] || WA.none);
-    const down = p.whatsapp.state !== "connected";
-    const slots = p.scheduleToday.length ? p.scheduleToday.map((s) => `${s.start}–${s.end}`).join(", ") : "";
-    const firstHint = m.firstContactSamples ? `${m.firstContactSamples} ${m.firstContactSamples === 1 ? "lead atendido por ele" : "leads atendidos por ele"}` : down ? "Sem WhatsApp conectado" : "Nenhum lead contatado por ele no período";
-    return (
-      <div style={{ display: "grid", gap: 18 }}>
-        <div className="ui-card" style={{ padding: 18, display: "grid", gap: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <span style={{ position: "relative", width: 56, height: 56, flex: "none" }}>
-              <span style={{ width: 56, height: 56, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 19, fontWeight: 800, background: BRAND.blue, color: "#fff" }}>{initials(data.user.name)}</span>
-              <span style={{ position: "absolute", right: 0, bottom: 0, width: 15, height: 15, borderRadius: "50%", background: p.online ? "#16a34a" : "#94a3b8", border: "3px solid var(--ui-surface, #fff)" }} />
-            </span>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.02em" }}>{data.user.name}</h2>
-              <div className={c.sub}>{(PRESENCE[p.state] || PRESENCE.off).label}</div>
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 14, paddingTop: 14, borderTop: "1px solid var(--ui-border, rgba(127,140,160,.25))" }}>
-            <Stat label="Acesso" value={p.online ? "Online agora" : p.lastSeenAt ? `Acessou ${dayTime(p.lastSeenAt)}` : "Sem registro ainda"} tone={p.online ? "#16a34a" : undefined} />
-            <Stat label="Última ação" value={p.lastActivityAt ? `${since(p.lastActivityAt)} (${dayTime(p.lastActivityAt)})` : "Nenhuma no período"} />
-            <Stat label="Horário de hoje" value={slots ? `${slots}${p.onSchedule ? " · no horário" : " · fora do horário"}` : "Não cadastrado"} />
-            <Stat label="WhatsApp" value={down ? (p.whatsapp.state === "none" ? "Não conectou" : "Desconectado") : `Conectado${p.whatsapp.name ? ` · ${p.whatsapp.name}` : ""}`} tone={wa.color} />
-          </div>
-        </div>
-        <div>
-          <BlockTitle title="Números do período" help="Os mesmos números da tela pessoal da pessoa. Passe o mouse em cada cartão para ler o que ele conta." />
-          <div className={c.grid4} style={{ marginTop: 10 }}>
-            {["attendances", "peopleContacted", "leadsWorked", "firstContactMinutes", "enrollments", "conversion", "pendingReply", "tasksOverdue"].map((k) => <Kpi key={k} k={k} value={m[k]} def={defs[k]} hint={k === "firstContactMinutes" ? firstHint : undefined} tone={k === "tasksOverdue" && m[k] > 0 ? "#dc2626" : undefined} />)}
-          </div>
-        </div>
-        <div className="ui-card" style={{ padding: 18 }}>
-          <BlockTitle title="Evolução" help="Mensagens, atendimentos e matrículas de cada dia do período escolhido." />
-          <HistoryChart series={data.series} height={220} />
-        </div>
-        {data.goals.length > 0 && (
-          <div className="ui-card" style={{ padding: 18 }}>
-            <BlockTitle icon={<Target size={15} />} title="Metas" help="Matrículas feitas e a meta da pessoa nas metas ativas (Metas no menu)." />
-            {data.goals.map((g) => (
-              <div key={g.id} style={{ margin: "10px 0" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>{g.title}</span><b>{num(g.mine.done)} / {num(g.mine.target)}</b></div>
-                <Progress value={g.mine.done} max={g.mine.target || 0} />
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="ui-card" style={{ padding: 18 }}>
-          <BlockTitle title="Tarefas da pessoa" help="As tarefas dela que vencem hoje ou já venceram: só leads que ela atende. Clique para abrir o lead." />
-          {data.focus.tasks.length === 0 && <div className={c.sub} style={{ padding: "10px 0" }}>Nenhuma tarefa vencendo hoje nem atrasada.</div>}
-          {data.focus.tasks.slice(0, 6).map((t) => (
-            <button key={t.id} type="button" className={c.row} onClick={() => history.push(t.link)}><span style={{ flex: 1 }}>{t.title}{t.leadName ? ` · ${t.leadName}` : ""}</span><b style={{ color: t.overdue ? "#dc2626" : undefined }}>{t.overdue ? "atrasada" : "hoje"}</b></button>
-          ))}
-          {m.tasksOverdue > 0 && <Button size="small" style={{ marginTop: 6 }} onClick={() => history.push(`/crm/tarefas?scope=all&status=overdue&userId=${userId}`)}>Ver as {m.tasksOverdue} atrasadas</Button>}
-        </div>
-      </div>
-    );
-  })();
-  return (
-    <Drawer anchor="right" open onClose={onClose} PaperProps={{ style: { width: "min(820px, 100vw)", background: "var(--surface-2)" } }}>
-      <div style={{ padding: "14px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, zIndex: 2, background: BRAND.blue, color: "#fff" }}>
-        <b style={{ fontSize: 15 }}>Detalhes do consultor</b>
-        <button type="button" aria-label="Fechar" onClick={onClose} style={{ border: 0, background: "rgba(255,255,255,.14)", color: "#fff", borderRadius: 10, width: 34, height: 34, cursor: "pointer", display: "grid", placeItems: "center" }}><X size={18} /></button>
-      </div>
-      <div style={{ padding: 20 }}>{body}</div>
-    </Drawer>
-  );
-};
-
-const WA = {
-  connected: { label: "WhatsApp conectado", color: "#16a34a" },
-  offline: { label: "WhatsApp desconectado", color: "#dc2626" },
-  none: { label: "Não conectou o WhatsApp", color: "#dc2626" },
-};
 const initials = (name) => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 const since = (iso) => {
   if (!iso) return "";

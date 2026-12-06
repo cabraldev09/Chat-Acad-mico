@@ -117,20 +117,33 @@ const waitsForAudio = async (r: ConversationReading): Promise<boolean> => {
   return state === "wait" && Date.now() - new Date(r.createdAt).getTime() < AUDIO_WAIT_MS;
 };
 
+// the text messages and the voice notes of a conversation up to `end` (the last ones, oldest first): what a reading and the MCP see
+export const conversationMessages = async (ticketId: number, end: Date): Promise<any[]> =>
+  (await rows(`SELECT m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false AND m.createdAt <= :end
+      AND ((m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage')))
+        OR m.mediaType IN ('audio', 'ptt') OR m.transcript IS NOT NULL)
+      ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId, end })).reverse();
+
+// the people of a conversation whose names never leave: the contact, the consultant and the lead
+export const peopleOf = async (ticketId: number, userId: number | null): Promise<{ who: any; names: string[] }> => {
+  const [who] = await rows(`SELECT ct.name AS contact, u.name AS consultant, l.name AS lead FROM Tickets t JOIN Contacts ct ON ct.id = t.contactId
+      LEFT JOIN Users u ON u.id = COALESCE(:userId, t.userId) LEFT JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId, userId });
+  return { who, names: [who?.contact, who?.consultant, who?.lead].filter(Boolean) };
+};
+
+// the conversation as it leaves the server (GET /api/v1/leituras and the MCP's ler_conversa): besides what the review masks (CPF, phones,
+// e-mails, runs of 8 digits, the names), any number of 6 digits or more (an RGM, a protocol)
+export const maskedConversation = (msgs: any[], names: string[]): string => maskLongNumbers(reviewTranscript(msgs, names));
+
 // what the reader receives for one reading: the instructions and the masked conversation, or the rule that closes it with no model
 export const inputOf = async (reading: ConversationReading): Promise<ReadingInput | RuleResult> => {
   const end = reading.kind === "revisao" ? dayBounds(reading.ref).end : new Date();
-  const msgs = reading.kind === "importacao" ? await importMessages(reading.ticketId) : (await rows(`SELECT m.body, m.fromMe, m.mediaType, m.mediaUrl, m.transcript FROM Messages m WHERE m.ticketId = :ticketId AND m.isDeleted = false AND m.createdAt <= :end
-      AND ((m.body IS NOT NULL AND m.body <> '' AND (m.mediaType IS NULL OR m.mediaType IN ('chat', 'text', 'conversation', 'extendedTextMessage')))
-        OR m.mediaType IN ('audio', 'ptt') OR m.transcript IS NOT NULL)
-      ORDER BY m.createdAt DESC LIMIT ${MAX_MESSAGES}`, { ticketId: reading.ticketId, end })).reverse();
+  const msgs = reading.kind === "importacao" ? await importMessages(reading.ticketId) : await conversationMessages(reading.ticketId, end);
   if (msgs.length < 2 || !msgs.some(m => !m.fromMe)) return { rule: { action: "nada", curta: true } };
   // the local filter of the copied conversations: no word of a sale (a course, the enrollment, the price...), no model. Friends, family and
   // suppliers of a consultant's phone cost nothing and touch nothing in the CRM.
   if (reading.kind === "importacao" && !hasSalesSignal(msgs.map(m => `${m.body || ""} ${m.transcript || ""}`), await courseNames())) return { rule: { action: "sem_sinal" }, messages: msgs.length };
-  const [who] = await rows(`SELECT ct.name AS contact, u.name AS consultant, l.name AS lead FROM Tickets t JOIN Contacts ct ON ct.id = t.contactId
-      LEFT JOIN Users u ON u.id = COALESCE(:userId, t.userId) LEFT JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId: reading.ticketId, userId: reading.userId || null });
-  const names = [who?.contact, who?.consultant, who?.lead].filter(Boolean);
+  const { who, names } = await peopleOf(reading.ticketId, reading.userId || null);
   if (reading.kind === "importacao") {
     // the copy of a consultant's phone has colleagues too: what the code sees and the model cannot (the job in the saved name, a record of
     // someone else's data) goes as a hint; the name written after "Nome:" is of another person and never leaves
@@ -147,8 +160,7 @@ export const inputOf = async (reading: ConversationReading): Promise<ReadingInpu
     const text = factsHeader(await factsOf(reading.ticketId)) + hints + maskLongNumbers(reviewTranscript(masked, names)).replace(/^Interessado:/gm, "Contato:");
     return { system: IMPORT_SYSTEM, text };
   }
-  // besides what the review masks (CPF, phones, e-mails, runs of 8 digits, the names), any number of 6 digits or more (an RGM, a protocol)
-  const text = maskLongNumbers(reviewTranscript(msgs, names));
+  const text = maskedConversation(msgs, names);
   if (reading.kind === "resultado") return { system: OUTCOME_SYSTEM, text };
   const { reviewSystem } = await import("../AnalyticsServices/ConsultantReview");
   return { system: reviewSystem(await reviewSteps()), text };

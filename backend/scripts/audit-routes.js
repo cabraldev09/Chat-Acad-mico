@@ -103,6 +103,9 @@ atendidas, nome, exclusão, importação) dos polos em que está.
   e só cria ou repassa conexão para pessoas dos seus polos.
 - Os "boletins" do pedido (\`/commercial-grades\`) são o catálogo de grades dos cursos: não têm pessoa nem polo e não entraram.
 - Fora desta regra: afiliados (não têm polo) e a lista de usuários.
+- Gestão da equipe e dos polos (\`/team\`, \`/team/polos\`, \`/team/polos/:id\`, \`POST /team/:userId/transfer\`; services/TeamServices/TeamOverview.ts):
+  só a gestão. A coordenação vê as pessoas dos seus polos e as que ainda não têm polo, só os leads dos seus polos contam nos números e na
+  transferência de carteira, e o detalhe de um polo de fora é recusado.
 
 ## Conversas, contatos, metas e painéis por polo (helpers/TicketPoloScope.ts)
 
