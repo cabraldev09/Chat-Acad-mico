@@ -107,7 +107,7 @@ export const recordComment = async (whatsapp: Whatsapp, c: IncomingComment): Pro
     body: hidden
       ? `Na conta ${whatsapp.name}, um comentário foi ocultado por ter ${REASON_LABEL[reason]}. Ele continua visível só para quem comentou.`
       : `Na conta ${whatsapp.name}, um comentário tem ${REASON_LABEL[reason]} e não foi possível ocultá-lo. Confira a permissão de comentários em Conexões.`,
-    link: "/connections",
+    link: `/instagram/comentarios?conexao=${whatsapp.id}`,
     dedupeKey: `ig-moderation:${c.commentId}`
   });
   return row;

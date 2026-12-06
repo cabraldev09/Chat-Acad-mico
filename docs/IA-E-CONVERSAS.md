@@ -245,6 +245,16 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
   motivo ("um telefone", "um CPF"...), **sem copiar o comentário nem o dado**; se a Meta recusar, o aviso pede para conferir a
   permissão. Todo comentário que o webhook traz fica em `InstagramComments` (chave única `commentId`): um webhook repetido não é
   ocultado nem avisado de novo, e o gatilho de comentário continua respondendo normalmente. `services/ChannelServices/InstagramModeration.ts`.
+* **Comentários** (menu lateral, `/instagram/comentarios`; `services/ChannelServices/InstagramCommentInbox.ts`): os últimos comentários
+  que o webhook trouxe (`InstagramComments`), com o post, o que já foi feito (oculto, respondido no post, mensagem privada enviada) e
+  dois botões: **Responder no post** (`POST /{comment-id}/replies`, quantas vezes quiser) e **Mensagem privada** (a resposta privada
+  da Meta: **uma por comentário, em até 7 dias**). A trava é `InstagramComments.privateReplyAt` (migração `20270304000003`), tomada
+  antes de chamar a Meta e devolvida se a Meta recusar; um gatilho que já mandou a mensagem privada também conta. A conversa aparece
+  em Conversas quando a pessoa responde. Comentários anteriores a esta versão não aparecem (a lista vem do webhook).
+  - **Quem usa:** a gestão que alcança a conexão (a coordenação só as conexões dos seus polos, como em Conexões) e a equipe que
+    atende a conta: consultor numa conexão de atendimento (ou sem equipe), tutor numa de tutoria; nunca a conexão de outra pessoa;
+    relacionamento não usa (`canUseInstagramConnection` em `middleware/canManageWhatsapp.ts`). Ocultar ou mostrar de novo um
+    comentário é só da gestão (`POST .../visibility`).
 * **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
   e última atividade, com o que fazer em cada item.
 * Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).

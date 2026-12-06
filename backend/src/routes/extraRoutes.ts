@@ -16,7 +16,7 @@ import { canAccessContact } from "../middleware/canAccessContact";
 import { cached } from "../middleware/refCache";
 import { crmReport } from "../controllers/ReportController";
 import * as Preferences from "../controllers/PreferencesController";
-import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
+import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
@@ -363,6 +363,12 @@ r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInSc
 // the moderation of the comments of an Instagram connection (hide the ones with phone, CPF, e-mail or a word of the list): the management
 r.get("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.instagramModeration);
 r.put("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.saveInstagramModeration);
+// "Comentários": the latest comments of an Instagram connection, answered in public or in private (one private reply per comment, 7 days),
+// by whoever uses that connection (middleware/canManageWhatsapp.canUseInstagramConnection); showing or hiding a comment is the management's
+r.get("/instagram/comment-connections", isAuth, Channel.instagramCommentConnections);
+r.get("/channels/:whatsappId/instagram/comments", isAuth, canUseInstagramConnection, Channel.instagramComments);
+r.post("/channels/:whatsappId/instagram/comments/:commentId/reply", isAuth, canUseInstagramConnection, Channel.replyInstagramComment);
+r.post("/channels/:whatsappId/instagram/comments/:commentId/visibility", isAuth, isManager, connectionInScope, Channel.instagramCommentVisibility);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 

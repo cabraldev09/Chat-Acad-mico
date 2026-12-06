@@ -13,6 +13,11 @@ export default class InstagramComment extends Model<InstagramComment> {
   @Column(DataType.TEXT) text: string;
   @Default("none") @Column hideStatus: string;
   @Column hiddenReason: string;
+  // the answers from the screen "Comentários" (migrations/20270304000003-instagram-comment-replies.ts)
+  @Column(DataType.TEXT) publicReply: string;
+  @Column publicReplyAt: Date;
+  @Column privateReplyAt: Date;
+  @Column repliedBy: number;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

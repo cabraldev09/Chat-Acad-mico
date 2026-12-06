@@ -1,6 +1,6 @@
-# Rotas da API (781)
+# Rotas da API (785)
 
-Públicas: 47 · logado (qualquer perfil): 372 · gestão: 224 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 47 · logado (qualquer perfil): 375 · gestão: 225 · admin: 109 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -244,6 +244,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
+- POST /channels/:whatsappId/instagram/comments/:commentId/reply → canUseInstagramConnection
 - POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator

@@ -93,14 +93,14 @@ export const commentTriggerProblem = (config: Record<string, any>): string | nul
   return null;
 };
 
-const graphOf = async (whatsapp: Whatsapp): Promise<string> => {
+export const graphOf = async (whatsapp: Whatsapp): Promise<string> => {
   if (getConfig(whatsapp).mode === "oauth") return IG_GRAPH;
   const { GRAPH } = await import("../../channels/meta");
   return GRAPH;
 };
 
 // the reason the Meta gave, short and without the token
-const reasonOf = (err: any): string => String(err?.response?.data?.error?.message || err?.message || err).replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 300);
+export const reasonOf = (err: any): string => String(err?.response?.data?.error?.message || err?.message || err).replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 300);
 
 // The webhook "comments" of an Instagram account (entry.changes[].value). Own comments (the replies of this system) are ignored.
 export const handleInstagramComment = async (whatsapp: Whatsapp, value: any): Promise<void> => {
