@@ -1597,7 +1597,7 @@ const postMeta = (id, payload, secret, badSig) => {
         // an enrollment with the free remark of the consultant ("Obs."): the activity keeps it in its meta (and in the text) until the person is erased
         const poloX = (await http.post("/polos", { name: "Polo X2 Teste", code: "X2T", state: "RO" }, auth())).data;
         const enr = await http.post(`/leads/${lx}/enroll`, { rgm: nextRgm(), poloId: poloX.id, tutorId: "auto", fee: "exempt", whatsappId: Number(sql(`SELECT id FROM Whatsapps ORDER BY id LIMIT 1`)), note: "Obs livre OBS-SEGREDO-77 do consultor" }, auth());
-        assert(enr.status === 200, `enroll with a remark: ${show(enr)}`);
+        assert(enr.status === 200, `enroll with a remark: ${enr.status} ${JSON.stringify(enr.data).slice(0, 300)}`);
         assert(sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).includes("OBS-SEGREDO-77"), "the remark is not in the meta of the enrollment (the test would prove nothing)");
         // X-2: erasing the person erases the old values of the record of changes
         assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, auth())).status === 200, "erase");
