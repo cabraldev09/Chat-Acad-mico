@@ -796,6 +796,7 @@ const messages = {
         ERR_API_TOKEN_POLOS: "Um dos polos escolhidos para o token não existe.",
         ERR_API_TOKEN_EXPIRY: "A validade do token vai de 1 a 365 dias.",
         ERR_API_TOKEN_EXPIRED: "O token da API venceu. Crie um novo em API e webhooks.",
+        ERR_API_INVALID_NUMBER: "Número inválido na consulta: limite, página e desde_id são números inteiros (limite e página a partir de 1).",
         ERR_API_TOKEN_SCOPE: "Este token não tem permissão para esta ação.",
         ERR_API_PERIOD_TOO_LONG: "O período dos indicadores vai até 93 dias.",
         ERR_API_PSEUDONYM_SECRET_MISSING: "Os indicadores estão indisponíveis: o servidor está sem o segredo dos códigos dos consultores (API_PSEUDONYM_SECRET ou JWT_SECRET).",

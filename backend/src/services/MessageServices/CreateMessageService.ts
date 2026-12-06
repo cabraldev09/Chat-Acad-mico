@@ -188,6 +188,12 @@ const CreateMessageService = async ({
   if (already && message.fromMe) return message;
   // a slip (ESP-021 2C, R-01/P-02): its text (first name, amount, due date) never leaves the CRM by a webhook
   if (noWebhook || (message as any).financeBilletId) return message;
+  // G-06: what the student writes in the 48 hours after a slip (amount, due date, doubts about the payment) does not leave by a webhook
+  // either: the same window that keeps it from the AI (billetQuietWindows)
+  if (!message.fromMe && message.ticket) {
+    const { billetQuietWindows, inBilletQuiet } = await import("../BilletServices/Conversation");
+    if (inBilletQuiet(await billetQuietWindows(message.ticket.contactId, message.ticket.whatsappId), message as any)) return message;
+  }
   dispatchWebhook(message.fromMe ? "message.sent" : "message.received", {
     messageId: message.id,
     ticketId: message.ticketId,

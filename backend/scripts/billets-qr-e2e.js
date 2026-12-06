@@ -314,6 +314,14 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const leaked = payloads.filter(p => /^message\./.test(p.event) && (ids.includes(p.data.messageId) || /benefici/i.test(String(p.data.body || ""))));
       assert(ids.length >= 3 && leaked.length === 0, `webhook of a slip: ${JSON.stringify(leaked.map(p => p.event))}`);
     });
+    await test("G-06: a resposta do aluno nas 48 h depois do boleto não sai no webhook message.received; fora da janela, sai", async () => {
+      const payloads = q1(`SELECT string_agg(payload, E'\n') FROM "WebhookDeliveries"`).split("\n").filter(Boolean).map(p => JSON.parse(p));
+      const received = t => payloads.filter(p => p.event === "message.received" && Number(p.data.ticketId) === Number(t));
+      // J1 answered SAIR to the slip (inside the window); J3 answered SAIR while still in the queue (no slip sent to it: no window)
+      assert(q1(`SELECT COUNT(*) FROM "Messages" WHERE "ticketId" = ${S.J1.ticket} AND "fromMe" = false AND body ILIKE '%SAIR%'`) !== "0", "J1's answer is not in the conversation");
+      assert(received(S.J1.ticket).length === 0, `the answer to the slip left by a webhook: ${JSON.stringify(received(S.J1.ticket).map(p => p.data.body))}`);
+      assert(received(S.J3.ticket).some(p => /SAIR/.test(String(p.data.body || ""))), "an answer outside the window did not leave by the webhook");
+    });
     await test("um envio por vez por número entre os 2 processos; números diferentes em paralelo; intervalo ≥ 45 s simulado (59, 60, 63)", async () => {
       const opens = log.filter(e => e.call === "sendMedia:start" || e.call === "sendMedia:end");
       const pids = new Set(log.filter(e => e.call === "sendMedia:start").map(e => e.pid));

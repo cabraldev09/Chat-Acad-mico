@@ -19,6 +19,29 @@ import { logger } from "../../utils/logger";
 export const ERASED_NAME = "Titular removido";
 const ERASED_TEXT = "[apagado a pedido do titular]";
 
+// the values that are not personal in a change (ids of people, courses, stages; the origin): kept, so the record still says what happened
+const NOT_PERSONAL = new Set(["ownerId", "courseId", "source", "stageId", "pipelineId", "poloId"]);
+const PERSONAL_KEYS = new Set(["email", "name", "phone", "cpf", "rgm", "city", "address", "recipientName", "recipientCpf", "recipientPhone"]);
+// the meta of an activity with its personal values erased (the same text when there is nothing personal; an old free text is erased)
+export const scrubActivityMeta = (raw: string | null): string | null => {
+  if (!raw) return raw;
+  let meta: any;
+  try { meta = JSON.parse(raw); } catch (e) { return null; }
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return raw;
+  let changed = false;
+  if (meta.changes && typeof meta.changes === "object") {
+    Object.keys(meta.changes).forEach(field => {
+      if (NOT_PERSONAL.has(field)) return;
+      meta.changes[field] = { from: meta.changes[field]?.from == null ? null : "apagado", to: meta.changes[field]?.to == null ? null : "apagado" };
+      changed = true;
+    });
+  }
+  Object.keys(meta).forEach(k => {
+    if (PERSONAL_KEYS.has(k) && meta[k] != null) { meta[k] = null; changed = true; }
+  });
+  return changed ? JSON.stringify(meta) : raw;
+};
+
 const subjectOf = async (contactId: number) => {
   const contact = await Contact.findByPk(contactId);
   if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
@@ -66,6 +89,14 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
   }
   if (leadIds.length) {
     await LeadActivity.update({ body: ERASED_TEXT } as any, { where: { leadId: { [Op.in]: leadIds } } as any });
+    // X-2: the record of changes (meta.changes: name, e-mail, city, custom fields, before and after) and the personal values kept in the
+    // meta of the history (the e-mail of the student's access) lose their values too; which field changed, and when, stays
+    const withMeta = await LeadActivity.findAll({ where: { leadId: { [Op.in]: leadIds }, meta: { [Op.ne]: null } } as any, attributes: ["id", "meta"] });
+    for (const a of withMeta) {
+      const scrubbed = scrubActivityMeta(a.meta);
+      // eslint-disable-next-line no-await-in-loop
+      if (scrubbed !== a.meta) await LeadActivity.update({ meta: scrubbed } as any, { where: { id: a.id } });
+    }
     const proposals = await Proposal.findAll({ where: { leadId: { [Op.in]: leadIds } } });
     for (const p of proposals) {
       p.set({ recipientName: null, recipientCpf: null, recipientPhone: null } as any);

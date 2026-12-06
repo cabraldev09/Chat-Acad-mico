@@ -72,3 +72,12 @@ export const cleanTokenInput = (b: any, now = new Date()): TokenInput => {
 
 // what req.apiToken carries after isAuthApi
 export interface ApiCaller { id: number | null; scopes: string[]; poloIds: number[] | null; legacy: boolean }
+
+// X-7: a number of the query (limite, pagina, desde_id): empty = the default; anything but a whole number from min on = 400 (never an
+// error of the database); above max = max
+export const queryInt = (v: unknown, def: number, min: number, max: number = Number.MAX_SAFE_INTEGER): number => {
+  if (v === undefined || v === null || v === "") return def;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < min) throw new AppError("ERR_API_INVALID_NUMBER", 400);
+  return Math.min(n, max);
+};
