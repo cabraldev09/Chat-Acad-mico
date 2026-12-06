@@ -59,18 +59,18 @@ describe("chave das telas novas (ui_v2)", () => {
   it("desligada por padrão: sem campo, campo vazio ou tela desconhecida, nada liga", () => {
     expect(resolveUiV2({ flags: undefined, screen: "menu" })).toBe(false);
     expect(resolveUiV2({ flags: null, screen: "menu" })).toBe(false);
-    expect(resolveUiV2({ flags: {}, screen: "funil" })).toBe(false);
+    expect(resolveUiV2({ flags: {}, screen: "caixa" })).toBe(false);
     expect(resolveUiV2({ flags: { all: true }, screen: "inexistente" })).toBe(false);
     // só `true` de verdade liga (texto "true" ou 1 não liga)
-    expect(resolveUiV2({ flags: { menu: "true", funil: 1 }, screen: "menu" })).toBe(false);
+    expect(resolveUiV2({ flags: { menu: "true", caixa: 1 }, screen: "menu" })).toBe(false);
   });
   it("liga a tela da chave ou todas pela chave geral", () => {
     expect(resolveUiV2({ flags: { menu: true }, screen: "menu" })).toBe(true);
-    expect(resolveUiV2({ flags: { menu: true }, screen: "funil" })).toBe(false);
+    expect(resolveUiV2({ flags: { menu: true }, screen: "caixa" })).toBe(false);
     expect(resolveUiV2({ flags: { all: true }, screen: "caixa" })).toBe(true);
   });
   it("a pré-visualização vale só para o administrador e vence a chave da empresa", () => {
-    expect(previewSays("menu, funil", "funil")).toBe(true);
+    expect(previewSays("menu, caixa", "caixa")).toBe(true);
     expect(previewSays("menu", "caixa")).toBe(false);
     expect(previewSays("all", "caixa")).toBe(true);
     expect(previewSays("off", "caixa")).toBe(false);

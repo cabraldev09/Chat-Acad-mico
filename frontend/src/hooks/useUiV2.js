@@ -7,12 +7,12 @@ import { useCompany } from "../context/Company/CompanyContext";
 // na hora e sem publicar nada. A tela antiga continua no lugar e aparece idêntica com a chave desligada.
 //
 // De onde vem a chave: `company.uiV2` (a resposta pública da empresa, GET /company/public, só com booleanos):
-//   { all: false, menu: false, funil: false, caixa: false }       `all` liga todas as telas novas de uma vez
+//   { all: false, menu: false, caixa: false }       `all` liga todas as telas novas de uma vez
 // Sem esse campo (servidor antigo, erro de rede) tudo fica DESLIGADO: na dúvida, a tela de sempre.
 //
 // Pré-visualização só no navegador do administrador (o dono testa antes de ligar para a equipe): ui_v2_preview no localStorage,
-// "all", "off" ou uma lista de telas separadas por vírgula ("menu,funil"). Vale por cima da chave da empresa e só para o perfil admin.
-export const UI_V2_SCREENS = ["menu", "funil", "caixa"];
+// "all", "off" ou uma lista de telas separadas por vírgula ("menu,caixa"). Vale por cima da chave da empresa e só para o perfil admin.
+export const UI_V2_SCREENS = ["menu", "caixa"];
 export const PREVIEW_KEY = "ui_v2_preview";
 export const PREVIEW_EVENT = "ui-v2-preview";
 
@@ -47,7 +47,7 @@ export const setUiV2Preview = (value) => {
   } catch (e) { /* janela privada: sem pré-visualização */ }
 };
 
-// true quando a tela nova de `screen` ("menu", "funil" ou "caixa") deve aparecer para esta pessoa
+// true quando a tela nova de `screen` ("menu" ou "caixa"; uma chave nova entra com o PR da tela nova) deve aparecer para esta pessoa
 const useUiV2 = (screen) => {
   const { company } = useCompany();
   const auth = useContext(AuthContext);

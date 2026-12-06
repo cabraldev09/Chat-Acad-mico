@@ -5,23 +5,28 @@ chave desligada. **Voltar atrás = desligar a chave** (sem publicar nada). Ident
 de outro produto.
 
 ## As chaves
+Escopo (decisão do dono, 06/12): ficam **intactos** o CRM (leads, funil, contatos), a proposta, a análise curricular e a análise acadêmica; o kanban do funil não entra. Entram o
+menu, o atendimento (caixa), o painel, as conexões, as automações e as configurações. Cada tela ganha a sua chave **no PR dela**.
+
 | Chave | Tela | PR |
 |---|---|---|
 | `ui_v2` | liga todas as telas novas de uma vez | 1 |
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
-| `ui_v2_funil` | funil kanban novo | 3 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 
-No navegador, as chaves chegam em `company.uiV2` (resposta pública da empresa, `GET /company/public`, só booleanos):
-`{ "all": false, "menu": false, "funil": false, "caixa": false }`. **Sem esse campo (servidor antigo ou erro de rede) tudo fica desligado.**
-Só o valor `true` liga. No código: `useUiV2("funil")` (`frontend/src/hooks/useUiV2.js`) devolve `true` ou `false`.
+**Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
+- **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, caixa }` em booleanos (nenhum outro dado de configuração).
+  Essa resposta pode ficar até 1 minuto em cache: depois de ligar ou desligar, a mudança chega em cerca de 1 minuto, ao recarregar a página.
+- **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
+- **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
+- **Sem migração:** a primeira gravação cria a linha.
 
 **Pré-visualização do dono:** só o perfil `admin`, só neste navegador, sem afetar a equipe. No console do navegador:
-`localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,funil"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
+`localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,caixa"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
 A pré-visualização vale por cima da chave da empresa. Os outros perfis a ignoram.
 
-**Falta no servidor (backend, fora do PR 1):** guardar as chaves (`ui_v2`, `ui_v2_menu`, `ui_v2_funil`, `ui_v2_caixa`, valores `"true"` ou `"false"`) como
-configurações criáveis, e devolver `uiV2` em `/company/public`. Até lá o gancho lê tudo como desligado.
+**Voltar atrás = desligar a chave** (uma chamada `PUT /settings/ui_v2_caixa` com `"false"`, ou o `localStorage` acima para só o seu navegador).
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
