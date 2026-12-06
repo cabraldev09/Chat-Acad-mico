@@ -97,6 +97,9 @@ const inPage = (Page) => (props) => (
 const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
 const AproveitamentoRoute = inPage(Aproveitamento);
+// the capture page and the links page of a polo (no login)
+const PoloCaptureRoute = inPage(lazy(() => import("../pages/PoloPages/Capture")));
+const PoloLinksRoute = inPage(lazy(() => import("../pages/PoloPages/Links")));
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
 import { isSiteHost } from "../pages/Site/config";
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
@@ -157,6 +160,8 @@ const Routes = () => {
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
+            <Route exact path="/p/:slug" component={PoloCaptureRoute} publicPage />
+            <Route exact path="/l/:slug" component={PoloLinksRoute} publicPage />
             {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
