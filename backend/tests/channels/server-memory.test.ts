@@ -7,14 +7,15 @@ import { PER_QR_MB, RESERVE_MB, browserRssMb, memoryItems, readMemoryLimitMb, su
 
 describe("memória do servidor e números QR", () => {
   it("sugestão: (RAM total menos a reserva) dividido pelo que cada número usa", () => {
-    expect(RESERVE_MB).toBe(1024);
-    expect(PER_QR_MB).toBe(400);
-    expect(suggestedMaxQr(8192)).toBe(Math.floor((8192 - 1024) / 400));
-    expect(suggestedMaxQr(8192)).toBe(17);
-    expect(suggestedMaxQr(2048)).toBe(2);
-    expect(suggestedMaxQr(1024)).toBe(0);
+    expect(RESERVE_MB).toBe(3072);
+    expect(PER_QR_MB).toBe(800);
+    expect(suggestedMaxQr(8192)).toBe(Math.floor((8192 - 3072) / 800));
+    expect(suggestedMaxQr(8192)).toBe(6);
+    // com o gasto real medido (1,9 GB) cabem 2 numeros na VPS de 8 GB, nao 17
+    expect(suggestedMaxQr(8192, RESERVE_MB, 1900)).toBe(2);
+    expect(suggestedMaxQr(2048)).toBe(0);
     expect(suggestedMaxQr(512)).toBe(0);
-    expect(suggestedMaxQr(8192, 1024, 500)).toBe(14);
+    expect(suggestedMaxQr(16384, RESERVE_MB, 1900)).toBe(7);
   });
 
   it("o teto do contêiner (cgroup) vale no lugar da RAM da máquina quando é menor", () => {
@@ -45,22 +46,22 @@ describe("memória do servidor e números QR", () => {
   });
 
   it("avisos da Prontidão: o máximo configurado acima do sugerido e a memória livre baixa", () => {
-    const base = { totalMb: 8192, availableMb: 4000, processMb: 300, limitedByContainer: true, perQrMb: 400, connected: 3, registered: 4, measuredMb: null, estimatedMb: 1200, measured: false, perNumber: [], configuredMaxQr: 10, suggestedMaxQr: 17 };
+    const base = { totalMb: 8192, availableMb: 4000, processMb: 300, limitedByContainer: true, perQrMb: 800, reserveMb: 3072, connected: 3, registered: 4, measuredMb: null, estimatedMb: 1200, measured: false, perNumber: [], configuredMaxQr: 3, suggestedMaxQr: 6 };
     const ok = memoryItems(base);
     expect(ok.find(i => i.key === "max_qr")).toMatchObject({ ok: true });
     expect(ok.find(i => i.key === "memory")).toMatchObject({ ok: true, level: "recommended" });
-    const over = memoryItems({ ...base, totalMb: 4096, suggestedMaxQr: 7, configuredMaxQr: 10 });
+    const over = memoryItems({ ...base, totalMb: 4096, suggestedMaxQr: 2, configuredMaxQr: 10 });
     const maxQr = over.find(i => i.key === "max_qr")!;
     expect(maxQr.ok).toBe(false);
     expect(maxQr.detail).toContain("WHATSAPP_MAX_QR");
     expect(maxQr.detail).toMatch(/10/);
-    expect(maxQr.detail).toMatch(/7/);
+    expect(maxQr.detail).toMatch(/2/);
     const low = memoryItems({ ...base, availableMb: 300 });
     expect(low.find(i => i.key === "memory")).toMatchObject({ ok: false });
   });
 
   it("sem /proc (não mediu) o texto diz que é estimativa", () => {
-    const [mem] = memoryItems({ totalMb: 8192, availableMb: 4000, processMb: 300, limitedByContainer: false, perQrMb: 400, connected: 2, registered: 2, measuredMb: null, estimatedMb: 800, measured: false, perNumber: [], configuredMaxQr: 8, suggestedMaxQr: 17 });
+    const [mem] = memoryItems({ totalMb: 8192, availableMb: 4000, processMb: 300, limitedByContainer: false, perQrMb: 800, reserveMb: 3072, connected: 2, registered: 2, measuredMb: null, estimatedMb: 800, measured: false, perNumber: [], configuredMaxQr: 3, suggestedMaxQr: 6 });
     expect(mem.detail).toMatch(/estimativa/i);
   });
 });

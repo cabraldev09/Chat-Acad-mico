@@ -14,6 +14,7 @@ import User from "../../models/User";
 import { fire } from "../../helpers/Fire";
 import { logger } from "../../utils/logger";
 import { addActivity, changeStage, pickOwner } from "./LeadCore";
+import { cleanTaskNote, cleanTaskPriority } from "./TaskRules";
 
 // Automations by column of the funnel ("funil digital"). Each trigger belongs to one column: when a lead enters it (or is created in
 // it), right away or after some time still in it, the trigger does one thing. Every run is kept (StageAutomationRuns): the ones that
@@ -50,6 +51,10 @@ export const cleanAutomation = async (body: any, stage: LeadStage): Promise<Part
     if (!params.title) throw new AppError("ERR_AUTOMATION_PARAMS");
     params.type = TASK_TYPES.includes(p.type) ? p.type : "outro";
     params.dueMinutes = Math.max(0, Math.min(MAX_DELAY, Math.round(Number(p.dueMinutes) || 60)));
+    // what the consultant should not forget, and how urgent it is (shown on the card and in the conversation)
+    const note = cleanTaskNote(p.note);
+    if (note) params.note = note;
+    params.priority = cleanTaskPriority(p.priority, "normal");
   } else if (action === "set_owner") {
     // none = the round of the consultants
     if (num(p.userId)) {
@@ -112,7 +117,7 @@ const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun):
       if (!userId) throw new Error("lead sem responsável para a tarefa");
       await LeadTask.findOrCreate({
         where: { automationKey: `stage-auto:${a.id}:${run.id}` },
-        defaults: { automationKey: `stage-auto:${a.id}:${run.id}`, leadId: lead.id, userId, type: p.type || "outro", title: p.title, dueAt: new Date(Date.now() + (Number(p.dueMinutes) || 0) * 60000) } as any
+        defaults: { automationKey: `stage-auto:${a.id}:${run.id}`, leadId: lead.id, userId, type: p.type || "outro", title: p.title, note: p.note || null, priority: p.priority || "normal", dueAt: new Date(Date.now() + (Number(p.dueMinutes) || 0) * 60000) } as any
       });
       return `criou a tarefa “${p.title}”`;
     }
