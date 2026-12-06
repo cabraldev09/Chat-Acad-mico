@@ -7,7 +7,7 @@ import { logger } from "../../utils/logger";
 import { managerIdsOfPolos, notify } from "../NotificationServices/Notify";
 import { publisherOf } from "./Networks";
 import { attachAutomation } from "./PostAutomation";
-import { PostMedia, parseJson } from "./Posts";
+import { PostMedia, channelOf, parseJson } from "./Posts";
 import { Progress, PublishError } from "./PublishTypes";
 
 export { POSTS_IG_ENABLED } from "./Instagram";
@@ -26,7 +26,7 @@ const WAIT_MS = 30000;
 const LIMIT_WAIT_MS = 3600000;
 // a post whose time passed long ago (the publishing was off, the server was down) does not go out by surprise
 const TOO_LATE_MS = 24 * 3600000;
-const KIND_LABEL: Record<string, string> = { image: "Imagem", carousel: "Carrossel", reel: "Reels", story: "Story" };
+const KIND_LABEL: Record<string, string> = { image: "Imagem", carousel: "Carrossel", reel: "Reels", story: "Story", text: "Texto", video: "Vídeo" };
 
 // 2 min, 8 min, 32 min... at most 2 hours
 export const publishBackoffMs = (attempts: number): number => Math.min(2 * 3600000, 2 * 60000 * 4 ** Math.max(0, attempts - 1));
@@ -74,13 +74,13 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
   };
 
   // nothing was tried yet and the time passed more than 24 h ago: the person decides again
-  const fresh = !progress.containerId && !progress.children && !progress.mediaId;
+  const fresh = !Object.keys(progress).length;
   if (fresh && row.nextAttemptAt && now.getTime() - new Date(row.nextAttemptAt).getTime() > TOO_LATE_MS) {
     await fail("Passou mais de 24 h do horário e a publicação não saiu (estava desligada ou o servidor estava parado). Reagende.", row.attempts || 0);
     return;
   }
   const connection = row.whatsappId ? await Whatsapp.findByPk(row.whatsappId) : null;
-  if (!connection || connection.channel !== row.network) {
+  if (!connection || connection.channel !== channelOf(row.network)) {
     await fail("A conta escolhida não existe mais. Escolha outra conta e agende de novo.", (row.attempts || 0) + 1);
     return;
   }

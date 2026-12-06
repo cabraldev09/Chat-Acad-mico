@@ -6,9 +6,17 @@ import { commentTriggerProblem } from "../ChannelServices/InstagramComments";
 // Publicações (docs/PUBLICACOES.md): the rules of a post, the same for every network. What only one network checks (Instagram wants
 // JPEG, MP4 or MOV) is in its publisher (Publishers.ts). A draft may be incomplete; a scheduled post must be ready to go out.
 
-// the networks the screen offers; a new one (Facebook Page, TikTok) is a new key here and a publisher in Publishers.ts
-export const NETWORKS = ["instagram"] as const;
-export const KINDS = ["image", "carousel", "reel", "story"] as const;
+// the networks the screen offers; a new one is a new key here, its kinds and a publisher in Networks.ts
+export const NETWORKS = ["instagram", "facebook"] as const;
+// what each network publishes. Facebook (Page): a text (with or without a link), 1 to 10 photos, or a video.
+export const NETWORK_KINDS: Record<string, string[]> = {
+  instagram: ["image", "carousel", "reel", "story"],
+  facebook: ["text", "image", "video"]
+};
+export const KINDS = ["image", "carousel", "reel", "story", "text", "video"] as const;
+// the channel of the connection a post goes out by (Whatsapps.channel): the Page is the Messenger connection of it
+const CHANNEL_OF: Record<string, string> = { instagram: "instagram", facebook: "messenger" };
+export const channelOf = (network: string): string => CHANNEL_OF[network] || network;
 export const STATUSES = ["draft", "scheduled", "publishing", "published", "failed"] as const;
 export type MediaType = "image" | "video";
 export interface PostMedia { file: string; type: MediaType; name: string | null }
@@ -41,6 +49,15 @@ const date = (v: unknown): Date | null => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+// what only one network uses, in the shape it expects (anything else the screen sends is dropped)
+export const optionsOf = (network: string, raw: any): Record<string, any> => {
+  const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out: Record<string, any> = {};
+  if (network === "instagram" && typeof o.shareToFeed === "boolean") out.shareToFeed = o.shareToFeed;
+  if (network === "facebook" && o.link !== undefined && o.link !== null && String(o.link).trim()) out.link = String(o.link).trim().slice(0, 1001);
+  return out;
+};
+
 export interface PostInput {
   network: string;
   kind: string;
@@ -66,7 +83,7 @@ export const normalizePost = (raw: any): PostInput => ({
     .map((m: any) => ({ file: String(m?.file || ""), name: m?.name ? String(m.name).slice(0, 120) : null }))
     .filter((m: any) => m.file && m.file === path.basename(m.file) && !/[\\/\x00]/.test(m.file))
     .map((m: any) => ({ file: m.file, type: mediaTypeOf(m.file) as MediaType, name: m.name })),
-  options: raw?.options && typeof raw.options === "object" && !Array.isArray(raw.options) ? raw.options : {},
+  options: optionsOf(String(raw?.network || "instagram"), raw?.options),
   scheduledAt: date(raw?.scheduledAt),
   poloId: id(raw?.poloId)
 });
@@ -74,19 +91,39 @@ export const normalizePost = (raw: any): PostInput => ({
 const hashtags = (s: string | null): number => (String(s || "").match(/(^|\s)#[^\s#]+/g) || []).length;
 
 // what is wrong with the post (an error code with a text in pt.js), or null. `schedule`: it must be ready to be published.
+// a link of a Page post: http or https, nothing else
+const linkOf = (v: unknown): string | null => {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    return ["http:", "https:"].includes(u.protocol) && s.length <= 1000 ? s : "";
+  } catch (e) {
+    return "";
+  }
+};
+
 export const postProblem = (p: PostInput, { schedule, now = new Date() }: { schedule: boolean; now?: Date }): string | null => {
   if (!(NETWORKS as readonly string[]).includes(p.network)) return "ERR_POST_NETWORK";
-  if (!(KINDS as readonly string[]).includes(p.kind)) return "ERR_POST_KIND";
+  if (!(NETWORK_KINDS[p.network] || []).includes(p.kind)) return "ERR_POST_KIND";
   if ((p.caption || "").length > CAPTION_MAX || (p.firstComment || "").length > CAPTION_MAX) return "ERR_POST_CAPTION_LONG";
-  if (hashtags(p.caption) > HASHTAGS_MAX) return "ERR_POST_HASHTAGS";
+  if (p.network === "instagram" && hashtags(p.caption) > HASHTAGS_MAX) return "ERR_POST_HASHTAGS";
   if (p.media.length > MEDIA_MAX) return "ERR_POST_MEDIA_COUNT";
   if (p.media.some(m => !m.type)) return "ERR_POST_MEDIA_TYPE";
+  if (p.network === "facebook" && linkOf(p.options.link) === "") return "ERR_POST_LINK";
   if (!schedule) return null;
   if (!p.whatsappId) return "ERR_POST_CONNECTION";
   const n = p.media.length;
-  if (p.kind === "carousel" ? n < 2 : n !== 1) return "ERR_POST_MEDIA_COUNT";
-  if (p.kind === "image" && p.media[0].type !== "image") return "ERR_POST_MEDIA_TYPE";
-  if (p.kind === "reel" && p.media[0].type !== "video") return "ERR_POST_MEDIA_TYPE";
+  if (p.kind === "text") {
+    if (n) return "ERR_POST_MEDIA_COUNT";
+    if (!p.caption && !linkOf(p.options.link)) return "ERR_POST_TEXT_EMPTY";
+  } else {
+    // a carousel takes 2 to 10 files, the photos of a Page 1 to 10, everything else exactly 1
+    const many = p.kind === "carousel" || (p.network === "facebook" && p.kind === "image");
+    if (n < (p.kind === "carousel" ? 2 : 1) || (!many && n > 1)) return "ERR_POST_MEDIA_COUNT";
+  }
+  if (p.kind === "image" && p.media.some(m => m.type !== "image")) return "ERR_POST_MEDIA_TYPE";
+  if ((p.kind === "reel" || p.kind === "video") && p.media[0].type !== "video") return "ERR_POST_MEDIA_TYPE";
   if (!p.scheduledAt) return "ERR_POST_DATE";
   if (p.scheduledAt.getTime() < now.getTime() - 60000) return "ERR_POST_DATE_PAST";
   return null;
@@ -122,9 +159,11 @@ export const normalizeAutomation = (raw: any): PostAutomation | null => {
   return { keywords: String(raw.keywords ?? "").trim().slice(0, 300), publicReplies: area(raw.publicReplies), dmText: area(raw.dmText), flowId: id(raw.flowId) };
 };
 
-// it must answer in public, in private or both; a story receives no comments
-export const automationProblem = (a: PostAutomation | null, kind: string): string | null => {
+// it must answer in public, in private or both; a story receives no comments; the networks without the comment trigger do not take it
+export const AUTOMATION_NETWORKS = ["instagram"];
+export const automationProblem = (a: PostAutomation | null, kind: string, network = "instagram"): string | null => {
   if (!a) return null;
+  if (!AUTOMATION_NETWORKS.includes(network)) return "ERR_POST_AUTOMATION_NETWORK";
   if (kind === "story") return "ERR_POST_AUTOMATION_STORY";
   return commentTriggerProblem(a);
 };

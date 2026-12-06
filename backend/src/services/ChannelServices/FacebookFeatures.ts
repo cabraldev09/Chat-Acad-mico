@@ -3,7 +3,14 @@ import { getSetting } from "../../helpers/AppSettings";
 // What each feature of the Facebook Pages adds to the login: its permissions and the fields the Page sends to the webhook. Each one has
 // its own switch (off by default) and asks for its permissions only when on (docs/PUBLICACOES.md).
 interface Feature { setting: string; scopes: string[]; fields: string[] }
-export const FACEBOOK_FEATURES: Feature[] = [];
+
+// Publicações: posts on the Page (services/PostServices/Facebook.ts)
+export const POSTS_FB_ENABLED = "posts_facebook_enabled";
+export const FB_PUBLISH_PERMISSION = "pages_manage_posts";
+
+export const FACEBOOK_FEATURES: Feature[] = [
+  { setting: POSTS_FB_ENABLED, scopes: [FB_PUBLISH_PERMISSION, "pages_read_engagement"], fields: [] }
+];
 
 const isOn = async (key: string): Promise<boolean> => String(await getSetting(key, "false")) === "true";
 

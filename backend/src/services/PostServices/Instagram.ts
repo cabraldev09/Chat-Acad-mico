@@ -50,9 +50,9 @@ export const classify = (err: any): PublishError => {
 };
 
 // the address the Meta downloads the file from: the public address of the system, signed (valid for one to two hours)
-export const publicMediaUrl = (file: string): string => {
+export const publicMediaUrl = (file: string, who = "o Instagram"): string => {
   const base = getPublicUrl();
-  if (!/^https:\/\//.test(base)) throw new PublishError("O endereço público do sistema não é https: o Instagram não consegue buscar o arquivo. Ajuste PUBLIC_URL no servidor.", { retry: false });
+  if (!/^https:\/\//.test(base)) throw new PublishError(`O endereço público do sistema não é https: ${who} não consegue buscar o arquivo. Ajuste PUBLIC_URL no servidor.`, { retry: false });
   const signed = signedFileUrl(file);
   return `${base}${signed.slice(signed.indexOf("/public/"))}`;
 };

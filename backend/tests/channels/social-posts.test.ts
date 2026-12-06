@@ -61,6 +61,34 @@ describe("publicações: regras do post", () => {
   });
 });
 
+describe("publicações: regras da Página do Facebook", () => {
+  const base = { network: "facebook", whatsappId: 8, scheduledAt: later };
+  const check = (raw: any) => postProblem(normalizePost({ ...base, ...raw }), { schedule: true, now });
+  it("texto com ou sem link; foto de 1 a 10; vídeo; nada de carrossel, reels ou story", () => {
+    expect(check({ kind: "text", caption: "Oi" })).toBeNull();
+    expect(check({ kind: "text", options: { link: "https://escola.test" } })).toBeNull();
+    expect(check({ kind: "text" })).toBe("ERR_POST_TEXT_EMPTY");
+    expect(check({ kind: "text", caption: "Oi", media: [img()] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "text", caption: "Oi", options: { link: "javascript:alert(1)" } })).toBe("ERR_POST_LINK");
+    expect(check({ kind: "image", media: [img()] })).toBeNull();
+    expect(check({ kind: "image", media: [img(), img("2-b.jpg"), img("3-c.jpg")] })).toBeNull();
+    expect(check({ kind: "image", media: [img(), vid()] })).toBe("ERR_POST_MEDIA_TYPE");
+    expect(check({ kind: "image", media: [] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "video", media: [vid()] })).toBeNull();
+    expect(check({ kind: "video", media: [img()] })).toBe("ERR_POST_MEDIA_TYPE");
+    expect(check({ kind: "video", media: [vid(), vid("2-b.mp4")] })).toBe("ERR_POST_MEDIA_COUNT");
+    expect(check({ kind: "carousel", media: [img(), img("2-b.jpg")] })).toBe("ERR_POST_KIND");
+    expect(check({ kind: "story", media: [img()] })).toBe("ERR_POST_KIND");
+    expect(postProblem(normalizePost({ network: "instagram", kind: "text", caption: "Oi" }), { schedule: false, now })).toBe("ERR_POST_KIND");
+  });
+  it("hashtags só contam no Instagram; opções de outra rede são descartadas", () => {
+    const caption = Array.from({ length: 31 }, (_, i) => `#tag${i}`).join(" ");
+    expect(check({ kind: "text", caption })).toBeNull();
+    expect(normalizePost({ network: "facebook", options: { link: " https://a.test ", shareToFeed: false, x: 1 } }).options).toEqual({ link: "https://a.test" });
+    expect(normalizePost({ network: "instagram", options: { link: "https://a.test", shareToFeed: false } }).options).toEqual({ shareToFeed: false });
+  });
+});
+
 describe("publicações: quem vê e quem mexe", () => {
   it("a administração vê tudo; a coordenação, os posts dos seus polos e os que ela criou", () => {
     expect(postScope("admin", 1, null)).toBeNull();

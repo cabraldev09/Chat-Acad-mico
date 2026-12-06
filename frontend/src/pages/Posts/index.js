@@ -12,7 +12,7 @@ import toastError from "../../errors/toastError";
 import PostEditor from "./PostEditor";
 import PublishingBanner from "./PublishingBanner";
 import {
-  addDays, dayKey, groupByDay, kindOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel,
+  addDays, dayKey, groupByDay, kindOf, networkOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel,
 } from "./calendar";
 
 // Publicações (docs/PUBLICACOES.md): the week of the posts of the social networks, as a calendar or as a list. The administration and
@@ -130,7 +130,7 @@ const Posts = () => {
     const published = p.status === "published";
     const ok = await confirmDialog({
       title: "Apagar esta publicação?",
-      message: published ? "Ela sai só desta lista. O post continua no Instagram." : "O rascunho ou o agendamento é apagado e nada é publicado.",
+      message: published ? `Ela sai só desta lista. O post continua no ${networkOf(p.network).short}.` : "O rascunho ou o agendamento é apagado e nada é publicado.",
       confirmText: "Apagar", tone: "danger",
     });
     if (!ok) return;
@@ -145,8 +145,8 @@ const Posts = () => {
     const s = statusOf(p.status);
     const d = postDate(p);
     return (
-      <button key={p.id} type="button" className={classes.chip} style={{ borderLeftColor: s.color }} onClick={() => open(p)} aria-label={`${kindOf(p.kind).label}, ${s.label}${d ? `, ${timeOf(d)}` : ""}: ${shortCaption(p)}`}>
-        <span className={classes.chipTop}><span>{d ? timeOf(d) : "Sem data"} · {kindOf(p.kind).label}</span><Badge status={p.status} /></span>
+      <button key={p.id} type="button" className={classes.chip} style={{ borderLeftColor: s.color }} onClick={() => open(p)} aria-label={`${kindOf(p.kind, p.network).label}, ${s.label}${d ? `, ${timeOf(d)}` : ""}: ${shortCaption(p)}`}>
+        <span className={classes.chipTop}><span>{d ? timeOf(d) : "Sem data"} · {networkOf(p.network).short} · {kindOf(p.kind, p.network).label}</span><Badge status={p.status} /></span>
         <span className={classes.chipText}>{shortCaption(p)}</span>
       </button>
     );
@@ -158,7 +158,7 @@ const Posts = () => {
     <MainContainer>
       <PageHeader
         title="Publicações"
-        subtitle="Prepare e agende os posts do Instagram. O rascunho fica só aqui; o agendado sai no horário escolhido."
+        subtitle="Prepare e agende os posts do Instagram e da Página do Facebook. O rascunho fica só aqui; o agendado sai no horário escolhido."
         actions={(
           <>
             <Segmented label="Como ver as publicações" items={[["semana", "Semana"], ["lista", "Lista"]]} value={view} onChange={setView} />
@@ -215,7 +215,7 @@ const Posts = () => {
           {[...(posts || [])].sort((a, b) => (postDate(a) || Infinity) - (postDate(b) || Infinity)).map((p) => (
             <button key={p.id} type="button" className={classes.row} onClick={() => open(p)}>
               <span className={classes.muted}>{when(p)}</span>
-              <span>{kindOf(p.kind).label}</span>
+              <span>{kindOf(p.kind, p.network).label}</span>
               <span className={classes.rowText}>
                 {shortCaption(p, 120)}
                 {p.connectionName ? <span className={classes.muted}> · {p.connectionName}</span> : null}
@@ -230,7 +230,7 @@ const Posts = () => {
       <Dialog open={!!detail} onClose={() => setDetail(null)} maxWidth="sm" fullWidth aria-labelledby="post-detail-title">
         {detail && (
           <>
-            <DialogTitle id="post-detail-title">{kindOf(detail.kind).label} · {when(detail)}</DialogTitle>
+            <DialogTitle id="post-detail-title">{kindOf(detail.kind, detail.network).label} · {when(detail)}</DialogTitle>
             <DialogContent dividers>
               <div className={classes.detailGrid}>
                 <Badge status={detail.status} />
@@ -251,7 +251,7 @@ const Posts = () => {
             </DialogContent>
             <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
               <Button onClick={() => remove(detail)} style={{ color: "#b91c1c" }} disabled={detail.status === "publishing"}>Apagar</Button>
-              {detail.permalink ? <Button component="a" href={detail.permalink} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink size={15} />}>Abrir no Instagram</Button> : null}
+              {detail.permalink ? <Button component="a" href={detail.permalink} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink size={15} />}>{networkOf(detail.network).open}</Button> : null}
               {detail.status === "failed" ? <Button variant="outlined" onClick={() => retry(detail)}>Tentar de novo</Button> : null}
               {editable(detail) ? <Button variant="contained" color="primary" onClick={() => { setEditing(detail); setDetail(null); }}>Editar</Button> : null}
             </DialogActions>

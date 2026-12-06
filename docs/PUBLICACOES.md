@@ -1,7 +1,8 @@
 # Publicações (posts agendados nas redes)
 
 Tela **Publicações** no menu lateral (`/publicacoes`), logo abaixo de Campanhas. Serve para preparar, agendar e acompanhar os posts
-do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na mesma tabela, sem mudar o banco.
+do Instagram e da Página do Facebook (cada rede é um valor de `network` na mesma tabela). No editor, a pessoa escolhe a rede, o tipo e
+a conta daquela rede.
 
 ## Quem usa
 - **Administração:** vê e muda todos os posts e escolhe qualquer conta do Instagram.
@@ -82,6 +83,28 @@ do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na m
 - **Quem usa:** o app e a chave, só a administração; conectar Páginas, a gestão (`isManager`), como no Instagram. Conectada pela
   coordenação, a conexão fica com ela como responsável.
 
+## Publicar na Página do Facebook (desligado por padrão)
+- **Chave:** `posts_facebook_enabled` (padrão `false`), no aviso do topo da tela (`PUT /posts/settings` com `{ facebook: true }`, só a
+  administração). Desligada: agenda, mas nada sai. Ligada: o login do Facebook passa a pedir também `pages_manage_posts` e
+  `pages_read_engagement`; cada Página usa **Entrar de novo** e a tela avisa a Página que ainda não deu a permissão.
+- **Conta:** a conexão do Messenger da Página (pelo login ou por token colado; a colada publica em `me/feed` com o token da Página).
+- **Tipos** (`services/PostServices/Facebook.ts`, Graph API com o token da Página):
+  - texto, com link opcional (http ou https): `POST /{page-id}/feed` com `message` e `link`;
+  - fotos, de 1 a 10: uma foto vai em `POST /{page-id}/photos` (`url` público assinado e `message`); várias vão cada uma com
+    `published=false` e depois um post em `/feed` com `attached_media` na ordem escolhida;
+  - vídeo (MP4 ou MOV): `POST /{page-id}/videos` com `file_url` e `description`; o sistema consulta `status.video_status` a cada 30 s
+    até `ready` (no máximo 30 minutos).
+- **Agendamento:** o nosso (a fila), não o nativo da Página (`scheduled_publish_time`): o nativo exigiria outro caminho para editar e
+  cancelar, e a fila já tem as tentativas, o aviso e a trava.
+- **Primeiro comentário:** `POST /{post-id}/comments` pela Página (precisa de `pages_manage_engagement`; sem ela o post fica publicado
+  com o aviso).
+- **Novas tentativas e nunca duas vezes:** as mesmas da fila do Instagram. O pedido que cria o post é marcado **antes**
+  (`publishStartedAt`); se o Facebook recusa com resposta, pode tentar de novo; se não responde (ou a volta caiu no meio), o post fica
+  "Falhou" pedindo para conferir na Página, sem tentar sozinho. Vídeo com erro de processamento no Facebook é enviado de novo (o que deu
+  erro não aparece). Erros: acesso vencido (190) e permissão (10, 200, 3) não tentam de novo; limite de chamadas (4, 17, 32, 613) adia
+  1 hora sem contar tentativa; bloqueio (368) não tenta de novo.
+- **A automação de comentários** do editor ainda é só do Instagram (`ERR_POST_AUTOMATION_NETWORK` nas outras redes).
+
 ## O que o dono precisa pedir à Meta
 1. No painel do app da Meta (login do Instagram): `instagram_business_content_publish`, com acesso avançado para contas que não são
    da própria empresa. As que já existem: `instagram_business_basic` e `instagram_business_manage_comments` (primeiro comentário).
@@ -91,9 +114,12 @@ do Instagram. Facebook (Página) e TikTok entram depois como outras "redes" na m
    volta, assinar o webhook do objeto Page e pedir na **Revisão do app** (acesso avançado) `pages_show_list`, `pages_messaging` e
    `pages_manage_metadata`. A Meta pede vídeo do fluxo e verificação da empresa. Depois: ligar o login em Conexões > Conectar Página do
    Facebook e entrar com cada Página.
+5. **Publicar na Página:** pedir também `pages_manage_posts` e `pages_read_engagement` (e `pages_manage_engagement` para o primeiro
+   comentário). Quem entra precisa ter a tarefa **Criar conteúdo** (CREATE_CONTENT) na Página. A doc antiga cita `publish_video` para
+   vídeo: hoje a Meta cobre vídeo da Página com `pages_manage_posts`; **conferir** na revisão do app se ela pedir.
 
 ## Banco
-Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (hoje `instagram`), `whatsappId` (a conexão), `kind`,
+Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`instagram` ou `facebook`), `whatsappId` (a conexão), `kind`,
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,
 `publishedAt`, `externalId`, `permalink`, `error`, `poloId`, `createdBy` e as colunas da fila (`attempts`, `nextAttemptAt`,
 `claimedAt`, `progress`).

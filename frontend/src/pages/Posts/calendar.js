@@ -15,7 +15,22 @@ export const KINDS = [
   { value: "reel", label: "Reels", hint: "Um vídeo MP4 ou MOV, de até 30 MB.", accept: "video/mp4,video/quicktime", multiple: false },
   { value: "story", label: "Story", hint: "Uma imagem ou um vídeo. Story não leva legenda nem comentário.", accept: "image/jpeg,image/png,image/webp,video/mp4,video/quicktime", multiple: false },
 ];
-export const kindOf = (k) => KINDS.find((x) => x.value === k) || KINDS[0];
+// the Facebook Page: a text (with or without a link), 1 to 10 photos in one post, or a video
+export const PAGE_KINDS = [
+  { value: "text", label: "Texto", hint: "Só o texto, com ou sem link. O link vira uma prévia no post.", accept: "", multiple: false, max: 0 },
+  { value: "image", label: "Fotos", hint: "De 1 a 10 imagens JPG, PNG ou WEBP, num post só.", accept: "image/jpeg,image/png,image/webp", multiple: true },
+  { value: "video", label: "Vídeo", hint: "Um vídeo MP4 ou MOV, de até 30 MB. O Facebook processa o vídeo antes de mostrar.", accept: "video/mp4,video/quicktime", multiple: false },
+];
+export const NETWORKS = [
+  { value: "instagram", label: "Instagram", short: "Instagram", account: "Conta do Instagram", none: "Nenhuma conta do Instagram disponível. A administração conecta em Conexões.", open: "Abrir no Instagram", comments: true },
+  { value: "facebook", label: "Página do Facebook", short: "Facebook", account: "Página do Facebook", none: "Nenhuma Página do Facebook disponível. A administração conecta em Conexões > Conectar Página do Facebook.", open: "Abrir no Facebook", comments: false },
+];
+export const networkOf = (n) => NETWORKS.find((x) => x.value === n) || NETWORKS[0];
+const KINDS_OF = { instagram: KINDS, facebook: PAGE_KINDS };
+export const kindsOf = (network) => KINDS_OF[network] || KINDS;
+export const kindOf = (k, network = "instagram") => kindsOf(network).find((x) => x.value === k) || KINDS.concat(PAGE_KINDS).find((x) => x.value === k) || kindsOf(network)[0];
+// how many files a kind takes
+export const maxFiles = (kind) => (kind.max !== undefined ? kind.max : kind.multiple ? 10 : 1);
 
 const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -93,6 +108,6 @@ export const fromLocalParts = (day, time) => {
 // the first words of the caption, for a chip of the calendar
 export const shortCaption = (p, n = 60) => {
   const t = String(p.caption || "").replace(/\s+/g, " ").trim();
-  if (!t) return kindOf(p.kind).label;
+  if (!t) return kindOf(p.kind, p.network).label;
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };

@@ -13,9 +13,25 @@ vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promi
 import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Posts from "../pages/Posts";
-import { dayKey, fromLocalParts, groupByDay, pageState, toLocalParts, weekDays, weekLabel, weekStartOf } from "../pages/Posts/calendar";
+import { dayKey, fromLocalParts, groupByDay, kindOf, kindsOf, maxFiles, pageState, toLocalParts, weekDays, weekLabel, weekStartOf } from "../pages/Posts/calendar";
+import { accountsOf, emptyPost } from "../pages/Posts/PostEditor";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe("publicações: as redes", () => {
+  it("cada rede tem os seus tipos e as suas contas", () => {
+    expect(kindsOf("instagram").map((k) => k.value)).toEqual(["image", "carousel", "reel", "story"]);
+    expect(kindsOf("facebook").map((k) => k.value)).toEqual(["text", "image", "video"]);
+    expect(kindOf("image", "facebook").label).toBe("Fotos");
+    expect(kindOf("image", "instagram").label).toBe("Imagem");
+    expect(maxFiles(kindOf("text", "facebook"))).toBe(0);
+    expect(maxFiles(kindOf("image", "facebook"))).toBe(10);
+    expect(maxFiles(kindOf("video", "facebook"))).toBe(1);
+    const conns = [{ id: 7, network: "instagram" }, { id: 8, network: "facebook" }];
+    expect(accountsOf(conns, "facebook").map((c) => c.id)).toEqual([8]);
+    expect(emptyPost(conns, "facebook")).toMatchObject({ network: "facebook", kind: "text", whatsappId: 8 });
+  });
+});
 
 describe("calendário das publicações: a semana", () => {
   it("a semana começa na segunda", () => {
@@ -110,7 +126,7 @@ describe("tela Publicações", () => {
     api.put.mockResolvedValue({ data: { instagram: true } });
     mount();
     expect(await screen.findByText(/A publicação no Instagram está desligada/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ligar a publicação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ligar a publicação no Instagram" }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith("/posts/settings", { instagram: true }));
   });
   it("ligada: conta sem a permissão de publicar aparece no aviso", async () => {
@@ -118,7 +134,7 @@ describe("tela Publicações", () => {
     api.get.mockImplementation((url) => (url === "/posts/overview" ? Promise.resolve({ data: on }) : routes([])(url)));
     mount();
     expect(await screen.findByText(/@escola não deu a permissão de publicar/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ligar a publicação" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ligar a publicação/ })).toBeNull();
   });
   it("automação do post: escolhida no editor, vai junto ao salvar", async () => {
     api.get.mockImplementation((url) => (url === "/flows" ? Promise.resolve({ data: [{ id: 3, name: "Bolsa", status: "published" }] }) : routes([])(url)));

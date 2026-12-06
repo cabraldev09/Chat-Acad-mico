@@ -10,11 +10,13 @@ import { roleOf } from "../helpers/Roles";
 import { coordinationReachesConnection, polosOfCoordination } from "../helpers/PoloAccess";
 import { signedFileUrl } from "../helpers/SignedFile";
 import { getConfig } from "../channels/types";
-import { automationProblem, canTouch, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import { automationProblem, canTouch, channelOf, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
 import ChatFlow from "../models/ChatFlow";
 import { PUBLISH_PERMISSION, POSTS_IG_ENABLED, instagramEnabled, publishingQuota } from "../services/PostServices/Instagram";
 import { getPublicUrl } from "../helpers/PublicUrl";
 import { setSetting } from "../helpers/AppSettings";
+import { FB_PUBLISH_PERMISSION, POSTS_FB_ENABLED, facebookEnabled } from "../services/PostServices/Facebook";
+import { FB_LOGIN_MODE } from "../helpers/FacebookApp";
 
 // Publicações (docs/PUBLICACOES.md): the posts of the social networks, for the administration and the coordination (routes with
 // isManager). The coordination sees and changes the posts of its polos and the ones it created; it schedules only on the connections it
@@ -66,9 +68,9 @@ const viewsOf = async (rows: SocialPost[]) => {
   return rows.map(r => postView(r, { connectionName: connName.get(r.whatsappId) || null, createdByName: userName.get(r.createdBy) || null }));
 };
 
-// the Instagram connections this person may publish on (the same ones the Conexões screen shows them)
+// the Instagram and Facebook Page connections this person may publish on (the same ones the Conexões screen shows them)
 const reachableConnections = async (req: Request): Promise<Whatsapp[]> => {
-  const all = await Whatsapp.findAll({ where: { channel: "instagram" } as any, order: [["name", "ASC"]] });
+  const all = await Whatsapp.findAll({ where: { channel: { [Op.in]: ["instagram", "messenger"] } } as any, order: [["name", "ASC"]] });
   const out: Whatsapp[] = [];
   // eslint-disable-next-line no-await-in-loop
   for (const w of all) if (await coordinationReachesConnection(req, w.ownerId)) out.push(w);
@@ -83,10 +85,10 @@ const loadOwn = async (req: Request): Promise<SocialPost> => {
 };
 
 // the connection and the polo a person chose must be theirs to choose
-const checkChoices = async (req: Request, input: { whatsappId: number | null; poloId: number | null }): Promise<void> => {
+const checkChoices = async (req: Request, input: { network: string; whatsappId: number | null; poloId: number | null }): Promise<void> => {
   if (input.whatsappId) {
     const w = await Whatsapp.findByPk(input.whatsappId, { attributes: ["id", "channel", "ownerId"] });
-    if (!w || w.channel !== "instagram") throw new AppError("ERR_POST_CONNECTION", 400);
+    if (!w || w.channel !== channelOf(input.network)) throw new AppError("ERR_POST_CONNECTION", 400);
     if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   }
   if (input.poloId) {
@@ -106,7 +108,7 @@ const fieldsFrom = async (req: Request) => {
   await checkChoices(req, input);
   // the comment automation that starts when the post goes out (optional)
   const automation = normalizeAutomation(body.automation);
-  const automationIssue = automationProblem(automation, input.kind);
+  const automationIssue = automationProblem(automation, input.kind, input.network);
   if (automationIssue) throw new AppError(automationIssue, 400);
   if (automation?.flowId && !(await ChatFlow.findByPk(automation.flowId, { attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
   return {
@@ -183,14 +185,20 @@ export const overview = async (req: Request, res: Response): Promise<Response> =
   return res.json({
     isAdmin: roleOf(req.user) === "admin",
     // the switch of the network (off: scheduling works, nothing goes out) and whether the Meta can download the files
-    publishing: { instagram: await instagramEnabled() },
+    publishing: { instagram: await instagramEnabled(), facebook: await facebookEnabled() },
     publicUrlOk: /^https:\/\//.test(getPublicUrl()),
     connections: conns.map(w => {
       const c = getConfig(w);
       const permissions: string[] = Array.isArray(c.permissions) ? c.permissions : [];
+      const page = w.channel === "messenger";
       // "unknown": a connection by pasted key, or one connected before the system read the permissions
-      const canPublish = c.mode !== "oauth" || !permissions.length ? "unknown" : permissions.includes(PUBLISH_PERMISSION) ? "ok" : "missing";
-      return { id: w.id, name: w.name, username: c.username ? `@${c.username}` : null, status: w.status, canPublish };
+      const byLogin = page ? c.mode === FB_LOGIN_MODE : c.mode === "oauth";
+      const needed = page ? FB_PUBLISH_PERMISSION : PUBLISH_PERMISSION;
+      const canPublish = !byLogin || !permissions.length ? "unknown" : permissions.includes(needed) ? "ok" : "missing";
+      return {
+        id: w.id, network: page ? "facebook" : "instagram", name: w.name,
+        username: page ? (c.pageName || null) : c.username ? `@${c.username}` : null, status: w.status, canPublish
+      };
     }),
     polos: poloRows.map(p => ({ id: p.id, name: p.name }))
   });
@@ -216,9 +224,18 @@ export const limit = async (req: Request, res: Response): Promise<Response> => {
   return res.json(quota || { unknown: true });
 };
 
-// the switch of the publishing on Instagram: the administrator alone (route with isSystemAdmin), after the Meta approves the permission
+// the switches of the publishing on each network: the administrator alone (route with isSystemAdmin), after the network approves the
+// permission. Only the networks sent are changed.
+const SWITCHES: Record<string, string> = { instagram: POSTS_IG_ENABLED, facebook: POSTS_FB_ENABLED };
 export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
-  const on = req.body?.instagram === true || req.body?.instagram === "true";
-  await setSetting(POSTS_IG_ENABLED, on ? "true" : "false");
-  return res.json({ instagram: on });
+  const body = req.body || {};
+  const out: Record<string, boolean> = {};
+  for (const [network, key] of Object.entries(SWITCHES)) {
+    if (body[network] === undefined) continue;
+    const on = body[network] === true || body[network] === "true";
+    // eslint-disable-next-line no-await-in-loop
+    await setSetting(key, on ? "true" : "false");
+    out[network] = on;
+  }
+  return res.json(out);
 };

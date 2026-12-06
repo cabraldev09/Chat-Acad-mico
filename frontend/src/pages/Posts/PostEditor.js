@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, ImagePlus, Trash2 } from "lucide-react";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import IconAction from "../../components/IconAction";
-import { KINDS, fromLocalParts, kindOf, toLocalParts } from "./calendar";
+import { NETWORKS, fromLocalParts, kindOf, kindsOf, maxFiles, networkOf, toLocalParts } from "./calendar";
 import PostAutomation, { automationPayload } from "./PostAutomation";
 
 // The editor of a post: the account, the type, the files, the caption, the first comment, the day and the time, and a preview.
@@ -32,9 +32,15 @@ const useStyles = makeStyles((theme) => ({
   counter: { fontSize: 11.5, textAlign: "right", color: "var(--text-2, #64748b)", marginTop: -10 },
 }));
 
-export const emptyPost = (connections) => ({
-  network: "instagram", kind: "image", whatsappId: connections && connections.length === 1 ? connections[0].id : "", caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null, automation: null,
-});
+// the accounts of a network (the Instagram accounts, or the Facebook Pages)
+export const accountsOf = (connections, network) => (connections || []).filter((c) => (c.network || "instagram") === network);
+
+export const emptyPost = (connections, network = "instagram") => {
+  const accounts = accountsOf(connections, network);
+  return {
+    network, kind: kindsOf(network)[0].value, whatsappId: accounts.length === 1 ? accounts[0].id : "", caption: "", firstComment: "", media: [], poloId: "", scheduledAt: null, automation: null, options: {},
+  };
+};
 
 const isVideo = (m) => m.type === "video";
 
@@ -50,23 +56,27 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
 
   useEffect(() => {
     if (!open) return;
-    setForm(post ? { ...post, whatsappId: post.whatsappId || "", poloId: post.poloId || "" } : emptyPost(overview.connections));
+    setForm(post ? { ...post, network: post.network || "instagram", options: post.options || {}, whatsappId: post.whatsappId || "", poloId: post.poloId || "" } : emptyPost(overview.connections));
     setWhen(toLocalParts(post && post.scheduledAt));
   }, [open, post, overview.connections]);
 
   // the 24-hour limit of the chosen account (asked only with the publishing on: before, the account may not have the permission)
-  const publishingOn = !!(overview.publishing && overview.publishing.instagram);
+  const network = form.network || "instagram";
+  const net = networkOf(network);
+  const publishingOn = !!(overview.publishing && overview.publishing[network]);
   useEffect(() => {
     setQuota(null);
-    if (!open || !publishingOn || !form.whatsappId) return undefined;
+    if (!open || !publishingOn || !form.whatsappId || network !== "instagram") return undefined;
     let alive = true;
     api.get(`/posts/limit/${form.whatsappId}`).then(({ data }) => { if (alive) setQuota(data); }).catch(() => { if (alive) setQuota({ unknown: true }); });
     return () => { alive = false; };
-  }, [open, publishingOn, form.whatsappId]);
+  }, [open, publishingOn, form.whatsappId, network]);
 
-  const kind = kindOf(form.kind);
+  const kind = kindOf(form.kind, network);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const connection = (overview.connections || []).find((c) => c.id === Number(form.whatsappId));
+  const accounts = accountsOf(overview.connections, network);
+  const connection = accounts.find((c) => c.id === Number(form.whatsappId));
+  const max = maxFiles(kind);
   const story = form.kind === "story";
 
   const upload = async (fileList) => {
@@ -86,7 +96,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
       }
     }
     setUploading(false);
-    setForm((f) => ({ ...f, media: kindOf(f.kind).multiple ? [...f.media, ...added].slice(0, 10) : added.slice(-1) }));
+    setForm((f) => ({ ...f, media: kindOf(f.kind, f.network).multiple ? [...f.media, ...added].slice(0, 10) : added.slice(-1) }));
   };
   const move = (i, d) => setForm((f) => {
     const media = [...f.media];
@@ -95,7 +105,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
   });
 
   const payload = (status) => ({
-    network: form.network || "instagram",
+    network,
     kind: form.kind,
     whatsappId: form.whatsappId || null,
     caption: story ? "" : form.caption,
@@ -104,7 +114,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
     poloId: form.poloId || null,
     scheduledAt: fromLocalParts(when.day, when.time),
     options: form.options || {},
-    automation: story ? null : automationPayload(form.automation),
+    automation: story || !net.comments ? null : automationPayload(form.automation),
     status,
   });
 
@@ -130,17 +140,27 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
         <div className={classes.body}>
           <div className={classes.form}>
             <div className={classes.row}>
-              <TextField select variant="outlined" size="small" id="post-account" label="Conta do Instagram" value={form.whatsappId || ""} onChange={(e) => set({ whatsappId: e.target.value })}
-                helperText={(overview.connections || []).length ? "" : "Nenhuma conta do Instagram disponível. A administração conecta em Conexões."}>
-                {(overview.connections || []).map((c) => <MenuItem key={c.id} value={c.id}>{c.username || c.name}</MenuItem>)}
+              <TextField select variant="outlined" size="small" id="post-network" label="Rede" value={network} disabled={!!form.id} onChange={(e) => {
+                const value = e.target.value;
+                // another network: other accounts and other kinds; the text and the date stay
+                setForm((f) => ({ ...emptyPost(overview.connections, value), id: f.id, caption: f.caption, poloId: f.poloId }));
+              }}>
+                {NETWORKS.map((n) => <MenuItem key={n.value} value={n.value}>{n.label}</MenuItem>)}
               </TextField>
               <TextField select variant="outlined" size="small" id="post-kind" label="Tipo" value={form.kind} onChange={(e) => {
                 const value = e.target.value;
-                setForm((f) => ({ ...f, kind: value, media: kindOf(value).multiple ? f.media : f.media.slice(0, 1) }));
+                setForm((f) => {
+                  const k = kindOf(value, f.network);
+                  return { ...f, kind: value, media: f.media.filter((m) => !k.accept || k.accept.includes(m.type === "video" ? "video" : "image")).slice(0, maxFiles(k)) };
+                });
               }}>
-                {KINDS.map((k) => <MenuItem key={k.value} value={k.value}>{k.label}</MenuItem>)}
+                {kindsOf(network).map((k) => <MenuItem key={k.value} value={k.value}>{k.label}</MenuItem>)}
               </TextField>
             </div>
+            <TextField select variant="outlined" size="small" id="post-account" label={net.account} value={form.whatsappId || ""} onChange={(e) => set({ whatsappId: e.target.value })}
+              helperText={accounts.length ? "" : net.none}>
+              {accounts.map((c) => <MenuItem key={c.id} value={c.id}>{c.username || c.name}</MenuItem>)}
+            </TextField>
             <div className={classes.hint}>{kind.hint}</div>
             {quota && (
               <div className={classes.hint}>
@@ -161,7 +181,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
                   </span>
                 </div>
               ))}
-              {(kind.multiple ? form.media.length < 10 : form.media.length < 1) && (
+              {form.media.length < max && (
                 <Button component="label" variant="outlined" className={classes.upload} startIcon={uploading ? <CircularProgress size={16} /> : <ImagePlus size={16} />} disabled={uploading}>
                   {uploading ? "Enviando..." : kind.multiple ? "Adicionar arquivos" : "Escolher arquivo"}
                   <input hidden type="file" accept={kind.accept} multiple={kind.multiple} onChange={(e) => { const list = e.target.files; upload(list); e.target.value = ""; }} />
@@ -171,10 +191,13 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
 
             {!story && (
               <>
-                <TextField variant="outlined" multiline minRows={4} id="post-caption" label="Legenda" value={form.caption || ""} onChange={(e) => set({ caption: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }} />
+                <TextField variant="outlined" multiline minRows={4} id="post-caption" label={form.kind === "text" ? "Texto" : "Legenda"} value={form.caption || ""} onChange={(e) => set({ caption: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }} />
                 <div className={classes.counter}>{String(form.caption || "").length} de {CAPTION_MAX}</div>
+                {network === "facebook" && form.kind === "text" && (
+                  <TextField variant="outlined" size="small" id="post-link" label="Link (opcional)" placeholder="https://" value={(form.options && form.options.link) || ""} onChange={(e) => { const link = e.target.value; setForm((f) => ({ ...f, options: { ...(f.options || {}), link } })); }} />
+                )}
                 <TextField variant="outlined" multiline minRows={2} id="post-first-comment" label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: CAPTION_MAX }}
-                  helperText="Publicado logo depois do post, pela própria conta. Bom para hashtags e links." />
+                  helperText={network === "facebook" ? "Publicado logo depois do post, pela própria Página." : "Publicado logo depois do post, pela própria conta. Bom para hashtags e links."} />
               </>
             )}
 
@@ -182,7 +205,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
               <TextField type="date" variant="outlined" size="small" id="post-day" label="Dia" InputLabelProps={{ shrink: true }} value={when.day} onChange={(e) => { const day = e.target.value; setWhen((w) => ({ ...w, day })); }} />
               <TextField type="time" variant="outlined" size="small" id="post-time" label="Hora" InputLabelProps={{ shrink: true }} value={when.time} onChange={(e) => { const time = e.target.value; setWhen((w) => ({ ...w, time })); }} />
             </div>
-            <PostAutomation open={open} kind={form.kind} value={form.automation || null} onChange={(automation) => set({ automation })} />
+            {net.comments && <PostAutomation open={open} kind={form.kind} value={form.automation || null} onChange={(automation) => set({ automation })} />}
             {(overview.polos || []).length > 0 && (
               <TextField select variant="outlined" size="small" id="post-polo" label="Polo" value={form.poloId || ""} onChange={(e) => set({ poloId: e.target.value })} helperText="Quem coordena o polo também vê e edita esta publicação.">
                 <MenuItem value="">{overview.isAdmin ? "Sem polo (só a administração)" : "Sem polo (só você e a administração)"}</MenuItem>
@@ -192,16 +215,18 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
           </div>
 
           <aside className={classes.preview} aria-label="Prévia">
-            <div className={classes.previewHead}>{connection ? (connection.username || connection.name) : "Conta do Instagram"}</div>
+            <div className={classes.previewHead}>{connection ? (connection.username || connection.name) : net.account}</div>
             {first ? (
               isVideo(first)
                 ? <video className={`${classes.previewMedia} ${story ? classes.previewStory : ""}`} src={first.url} controls muted preload="metadata" />
                 : <img className={`${classes.previewMedia} ${story ? classes.previewStory : ""}`} src={first.url} alt="Prévia da publicação" />
-            ) : (
+            ) : form.kind === "text" ? null : (
               <div className={`${classes.previewMedia} ${classes.previewEmpty} ${story ? classes.previewStory : ""}`}>A prévia aparece quando houver um arquivo.</div>
             )}
-            {form.media.length > 1 && <div className={classes.previewDots}>{form.media.length} itens no carrossel</div>}
+            {form.media.length > 1 && <div className={classes.previewDots}>{form.media.length} {network === "facebook" ? "fotos" : "itens no carrossel"}</div>}
             {previewText ? <div className={classes.previewText}>{previewText}</div> : null}
+            {form.kind === "text" && form.options && form.options.link ? <div className={classes.previewDots} style={{ overflowWrap: "anywhere" }}>{form.options.link}</div> : null}
+            {form.kind === "text" && !previewText && !(form.options && form.options.link) ? <div className={classes.previewEmpty}>A prévia aparece quando houver texto.</div> : null}
           </aside>
         </div>
       </DialogContent>
