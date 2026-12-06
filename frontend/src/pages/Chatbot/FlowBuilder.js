@@ -14,9 +14,11 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import Inspector from "./Inspector";
 import Simulator from "./Simulator";
+import Runs from "./Runs";
 import { BLOCKS, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import BrandLoader from "../../components/BrandLoader";
 
 const useStyles = makeStyles((theme) => ({
   // fills what is left of the screen under the top bar (the layout makes the page a column, see .page-fill)
@@ -141,7 +143,7 @@ const VersionsDialog = ({ open, onClose, flowId, onRestored }) => {
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Versões publicadas</DialogTitle>
       <DialogContent>
-        {!rows && <div style={{ padding: 8 }}>Carregando...</div>}
+        {!rows && <BrandLoader size={28} />}
         {rows && rows.length === 0 && <div style={{ opacity: 0.75, fontSize: 14 }}>Ainda não há versões. Cada vez que você publica, a versão fica guardada aqui e dá para voltar a ela.</div>}
         {(rows || []).map((v) => (
           <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid rgba(127,140,160,.25)" }}>
@@ -397,10 +399,11 @@ const Builder = () => {
           </ReactFlow>
         </div>
         {sideVisible && <div className={classes.side}>
-          <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="fullWidth" indicatorColor="primary" textColor="primary">
+          <Tabs value={tab} onChange={(e, v) => { if (tab === 3) setPath([]); setTab(v); }} variant="fullWidth" indicatorColor="primary" textColor="primary">
             <Tab className={classes.tab} label="Bloco" />
             <Tab className={classes.tab} label={errors.length ? `Problemas (${issues.length})` : issues.length ? `Avisos (${issues.length})` : "Problemas"} />
             <Tab className={classes.tab} label="Testar" />
+            <Tab className={classes.tab} label="Execuções" />
           </Tabs>
           <div className={classes.sideBody}>
             {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={lists} nodes={nodes} flowId={id} kind={kind} />}
@@ -414,6 +417,7 @@ const Builder = () => {
                 </div>
               ))
             )}
+            {tab === 3 && <Runs flowId={id} onFocus={(nid) => { setPath([nid]); const n = nodes.find((x) => x.id === nid); if (n && rf) rf.setCenter(n.position.x + 125, n.position.y + 60, { zoom: 1, duration: 300 }); }} />}
             {tab === 2 && <Simulator flowId={id} kind={kind} getGraph={graphNow} onPath={setPath} onClose={() => { setTab(0); setPath([]); }} />}
           </div>
         </div>}

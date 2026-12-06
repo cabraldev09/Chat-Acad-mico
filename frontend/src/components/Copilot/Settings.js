@@ -79,6 +79,8 @@ export default function CopilotSettings({ processOnly = false, onSaved }) {
         <FormControlLabel control={<Switch checked={config.enabled} onChange={e => set("enabled", e.target.checked)} color="primary" />} label="Copiloto disponível em todas as conexões" />
         <div className={c.hint}>Conexões atuais e novas recebem o processo automaticamente. As exceções abaixo permitem desativar conexões específicas. O roteiro e os textos prontos não fazem chamadas à IA.</div>
         <FormControlLabel control={<Switch checked={config.aiEnabled} onChange={e => set("aiEnabled", e.target.checked)} color="primary" />} label="Permitir sugestões e resumos de IA solicitados pelo consultor" />
+        <FormControlLabel control={<Switch checked={config.learnStyle !== false} onChange={e => set("learnStyle", e.target.checked)} color="primary" />} label="Aprender com as mensagens de cada consultor" />
+        <div className={c.hint}>A sugestão passa a imitar o jeito de escrever de quem pediu: tamanho, tom e como abre e fecha a mensagem. Só entram mensagens curtas que o próprio consultor enviou, sem valores, links ou números, e com nomes e dados pessoais trocados por marcadores. Serve só de estilo; a IA nunca copia fatos delas.</div>
         <TextField select label="Agente e base de conhecimento" variant="outlined" size="small" value={config.agentId || ""} onChange={e => set("agentId", Number(e.target.value) || null)} helperText="Usa as orientações do agente para sugerir textos. Não liga o atendimento automático.">
           <MenuItem value="">Agente da conexão; na ausência, primeiro agente ativo</MenuItem>
           {agents.map(a => <MenuItem key={a.id} value={a.id}>{a.name}{!a.active ? " (atendimento automático desligado)" : ""}</MenuItem>)}

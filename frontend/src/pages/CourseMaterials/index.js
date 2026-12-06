@@ -10,6 +10,7 @@ import { BackButton, Badge, Button, Card, CardContent, Input, Portal, cn } from 
 import { ContactChooser } from "../Analysis/ContactChooser";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { matchesSearch } from "../../utils/search";
+import BrandLoader from "../../components/BrandLoader";
 
 // THE COMMERCIAL AREA OF THE COURSES. Each course with its format and the practical share that the MEC asks for, the text the institution approved and the prints it
 // sent. The management attaches a print, the AI reads it, the management confirms; from then on the agent and the consultants say the same. Whoever sells copies
@@ -186,7 +187,7 @@ const CourseDetail = ({ id }) => {
     } catch (e) { toast.error(errorText(e)); }
     setUploading(false);
   };
-  if (!data) return <p className="p-6 text-sm text-slate-500">Carregando…</p>;
+  if (!data) return <BrandLoader size={28} />;
   const c = data.course;
   if (!c) return <p className="p-6 text-sm text-slate-500">Curso não encontrado.</p>;
   return (
@@ -254,7 +255,7 @@ const CourseList = () => {
           <option value="waiting">Com print a confirmar</option><option value="noText">Sem texto aprovado</option>{data && data.canManage ? <option value="off">Não ofertados</option> : null}
         </select>
       </div>
-      {!data ? <p className="text-sm text-slate-500">Carregando…</p> : (
+      {!data ? <BrandLoader size={28} /> : (
         <Card className="overflow-hidden"><div className="overflow-x-auto">
           <table className="w-full min-w-[44rem] text-left text-sm">
             <thead><tr className="border-b text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Curso</th><th className="px-4 py-3 font-medium">Formato</th><th className="px-4 py-3 font-medium">Prática exigida</th><th className="px-4 py-3 font-medium">Texto aprovado</th><th className="px-4 py-3 font-medium">Prints</th>{data.canManage ? <th className="px-4 py-3 font-medium">Oferta</th> : null}</tr></thead>

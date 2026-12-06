@@ -1,14 +1,31 @@
 # IA, chatbot e conversas: como funciona (e o que não dá para fazer)
 
 ## Agente de IA
-**Menu → Agentes de IA → Novo agente.** As abas são Instruções e limites, Base de conhecimento,
-Aprendizado, Qualificação, Funções, Consumo, Testar agente e Automação e retomada.
+**Menu → Agentes de IA → Novo agente.** O agente é editado numa tela própria, `/ai-agents/:id/editar?aba=…`
+(`frontend/src/pages/AiAgents/AgentStudio.js`; `/ai-agents/novo/editar` cria um agente). Um menu à esquerda (no celular, uma linha
+no alto) leva às seções, e cada opção aparece num cartão com a explicação e a chave ao lado:
+
+| Seção | O que tem | Onde fica salvo |
+|---|---|---|
+| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, cor do avatar | colunas e `persona.description`, `persona.avatarColor` |
+| Configurações | fila e conexões, espera antes de responder, mensagens consideradas, limite de respostas e de tokens, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos | `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics` |
+| Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, mensagem ao passar para a equipe, dividir mensagens, assinar, FAQ sem IA e a **cadência de retomadas** | `persona.register`, `persona.followUp` |
+| O que descobrir | os campos que qualificam o lead | `slots` |
+| Modelo | provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios**, chave própria | `persona.temperature`, `persona.understandAudio` |
+| Ferramentas | consultas internas que podem ser desligadas (buscar cursos, listar polos), estimar bolsa, **colocar etiqueta** (só nas etiquetas escolhidas) e os fluxos que o agente pode iniciar | `persona.tools`, `persona.toolTags`, `functions` |
+| Conhecimento, Uso | a base de conhecimento e o consumo do agente salvo | — |
+| Instruções | o texto do agente (até **15.000 caracteres**, `ERR_AI_INSTRUCTIONS_TOO_LONG`) com atalhos Persona, Objetivo, Tom, Restrições e Exemplos, e as regras e proibições | `systemPrompt`, `persona.rules`, `persona.forbidden` |
+
+As opções novas são lidas só por `backend/src/services/AiServices/AgentOptions.ts` e `Style.ts`, e o controller as normaliza ao salvar.
+A temperatura só vai ao provedor quando foi escolhida; se o modelo a recusa (modelos de raciocínio), a chamada é refeita sem ela.
+Etiquetas: o modelo escolhe pelo nome entre as que o administrador marcou (no máximo 20). O servidor confere que existem e, no teste, não coloca nada.
+Emojis com leads continuam proibidos e a tela não oferece essa opção.
 
 ### Como o gasto fica baixo
 | O que o sistema faz | Efeito |
 |---|---|
 | Espera o aluno terminar de escrever (4 s por padrão) e responde **uma vez** a várias mensagens seguidas | menos chamadas |
-| **FAQ sem IA**, quando ativada pelo administrador em Automação e retomada, envia a resposta aprovada com um próximo passo | sem tokens nessas respostas; mensagens do canal ainda podem ser cobradas |
+| **FAQ sem IA**, quando ativada pelo administrador em Comportamentos, envia a resposta aprovada com um próximo passo | sem tokens nessas respostas; mensagens do canal ainda podem ser cobradas |
 | A base é dividida em trechos e só os **3 ou 4 mais parecidos com a pergunta** vão ao modelo (busca por palavra em português no Postgres somada à busca por sentido, veja abaixo) | prompt pequeno |
 | Instruções fixas ficam antes do contexto variável; Anthropic recebe marcação explícita de cache | permite aproveitar cache conforme o modelo e as condições do provedor |
 | Memória configurável de 6 a 24 falas (padrão 12) e **resumo** atualizado a cada 4 respostas, nos dois provedores | contexto limitado, preservando o resumo anterior |
@@ -69,11 +86,11 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
   e cada página reserva espaço nos limites diários de IA antes da chamada. Com páginas demais, sem chave ou com o limite atingido,
   a pessoa recebe uma mensagem clara do motivo e pode colar o texto.
 
-### Automação e retomada
+### Comportamentos e retomadas
 * **Conduzir para a matrícula**: habilitado por padrão. A IA responde à dúvida antes de qualificar e o sistema acrescenta uma pergunta específica quando a resposta termina sem pergunta. Ao completar a qualificação, avisa a transferência e registra o encaminhamento para a equipe.
 * **FAQ sem IA**: desligada por padrão, pois o texto pronto não é adaptado às instruções. Desligada, a FAQ correspondente serve como fonte para a resposta do modelo.
 * **Simulação de bolsa**: desligada por padrão; mesmo ligada, não confirma oferta, pagamento ou matrícula.
-* **Retomada**: o administrador ativa, define de 5 a 1.380 minutos e escreve a mensagem (até 600 caracteres). Há uma tentativa por período sem resposta, sem chamada à IA. Uma nova mensagem do lead libera outra tentativa futura.
+* **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead ou passa para a equipe. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
 * A rotina verifica candidatos a cada minuto, em lotes de 50 por agente, dentro do horário da conexão e nas primeiras **23 horas desde a última mensagem do lead** (margem antes da janela de 24 horas). Não reabre conversas com templates. A cobrança da mensagem depende da Meta e do canal; não há promessa de gratuidade.
 * Não envia retomada para contatos que recusaram mensagens, atendimentos encerrados, grupos, histórico, leads ganhos/perdidos, atendimentos assumidos por humanos ou fluxos em andamento. Uma atualização condicional evita duplicação entre workers; falha de envio não é repetida automaticamente, pois a entrega pode ter ocorrido.
 * A recusa explícita no atendimento com IA desativa a automação e registra `optOut`. Orientações comerciais ficam em **Regras do atendimento**; fatos, cursos e respostas aprovadas ficam na base de conhecimento. Abrir **Testar agente** salva as orientações atuais antes do teste.
@@ -141,6 +158,36 @@ Além de submenu, texto, fila, atendente, IA e encerrar, há passos que **seguem
 **Testar o fluxo** simula a conversa sem enviar nada. Quem larga o menu pela metade recebe **um** lembrete depois de 30 minutos
 (configuração `chatbot_reminder_minutes`, 0 desliga), dentro do horário comercial e da janela de atendimento.
 
+## Construtor de fluxos: blocos de lógica e integração
+Em **Chatbot e fluxos**, além das mensagens, perguntas e ações no CRM:
+
+- **Requisição de API** (`webhook` no código, compatível com os fluxos antigos):
+  - Configura método (GET, POST, PUT, PATCH, DELETE), endereço, até 10 cabeçalhos e corpo em JSON.
+  - Variáveis como `{{curso}}`, `{{nome}}` e `{{lead.course}}` vão codificadas no caminho e na consulta, e nunca no domínio, que é o que a administração aprovou (C-02). No corpo, vão entre aspas.
+  - Com o corpo vazio, o bloco envia o mesmo de antes: ids e respostas guardadas.
+  - "Guardar da resposta" leva um caminho do JSON (`dados.situacao`, `itens.0.nome`) para uma variável. Com o nome de um campo do lead, o valor vai também para o cadastro.
+  - `{{api_status}}` guarda o código HTTP.
+  - Uma resposta 2xx segue por "Deu certo". Um erro ou tempo esgotado segue por "Deu erro", ou pela saída normal se "Deu erro" não estiver ligada.
+  - Os limites: só endereços públicos (`SafeUrl`), sem redirecionamento, 8 s e 100 KB.
+  - Os valores dos cabeçalhos voltam mascarados à tela, não vão na cópia do fluxo e não seguem o bloco para outro domínio. O log mostra só o domínio.
+  - No simulador nada é chamado.
+- **Atualizar campo** (`setfield`): até 10 alterações em ordem. As ações são:
+  - definir, com variáveis;
+  - limpar;
+  - somar, para números, como um contador de tentativas;
+  - acrescentar texto.
+- **Condição**: cada condição vale com todas as regras (E, o padrão dos fluxos antigos) ou com qualquer uma (OU). Os operadores incluem "começa com", "maior que" e "menor que" (números; vazio nunca vale).
+- **Execuções** (aba do painel lateral do fluxo, `GET /flows/:id/runs`, só gestão):
+  - lista as execuções da mais nova para a mais antiga, com filtro por situação (esperando, em espera, terminou, com a equipe);
+  - mostra o bloco onde cada execução espera e o link do atendimento;
+  - não mostra texto da conversa nem nome. Clicar destaca o bloco no quadro.
+- **Galeria de modelos**:
+  - Ao criar um fluxo, os modelos aparecem em grupos (Captação, Atendimento, Retomada, Instagram), com busca.
+  - Os modelos do Instagram ("Comentário no post vira conversa" e "Menção no story") começam por gatilho.
+  - "Consulta a outro sistema" mostra o bloco de API. Troque o endereço antes de publicar.
+
+Não há bloco de código (JavaScript) nos fluxos, por segurança.
+
 ## Gatilhos dos fluxos
 **Menu → Chatbot e fluxos → aba Gatilhos.** Um gatilho liga um acontecimento a um fluxo publicado, que roda na conversa aberta (ou aguardando)
 da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
@@ -159,6 +206,24 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
   - **Uma vez por lead a cada 24 horas** por gatilho, marcado no banco (`LeadReminderLogs`, chave `trigger:<id>`).
   - **Sem laço:** um fluxo iniciado por um gatilho que muda a etapa ou a etiqueta não dispara o mesmo gatilho de novo, e no máximo
     dois gatilhos desse tipo podem se encadear (`FlowServices/TriggerSchedule.ts`).
+
+### Instagram: comentários e menções em story
+`services/ChannelServices/InstagramComments.ts`, eventos `instagram.comment` e `instagram.story_mention` em `FlowServices/Events.ts`.
+* **Comentário em post:** filtros de conta, post (escolhido entre os últimos 24, ou todos) e palavras (uma por linha ou vírgula;
+  maiúsculas e acentos não importam; a palavra precisa aparecer inteira). Quando vários gatilhos servem, vale o mais específico
+  (post escolhido, depois palavras, depois o mais antigo).
+  - **Resposta pública:** uma das variações (uma por linha) é sorteada e publicada como resposta ao comentário.
+  - **Mensagem privada:** a resposta privada que o Instagram permite uma vez por comentário, em até 7 dias.
+  - **Fluxo (opcional):** começa quando a pessoa responde a mensagem privada (uma vez, em até 7 dias). Sem fluxo, a resposta segue
+    para o agente ou a equipe como qualquer mensagem.
+  - Cada comentário vira uma linha em `InstagramCommentActions` (chave única `commentId`): um webhook repetido é atendido uma vez.
+    Os comentários da própria conta são ignorados. O botão **Execuções** do gatilho mostra quem comentou e como foi cada passo.
+* **Menção em story:** o story aparece na conversa como "Mencionou você em um story" e o fluxo do gatilho responde no direct. Com
+  esse gatilho ativo, o agente e os outros fluxos não respondem a menção.
+* **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
+  e última atividade, com o que fazer em cada item.
+* Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).
+  Contas conectadas antes disso precisam usar **Entrar de novo**.
 
 ## Conversas
 * **Fixar** (até 5, pessoal) e **Arquivar** (some da caixa para todos; a próxima mensagem do contato traz de volta). Menu da

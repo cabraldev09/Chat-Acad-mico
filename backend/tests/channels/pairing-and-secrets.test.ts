@@ -124,15 +124,27 @@ describe("style of the agent and its history", () => {
   it("styleOf keeps the old behaviour when nothing is set and reads the four switches", async () => {
     const { styleOf, styleRules, signed } = await import("../../src/services/AiServices/Style");
     const none: any = { persona: {}, name: "Comercial" };
-    expect(styleOf(none)).toEqual({ emoji: null, limitSubjects: true, splitMessages: true, signMessages: false });
+    expect(styleOf(none)).toEqual({ emoji: null, limitSubjects: true, splitMessages: true, signMessages: false, register: null, allowedTopics: [], blockedTopics: [] });
     expect(styleRules(none)).toMatch(/apenas de assuntos da instituição/);
     const on: any = { persona: { emoji: true, limitSubjects: false, splitMessages: false, signMessages: true, assistantName: "Bia" }, name: "Comercial" };
-    expect(styleOf(on)).toEqual({ emoji: true, limitSubjects: false, splitMessages: false, signMessages: true });
+    expect(styleOf(on)).toMatchObject({ emoji: true, limitSubjects: false, splitMessages: false, signMessages: true });
     expect(styleRules(on)).toMatch(/Pode usar emojis/);
     expect(styleRules(on)).not.toMatch(/apenas de assuntos/);
     expect(signed("Olá!", on)).toBe("*Bia:*\nOlá!");
     expect(signed("Olá!", none)).toBe("Olá!");
     expect(styleRules({ persona: { emoji: false, limitSubjects: false } } as any)).toMatch(/Não use emojis/);
+  });
+
+  it("register and subjects chosen by the team reach the prompt", async () => {
+    const { styleOf, styleRules } = await import("../../src/services/AiServices/Style");
+    const agent: any = { persona: { register: "formal", allowedTopics: "Vagas de estágio\n\n  Bolsas do governo ", blockedTopics: ["Política", "Concorrentes"] } };
+    expect(styleOf(agent).allowedTopics).toEqual(["Vagas de estágio", "Bolsas do governo"]);
+    const rules = styleRules(agent) || "";
+    expect(rules).toMatch(/e também: Vagas de estágio; Bolsas do governo/);
+    expect(rules).toMatch(/Nunca fale destes assuntos.*Política; Concorrentes/);
+    expect(rules).toMatch(/forma formal/);
+    expect(styleOf({ persona: { register: "gíria" } } as any).register).toBeNull();
+    expect(styleRules({ persona: { limitSubjects: false, allowedTopics: "Esportes" } } as any)).toMatch(/além da instituição: Esportes/);
   });
 
   it("the history names what changed and ignores what is the same", async () => {

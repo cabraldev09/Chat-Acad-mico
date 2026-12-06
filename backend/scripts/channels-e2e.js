@@ -373,6 +373,13 @@ const startGraphMock = () => {
     graph.sent.push({ path: "/ig/me/messages", body: req.body, token: req.query.access_token });
     return res.json({ recipient_id: "x", message_id: `m_ig_login_${graph.n}` });
   });
+  // comments: the public reply and the latest posts of the account
+  app.post("/ig/:id/replies", (req, res) => {
+    if (!String(req.query.access_token || "").startsWith("LONG-TOKEN")) return res.status(400).json({ error: { message: "bad token", code: 190 } });
+    graph.sent.push({ path: "/ig/replies", comment: req.params.id, message: req.query.message });
+    return res.json({ id: `reply_${req.params.id}` });
+  });
+  app.get("/ig/me/media", (req, res) => res.json({ data: [{ id: "MEDIA1", caption: "Vestibular com bolsa", media_type: "IMAGE", media_url: `http://localhost:${GRAPH_PORT}/pic.jpg`, permalink: "https://instagram.com/p/x", timestamp: "2026-12-01T10:00:00+0000" }] }));
   app.get("/ig/:id", (req, res) => res.json({ name: "Joana Souza", username: "joana", profile_pic: `http://localhost:${GRAPH_PORT}/pic.jpg` }));
   app.get("/me", (q, res) => res.json({ id: "PAGE1", name: "Mock Page" }));
   // the WhatsApp account (WABA) of the token and its templates: created as sent, listed with the status the test sets
@@ -861,6 +868,73 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(r.status === 200, `status ${r.status} ${JSON.stringify(r.data)}`);
       const s = graph.sent.slice(before).find(x => x.path === "/ig/me/messages");
       assert(s && s.body.recipient.id === "IGSIDLOGIN1" && s.token === "LONG-TOKEN" && s.body.message.text.includes("Olá Joana"), "payload");
+    });
+    // ---------------------------------------------------------------- Instagram: comments and story mentions (InstagramComments.ts)
+    const igChange = (value, account = "17841400") => ({ object: "instagram", entry: [{ id: account, time: Date.now(), changes: [{ field: "comments", value }] }] });
+    const igFlow = async (name, text) => {
+      const f = (await http.post("/flows", { name, entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, "publish");
+      return f.id;
+    };
+    let igCommentTrigger;
+    await test("Instagram comment trigger: needs an action; the posts of the account can be listed; the login asks for the comments permission", async () => {
+      const none = await http.post("/automation-triggers", { name: "Sem ação", event: "instagram.comment", config: { whatsappId: igConnId } }, auth());
+      assert(none.status === 400 && /ERR_TRIGGER_IG_NO_ACTION/.test(JSON.stringify(none.data)), `no action -> ${none.status}`);
+      const media = await http.get(`/channels/${igConnId}/instagram/media`, auth());
+      assert(media.status === 200 && media.data[0].id === "MEDIA1" && media.data[0].image, `media ${JSON.stringify(media.data)}`);
+      const u = new URL((await http.get("/channels/instagram/authorize", auth())).data.url);
+      assert(u.searchParams.get("scope").includes("instagram_business_manage_comments"), "comments scope");
+      assert(graph.hooks.some(h => h.subscribed === "17841400" && /comments/.test(h.fields)), "comments not in the webhook subscription");
+      const flowId = await igFlow("Bolsa pelo comentário", "Oi! Para a bolsa, me diga o curso que você quer.");
+      const r = await http.post("/automation-triggers", { name: "Comentou bolsa", event: "instagram.comment", flowId, config: { whatsappId: igConnId, keywords: "bolsa, matrícula", publicReplies: "Te chamei no direct!\nOlha o direct!", dmText: "Oi! Vi seu comentário sobre a bolsa. Posso te ajudar?" } }, auth());
+      assert(r.status === 201, `create -> ${r.status} ${JSON.stringify(r.data)}`);
+      igCommentTrigger = r.data.id;
+    });
+    await test("a comment with the word gets the public reply and ONE private message; a repeated webhook and an own comment do nothing", async () => {
+      const before = graph.sent.length;
+      const value = { id: "COMMENT1", text: "Quero saber da BOLSA", from: { id: "IGCOMMENTER1", username: "maria" }, media: { id: "MEDIA1" } };
+      assert((await appWebhook(igChange(value), "ig-app-secret")).status === 200, "webhook");
+      await waitFor(() => sql(`SELECT dmStatus FROM InstagramCommentActions WHERE commentId='COMMENT1'`) === "sent", 10000, "comment handled");
+      const sent = graph.sent.slice(before);
+      const reply = sent.find(x => x.path === "/ig/replies");
+      assert(reply && reply.comment === "COMMENT1" && /direct/.test(reply.message), `public reply ${JSON.stringify(reply)}`);
+      const dm = sent.find(x => x.path === "/ig/me/messages" && x.body.recipient.comment_id === "COMMENT1");
+      assert(dm && /bolsa/.test(dm.body.message.text) && dm.token === "LONG-TOKEN", "private reply");
+      await appWebhook(igChange(value), "ig-app-secret");
+      await appWebhook(igChange({ id: "COMMENT2", text: "bolsa", from: { id: "17841400", username: "escola_mock" }, media: { id: "MEDIA1" } }), "ig-app-secret");
+      await appWebhook(igChange({ id: "COMMENT3", text: "lindo post", from: { id: "IGCOMMENTER2", username: "ana" }, media: { id: "MEDIA1" } }), "ig-app-secret");
+      await new Promise(r => setTimeout(r, 1500));
+      assert(graph.sent.slice(before).filter(x => x.comment === "COMMENT1" || (x.body && x.body.recipient && x.body.recipient.comment_id === "COMMENT1")).length === 2, "the repeated webhook answered again");
+      assert(Number(sql(`SELECT COUNT(*) FROM InstagramCommentActions WHERE commentId IN ('COMMENT2','COMMENT3')`)) === 0, "an own comment or one without the word was answered");
+      const runs = (await http.get(`/automation-triggers/${igCommentTrigger}/comment-runs`, auth())).data;
+      assert(runs.length === 1 && runs[0].username === "maria" && runs[0].publicStatus === "sent" && runs[0].dmStatus === "sent", `runs ${JSON.stringify(runs)}`);
+    });
+    await test("when the person answers the private message, the flow of the trigger starts once", async () => {
+      const before = graph.sent.length;
+      await appWebhook(igEvent("IGCOMMENTER1", "m_igc_1", "Sim, quero!"), "ig-app-secret");
+      await waitFor(() => graph.sent.slice(before).some(x => x.path === "/ig/me/messages" && x.body.recipient.id === "IGCOMMENTER1" && /me diga o curso/.test(x.body.message.text)), 12000, "flow message");
+      assert(sql(`SELECT flowStartedAt IS NOT NULL FROM InstagramCommentActions WHERE commentId='COMMENT1'`) === "1", "flow not marked as started");
+      const mark = graph.sent.length;
+      await appWebhook(igEvent("IGCOMMENTER1", "m_igc_2", "Administração"), "ig-app-secret");
+      await new Promise(r => setTimeout(r, 1500));
+      assert(!graph.sent.slice(mark).some(x => x.body && x.body.message && /me diga o curso/.test(x.body.message.text)), "the flow started again");
+    });
+    await test("a story mention runs its trigger's flow in the direct", async () => {
+      const flowId = await igFlow("Obrigado pela menção", "Obrigado por marcar a gente no story!");
+      assert((await http.post("/automation-triggers", { name: "Menção", event: "instagram.story_mention", flowId, config: { whatsappId: igConnId } }, auth())).status === 201, "story trigger");
+      const before = graph.sent.length;
+      const story = { object: "instagram", entry: [{ id: "17841400", time: Date.now(), messaging: [{ sender: { id: "IGSTORY1" }, recipient: { id: "17841400" }, message: { mid: "m_story_1", attachments: [{ type: "story_mention", payload: { url: `http://localhost:${GRAPH_PORT}/pic.jpg` } }] } }] }] };
+      assert((await appWebhook(story, "ig-app-secret")).status === 200, "webhook");
+      await waitFor(() => graph.sent.slice(before).some(x => x.path === "/ig/me/messages" && x.body.recipient.id === "IGSTORY1" && /marcar a gente/.test(x.body.message.text)), 12000, "story flow message");
+      const t = ticketOf("ig_IGSTORY1");
+      assert(sql(`SELECT body FROM Messages WHERE ticketId=${t} AND fromMe=false ORDER BY id LIMIT 1`) === "Mencionou você em um story", "story kept in the conversation");
+    });
+    await test("the health card of the connection: account, access and comments", async () => {
+      const h = (await http.get(`/channels/${igConnId}/instagram/health`, auth())).data;
+      assert(h.account.ok && h.account.username === "@escola_mock" && h.daysLeft > 50 && h.webhookComments === "ok" && h.lastCommentAt, `health ${JSON.stringify(h)}`);
+      assert(!JSON.stringify(h).includes("LONG-TOKEN"), "token in the health card");
     });
     await test("a reply after the 24 h window gets a clear error", async () => {
       await appWebhook(igEvent("IGWINDOW1", "m_igl_3", "oi"), "ig-app-secret");
@@ -1602,6 +1676,40 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!sql(`SELECT id FROM Leads WHERE email='pedro@x.com'`), "bot created a lead");
       assert((await postLeadForm(`/leadform/${tokenForm}/submit`, body, "198.51.100.10")).status === 200, "valid submit");
       assert(sql(`SELECT CONCAT(source,'|',utmSource,'|',utmCampaign,'|',CAST(consentAt IS NOT NULL AS INTEGER)) FROM Leads WHERE email='pedro@x.com'`) === "Site / formulário|instagram|vestibular|1", "form fields");
+    });
+    await test("the sales page: the demonstration request goes to its own list (never a lead), robots and requests without the privacy agreement are refused, and only numbers are counted", async () => {
+      const leadsBefore = Number(sql(`SELECT COUNT(*) FROM Leads`));
+      const body = { name: "Diretora Teste", institution: "Faculdade Exemplo", phone: "69 98888-7766", email: "diretora@exemplo.com.br", message: "Somos 8 atendentes", consent: true, source: "Instagram" };
+      const noConsent = await http.post("/site/demo", { ...body, consent: false });
+      assert(noConsent.status === 400 && noConsent.data.error === "ERR_SITE_DEMO_CONSENT", `no consent accepted ${noConsent.status}`);
+      // a robot fills the hidden field: the same answer, nothing saved
+      assert((await http.post("/site/demo", { ...body, website: "http://spam.example" })).status === 201, "robot answer");
+      assert(sql(`SELECT COUNT(*) FROM DemoRequests`) === "0", "the robot's request was saved");
+      const ok = await http.post("/site/demo", body);
+      assert(ok.status === 201 && ok.data.ok === true, `request ${ok.status} ${JSON.stringify(ok.data)}`);
+      assert(sql(`SELECT CONCAT(name,'|',institution,'|',phone,'|',source,'|',status) FROM DemoRequests`) === "Diretora Teste|Faculdade Exemplo|5569988887766|instagram|new", "the request was not saved as typed");
+      // it is not a lead: no lead, no contact, no routine of the enrollment CRM
+      assert(Number(sql(`SELECT COUNT(*) FROM Leads`)) === leadsBefore && sql(`SELECT COUNT(*) FROM Leads WHERE phone LIKE '%69988887766%'`) === "0", "the request became a lead");
+      // the counting: only known events, numbers per day and origin
+      assert((await http.post("/site/hit", { event: "visit", source: "Instagram" })).status === 204, "visit");
+      assert((await http.post("/site/hit", { event: "visit" })).status === 204, "direct visit");
+      assert((await http.post("/site/hit", { event: "demo_click", source: "instagram" })).status === 204, "click");
+      assert((await http.post("/site/hit", { event: "demo_sent", source: "instagram" })).status === 204, "a request counted by the page");
+      assert((await http.post("/site/hit", { event: "<script>" })).status === 204, "unknown event");
+      const stats = (await http.get("/site/stats?days=7", auth())).data;
+      assert(JSON.stringify(stats.totals) === JSON.stringify({ visit: 2, demo_click: 1, demo_sent: 1, rate: 50 }), `totals ${JSON.stringify(stats.totals)}`);
+      assert(stats.sources.some(s => s.source === "direto" && s.visit === 1) && stats.sources.some(s => s.source === "instagram" && s.demo_sent === 1), `sources ${JSON.stringify(stats.sources)}`);
+      assert(!JSON.stringify(sql(`SELECT * FROM SiteStats`)).includes("127.0.0.1"), "an address was kept");
+      // the administration only: list, change the situation
+      const list = (await http.get("/site/demo-requests", auth())).data;
+      assert(list.open === 1 && list.rows.length === 1 && list.rows[0].institution === "Faculdade Exemplo", `list ${JSON.stringify(list).slice(0, 200)}`);
+      const id = list.rows[0].id;
+      assert((await http.put(`/site/demo-requests/${id}`, { status: "contacted" }, auth())).data.status === "contacted", "situation not changed");
+      assert((await http.put(`/site/demo-requests/${id}`, { status: "x" }, auth())).status === 400, "invalid situation accepted");
+      const consultant = (await http.post("/users", { name: "Consultor Site", email: "site@polo.test", password: "senha123", role: "consultor" }, auth())).data;
+      const ct = (await http.post("/auth/login", { email: "site@polo.test", password: "senha123" })).data.token;
+      assert(consultant.id && (await http.get("/site/demo-requests", asUser(ct))).status === 403, "a consultant read the requests");
+      assert((await http.get("/site/stats", asUser(ct))).status === 403, "a consultant read the numbers of the site");
     });
     await test("API v1 creates leads (deduplicated) and lists them", async () => {
       const t = (await http.post("/api-tokens", { name: "crm", scopes: ["leads:write", "leads:read"] }, auth())).data.token;
@@ -2761,6 +2869,64 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(/não aceitou o Wallet ID/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${e.id} AND body LIKE '%Wallet ID%' LIMIT 1`)), "the team was not told");
       sql(`UPDATE Users SET efiPayeeCode='A1b2C3d4E5f6' WHERE id=${bolixConsultantId}`);
     });
+    await test("the polo gets its part of the enrollment fee in its own Efí account: only the administration sets it, the sum fits in 100% and a refused polo does not stop the charge", async () => {
+      const due = ymdPlus(2);
+      const callsOf = () => billet.calls.filter(c => c.method === "POST" && !c.refused);
+      const polo = (await http.post("/polos", { name: "Polo Repasse", code: "REP1", city: "Ariquemes", state: "RO" }, auth())).data;
+      try {
+      // the seller has 100% of the fee: no room for the polo until the management lowers it
+      const over = await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "P0lo12345678", pct: 20 }, auth());
+      assert(over.status === 400 && over.data.error === "ERR_EFI_SPLIT_OVER_100", `the sum above 100% was accepted ${over.status} ${JSON.stringify(over.data)}`);
+      assert((await http.put("/payments/efi/settings", { consultantPct: 70 }, auth())).status === 200, "the seller's share was not lowered");
+      const saved = await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "P0lo12345678", pct: 20 }, auth());
+      assert(saved.status === 200 && saved.data.informed && saved.data.pct === 20 && saved.data.masked.endsWith("5678"), `polo wallet ${saved.status} ${JSON.stringify(saved.data)}`);
+      // the code never goes back whole: not in the list of Pagamentos, not in the polo screens
+      assert(!JSON.stringify((await http.get("/payments/efi/polo-wallets", auth())).data).includes("P0lo1234"), "the polo's Wallet ID leaked in Pagamentos");
+      assert(!JSON.stringify((await http.get("/polos", auth())).data).includes("P0lo1234"), "the polo's Wallet ID leaked in the polo screens");
+      // only the administration: a consultant cannot read nor change it, and the polo screen does not change it
+      assert((await http.get("/payments/efi/polo-wallets", asUser(bolixConsultantToken))).status === 403, "a consultant read the polos' wallets");
+      assert((await http.put(`/payments/efi/polo-wallets/${polo.id}`, { payeeCode: "OutraConta99", pct: 50 }, asUser(bolixConsultantToken))).status === 403, "a consultant changed a polo's wallet");
+      await http.put(`/polos/${polo.id}`, { name: "Polo Repasse", efiPayeeCode: "OutraConta99", efiSplitPct: 90 }, auth());
+      assert(sql(`SELECT CONCAT(efiPayeeCode,'|',efiSplitPct) FROM Polos WHERE id=${polo.id}`) === "P0lo12345678|20", "the polo screen changed the repasse");
+      // raising the seller's share above what the polo leaves is refused
+      const high = await http.put("/payments/efi/settings", { consultantPct: 90 }, auth());
+      assert(high.status === 400 && high.data.error === "ERR_EFI_SPLIT_OVER_100", `the seller's share passed 100% with the polo ${high.status}`);
+
+      // the charge: 70% to the seller, 20% to the polo, the institution keeps 10%
+      const a = await mkLead("Aluno Repasse Polo", "5511955578801", { ownerId: bolixConsultantId });
+      sql(`UPDATE Leads SET poloId=${polo.id} WHERE id=${a.id}`);
+      await http.put(`/leads/${a.id}`, { cpf: cpfFor(923456780) }, auth());
+      const ra = await http.post(`/leads/${a.id}/payments`, { dueDate: due, amount: "100" }, auth());
+      assert(ra.status === 201 && ra.data.status === "pending", `charge with the polo ${ra.status} ${JSON.stringify(ra.data).slice(0, 200)}`);
+      const lastA = callsOf().pop();
+      assert(lastA && lastA.body.items[0].marketplace, `no split on the charge with the polo: ${JSON.stringify(billet.calls.slice(-4).map(c => [c.refused ? "recusada" : "ok", (c.body.items[0].marketplace || {}).repasses]))} payment ${sql(`SELECT CONCAT(COALESCE(recipientCode,'-'),'|',splitPct,'|',COALESCE(poloId,0),'|',COALESCE(poloCode,'-'),'|',poloPct) FROM Payments WHERE id=${ra.data.id}`)} lead polo ${sql(`SELECT COALESCE(poloId,0) FROM Leads WHERE id=${a.id}`)}`);
+      const rep = lastA.body.items[0].marketplace.repasses;
+      assert(JSON.stringify(rep) === JSON.stringify([{ payee_code: "A1b2C3d4E5f6", percentage: 7000 }, { payee_code: "P0lo12345678", percentage: 2000 }]), `repasses ${JSON.stringify(rep)}`);
+      assert(sql(`SELECT CONCAT(recipientCode,'|',splitPct,'|',poloId,'|',poloCode,'|',poloPct) FROM Payments WHERE id=${ra.data.id}`) === `A1b2C3d4E5f6|70|${polo.id}|P0lo12345678|20`, "the shares were not kept on the payment");
+      assert(/repasse ao consultor e ao polo/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${a.id} AND body LIKE 'Boleto com Pix%' LIMIT 1`)), "the activity does not tell the polo's repasse");
+
+      // Efí refuses the polo's Wallet ID: the charge goes with the seller's repasse only, and the team is told
+      sql(`UPDATE Polos SET efiPayeeCode='RECUSADOPOLO1' WHERE id=${polo.id}`);
+      const b = await mkLead("Aluno Polo Recusado", "5511955578802", { ownerId: bolixConsultantId });
+      sql(`UPDATE Leads SET poloId=${polo.id} WHERE id=${b.id}`);
+      await http.put(`/leads/${b.id}`, { cpf: cpfFor(923456781) }, auth());
+      const rb = await http.post(`/leads/${b.id}/payments`, { dueDate: due }, auth());
+      assert(rb.status === 201 && rb.data.status === "pending", `refused polo ${rb.status} ${JSON.stringify(rb.data).slice(0, 200)}`);
+      const lastB = callsOf().pop();
+      assert(lastB && lastB.body.items[0].marketplace, `no split after the polo was refused: ${JSON.stringify(billet.calls.slice(-4).map(c => [c.refused ? "recusada" : "ok", (c.body.items[0].marketplace || {}).repasses]))}`);
+      const repB = lastB.body.items[0].marketplace.repasses;
+      assert(JSON.stringify(repB) === JSON.stringify([{ payee_code: "A1b2C3d4E5f6", percentage: 7000 }]), `after the refusal ${JSON.stringify(repB)}`);
+      assert(sql(`SELECT CONCAT(recipientCode,'|',COALESCE(poloCode,'-'),'|',poloPct) FROM Payments WHERE id=${rb.data.id}`) === "A1b2C3d4E5f6|-|0", "the refused polo stayed on the payment");
+      assert(/não aceitou o Wallet ID do polo/.test(sql(`SELECT body FROM LeadActivities WHERE leadId=${b.id} AND body LIKE '%Wallet ID%' LIMIT 1`)), "the team was not told about the polo");
+
+      } finally {
+        // back as it was for the next tests, even when a check above failed: no polo repasse, the seller with 100%
+        await http.delete(`/payments/efi/polo-wallets/${polo.id}`, auth());
+        await http.put("/payments/efi/settings", { consultantPct: 100 }, auth());
+        sql(`UPDATE Users SET efiPayeeCode='A1b2C3d4E5f6' WHERE id=${bolixConsultantId}`);
+      }
+      assert(sql(`SELECT COALESCE(efiPayeeCode,'-') FROM Polos WHERE id=${polo.id}`) === "-", "the polo's repasse was not removed");
+    });
     await test("a Bolix payment is confirmed only after Efí itself says so", async () => {
       const secret = (await http.get("/payments/efi/settings", auth())).data.webhookUrl.split("/").pop();
       const chargeId = sql(`SELECT chargeId FROM Payments WHERE id=${bolix.id}`);
@@ -3061,7 +3227,7 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(t.status === 200, `test mail ${t.status} ${JSON.stringify(t.data)}`);
         await waitFor(() => inbox.length === 1, 8000, "test e-mail arrived");
         assert(inbox[0].auth === "cruzeirogpt@gmail.com|abcdefghijklmnop", `smtp login ${inbox[0].auth}`);
-        assert(/Subject: Chat Acad/.test(inbox[0].raw) || /Subject: =\?UTF-8/.test(inbox[0].raw), "test e-mail without subject");
+        assert(/Subject: Plataforma Ingressa/.test(inbox[0].raw) || /Subject: =\?UTF-8/.test(inbox[0].raw), "test e-mail without subject");
 
         // the link: same answer for known and unknown addresses
         assert((await http.post("/auth/forgot", { email: "ninguem@x.com" })).data.ok === true, "unknown address answered differently");
@@ -6002,9 +6168,9 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.put(`/ai-agents/${aiId}`, { active: false }, auth());
       // 1) the template: agent turned off, answers by subject in the knowledge base, the funnel mapped and completed, a valid draft
       const list = (await http.get("/ai-agent-templates", auth())).data;
-      const tpl = list.find(t => t.key === "graduacao_comercial_cruzeiro");
+      const tpl = list.find(t => t.key === "graduacao_comercial");
       assert(tpl && tpl.name === "Comercial" && tpl.commercial === true, `template listed ${JSON.stringify(tpl)}`);
-      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial_cruzeiro" }, auth());
+      const made = await http.post("/ai-agents/from-template", { template: "graduacao_comercial" }, auth());
       assert(made.status === 201 && made.data.funnel && Array.isArray(made.data.funnel.created), `made ${made.status} ${JSON.stringify(made.data)}`);
       const agentId = made.data.agentId, flowId = made.data.flowId;
       assert(sql(`SELECT active FROM AiAgents WHERE id=${agentId}`) === "0", "the commercial agent started turned on");
@@ -7043,6 +7209,73 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.delete(`/flows/${dup.data.id}`, auth())).status === 200, "delete");
       // the other tests talk to the AI agent and the old menu: no flow may stay live
       assert((await http.post(`/flows/${flowId}/unpublish`, {}, auth())).data.status === "draft", "unpublish triage");
+    });
+    await test("visual flows: the API block calls another system with the answer in the address and a key in a header, keeps what it answered, an OR condition and a field update follow, a failure takes the error exit, and only the management sees the runs", async () => {
+      const seen = [];
+      let fail = false;
+      const sys = require("http").createServer((req, res) => {
+        seen.push({ url: req.url, method: req.method, auth: req.headers.authorization || "" });
+        res.setHeader("Content-Type", "application/json");
+        if (fail) { res.statusCode = 503; res.end("{}"); return; }
+        res.end(JSON.stringify({ dados: { situacao: "Ativa", curso: "Pedagogia" } }));
+      });
+      await new Promise(r => sys.listen(0, "127.0.0.1", r));
+      const port = sys.address().port;
+      try {
+        const g = { nodes: [
+          { id: "s", type: "start", data: {} },
+          { id: "rgm", type: "ask", data: { text: "Qual é o seu RGM?", field: "rgm", validate: "number" } },
+          { id: "api", type: "webhook", data: { method: "GET", url: `http://127.0.0.1:${port}/alunos/{{rgm}}`, headers: [{ name: "Authorization", value: "Bearer chave-e2e-9876" }], map: [{ path: "dados.situacao", field: "situacao" }] } },
+          { id: "conta", type: "setfield", data: { ops: [{ field: "consultas", action: "add", value: "1" }, { field: "resumo", action: "set", value: "{{situacao}} ({{consultas}})" }] } },
+          { id: "cond", type: "condition", data: { rules: [{ id: "r1", label: "Encontrou", match: "any", all: [{ field: "var:situacao", op: "eq", value: "Trancada" }, { field: "var:situacao", op: "starts", value: "ativ" }] }] } },
+          { id: "ok", type: "message", data: { text: "Situação: {{resumo}}." } },
+          { id: "nao", type: "message", data: { text: "Não encontrei a matrícula." } },
+          { id: "erro", type: "message", data: { text: "O sistema não respondeu agora." } },
+          { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "rgm" }, { id: "2", source: "rgm", target: "api" }, { id: "3", source: "api", target: "conta" }, { id: "4", source: "api", target: "erro", sourceHandle: "error" },
+          { id: "5", source: "conta", target: "cond" }, { id: "6", source: "cond", target: "ok", sourceHandle: "r1" }, { id: "7", source: "cond", target: "nao", sourceHandle: "else" },
+          { id: "8", source: "ok", target: "e" }, { id: "9", source: "nao", target: "e" }, { id: "10", source: "erro", target: "e" }] };
+        const flow = (await http.post("/flows", { name: "Consulta de matrícula", entry: { type: "keyword", keywords: ["matricula"] }, graph: g }, auth())).data;
+        const pub = await http.post(`/flows/${flow.id}/publish`, {}, auth());
+        assert(pub.status === 200, `publish ${pub.status} ${JSON.stringify(pub.data.issues || pub.data)}`);
+        // the key comes back hidden, and saving the hidden value keeps the key
+        const shown = (await http.get(`/flows/${flow.id}`, auth())).data;
+        const header = shown.graph.nodes.find(n => n.id === "api").data.headers[0].value;
+        assert(header === "••••9876", `the key was shown: ${header}`);
+        assert((await http.put(`/flows/${flow.id}`, { graph: shown.graph }, auth())).status === 200, "save with the hidden key");
+        assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish again");
+
+        // numbers no other test uses: a conversation that already went through a flow does not start a new one
+        const from = "5511910000091";
+        let before = graph.sent.length;
+        await inboundCloud(from, "wamid.api-1", "minha matricula");
+        await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question");
+        await inboundCloud(from, "wamid.api-2", "12 34");
+        await waitFor(() => sentTexts(before).some(t => t.includes("Situação: Ativa (1).")), 15000, "the answer of the other system");
+        assert(seen.length === 1 && seen[0].method === "GET" && seen[0].url === "/alunos/1234", `the call ${JSON.stringify(seen)}`);
+        assert(seen[0].auth === "Bearer chave-e2e-9876", "the saved key did not go in the header");
+
+        // the other system fails: the error exit
+        fail = true;
+        const from2 = "5511910000092";
+        before = graph.sent.length;
+        await inboundCloud(from2, "wamid.api-3", "matricula");
+        await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question (2)");
+        await inboundCloud(from2, "wamid.api-4", "999");
+        await waitFor(() => sentTexts(before).some(t => t.includes("O sistema não respondeu agora.")), 15000, "the error exit");
+
+        // the runs: the management sees both, without names or texts; a consultant does not
+        const runs = await http.get(`/flows/${flow.id}/runs`, auth());
+        assert(runs.status === 200 && runs.data.count >= 2 && runs.data.runs.every(r => !("vars" in r) && !("contactId" in r)), `runs ${runs.status} ${JSON.stringify(runs.data)}`);
+        const done = await http.get(`/flows/${flow.id}/runs`, { params: { status: "done" }, ...auth() });
+        assert(done.data.runs.length >= 2 && done.data.runs.every(r => r.status === "done"), `filter ${JSON.stringify(done.data)}`);
+        await http.post("/users", { name: "Consultor Execuções", email: "cons-execucoes@x.com", password: "senha123", role: "consultor" }, auth());
+        const ct = (await http.post("/auth/login", { email: "cons-execucoes@x.com", password: "senha123" })).data.token;
+        assert((await http.get(`/flows/${flow.id}/runs`, asUser(ct))).status === 403, "a consultant read the runs of a flow");
+        assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).data.status === "draft", "unpublish");
+      } finally {
+        sys.close();
+      }
     });
     await test("visual flows: the person chooses the polo (number, name, city, typo), the lead and the conversation go to that polo, the whole path", async () => {
       const vil = (await http.post("/polos", { name: "Polo Vilhena", code: "VIL", city: "Vilhena", state: "RO" }, auth())).data;

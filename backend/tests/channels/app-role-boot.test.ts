@@ -4,15 +4,16 @@ import { describe, expect, it } from "vitest";
 
 import { LEADER_TASKS, runLeaderTasks } from "../../src/bootTasks";
 
-// What server.ts started under the leader lock BEFORE the separation of the containers, in this order (copied from the old server.ts).
+// What server.ts started under the leader lock BEFORE the separation of the containers, in this order (copied from the old server.ts),
+// plus the monthly invoices of the reseller (ESP-018), which that server.ts also started right after the commercial follow-up.
 const TODAY = [
   "StartAllWhatsAppsSessions", "startScheduler", "startMetaWebhookQueue", "startWebhookQueue", "startCampaignRunner", "startCrmReminders",
-  "startCommercialFollowUp", "startBudgetAlerts", "startOperationAlerts", "startLeadSlaAlert", "startHandoffSla", "startStaleRuns", "startAiReactivation",
+  "startCommercialFollowUp", "startResellerBilling", "startBudgetAlerts", "startOperationAlerts", "startLeadSlaAlert", "startHandoffSla", "startStaleRuns", "startAiReactivation",
   "startProcessEval", "startWhatsappWatchdog", "startChannelTokenRefresh", "startCloudHealth", "startPendingDigest", "startWeeklyCoaching",
   "startConsultantReview", "startTutoringAudit", "startRiskTasks", "startConversationReading", "startDataRetention", "startHumanTranscription",
   "startFollowUpAlert", "startProfilePicSync", "startPhoneNamesSync", "startAckReconciler", "startUnreadReconciler", "startPaymentPoller",
   "startMetaConversions", "startOnboardingSla", "startTaskSweep", "startChatbotReminder", "startFlowRunner", "startOutboundWorker", "startCadences",
-  "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue"
+  "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue", "startDailyRoutine"
 ];
 
 const recorder = () => {

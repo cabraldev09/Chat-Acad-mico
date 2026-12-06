@@ -18,11 +18,34 @@ export const rgmOf = (value: unknown): string => {
 };
 
 // an RGM belongs to one student: refused when another lead or another student of the portal already has it (checked before anything changes)
-export const assertRgmFree = async (rgm: string, leadId: number): Promise<void> => {
-  const other = await Lead.findOne({ where: { rgm, id: { [Op.ne]: leadId } } as any, attributes: ["id", "name"] });
-  if (other) throw new AppError(`Este RGM já está na matrícula de ${other.name}. Confira o número.`, 409);
-  const student = await Student.findOne({ where: { rgm }, attributes: ["id", "name", "leadId"] });
-  if (student && student.leadId && student.leadId !== leadId) throw new AppError(`Este RGM já é do aluno ${student.name} no portal. Confira o número.`, 409);
+// N-2 (LGPD): the coordination works only its polos; a RGM taken by a person it does not see (another polo, or none) is refused with
+// these generic words, never the name of that person nor where the RGM is. The administration and the consultants (the central team,
+// who see every polo) keep the precise words.
+export const RGM_UNAVAILABLE = "RGM indisponível: fale com a administração";
+export type SeeLimit = { polos: number[]; coordination: boolean } | null | undefined;
+export const seesRecord = (limit: SeeLimit, actorId: number, poloId?: number | null, responsibleId?: number | null): boolean =>
+  !limit || !limit.coordination || (!!poloId && limit.polos.includes(Number(poloId))) || (!!responsibleId && Number(responsibleId) === Number(actorId));
+const taken = (limit: SeeLimit, actorId: number, poloId: number | null | undefined, responsibleId: number | null | undefined, precise: string): AppError =>
+  new AppError(seesRecord(limit, actorId, poloId, responsibleId) ? precise : RGM_UNAVAILABLE, 409);
+
+export const assertRgmFree = async (rgm: string, leadId: number, limit: SeeLimit = null, actorId = 0): Promise<void> => {
+  const other = await Lead.findOne({ where: { rgm, id: { [Op.ne]: leadId } } as any, attributes: ["id", "name", "poloId", "ownerId"] });
+  if (other) throw taken(limit, actorId, other.poloId, other.ownerId, `Este RGM já está na matrícula de ${other.name}. Confira o número.`);
+  const student = await Student.findOne({ where: { rgm }, attributes: ["id", "name", "leadId", "poloId", "responsibleUserId"] });
+  if (student && student.leadId && student.leadId !== leadId) throw taken(limit, actorId, student.poloId, student.responsibleUserId, `Este RGM já é do aluno ${student.name} no portal. Confira o número.`);
+  // a student of the portal the coordination does not see, with or without a lead (registered by hand): refused before studentOf would
+  // link it to this lead and MOVE it to the polo and the tutor of the coordination (who would then see its name, e-mail and analyses).
+  // The administration and the consultants keep linking the student registered by hand, as before.
+  if (student && limit && limit.coordination && !seesRecord(limit, actorId, student.poloId, student.responsibleUserId)) throw new AppError(RGM_UNAVAILABLE, 409);
+};
+
+// the additional enrollment (another course): its RGM is new, not of a student nor of another enrollment
+export const assertRgmNew = async (rgm: string, limit: SeeLimit = null, actorId = 0): Promise<void> => {
+  const { default: LeadEnrollment } = await import("../../models/LeadEnrollment");
+  const student = await Student.findOne({ where: { rgm }, attributes: ["id", "poloId", "responsibleUserId"] });
+  if (student) throw taken(limit, actorId, student.poloId, student.responsibleUserId, "Já existe um aluno com este RGM.");
+  const enrollment = await LeadEnrollment.findOne({ where: { rgm }, attributes: ["id", "poloId"] });
+  if (enrollment) throw taken(limit, actorId, enrollment.poloId, null, "Este RGM já está em outra matrícula.");
 };
 
 // the student of the portal for this enrollment: created with the RGM, or the one already there (registered by hand before) linked to the lead

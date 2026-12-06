@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Handle, Position, useUpdateNodeInternals } from "react-flow-renderer";
 import {
-  Bot, CornerDownRight, Database, Flag, GitBranch, ListChecks, MapPin, MessageSquare, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow,
+  Bot, CornerDownRight, Database, Flag, GitBranch, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow,
 } from "lucide-react";
 
 // The blocks of a flow: what each one is called, how it looks and what it starts with.
@@ -19,7 +19,8 @@ export const BLOCKS = {
   commercial: { title: "Estado comercial", icon: TrendingUp, color: "#0f766e", hint: "Um passo da jornada comercial: coluna do funil, tarefa, nota, resumo para o consultor ou análise curricular." },
   flow: { title: "Chamar fluxo", icon: Workflow, color: "#6d28d9", hint: "Começa outro fluxo publicado nesta mesma conversa." },
   transfer: { title: "Transferir", icon: UserCog, color: "#ea580c", hint: "Passa para uma fila, atendente ou tutoria." },
-  webhook: { title: "Webhook", icon: Webhook, color: "#475569", hint: "Avisa outro sistema." },
+  webhook: { title: "Requisição de API", icon: Webhook, color: "#475569", hint: "Chama outro sistema (GET, POST…) e guarda o que ele responder." },
+  setfield: { title: "Atualizar campo", icon: Pencil, color: "#0e7490", hint: "Define, limpa, soma ou acrescenta texto em um campo." },
   random: { title: "Teste A/B", icon: Shuffle, color: "#9333ea", hint: "Divide as pessoas entre caminhos." },
   goto: { title: "Ir para", icon: CornerDownRight, color: "#64748b", hint: "Volta para outro bloco." },
   end: { title: "Fim", icon: Flag, color: "#475569", hint: "Encerra o fluxo (e pode finalizar a conversa)." },
@@ -30,7 +31,7 @@ export const BLOCKS = {
 export const paletteFor = (kind) => [
   ["Conversa", ["message", "buttons", "ask", "polo"]],
   ["Inteligência artificial", kind === "agent" ? ["stage", "flow"] : ["stage", "ai", "flow"]],
-  ["Lógica", ["condition", "random", "delay", "goto"]],
+  ["Lógica", ["condition", "setfield", "random", "delay", "goto"]],
   ["CRM e equipe", kind === "agent" ? ["commercial", "crm", "transfer"] : ["crm", "transfer"]],
   ["Integração", ["webhook", "end", "comment"]],
 ];
@@ -65,7 +66,8 @@ export const defaultData = (type) => {
     case "crm": return { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" };
     case "delay": return { minutes: 5 };
     case "transfer": return { to: "polo_sales", text: "" };
-    case "webhook": return { url: "" };
+    case "webhook": return { url: "", method: "POST", headers: [], body: "", map: [] };
+    case "setfield": return { ops: [{ field: "", action: "set", value: "" }] };
     case "random": return { branches: [{ id: newId("b"), label: "Caminho A", weight: 1 }, { id: newId("b"), label: "Caminho B", weight: 1 }] };
     case "goto": return { target: "" };
     case "end": return { text: "", close: false };
@@ -85,6 +87,7 @@ const ACTIONS = {
 };
 const TRANSFER = { queue: "Para uma fila", user: "Para um atendente", polo_sales: "Comercial do polo do aluno", chosen_polo_sales: "Comercial do polo escolhido no fluxo", polo_tutoria: "Tutoria do polo do aluno", lead_owner: "Consultor que recebeu o lead" };
 export const ACTION_LABEL = ACTIONS;
+export const FIELD_ACTIONS = { set: "Definir", clear: "Limpar", add: "Somar", append: "Acrescentar" };
 export const TRANSFER_LABEL = TRANSFER;
 
 const summary = (type, d) => {
@@ -95,7 +98,11 @@ const summary = (type, d) => {
     case "crm": return ACTIONS[d.action] || "Escolha a ação";
     case "delay": return `Espera ${d.minutes || "?"} min`;
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
-    case "webhook": return d.url || "Informe o endereço";
+    case "webhook": return d.url ? `${String(d.method || "POST").toUpperCase()} ${d.url}` : "Informe o endereço";
+    case "setfield": {
+      const ops = (d.ops || []).filter((o) => o.field);
+      return ops.length ? ops.map((o) => `${FIELD_ACTIONS[o.action || "set"] || "Definir"} ${String(o.field).replace(/^var:/, "")}`).join("\n") : "Escolha o campo";
+    }
     case "goto": return d.target ? "Volta para outro bloco" : "Escolha o bloco";
     case "condition": return `${(d.rules || []).length} condição(ões)`;
     case "random": return "Divide as pessoas entre os caminhos";
@@ -178,10 +185,10 @@ const FlowNode = ({ id, type, data, selected }) => {
       {type === "webhook" && (
         <>
           <Exit id="out" label="Deu certo" />
-          <Exit id="error" label="Se falhar" muted />
+          <Exit id="error" label="Deu erro" muted />
         </>
       )}
-      {["start", "message", "ask", "crm", "delay", "commercial"].includes(type) && (
+      {["start", "message", "ask", "crm", "delay", "commercial", "setfield"].includes(type) && (
         <Handle type="source" position={Position.Right} id="out" style={{ ...handleStyle, top: 22 }} />
       )}
     </div>

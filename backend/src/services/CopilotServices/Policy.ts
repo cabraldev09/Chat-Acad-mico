@@ -37,12 +37,12 @@ export const upgradeSteps = (steps: ProcessStep[]): ProcessStep[] => {
 export interface ProcessStep { key: string; label: string; instruction: string; message: string; optional?: boolean }
 export interface ConnectionPolicy { enabled: boolean; dailyLimit: number }
 export interface CopilotConfig {
-  version: number; enabled: boolean; aiEnabled: boolean; agentId: number | null;
+  version: number; enabled: boolean; aiEnabled: boolean; learnStyle: boolean; agentId: number | null;
   dailyLimit: number; userDailyLimit: number; connectionDailyLimit: number;
   connections: Record<string, ConnectionPolicy>; steps: ProcessStep[];
 }
 // the AI suggestions are on from the start (tied to the sales process); the manager may turn them off
-export const defaultConfig = (): CopilotConfig => ({ version: 1, enabled: true, aiEnabled: true, agentId: null,
+export const defaultConfig = (): CopilotConfig => ({ version: 1, enabled: true, aiEnabled: true, learnStyle: true, agentId: null,
   dailyLimit: 100, userDailyLimit: 20, connectionDailyLimit: 50, connections: {}, steps: DEFAULT_STEPS.map(s => ({ ...s })) });
 // The enrollment (confirmed by the CRM, never by a checkbox) closes the sale: only the steps that follow it by nature (the tutoring and the community, the referral program) may come after it.
 const AFTER_ENROLLMENT = ["comunidade", "afiliado"];
@@ -68,7 +68,7 @@ export const validateConfig = (v: any): CopilotConfig => {
     if (!/^[1-9]\d{0,9}$/.test(id) || !rule) return invalid();
     connections[id] = { enabled: bool(rule.enabled), dailyLimit: integer(rule.dailyLimit) };
   }
-  return { version: integer(v.version, 2147483646), enabled: bool(v.enabled), aiEnabled: bool(v.aiEnabled),
+  return { version: integer(v.version, 2147483646), enabled: bool(v.enabled), aiEnabled: bool(v.aiEnabled), learnStyle: v.learnStyle === undefined ? true : bool(v.learnStyle),
     agentId: v.agentId === null ? null : integer(v.agentId, 2147483647) || invalid(), dailyLimit: integer(v.dailyLimit),
     userDailyLimit: integer(v.userDailyLimit), connectionDailyLimit: integer(v.connectionDailyLimit), connections, steps };
 };

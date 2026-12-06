@@ -21,6 +21,7 @@ import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
 import * as StageAutomations from "../controllers/StageAutomationController";
+import * as TaskTemplates from "../controllers/TaskTemplateController";
 import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
@@ -54,6 +55,7 @@ import analyticsInstitution from "../middleware/analyticsInstitution";
 import * as Retention from "../controllers/RetentionController";
 import * as Payment from "../controllers/PaymentController";
 import * as PoloCtl from "../controllers/PoloController";
+import * as Team from "../controllers/TeamController";
 import * as Aff from "../controllers/AffiliateController";
 import * as Commission from "../controllers/CommissionController";
 import * as Goal from "../controllers/GoalController";
@@ -290,6 +292,7 @@ r.post("/flows/:id/unpublish", isAuth, isManager, Flow.unpublish);
 r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
+r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);
@@ -297,6 +300,7 @@ r.get("/automation-triggers", isAuth, isManager, Trigger.index);
 r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
+r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);
@@ -356,6 +360,8 @@ r.get("/channels/instagram/authorize", isAuth, isManager, ChannelOAuth.authorize
 r.get("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.getApp);
 r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
+r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
+r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 
@@ -375,6 +381,12 @@ r.put("/polos/:id/members", isAuth, isManager, PoloCtl.setMembers);
 r.post("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.addMember);
 r.delete("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.removeMember);
 r.delete("/polos/:id", isAuth, isManager, PoloCtl.remove);
+// Gestão da equipe e dos polos (Configurações → Usuários e Polos e equipes): números do mês, ranking e funil do polo, transferir carteira.
+// A coordenação vê só as pessoas e os polos dela (services/TeamServices/TeamOverview.ts).
+r.get("/team", isAuth, isManager, Team.index);
+r.get("/team/polos", isAuth, isManager, Team.polos);
+r.get("/team/polos/:id", isAuth, isManager, Team.polo);
+r.post("/team/:userId/transfer", isAuth, isManager, Team.transfer);
 
 // ------------------------------------------------------------------- cost per enrollment (Estatísticas > Captação): administration and coordination
 r.get("/marketing/spend", isAuth, isManager, Marketing.listSpend);
@@ -514,6 +526,13 @@ r.get("/lead-tasks/counts", isAuth, Lead.tasksCounts);
 // several tasks at once: conclude, postpone, hand over (hand over only for the management, checked inside)
 r.post("/lead-tasks/bulk", isAuth, Lead.tasksBulk);
 r.post("/lead-tasks/release-unreachable", isAuth, isManager, Lead.releaseUnreachable);
+// a task of the daily routine (no lead): concluded or reopened only by its own person (checked inside)
+r.put("/lead-tasks/:taskId/routine-done", isAuth, Lead.setRoutineDone);
+// the daily routine of the team: only the management; the coordination only for its polos (checked inside)
+r.get("/task-templates", isAuth, isManager, TaskTemplates.index);
+r.post("/task-templates", isAuth, isManager, TaskTemplates.store);
+r.put("/task-templates/:id", isAuth, isManager, TaskTemplates.update);
+r.delete("/task-templates/:id", isAuth, isManager, TaskTemplates.remove);
 r.get("/onboarding", isAuth, Lead.onboardingList);
 r.get("/onboarding/rules", isAuth, Lead.onboardingRules);
 // the audit of the tutoring (pending cases, protocols): only the administration and the academic coordination, never the tutor
@@ -556,6 +575,11 @@ r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
   const { memoryOfSessions } = await import("../internal/Health");
   // memory: the numbers behind the "Memória do servidor" items (null when they could not be read); with the containers apart, the one that runs the browsers
   return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null) });
+});
+// "Comece aqui": the first steps of the managers, each one done when its data exist (only counts)
+r.get("/system/getting-started", isAuth, isManager, async (_req, res) => {
+  const { gettingStarted } = await import("../services/SystemServices/GettingStarted");
+  return res.json(await gettingStarted());
 });
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {
@@ -631,6 +655,10 @@ r.post("/payments/efi/webhook", isAuth, isSystemAdmin, Payment.registerWebhook);
 r.get("/payments/efi/wallets", isAuth, isSystemAdmin, Payment.listWallets);
 r.put("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.saveUserWallet);
 r.delete("/payments/efi/wallets/:userId", isAuth, isSystemAdmin, Payment.clearUserWallet);
+// the polos' part of the enrollment fee: only the administration (the coordination edits its polos and could redirect the money)
+r.get("/payments/efi/polo-wallets", isAuth, isSystemAdmin, Payment.listPoloWallets);
+r.put("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.savePoloWallet);
+r.delete("/payments/efi/polo-wallets/:poloId", isAuth, isSystemAdmin, Payment.clearPoloWallet);
 r.get("/me/efi", isAuth, Payment.myEfi);
 r.put("/me/efi", isAuth, Payment.saveMyEfi);
 r.delete("/me/efi", isAuth, Payment.clearMyEfi);
@@ -662,6 +690,8 @@ r.post("/leads/:id/payments", isAuth, canAccessLead, Payment.createForLead);
 r.get("/payments/:id", isAuth, canAccessPayment, Payment.show);
 r.post("/payments/:id/refresh", isAuth, canAccessPayment, Payment.refresh);
 r.post("/payments/:id/cancel", isAuth, canAccessPayment, Payment.cancel);
+// ESP-018: a paid fee given back to the student (recorded by the administration; the platform fee of it becomes a credit of the client)
+r.post("/payments/:id/refunded", isAuth, isAdmin, canAccessPayment, Payment.refunded);
 r.post("/payments/:id/send", isAuth, canAccessPayment, Payment.send);
 
 export default r;

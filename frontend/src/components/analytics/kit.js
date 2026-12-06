@@ -7,6 +7,7 @@ import { CalendarClock, CheckCheck, Clock, Eye, FileText, Inbox, MessageSquare, 
 
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
+import { useUniversities } from "../../hooks/useUniversities";
 import toastError from "../../errors/toastError";
 import NumberTicker from "../NumberTicker";
 import "../../styles/dash.css";
@@ -85,7 +86,10 @@ export const SHORT = {
 export const num = (v) => Number(v || 0).toLocaleString("pt-BR");
 // minutes become "12 min", "3 h 20 min" or "2 d": a number that is read at a glance
 export const minutesText = (v) => (v < 60 ? `${Math.round(v)} min` : v < 1440 ? `${Math.floor(v / 60)} h${Math.round(v % 60) ? ` ${Math.round(v % 60)} min` : ""}` : `${Math.round((v / 1440) * 10) / 10} d`.replace(".", ","));
-export const fmt = (v, unit) => (v === null || v === undefined ? "—" : unit === "percent" ? `${String(v).replace(".", ",")}%` : unit === "minutes" ? minutesText(v) : num(v));
+// money in reais, the Brazilian way, to the cent (R$ 1.234,50)
+const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+export const brl = (v) => BRL.format(Number(v || 0)).replace(/\u00a0/g, " ");
+export const fmt = (v, unit) => (v === null || v === undefined ? "—" : unit === "percent" ? `${String(v).replace(".", ",")}%` : unit === "minutes" ? minutesText(v) : unit === "money" ? brl(v) : num(v));
 
 // one signal from the server (no numbers inside) makes the screen read the numbers again, through the same API that applies the permissions.
 // Every block of a screen that reads the same address shares one request, and the whole screen shares one socket and one timer.
@@ -163,26 +167,6 @@ export const useDefinitions = () => {
     api.get("/analytics/definitions").then(({ data }) => { defsCache = Object.fromEntries(data.kpis.map((k) => [k.key, k])); setDefs(defsCache); }).catch(() => undefined);
   }, []);
   return defs || {};
-};
-
-// the universities of the group, read once per page load: with two or more, the screens can be filtered by one of them
-let universitiesLoad = null;
-const loadUniversities = () => {
-  if (!universitiesLoad) {
-    universitiesLoad = api.get("/institutions")
-      .then(({ data }) => (Array.isArray(data) ? data : []).filter((i) => i.active !== false))
-      .catch(() => { universitiesLoad = null; return []; });
-  }
-  return universitiesLoad;
-};
-const useUniversities = () => {
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    loadUniversities().then((l) => { if (alive) setList(l); });
-    return () => { alive = false; };
-  }, []);
-  return list;
 };
 
 // the same picker as the boards (Hoje, Semana, Mês, Período, Ciclo, and which one), with the university when the group has more than one

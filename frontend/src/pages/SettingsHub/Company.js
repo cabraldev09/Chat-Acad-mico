@@ -12,7 +12,7 @@ import { SetCard, Fields, SaveBar } from "./ui";
 
 // Configurações → Empresa (administrator): who runs this installation. The name, the brand and the contacts appear on the screens, the
 // e-mails, the proposals and the public pages; the time zone decides every "today". The setup assistant fills the same fields.
-const FIELDS = ["name", "legalName", "cnpj", "footer", "color", "colorAccent", "supportEmail", "supportPhone", "article", "timezone", "mecRules"];
+const FIELDS = ["name", "legalName", "cnpj", "footer", "color", "colorAccent", "supportEmail", "supportPhone", "socialInstagram", "socialFacebook", "socialLinkedin", "article", "timezone", "mecRules"];
 const pick = (d) => Object.fromEntries(FIELDS.map((k) => [k, k === "mecRules" ? !!(d && d.mecRules) : (d && d[k]) || ""]));
 
 const Swatch = ({ label, value, onChange }) => (
@@ -92,11 +92,19 @@ export const CompanyForm = ({ onSaved, compact = false }) => {
         )}
         {!compact && (
           <Fields>
+            <TextField variant="outlined" size="small" label="Instagram" value={form.socialInstagram} onChange={text("socialInstagram")} inputProps={{ maxLength: 200, inputMode: "url" }} placeholder="https://www.instagram.com/sua-conta" helperText="Aparece no rodapé do site público. Vazio: o ícone não aparece." />
+            <TextField variant="outlined" size="small" label="Facebook" value={form.socialFacebook} onChange={text("socialFacebook")} inputProps={{ maxLength: 200, inputMode: "url" }} placeholder="https://www.facebook.com/sua-pagina" />
+            <TextField variant="outlined" size="small" label="LinkedIn" value={form.socialLinkedin} onChange={text("socialLinkedin")} inputProps={{ maxLength: 200, inputMode: "url" }} placeholder="https://www.linkedin.com/company/sua-empresa" />
+          </Fields>
+        )}
+        {!compact && (
+          <Fields>
             <Swatch label="Cor principal" value={form.color} onChange={set("color")} />
             <Swatch label="Cor de destaque" value={form.colorAccent} onChange={set("colorAccent")} />
           </Fields>
         )}
-        <SaveBar dirty={dirty || (compact && !saved.name && !!form.name)} busy={busy} onSave={save} onDiscard={() => setForm(saved)} />
+        {/* nothing saved yet (a new installation): no "Tudo salvo." before the first save */}
+        <SaveBar dirty={dirty || (compact && !saved.name && !!form.name)} busy={busy} onSave={save} onDiscard={() => setForm(saved)} note={!saved.name && !form.name ? "Preencha os dados e clique em Salvar." : undefined} />
       </SetCard>
       {!compact && (
         <SetCard title="Logo" sub="PNG, JPG ou WebP de até 1 MB, com fundo transparente de preferência. Sem logo, as telas mostram o nome da empresa.">

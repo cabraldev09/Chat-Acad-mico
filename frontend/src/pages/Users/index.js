@@ -1,317 +1,204 @@
-import React, { useState, useEffect, useReducer, useContext } from "react";
+import React, { useState, useEffect, useContext, useCallback, useMemo } from "react";
+import { useHistory } from "react-router-dom";
+import { toast } from "react-toastify";
+import { makeStyles } from "@material-ui/core/styles";
+import { Button, InputAdornment, MenuItem, Paper, TextField } from "@material-ui/core";
+import SearchIcon from "@material-ui/icons/Search";
+
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
-import { roleLabel } from "../../utils/access";
-import { toast } from "react-toastify";
 import openSocket from "../../services/socket-io";
-
-import { makeStyles } from "@material-ui/core/styles";
-import Paper from "@material-ui/core/Paper";
-import Button from "@material-ui/core/Button";
-import TableBody from "@material-ui/core/TableBody";
-import TableCell from "@material-ui/core/TableCell";
-import TableHead from "@material-ui/core/TableHead";
-import TableRow from "@material-ui/core/TableRow";
-import IconButton from "@material-ui/core/IconButton";
-import SearchIcon from "@material-ui/icons/Search";
-import TextField from "@material-ui/core/TextField";
-import InputAdornment from "@material-ui/core/InputAdornment";
-
-import DeleteOutlineIcon from "@material-ui/icons/DeleteOutline";
-import EditIcon from "@material-ui/icons/Edit";
-
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
-
 import api from "../../services/api";
 import { i18n } from "../../translate/i18n";
-import TableRowSkeleton from "../../components/TableRowSkeleton";
-import ResponsiveTable from "../../components/ResponsiveTable";
 import UserModal from "../../components/UserModal";
+import InviteStaffDialog from "../../components/InviteStaffDialog";
 import ConfirmationModal from "../../components/ConfirmationModal";
+import { confirmDialog } from "../../components/ConfirmDialog";
 import toastError from "../../errors/toastError";
+import { TeamTable, TransferDialog, monthOptions, money } from "../../components/TeamManagement";
 
-const reducer = (state, action) => {
-  if (action.type === "LOAD_USERS") {
-    const users = action.payload;
-    const newUsers = [];
-
-    users.forEach((user) => {
-      const userIndex = state.findIndex((u) => u.id === user.id);
-      if (userIndex !== -1) {
-        state[userIndex] = user;
-      } else {
-        newUsers.push(user);
-      }
-    });
-
-    return [...state, ...newUsers];
-  }
-
-  if (action.type === "UPDATE_USERS") {
-    const user = action.payload;
-    const userIndex = state.findIndex((u) => u.id === user.id);
-
-    if (userIndex !== -1) {
-      state[userIndex] = user;
-      return [...state];
-    } else {
-      return [user, ...state];
-    }
-  }
-
-  if (action.type === "DELETE_USER") {
-    const userId = action.payload;
-
-    const userIndex = state.findIndex((u) => u.id === userId);
-    if (userIndex !== -1) {
-      state.splice(userIndex, 1);
-    }
-    return [...state];
-  }
-
-  if (action.type === "RESET") {
-    return [];
-  }
-};
+const ROLES = [
+  { value: "", label: "Todos os perfis" },
+  { value: "admin", label: "Administrador" },
+  { value: "coordenacao", label: "Coordenação" },
+  { value: "consultor", label: "Consultor" },
+  { value: "tutor", label: "Tutor (acadêmico)" },
+  { value: "relacionamento", label: "Relacionamento" },
+];
 
 const useStyles = makeStyles((theme) => ({
-  mainPaper: {
-    flex: 1,
-    padding: theme.spacing(1),
-    overflowY: "scroll",
-    ...theme.scrollbarStyles,
-  },
+  filters: { display: "flex", flexWrap: "wrap", gap: theme.spacing(1), alignItems: "center", padding: theme.spacing(0, 0, 1.5) },
+  field: { flex: "1 1 180px", minWidth: 0, maxWidth: 280, [theme.breakpoints.down("xs")]: { maxWidth: "none" } },
+  totals: { display: "flex", flexWrap: "wrap", gap: theme.spacing(1), padding: theme.spacing(0, 0, 1.5) },
+  total: { flex: "1 1 150px", minWidth: 0, padding: theme.spacing(1, 1.5), borderRadius: 12, border: "1px solid var(--line, rgba(0,0,0,.1))", background: "var(--surface, transparent)" },
+  totalLabel: { fontSize: 12, color: "var(--text-2)" },
+  totalValue: { fontSize: 20, fontWeight: 700, letterSpacing: "-0.02em", fontVariantNumeric: "tabular-nums" },
+  mainPaper: { flex: 1, padding: theme.spacing(1), overflowY: "auto", minWidth: 0, ...theme.scrollbarStyles },
 }));
 
 const Users = () => {
   const { user: me } = useContext(AuthContext);
+  const history = useHistory();
   // the coordination manages the team but never an administrator: those rows are read-only for it
   const canChange = (row) => isStrictAdmin(me) || (row.role !== "admin" && row.profile !== "admin");
   const classes = useStyles();
+  const months = useMemo(() => monthOptions(), []);
 
-  const [loading, setLoading] = useState(false);
-  const [pageNumber, setPageNumber] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [deletingUser, setDeletingUser] = useState(null);
-  const [userModalOpen, setUserModalOpen] = useState(false);
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [users, setUsers] = useState([]);
+  const [polos, setPolos] = useState([]);
   const [searchParam, setSearchParam] = useState("");
-  const [users, dispatch] = useReducer(reducer, []);
+  const [poloId, setPoloId] = useState("");
+  const [role, setRole] = useState("");
+  const [month, setMonth] = useState(months[0].value);
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [deletingUser, setDeletingUser] = useState(null);
+  const [transferFrom, setTransferFrom] = useState(null);
+  // invites (PM-01, PM-02): what this person may invite into and who still has an open invite (GET /invites, cut by who asks)
+  const [invites, setInvites] = useState(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [resent, setResent] = useState(null);
+  const [resending, setResending] = useState(null);
+  const [reload, setReload] = useState(0);
+  const loadInvites = useCallback(() => api.get("/invites").then(({ data }) => setInvites(data)).catch(() => setInvites(null)), []);
+  useEffect(() => { loadInvites(); }, [loadInvites]);
+  const pendingOf = (id) => invites && invites.pending && invites.pending.find((p) => p.userId === id);
+  const resend = async (row) => {
+    setResending(row.id);
+    try {
+      const { data } = await api.post(`/invites/${row.id}/resend`, {});
+      // the link comes back only to the administrator; the coordination's new invite went by e-mail
+      if (data.link) setResent(data);
+      else toast.success(`Novo convite enviado por e-mail para ${data.email}.`);
+      loadInvites();
+    } catch (err) { toastError(err); } finally { setResending(null); }
+  };
 
+  // the team with the numbers of the month: one request (GET /team), filtered by the server (the coordination sees only its polos)
   useEffect(() => {
-    dispatch({ type: "RESET" });
-    setPageNumber(1);
-  }, [searchParam]);
-
-  useEffect(() => {
+    let alive = true;
     setLoading(true);
-    const delayDebounceFn = setTimeout(() => {
-      const fetchUsers = async () => {
-        try {
-          const { data } = await api.get("/users/", {
-            params: { searchParam, pageNumber },
-          });
-          dispatch({ type: "LOAD_USERS", payload: data.users });
-          setHasMore(data.hasMore);
-          setLoading(false);
-        } catch (err) {
-          toastError(err);
-          setLoading(false);
-        }
-      };
-      fetchUsers();
-    }, 500);
-    return () => clearTimeout(delayDebounceFn);
-  }, [searchParam, pageNumber]);
+    const t = setTimeout(() => {
+      api.get("/team", { params: { search: searchParam, poloId, role, month } })
+        .then(({ data }) => { if (!alive) return; setUsers(data.users || []); setPolos(data.polos || []); setError(false); })
+        .catch((err) => { if (!alive) return; setError(true); toastError(err); })
+        .finally(() => { if (alive) setLoading(false); });
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [searchParam, poloId, role, month, reload]);
 
   useEffect(() => {
     const socket = openSocket();
-
     socket.on("user", (data) => {
-      if (data.action === "update" || data.action === "create") {
-        dispatch({ type: "UPDATE_USERS", payload: data.user });
-      }
-
-      if (data.action === "delete") {
-        dispatch({ type: "DELETE_USER", payload: +data.userId });
-      }
+      // an edit keeps the numbers and the polos of the row; a new person or a removal reads the list again
+      if (data.action === "update" && data.user) setUsers((list) => list.map((u) => (u.id === data.user.id ? { ...u, ...data.user, role: u.role, polos: u.polos, stats: u.stats } : u)));
+      if (data.action === "create" || data.action === "delete") setReload((n) => n + 1);
     });
-
-    return () => {
-      socket.disconnect();
-    };
+    return () => { socket.disconnect(); };
   }, []);
-
-  const handleOpenUserModal = () => {
-    setSelectedUser(null);
-    setUserModalOpen(true);
-  };
-
-  const handleCloseUserModal = () => {
-    setSelectedUser(null);
-    setUserModalOpen(false);
-  };
-
-  const handleSearch = (event) => {
-    setSearchParam(event.target.value.toLowerCase());
-  };
-
-  const handleEditUser = (user) => {
-    setSelectedUser(user);
-    setUserModalOpen(true);
-  };
 
   const handleDeleteUser = async (userId) => {
     try {
       await api.delete(`/users/${userId}`);
       toast.success(i18n.t("users.toasts.deleted"));
+      setReload((n) => n + 1);
     } catch (err) {
       toastError(err);
     }
     setDeletingUser(null);
-    setSearchParam("");
-    setPageNumber(1);
   };
 
-  const loadMore = () => {
-    setPageNumber((prevState) => prevState + 1);
-  };
-
-  const handleScroll = (e) => {
-    if (!hasMore || loading) return;
-    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
-    if (scrollHeight - (scrollTop + 100) < clientHeight) {
-      loadMore();
+  // "Pausar recebimento de leads": the person leaves the round of new leads and conversations (User.acceptsNewTickets)
+  const togglePause = async (row) => {
+    const pausing = row.acceptsNewTickets !== false;
+    const ok = await confirmDialog({
+      title: pausing ? `Pausar ${row.name}?` : `Retomar ${row.name}?`,
+      message: pausing
+        ? "A pessoa deixa de receber leads e conversas novas pelo rodízio. O que ela já tem continua com ela."
+        : "A pessoa volta a receber leads e conversas novas pelo rodízio.",
+      confirmText: pausing ? "Pausar" : "Retomar",
+    });
+    if (!ok) return;
+    try {
+      await api.put(`/users/${row.id}`, { acceptsNewTickets: !pausing });
+      setUsers((list) => list.map((u) => (u.id === row.id ? { ...u, acceptsNewTickets: !pausing } : u)));
+      toast.success(pausing ? `${row.name} não recebe leads novos até ser retomado.` : `${row.name} volta a receber leads.`);
+    } catch (err) {
+      toastError(err);
     }
   };
+
+  const sum = (k) => users.reduce((t, u) => t + Number((u.stats && u.stats[k]) || 0), 0);
+  const filtered = !!(searchParam || poloId || role);
 
   return (
     <MainContainer>
       <ConfirmationModal
-        title={
-          deletingUser &&
-          `${i18n.t("users.confirmationModal.deleteTitle")} ${
-            deletingUser.name
-          }?`
-        }
-        open={confirmModalOpen}
-        onClose={setConfirmModalOpen}
+        title={deletingUser && `${i18n.t("users.confirmationModal.deleteTitle")} ${deletingUser.name}?`}
+        open={!!deletingUser}
+        onClose={() => setDeletingUser(null)}
         onConfirm={() => handleDeleteUser(deletingUser.id)}
       >
         {i18n.t("users.confirmationModal.deleteMessage")}
       </ConfirmationModal>
-      <UserModal
-        open={userModalOpen}
-        onClose={handleCloseUserModal}
-        aria-labelledby="form-dialog-title"
-        userId={selectedUser && selectedUser.id}
-      />
+      <UserModal open={userModalOpen} onClose={() => { setSelectedUser(null); setUserModalOpen(false); }} aria-labelledby="form-dialog-title" userId={selectedUser && selectedUser.id} />
+      <TransferDialog open={!!transferFrom} from={transferFrom} users={users.filter(canChange)} onClose={() => setTransferFrom(null)} onDone={() => setReload((n) => n + 1)} />
+      <InviteStaffDialog open={inviteOpen} onClose={() => setInviteOpen(false)} options={invites} onInvited={() => { loadInvites(); setReload((n) => n + 1); }} />
+      <InviteStaffDialog open={!!resent} onClose={() => setResent(null)} result={resent} />
       <MainHeader>
         <Title>{i18n.t("users.title")}</Title>
         <MainHeaderButtonsWrapper>
-          <TextField
-            placeholder={i18n.t("contacts.searchPlaceholder")}
-            type="search"
-            value={searchParam}
-            onChange={handleSearch}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon style={{ color: "gray" }} />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <Button
-            variant="contained"
-            color="primary"
-            onClick={handleOpenUserModal}
-          >
-            {i18n.t("users.buttons.add")}
-          </Button>
+          {invites && <Button variant="outlined" color="primary" onClick={() => setInviteOpen(true)}>Convidar</Button>}
+          <Button variant="contained" color="primary" onClick={() => { setSelectedUser(null); setUserModalOpen(true); }}>{i18n.t("users.buttons.add")}</Button>
         </MainHeaderButtonsWrapper>
       </MainHeader>
-      <Paper
-        className={classes.mainPaper}
-        variant="outlined"
-        onScroll={handleScroll}
-      >
-        <ResponsiveTable>
-          <TableHead>
-            <TableRow>
-              <TableCell align="center">{i18n.t("users.table.name")}</TableCell>
-              <TableCell align="center">
-                {i18n.t("users.table.email")}
-              </TableCell>
-              <TableCell align="center">
-                {i18n.t("users.table.profile")}
-              </TableCell>
-              <TableCell align="center">
-                {i18n.t("users.table.whatsapp")}
-              </TableCell>              
-              <TableCell align="center">
-                {i18n.t("users.table.actions")}
-              </TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            <>
-              {users.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell align="center">{user.name}</TableCell>
-                  <TableCell
-                    align="center"
-                    data-label={i18n.t("users.table.email")}
-                  >
-                    {user.email}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    data-label={i18n.t("users.table.profile")}
-                  >
-                    {roleLabel(user)}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    data-label={i18n.t("users.table.whatsapp")}
-                  >
-                    {user.whatsapp?.name}
-                  </TableCell>
-                  <TableCell align="center">
-                    {canChange(user) && (
-                      <>
-                        <IconButton aria-label="Editar"
-                          size="small"
-                          onClick={() => handleEditUser(user)}
-                        >
-                          <EditIcon />
-                        </IconButton>
-
-                        {/* deleting someone for good is the administrator's alone (the server refuses it to the coordination too) */}
-                        {isStrictAdmin(me) && (
-                        <IconButton aria-label="Excluir"
-                          size="small"
-                          onClick={(e) => {
-                            setConfirmModalOpen(true);
-                            setDeletingUser(user);
-                          }}
-                        >
-                          <DeleteOutlineIcon />
-                        </IconButton>
-                        )}
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {loading && <TableRowSkeleton columns={4} />}
-            </>
-          </TableBody>
-        </ResponsiveTable>
+      <div className={classes.filters}>
+        <TextField className={classes.field} size="small" variant="outlined" placeholder="Buscar por nome ou e-mail" type="search" value={searchParam}
+          onChange={(e) => setSearchParam(e.target.value)} inputProps={{ "aria-label": "Buscar por nome ou e-mail" }}
+          InputProps={{ startAdornment: (<InputAdornment position="start"><SearchIcon style={{ color: "gray" }} /></InputAdornment>) }} />
+        <TextField className={classes.field} select size="small" variant="outlined" label="Polo" value={poloId} onChange={(e) => setPoloId(e.target.value)}>
+          <MenuItem value="">Todos os polos</MenuItem>
+          {polos.map((p) => (<MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>))}
+          <MenuItem value="none">Sem polo</MenuItem>
+        </TextField>
+        <TextField className={classes.field} select size="small" variant="outlined" label="Perfil" value={role} onChange={(e) => setRole(e.target.value)}>
+          {ROLES.map((r) => (<MenuItem key={r.value} value={r.value}>{r.label}</MenuItem>))}
+        </TextField>
+        <TextField className={classes.field} select size="small" variant="outlined" label="Mês" value={month} onChange={(e) => setMonth(e.target.value)}>
+          {months.map((m) => (<MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>))}
+        </TextField>
+      </div>
+      {!error && !loading && users.length > 0 && (
+        <div className={classes.totals} aria-label="Totais da equipe no mês">
+          <div className={classes.total}><div className={classes.totalLabel}>Matrículas no mês</div><div className={classes.totalValue}>{sum("enrollments")}</div></div>
+          <div className={classes.total}><div className={classes.totalLabel}>Taxa paga no mês</div><div className={classes.totalValue}>{money(sum("feePaid"))}</div></div>
+          <div className={classes.total}><div className={classes.totalLabel}>Leads em aberto nas carteiras</div><div className={classes.totalValue}>{sum("portfolio")}</div></div>
+        </div>
+      )}
+      <Paper className={classes.mainPaper} variant="outlined">
+        <TeamTable
+          loading={loading}
+          error={error}
+          onRetry={() => setReload((n) => n + 1)}
+          users={users}
+          filtered={filtered}
+          canChange={canChange}
+          canDelete={isStrictAdmin(me)}
+          pendingOf={pendingOf}
+          onResend={resend}
+          resending={resending}
+          onEdit={(u) => { setSelectedUser(u); setUserModalOpen(true); }}
+          onDelete={(u) => setDeletingUser(u)}
+          onTransfer={(u) => setTransferFrom(u)}
+          onTogglePause={togglePause}
+          onStats={() => history.push("/estatisticas")}
+        />
       </Paper>
     </MainContainer>
   );

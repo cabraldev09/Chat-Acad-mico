@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 
 import { Op, col, fn } from "sequelize";
 import AppError from "../errors/AppError";
+import { assertRoom, planLimits } from "../helpers/Plan";
 import Polo from "../models/Polo";
 import PoloMember from "../models/PoloMember";
 import Queue from "../models/Queue";
@@ -19,6 +20,9 @@ import sequelize from "../database";
 import Course from "../models/Course";
 import PoloCourseOffer from "../models/PoloCourseOffer";
 import { OFFER_MODALITIES } from "../services/PoloServices/Offers";
+
+// the Wallet ID of the polo's Efí account stays out of every polo screen (Configurações → Pagamentos shows it masked)
+const HIDDEN = { exclude: ["efiPayeeCode"] };
 
 const withDetails = [
   {
@@ -44,7 +48,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const polos = await Polo.findAll({
     order: [["name", "ASC"]],
     ...(admin
-      ? { include: withDetails }
+      ? { include: withDetails, attributes: HIDDEN }
       : { attributes: ["id", "code", "name", "city", "state", "active"] })
   });
   if (!admin) return res.json(polos);
@@ -70,13 +74,15 @@ const clean = (b: any) => {
   };
 };
 
-const reload = (id: number) => Polo.findByPk(id, { include: withDetails });
+const reload = (id: number) => Polo.findByPk(id, { include: withDetails, attributes: HIDDEN });
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const data = clean(req.body);
   if (data.code && (await Polo.findOne({ where: { code: data.code } }))) {
     throw new AppError("ERR_POLO_CODE_DUPLICATED", 409);
   }
+  // the polos of the plan (resale, MAX_POLOS)
+  await assertRoom("polos", () => Polo.count());
   const polo = await Polo.create(data as any);
   await syncPoloQueues(polo);
   return res.status(201).json(await reload(polo.id));
@@ -299,6 +305,13 @@ export const importPolos = async (req: Request, res: Response): Promise<Response
     // eslint-disable-next-line no-await-in-loop
     if (existing && !(await canChangePolo(req, existing.id))) {
       rows.push({ line, status: "error", error: "Polo de outra equipe: só a administração ou a coordenação dele altera", ...it });
+      continue;
+    }
+    // a new polo past the limit of the plan (resale, MAX_POLOS) is a line with an error; the others of the file go on
+    const room = planLimits().polos;
+    // eslint-disable-next-line no-await-in-loop
+    if (!existing && room && (await Polo.count()) + (dryRun ? created : 0) >= room) {
+      rows.push({ line, status: "error", error: `O plano permite até ${room} polos. Fale com quem fornece o sistema para ampliar.`, ...it });
       continue;
     }
     if (!dryRun) {

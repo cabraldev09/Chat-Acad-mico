@@ -17,6 +17,7 @@ import toastError from "../../errors/toastError";
 import { AudiencePicker, ReleaseDialog } from "./Audience";
 import { KINDS, KIND_LABEL, fetchAllUsers, saveBlob, useStyles } from "./shared";
 import CourseSelect from "../../components/CourseSelect";
+import BrandLoader from "../../components/BrandLoader";
 
 const sizeOf = (bytes) => (bytes ? (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`) : "");
 const hostOf = (url) => { try { return new URL(url).host; } catch (e) { return String(url || ""); } };
@@ -108,9 +109,9 @@ const PreviewDialog = ({ m, onClose, onDownload }) => {
   const url = useFileUrl(m, !!m);
   if (!m) return null;
   let content;
-  if (isImage(m)) content = url ? <img src={url} alt={m.title} style={{ maxWidth: "100%", maxHeight: "70vh", display: "block", margin: "0 auto", borderRadius: 8 }} /> : <Typography>Carregando...</Typography>;
-  else if (isVideo(m)) content = url ? <video src={url} controls style={{ maxWidth: "100%", maxHeight: "70vh", display: "block", margin: "0 auto", borderRadius: 8 }} /> : <Typography>Carregando...</Typography>;
-  else if (isPdf(m)) content = url ? <iframe title={m.title} src={url} style={{ width: "100%", height: "70vh", border: 0, borderRadius: 8 }} /> : <Typography>Carregando...</Typography>;
+  if (isImage(m)) content = url ? <img src={url} alt={m.title} style={{ maxWidth: "100%", maxHeight: "70vh", display: "block", margin: "0 auto", borderRadius: 8 }} /> : <BrandLoader size={28} />;
+  else if (isVideo(m)) content = url ? <video src={url} controls style={{ maxWidth: "100%", maxHeight: "70vh", display: "block", margin: "0 auto", borderRadius: 8 }} /> : <BrandLoader size={28} />;
+  else if (isPdf(m)) content = url ? <iframe title={m.title} src={url} style={{ width: "100%", height: "70vh", border: 0, borderRadius: 8 }} /> : <BrandLoader size={28} />;
   else if (m.copyText) content = <Typography style={{ whiteSpace: "pre-wrap" }}>{m.copyText}</Typography>;
   else if (m.externalUrl) content = <Typography>Link: <a href={m.externalUrl} target="_blank" rel="noopener noreferrer">{m.externalUrl}</a></Typography>;
   else content = <Typography color="textSecondary">{m.description || "Este material não tem prévia."}</Typography>;

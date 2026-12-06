@@ -1,6 +1,6 @@
 # Polos
 
-Cadastro, equipe e cidades atendidas ficam em **Polos e equipes** (`/polos`, administração e coordenação). As regras de quem vê os
+Cadastro, equipe e cidades atendidas ficam em **Configurações > Polos e equipes** (`/configuracoes?secao=polos`, administração e coordenação). As regras de quem vê os
 leads de cada polo estão em `docs/ROTAS.md`; como o agente descobre o polo, em `docs/AGENTE-COMERCIAL.md`.
 
 ## Cursos que este polo pode oferecer (marco do EAD)

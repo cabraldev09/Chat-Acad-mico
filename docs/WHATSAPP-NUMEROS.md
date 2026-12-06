@@ -11,6 +11,10 @@
 
 ## Quem cria e quem vê as conexões
 - **A gestão** (`admin` e `coordenacao`) adiciona, edita e apaga conexões, incluindo o Instagram.
+- **Instagram pelo login:** pede `instagram_business_basic`, `instagram_business_manage_messages` e
+  `instagram_business_manage_comments`, e inscreve o webhook em mensagens, reações e `comments`. O app da Meta precisa ter essas
+  permissões aprovadas. O botão **Saúde** da conexão mostra se a permissão de comentários e o aviso de comentários estão ativos
+  (gatilhos de comentário em `IA-E-CONVERSAS.md`).
 - **Número próprio por QR Code (desde 25/11/2026):** consultor, tutor e relacionamento conectam o próprio WhatsApp em Conexões,
   no botão **"Conectar meu WhatsApp"** (`POST /whatsapp/mine`, `canConnectOwnQr`).
   - É um número por pessoa (`ERR_QR_ALREADY_HAS`) e respeita o limite de números QR do servidor (`WHATSAPP_MAX_QR`).
@@ -72,10 +76,10 @@ Cada número QR conectado roda o seu próprio Chromium. Em Configurações > Pro
 (o teto do contêiner, se houver), a livre, o uso da própria API e o que os números QR conectados usam. O uso de cada número é **medido** somando a
 memória dos processos do navegador dele (`/proc`, só em Linux); quando não dá para medir, é uma **estimativa** (400 MB por número, ou o valor de
 `WHATSAPP_QR_MB`). A soma conta páginas compartilhadas mais de uma vez, então fica um pouco acima do real.
-
+O máximo de números QR sugerido é `(memória total - 3 GB de reserva) / gasto de um número`, arredondado para baixo. O gasto é a média medida dos números conectados (ou 800 MB se nenhum puder ser medido; constantes em
 O máximo de números QR sugerido é `(memória total - 1 GB de reserva) / 400 MB`, arredondado para baixo (constantes em
 `services/SystemServices/ServerMemory.ts`). A Prontidão avisa quando o `WHATSAPP_MAX_QR` configurado passa do sugerido. É só informação: o limite
-que a API aplica ao criar números continua sendo o `WHATSAPP_MAX_QR` (padrão 8) e não é alterado pela sugestão.
+que a API aplica ao criar números continua sendo o `WHATSAPP_MAX_QR` (padrão 3; na VPS de 8 GB cabem 2 a 3, pois cada número mediu 1,9 GB) e não é alterado pela sugestão.
 
 ## Contêiner próprio para os números QR (`APP_ROLE`, desligado por padrão)
 

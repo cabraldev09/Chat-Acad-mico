@@ -1,5 +1,6 @@
 import { mecRulesOn } from "../helpers/Company";
 import { operationTopics } from "../services/CommercialServices/Template";
+import { docForThisInstallation } from "../services/CommercialServices/OperationText";
 import { Request, Response } from "express";
 import { asksCourseList, FOLDER_CAPTION } from "../services/CommercialServices/CourseFolder";
 import AiAgent from "../models/AiAgent";
@@ -43,6 +44,8 @@ import { approve, discard } from "../services/AiServices/Learning";
 import { respond } from "../services/AiServices/RunAiAgent";
 import { priceOf, tokensToday } from "../services/AiServices/Usage";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
+import { INSTRUCTIONS_MAX, normalizeOptions, toolTagsOf } from "../services/AiServices/AgentOptions";
+import Tag from "../models/Tag";
 import { DEFAULT_SLOTS } from "../services/AiServices/Tools";
 
 import { isUrlSafe, safeRequest } from "../helpers/SafeUrl";
@@ -51,6 +54,7 @@ import ChatFlow from "../models/ChatFlow";
 import ChatFlowRun from "../models/ChatFlowRun";
 import ChatFlowStat from "../models/ChatFlowStat";
 import { AGENT_TEMPLATES, convertAgent, templateSummary } from "../services/FlowServices/AgentTemplates";
+import { COMMERCIAL_TEMPLATE_KEY, LEGACY_COMMERCIAL_TEMPLATE_KEY } from "../services/CommercialServices/Template";
 import { generateAgent } from "../services/FlowServices/GenerateAgent";
 import { defaultProvider } from "../services/AiServices/Keys";
 import { ensurePipeline } from "../services/CommercialServices/Pipeline";
@@ -119,8 +123,13 @@ const crud = makeCrud(AiAgent, {
     }
     if (data.persona !== undefined) {
       if (!data.persona || typeof data.persona !== "object" || Array.isArray(data.persona)) throw new AppError("ERR_AI_PERSONA_INVALID");
-      data.persona = { ...data.persona, ...policyOf(data.persona) };
+      data.persona = { ...data.persona, ...policyOf(data.persona), ...normalizeOptions(data.persona) };
+      // the tags the agent may put: only tags that exist, with their current name (the model chooses among these names)
+      const wanted = toolTagsOf(data.persona).map(t => t.id);
+      const tags = wanted.length ? await Tag.findAll({ where: { id: wanted }, attributes: ["id", "name"] }) : [];
+      data.persona.toolTags = tags.map(t => ({ id: t.id, name: String(t.name).trim().slice(0, 60) })).filter(t => t.name);
     }
+    if (data.systemPrompt !== undefined && data.systemPrompt !== null && String(data.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
     if (data.slots !== undefined && data.slots !== null) {
       if (!Array.isArray(data.slots) || data.slots.length > 10) throw new AppError("ERR_AI_SLOTS_INVALID");
       const seen = new Set<string>();
@@ -285,10 +294,13 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const institutionId = await resolveAgentInstitutionId(req.body?.institutionId, (await defaultInstitution())?.id || null, async id =>
     Institution.findOne({ where: { id, active: true } as any, attributes: ["id"] })
   );
-  const found = AGENT_TEMPLATES.find(x => x.key === req.body?.template);
+  const asked = req.body?.template === LEGACY_COMMERCIAL_TEMPLATE_KEY ? COMMERCIAL_TEMPLATE_KEY : req.body?.template;
+  const found = AGENT_TEMPLATES.find(x => x.key === asked);
   if (!found) throw new AppError("ERR_NOT_FOUND", 404);
   // the passages of the current operation (rules of the MEC as it applies them, its polos, fees and calendar) only where they are on
-  const t = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
+  const kept = mecRulesOn() || !found.kb ? found : { ...found, kb: found.kb.filter(k => !operationTopics().has(k.topic)) };
+  // with the rules on in another installation, their texts carry no polo, state or brand of the current operation (QA-R07)
+  const t = kept.kb ? { ...kept, kb: kept.kb.map(docForThisInstallation) } : kept;
   // one name on the screen: the commercial agent is known inside the system by the name it introduces itself with
   const presented = String(req.body?.assistantName || "").trim().slice(0, 40);
   const name = String(req.body?.name || (presented ? `${t.name} – ${presented}` : t.name)).trim().slice(0, 80) || t.name;
@@ -509,6 +521,7 @@ export const saveDraft = async (req: Request, res: Response): Promise<Response> 
   DRAFT_KEYS.forEach(k => { if (req.body && req.body[k] !== undefined) draft[k] = req.body[k]; });
   if (draft.persona && typeof draft.persona === "object") { draft.persona = { ...draft.persona }; delete draft.persona.draft; }
   if (JSON.stringify(draft).length > 200000) throw new AppError("ERR_AI_PERSONA_INVALID");
+  if (draft.systemPrompt !== undefined && draft.systemPrompt !== null && String(draft.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
   const persona = { ...((agent.persona as any) || {}), draft: { ...draft, savedAt: new Date().toISOString(), savedBy: Number(req.user.id) || null } };
   await agent.update({ persona } as any);
   return res.json({ draft: persona.draft });
@@ -526,7 +539,7 @@ export const withDraft = (agent: AiAgent): AiAgent => {
   if (!draft) return agent;
   const patch: Record<string, any> = {};
   DRAFT_KEYS.forEach(k => { if (draft[k] !== undefined) patch[k] = draft[k]; });
-  if (patch.persona) patch.persona = { ...patch.persona, ...policyOf(patch.persona) };
+  if (patch.persona) patch.persona = { ...patch.persona, ...policyOf(patch.persona), ...normalizeOptions(patch.persona) };
   agent.set(patch as any);
   return agent;
 };

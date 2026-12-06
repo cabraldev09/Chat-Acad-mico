@@ -2,6 +2,7 @@ import React, { Suspense, useContext, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
+import { isPublicHost } from "../pages/Site/config";
 
 import LoggedInLayout from "../layout";
 import Login from "../pages/Login/";
@@ -19,6 +20,15 @@ import { lazyPage as lazy, prefetchPages } from "../utils/lazyPage";
 import PageLoading from "../components/PageLoading";
 import Route from "./Route";
 
+import toSettings from "./toSettings";
+
+const ToUsers = toSettings("usuarios");
+const ToPolos = toSettings("polos");
+const ToQueues = toSettings("filas");
+const ToTags = toSettings("etiquetas");
+const ToIntegrations = toSettings("integracoes");
+const ToCrmLists = toSettings("etapas");
+
 // every page is its own file: the first screen downloads only what it shows
 const Grades = lazy(() => import("../pages/Grades"));
 const CurricularAnalysis = lazy(() => import("../pages/CurricularAnalysis"));
@@ -31,25 +41,23 @@ const PortalActivate = lazy(() => import("../pages/Portal").then((m) => ({ defau
 const NotFound = lazy(() => import("../pages/NotFound/"));
 const Tickets = lazy(() => import("../pages/Tickets/"));
 const Setup = lazy(() => import("../pages/Setup"));
+const GettingStarted = lazy(() => import("../pages/GettingStarted"));
 const Connections = lazy(() => import("../pages/Connections/"));
-const Polos = lazy(() => import("../pages/Polos"));
 const Onboarding = lazy(() => import("../pages/Onboarding"));
 const Tutoria = lazy(() => import("../pages/Tutoria"));
-const Users = lazy(() => import("../pages/Users"));
 const Contacts = lazy(() => import("../pages/Contacts/"));
 const QuickAnswers = lazy(() => import("../pages/QuickAnswers/"));
-const Queues = lazy(() => import("../pages/Queues/"));
-const Tags = lazy(() => import("../pages/Tags/"));
 const Schedules = lazy(() => import("../pages/Schedules/"));
 const Campaigns = lazy(() => import("../pages/Campaigns/"));
 const Chatbot = lazy(() => import("../pages/Chatbot/"));
 const FlowBuilder = lazy(() => import("../pages/Chatbot/FlowBuilder"));
 const AiAgents = lazy(() => import("../pages/AiAgents/"));
 const AiAgentCentral = lazy(() => import("../pages/AiAgents/Central"));
-const Webhooks = lazy(() => import("../pages/Webhooks/"));
+const AiAgentStudio = lazy(() => import("../pages/AiAgents/AgentStudio"));
 const Reports = lazy(() => import("../pages/Reports/"));
 const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
+const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
@@ -68,7 +76,6 @@ const Retention = lazy(() => import("../pages/Retention"));
 const CoursePage = lazy(() => import("../pages/CoursePage"));
 const Aproveitamento = lazy(() => import("../pages/Aproveitamento"));
 const SettingsHub = lazy(() => import("../pages/SettingsHub"));
-const CrmSettings = lazy(() => import("../pages/CRM/Settings"));
 const Affiliates = lazy(() => import("../pages/Affiliates"));
 const AffiliatePortal = lazy(() => import("../pages/AffiliatePortal"));
 // Switch only looks at direct <Route> children, so the Suspense lives inside the page component
@@ -91,11 +98,13 @@ const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
 const AproveitamentoRoute = inPage(Aproveitamento);
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
+import { isSiteHost } from "../pages/Site/config";
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
 const SitePrivacyLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Privacy })));
 const SiteTermsLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Terms })));
 const SiteDeletionLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.DataDeletion })));
 const SiteLanding = inPage(SiteLandingLazy);
+const onSiteHost = () => typeof window !== "undefined" && isSiteHost(window.location.hostname);
 const SitePrivacy = inPage(SitePrivacyLazy);
 const SiteTerms = inPage(SiteTermsLazy);
 const SiteDeletion = inPage(SiteDeletionLazy);
@@ -140,12 +149,15 @@ const Routes = () => {
       <AuthProvider>
         <ThemeProvider>
           <Switch>
+            {/* on the public address (ingressa.site) the home is the public site; the system lives on app.ingressa.site */}
+            {isPublicHost() ? <Route exact path="/" component={SiteLanding} publicPage /> : null}
             <Route exact path="/login" component={Login} />
             <Route exact path="/esqueci-a-senha" component={ForgotPassword} publicPage />
             <Route exact path="/redefinir-senha/:token" component={ResetPassword} publicPage />
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
+            {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
             <Route exact path="/termos" component={SiteTerms} publicPage />
@@ -163,11 +175,12 @@ const Routes = () => {
                 {/* the conversations are the home of the system */}
                 <Route exact path="/" component={Home} isPrivate />
                 <Route exact path="/implantacao" component={Setup} isPrivate systemAdminOnly />
+                <Route exact path="/comece-aqui" component={GettingStarted} isPrivate managerOnly />
                 <Route exact path="/tickets/:ticketId?" component={Tickets} isPrivate />
                 <Route exact path="/connections" component={Connections} isPrivate />
                 <Route exact path="/contacts" component={Contacts} isPrivate />
-                <Route exact path="/users" component={Users} isPrivate managerOnly />
-                <Route exact path="/polos" component={Polos} isPrivate managerOnly />
+                <Route exact path="/users" component={ToUsers} isPrivate managerOnly />
+                <Route exact path="/polos" component={ToPolos} isPrivate managerOnly />
                 {/* the area answers 404 when off and 403 to who does not read it (the approver may not be a manager) */}
                 <Route exact path="/boletos" component={Billets} isPrivate />
                 <Route exact path="/ambientacao" component={Onboarding} isPrivate />
@@ -175,26 +188,28 @@ const Routes = () => {
                 <Route exact path="/quickAnswers" component={QuickAnswers} isPrivate />
                 {/* the general settings moved into Configurações */}
                 <Route exact path="/Settings" component={() => <Redirect to="/configuracoes?secao=geral" />} isPrivate adminOnly />
-                <Route exact path="/Queues" component={Queues} isPrivate managerOnly />
-                <Route exact path="/tags" component={Tags} isPrivate managerOnly />
+                <Route exact path="/Queues" component={ToQueues} isPrivate managerOnly />
+                <Route exact path="/tags" component={ToTags} isPrivate managerOnly />
                 <Route exact path="/schedules" component={Schedules} isPrivate />
                 <Route exact path="/campaigns" component={Campaigns} isPrivate campaignsOnly />
                 <Route exact path="/chatbot" component={Chatbot} isPrivate managerOnly />
                 <Route exact path="/chatbot/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/blocos/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/:id/central" component={AiAgentCentral} isPrivate managerOnly />
+                <Route exact path="/ai-agents/:id/editar" component={AiAgentStudio} isPrivate managerOnly />
                 {/* the old address of the improvement board: inside the layout every Route renders on its own, so the redirect needs its own path */}
                 <Route exact path="/ai-agents/:id/melhorar" component={({ match }) => <Redirect to={`/ai-agents/${match.params.id}/central?secao=ensinar`} />} isPrivate managerOnly />
                 {/* the old chatbot menu left the screens (the flows replaced it): the old address goes to the flows */}
                 <Route exact path="/chatbot-antigo" component={() => <Redirect to="/chatbot" />} isPrivate managerOnly />
                 <Route exact path="/ai-agents" component={AiAgents} isPrivate managerOnly />
-                <Route exact path="/integrations" component={Webhooks} isPrivate systemAdminOnly />
+                <Route exact path="/integrations" component={ToIntegrations} isPrivate systemAdminOnly />
                 <Route exact path="/reports" component={Reports} isPrivate />
                 {/* "Equipe agora" is now part of Estatísticas (Visão geral, Consultores, Polos e metas): old links still arrive */}
                 <Route exact path="/gestao-comercial" component={() => <Redirect to="/estatisticas" />} isPrivate />
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
+                <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />
                 <Route exact path="/crm/matriculas" component={Enrollments} isPrivate managerOnly />
                 <Route exact path="/crm" component={CrmBoard} isPrivate />
@@ -217,7 +232,7 @@ const Routes = () => {
                 <Route exact path="/analise-curricular/:id?" component={CurricularAnalysis} isPrivate />
                 <Route exact path="/analise-academica/:id?" component={AcademicAnalysis} isPrivate academicOnly />
                 <Route exact path="/alunos" component={Students} isPrivate academicOnly />
-                <Route exact path="/crm/config" component={CrmSettings} isPrivate managerOnly />
+                <Route exact path="/crm/config" component={ToCrmLists} isPrivate managerOnly />
                 {/* any other address: a page that says so (before, an empty screen) */}
                 <Route component={NotFound} isPrivate />
                 </Switch>

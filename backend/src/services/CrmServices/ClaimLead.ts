@@ -3,7 +3,7 @@ import { Op, Transaction } from "sequelize";
 import sequelize from "../../database";
 import AppError from "../../errors/AppError";
 import { afterCommit } from "../../helpers/TransactionContext";
-import { leadClaimed } from "./QueueNotices";
+import { leadClaimed, resolveQueueNotice } from "./QueueNotices";
 import { firstNameOf, isQueueLead, queueLeadWhere } from "../../helpers/LeadQueue";
 import Lead from "../../models/Lead";
 import Ticket from "../../models/Ticket";
@@ -60,7 +60,8 @@ const claimWork = async (leadId: number, userId: number, transaction: Transactio
 
   await addActivity(leadId, userId, "assumed", "Lead assumido da fila comum.");
   const lead = (await Lead.findByPk(leadId, { transaction })) as Lead;
-afterCommit(() => leadClaimed(leadId, userId));
+  await resolveQueueNotice(leadId, transaction);
+  afterCommit(() => leadClaimed(leadId, userId));
   return { lead, changed: true, ticketIds };
 };
 

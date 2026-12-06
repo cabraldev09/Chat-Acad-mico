@@ -20,6 +20,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { BONUS_STATUS, PIX_TYPES, brl, day, fetchAllUsers, initials, useStyles } from "./shared";
 import { matchesSearch } from "../../utils/search";
+import BrandLoader from "../../components/BrandLoader";
 
 const copy = async (text, msg) => {
   try { await navigator.clipboard.writeText(text); toast.success(msg); } catch (e) { toast.error("Não foi possível copiar."); }
@@ -279,7 +280,7 @@ const AffiliateDrawer = ({ id, canOwner, isAdmin, canDelete, users, polos, cours
             Os leads continuam no CRM, mas deixam de ser creditados a ele. Prefere só pausar? Edite o afiliado e desligue “Ativo”.
           </ConfirmationModal>
         </>
-      ) : <div className={classes.empty}>Carregando...</div>}
+      ) : <BrandLoader size={28} />}
     </Drawer>
   );
 };

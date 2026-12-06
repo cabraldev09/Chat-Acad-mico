@@ -63,7 +63,15 @@ export const context = async (req: Request, res: Response): Promise<Response> =>
   const ticket = await Ticket.findByPk(req.params.ticketId, { attributes: ["id", "contactId"] });
   if (!ticket) throw new AppError("ERR_NO_TICKET_FOUND", 404);
   const lead = ticket.contactId ? await Lead.findOne({ where: { contactId: ticket.contactId }, attributes: ["id"], order: [["id", "DESC"]] }) : null;
-  return res.json({ leadId: lead ? lead.id : null });
+  // the open tasks of this lead ("Próxima tarefa" over the conversation): only when the person may act on the lead, and only the tasks
+  // the person may touch (TaskRules.canTouchTask), at most 3
+  let tasks: any[] = [];
+  if (lead) {
+    const { assertLead } = await import("../middleware/scope");
+    const { touchableOpenTasks } = await import("../services/CrmServices/TaskRules");
+    if (await assertLead(req, lead.id).then(() => true, () => false)) tasks = await touchableOpenTasks(req, lead.id);
+  }
+  return res.json({ leadId: lead ? lead.id : null, tasks });
 };
 
 export const mentionable = async (req: Request, res: Response): Promise<Response> =>

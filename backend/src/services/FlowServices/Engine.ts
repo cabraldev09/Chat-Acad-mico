@@ -20,7 +20,8 @@ export interface Effects {
   transfer(node: FlowNode, vars: Record<string, any>): Promise<void>;
   handToAi(node: FlowNode): Promise<void>;
   close(): Promise<void>;
-  webhook(url: string, vars: Record<string, any>): Promise<boolean>;
+  // the block "API": the request is already rendered (body undefined = the default body with what the person answered)
+  webhook(req: ApiRequest, vars: Record<string, any>): Promise<ApiResponse>;
   // first name and full name of the person, for {{primeiro_nome}} and {{nome}}
   who(): { name: string; first: string };
   // the active polos the person can choose from, and the choice (lead polo + the sales queue of that polo); returns its name
@@ -34,6 +35,18 @@ export interface Effects {
   startFlow(flowId: number): Promise<boolean>;
   // the block "Estado comercial": a step of the commercial journey (find the lead, a column of the CRM, a task, the handoff brief...)
   commercial(node: FlowNode, vars: Record<string, any>): Promise<void>;
+}
+
+export interface ApiRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: any;
+}
+export interface ApiResponse {
+  ok: boolean;
+  status: number;
+  data?: any;
 }
 
 export interface StageTurnArgs {
@@ -192,26 +205,135 @@ const invalidText: Record<string, string> = {
   text: "Não consegui entender. Pode escrever de novo?"
 };
 
-const ruleHolds = async (rule: any, vars: Record<string, any>, fx: Effects): Promise<boolean> => {
-  for (const c of rule.all || []) {
-    const field = String(c.field || "");
-    // eslint-disable-next-line no-await-in-loop
-    const left = normalize(field.startsWith("var:") ? String(vars[field.slice(4)] ?? "") : await fx.readField(field));
-    const right = normalize(String(c.value ?? ""));
-    let ok = false;
-    switch (c.op) {
-      case "eq": ok = left === right; break;
-      case "neq": ok = left !== right; break;
-      case "contains": ok = left.includes(right); break;
-      case "notcontains": ok = !left.includes(right); break;
-      case "in": ok = String(c.value ?? "").split(",").map(v => normalize(v)).filter(Boolean).includes(left); break;
-      case "empty": ok = left === ""; break;
-      case "notempty": ok = left !== ""; break;
-      default: ok = false;
+const number = (s: string): number => Number(String(s).replace(/\./g, "").replace(",", ".").replace(/[^0-9.-]/g, ""));
+
+const conditionHolds = async (c: any, vars: Record<string, any>, fx: Effects): Promise<boolean> => {
+  const field = String(c.field || "");
+  const left = normalize(field.startsWith("var:") ? String(vars[field.slice(4)] ?? "") : await fx.readField(field));
+  const right = normalize(String(c.value ?? ""));
+  switch (c.op) {
+    case "eq": return left === right;
+    case "neq": return left !== right;
+    case "contains": return left.includes(right);
+    case "notcontains": return !left.includes(right);
+    case "starts": return right !== "" && left.startsWith(right);
+    case "in": return String(c.value ?? "").split(",").map(v => normalize(v)).filter(Boolean).includes(left);
+    case "empty": return left === "";
+    case "notempty": return left !== "";
+    case "gt": case "lt": {
+      const a = number(left);
+      const b = number(right);
+      if (left === "" || right === "" || Number.isNaN(a) || Number.isNaN(b)) return false;
+      return c.op === "gt" ? a > b : a < b;
     }
-    if (!ok) return false;
+    default: return false;
   }
-  return (rule.all || []).length > 0;
+};
+
+// a rule holds when all of its conditions hold ("all", the default) or when any one of them does ("any")
+export const ruleHolds = async (rule: any, vars: Record<string, any>, fx: Effects): Promise<boolean> => {
+  const conditions = rule.all || [];
+  if (!conditions.length) return false;
+  const any = rule.match === "any";
+  for (const c of conditions) {
+    // eslint-disable-next-line no-await-in-loop
+    const ok = await conditionHolds(c, vars, fx);
+    if (any && ok) return true;
+    if (!any && !ok) return false;
+  }
+  return !any;
+};
+
+// The fields of the lead a template can show ({{lead.course}}, {{lead.city}}...), read once before the text is built.
+const leadFieldsIn = async (texts: string[], fx: Effects): Promise<Record<string, string>> => {
+  const keys = new Set<string>();
+  texts.forEach(t => String(t || "").replace(/\{\{\s*(lead\.\w+)\s*\}\}/g, (_m, k: string) => { keys.add(k); return ""; }));
+  const out: Record<string, string> = {};
+  for (const k of keys) out[k] = await fx.readField(k); // eslint-disable-line no-await-in-loop
+  return out;
+};
+
+// {{nome}}, {{primeiro_nome}}, {{lead.x}} and the answers ({{curso}}, {{var:curso}}), each value made safe for where it goes
+const fill = (text: string, vars: Record<string, any>, who: { name: string; first: string }, lead: Record<string, string>, escape: (v: string) => string): string =>
+  String(text || "").replace(/\{\{\s*([\w.:]+)\s*\}\}/g, (_m, raw: string) => {
+    const key = raw.replace(/^(vars\.|var:)/, "");
+    let v: any;
+    if (key === "nome") v = who.name;
+    else if (key === "primeiro_nome") v = who.first;
+    else if (key.startsWith("lead.")) v = lead[key];
+    else v = vars[key];
+    return escape(v === undefined || v === null ? "" : String(v));
+  });
+
+const jsonString = (v: string): string => JSON.stringify(v).slice(1, -1);
+const MAX_HEADERS = 10;
+const BLOCKED_HEADERS = ["host", "content-length", "transfer-encoding", "connection", "cookie", "proxy-authorization"];
+export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+// the request of the block "API", built from what the person answered (the values are encoded: a name with quotes or "&" does not break it)
+export const buildApiRequest = async (d: any, vars: Record<string, any>, fx: Effects): Promise<ApiRequest | null> => {
+  const who = fx.who();
+  const method = API_METHODS.includes(String(d.method || "").toUpperCase()) ? String(d.method).toUpperCase() : "POST";
+  const bodyText = String(d.body || "").trim();
+  const lead = await leadFieldsIn([d.url, bodyText], fx);
+  const url = fill(String(d.url || "").trim(), vars, who, lead, encodeURIComponent);
+  const headers: Record<string, string> = {};
+  (Array.isArray(d.headers) ? d.headers : []).slice(0, MAX_HEADERS).forEach((h: any) => {
+    const name = String(h?.name || "").replace(/[^A-Za-z0-9-]/g, "").slice(0, 60);
+    const value = String(h?.value ?? "").replace(/[\r\n]/g, "").slice(0, 500);
+    if (name && value && !BLOCKED_HEADERS.includes(name.toLowerCase())) headers[name] = value;
+  });
+  if (!bodyText || method === "GET" || method === "DELETE") return { url, method, headers };
+  try {
+    return { url, method, headers, body: JSON.parse(fill(bodyText, vars, who, lead, jsonString)) };
+  } catch (e) {
+    return null;
+  }
+};
+
+// a value inside the answer: "status", "dados.situacao", "itens.0.nome"
+export const pickPath = (data: any, path: string): any => {
+  let cur = data;
+  for (const part of String(path || "").split(".").map(p => p.trim()).filter(Boolean)) {
+    if (cur === null || cur === undefined || typeof cur !== "object") return undefined;
+    cur = Array.isArray(cur) && /^\d+$/.test(part) ? cur[Number(part)] : cur[part];
+  }
+  return cur;
+};
+
+const asText = (v: any): string => (v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v)).slice(0, 500);
+
+// a variable of the flow; the answers that are fields of the lead are saved on it too (as the block "Pergunta" does)
+const keep = async (key: string, value: string, vars: Record<string, any>, fx: Effects): Promise<void> => {
+  vars[key] = value;
+  if (value !== "") await fx.saveField(key, value);
+};
+
+export const fieldKey = (raw: unknown): string => String(raw || "").replace(/^var:/, "").trim().replace(/[^\w]/g, "").slice(0, 40);
+
+// the block "Atualizar campo": set, clear, add (numbers) and append (text), in order
+export const applyFieldOps = async (ops: any[], vars: Record<string, any>, fx: Effects): Promise<void> => {
+  const who = fx.who();
+  for (const op of Array.isArray(ops) ? ops : []) {
+    const key = fieldKey(op?.field);
+    if (!key || key.startsWith("__")) continue; // eslint-disable-line no-continue
+    // eslint-disable-next-line no-await-in-loop
+    const lead = await leadFieldsIn([op.value], fx);
+    const value = fill(String(op.value ?? ""), vars, who, lead, v => v).slice(0, 500);
+    const before = String(vars[key] ?? "");
+    switch (op.action) {
+      case "clear": vars[key] = ""; break;
+      case "add": {
+        const total = (Number(before.replace(",", ".")) || 0) + (Number(value.replace(",", ".")) || 0);
+        vars[key] = String(Math.round(total * 100) / 100);
+        break;
+      }
+      // eslint-disable-next-line no-await-in-loop
+      case "append": await keep(key, before ? `${before} ${value}`.trim() : value, vars, fx); break;
+      // eslint-disable-next-line no-await-in-loop
+      default: await keep(key, value, vars, fx);
+    }
+  }
 };
 
 const turnsKey = (nodeId: string): string => `__turns_${nodeId}`;
@@ -391,10 +513,25 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         return done("handoff");
       case "webhook": {
         // eslint-disable-next-line no-await-in-loop
-        const ok = await fx.webhook(String(d.url || ""), state.vars);
-        current = ok ? go() : go("error") || go();
+        const req = await buildApiRequest(d, state.vars, fx);
+        // eslint-disable-next-line no-await-in-loop
+        const res: ApiResponse = req ? await fx.webhook(req, state.vars) : { ok: false, status: 0 };
+        state.vars.api_status = String(res.status || 0);
+        if (res.ok) {
+          for (const m of Array.isArray(d.map) ? d.map : []) {
+            const key = fieldKey(m?.field);
+            // eslint-disable-next-line no-await-in-loop
+            if (key && !key.startsWith("__") && String(m?.path || "").trim()) await keep(key, asText(pickPath(res.data, m.path)), state.vars, fx);
+          }
+        }
+        current = res.ok ? go() : go("error") || go();
         break;
       }
+      case "setfield":
+        // eslint-disable-next-line no-await-in-loop
+        await applyFieldOps(d.ops, state.vars, fx);
+        current = go();
+        break;
       case "random": {
         const branches = d.branches || [];
         const total = branches.reduce((t: number, b: any) => t + (Number(b.weight) || 1), 0) || 1;

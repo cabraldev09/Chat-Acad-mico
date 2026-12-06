@@ -1,0 +1,16 @@
+.br-rings { display: block; overflow: visible; }
+.br-orbit { transform-origin: 50px 50px; animation: br-turn linear infinite; }
+@keyframes br-turn { to { transform: rotate(360deg); } }
+.br-track { fill: none; stroke-width: .5; }
+.br-arc { fill: none; stroke-width: 1.6; stroke-linecap: round; }
+/* navy surfaces: thin white tracks, arcs and points in the light blue of the brand */
+.br-dark .br-track { stroke: rgba(255, 255, 255, .16); }
+.br-dark .br-arc { stroke: #7cc4ff; }
+.br-dark .br-dot { fill: #ffffff; }
+.br-dark .br-core { fill: rgba(255, 255, 255, .92); filter: drop-shadow(0 0 6px rgba(124, 196, 255, .9)); }
+/* white surfaces: the company color */
+.br-light .br-track { stroke: var(--company-brand, #0B4279); stroke-opacity: .14; }
+.br-light .br-arc { stroke: var(--company-brand, #0B4279); }
+.br-light .br-dot { fill: #0693e3; }
+.br-light .br-core { fill: var(--company-brand, #0B4279); }
+@media (prefers-reduced-motion: reduce) { .br-orbit { animation: none; } }

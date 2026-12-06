@@ -13,6 +13,7 @@ import LeadCommercial from "../models/LeadCommercial";
 import CopilotProgress from "../models/CopilotProgress";
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
+import { styleExamplesOf, styleGuide } from "../services/CopilotServices/StyleExamples";
 import { policyFor } from "../services/CopilotServices/Policy";
 import { configOf, saveConfig, quotaOf, quotaExceeded, quotaNote, suggestionAgent, reserveSuggestion } from "../services/CopilotServices/Settings";
 import { copilotOf } from "../services/CommercialServices/Process";
@@ -44,7 +45,8 @@ export const updateSettings = async (req: Request, res: Response) => {
   return res.json(config);
 };
 const ticketOf = async (req: Request): Promise<Ticket> => {
-  const ticket = await Ticket.findByPk(req.params.ticketId);
+  // with the contact: the client's name is swapped for [cliente] in the history that goes to the AI (loadHistory reads ticket.contact)
+  const ticket = await Ticket.findByPk(req.params.ticketId, { include: [{ model: Contact, as: "contact", attributes: ["id", "name"], required: false }] });
   if (!ticket) throw new AppError("ERR_NO_TICKET_FOUND", 404);
   return ticket;
 };
@@ -170,7 +172,9 @@ const suggestNow = async (req: Request, res: Response) => {
     return maskPii(withoutName).replace(/Nome:\s*[^\n]*/gi, "Nome: já informado");
   };
   const story = brief ? `Resumo do histórico do cliente: ${anonymize(brief.resumo)}${brief.pendencias?.length ? `\nPendências: ${brief.pendencias.map(anonymize).join("; ")}` : ""}` : "";
-  const summary = [state ? anonymize(briefOf(state)) : "", story, guide, mode ? `Variação pedida pelo consultor: ${MODES[mode]}` : ""].filter(Boolean).join("\n\n");
+  // the way this consultant writes (his own earlier messages, masked), only when the manager keeps it on
+  const style = config.learnStyle ? styleGuide(await styleExamplesOf(Number(req.user.id)).catch(() => [])) : "";
+  const summary = [state ? anonymize(briefOf(state)) : "", story, style, guide, mode ? `Variação pedida pelo consultor: ${MODES[mode]}` : ""].filter(Boolean).join("\n\n");
   const contextKey = createHash("sha256").update(JSON.stringify({ messageId: last.id, body: last.body, summary, mode, progress: step.steps.map(s => [s.key, s.done]) })).digest("hex");
   const { request, cached } = await reserveSuggestion(config, ticket, Number(req.user.id), contextKey, { kind: "suggestion", mode });
   const sourcesOf = (r: CopilotRequest) => { try { return JSON.parse(r.sources || "[]"); } catch { return []; } };

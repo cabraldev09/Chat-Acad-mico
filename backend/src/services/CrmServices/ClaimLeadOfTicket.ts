@@ -1,7 +1,7 @@
 import { Transaction } from "sequelize";
 
 import { afterCommit } from "../../helpers/TransactionContext";
-import { leadClaimed } from "./QueueNotices";
+import { leadClaimed, resolveQueueNotice } from "./QueueNotices";
 import { isQueueLead, isQueueMode, queueLeadWhere } from "../../helpers/LeadQueue";
 import { roleOf } from "../../helpers/Roles";
 import Lead from "../../models/Lead";
@@ -24,7 +24,8 @@ const claimLeadOfTicket = async (contactId: number, userId: number, transaction:
   const [affected] = await Lead.update({ ownerId: userId } as any, { where: { id: lead.id, ...queueLeadWhere() }, transaction });
   if (!affected) return false;
   await LeadActivity.create({ leadId: lead.id, userId, type: "assumed", body: "Lead assumido da fila comum.", meta: null } as any, { transaction });
-afterCommit(() => leadClaimed(lead.id, userId));
+  await resolveQueueNotice(lead.id, transaction);
+  afterCommit(() => leadClaimed(lead.id, userId));
   return true;
 };
 
