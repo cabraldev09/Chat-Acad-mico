@@ -156,8 +156,8 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
   - **Baixar o prazo** apaga de uma vez, na rodada seguinte, os PDFs que já passaram do novo prazo; a tela avisa e pede confirmação.
   - O PDF pela conversa (`/messages/:id/billet-pdf`) segue também o polo do boleto para a coordenação (B-4): boleto de outro polo → 404.
 - O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
-  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
-  403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
+  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf`, e só para o administrador e a coordenação do polo do boleto
+  (ESP-024 D.2, S-4: consultor, acadêmico, relacionamento e tutor recebem 403, mesmo na conversa que eles têm; o texto da mensagem continua). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
 - O eco **falha fechado**: se a conferência dá erro, ou se chega um arquivo que não é reconhecido enquanto um boleto sai pelo número, o
   arquivo não é guardado e nenhum webhook sai. Ao marcar a mensagem como boleto, um arquivo público que exista é apagado e o
   `mediaUrl` é zerado; o link assinado nunca é gerado para mensagem com `financeBilletId`.
@@ -233,3 +233,10 @@ Pontos de atenção:
 - Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,
   com o provedor de teste do WhatsApp e o relógio da fila acelerado por `BILLETS_QR_SECOND_MS`, só com `NODE_ENV=test`). Os dois rodam no
   CI, no job `api-ponta-a-ponta (boletos dos alunos)`.
+
+## Guardas de taxa e de consultor (ESP-024 D.1 e D.2)
+
+- **Taxa:** os 7,82% (`PLATFORM_FEE_PCT`) valem só sobre a taxa de matrícula paga pela Efí do CRM. O boleto do SIAA não tem taxa, divisão,
+  repasse nem comissão: nenhum campo, tabela ou rota. O teste `billets-guards.test.ts` e o `billets-e2e.js` conferem o código, as migrações e o banco.
+- **Consultor:** 403 em toda rota de boleto (`/billets/*`, `/billet-settings*`, inclusive `/billets/mine`, que é do tutor) e no PDF da conversa.
+  Toda rota da área tem um guarda de papel depois do login (o teste lê o roteador e falha se uma rota ficar só com o login).

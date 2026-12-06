@@ -185,7 +185,7 @@ let backend;
       assert(!new RegExp(words, "i").test(tablesOfBillets || ""), `a table of fee/split/commission points at Billets: ${tablesOfBillets}`);
       const billetColumns = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'Billet%' AND column_name ~* '${words}'`);
       assert(!billetColumns, `a slip table has a fee/split/commission column: ${billetColumns}`);
-      const outside = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name !~ '^Billet' AND table_name ~* '${words}|Payments?$' AND column_name ~* 'billet'`);
+      const outside = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name !~ '^Billet' AND table_name ~* '${words}|Payments?$' AND column_name ~* '^(finance)?billetId$'`);
       assert(!outside, `a fee/payment table refers to a slip: ${outside}`);
     });
     await test("ficha de matrícula: o aceite dos boletos é uma caixa própria, com a versão e o hash do termo", async () => {

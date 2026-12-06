@@ -441,8 +441,10 @@ export const mine = async (req: Request, res: Response): Promise<Response> => re
 // (V+7: "PDF removido"); never a signed link, never cached
 export const messagePdf = async (req: Request, res: Response): Promise<void> => {
   if (!(await Settings.billetsOn())) throw new AppError("ERR_NOT_FOUND", 404);
-  // the tutor (C-04) and the consultant (ESP-024 D.2: no slip of the SIAA, not even in a conversation they own) never open it
-  if (["tutor", "consultor"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
+  // ESP-024 D.2 (S-4): only the administrator and the coordination of the polo of the slip open the PDF in a conversation. The consultant, the
+  // academic ("academico" is read as "tutor"), the relationship role and the tutor (C-04; the tutor will open only by its own route) get 403,
+  // also in a conversation they own or can read. The role is checked before the message is looked up.
+  if (!["admin", "coordenacao"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
   const message = await Message.findByPk(String(req.params.messageId), { attributes: ["id", "financeBilletId"] });
   if (!message || !message.financeBilletId) throw new AppError("ERR_NOT_FOUND", 404);
   const b = await Billet.findByPk(message.financeBilletId);

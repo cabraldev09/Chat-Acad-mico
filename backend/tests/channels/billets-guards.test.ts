@@ -34,11 +34,13 @@ describe("D.2: o consultor não recebe boleto do SIAA", () => {
     expect(mine.chain).toContain("billetTutor");
     expect(mine.chain).not.toContain("billetReader");
   });
-  it("o PDF pela conversa dá 403 ao consultor e ao tutor, antes de procurar a mensagem", () => {
+  it("o PDF pela conversa só abre para o administrador e a coordenação (do polo): consultor, acadêmico, relacionamento e tutor têm 403 antes de procurar a mensagem", () => {
     const body = read("src/controllers/BilletController.ts");
     const fn = body.slice(body.indexOf("export const messagePdf"));
-    expect(fn.slice(0, 700)).toMatch(/\["tutor", "consultor"\]\.includes\(roleOf\(req\.user as any\)\)\) throw new AppError\("ERR_NO_PERMISSION", 403\)/);
+    expect(fn.slice(0, 1200)).toMatch(/!\["admin", "coordenacao"\]\.includes\(roleOf\(req\.user as any\)\)\) throw new AppError\("ERR_NO_PERMISSION", 403\)/);
     expect(fn.indexOf("ERR_NO_PERMISSION")).toBeLessThan(fn.indexOf("Message.findByPk"));
+    // the coordination reads only the slips of its polos (B-4)
+    expect(fn).toMatch(/roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\)/);
   });
   it("a API v1 não tem rota de boleto", () => {
     const hits = walk(path.join(ROOT, "src/routes")).filter(f => /ApiV1|apiV1|api-v1/i.test(f)).filter(f => /billet/i.test(read(path.relative(ROOT, f))));
