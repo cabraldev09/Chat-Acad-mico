@@ -81,6 +81,9 @@ jobs:
       - name: Avisos somem sozinhos
         working-directory: frontend
         run: node scripts/check-toast-timer.js
+      - name: Sem cor solta nova fora do tema (#hex)
+        working-directory: frontend
+        run: node scripts/check-hex-colors.js
       - name: Frontend sem variáveis inexistentes (evita tela branca)
         working-directory: frontend
         run: >
