@@ -1819,7 +1819,7 @@ const postMeta = (id, payload, secret, badSig) => {
       // relationship roles get 403 (before any word about the lead, not the "confirm" question), even as the owner of the lead; nothing changes
       {
         const openStageN1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
-        const snapshot = () => sql(`SELECT CONCAT(IF(enrolledAt IS NULL, 0, 1), '|', onboardingStatus, '|', COALESCE(onboardingTutorId, 0), '|', (SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL), '|', (SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId})) FROM Leads WHERE id=${leadId}`);
+        const snapshot = () => sql(`SELECT CONCAT(CASE WHEN enrolledAt IS NULL THEN 0 ELSE 1 END, '|', onboardingStatus, '|', COALESCE(onboardingTutorId, 0), '|', (SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL), '|', (SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId})) FROM Leads WHERE id=${leadId}`);
         const academicN1 = (await http.post("/users", { name: "Acadêmica N1", email: "n1-academico@x.com", password: "senha123", role: "academico" }, auth())).data;
         const relationN1 = (await http.post("/users", { name: "Relacionamento N1", email: "n1-relacionamento@x.com", password: "senha123", role: "relacionamento" }, auth())).data;
         const tokenOf = async email => (await http.post("/auth/login", { email, password: "senha123" })).data.token;
