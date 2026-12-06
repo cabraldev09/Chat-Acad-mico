@@ -4,7 +4,7 @@ import { AuthContext } from "../context/Auth/AuthContext";
 import { useCompany } from "../context/Company/CompanyContext";
 
 // As telas novas (ESP-025) nascem atrás de uma chave por empresa, desligada por padrão: ui_v2_<tela>. Desligar a chave é a volta atrás,
-// na hora e sem publicar nada. A tela antiga continua no lugar e aparece idêntica com a chave desligada.
+// sem publicar nada (vale ao recarregar a tela e em até cerca de 1 minuto: a rota pública tem cache de 60 s e a empresa fica no navegador). A tela antiga continua no lugar e aparece idêntica com a chave desligada.
 //
 // De onde vem a chave: `company.uiV2` (a resposta pública da empresa, GET /company/public, só com booleanos):
 //   { all: false, menu: false, caixa: false }       `all` liga todas as telas novas de uma vez

@@ -1,7 +1,7 @@
 # Telas novas (ESP-025): base visual e chave por tela
 
 As telas remodeladas nascem **atrás de uma chave por empresa**, desligada por padrão. A tela de sempre continua no lugar e aparece idêntica com a
-chave desligada. **Voltar atrás = desligar a chave** (sem publicar nada). Identidade visual própria (Catalina, Cerulean, Gorse); nada é copiado
+chave desligada. **Voltar atrás = desligar a chave** (sem publicar nada; vale depois de recarregar a tela e em até cerca de 1 minuto, veja "Quando a mudança chega"). Identidade visual própria (Catalina, Cerulean, Gorse); nada é copiado
 de outro produto.
 
 ## As chaves
@@ -17,7 +17,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
 - **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, caixa }` em booleanos (nenhum outro dado de configuração).
-  Essa resposta pode ficar até 1 minuto em cache: depois de ligar ou desligar, a mudança chega em cerca de 1 minuto, ao recarregar a página.
+  Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
 - **Sem migração:** a primeira gravação cria a linha.
@@ -27,6 +27,9 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 A pré-visualização vale por cima da chave da empresa. Os outros perfis a ignoram.
 
 **Voltar atrás = desligar a chave** (uma chamada `PUT /settings/ui_v2_caixa` com `"false"`, ou o `localStorage` acima para só o seu navegador).
+
+**Quando a mudança chega.** Não é instantâneo para quem está com o sistema aberto: `GET /company/public` responde com `Cache-Control: public, max-age=60` e o navegador guarda a empresa no `localStorage` (para mostrar a marca na hora).
+Por isso ligar ou desligar uma chave vale **depois de recarregar a tela e em até cerca de 1 minuto**. Na dúvida (sem o campo, erro de rede) a tela de sempre aparece.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
