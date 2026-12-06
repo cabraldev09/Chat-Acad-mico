@@ -77,6 +77,9 @@ const useNoteActions = (ticketId, setNotes) => {
   return { pin, remove };
 };
 
+// who wrote the note: a person of the team, or an agent of AI in "só acompanha" (it writes with no user)
+const authorOf = (note) => (note.user ? note.user.name : /^Agente de IA /.test(String(note.body || "")) ? "Agente de IA" : "Alguém da equipe");
+
 export const NoteCard = ({ note, ticketId, setNotes }) => {
   const classes = useStyles();
   const { user } = useContext(AuthContext);
@@ -86,7 +89,7 @@ export const NoteCard = ({ note, ticketId, setNotes }) => {
     <div className={classes.card} role="note" aria-label="Nota interna">
       <div className={classes.head}>
         <span className={classes.badge}><StickyNote size={13} aria-hidden="true" />Nota interna · só a equipe vê</span>
-        <span>{note.user ? note.user.name : "Alguém da equipe"} · {format(parseISO(note.createdAt), "dd/MM HH:mm")}</span>
+        <span>{authorOf(note)} · {format(parseISO(note.createdAt), "dd/MM HH:mm")}</span>
         <span style={{ flex: 1 }} />
         <button type="button" className={classes.icon} aria-label={note.pinnedAt ? "Desafixar a nota" : "Fixar a nota no topo"} title={note.pinnedAt ? "Desafixar" : "Fixar no topo"} onClick={() => pin(note, !note.pinnedAt)}>
           {note.pinnedAt ? <PinOff size={15} /> : <Pin size={15} />}
@@ -108,7 +111,7 @@ export const PinnedNotes = ({ notes, ticketId, setNotes }) => {
       {pinned.map((n) => (
         <div key={n.id} className={classes.pinnedRow}>
           <Pin size={14} aria-hidden="true" style={{ color: "#a16207", flex: "none" }} />
-          <span className={classes.pinnedText} title={n.body}><b>{n.user ? n.user.name.split(" ")[0] : ""}:</b> {n.body}</span>
+          <span className={classes.pinnedText} title={n.body}><b>{authorOf(n).split(" ")[0]}:</b> {n.body}</span>
           <button type="button" className={classes.icon} aria-label="Desafixar a nota" onClick={() => pin(n, false)}><X size={14} /></button>
         </div>
       ))}

@@ -7,12 +7,12 @@ no alto) leva às seções, e cada opção aparece num cartão com a explicaçã
 
 | Seção | O que tem | Onde fica salvo |
 |---|---|---|
-| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, cor do avatar | colunas e `persona.description`, `persona.avatarColor` |
+| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, **como trabalha** (responde as pessoas ou só acompanha), cor do avatar | colunas e `persona.description`, `persona.mode`, `persona.avatarColor` |
 | Configurações | fila e conexões, espera antes de responder, mensagens consideradas, limite de respostas e de tokens, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos | `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics` |
 | Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, mensagem ao passar para a equipe, dividir mensagens, assinar, FAQ sem IA e a **cadência de retomadas** | `persona.register`, `persona.followUp` |
 | O que descobrir | os campos que qualificam o lead | `slots` |
 | Modelo | provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios**, chave própria | `persona.temperature`, `persona.understandAudio` |
-| Ferramentas | consultas internas que podem ser desligadas (buscar cursos, listar polos), estimar bolsa, **colocar etiqueta** (só nas etiquetas escolhidas) e os fluxos que o agente pode iniciar | `persona.tools`, `persona.toolTags`, `functions` |
+| Ferramentas e permissões | cada ação com a sua chave, em três grupos: consultar (buscar cursos, listar polos, estimar bolsa), agir no CRM (salvar os dados, **colocar etiqueta** só nas etiquetas escolhidas, **marcar ligação ou visita**) e conversa (passar para a equipe, **encerrar o atendimento sozinho**, fluxos que pode iniciar). No alto, a lista do que o agente pode fazer | `persona.tools`, `persona.toolTags`, `functions` |
 | Conhecimento, Uso | a base de conhecimento e o consumo do agente salvo | — |
 | Instruções | o texto do agente (até **15.000 caracteres**, `ERR_AI_INSTRUCTIONS_TOO_LONG`) com atalhos Persona, Objetivo, Tom, Restrições e Exemplos, e as regras e proibições | `systemPrompt`, `persona.rules`, `persona.forbidden` |
 
@@ -20,6 +20,25 @@ As opções novas são lidas só por `backend/src/services/AiServices/AgentOptio
 A temperatura só vai ao provedor quando foi escolhida; se o modelo a recusa (modelos de raciocínio), a chamada é refeita sem ela.
 Etiquetas: o modelo escolhe pelo nome entre as que o administrador marcou (no máximo 20). O servidor confere que existem e, no teste, não coloca nada.
 Emojis com leads continuam proibidos e a tela não oferece essa opção.
+
+### Só acompanha, marcar horário e encerrar sozinho
+* **Só acompanha** (`persona.mode = "acompanha"`, em O agente): o agente nunca envia nada ao lead. Depois que a pessoa para de escrever
+  (20 s), ele lê a conversa, também a que alguém da equipe está atendendo, e deixa uma **nota interna** (a mesma das notas da conversa,
+  `TicketNotes`, sem autor, assinada "Agente de IA") com a resposta que daria, os dados que percebeu e se uma pessoa deve assumir
+  (`AiServices/Observe.ts`). Uma nota por mensagem nova; nenhuma quando outro agente já responde a conversa. A leitura roda como teste
+  (nenhuma ferramenta grava, nenhum fluxo começa) e conta como sugestão do copiloto, dentro do limite diário do agente.
+  Nesse modo o agente fica fora de toda escolha de quem responde: conexão, fila, roteiro em blocos, campanha (`ERR_CAMPAIGN_AI_AGENT`) e retomadas.
+* **Marcar ligação ou visita** (`agendar_horario`, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
+  O servidor lê a hora no fuso da empresa, aceita só horários dentro do horário de atendimento (Configurações → Horário e atendimento;
+  sem ele ligado, vale a semana padrão: segunda a quinta das 8 h às 18 h, sexta até 17 h), de 30 minutos a 30 dias à frente
+  (`AiServices/Booking.ts`). Cria a tarefa "Ligação (ou Visita ao polo) marcada pelo agente de IA" com data, para o consultor dono
+  do lead (`LeadTasks.kind = callback`), e só então devolve `agendado=true`: o agente só confirma o que ficou gravado. Um novo horário
+  substitui o anterior marcado pelo agente (a tarefa antiga fecha como `remarcado`); sem lead no CRM, nada é marcado nem confirmado.
+* **Encerrar o atendimento sozinho** (`encerrar_atendimento`, desligada por padrão): antes, o agente só passava para a equipe quando a pessoa
+  pedia, quando não sabia a resposta ou ao terminar de qualificar. Agora, com a chave ligada, ele mesmo escolhe:
+  - *resolvido*: manda uma despedida curta, sem pergunta, e a conversa é encerrada como no bloco "Encerrar" dos fluxos, com o motivo no
+    histórico da conversa e no lead (`Handoff.endByAgent`). Se alguém da equipe assumiu nesse meio-tempo, a conversa fica aberta;
+  - *equipe*: a passagem de sempre (`handoffToHuman`, motivo `pedido`), com a mensagem de transferência.
 
 ### Como o gasto fica baixo
 | O que o sistema faz | Efeito |
