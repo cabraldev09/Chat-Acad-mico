@@ -115,6 +115,7 @@ falam em "merge" e "PR" de forma genérica, mas aqui o PR só abre a pedido do u
 | `frontend-design` | Criar ou refazer uma tela: escolha visual com intenção, respeitando as regras de "Telas" acima. |
 | `web-design-guidelines` | Revisar interface quanto a boas práticas e acessibilidade. |
 | `karpathy-guidelines` | Qualquer código: mudança pequena, simples e só no que foi pedido. |
+| `replica-recon`, `replica-design`, `replica-build`, `replica-diff` (e `replica-architect`, `replica-test`) | Remodelar uma tela tomando outro produto como referência: mapa das telas, tokens, construção e comparação. Sala limpa: só organização e fluxo; nunca código, textos, imagens, fontes ou marca do outro produto. A pasta `replica/` não vai para o repositório. |
 
 ## Papéis da equipe
 

@@ -11,3 +11,6 @@ deploy/vps/.env
 deploy/vps/.backup.env
 deploy/vps/.imagem.env
 .claude/worktrees/
+
+# referências e comparações das skills replica-* (prints de outros produtos, podem ter dados reais)
+replica/
