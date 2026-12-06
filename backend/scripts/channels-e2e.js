@@ -5451,7 +5451,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.put(`/leads/${lA.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move A");
       assert((await http.put(`/leads/${lB.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move B");
       await waitFor(async () => Number(sql(`SELECT ownerId FROM Leads WHERE id=${lA.id}`)) === consA.id, 12000, "the coordination's trigger on its lead");
-      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${tAdm.id} AND leadId IN (${lA.id},${lB.id}) AND status='done'`) === "2", 12000, "the administration's trigger on both polos");
+      const admRuns = () => sql(`SELECT COALESCE(string_agg(leadId || ':' || status || ':' || COALESCE(note, ''), ' | '), 'none') FROM StageAutomationRuns WHERE automationId=${tAdm.id}`);
+      try {
+        await waitFor(async () => sql(`SELECT COUNT(DISTINCT leadId) FROM StageAutomationRuns WHERE automationId=${tAdm.id} AND leadId IN (${lA.id},${lB.id}) AND status='done'`) === "2", 12000, "the administration's trigger on both polos");
+      } catch (e) { throw new Error(`${e.message}: runs ${admRuns()}; leads ${lA.id},${lB.id}; stages ${sql(`SELECT string_agg(id || ':' || stageId || ':' || COALESCE(poloId::text,''), ' ') FROM Leads WHERE id IN (${lA.id},${lB.id})`)}; colA ${colA.id}`); }
       await sleep(600);
       assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${lB.id}`)) === Number(adminId), "the lead of polo B changed owner");
       assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${legacy.id} AND leadId=${lB.id}`) === "0", "the old trigger of the coordination planned a lead of polo B");
