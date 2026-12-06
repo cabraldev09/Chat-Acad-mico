@@ -180,6 +180,6 @@ const sendMessage = async ({
   }
 };
 
-const SendWhatsAppMessage = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, automated: input.automated, optOutNotice: input.optOutNotice, outsideHoursNotice: input.outsideHoursNotice }, () => sendMessage(input));
+const SendWhatsAppMessage = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, byHuman: !input.automated && Number(input.authorUserId) > 0, automated: input.automated, optOutNotice: input.optOutNotice, outsideHoursNotice: input.outsideHoursNotice }, () => sendMessage(input));
 
 export default SendWhatsAppMessage;

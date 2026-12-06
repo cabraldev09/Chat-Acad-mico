@@ -22,6 +22,7 @@ import {
   mediaKindOf
 } from "./types";
 import { IG_GRAPH } from "../helpers/MetaApp";
+import { messagingFields } from "../helpers/HumanAgentTag";
 import { noteWebhook } from "./WebhookLog";
 import { cloudConnectionFor } from "./CloudRouting";
 import { aliasMessage, failureOf, messageIdOf, rememberRecipient, sendToRecipient } from "./CloudRecipient";
@@ -134,7 +135,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
       {
         recipient: { id: externalIdOf(contact, prefix) },
         message: { text: body },
-        messaging_type: "RESPONSE"
+        ...messagingFields()
       },
       { params: { access_token: accessToken } }
     );
@@ -152,7 +153,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
           text: question.slice(0, 1900),
           quick_replies: options.slice(0, 13).map((o, i) => ({ content_type: "text", title: o.label.slice(0, 20), payload: String(i + 1) }))
         },
-        messaging_type: "RESPONSE"
+        ...messagingFields()
       },
       { params: { access_token: accessToken } }
     );
@@ -168,7 +169,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
       // eslint-disable-next-line no-await-in-loop
       const { data } = await axios.post(
         `${baseOf(type, whatsapp)}/me/messages`,
-        { recipient: { id: externalIdOf(contact, prefix) }, message, messaging_type: "RESPONSE" },
+        { recipient: { id: externalIdOf(contact, prefix) }, message, ...messagingFields() },
         { params: { access_token: accessToken } }
       );
       last = data.message_id;
@@ -188,7 +189,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
         attachment: { type: attachmentType, payload: { is_reusable: true } }
       })
     );
-    form.append("messaging_type", "RESPONSE");
+    Object.entries(messagingFields()).forEach(([k, v]) => form.append(k, v));
     form.append("filedata", fs.createReadStream(media.path), {
       filename: media.filename,
       contentType: media.mimetype
@@ -204,7 +205,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
         {
           recipient: { id: externalIdOf(contact, prefix) },
           message: { text: caption },
-          messaging_type: "RESPONSE"
+          ...messagingFields()
         },
         { params: { access_token: accessToken } }
       );
