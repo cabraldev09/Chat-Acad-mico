@@ -615,6 +615,8 @@ const messages = {
         ERR_POLO_STATE_INVALID: "Estado inválido. Use a sigla com duas letras, como RO.",
         ERR_POLO_CODE_DUPLICATED: "Já existe um polo com este código.",
         ERR_NO_POLO_FOUND: "Polo não encontrado.",
+        ERR_TEAM_TRANSFER_TARGET: "Escolha para quem vai a carteira.",
+        ERR_TEAM_TRANSFER_SAME: "Escolha outra pessoa: a carteira já é dela.",
         ERR_SITE_DEMO_NAME: "Informe o seu nome.",
         ERR_SITE_DEMO_INSTITUTION: "Informe o nome da instituição.",
         ERR_SITE_DEMO_PHONE: "Informe um WhatsApp com DDD.",
