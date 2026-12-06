@@ -9,6 +9,7 @@ import ptBR from "date-fns/locale/pt-BR";
 import api from "../../services/api";
 import { ErrorState } from "../../components/ui";
 import { isOverdue } from "./shared";
+import BrandLoader from "../../components/BrandLoader";
 
 // The two other ways of seeing the tasks: a board with one column per moment (late, today, tomorrow, this week, later) where a card is dragged
 // to another day, and a calendar of the month or of the week. The list stays the main view (Tasks.js); these share its actions.
@@ -223,7 +224,7 @@ export const TaskCalendar = ({ params, reloadKey, onToggle, onOpen, showOwner })
           </div>
           <div className={classes.dayList}>
             <div className={classes.dayHead}>{format(selected, "EEEE, dd/MM", { locale: ptBR })}</div>
-            {rows === null ? <div className={classes.emptyCol}>Carregando...</div> : picked.length === 0 ? <div className={classes.emptyCol}>Nenhuma tarefa neste dia.</div> : picked.map((t) => (
+            {rows === null ? <BrandLoader size={28} /> : picked.length === 0 ? <div className={classes.emptyCol}>Nenhuma tarefa neste dia.</div> : picked.map((t) => (
               <Card key={t.id} t={t} classes={classes} onToggle={(x) => { onToggle(x); setTimeout(load, 500); }} onOpen={onOpen} showOwner={showOwner} draggable={false} />
             ))}
           </div>

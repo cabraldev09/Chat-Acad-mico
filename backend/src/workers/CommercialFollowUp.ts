@@ -56,8 +56,9 @@ export const tickCommercialFollowUp = async (): Promise<void> => {
         });
       }
     }
-    // Close obsolete automatic tasks even when their proposal/payment left the candidate query.
-    const tasks = await LeadTask.findAll({ where: { automationKey: { [Op.ne]: null }, doneAt: null as any }, order: [["id", "ASC"]], limit: 500 });
+    // Close obsolete automatic tasks even when their proposal/payment left the candidate query. The retention task (risk-score:) is for a
+    // student already enrolled (won) on purpose: it is not closed here, or it would vanish within a minute of being created.
+    const tasks = await LeadTask.findAll({ where: { [Op.and]: [{ automationKey: { [Op.ne]: null } }, { automationKey: { [Op.notLike]: "risk-score:%" } }], doneAt: null as any } as any, order: [["id", "ASC"]], limit: 500 });
     for (const task of tasks) {
       const lead = await Lead.findByPk(task.leadId);
       const contact = lead?.contactId ? await Contact.findByPk(lead.contactId) : null;

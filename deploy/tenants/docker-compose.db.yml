@@ -1,0 +1,35 @@
+# The PostgreSQL of the clients (ESP-017): one container for every client, each client with its own database and user (deploy/tenants/novo-cliente.sh).
+# Never the database of the current operation (Supabase, or the "db" of docker-compose.localdb.yml): it is another container, another volume, another network.
+name: chat-clientes-db
+
+services:
+  db:
+    image: postgres:16
+    container_name: chat-clientes-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${CLIENTES_DB_PASSWORD:?defina CLIENTES_DB_PASSWORD em .db.env}
+    # small: the clients' databases are small; the memory goes to the APIs
+    mem_limit: ${CLIENTES_DB_MEM:-1g}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [clientes_db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  clientes_db:
+    name: chat-clientes-db
+    external: true
+
+volumes:
+  pgdata:
+    name: chat-clientes-pgdata

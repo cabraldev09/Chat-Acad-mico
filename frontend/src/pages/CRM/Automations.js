@@ -143,9 +143,15 @@ const AutomationDialog = ({ open, value, stage, ctx, onClose, onSaved }) => {
         {form.action === "create_task" && (
           <>
             <TextField size="small" variant="outlined" label="Título da tarefa" value={p.title || ""} onChange={(e) => setP({ title: e.target.value })} inputProps={{ maxLength: 160 }} />
+            <TextField size="small" variant="outlined" label="Anotação (opcional)" placeholder="O que o consultor não pode esquecer" value={p.note || ""} onChange={(e) => setP({ note: e.target.value })} multiline rows={2} inputProps={{ maxLength: 1000 }} />
             <div className={classes.row}>
               <TextField select size="small" variant="outlined" label="Tipo" value={p.type || "outro"} onChange={(e) => setP({ type: e.target.value })}>
                 {Object.entries(TASK_TYPES).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+              </TextField>
+              <TextField select size="small" variant="outlined" label="Prioridade" value={p.priority || "normal"} onChange={(e) => setP({ priority: e.target.value })}>
+                <MenuItem value="high">Alta</MenuItem>
+                <MenuItem value="normal">Normal</MenuItem>
+                <MenuItem value="low">Baixa</MenuItem>
               </TextField>
               <TextField size="small" variant="outlined" type="number" label="Prazo" inputProps={{ min: 0 }} value={due.amount} onChange={(e) => setP({ dueMinutes: (Number(e.target.value) || 0) * due.unit })} />
               <TextField select size="small" variant="outlined" label="Unidade do prazo" value={due.unit} onChange={(e) => setP({ dueMinutes: (due.amount || 1) * Number(e.target.value) })}>

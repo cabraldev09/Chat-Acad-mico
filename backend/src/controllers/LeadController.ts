@@ -69,6 +69,7 @@ import { staleSql, cardOf } from "../services/CrmServices/Stale";
 import Pipeline from "../models/Pipeline";
 import { runTaskSweep } from "../workers/TaskSweep";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
+import { attachNextTasks, canTouchTask, cleanTaskNote, cleanTaskPriority, openTaskOrderSql } from "../services/CrmServices/TaskRules";
 // one rule for when a lead arrived and whether it is new (not the imported portfolio)
 const ARRIVED = arrivedSql();
 const LIVE = liveSql();
@@ -165,6 +166,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     offset,
     distinct: true
   });
+  // the next open task of each lead (title, note, hour), in one query for the page; the card of the queue does not keep it
+  await attachNextTasks(rows);
   return res.json({ leads: queueCards(req, rows), count, hasMore: count > offset + rows.length });
 };
 
@@ -181,19 +184,21 @@ export const board = async (req: Request, res: Response): Promise<Response> => {
   const card = cardOf(pipeline?.card);
   const attributes = { include: cardExtras(card.lastMessage) };
 
-  const out = await Promise.all(
-    stages.map(async stage => {
-      const { rows, count } = await Lead.findAndCountAll({
+  const pages = await Promise.all(
+    stages.map(stage =>
+      Lead.findAndCountAll({
         where: { [Op.and]: [where, { stageId: stage.id }] },
         include,
         attributes,
         order: [["createdAt", "DESC"], ["id", "DESC"]],
         limit: perStage,
         distinct: true
-      });
-      return { ...stage.toJSON(), count, leads: queueCards(req, rows) };
-    })
+      })
+    )
   );
+  // the next open task of every card of the board, in one query
+  await attachNextTasks(pages.flatMap(p => p.rows));
+  const out = stages.map((stage, i) => ({ ...stage.toJSON(), count: pages[i].count, leads: queueCards(req, pages[i].rows) }));
   return res.json({ stages: out, card });
 };
 
@@ -446,15 +451,15 @@ export const leadTasks = async (req: Request, res: Response): Promise<Response> 
     })
   );
 
-// who may touch a task that is not theirs: the management; anybody else only the tasks given to them, created by them or without a person
-const canTouchTask = (req: Request, task: LeadTask): boolean =>
-  isAdminReq(req) || !task.userId || Number(task.userId) === uid(req) || Number(task.createdById) === uid(req);
+// who may touch a task that is not theirs: services/CrmServices/TaskRules.canTouchTask
 
 export const addTask = async (req: Request, res: Response): Promise<Response> => {
-  const { title, type = "ligar", dueAt, userId, priority, ticketId } = req.body;
+  const { title, type = "ligar", dueAt, userId, ticketId } = req.body;
   if (!title || !dueAt) throw new AppError("ERR_FIELD_REQUIRED_title_dueAt");
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) throw new AppError("ERR_INVALID_DATE");
+  const note = cleanTaskNote(req.body.note) || null;
+  const priority = cleanTaskPriority(req.body.priority, "normal");
   const lead = await Lead.findByPk(req.params.id);
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   // only the management gives a task to someone else
@@ -473,11 +478,12 @@ export const addTask = async (req: Request, res: Response): Promise<Response> =>
   const task = await LeadTask.create({
     leadId: lead.id,
     title: String(title).slice(0, 160),
+    note,
     type,
     dueAt: due,
     userId: assignedUserId,
     kind: "manual",
-    priority: priority === "high" ? "high" : "normal",
+    priority,
     ticketId: linkedTicketId,
     createdById: uid(req)
   } as any);
@@ -492,7 +498,9 @@ export const updateTask = async (req: Request, res: Response): Promise<Response>
   const task = await LeadTask.findOne({ where: { id: req.params.taskId, leadId: req.params.id } });
   if (!task) throw new AppError("ERR_NOT_FOUND", 404);
   if (!canTouchTask(req, task)) throw new AppError("ERR_NO_PERMISSION", 403);
-  const { title, dueAt, type, userId, priority } = req.body;
+  const { title, dueAt, type, userId } = req.body;
+  const note = cleanTaskNote(req.body.note);
+  const priority = cleanTaskPriority(req.body.priority);
   // handing a task to another person (or taking it out of someone) is for the management
   const reassign = userId !== undefined && (userId === null ? task.userId !== null : Number(userId) !== Number(task.userId));
   if (reassign && !isAdminReq(req) && Number(userId) !== uid(req)) throw new AppError("ERR_NO_PERMISSION", 403);
@@ -501,7 +509,8 @@ export const updateTask = async (req: Request, res: Response): Promise<Response>
   await task.update({
     ...(title ? { title: String(title).slice(0, 160) } : {}),
     ...(type ? { type } : {}),
-    ...(priority ? { priority: priority === "high" ? "high" : "normal" } : {}),
+    ...(priority ? { priority } : {}),
+    ...(note !== undefined ? { note } : {}),
     ...(reassign ? { userId: userId === null ? null : Number(userId), notifiedAt: null } : {}),
     ...(dueAt ? { dueAt: new Date(dueAt), notifiedAt: null } : {})
   });
@@ -531,6 +540,19 @@ export const setTaskDone = async (req: Request, res: Response): Promise<Response
 };
 export const completeTask = setTaskDone;
 
+// conclude or reopen a task of the daily routine (it has no lead): only the person it was given to
+export const setRoutineDone = async (req: Request, res: Response): Promise<Response> => {
+  const task = await LeadTask.findOne({ where: { id: req.params.taskId, leadId: null, kind: "routine" } as any });
+  if (!task) throw new AppError("ERR_NOT_FOUND", 404);
+  if (Number(task.userId) !== uid(req)) throw new AppError("ERR_NO_PERMISSION", 403);
+  const want = req.body?.done === undefined ? !task.doneAt : req.body.done !== false && req.body.done !== "false";
+  if (want && !task.doneAt) await task.update({ doneAt: new Date(), doneById: uid(req), closedReason: "done" } as any);
+  else if (!want && task.doneAt) await task.update({ doneAt: null, doneById: null, closedReason: null, notifiedAt: null } as any);
+  touchAnalytics(task.userId);
+  getIO().emit("taskChanged", { userId: task.userId });
+  return res.json(task);
+};
+
 export const removeTask = async (req: Request, res: Response): Promise<Response> => {
   const task = await LeadTask.findOne({ where: { id: req.params.taskId, leadId: req.params.id } });
   if (!task) throw new AppError("ERR_NOT_FOUND", 404);
@@ -548,6 +570,11 @@ export const releaseUnreachable = async (_req: Request, res: Response): Promise<
 // the filter of the list: overdue (due already), today (still to come today), upcoming (after today), open (all not done), done
 const taskWhere = async (req: Request, status: string): Promise<any> => {
   const where: any = {};
+  // the daily routine of the person (Rotina de hoje): their tasks of the routine due today, open or done
+  if (status === "routine") {
+    const { start, end } = dayBounds();
+    return { userId: uid(req), kind: "routine", dueAt: { [Op.between]: [start, end] } };
+  }
   const { scope = "mine" } = req.query as any;
   if (scope === "mine" || !isAdminReq(req)) where.userId = uid(req);
   // a manager looking at one person's tasks: the person is filtered here (a filter on the screen came after the 300-row limit)
@@ -586,8 +613,9 @@ export const tasksIndex = async (req: Request, res: Response): Promise<Response>
       { model: User, as: "user", attributes: ["id", "name"] },
       { model: User, as: "doneBy", attributes: ["id", "name"], required: false }
     ],
-    // the ones already done show the latest first (they stay registered); the open ones: urgent first, then by due date
-    order: status === "done" ? [["doneAt", "DESC"]] : status === "range" ? [["dueAt", "ASC"]] : [[literal(`CASE WHEN "LeadTask"."priority" = 'high' THEN 0 ELSE 1 END`), "ASC"], ["dueAt", "ASC"]],
+    // the ones already done show the latest first (they stay registered); the open ones: late, today, the next days, no date, and inside
+    // each the priority (high, normal, low) then the hour (TaskRules.openTaskOrderSql)
+    order: status === "done" ? [["doneAt", "DESC"]] : status === "range" || status === "routine" ? [["dueAt", "ASC"]] : [[literal(openTaskOrderSql(new Date(), dayBounds().end)), "ASC"]],
     limit: status === "range" ? 600 : 300
   });
   return res.json(rows);
@@ -605,7 +633,7 @@ export const tasksBulk = async (req: Request, res: Response): Promise<Response> 
   if (action === "assign" && to !== null && !(Number.isInteger(to) && (await User.count({ where: { id: to } })))) throw new AppError("ERR_INVALID_PARAMETER");
   const shift = Math.max(1, Math.min(30, Math.round(Number(days) || 1)));
   const tasks = await LeadTask.findAll({ where: { id: { [Op.in]: list } } });
-  const leadIds = [...new Set(tasks.map(t => t.leadId))];
+  const leadIds = [...new Set(tasks.map(t => t.leadId).filter(Boolean))];
   const visible = new Set(
     leadIds.length ? (await Lead.findAll({ where: await withLeadReadScope(req, { id: { [Op.in]: leadIds } }), attributes: ["id"] })).map(l => l.id) : []
   );
@@ -614,11 +642,13 @@ export const tasksBulk = async (req: Request, res: Response): Promise<Response> 
   const people = new Set<number>();
   let changed = 0;
   for (const task of tasks) {
-    if (!visible.has(task.leadId) || !canTouchTask(req, task) || task.doneAt) continue;
+    // a task of the routine (no lead): only its person touches it
+    if (task.leadId ? !visible.has(task.leadId) : Number(task.userId) !== uid(req)) continue;
+    if (!canTouchTask(req, task) || task.doneAt) continue;
     const was = task.userId;
     if (action === "done") {
       await task.update({ doneAt: now, doneById: uid(req), closedReason: "done" } as any);
-      await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
+      if (task.leadId) await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
       touchAnalytics(task.userId);
     } else if (action === "postpone") {
       // a late task moves from now on (moving it from its old date would leave it late)
@@ -628,10 +658,10 @@ export const tasksBulk = async (req: Request, res: Response): Promise<Response> 
       if ((was ?? null) === to) continue;
       await task.update({ userId: to, notifiedAt: null } as any);
       if (to) void notifyTaskAssigned(task, uid(req));
-      await addActivity(task.leadId, uid(req), "task", `Tarefa "${task.title}" passada para outra pessoa.`);
+      if (task.leadId) await addActivity(task.leadId, uid(req), "task", `Tarefa "${task.title}" passada para outra pessoa.`);
     }
     changed++;
-    leads.add(task.leadId);
+    if (task.leadId) leads.add(task.leadId);
     [was, task.userId].forEach(id => id && people.add(Number(id)));
   }
   for (const id of leads) await syncNextFollowUp(id);

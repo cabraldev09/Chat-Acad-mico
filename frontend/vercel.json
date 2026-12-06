@@ -9,7 +9,98 @@
   "installCommand": "npm install --legacy-peer-deps",
   "buildCommand": "npm run build",
   "outputDirectory": "build",
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/site",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.ingressa.site"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/site",
+      "permanent": false
+    },
+    {
+      "source": "/login",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        }
+      ],
+      "destination": "https://app.ingressa.site/login",
+      "permanent": false
+    },
+    {
+      "source": "/login",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.ingressa.site"
+        }
+      ],
+      "destination": "https://app.ingressa.site/login",
+      "permanent": false
+    },
+    {
+      "source": "/site",
+      "has": [
+        {
+          "type": "host",
+          "value": "app.ingressa.site"
+        }
+      ],
+      "destination": "https://ingressa.site/site",
+      "permanent": false
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "ingressa.site"
+        }
+      ],
+      "destination": "/site.html"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.ingressa.site"
+        }
+      ],
+      "destination": "/site.html"
+    },
+    {
+      "source": "/site",
+      "destination": "/site.html"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
-  Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, TextField, Typography, makeStyles, useMediaQuery,
+  Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Tab, Tabs, TextField, makeStyles,
 } from "@material-ui/core";
 
 import MainContainer from "../../components/MainContainer";
@@ -14,9 +14,11 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
 import MonthPolos from "./MonthPolos";
+import PoloCards from "./PoloCards";
 import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
 import { appTz } from "../../utils/appTime";
+import BrandLoader from "../../components/BrandLoader";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
@@ -106,7 +108,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
       <DialogContent dividers style={{ display: "grid", gap: 14 }}>
-        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <Typography className={classes.hint}>Carregando...</Typography> : (
+        {failed ? <ErrorState title="Não foi possível abrir o lote." onRetry={load} compact /> : !b ? <BrandLoader size={28} /> : (
           <>
             <div className={classes.row}>
               <Chip size="small" label={STATUS[b.status] || b.status} color={b.status === "aprovado" ? "primary" : "default"} />
@@ -203,11 +205,14 @@ const Billets = () => {
   const classes = useStyles();
   const history = useHistory();
   const { search } = useLocation();
-  const narrow = useMediaQuery("(max-width:599.95px)", { noSsr: true });
   const [ov, setOv] = useState(null);
   const [ovFailed, setOvFailed] = useState(false);
   const [month, setMonth] = useState(thisMonth());
   const [poloId, setPoloId] = useState("");
+  const [tab, setTab] = useState("resumo");
+  const [summary, setSummary] = useState(null);
+  const [sumFailed, setSumFailed] = useState(false);
+  const [batchFilter, setBatchFilter] = useState("mes");
   const [view, setView] = useState(null);
   const [viewFailed, setViewFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -246,7 +251,14 @@ const Billets = () => {
   }, [month, poloId]);
   useEffect(() => { setView(null); loadCycle(); }, [loadCycle]);
 
-  const refresh = () => { loadCycle(); loadOverview(); };
+  const loadSummary = useCallback(() => {
+    if (!/^\d{4}-\d{2}$/.test(month)) return;
+    setSumFailed(false);
+    api.get(`/billets/months/${month}/summary`).then(({ data }) => setSummary(data)).catch(() => setSumFailed(true));
+  }, [month]);
+  useEffect(() => { setSummary(null); loadSummary(); }, [loadSummary]);
+
+  const refresh = () => { loadCycle(); loadOverview(); loadSummary(); };
   const run = async (fn, ok) => {
     setBusy(true);
     try { await fn(); if (ok) toast.success(ok); refresh(); } catch (e) { toastError(e); } finally { setBusy(false); setProgress(""); }
@@ -347,7 +359,7 @@ const Billets = () => {
   // the tutor (and anyone else outside the area) sees only the state of the sends of their own students
   if (ovFailed === "denied") return <MainContainer><MainHeader><Title>Boletos dos meus alunos</Title></MainHeader><div className={classes.body}><MyBillets /></div></MainContainer>;
   if (ovFailed) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><ErrorState title="Não foi possível abrir os boletos." onRetry={loadOverview} /></div></MainContainer>;
-  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><Typography className={classes.hint}>Carregando...</Typography></div></MainContainer>;
+  if (!ov) return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><BrandLoader size={28} /></div></MainContainer>;
 
   const me = ov.me || {};
   const c = (view && view.counts) || {};
@@ -363,68 +375,108 @@ const Billets = () => {
         <Title>Boletos</Title>
         <div className={classes.row}>
           <TextField variant="outlined" size="small" type="month" label="Mês" InputLabelProps={{ shrink: true }} value={month} onChange={(e) => setMonth(e.target.value)} className={classes.field} />
-          <TextField variant="outlined" size="small" select label="Polo" value={poloId} onChange={(e) => setPoloId(e.target.value)} className={classes.field} style={{ minWidth: narrow ? 160 : 220 }}>
-            {ov.polos.map((p) => <MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>)}
-          </TextField>
         </div>
       </MainHeader>
       <div className={classes.body}>
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
           <>
-            {me.admin && <MonthPolos month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />}
-            <RelacaoSiaaImport month={month} canEdit={!!me.admin} reloadKey={marks} onDone={refresh} />
-            {me.admin && <Senders />}
+            {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <BrandLoader size={24} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
+            <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
+              <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto" indicatorColor="primary" textColor="primary">
+                <Tab value="resumo" label="Resumo" />
+                {me.admin && <Tab value="importar" label="Importar" />}
+                <Tab value="conferir" label={`Conferir PDFs${view && view.cycle ? ` (${loose.length})` : ""}`} />
+                <Tab value="alunos" label={`Alunos${view && view.cycle ? ` (${view.students.length})` : ""}`} />
+                <Tab value="lotes" label="Lotes" />
+                <Tab value="pendencias" label={`Pendências${view && view.pending ? ` (${view.pending.length})` : ""}`} />
+                {me.admin && <Tab value="config" label="Polos e números" />}
+              </Tabs>
+            </Paper>
+
+            {tab === "config" && me.admin && (
+              <>
+                <MonthPolos month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />
+                <Senders />
+              </>
+            )}
+
+            {tab === "importar" && me.admin && (
+              <>
+                <RelacaoSiaaImport month={month} canEdit reloadKey={marks} onDone={refresh} />
+                <Paper variant="outlined" className={classes.card}>
+                  <div className={classes.h}>Importar</div>
+                  <div className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</div>
+                  <div className={classes.row}>
+                    <Button variant="outlined" disabled={busy || !readRelation} onClick={() => relationRef.current && relationRef.current.click()}>Relação do SIAA</Button>
+                    <Button variant="outlined" disabled={busy} onClick={() => pdfRef.current && pdfRef.current.click()}>PDFs dos boletos</Button>
+                    <Button color="primary" variant="contained" disabled={busy || !view || !view.cycle} onClick={() => createBatch("mensal")}>Montar lote do mês</Button>
+                    <Button disabled={busy || !view || !view.cycle || !c.cobrancas} onClick={() => createBatch("cobranca")}>Montar lote dos em aberto</Button>
+                    {progress && <span className={classes.hint}>{progress}</span>}
+                  </div>
+                </Paper>
+              </>
+            )}
             {me.admin && (
-              <Paper variant="outlined" className={classes.card}>
-                <div className={classes.h}>Importar</div>
-                <div className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</div>
-                <div className={classes.row}>
-                  <Button variant="outlined" disabled={busy || !readRelation} onClick={() => relationRef.current && relationRef.current.click()}>Relação do SIAA</Button>
-                  <Button variant="outlined" disabled={busy} onClick={() => pdfRef.current && pdfRef.current.click()}>PDFs dos boletos</Button>
-                  <Button color="primary" variant="contained" disabled={busy || !view || !view.cycle} onClick={() => createBatch("mensal")}>Montar lote do mês</Button>
-                  <Button disabled={busy || !view || !view.cycle || !c.cobrancas} onClick={() => createBatch("cobranca")}>Montar lote dos em aberto</Button>
-                  {progress && <span className={classes.hint}>{progress}</span>}
-                </div>
+              <>
                 <input ref={relationRef} type="file" accept=".xlsx,.xlsm,.xls" hidden onChange={onRelation} />
                 <input ref={studentPdfRef} type="file" accept=".pdf,application/pdf" hidden onChange={onStudentPdf} />
                 <input ref={pdfRef} type="file" accept=".pdf,.zip,application/pdf,application/zip" multiple hidden onChange={onPdfs} />
                 <input ref={chargePdfRef} type="file" accept=".pdf,application/pdf" hidden onChange={onChargePdf} />
+              </>
+            )}
+
+            {tab === "lotes" && (
+              <Paper variant="outlined" className={classes.card}>
+                <div className={classes.row}>
+                  <div className={classes.h}>Lotes</div>
+                  <TextField select size="small" variant="outlined" value={batchFilter} onChange={(e) => setBatchFilter(e.target.value)} style={{ minWidth: 190 }}>
+                    <MenuItem value="mes">Deste polo e mês</MenuItem>
+                    <MenuItem value="todos">De outros meses e polos</MenuItem>
+                  </TextField>
+                </div>
+                {batchFilter === "mes" ? (
+                  view && view.batches && view.batches.length > 0 ? view.batches.map((x) => (
+                    <div key={x.id} className={classes.row}>
+                      <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
+                      <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                      {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
+                    </div>
+                  )) : <EmptyState title="Nenhum lote neste polo e mês." text={me.admin ? "Importe a relação e os PDFs e monte o lote." : ""} />
+                ) : (
+                  otherBatches.length ? otherBatches.map((x) => (
+                    <div key={x.id} className={classes.row}>
+                      <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
+                      <span>{(ov.polos.find((p) => p.id === x.poloId) || {}).name || "-"} · {x.month} · {KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s)</span>
+                    </div>
+                  )) : <EmptyState title="Nenhum lote de outros meses ou polos." text="" />
+                )}
               </Paper>
             )}
 
-            {viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <Typography className={classes.hint}>Carregando...</Typography> : !view.cycle ? (
+            {tab !== "config" && tab !== "lotes" && !(tab === "importar") && (viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <BrandLoader size={28} /> : !view.cycle ? (
               <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
             ) : (
               <>
-                <div className={classes.stats}>
-                  <Stat classes={classes} label="Alunos ativos" value={`${c.active} de ${c.students}`} />
-                  <Stat classes={classes} label="Boletos conferidos" value={c.ok} />
-                  <Stat classes={classes} label="Para conferir" value={c.conferir} />
-                  <Stat classes={classes} label="Bloqueados" value={c.bloqueado} />
-                  <Stat classes={classes} label="Ativos sem boleto" value={c.semBoleto} />
-                  <Stat classes={classes} label="Sem contato" value={c.semContato} />
-                  <Stat classes={classes} label="Sem situação no mês" value={c.semSituacao} />
-                  <Stat classes={classes} label="Total conferido" value={brl(c.totalCents)} />
-                </div>
-                <div className={classes.row}>
-                  <span className={classes.hint}>Relação do SIAA importada em {when(view.cycle.statusImportedAt)}.</span>
-                  {view.students.length > 0 && <Button size="small" onClick={exportCsv}>Exportar CSV</Button>}
-                </div>
-
-                {view.batches && view.batches.length > 0 && (
-                  <Paper variant="outlined" className={classes.card}>
-                    <div className={classes.h}>Lotes deste mês</div>
-                    {view.batches.map((x) => (
-                      <div key={x.id} className={classes.row}>
-                        <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
-                        <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
-                        {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
-                      </div>
-                    ))}
-                  </Paper>
+                {tab === "resumo" && (
+                  <>
+                    <div className={classes.stats}>
+                      <Stat classes={classes} label="Alunos ativos" value={`${c.active} de ${c.students}`} />
+                      <Stat classes={classes} label="Boletos conferidos" value={c.ok} />
+                      <Stat classes={classes} label="Para conferir" value={c.conferir} />
+                      <Stat classes={classes} label="Bloqueados" value={c.bloqueado} />
+                      <Stat classes={classes} label="Ativos sem boleto" value={c.semBoleto} />
+                      <Stat classes={classes} label="Sem contato" value={c.semContato} />
+                      <Stat classes={classes} label="Sem situação no mês" value={c.semSituacao} />
+                      <Stat classes={classes} label="Total conferido" value={brl(c.totalCents)} />
+                    </div>
+                    <div className={classes.row}>
+                      <span className={classes.hint}>Relação do SIAA importada em {when(view.cycle.statusImportedAt)}.</span>
+                      {view.students.length > 0 && <Button size="small" onClick={exportCsv}>Exportar CSV</Button>}
+                    </div>
+                  </>
                 )}
 
-                {loose.length > 0 && (
+                {tab === "conferir" && (loose.length === 0 ? <EmptyState title="Nenhum PDF para conferir." text="" /> : (
                   <Paper variant="outlined" className={classes.card}>
                     <div className={classes.h}>PDFs para conferir ({loose.length})</div>
                     <div className={classes.hint}>Confira o PDF e corrija o RGM, o valor ou o vencimento. Um PDF bloqueado (duplicado, de outro polo ou de outro aluno) só pode ser removido.</div>
@@ -448,65 +500,55 @@ const Billets = () => {
                       </table>
                     </div>
                   </Paper>
+                ))}
+
+                {tab === "alunos" && (
+                  <Paper variant="outlined" className={classes.card}>
+                    <div className={classes.h}>Alunos do polo ({view.students.length})</div>
+                    {view.students.length === 0 ? <div className={classes.hint}>Nenhum aluno cadastrado neste polo.</div> : (
+                      <div className={classes.tableWrap}>
+                        <table className={classes.table}>
+                          <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>Situação (SIAA)</th><th className={classes.cell}>Ativo</th><th className={classes.cell}>Contato</th><th className={classes.cell}>Opt-in</th><th className={classes.cell}>Boleto</th><th className={classes.cell} /></tr></thead>
+                          <tbody>{view.students.map((st) => {
+                            const bl = billetOf(st.id);
+                            const ch = chargeOf(st.id);
+                            return (
+                              <tr key={st.id}>
+                                <td className={classes.cell}>{st.name}<div className={classes.hint}>RGM {st.rgm || "-"}</div></td>
+                                <td className={classes.cell}>{st.siaaStatus || <span className={classes.hint}>sem situação no mês</span>}</td>
+                                <td className={classes.cell}>{st.active === null ? "-" : st.active ? "Sim" : "Não"}{st.adjusted && <div className={classes.hint} title={st.adjustNote || ""}>ajustado à mão</div>}</td>
+                                <td className={classes.cell}>{[st.hasWhatsapp ? "WhatsApp" : null, st.hasEmail ? "E-mail" : null].filter(Boolean).join(", ") || "Sem contato"}{st.optOut && <div className={classes.hint}>pediu para não receber</div>}{st.hasWhatsapp && !st.talkedBefore && <div className={classes.hint}>nunca conversou</div>}</td>
+                                <td className={classes.cell}>{st.optIn ? (st.optInSource === "admin" ? "Sim (registrado à mão)" : "Sim (matrícula)") : "Não"}</td>
+                                <td className={classes.cell}>
+                                  {bl && bl.check === "sem_boleto" ? <span className={classes.hint}>Sem boleto: {NO_BILLET[bl.noBilletReason] || "outro"}</span> : bl ? <>{CHECK[bl.check] || bl.check} · {bl.amountCents ? brl(bl.amountCents) : "-"} · {brDate(bl.dueDate)}</> : <span className={classes.hint}>sem boleto</span>}
+                                  {ch && <div className={classes.hint}>Em aberto: {brl(ch.amountCents)} · {brDate(ch.dueDate)}{ch.hasPdf ? "" : " · sem PDF"}</div>}
+                                </td>
+                                <td className={classes.cell} style={{ whiteSpace: "nowrap" }}>
+                                  {bl && bl.hasPdf && <Button size="small" onClick={() => openPdf(bl.id)}>PDF</Button>}
+                                  {me.admin && st.active !== null && <Button size="small" disabled={busy} onClick={() => adjust(st)}>Ajustar</Button>}
+                                  {me.admin && <Button size="small" disabled={busy} onClick={() => optIn(st)}>{st.optIn ? "Retirar opt-in" : "Opt-in"}</Button>}
+                                  {me.admin && st.active && (!bl || bl.check === "sem_boleto") && <Button size="small" disabled={busy} onClick={() => { studentTarget.current = st.id; if (studentPdfRef.current) studentPdfRef.current.click(); }}>Anexar PDF</Button>}
+                                  {me.admin && st.active && !bl && <Button size="small" disabled={busy} onClick={() => setNoBillet({ id: st.id, name: st.name, reason: "", note: "" })}>Sem boleto</Button>}
+                                  {me.admin && st.active && !ch && <Button size="small" disabled={busy} onClick={() => setFields({ charge: st.id, initial: { amount: "", dueDate: "" } })}>Cobrar</Button>}
+                                  {me.admin && ch && !ch.hasPdf && <Button size="small" disabled={busy} onClick={() => { chargeTarget.current = ch.id; if (chargePdfRef.current) chargePdfRef.current.click(); }}>PDF do em aberto</Button>}
+                                </td>
+                              </tr>
+                            );
+                          })}</tbody>
+                        </table>
+                      </div>
+                    )}
+                  </Paper>
                 )}
 
-                <Paper variant="outlined" className={classes.card}>
-                  <div className={classes.h}>Alunos do polo ({view.students.length})</div>
-                  {view.students.length === 0 ? <div className={classes.hint}>Nenhum aluno cadastrado neste polo.</div> : (
-                    <div className={classes.tableWrap}>
-                      <table className={classes.table}>
-                        <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>Situação (SIAA)</th><th className={classes.cell}>Ativo</th><th className={classes.cell}>Contato</th><th className={classes.cell}>Opt-in</th><th className={classes.cell}>Boleto</th><th className={classes.cell} /></tr></thead>
-                        <tbody>{view.students.map((st) => {
-                          const bl = billetOf(st.id);
-                          const ch = chargeOf(st.id);
-                          return (
-                            <tr key={st.id}>
-                              <td className={classes.cell}>{st.name}<div className={classes.hint}>RGM {st.rgm || "-"}</div></td>
-                              <td className={classes.cell}>{st.siaaStatus || <span className={classes.hint}>sem situação no mês</span>}</td>
-                              <td className={classes.cell}>{st.active === null ? "-" : st.active ? "Sim" : "Não"}{st.adjusted && <div className={classes.hint} title={st.adjustNote || ""}>ajustado à mão</div>}</td>
-                              <td className={classes.cell}>{[st.hasWhatsapp ? "WhatsApp" : null, st.hasEmail ? "E-mail" : null].filter(Boolean).join(", ") || "Sem contato"}{st.optOut && <div className={classes.hint}>pediu para não receber</div>}{st.hasWhatsapp && !st.talkedBefore && <div className={classes.hint}>nunca conversou</div>}</td>
-                              <td className={classes.cell}>{st.optIn ? (st.optInSource === "admin" ? "Sim (registrado à mão)" : "Sim (matrícula)") : "Não"}</td>
-                              <td className={classes.cell}>
-                                {bl && bl.check === "sem_boleto" ? <span className={classes.hint}>Sem boleto: {NO_BILLET[bl.noBilletReason] || "outro"}</span> : bl ? <>{CHECK[bl.check] || bl.check} · {bl.amountCents ? brl(bl.amountCents) : "-"} · {brDate(bl.dueDate)}</> : <span className={classes.hint}>sem boleto</span>}
-                                {ch && <div className={classes.hint}>Em aberto: {brl(ch.amountCents)} · {brDate(ch.dueDate)}{ch.hasPdf ? "" : " · sem PDF"}</div>}
-                              </td>
-                              <td className={classes.cell} style={{ whiteSpace: "nowrap" }}>
-                                {bl && bl.hasPdf && <Button size="small" onClick={() => openPdf(bl.id)}>PDF</Button>}
-                                {me.admin && st.active !== null && <Button size="small" disabled={busy} onClick={() => adjust(st)}>Ajustar</Button>}
-                                {me.admin && <Button size="small" disabled={busy} onClick={() => optIn(st)}>{st.optIn ? "Retirar opt-in" : "Opt-in"}</Button>}
-                                {me.admin && st.active && (!bl || bl.check === "sem_boleto") && <Button size="small" disabled={busy} onClick={() => { studentTarget.current = st.id; if (studentPdfRef.current) studentPdfRef.current.click(); }}>Anexar PDF</Button>}
-                                {me.admin && st.active && !bl && <Button size="small" disabled={busy} onClick={() => setNoBillet({ id: st.id, name: st.name, reason: "", note: "" })}>Sem boleto</Button>}
-                                {me.admin && st.active && !ch && <Button size="small" disabled={busy} onClick={() => setFields({ charge: st.id, initial: { amount: "", dueDate: "" } })}>Cobrar</Button>}
-                                {me.admin && ch && !ch.hasPdf && <Button size="small" disabled={busy} onClick={() => { chargeTarget.current = ch.id; if (chargePdfRef.current) chargePdfRef.current.click(); }}>PDF do em aberto</Button>}
-                              </td>
-                            </tr>
-                          );
-                        })}</tbody>
-                      </table>
-                    </div>
-                  )}
-                </Paper>
-
-                {view.pending && view.pending.length > 0 && (
+                {tab === "pendencias" && (view.pending && view.pending.length > 0 ? (
                   <Paper variant="outlined" className={classes.card}>
                     <div className={classes.h}>Pendências ({view.pending.length})</div>
                     {view.pending.slice(0, 200).map((p, i) => <div key={i} className={classes.hint}>{nameOf(p.studentId)}: {p.reason}</div>)}
                   </Paper>
-                )}
+                ) : <EmptyState title="Nenhuma pendência." text="" />)}
               </>
-            )}
-
-            {otherBatches.length > 0 && (
-              <Paper variant="outlined" className={classes.card}>
-                <div className={classes.h}>Lotes de outros meses e polos</div>
-                {otherBatches.map((x) => (
-                  <div key={x.id} className={classes.row}>
-                    <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
-                    <span>{(ov.polos.find((p) => p.id === x.poloId) || {}).name || "-"} · {x.month} · {KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s)</span>
-                  </div>
-                ))}
-              </Paper>
-            )}
+            ))}
           </>
         )}
       </div>

@@ -3,6 +3,7 @@ import { TextField } from "@material-ui/core";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
 
 // The manager's panel per tutor: who has how many students, how many were actually contacted in the period, the ambientação finished
 // over the enrolled in the period, the real time to the first contact (first message of the tutoring) and what is overdue now.
@@ -40,7 +41,7 @@ export default function TutorPanel() {
         <TextField size="small" variant="outlined" type="date" label="Até" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} />
         <button type="button" onClick={download} disabled={!rows.length} style={{ border: "1px solid var(--line-strong)", background: "var(--surface)", borderRadius: 8, padding: "7px 12px", fontWeight: 600, cursor: "pointer" }}>Exportar CSV</button>
       </div>
-      {!data ? <div style={{ color: "var(--text-2)", fontSize: 13 }}>Carregando…</div> : (
+      {!data ? <BrandLoader size={28} /> : (
         <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead><tr>{["Tutor", "Alunos", "Contatados", "Ambientação concluída", "1º contato (mediana)", "Sem 1º contato", "Atrasados", "Sem contato", "Chamados", "Não lidas"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>

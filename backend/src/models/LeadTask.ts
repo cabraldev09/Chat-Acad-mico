@@ -33,6 +33,10 @@ class LeadTask extends Model<LeadTask> {
   @Column
   title: string;
 
+  // what the person wrote so as not to forget (shown on the card of the CRM and in the conversation)
+  @Column(DataType.TEXT)
+  note: string;
+
   // ligar | whatsapp | email | visita | proposta | documentos | outro
   @Default("ligar")
   @Column
@@ -56,6 +60,7 @@ class LeadTask extends Model<LeadTask> {
   @BelongsTo(() => User, "doneById")
   doneBy: User;
 
+  // null only for a task of the daily routine (kind "routine", workers/DailyRoutine): it is about the day, not a lead
   @ForeignKey(() => Lead)
   @Column
   leadId: number;
@@ -79,7 +84,7 @@ class LeadTask extends Model<LeadTask> {
   @Column
   kind: string;
 
-  // high | normal
+  // high | normal | low
   @Default("normal")
   @Column
   priority: string;
@@ -105,12 +110,15 @@ class LeadTask extends Model<LeadTask> {
   // the integrations hear of a new task and of a task done (webhooks task.created / task.done), whatever created or closed it
   @AfterCreate
   static async webhookCreated(task: LeadTask): Promise<void> {
+    // the routine of the team (no lead) is internal: the integrations hear only of the tasks of the leads
+    if (!task.leadId) return;
     const { default: dispatchWebhook } = await import("../services/WebhookServices/DispatchWebhook");
     await dispatchWebhook("task.created", LeadTask.payloadOf(task)).catch(() => undefined);
   }
 
   @AfterUpdate
   static async webhookDone(task: LeadTask): Promise<void> {
+    if (!task.leadId) return;
     if (!task.changed("doneAt") || !task.doneAt || task.previous("doneAt")) return;
     const { default: dispatchWebhook } = await import("../services/WebhookServices/DispatchWebhook");
     await dispatchWebhook("task.done", LeadTask.payloadOf(task)).catch(() => undefined);

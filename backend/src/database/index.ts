@@ -65,6 +65,7 @@ import LeadTask from "../models/LeadTask";
 import Pipeline from "../models/Pipeline";
 import StageAutomation from "../models/StageAutomation";
 import StageAutomationRun from "../models/StageAutomationRun";
+import TaskTemplate from "../models/TaskTemplate";
 import LeadFieldDef from "../models/LeadFieldDef";
 import CrmListItem from "../models/CrmListItem";
 import LeadEnrollment from "../models/LeadEnrollment";
@@ -75,7 +76,11 @@ import Institution from "../models/Institution";
 import ProposalTemplate from "../models/ProposalTemplate";
 import Proposal from "../models/Proposal";
 import Payment from "../models/Payment";
+import DemoRequest from "../models/DemoRequest";
+import SiteStat from "../models/SiteStat";
 import TicketEvent from "../models/TicketEvent";
+import ResellerBilling from "../models/ResellerBilling";
+import ResellerInvoice from "../models/ResellerInvoice";
 import WhatsappHistoryChoice from "../models/WhatsappHistoryChoice";
 import OutboundMessage from "../models/OutboundMessage";
 import TicketPin from "../models/TicketPin";
@@ -121,6 +126,7 @@ const sequelize = new Sequelize({ ...baseConfig, ...apiConnection });
 
 import OutboundDelivery from "../models/OutboundDelivery";
 import MetaWebhookEvent from "../models/MetaWebhookEvent";
+import InstagramCommentAction from "../models/InstagramCommentAction";
 import Notification from "../models/Notification";
 import OpenbotInsight from "../models/OpenbotInsight";
 import PoloInstitution from "../models/PoloInstitution";
@@ -135,10 +141,12 @@ import GoalChange from "../models/GoalChange";
 import DataPurgeRun from "../models/DataPurgeRun";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
+  DemoRequest,
+  SiteStat,
   User,
   Contact,
   Ticket,
@@ -201,6 +209,7 @@ const models = [
   Pipeline,
   StageAutomation,
   StageAutomationRun,
+  TaskTemplate,
   LeadFieldDef,
   CrmListItem,
   LeadEnrollment,
@@ -212,6 +221,8 @@ const models = [
   Proposal,
   Payment,
   TicketEvent,
+  ResellerBilling,
+  ResellerInvoice,
   WhatsappHistoryChoice,
   OutboundMessage,
   TicketPin,

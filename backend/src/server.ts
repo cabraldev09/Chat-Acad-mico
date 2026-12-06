@@ -2,6 +2,8 @@ import { startBudgetAlerts } from "./workers/BudgetAlerts";
 import { startOperationAlerts } from "./workers/OperationAlerts";
 import * as Sentry from "@sentry/node";
 import { startCommercialFollowUp } from "./workers/CommercialFollowUp";
+// ESP-018: the monthly invoices of the reseller's clients (off unless RESELLER_BILLING=on)
+import { startResellerBilling } from "./services/ResellerServices/Billing";
 import { createServer, Server } from "http";
 import { startWebhookQueue } from "./services/WebhookServices/DispatchWebhook";
 import { startUnreadReconciler } from "./workers/UnreadReconciler";
@@ -54,6 +56,7 @@ import { startFlowSchedules } from "./workers/FlowSchedules";
 import { startKbEmbeddings } from "./workers/KbEmbeddings";
 import { startStageAutomations } from "./workers/StageAutomations";
 import { startBilletQrQueue } from "./services/BilletServices/QrQueue";
+import { startDailyRoutine } from "./workers/DailyRoutine";
 import { loadAppTz } from "./helpers/AppTime";
 import { loadInstitution } from "./helpers/Institution";
 import { companyIsCurrentOperation, loadCompany, mecRulesOn } from "./helpers/Company";
@@ -82,11 +85,11 @@ if (role === "api") startInternalServer(eventRoutes);
 // the functions of the sessions and tasks that only the leader runs (the names and the order are in bootTasks.ts)
 const leaderTable: Record<LeaderTask, () => unknown> = {
   StartAllWhatsAppsSessions, startScheduler, startMetaWebhookQueue, startWebhookQueue, startCampaignRunner, startCrmReminders, startCommercialFollowUp,
-  startBudgetAlerts, startOperationAlerts, startLeadSlaAlert, startHandoffSla, startStaleRuns, startAiReactivation, startProcessEval, startWhatsappWatchdog,
+  startResellerBilling, startBudgetAlerts, startOperationAlerts, startLeadSlaAlert, startHandoffSla, startStaleRuns, startAiReactivation, startProcessEval, startWhatsappWatchdog,
   startChannelTokenRefresh, startCloudHealth, startPendingDigest, startWeeklyCoaching, startConsultantReview, startTutoringAudit, startRiskTasks,
   startConversationReading, startDataRetention, startHumanTranscription, startFollowUpAlert, startProfilePicSync, startPhoneNamesSync, startAckReconciler,
   startUnreadReconciler, startPaymentPoller, startMetaConversions, startOnboardingSla, startTaskSweep, startChatbotReminder, startFlowRunner,
-  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue
+  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startDailyRoutine
 };
 const boot = async () => {
   if (role !== "whatsapp") await ensureRls();

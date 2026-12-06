@@ -17,6 +17,13 @@ import Star from "@material-ui/icons/Star";
 import KeyboardArrowDown from "@material-ui/icons/KeyboardArrowDown";
 import Close from "@material-ui/icons/Close";
 import Forward from "@material-ui/icons/Forward";
+
+// the mark of a forwarded message, as in WhatsApp: a filled arrow whose tail curves up from the lower left
+const ForwardedMark = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" style={{ flex: "none" }}>
+    <path d="M14 9V5l7 7-7 7v-4.1c-5 0-8.5 1.6-11 5.1 1-5 4-10 11-11z" />
+  </svg>
+);
 import StarBorder from "@material-ui/icons/StarBorder";
 import DeleteOutline from "@material-ui/icons/DeleteOutline";
 import { Check, Bot, Play, Film } from "lucide-react";
@@ -187,7 +194,7 @@ const useStyles = makeStyles((theme) => {
     // the little picture of who wrote, beside the first bubble of each person in a group (the next ones keep the same indent)
     senderAvatar: { flex: "none", width: 28, height: 28, borderRadius: "50%", marginRight: 6, alignSelf: "flex-start", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 700, color: "#fff", overflow: "hidden", objectFit: "cover" },
     senderGap: { flex: "none", width: 34 },
-    forwarded: { display: "flex", alignItems: "center", gap: 4, fontSize: 12.5, fontStyle: "italic", color: c.textSecondary, marginBottom: 2 },
+    forwarded: { display: "flex", alignItems: "center", gap: 3, fontSize: 12.5, fontStyle: "italic", color: c.textSecondary, marginBottom: 2 },
     chevron: {
       position: "absolute",
       top: 2,
@@ -254,6 +261,7 @@ const useStyles = makeStyles((theme) => {
     mediaBubble: {
       padding: 3,
       width: 336,
+      maxWidth: "100%",
       boxSizing: "border-box",
       "& > $sender, & > $forwarded": { margin: "2px 6px 3px" },
       "& > $quote": { margin: "0 0 3px" },
@@ -268,7 +276,8 @@ const useStyles = makeStyles((theme) => {
     ackRead: { fontSize: 16, color: c.tick },
     media: { margin: "-2px -3px 4px -4px", position: "relative", borderRadius: 6, overflow: "hidden", lineHeight: 0 },
     videoBox: { position: "relative", width: "100%", borderRadius: 6, overflow: "hidden", background: "#000", cursor: "pointer" },
-    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block", background: "#000" },
+    // a vertical or very wide video is shown whole (black around it), never cropped
+    video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", display: "block", background: "#000" },
     videoPlay: {
       position: "absolute", left: "50%", top: "50%", width: 52, height: 52, margin: "-26px 0 0 -26px", borderRadius: "50%", border: 0, padding: 0,
       display: "grid", placeItems: "center", color: "#fff", background: "rgba(11,20,26,.55)", cursor: "pointer", zIndex: 1,
@@ -1032,7 +1041,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
             </IconButton>
           )}
           {groupIn && newSender && <span className={classes.sender} style={{ color: colorOfSender(m, dark) }}>{senderName(m.contact)}</span>}
-          {m.isForwarded && !m.isDeleted && <div className={classes.forwarded}><Forward style={{ fontSize: 15 }} aria-hidden="true" />Encaminhada</div>}
+          {m.isForwarded && !m.isDeleted && <div className={classes.forwarded}><ForwardedMark />Encaminhada</div>}
           {m.quotedMsg && renderQuote(m)}
           {m.isDeleted ? (
             <div className={classes.deleted}>

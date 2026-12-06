@@ -9,6 +9,7 @@ import { PeriodPicker, fmt, minutesText, num, periodParams, useAnalytics, useKit
 import { BoardHead, CompareStat, CountStat, EmptyNote, Funnel, GlowPanel, GlowStat, Person, PriorityList, SectionTitle, rangeText } from "../../components/peak";
 import { PaceRing } from "../../components/analytics/PoloProgress";
 import { MyReadingCoaching } from "../../components/analytics/ReadingCoaching";
+import { DetailBlocks } from "../../components/analytics/ConsultantDetail";
 import "../../styles/dash.css";
 import { appTz } from "../../utils/appTime";
 
@@ -218,6 +219,13 @@ const MyPerformance = () => {
           })}
         </div>
       </Section>
+
+      {/* 5b. the money, the funnel against the average consultant and what to train (the same blocks the management opens) */}
+      {data.detail && (
+        <Section title="Resultado, funil e treino" hint="Taxa paga e mensalidade do período, onde você perde leads comparado com a média da equipe e o que estudar.">
+          <DetailBlocks data={data} blocks={["result", "funnel", "train"]} />
+        </Section>
+      )}
 
       {/* 6. the leads */}
       <Section title={`Meus leads agora (${num(leads.open)} em andamento)`} hint="Os seus leads em cada etapa do funil hoje."

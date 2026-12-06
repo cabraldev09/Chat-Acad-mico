@@ -2,7 +2,7 @@
 .lg-root {
   --lg-navy: #061a33;
   --lg-ink: #0b1a2e;
-  --lg-brand: #0b4279;
+  --lg-brand: var(--company-brand, #0b4279);
   --lg-line: #d7dee8;
   min-height: 100vh;
   display: grid;
@@ -23,6 +23,8 @@
   padding: 44px 56px;
   color: #fff;
   background: linear-gradient(160deg, #0b3a6e 0%, #08284d 48%, var(--lg-navy) 100%);
+  /* the color of the company (Configurações → Empresa) deepened toward night: each client sees its own */
+  background: linear-gradient(160deg, color-mix(in srgb, var(--company-brand, #0b4279) 92%, #fff) 0%, color-mix(in srgb, var(--company-brand, #0b4279) 70%, #000) 52%, color-mix(in srgb, var(--company-brand, #0b4279) 35%, #02060c) 100%);
 }
 .lg-dots {
   position: absolute; inset: 0; z-index: -3;
@@ -34,7 +36,9 @@
 .lg-glow { position: absolute; z-index: -2; border-radius: 50%; filter: blur(80px); pointer-events: none; animation: aurora 16s ease-in-out infinite; }
 .lg-glow-a { width: 460px; height: 460px; left: -140px; top: -120px; background: #1f8bff; opacity: .38; }
 .lg-glow-b { width: 380px; height: 380px; right: -120px; bottom: -80px; background: #38bdf8; opacity: .22; animation-delay: -7s; }
-.lg-art { position: absolute; z-index: -1; right: -7%; top: -5%; width: clamp(240px, 24vw, 400px); transform: rotate(-8deg); pointer-events: none; opacity: .95; animation: page-in .9s var(--ease-out, ease-out) both; }
+.lg-art { position: absolute; z-index: -1; right: -9%; top: -8%; width: clamp(280px, 30vw, 500px); pointer-events: none; opacity: .9; animation: lg-art-in 1.2s var(--ease-out, ease-out) both; }
+@keyframes lg-art-in { from { opacity: 0; transform: scale(.92) rotate(-20deg); } to { opacity: .9; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .lg-art { animation: none; } }
 .lg-mark { display: none; }
 
 .lg-copy { max-width: min(470px, 62%); animation: page-in .6s var(--ease-out, ease-out) both; }
@@ -52,7 +56,7 @@
   flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
   color: #9fd2ff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
 }
-.lg-foot { font-size: 12.5px; color: rgba(255,255,255,.55); }
+.lg-foot { margin-bottom: 0; font-size: 12.5px; color: rgba(255,255,255,.55); }
 
 /* ---- form side ---- */
 .lg-side { display: grid; place-items: center; padding: 32px 24px; }
@@ -86,7 +90,7 @@
 .lg-submit {
   height: 50px; border: 0; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   font: inherit; font-size: 16px; font-weight: 650; color: #fff;
-  background: linear-gradient(180deg, #11528f 0%, var(--lg-brand) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lg-brand) 86%, #fff) 0%, var(--lg-brand) 100%);
   box-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 10px 24px -12px rgba(11, 66, 121, .8);
   transition: transform .15s ease, box-shadow .15s ease, filter .15s ease;
 }
@@ -98,7 +102,7 @@
 .lg-note { margin: 2px 0 0; text-align: center; font-size: 13px; color: #7a889b; }
 
 /* ---- dark theme ---- */
-:root[data-theme="dark"] .lg-root { background: #0d131c; }
+:root[data-theme="dark"] .lg-root { background: #0d131c; --ingressa-ink: #ffffff; }
 :root[data-theme="dark"] .lg-card-head h2 { color: #f1f5f9; }
 :root[data-theme="dark"] .lg-card-head p, :root[data-theme="dark"] .lg-note { color: #9aa7b8; }
 :root[data-theme="dark"] .lg-field > span:first-child { color: #cbd5e1; }
@@ -125,3 +129,5 @@
 }
 @media (max-width: 380px) { .lg-copy h1 { font-size: 21px; max-width: 64%; } .lg-mark { right: 10px; } }
 @media (prefers-reduced-motion: reduce) { .lg-glow, .lg-art, .lg-copy, .lg-card { animation: none; } .lg-submit svg { transition: none; } }
+
+.lg-by { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px 0 0; font-size: 12px; opacity: .85; }

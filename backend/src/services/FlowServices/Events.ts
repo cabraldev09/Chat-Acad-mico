@@ -19,12 +19,18 @@ export interface EventDef {
   // filters the trigger may set (stored in its config)
   filters?: FilterDef[];
   note?: string;
+  // the trigger acts by itself (answers the comment) and the flow is only for later: it may be left empty
+  flowOptional?: boolean;
+  // label of the flow field when it is optional
+  flowLabel?: string;
 }
 
 export interface FilterDef {
   key: string;
   label: string;
-  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice";
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea";
+  // a help line under the field
+  help?: string;
   // a "choice" lists its values
   options?: Array<{ value: string; label: string }>;
   // shown (and kept) only when another filter has one of these values
@@ -75,6 +81,22 @@ export const EVENTS: EventDef[] = [
       { key: "courseId", label: "Novo curso", kind: "course", showWhen: { key: "field", values: ["course"] } }
     ],
     note: "Roda uma vez por lead a cada 24 horas. Um fluxo que muda a etapa ou a etiqueta não dispara a si mesmo de novo."
+  },
+  {
+    key: "instagram.comment", label: "Comentário em post", group: "Instagram", available: true, flowOptional: true, flowLabel: "Fluxo quando a pessoa responder a mensagem",
+    filters: [
+      { key: "whatsappId", label: "Conta do Instagram", kind: "connection" },
+      { key: "mediaId", label: "Post", kind: "post", help: "Vazio: vale para todos os posts." },
+      { key: "keywords", label: "Palavras no comentário", kind: "keywords", help: "Uma por linha ou separadas por vírgula. Vazio: qualquer comentário. Maiúsculas e acentos não importam." },
+      { key: "publicReplies", label: "Resposta pública no comentário", kind: "textarea", help: "Uma variação por linha; uma delas é sorteada a cada comentário." },
+      { key: "dmText", label: "Mensagem privada (direct)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." }
+    ],
+    note: "Responde o comentário em público, manda uma mensagem privada e, quando a pessoa responde, o fluxo escolhido começa na conversa. O Instagram permite uma mensagem privada por comentário, em até 7 dias. Precisa da permissão de comentários: reconecte a conta se ela foi conectada antes desta opção."
+  },
+  {
+    key: "instagram.story_mention", label: "Menção em story", group: "Instagram", available: true,
+    filters: [{ key: "whatsappId", label: "Conta do Instagram", kind: "connection" }],
+    note: "Roda quando alguém marca a conta num story. O story aparece na conversa e o fluxo responde no direct, no lugar do agente."
   },
   { key: "shopify", label: "Pedido na Shopify", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "woocommerce", label: "Pedido no WooCommerce", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },

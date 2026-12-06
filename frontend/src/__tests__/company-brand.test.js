@@ -20,9 +20,15 @@ describe("marca da empresa (instalação nova e instalação atual)", () => {
     expect(container.innerHTML).not.toMatch(/cruzeiro/i);
   });
 
-  it("sem nome nenhum (nunca configurada): o nome do produto", () => {
-    withCompany({ configured: false }, <BrandLogo />);
-    expect(screen.getByText("Chat Acadêmico")).toBeTruthy();
+  it("sem nome nenhum (nunca configurada): a logo da plataforma, Ingressa", () => {
+    const { container } = withCompany({ configured: false }, <BrandLogo />);
+    expect(screen.getByRole("img", { name: "Ingressa" })).toBeTruthy();
+    expect(container.textContent).toBe("ingressa");
+  });
+
+  it("com o nome de produto como nome da empresa e sem logo: também a logo da plataforma", () => {
+    withCompany({ name: "Chat Acadêmico" }, <BrandLogo />);
+    expect(screen.getByRole("img", { name: "Ingressa" })).toBeTruthy();
   });
 
   it("logo enviado pelo administrador: a imagem do servidor, com o nome da empresa no alt", () => {
@@ -73,5 +79,32 @@ describe("página pública de aproveitamento", () => {
     const { container } = withCompany({ name: "Cruzeiro do Sul Virtual", logo: "builtin" }, <Aproveitamento />);
     await screen.findByAltText("Cruzeiro do Sul Virtual");
     expect(container.querySelector(".ap-top img").getAttribute("src")).toMatch(/logo-cruzeiro-color/);
+  });
+});
+
+// the conversations screen with no conversation open: the name of the company of this installation, not a fixed one
+vi.mock("../components/TicketsManager/", () => ({ default: () => null }));
+vi.mock("../components/Ticket/", () => ({ default: () => null }));
+vi.mock("../components/ShortcutsDialog", () => ({ default: () => null }));
+vi.mock("../pages/CRM/CardKit", () => ({ QueueRunBar: () => null }));
+
+describe("tela de conversas sem conversa aberta", () => {
+  const mountTickets = async (company) => {
+    const { MemoryRouter, Route } = await import("react-router-dom");
+    const { ThemeProvider, createTheme } = await import("@material-ui/core/styles");
+    const { default: Tickets } = await import("../pages/Tickets");
+    const theme = createTheme({ sizing: { appBar: 64 } });
+    return withCompany(company, <ThemeProvider theme={theme}><MemoryRouter initialEntries={["/tickets"]}><Route path="/tickets/:ticketId?" component={Tickets} /></MemoryRouter></ThemeProvider>);
+  };
+
+  it("mostra o nome da empresa configurada", async () => {
+    await mountTickets({ name: "Rede Teste de Polos" });
+    expect(screen.getByText("Rede Teste de Polos")).toBeTruthy();
+    expect(screen.queryByText("Chat Acadêmico")).toBeNull();
+  });
+
+  it("sem nome (nunca configurada): o nome do produto", async () => {
+    await mountTickets({ configured: false });
+    expect(screen.getByText("Plataforma Ingressa")).toBeTruthy();
   });
 });

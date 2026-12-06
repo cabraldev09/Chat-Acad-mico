@@ -19,7 +19,7 @@ import { logger } from "../../utils/logger";
 import ShowTicketService from "../TicketServices/ShowTicketService";
 import { ensureLegacy, matchFaq, searchChunks } from "./Kb";
 import { logUsage, tokensToday } from "./Usage";
-import { withRetry } from "./Provider";
+import { refusesSampling, withRetry } from "./Provider";
 import { Slot, missingSlots, runTool, slotsOf, stageSlots, stageToolDefs, toolDefs } from "./Tools";
 import { StageData } from "../FlowServices/StageSpec";
 import { pendingSteps, pendingText, stepsOf } from "../FlowServices/StepLock";
@@ -32,6 +32,7 @@ import { splitIntoBlocks } from "../CommercialServices/Blocks";
 import { MEC_CORE_BLOCK } from "../CommercialServices/MecKnowledge";
 import { mecRulesOn } from "../../helpers/Company";
 import { askRules, signed, styleOf, styleRules } from "./Style";
+import { hearsAudio, samplingOf } from "./AgentOptions";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { unsupportedFact } from "../CommercialServices/Guards";
 import { forChannel } from "../../helpers/ChannelText";
@@ -535,8 +536,8 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
       rounds += 1;
       // eslint-disable-next-line no-await-in-loop
-      const data: any = await withRetry(async compat => callWithBudget(agent, kind, opts.accountingTicketId || opts.ticket?.id, {
-        model: agent.model, [compat ? "max_tokens" : "max_completion_tokens"]: budget, messages,
+      const data: any = await withRetry(async (compat, plain) => callWithBudget(agent, kind, opts.accountingTicketId || opts.ticket?.id, {
+        model: agent.model, [compat ? "max_tokens" : "max_completion_tokens"]: budget, messages, ...(plain ? {} : samplingOf(agent.persona)),
         ...(round < MAX_TOOL_ROUNDS && tools.length ? { tools, parallel_tool_calls: false } : {})
       }, async body => (await axios.post(`${OPENAI_URL()}/v1/chat/completions`, body, { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 60000 })).data, usageOf(null)));
       const answer = data.choices?.[0]?.message;
@@ -579,14 +580,17 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
     rounds += 1;
     // eslint-disable-next-line no-await-in-loop
-    const data = await callWithBudget(agent, kind, opts.accountingTicketId || opts.ticket?.id, {
+    const request = (plain: boolean) => callWithBudget(agent, kind, opts.accountingTicketId || opts.ticket?.id, {
       model: agent.model,
       max_tokens: budget,
       system,
       messages,
+      ...(plain ? {} : samplingOf(agent.persona)),
       // after the last allowed round the model must answer in text
       ...(round < MAX_TOOL_ROUNDS ? { tools } : {})
     }, body => callAnthropic(apiKey, body), usageOf(null));
+    // eslint-disable-next-line no-await-in-loop
+    const data = await request(false).catch(err => { if (refusesSampling(err)) return request(true); throw err; });
     tokens.input += usageCounts(data.usage).input;
     tokens.output += data.usage?.output_tokens || 0;
     tokens.cacheRead += data.usage?.cache_read_input_tokens || 0;
@@ -796,11 +800,12 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
     }
 
     // the voice notes sent since the last answer are heard first (written down and kept), so the history reads what was said
+    // (the administrator may turn hearing off: a voice note then counts as not heard and the person is asked to write)
     const voices = (await burstOf(ticket.id)).filter(isVoiceNote).slice(0, 3);
     let unheard = 0;
     for (const v of voices) {
       // eslint-disable-next-line no-await-in-loop
-      if (!(await transcribeMessage(v, agent.id))) unheard += 1;
+      if (!hearsAudio(agent.persona) || !(await transcribeMessage(v, agent.id))) unheard += 1;
     }
     const inputMessage = await Message.findOne({ where: { ticketId, fromMe: false, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] });
     const history = await loadHistory(ticket, 30);

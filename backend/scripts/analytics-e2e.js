@@ -514,6 +514,21 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const csv = (await http.get("/analytics/team/export.csv?range=today", { ...as(coord), responseType: "text" })).data;
       assert(/João Vitor/.test(csv) && !/Gabrielli/.test(csv) && !/Laura/.test(csv), "the export leaked another polo");
     });
+    await test("taxa paga por consultor: só a taxa de matrícula paga no período conta, pelo dono do lead e pelo valor pago", async () => {
+      const fee = async () => (await A(admin, `/analytics/consultant/${ids.laura}?range=today`)).data.metrics.feePaid;
+      const before = await fee();
+      const stage = sql(`SELECT id FROM LeadStages ORDER BY id LIMIT 1`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, source, stageId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('Lead taxa', '5569911112222', 'WhatsApp', ${stage}, ${ids.laura}, false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const pay = (txid, kind, status, amount, paid, paidAt) => sql(`INSERT INTO Payments (leadId, provider, kind, txid, amount, paidAmount, status, description, method, dueDate, paidAt, createdAt, updatedAt) VALUES (${lead}, 'efi', '${kind}', '${txid}${Date.now()}', ${amount}, ${paid}, '${status}', 'Taxa', 'pix', (NOW() AT TIME ZONE 'America/Porto_Velho')::date, ${paidAt}, NOW(), NOW())`);
+      pay("TXA", "matricula", "paid", 199, 149.9, "NOW()");
+      pay("TXB", "matricula", "pending", 199, "NULL", "NULL");
+      pay("TXC", "mensalidade", "paid", 300, 300, "NOW()");
+      pay("TXD", "matricula", "paid", 99, 99, "NOW() - INTERVAL '40 days'");
+      const after = await fee();
+      assert(Math.abs(after - before - 149.9) < 0.001, `taxa paga: antes ${before}, depois ${after} (esperado +149,90)`);
+      const row = (await A(admin, "/analytics/team?range=today")).data.consultants.find(c => c.user.id === ids.laura);
+      assert(row && Math.abs(Number(row.metrics?.feePaid ?? row.feePaid) - after) < 0.001, `o ranking não bate com o detalhe: ${JSON.stringify(row && (row.metrics || row)).slice(0, 200)}`);
+    });
     await test("Equipe agora lists the whole team (tutors, academic and relationship too), each with its area; the coordination sees its polo", async () => {
       const team = (await A(admin, "/analytics/team?range=today")).data.team;
       const byId = new Map(team.map(m => [m.user.id, m]));
@@ -1639,6 +1654,18 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
         const adm = await http.post("/students", { rgm: rgmOf(stB), name: "Repetido" }, as(admin));
         assert(adm.status === 409 && /Já existe um aluno com este RGM/.test(adm.data.error), `N-2 administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
         assert(sql(`SELECT COUNT(*) FROM Students WHERE name='Sondagem'`) === "0", "N-2: a probe created a student");
+        // the tutor sees only the students it follows: a RGM or e-mail of any other student gets the same generic words
+        const mine = await http.post("/students", { rgm: `N2T${stA}`, name: "Aluno do Tutor N2", email: `n2t${stA}@exemplo.com` }, as(tutor));
+        assert(mine.status === 201, `N-2 tutor creates its student: ${mine.status} ${JSON.stringify(mine.data)}`);
+        for (const body of [{ rgm: rgmOf(stA), name: "Sondagem" }, { rgm: `N2Y${stB}`, name: "Sondagem", email: mailOf(stB) }, { rgm: ` ${rgmOf(stN)} `, name: "Sondagem" }]) {
+          const r = await http.post("/students", body, as(tutor));
+          assert(r.status === 403 && r.data.error === "Aluno de outro responsável: fale com a administração." && !/Já existe|RGM|e-mail/.test(JSON.stringify(r.data)), `N-2 tutor POST ${JSON.stringify(body)}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        const tOwn = await http.post("/students", { rgm: `N2T${stA}`, name: "Repetido" }, as(tutor));
+        assert(tOwn.status === 409 && /Já existe um aluno com este RGM/.test(tOwn.data.error), `N-2 tutor, its own student keeps the 409: ${tOwn.status} ${JSON.stringify(tOwn.data)}`);
+        const tPut = await http.put(`/students/${mine.data.id}`, { email: mailOf(stA) }, as(tutor));
+        assert(tPut.status === 403 && tPut.data.error === "Aluno de outro responsável: fale com a administração." && sql(`SELECT email FROM Students WHERE id=${mine.data.id}`) === `n2t${stA}@exemplo.com`, `N-2 tutor PUT e-mail: ${tPut.status} ${JSON.stringify(tPut.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Students WHERE name IN ('Sondagem', 'Repetido')`) === "0", "N-2: a probe of the tutor created a student");
       }
 
       // ---- connections
@@ -1737,6 +1764,37 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       // the administration keeps the automatic entry of a tutor of another polo into the polo's tutoring
       const byAdmin = await enroll(admin, { poloId: Number(gA2), tutorId: idTB });
       assert(byAdmin.status === 200 && extra() === "2" && inQueueOf(gA2, idTB) === "1", `administration: ${byAdmin.status} ${JSON.stringify(byAdmin.data).slice(0, 200)}`);
+      // N-2: a RGM of a person of another polo (or of none) is refused to the coordination with generic words, never "Já existe um
+      // aluno"; one of its polos keeps the precise words; the administration is unchanged; no probe creates an enrollment or a student
+      const outRgm = nextRgm();
+      const inB = await enroll(admin, { rgm: outRgm, poloId: Number(gB), tutorId: idTB });
+      assert(inB.status === 200 && extra() === "3", `administration into B: ${inB.status} ${JSON.stringify(inB.data).slice(0, 200)}`);
+      sql(`INSERT INTO Students (rgm, name, poloId, createdAt, updatedAt) VALUES ('G36NOPOLO', 'Aluno Sem Polo G36', NULL, NOW(), NOW())`);
+      const studentsBefore = sql(`SELECT COUNT(*) FROM Students`);
+      for (const rgm of [outRgm, "G36NOPOLO"]) {
+        const r = await enroll(cG, { rgm, poloId: Number(gA), tutorId: idTA });
+        assert(r.status === 409 && r.data.error === "RGM indisponível: fale com a administração", `N-2 enroll ${rgm}: ${r.status} ${JSON.stringify(r.data)}`);
+      }
+      const own = await enroll(cG, { rgm: "G36S1", poloId: Number(gA), tutorId: idTA });
+      assert(own.status === 409 && own.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, its polo keeps the precise words: ${own.status} ${JSON.stringify(own.data)}`);
+      const adm = await enroll(admin, { rgm: outRgm, poloId: Number(gA) });
+      assert(adm.status === 409 && adm.data.error === "Já existe um aluno com este RGM.", `N-2 enroll, administration unchanged: ${adm.status} ${JSON.stringify(adm.data)}`);
+      assert(extra() === "3" && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "N-2: a probe created an enrollment or a student");
+      // the first enrollment: a portal student registered by hand (no lead) of another polo is never linked to the lead nor moved to the
+      // polo or the tutor of the coordination; generic words; nothing is created
+      const l3 = sql(`INSERT INTO Leads (name, poloId, source, stageId, isHistorical, onboardingStatus, createdAt, updatedAt) VALUES ('Lead Primeira G36', ${gA}, 'CRM', ${stageWon.id}, false, 'none', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO Students (rgm, name, email, poloId, responsibleUserId, leadId, createdAt, updatedAt) VALUES ('G36HAND', 'Aluno A Mao G36', 'g36hand@exemplo.com', ${gB}, ${idTB}, NULL, NOW(), NOW())`);
+      const handOf = () => sql(`SELECT CONCAT(COALESCE(poloId, 0), '|', COALESCE(responsibleUserId, 0), '|', COALESCE(leadId, 0)) FROM Students WHERE rgm = 'G36HAND'`);
+      const handBefore = handOf();
+      const counts = () => sql(`SELECT CONCAT((SELECT COUNT(*) FROM Students), '|', (SELECT COUNT(*) FROM LeadEnrollments), '|', (SELECT COUNT(*) FROM Leads WHERE id = ${l3} AND enrolledAt IS NOT NULL))`);
+      const countsBefore = counts();
+      for (const rgm of ["G36HAND", "G36NOPOLO"]) {
+        const first = await http.post(`/leads/${l3}/enroll`, { rgm, poloId: Number(gA), tutorId: idTA, fee: "exempt" }, as(cG));
+        assert(first.status === 409 && first.data.error === "RGM indisponível: fale com a administração", `N-2 first enrollment ${rgm}: ${first.status} ${JSON.stringify(first.data)}`);
+      }
+      assert(handOf() === handBefore && handBefore === `${gB}|${idTB}|0`, `N-2: the student by hand changed: ${handOf()}`);
+      assert(sql(`SELECT COALESCE(leadId, 0) FROM Students WHERE rgm = 'G36NOPOLO'`) === "0", "N-2: the student with no polo was linked");
+      assert(counts() === countsBefore, `N-2: the first enrollment created something: ${counts()}`);
     });
 
     // Configurações > Backup do catálogo (docs/MIGRACAO.md): only the administrator exports and imports; the zip has the catalog and the

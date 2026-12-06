@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import BrandLoader from "../../components/BrandLoader";
 import { Button, Chip, MenuItem, Paper, TextField, makeStyles } from "@material-ui/core";
 import { toast } from "react-toastify";
 
@@ -151,7 +152,7 @@ export const MyBillets = () => {
   useEffect(() => { load(); }, [load]);
   if (failed === "denied") return <EmptyState title="Os boletos são da administração." text="A coordenação vê os do próprio polo; quem aprova os lotes também entra aqui. O tutor vê o envio dos próprios alunos." />;
   if (failed) return <ErrorState title="Não foi possível carregar os seus alunos." onRetry={load} />;
-  if (!d) return <div className={classes.hint}>Carregando...</div>;
+  if (!d) return <BrandLoader size={28} />;
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <Paper variant="outlined" className={classes.card}>

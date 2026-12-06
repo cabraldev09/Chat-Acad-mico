@@ -5,6 +5,8 @@ import AutomationTrigger from "../models/AutomationTrigger";
 import ChatFlow from "../models/ChatFlow";
 import { EVENTS, FilterDef } from "../services/FlowServices/Events";
 import { datetimeProblem, isDate, isTime } from "../services/FlowServices/TriggerSchedule";
+import { COMMENT_EVENT, commentActionsOf, commentTriggerProblem } from "../services/ChannelServices/InstagramComments";
+import Whatsapp from "../models/Whatsapp";
 
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
 
@@ -45,6 +47,9 @@ const configFor = (eventKey: string, raw: any): Record<string, any> => {
     if ((v === undefined || v === null || v === "") && f.defaultValue !== undefined) v = f.defaultValue;
     if (v === undefined || v === null || v === "") return;
     if (f.kind === "text") out[f.key] = clip(v, 20);
+    else if (f.kind === "keywords") out[f.key] = clip(v, 300);
+    else if (f.kind === "textarea") out[f.key] = String(v).replace(/\r/g, "").trim().slice(0, 1000);
+    else if (f.kind === "post") { if (/^[0-9_]{1,40}$/.test(String(v))) out[f.key] = String(v); }
     else if (f.kind === "choice") { if ((f.options || []).some(o => o.value === String(v))) out[f.key] = String(v); }
     else if (f.kind === "date") { if (isDate(v)) out[f.key] = String(v); }
     else if (f.kind === "time") { if (isTime(v)) out[f.key] = String(v); }
@@ -66,7 +71,13 @@ const DATETIME_ERRORS: Record<string, string> = {
   weekdays: "ERR_TRIGGER_DATETIME_WEEKDAYS",
   audience: "ERR_TRIGGER_DATETIME_AUDIENCE"
 };
-const checkConfig = (eventKey: string, config: Record<string, any>): void => {
+const checkConfig = async (eventKey: string, config: Record<string, any>): Promise<void> => {
+  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, channel: "instagram" } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  if (eventKey === COMMENT_EVENT) {
+    const problem = commentTriggerProblem(config);
+    if (problem) throw new AppError(problem, 400);
+    return;
+  }
   if (eventKey !== "datetime") return;
   const problem = datetimeProblem(config);
   if (problem) throw new AppError(DATETIME_ERRORS[problem], 400);
@@ -85,10 +96,11 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   if (!event || !event.available) throw new AppError("ERR_TRIGGER_EVENT_UNAVAILABLE", 400);
   const name = clip(b.name, 80);
   if (!name) throw new AppError("ERR_FIELD_REQUIRED_name", 400);
-  if (!b.flowId || !(await ChatFlow.findByPk(Number(b.flowId)))) throw new AppError("ERR_NOT_FOUND", 404);
+  // the flow is required, except where the trigger acts by itself (an Instagram comment is answered even without a flow)
+  if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !event.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   const config = configFor(event.key, b.config);
-  checkConfig(event.key, config);
-  const t = await AutomationTrigger.create({ name, event: event.key, config: JSON.stringify(config), flowId: Number(b.flowId), active: b.active !== false, createdBy: Number(req.user.id) } as any);
+  await checkConfig(event.key, config);
+  const t = await AutomationTrigger.create({ name, event: event.key, config: JSON.stringify(config), flowId: b.flowId ? Number(b.flowId) : null, active: b.active !== false, createdBy: Number(req.user.id) } as any);
   return res.status(201).json(await present(t));
 };
 
@@ -108,14 +120,17 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.event = event.key;
   }
   if (b.flowId !== undefined) {
-    if (!(await ChatFlow.findByPk(Number(b.flowId)))) throw new AppError("ERR_NOT_FOUND", 404);
-    patch.flowId = Number(b.flowId);
+    const optional = !!EVENTS.find(e => e.key === (patch.event || t.event))?.flowOptional;
+    if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !optional) throw new AppError("ERR_NOT_FOUND", 404);
+    patch.flowId = b.flowId ? Number(b.flowId) : null;
   }
   if (b.config !== undefined || b.event !== undefined) {
     const config = configFor(patch.event || t.event, b.config !== undefined ? b.config : parse(t.config));
-    checkConfig(patch.event || t.event, config);
+    await checkConfig(patch.event || t.event, config);
     patch.config = JSON.stringify(config);
   }
+  const finalEvent = EVENTS.find(e => e.key === (patch.event || t.event));
+  if (!(patch.flowId !== undefined ? patch.flowId : t.flowId) && !finalEvent?.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   await t.update(patch);
   return res.json(await present(t));
 };
@@ -125,4 +140,11 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
   if (!t) throw new AppError("ERR_NOT_FOUND", 404);
   await t.destroy();
   return res.json({ ok: true });
+};
+
+// the last comments an Instagram trigger answered (who, what, and how each step went)
+export const commentRuns = async (req: Request, res: Response): Promise<Response> => {
+  const t = await AutomationTrigger.findByPk(req.params.id, { attributes: ["id", "event"] });
+  if (!t || t.event !== COMMENT_EVENT) throw new AppError("ERR_NOT_FOUND", 404);
+  return res.json(await commentActionsOf(t.id));
 };
