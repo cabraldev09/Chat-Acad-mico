@@ -10,7 +10,7 @@ export const setSecretSetting = async (key: string, value: string): Promise<void
 
 // the Efí ones too (the credential of the charges and the secret in the address of its webhook): before, they were stored in plain text and
 // the generic list of settings showed them to the coordination
-export const SEALED_SETTINGS = ["ai_anthropic_key", "ai_openai_key", "ai_openai_admin_key", "mail_resend_key", "mail_inbound_secret", "efi_client_secret", "efi_webhook_secret", "meta_capi_token"];
+export const SEALED_SETTINGS = ["ai_anthropic_key", "ai_openai_key", "ai_gemini_key", "ai_openai_admin_key", "mail_resend_key", "mail_inbound_secret", "efi_client_secret", "efi_webhook_secret", "meta_capi_token"];
 
 // at start: keys saved in plain text become sealed ones (once); the same for the key of each AI agent
 export const sealStoredKeys = async (): Promise<number> => {

@@ -55,6 +55,7 @@ import analyticsInstitution from "../middleware/analyticsInstitution";
 import * as Retention from "../controllers/RetentionController";
 import * as Payment from "../controllers/PaymentController";
 import * as PoloCtl from "../controllers/PoloController";
+import * as Team from "../controllers/TeamController";
 import * as Aff from "../controllers/AffiliateController";
 import * as Commission from "../controllers/CommissionController";
 import * as Goal from "../controllers/GoalController";
@@ -197,6 +198,7 @@ r.delete("/api-tokens/:id", isAuth, isSystemAdmin, ApiToken.remove);
 
 // AI agents
 r.get("/ai-agents", isAuth, isManager, Ai.index);
+r.get("/ai-agents/providers", isAuth, isManager, Ai.providers);
 r.post("/ai-agents", isAuth, isManager, Ai.store);
 r.put("/ai-agents/:id", isAuth, isManager, Ai.update);
 r.delete("/ai-agents/:id", isAuth, isManager, Ai.remove);
@@ -380,6 +382,12 @@ r.put("/polos/:id/members", isAuth, isManager, PoloCtl.setMembers);
 r.post("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.addMember);
 r.delete("/polos/:id/members/:userId", isAuth, isManager, PoloCtl.removeMember);
 r.delete("/polos/:id", isAuth, isManager, PoloCtl.remove);
+// Gestão da equipe e dos polos (Configurações → Usuários e Polos e equipes): números do mês, ranking e funil do polo, transferir carteira.
+// A coordenação vê só as pessoas e os polos dela (services/TeamServices/TeamOverview.ts).
+r.get("/team", isAuth, isManager, Team.index);
+r.get("/team/polos", isAuth, isManager, Team.polos);
+r.get("/team/polos/:id", isAuth, isManager, Team.polo);
+r.post("/team/:userId/transfer", isAuth, isManager, Team.transfer);
 
 // ------------------------------------------------------------------- cost per enrollment (Estatísticas > Captação): administration and coordination
 r.get("/marketing/spend", isAuth, isManager, Marketing.listSpend);

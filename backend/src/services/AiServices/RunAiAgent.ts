@@ -20,6 +20,7 @@ import ShowTicketService from "../TicketServices/ShowTicketService";
 import { ensureLegacy, matchFaq, searchChunks } from "./Kb";
 import { logUsage, tokensToday } from "./Usage";
 import { refusesSampling, withRetry } from "./Provider";
+import { geminiChat } from "./Gemini";
 import { Slot, missingSlots, runTool, slotsOf, stageSlots, stageToolDefs, toolDefs } from "./Tools";
 import { StageData } from "../FlowServices/StageSpec";
 import { pendingSteps, pendingText, stepsOf } from "../FlowServices/StepLock";
@@ -250,12 +251,19 @@ const callAnthropic = (apiKey: string, body: any) =>
     return data;
   });
 
+// OpenAI and Gemini share the shape of the chat (messages, tools, tool_calls): Gemini translates it in Gemini.ts
+const chatShaped = (agent: AiAgent): boolean => agent.provider === "openai" || agent.provider === "gemini";
+const postChat = async (agent: AiAgent, apiKey: string, body: any): Promise<any> =>
+  agent.provider === "gemini"
+    ? geminiChat((url, data, config) => axios.post(url, data, config), apiKey, body)
+    : (await axios.post(`${OPENAI_URL()}/v1/chat/completions`, body, { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 60000 })).data;
+
 // one plain answer, no tools (the rewrite of a guarded answer, the summary): the same provider as the agent
 export const askOnce = async (agent: AiAgent, apiKey: string, system: string, user: string, maxTokens: number, accounting: any = {}): Promise<{ text: string; usage: any }> => {
-  if (agent.provider === "openai") {
+  if (chatShaped(agent)) {
     const data: any = await withRetry(async compat => callWithBudget(agent, accounting.kind || "summary", accounting.ticketId, {
       model: agent.model, [compat ? "max_tokens" : "max_completion_tokens"]: maxTokens, messages: [{ role: "system", content: system }, { role: "user", content: user }]
-    }, async body => (await axios.post(`${OPENAI_URL()}/v1/chat/completions`, body, { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 60000 })).data, accounting));
+    }, body => postChat(agent, apiKey, body), accounting));
     return { text: String(data.choices?.[0]?.message?.content || "").trim(), usage: data.usage };
   }
   const data = await callWithBudget(agent, accounting.kind || "summary", accounting.ticketId, { model: agent.model, max_tokens: maxTokens, system, messages: [{ role: "user", content: user }] }, body => callAnthropic(apiKey, body), accounting);
@@ -529,7 +537,7 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   });
   };
 
-  if (agent.provider === "openai") {
+  if (chatShaped(agent)) {
     const messages: any[] = [{ role: "system", content: `${staticText}\n\n${safeDynamicText}` }, ...recent.map(turn => ({ ...turn, content: forProvider(turn.content) }))];
     const tools = (stage ? stageToolDefs(stage) : toolDefs(agent)).map((tool: any) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.input_schema } }));
     const ctx: any = { agent, ticket: opts.ticket, dryRun: !!opts.sandbox, collected, stage, academic, userText: recent.filter(t => t.role === "user").map(t => t.content).join("\n"), stepsDone: [...(opts.stepsDone || [])] };
@@ -539,7 +547,7 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
       const data: any = await withRetry(async (compat, plain) => callWithBudget(agent, kind, opts.accountingTicketId || opts.ticket?.id, {
         model: agent.model, [compat ? "max_tokens" : "max_completion_tokens"]: budget, messages, ...(plain ? {} : samplingOf(agent.persona)),
         ...(round < MAX_TOOL_ROUNDS && tools.length ? { tools, parallel_tool_calls: false } : {})
-      }, async body => (await axios.post(`${OPENAI_URL()}/v1/chat/completions`, body, { headers: { Authorization: `Bearer ${apiKey}` }, timeout: 60000 })).data, usageOf(null)));
+      }, body => postChat(agent, apiKey, body), usageOf(null)));
       const answer = data.choices?.[0]?.message;
       text = String(answer?.content || "").trim() || text;
       tokens.input += usageCounts(data.usage).input;

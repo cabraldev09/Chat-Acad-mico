@@ -35,7 +35,7 @@ export const gettingStarted = async () => {
     Lead.count({ where: { wonAt: { [Op.ne]: null } } as any })
   ]);
   // the same rule as the setup assistant: an active agent only answers with a key of the AI saved
-  const aiKey = !!((await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
+  const aiKey = !!((await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || (await getSecretSetting("ai_gemini_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
   const company = companyNow();
   const step = (key: string, phase: number, count: number, ok: boolean, level: StepLevel = "required"): GettingStartedStep => ({ key, phase, ok, level, count });
   const steps: GettingStartedStep[] = [
