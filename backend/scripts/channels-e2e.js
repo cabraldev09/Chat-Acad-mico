@@ -7743,6 +7743,58 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.put(`/courses/${id}`, { active: false }, auth());
       assert((await fetch(`${API}/public/courses/${slug}`)).status === 404, "an inactive course stayed public");
     });
+    await test("pages of a polo: the capture page opens a lead in the polo with its origin, never twice; the links page counts clicks; the coordination manages only its polos", async () => {
+      const mine = (await http.post("/polos", { name: "Polo da Página", code: "PAG1", city: "Vilhena", state: "RO" }, auth())).data;
+      const other = (await http.post("/polos", { name: "Polo de Outra Página", code: "PAG2", city: "Cacoal", state: "RO" }, auth())).data;
+      await http.post("/users", { name: "Coordenação Página", email: "coord-pagina@x.com", password: "senha123", role: "coordenacao", coordArea: "comercial" }, auth());
+      const coordId = Number(sql(`SELECT id FROM Users WHERE email='coord-pagina@x.com'`));
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${mine.id}, ${coordId}, 'coordenacao', NOW(), NOW())`);
+      const coordTk = (await http.post("/auth/login", { email: "coord-pagina@x.com", password: "senha123" })).data.token;
+      // the coordination: only its polos
+      const refused = await http.post("/polo-pages", { poloId: other.id, title: "Página de outro polo" }, asUser(coordTk));
+      assert(refused.status === 403 && refused.data.error === "ERR_POLO_PAGE_POLO", `the coordination created a page of another polo: ${refused.status}`);
+      const made = await http.post("/polo-pages", { poloId: mine.id, title: "Polo da Página", whatsapp: "(69) 3322-1100" }, asUser(coordTk));
+      assert(made.status === 201 && made.data.slug === "polo-da-pagina" && made.data.welcomeEnabled === false, `create ${made.status} ${JSON.stringify(made.data).slice(0, 200)}`);
+      const adminPage = (await http.post("/polo-pages", { poloId: other.id, title: "Outra página" }, auth())).data;
+      const listed = (await http.get("/polo-pages", asUser(coordTk))).data;
+      const seen = listed.pages.map(p => p.id);
+      assert(listed.polos.length === 1 && listed.polos[0].id === mine.id, "the coordination was offered a polo that is not its own");
+      assert(seen.includes(made.data.id) && !seen.includes(adminPage.id), "the coordination saw a page of another polo");
+      assert((await http.put(`/polo-pages/${adminPage.id}`, { title: "Mudou" }, asUser(coordTk))).status === 404, "the coordination changed a page of another polo");
+      await http.post("/users", { name: "Consultor Página", email: "cons-pagina@x.com", password: "senha123", role: "consultor" }, auth());
+      assert((await http.get("/polo-pages", asUser((await http.post("/auth/login", { email: "cons-pagina@x.com", password: "senha123" })).data.token))).status === 403, "a consultant read the pages");
+
+      const slug = made.data.slug;
+      const page = await fetch(`${API}/public/polo-pages/${slug}/captura`);
+      assert(page.status === 200, `public capture ${page.status}`);
+      const pageBody = await page.json();
+      assert(pageBody.polo.name === "Polo da Página" && /LGPD/.test(pageBody.consent) && pageBody.courses.length > 0, `capture page ${JSON.stringify(pageBody).slice(0, 200)}`);
+      const course = pageBody.courses[0].id;
+      const post = data => fetch(`${API}/public/polo-pages/${slug}/captura`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const person = { name: "Lucas Captura", phone: "(69) 98888-5511", courseId: course, consent: true, utm_source: "instagram", utm_medium: "bio", utm_campaign: "vestibular-2030" };
+      assert((await post({ ...person, consent: false })).status === 400, "accepted without consent");
+      assert((await post({ ...person, name: "Robo Captura", website: "http://spam" })).status === 200, "the honeypot answered an error");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Robo Captura'`) === "0", "a robot created a lead");
+      assert((await post(person)).status === 200, "valid capture");
+      const row = sql(`SELECT CONCAT(poloId, '|', source, '|', utmSource, '|', utmMedium, '|', utmCampaign, '|', courseId, '|', CAST(consentAt IS NOT NULL AS INTEGER)) FROM Leads WHERE name='Lucas Captura'`);
+      assert(row === `${mine.id}|Página de captura|instagram|bio|vestibular-2030|${course}|1`, `lead ${row}`);
+      assert((await post(person)).status === 200, "the same person again");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Lucas Captura'`) === "1", "the same person was duplicated");
+      assert(sql(`SELECT COUNT(*) FROM PoloPageSubmissions WHERE pageId=${made.data.id}`) === "2" && sql(`SELECT COUNT(*) FROM PoloPageSubmissions WHERE phoneHash LIKE '%98888%'`) === "0", "submissions");
+      const sent = (await http.get(`/polo-pages/${made.data.id}/envios`, asUser(coordTk))).data;
+      assert(sent.length === 2 && sent[0].name === "Lucas Captura", `submissions list ${JSON.stringify(sent).slice(0, 200)}`);
+
+      // the links page: the WhatsApp of the polo and the capture page; a click is only a number
+      const links = await (await fetch(`${API}/public/polo-pages/${slug}/links`)).json();
+      const wa = links.links.find(l => l.kind === "whatsapp");
+      assert(wa && wa.href === "https://wa.me/556933221100" && links.links.some(l => l.href === `/p/${slug}`), `links ${JSON.stringify(links).slice(0, 200)}`);
+      assert((await fetch(`${API}/public/polo-pages/${slug}/links/${wa.id}/clique`, { method: "POST" })).status === 204, "click");
+      assert(sql(`SELECT clicks FROM PoloPageLinks WHERE id=${wa.id}`) === "1", "the click was not counted");
+      assert((await fetch(`${API}/public/polo-pages/${adminPage.slug}/links/${wa.id}/clique`, { method: "POST" })).status === 204 && sql(`SELECT clicks FROM PoloPageLinks WHERE id=${wa.id}`) === "1", "a click through another page was counted");
+      // switched off: as if it did not exist
+      await http.put(`/polo-pages/${made.data.id}`, { captureEnabled: false, linksEnabled: false }, asUser(coordTk));
+      assert((await fetch(`${API}/public/polo-pages/${slug}/captura`)).status === 404 && (await fetch(`${API}/public/polo-pages/${slug}/links`)).status === 404, "a page switched off stayed public");
+    });
     await test("screening flow: the answers fill the lead (they set the score) and whoever is ready to decide goes straight to a consultant", async () => {
       const templates = (await http.get("/flow-templates", auth())).data;
       assert(templates.some(x => x.key === "triagem-de-qualificacao") && templates.some(x => x.key === "follow-up-lead-parado") && templates.some(x => x.key === "lembrete-prazo-matricula"), "the new templates are not offered");

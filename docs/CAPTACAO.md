@@ -1,6 +1,7 @@
-# Captação: avisar a Meta das matrículas e a página de aproveitamento
+# Captação: avisar a Meta das matrículas, a página de aproveitamento e as páginas dos polos
 
-Duas ferramentas de captação, as duas **desligadas** até o dono ligar em **Configurações > Captação** (só o perfil `admin` vê e muda).
+As duas primeiras ferramentas ficam **desligadas** até o dono ligar em **Configurações > Captação** (só o perfil `admin` vê e muda).
+As páginas dos polos (seção 3) são criadas pela administração ou pela coordenação do polo.
 
 ## 1. Avisar a Meta das matrículas (API de Conversões)
 
@@ -89,11 +90,38 @@ confirmação são opcionais. Desligada (o padrão), a página e o envio respond
 - o telefone, na tabela `LeadMagnetSubmissions` que conta os limites, é guardado só como hash;
 - nada da página vai para serviços externos.
 
+## 3. Páginas dos polos: captura (`/p/<endereço>`) e links (`/l/<endereço>`)
+
+Em **Configurações > Captação > Páginas dos polos**. O `admin` cria páginas de qualquer polo; a `coordenacao` só dos polos em que está
+(Polos e equipes). Os outros perfis não veem. Código: `backend/src/services/MarketingServices/PoloPages.ts`, rotas `poloPageRoutes.ts`
+(gestão) e `poloPagePublicRoutes.ts` (públicas, em `/public/polo-pages`), telas `frontend/src/pages/PoloPages` e
+`frontend/src/pages/SettingsHub/PoloPages.js`. Tabelas: `PoloPages`, `PoloPageLinks` e `PoloPageSubmissions`.
+
+**Página de captura** (`/p/<endereço>`): título, texto, marca e cor da universidade, nome, WhatsApp, curso de interesse e aceite LGPD.
+
+- o lead nasce **no polo da página** (a cidade não muda o polo), na primeira etapa aberta do funil do curso, com a origem
+  **Página de captura** e o UTM do endereço (`utm_source`, `utm_medium`, `utm_campaign`), e vai para um consultor do polo (rodízio);
+- a mesma pessoa de novo completa o lead que já existe (`upsertLead`), nunca cria outro contato;
+- o curso precisa ser da universidade da página e oferecido pelo polo (quando o polo marca os cursos que oferece);
+- limites: 6 envios a cada 10 minutos por endereço de internet (`POLO_PAGE_IP_MAX`), 3 por WhatsApp por dia e 300 por página por dia;
+  campo escondido contra robô (o robô recebe "Recebido" e nada é gravado);
+- **boas-vindas pelo WhatsApp: desligada por padrão.** Ligada, sai só pelo número oficial do polo (ou o oficial padrão) com um modelo
+  aprovado da Meta que use no máximo o primeiro nome (`WelcomeTemplate.ts`, o mesmo envio da página de aproveitamento). Sem isso, nada sai.
+
+**Página de links** (`/l/<endereço>`), para a bio das redes: WhatsApp do polo, a página de captura, o site da universidade e outros
+links (até 12), na ordem escolhida. Só endereços `http(s)` e WhatsApp com DDD. Cada clique soma 1 no contador do link (no máximo 30
+contados a cada 10 minutos por endereço de internet); quem clicou não é guardado.
+
+**Privacidade:** o telefone, em `PoloPageSubmissions`, é só hash; nos cadastros da página a coordenação não vê o nome de quem já era lead
+de outro polo; nada vai para serviços externos.
+
 ## Testes
 
 - Unitários (pasta `backend`, `npx vitest run`):
   - `tests/channels/meta-conversions.test.ts`: montagem do evento, hash, consentimento e fila sem repetir;
-  - `tests/channels/lead-magnet.test.ts`: conferência do PDF, hash do telefone e começo desligado.
+  - `tests/channels/lead-magnet.test.ts`: conferência do PDF, hash do telefone e começo desligado;
+  - `tests/channels/polo-pages.test.ts`: polo certo, sem contato duplicado, campo escondido, limite, aceite obrigatório, curso do polo,
+    boas-vindas desligada, links seguros, cliques e o que a coordenação vê.
 - Ponta a ponta (`scripts/channels-e2e.js`, com a Meta simulada):
   - API de Conversões:
     - desligada, nada é enviado;
@@ -105,4 +133,8 @@ confirmação são opcionais. Desligada (o padrão), a página e o envio respond
     - ligada, cria o lead, a análise e a tarefa;
     - recusa o que não é PDF;
     - respeita o limite por WhatsApp e por endereço de internet.
+  - Páginas dos polos: a coordenação só no seu polo, captura com origem e UTM sem duplicar, robô e aceite, clique contado, página
+    desligada responde 404.
 - Telas (`frontend/scripts/smoke-pages.js`): abre `/aproveitamento` no computador e no celular.
+- Telas dos polos (`frontend`, `npx vitest run src/__tests__/polo-pages.test.js`): carregando, vazio, erro e envio das duas páginas
+  públicas e da tela de gestão.
