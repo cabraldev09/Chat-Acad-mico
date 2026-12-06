@@ -34,6 +34,7 @@ import Title from "../../components/Title";
 import api from "../../services/api";
 import { getBackendUrl } from "../../config";
 import { publicApiBase } from "../../utils/publicApiBase";
+import { MCP_TOOLS, mcpCommand, mcpJson, mcpUrl } from "../../utils/mcpConfig";
 import toastError from "../../errors/toastError";
 import BrandLoader from "../../components/BrandLoader";
 
@@ -49,6 +50,8 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: "pre-wrap",
     wordBreak: "break-all",
   },
+  copyRow: { display: "flex", gap: theme.spacing(1), alignItems: "flex-start", marginTop: 4, minWidth: 0 },
+  copyButton: { flexShrink: 0 },
 }));
 
 // API v1 tokens (docs/API-V1.md): each one with the scopes it needs, optionally limited to some polos, with a validity. The token is shown
@@ -221,6 +224,63 @@ GET  ${base}/api/v1/connections`}
   );
 };
 
+// "Operar pelo Claude": the MCP server over the API v1 (docs/API-V1.md). The address and the configuration to copy; the token is the
+// person's own (created above): the screen never shows one.
+export const OperateByClaude = () => {
+  const classes = useStyles();
+  const [scopes, setScopes] = useState([]);
+  useEffect(() => {
+    api.get("/api-tokens/scopes").then(({ data }) => setScopes(Array.isArray(data) ? data : [])).catch(() => setScopes([]));
+  }, []);
+  const base = publicApiBase(getBackendUrl());
+  const labelOf = (key) => (scopes.find((x) => x.key === key) || {}).label || key;
+  const copy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Copiado");
+    } catch (err) {
+      toast.error("Não foi possível copiar. Selecione o texto e copie.");
+    }
+  };
+  const blocks = [
+    { title: "Claude Code (terminal)", text: mcpCommand(base) },
+    { title: "Arquivo .mcp.json do projeto", text: mcpJson(base) },
+  ];
+  return (
+    <Paper className={classes.paper} variant="outlined">
+      <Typography variant="h6">Operar pelo Claude</Typography>
+      <Typography variant="body2" color="textSecondary" gutterBottom>
+        Conecte o Claude ao CRM para buscar leads, mover etapas, criar tarefas, ver o funil e as metas e ler conversas com os dados
+        pessoais escondidos. O Claude usa um token desta tela, com os mesmos escopos e polos. Nenhuma ferramenta matricula: a matrícula é
+        confirmada só no sistema.
+      </Typography>
+      <Typography variant="subtitle2" style={{ marginTop: 8 }}>Endereço do servidor</Typography>
+      <div className={classes.copyRow}>
+        <div className={classes.code} style={{ flex: 1, minWidth: 0 }}>{mcpUrl(base)}</div>
+        <Button variant="outlined" size="small" className={classes.copyButton} onClick={() => copy(mcpUrl(base))}>Copiar</Button>
+      </div>
+      <Typography variant="subtitle2" style={{ marginTop: 12 }}>Ferramentas e o que o token precisa</Typography>
+      <ul style={{ margin: "4px 0 8px", paddingLeft: 20 }}>
+        {MCP_TOOLS.map((t) => (
+          <li key={t.name}><Typography variant="body2">{t.label}: <i>{labelOf(t.scope)}</i></Typography></li>
+        ))}
+      </ul>
+      <Typography variant="body2" color="textSecondary">
+        Gere um token acima só com o que o Claude vai usar e troque <b>COLE_SEU_TOKEN_AQUI</b> pelo token. Não cole o token em conversas.
+      </Typography>
+      {blocks.map((b) => (
+        <div key={b.title} style={{ marginTop: 12 }}>
+          <Typography variant="subtitle2">{b.title}</Typography>
+          <div className={classes.copyRow}>
+            <div className={classes.code} style={{ flex: 1, minWidth: 0 }}>{b.text}</div>
+            <Button variant="outlined" size="small" className={classes.copyButton} onClick={() => copy(b.text)}>Copiar</Button>
+          </div>
+        </div>
+      ))}
+    </Paper>
+  );
+};
+
 // The old single token (before the tokens per integration) has full access to the API, of every polo. It stays accepted while an
 // integration may use it; "Usado em" says where, so it can be replaced by a token per integration and then turned off.
 const LegacyToken = () => {
@@ -331,6 +391,7 @@ const Webhooks = () => {
       </MainHeader>
       <div className={classes.wrap}>
         <ApiTokens />
+        <OperateByClaude />
         <LegacyToken />
         <ReadingsCard />
         <div style={{ minHeight: 360, display: "flex", flexDirection: "column" }}>

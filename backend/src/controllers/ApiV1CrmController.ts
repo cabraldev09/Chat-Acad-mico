@@ -13,6 +13,7 @@ import Course from "../models/Course";
 import { apiCaller } from "../middleware/apiScope";
 import { hasScope, queryInt } from "../helpers/ApiTokens";
 import { createLeadCore } from "./ApiV1Controller";
+import { TASK_TYPES } from "../helpers/LeadTaskTypes";
 
 // The API v1 for the CRM work of an integration (docs/API-V1.md): change a lead, move it in the funnel, its tasks and its notes, many
 // leads at once, and the record of what changed. A token limited to some polos reaches only the leads of those polos; a lead of another
@@ -22,7 +23,7 @@ import { createLeadCore } from "./ApiV1Controller";
 const polosOf = (req: Request): number[] | null => apiCaller(req).poloIds;
 
 // the lead of the route, if the token may reach it
-const scopedLead = async (req: Request, id: any = req.params.id): Promise<Lead> => {
+export const scopedLead = async (req: Request, id: any = req.params.id): Promise<Lead> => {
   const n = Number(id);
   if (!Number.isSafeInteger(n) || n < 1) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
   const lead = await Lead.findByPk(n);
@@ -96,9 +97,10 @@ export const updateLead = async (req: Request, res: Response): Promise<Response>
 };
 
 // ------------------------------------------------------------------ POST /leads/:id/etapa
-export const moveStage = async (req: Request, res: Response): Promise<Response> => {
-  const lead = await scopedLead(req);
-  const b = req.body || {};
+// (also the MCP's mover_etapa: the same rules, services/McpServices)
+export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{ id: number; stageId: number; pipelineId: number | null }> => {
+  const lead = await scopedLead(req, id);
+  const b = body || {};
   let stageId: number | null = null;
   if (b.stageId !== undefined && b.stageId !== null && b.stageId !== "") stageId = Number(b.stageId);
   else if (b.chave) {
@@ -121,11 +123,13 @@ export const moveStage = async (req: Request, res: Response): Promise<Response> 
     await changeStage(lead.id, stageId, null, { lostReason: b.lostReason, lostNote: b.lostNote });
     await lead.reload();
   }
-  return res.json({ lead: { id: lead.id, stageId: lead.stageId, pipelineId: (lead as any).pipelineId ?? null } });
+  return { id: lead.id, stageId: lead.stageId, pipelineId: (lead as any).pipelineId ?? null };
 };
 
+export const moveStage = async (req: Request, res: Response): Promise<Response> =>
+  res.json({ lead: await moveLeadStage(req, req.params.id, req.body) });
+
 // ------------------------------------------------------------------ tasks
-const TASK_TYPES = ["ligar", "whatsapp", "email", "visita", "proposta", "documentos", "matricula", "outro"];
 const publicTask = (t: LeadTask) => ({ id: t.id, leadId: t.leadId, title: t.title, type: t.type, dueAt: t.dueAt, doneAt: t.doneAt || null, userId: t.userId || null, kind: t.kind });
 
 export const tasks = async (req: Request, res: Response): Promise<Response> => {
@@ -136,21 +140,25 @@ export const tasks = async (req: Request, res: Response): Promise<Response> => {
   return res.json(rows.map(publicTask));
 };
 
-export const addTask = async (req: Request, res: Response): Promise<Response> => {
-  const lead = await scopedLead(req);
-  const b = req.body || {};
+// (also the MCP's criar_tarefa: the same rules, services/McpServices)
+export const createLeadTask = async (req: Request, id: any, body: any): Promise<ReturnType<typeof publicTask>> => {
+  const lead = await scopedLead(req, id);
+  const b = body || {};
   const title = String(b.title || "").trim().slice(0, 160);
   const due = new Date(b.dueAt);
   if (!title || !b.dueAt) throw new AppError("ERR_FIELD_REQUIRED_title_dueAt");
   if (Number.isNaN(due.getTime())) throw new AppError("ERR_INVALID_DATE");
   const userId = b.userId !== undefined && b.userId !== null && b.userId !== "" ? await assertPerson(req, b.userId) : lead.ownerId || null;
-  const task = await LeadTask.create({ leadId: lead.id, title, type: TASK_TYPES.includes(b.type) ? b.type : "outro", dueAt: due, userId, kind: "manual", priority: b.priority === "high" ? "high" : "normal" } as any);
+  const task = await LeadTask.create({ leadId: lead.id, title, type: (TASK_TYPES as readonly string[]).includes(b.type) ? b.type : "outro", dueAt: due, userId, kind: "manual", priority: b.priority === "high" ? "high" : "normal" } as any);
   const { addActivity } = await import("../services/CrmServices/LeadCore");
   await addActivity(lead.id, null, "task", `Tarefa criada pela API: ${title}`);
   const { notifyTaskAssigned } = await import("../services/CrmServices/TaskNotify");
   void notifyTaskAssigned(task, null);
-  return res.status(201).json(publicTask(task));
+  return publicTask(task);
 };
+
+export const addTask = async (req: Request, res: Response): Promise<Response> =>
+  res.status(201).json(await createLeadTask(req, req.params.id, req.body));
 
 export const doneTask = async (req: Request, res: Response): Promise<Response> => {
   const lead = await scopedLead(req);
