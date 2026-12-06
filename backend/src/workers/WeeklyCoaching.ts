@@ -3,6 +3,7 @@ import { getSetting, setSetting } from "../helpers/AppSettings";
 import { dayBounds, getAppTz, shiftDays } from "../helpers/AppTime";
 import { roleOf } from "../helpers/Roles";
 import { NOTE_KEYS } from "../services/ReadingServices/Kinds";
+import { NO_STAGE } from "../services/ReadingServices/Coaching";
 import type { ReadingCoaching } from "../services/ReadingServices/Coaching";
 import { logger } from "../utils/logger";
 
@@ -61,6 +62,13 @@ export const consultantNotice = (c: ReadingCoaching, period: Period): { title: s
   if (improve.length) parts.push(`A melhorar: ${improve.map((i, idx) => `${idx + 1}) ${i.label} (${i.n}): ${i.how}`).join(" ")}`);
   const why = c.whyNot.slice(0, 3);
   if (why.length) parts.push(`Principais motivos de perda: ${why.map(w => `${w.reason} (${w.n})`).join(", ")}.`);
+  // one thing to study and one column of the funnel to train (where the person lost the most leads, from the CRM)
+  const focus: string[] = [];
+  if (improve.length) focus.push(`Estudar: ${improve[0].label}.`);
+  const where = (c.byStage?.lost || []).find(s => s.stage !== NO_STAGE);
+  if (where) focus.push(`Treinar na etapa: ${where.stage}.`);
+  // the focus goes first, so it never falls off when the text is cut
+  if (focus.length) parts.splice(1, 0, focus.join(" "));
   return { title: "Seu treino da semana", body: clip(parts.join(" ")) };
 };
 
