@@ -15,6 +15,7 @@ export const hubSections = (user) => {
   const items = manager
     ? [
         { to: "/estatisticas", label: "Visão geral" },
+        { to: "/estatisticas?aba=mais", label: "Mais relatórios" },
         { to: "/estatisticas?aba=consultores", label: "Consultores" },
         { to: "/estatisticas?aba=funil", label: "Funil" },
         { to: "/estatisticas?aba=polos", label: "Polos e metas" },
