@@ -1824,7 +1824,7 @@ const postMeta = (id, payload, secret, badSig) => {
         const relationN1 = (await http.post("/users", { name: "Relacionamento N1", email: "n1-relacionamento@x.com", password: "senha123", role: "relacionamento" }, auth())).data;
         const tokenOf = async email => (await http.post("/auth/login", { email, password: "senha123" })).data.token;
         const before = snapshot();
-        const ownerBefore = sql(`SELECT COALESCE(ownerId, '') FROM Leads WHERE id=${leadId}`);
+        const ownerBefore = sql(`SELECT COALESCE(ownerId::text, '') FROM Leads WHERE id=${leadId}`);
         for (const [who, email, uid] of [["tutor", "ficha-tutora@x.com", tutorF.id], ["academico", "n1-academico@x.com", academicN1.id], ["relacionamento", "n1-relacionamento@x.com", relationN1.id]]) {
           const token = await tokenOf(email);
           sql(`UPDATE Leads SET ownerId=${uid} WHERE id=${leadId}`);
