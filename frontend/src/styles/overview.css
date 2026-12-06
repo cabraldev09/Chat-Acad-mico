@@ -96,6 +96,7 @@
   .ov-kpi:nth-child(n + 3) { border-top: 1px solid var(--ov-line); }
   .ov-kpi__value { font-size: 21px; }
   .ov-panel { padding: 16px 14px; }
+  .ov-filters { width: 100%; }
   .ov-seg { width: 100%; }
   .ov-seg button { flex: 1; padding: 0 6px; }
   .ov-select { width: 100%; }
