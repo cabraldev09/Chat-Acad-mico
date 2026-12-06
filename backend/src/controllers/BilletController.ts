@@ -441,7 +441,8 @@ export const mine = async (req: Request, res: Response): Promise<Response> => re
 // (V+7: "PDF removido"); never a signed link, never cached
 export const messagePdf = async (req: Request, res: Response): Promise<void> => {
   if (!(await Settings.billetsOn())) throw new AppError("ERR_NOT_FOUND", 404);
-  if (roleOf(req.user as any) === "tutor") throw new AppError("ERR_NO_PERMISSION", 403);
+  // the tutor (C-04) and the consultant (ESP-024 D.2: no slip of the SIAA, not even in a conversation they own) never open it
+  if (["tutor", "consultor"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
   const message = await Message.findByPk(String(req.params.messageId), { attributes: ["id", "financeBilletId"] });
   if (!message || !message.financeBilletId) throw new AppError("ERR_NOT_FOUND", 404);
   const b = await Billet.findByPk(message.financeBilletId);
