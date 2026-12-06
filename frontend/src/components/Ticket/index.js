@@ -14,7 +14,7 @@ import openSocket from "../../services/socket-io";
 import ContactDrawer from "../ContactDrawer";
 import MessageInput from "../MessageInput/";
 import MessagesList from "../MessagesList";
-import { useTicketNotes, PinnedNotes, TicketTools } from "../TicketNotes";
+import { useTicketNotes, useTicketLead, PinnedNotes, NextTaskBar, TicketTools } from "../TicketNotes";
 import ChatHeader from "../chat/ChatHeader";
 import api from "../../services/api";
 import { ReplyMessageProvider } from "../../context/ReplyingMessage/ReplyingMessageContext";
@@ -155,6 +155,8 @@ const Ticket = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const typing = useTyping(ticketId);
   const { notes, setNotes } = useTicketNotes(ticketId);
+  // the lead of the conversation and its next tasks ("Próxima tarefa" on top, "Tarefa" by the message box)
+  const leadCtx = useTicketLead(ticket.id);
   const [matches, setMatches] = useState(0);
   const [matchIndex, setMatchIndex] = useState(0);
 
@@ -299,6 +301,7 @@ const Ticket = () => {
         <TeamBar ticket={ticket} />
         <ProtocolBar ticket={ticket} />
         <PinnedNotes notes={notes} ticketId={ticket.id} setNotes={setNotes} />
+        <NextTaskBar leadId={leadCtx.leadId} tasks={leadCtx.tasks} />
         <ReplyMessageProvider>
           <MessagesList
             ticketId={ticketId}
@@ -311,7 +314,7 @@ const Ticket = () => {
             notes={notes}
             setNotes={setNotes}
           />
-          {ticket.id ? <TicketTools ticketId={ticket.id} setNotes={setNotes} /> : null}
+          {ticket.id ? <TicketTools ticketId={ticket.id} setNotes={setNotes} leadId={leadCtx.leadId} /> : null}
           <MessageInput channel={ticket.whatsapp?.channel || "whatsapp"} ticketStatus={ticket.status} ticketUserId={ticket.userId || null} ticketUserName={ticket.user?.name || ""} aiActive={!!ticket.aiActive} historical={!!ticket.isHistorical} isGroup={!!ticket.isGroup || !!contact.isStaff} readOnly={!!contact.readOnly} contactName={contact.name} />
         </ReplyMessageProvider>
       </div>
