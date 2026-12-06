@@ -377,6 +377,13 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
   // "Matriculado" is reached by confirming the enrollment (RGM, course, polo and tutor): the stage alone is refused, unless it is explicitly a
   // win that has no enrollment to confirm (skipEnroll, for the management)
   const target = await LeadStage.findByPk(Number(stageId), { attributes: ["id", "type"] });
+  // N-1 and N-1b: an enrolled student leaves "Matriculado" (back to an open column, which undoes the enrollment, or to a column of loss, which
+  // zeroes the win, closes the tasks and cancels the bonus of the affiliate) only by who enrolls: administration, coordination, consultant. The
+  // role comes FIRST (before the required fields of the column, the "confirm" question and anything of the lead): a 403 before any 400 or 409
+  if (target && target.type !== "won") {
+    const enrolled = await Lead.findByPk(req.params.id, { attributes: ["id", "enrolledAt"] });
+    if (enrolled && enrolled.enrolledAt) assertEnrollRole(req);
+  }
   if (target && target.type === "won") {
     const current = await Lead.findByPk(req.params.id, { attributes: ["id", "enrolledAt"] });
     if (current && !current.enrolledAt && !(req.body.skipEnroll === true && isManagerRole(roleOf(req.user)))) {
@@ -400,9 +407,7 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
   if (target && target.type === "open") {
     const current = await Lead.findByPk(req.params.id);
     if (current && current.enrolledAt) {
-      // N-1: undoing an enrollment is for who enrolls (administration, coordination, consultant); the role is checked BEFORE anything of the
-      // lead is said (the tutor, the academic and the relationship roles got the "confirm" question and, answered, the enrollment undone)
-      assertEnrollRole(req);
+      // (the role was checked above, before anything of the lead is said)
       if (req.body.undoEnroll !== true) throw new AppError("ERR_ENROLL_UNDO_CONFIRM", 409);
       const { undoEnrollment } = await import("../services/CrmServices/EnrollLead");
       await undoEnrollment(current, uid(req));

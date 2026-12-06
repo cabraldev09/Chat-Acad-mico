@@ -36,7 +36,7 @@ const data = { enabled: true, hasLead: true, leadId: 5, steps: [step], current: 
 const mount = (user) => render(<AuthContext.Provider value={{ user }}><Copilot ticket={{ id: 7, status: "open", userId: 1, aiActive: false }} /></AuthContext.Provider>);
 
 // the steps open under the pill of the current step
-const openSteps = async () => { fireEvent.click(await screen.findByText("Matrícula")); await screen.findByLabelText("Próxima etapa"); };
+const openSteps = async () => { const [pill] = await screen.findAllByText("Matrícula"); fireEvent.click(pill); await screen.findByLabelText("Próxima etapa"); };
 
 describe("botão \"Registrar matrícula\" do Copiloto", () => {
   it("aparece para o consultor e a coordenação; some para o tutor, o acadêmico e o relacionamento", async () => {
