@@ -280,7 +280,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/:id/onboarding/access/send → canAccessOnboarding
 - PUT /leads/:id/onboarding/checklist → canAccessOnboarding
 - POST /leads/:id/enrollment-proof → canAccessLead
-- POST /leads/:id/enroll → canAccessLead
+- POST /leads/:id/enroll → canEnrollLead
 - POST /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/tasks/:taskId → canAccessLead

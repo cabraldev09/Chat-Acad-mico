@@ -794,6 +794,20 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const after = (await A(joao, "/analytics/me?range=today")).data.metrics.enrollments;
       assert(after === before + 3, `the three enrollments counted ${after - before}`);
       assert((await http.post(`/leads/${lead.id + 9999}/enroll`, { rgm: nextRgm(), poloId: Number(polo3), additional: true }, as(admin))).status === 404, "unknown lead");
+      // the tutor, the academic and the relationship roles never enroll, not even a lead they own (role checked before the lead)
+      const enrollsBefore = sql(`SELECT COUNT(*) FROM LeadEnrollments WHERE leadId = ${lead.id}`);
+      const studentsBefore = sql(`SELECT COUNT(*) FROM Students`);
+      const ownerBefore = sql(`SELECT ownerId FROM Leads WHERE id = ${lead.id}`);
+      for (const [who, token, uid] of [["tutor", tutor, ids.tutor], ["academico", academico, userId("academico@x.com")], ["relacionamento", relacionamento, userId("relacionamento@x.com")]]) {
+        sql(`UPDATE Leads SET ownerId = ${uid} WHERE id = ${lead.id}`);
+        for (const body of [{ rgm: nextRgm(), poloId: Number(polo3), additional: true, fee: "exempt" }, { rgm: nextRgm(), poloId: Number(polo3), fee: "exempt" }]) {
+          const r = await http.post(`/leads/${lead.id}/enroll`, body, as(token));
+          assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} owner enrolled: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        assert((await http.post(`/leads/${lead.id + 9999}/enroll`, { rgm: nextRgm(), poloId: Number(polo3) }, as(token))).status === 403, `${who}: the answer tells whether the lead exists`);
+      }
+      sql(`UPDATE Leads SET ownerId = ${ownerBefore} WHERE id = ${lead.id}`);
+      assert(sql(`SELECT COUNT(*) FROM LeadEnrollments WHERE leadId = ${lead.id}`) === enrollsBefore && sql(`SELECT COUNT(*) FROM Students`) === studentsBefore, "a refused enrollment created something");
     });
 
     await test("the print of the enrollment is kept with it, the management lists the enrollments inside the goal and postpones a goal with a reason", async () => {
