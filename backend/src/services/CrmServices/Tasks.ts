@@ -5,7 +5,9 @@ import { getIO } from "../../libs/socket";
 import { Transaction } from "sequelize";
 import { transactionContext } from "../../helpers/TransactionContext";
 
-export const syncLeadFollowUp = async (leadId: number, inherited?: Transaction): Promise<void> => {
+export const syncLeadFollowUp = async (leadId: number | null, inherited?: Transaction): Promise<void> => {
+  // a task of the daily routine has no lead to follow up
+  if (!leadId) return;
   const sync = async (transaction: Transaction) => {
     const lead = await Lead.findByPk(leadId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!lead) return;

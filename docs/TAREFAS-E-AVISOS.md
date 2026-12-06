@@ -2,8 +2,10 @@
 
 ## Tarefas (`LeadTasks`)
 - **O que cada tarefa é** (`kind`): `manual`, `handoff` (lead encaminhado pela IA), `proposal`, `transcript` (pedir o histórico), `callback`,
-  `billet` (enviar o boleto), `onboarding`, `onboarding_late`, `followup`, `nps`, `retention`, `referral`, `upsell`.
-- **Prioridade** (`priority`: `high` ou `normal`); a conversa da tarefa (`ticketId`); quem criou (`createdById`); por que fechou (`closedReason`).
+  `billet` (enviar o boleto), `onboarding`, `onboarding_late`, `followup`, `nps`, `retention`, `referral`, `upsell`, `routine` (rotina diária, sem lead).
+- **Anotação** (`note`, até 1000 caracteres): o que a pessoa não pode esquecer. Aparece no cartão do CRM (junto da próxima tarefa), na barra
+  "Próxima tarefa" da conversa e na lista de tarefas. O consultor que não é dono do lead (cartão da fila comum) não recebe a tarefa nem a anotação.
+- **Prioridade** (`priority`: `high`, `normal` ou `low`; outro valor é recusado com `ERR_TASK_PRIORITY`); a conversa da tarefa (`ticketId`); quem criou (`createdById`); por que fechou (`closedReason`).
 - **Fecham sozinhas** (`services/CrmServices/TaskLifecycle.ts`):
 
 | Quando | Fecha | Motivo |
@@ -18,13 +20,24 @@
 - **Telas e permissões:**
   - Concluir diz o que quer (`PUT /leads/:id/tasks/:taskId/done` com `done: true|false`): um clique numa tarefa que o sistema acabou de fechar não a reabre.
   - Só a gestão passa uma tarefa para outra pessoa. A pessoa só mexe nas tarefas dela, nas que criou e nas sem responsável. Apagar fica no histórico do lead.
-  - A tela (`/crm/tarefas`) tem as abas Atrasadas, Hoje (só o que ainda vence hoje, sem repetir as atrasadas), Próximos, Todas abertas e Concluídas, com os números de `GET /lead-tasks/counts`. Urgentes vêm primeiro.
-  - Cada linha tem: abrir a conversa, remarcar (1 hora, amanhã às 9h, escolher) e, para a gestão, passar para outra pessoa.
-  - Filtro por tipo de tarefa no topo da lista.
+  - A tela (`/crm/tarefas`) tem as abas Atrasadas, Hoje (só o que ainda vence hoje, sem repetir as atrasadas), Próximos, Todas abertas e Concluídas, com os números de `GET /lead-tasks/counts`.
+    As abertas vêm em grupos fixos (Atrasadas, Hoje, Próximos dias, Sem data, com a contagem); em cada grupo, prioridade alta, normal, baixa e depois a hora (o servidor ordena igual: `TaskRules.openTaskOrderSql`).
+  - Cada linha tem a anotação, abrir a conversa, remarcar (1 hora, amanhã às 9h, escolher) e, para a gestão, passar para outra pessoa.
+  - O filtro por tipo de tarefa e "Mostrar de todos" ficam no botão "Filtros".
+  - **Rotina de hoje** no topo: as tarefas da rotina do dia da pessoa (`GET /lead-tasks?status=routine`), marcadas com `PUT /lead-tasks/:taskId/routine-done` (só a própria pessoa).
+  - **Conversa:** `GET /tickets/:id/notes/context` devolve o lead e até 3 tarefas abertas dele que a pessoa pode mexer (só quando ela pode agir no lead). A barra "Próxima tarefa" mostra a primeira, com Concluir e Adiar (+1 dia).
   - **Confirmar a matrícula** (`automationKey = confirm-enroll-<lead>`, criada pela leitura das conversas quando a conversa indica matrícula):
     "Confirmar matrícula" abre a tela de matrícula com o RGM sugerido; "Não é matrícula" (`POST /leads/:id/not-enrollment`) devolve o lead
     ao funil, apaga a sugestão e fecha a tarefa. A leitura nunca matricula ninguém.
   - Quando uma tarefa muda de mãos (a varredura de 5 min ou a gestão), a nova pessoa recebe o aviso e o lembrete volta a valer para ela.
+
+## Rotina diária e tarefas padrão (`TaskTemplates`)
+- Configurações > Rotina e tarefas padrão (só a gestão; rotas `/task-templates`). Cada tarefa da rotina tem título, anotação, tipo, prioridade, horário e quem recebe:
+  os perfis escolhidos (só nos polos marcados, se houver), todos dos polos marcados quando não há perfil, e as pessoas escolhidas. A coordenação só usa os seus polos e
+  as pessoas deles, e um perfil sempre junto com polos.
+- `workers/DailyRoutine.ts`: a partir das 6h (fuso da empresa), uma vez por dia, cria a tarefa (sem lead, `kind = routine`) para cada pessoa que entrou no sistema nos
+  últimos 30 dias, com a chave `routine:<modelo>:<dia>:<pessoa>` (nunca repete). Dia sem expediente (com o horário da empresa ligado) não tem rotina.
+- As tarefas por etapa do funil são as automações do funil (`/crm/automatizar`, ação "Criar tarefa", agora com anotação e prioridade).
 
 ## Retenção: alunos em risco (previsão de evasão)
 

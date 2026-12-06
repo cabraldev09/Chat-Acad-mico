@@ -3,7 +3,7 @@
 export interface KpiDefinition {
   key: string;
   label: string;
-  unit: "count" | "percent" | "minutes";
+  unit: "count" | "percent" | "minutes" | "money";
   // "period" = what happened inside the chosen period; "now" = the situation at this moment
   kind: "period" | "now";
   description: string;
@@ -25,6 +25,9 @@ export const KPI_DEFINITIONS: KpiDefinition[] = [
   { key: "proposalsViewed", label: "Propostas vistas", unit: "count", kind: "period", description: "Propostas da pessoa abertas pelo lead no período." },
   { key: "enrollments", label: "Matrículas confirmadas", unit: "count", kind: "period", description: "Leads da pessoa que passaram para matriculado (wonAt) no período. É a mesma regra das Metas." },
   { key: "firstContactMinutes", label: "Tempo até o 1º contato", unit: "minutes", kind: "period", description: "Média, só em horário comercial, entre o cadastro do lead e o primeiro contato, dos leads do período que a pessoa atende. Ideal: até 15 minutos." },
+  { key: "newLeads", label: "Leads novos", unit: "count", kind: "period", description: "Leads da pessoa que chegaram no período (primeira mensagem do lead, ou o cadastro). A carteira importada não conta." },
+  { key: "feePaid", label: "Taxa de matrícula paga", unit: "money", kind: "period", description: "Soma das taxas de matrícula pagas no período (data do pagamento), pelo valor pago, nos leads da pessoa. Cobrança em aberto ou cancelada não conta." },
+  { key: "monthlyContracted", label: "Mensalidade contratada", unit: "money", kind: "period", description: "Soma da 1ª mensalidade de cada matrícula do período: a da última proposta aceita ou enviada do curso. Sem proposta, a mensalidade do curso (estimada)." },
   { key: "conversion", label: "Taxa de conversão", unit: "percent", kind: "period", description: "Matrículas confirmadas ÷ leads trabalhados no período." }
 ];
 
