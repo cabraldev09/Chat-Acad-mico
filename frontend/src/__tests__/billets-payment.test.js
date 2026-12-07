@@ -187,6 +187,25 @@ describe("tela Boletos: relação de alunos com a situação de pagamento", () =
     expect(screen.queryByRole("button", { name: "Desfazer a baixa" })).toBeNull();
   });
 
+  it("com as ações de pagamento desligadas no servidor (paymentActionsEnabled: false) a tela não oferece \"Dar baixa\" nem \"Desfazer a baixa\" (em vez de um 409)", async () => {
+    api.get.mockImplementation(routes(admin, { ...SAMPLE_VIEW, paymentActionsEnabled: false }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Aluno Exemplo Um" }));
+    expect(screen.queryByRole("button", { name: "Desfazer a baixa" })).toBeNull();
+  });
+
+  it("ligadas (ou sem a informação), o administrador as vê", async () => {
+    for (const view of [{ ...SAMPLE_VIEW, paymentActionsEnabled: true }, SAMPLE_VIEW]) {
+      api.get.mockImplementation(routes(admin, view));
+      mount();
+      await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+      expect(screen.getByRole("button", { name: "Dar baixa em Aluno Exemplo Dois" })).toBeTruthy();
+      cleanup();
+    }
+  });
+
   it("a secretaria vê só a situação: sem PDF, sem valor, sem vencimento e sem a aba de conferir", async () => {
     api.get.mockImplementation(routes({ admin: false, approver: false, coordination: false, billetDesk: true }));
     mount();

@@ -390,6 +390,37 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(q1(`SELECT state || '|' || "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.J.w}`) === "pausado|optout", "J not paused by the opt-out");
       assert(q1(`SELECT ("optOutAt" IS NOT NULL)::text FROM "BilletSends" WHERE "billetId" = ${S.J1.billetId}`) === "true", "the answer to the slip is not counted");
     });
+    await test("baixa, pago informado, em análise ou cancelado DEPOIS da aprovação e ANTES da fila: o boleto não sai, com o motivo; o outro da mesma fila sai (C.4)", async () => {
+      assert((await http.put("/billet-settings", { switches: { billets_payment_check_enabled: true } }, as(admin))).status === 200, "turn the key on");
+      // five more students of tutor A, in the batch that is being sent: their rows wait in the queue (a future moment) while the administrator acts
+      const keys = ["Z1", "Z2", "Z3", "Z4", "Z5"];
+      keys.forEach(k => student(k, "A"));
+      const batchOfA = Number(q1(`SELECT "batchId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`));
+      for (const k of keys) {
+        q1(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", channel, "tutorId", "whatsappId", "contactId", status, "nextAttemptAt", "dueDate", kind, "createdAt", "updatedAt") VALUES (${batchOfA}, ${S[k].billetId}, ${S[k].id}, ${poloA}, 'whatsapp', ${tutors.A.id}, ${tutors.A.w}, ${S[k].contactId}, 'na_fila', NOW() + interval '2 hours', '${DUE}', 'mensal', NOW(), NOW())`);
+      }
+      const act = async (k, what, body) => { const x = await http.post(`/billets/items/${S[k].billetId}/${what}`, body, as(admin)); assert(x.status === 200 && x.data.changed === true, `${k} ${what}: ${show(x)}`); };
+      await act("Z1", "payment", { reason: "Pagamento conferido no extrato" });
+      await act("Z3", "hold", { reason: "O aluno contestou o valor" });
+      await act("Z4", "cancel", { reason: "Boleto emitido por engano" });
+      await act("Z5", "paid-informed", { reason: "O polo disse que o aluno pagou" });
+      // the moment of the queue comes: the four that stopped are cancelled with their reason and send nothing; the free one goes out
+      q1(`UPDATE "BilletSends" SET "nextAttemptAt" = NOW() WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+      const state = k => q1(`SELECT status || '|' || coalesce(reason, '') FROM "BilletSends" WHERE "billetId" = ${S[k].billetId}`);
+      try { await waitFor(() => st("Z2").startsWith("enviado"), 150000, "the free slip going out"); } catch (e) {
+        throw new Error(`${e.message}: ${keys.map(state).join(" ; ")} | sender: ${q1(`SELECT state || '|' || coalesce("pauseReason", '') || '|' || coalesce("nextAllowedAt"::text, '') FROM "BilletSenders" WHERE "whatsappId" = ${tutors.A.w}`)} | now ${q1("SELECT NOW()")}`);
+      }
+      await waitFor(() => ["Z1", "Z3", "Z4", "Z5"].every(k => state(k).startsWith("cancelado")), 30000, "the stopped slips being cancelled");
+      assert(state("Z1") === "cancelado|baixa_registrada" && state("Z3") === "cancelado|em_analise" && state("Z4") === "cancelado|boleto_cancelado" && state("Z5") === "cancelado|pago_informado", `reasons: ${keys.map(state).join(" ; ")}`);
+      for (const k of ["Z1", "Z3", "Z4", "Z5"]) assert(sendsTo(S[k].phone).length === 0, `${k}: the slip went out although it was stopped`);
+      assert(sendsTo(S.Z2.phone).length === 1, "the free slip did not go out once");
+      // undoing the payment brings the slip back for a NEW batch (it does not resend this one)
+      const undo = await http.post(`/billets/items/${S.Z1.billetId}/payment/undo`, { reason: "Baixa feita no aluno errado" }, as(admin));
+      assert(undo.status === 200 && undo.data.billet.payStatus === "nao_verificado", `undo: ${show(undo)}`);
+      assert(sendsTo(S.Z1.phone).length === 0 && state("Z1") === "cancelado|baixa_registrada", "the undo resent the slip");
+      // the rows of this test leave: the panels of the tutor that follow count only the students of the batch itself
+      q1(`DELETE FROM "BilletSends" WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+    });
     await test("apagar para mim: uma vez depois da entrega; nunca apagar para todos; a mensagem do CRM fica (76)", async () => {
       const del = log.filter(e => e.call === "deleteForMe");
       for (const k of ["A1", "A2", "A3"]) {

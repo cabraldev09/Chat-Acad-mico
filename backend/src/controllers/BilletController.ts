@@ -135,10 +135,12 @@ export const showCycle = async (req: Request, res: Response): Promise<Response> 
   await assertPolo(req, poloId);
   const found = await BilletCycle.findOne({ where: { month, poloId } });
   // reading never creates a cycle: a month with nothing yet answers empty (the administrator starts it by importing)
-  if (!found) return res.json({ cycle: null, month, poloId });
+  // ESP-024 1b: whether the actions on the payment are on (the key), so the screen offers them only when they work (not a 409)
+  const paymentActionsEnabled = await Settings.switchOn("billets_payment_check_enabled");
+  if (!found) return res.json({ cycle: null, month, poloId, paymentActionsEnabled });
   const view = await Cycle.cycleView(found);
   const batches = await BilletBatch.findAll({ where: { cycleId: found.id } as any, order: [["id", "DESC"]] });
-  return res.json({ ...view, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
+  return res.json({ ...view, paymentActionsEnabled, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
 };
 
 // ---- 2B: the polos of the month and which of them enter the sending (only the administrator selects; nothing selected at first)

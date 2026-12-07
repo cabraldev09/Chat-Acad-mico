@@ -102,7 +102,7 @@ const Details = ({ row, me, busy, actions, classes, noMoney }) => {
           {st.active && !bl && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.noBillet(st)}>Sem boleto</Button>}
           {st.active && !ch && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.charge(st)}>Cobrar</Button>}
           {ch && !ch.hasPdf && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.chargePdf(ch)}>PDF do em aberto</Button>}
-          {row.state === STATE.pago && <Button size="small" variant="outlined" disabled={busy} startIcon={<Undo2 size={14} aria-hidden="true" />} onClick={() => actions.undo(row)}>Desfazer a baixa</Button>}
+          {row.state === STATE.pago && actions.paymentOn !== false && <Button size="small" variant="outlined" disabled={busy} startIcon={<Undo2 size={14} aria-hidden="true" />} onClick={() => actions.undo(row)}>Desfazer a baixa</Button>}
         </div>
       )}
     </div>
@@ -140,7 +140,7 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
     );
   }
 
-  const canPay = (r) => me.admin && r.billet && ![STATE.pago, STATE.cancelado, STATE.semBoleto, STATE.aguardando].includes(r.state);
+  const canPay = (r) => me.admin && actions.paymentOn !== false && r.billet && ![STATE.pago, STATE.cancelado, STATE.semBoleto, STATE.aguardando].includes(r.state);
   const toggle = (id) => setOpen((cur) => (cur === id ? null : id));
   const send = (r) => (r.send ? SEND_INFO[r.send] || r.send : "-");
   const channel = (r) => (r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "Sem canal");

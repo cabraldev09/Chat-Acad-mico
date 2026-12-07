@@ -989,12 +989,15 @@ let backend;
       psql(DB, `DELETE FROM "BilletPayments" WHERE "billetId" = ${b}`); psql(DB, `DELETE FROM "BilletEvents" WHERE "billetId" = ${b}`);
       // the key is off at first: nothing is allowed
       assert((await http.get("/billet-settings", as(admin))).data.switches.billets_payment_check_enabled === false, "the key starts on");
+      // the relation tells the screen whether the actions on the payment work (so it does not offer them to answer a 409)
+      assert((await http.get(cycleA, as(admin))).data.paymentActionsEnabled === false && (await http.get(cycleA, as(coord.token))).data.paymentActionsEnabled === false, "the relation does not say the key is off");
       for (const act of ["payment", "payment/undo", "paid-informed", "hold", "hold/release", "cancel"]) {
         const x = await http.post(url(act), { reason: "Motivo de teste" }, as(admin));
         assert(x.status === 409 && x.data.error === "ERR_BILLET_PAYMENT_OFF", `${act} with the key off: ${show(x)}`);
       }
       assert(row() === `nao_verificado|-|-|-|false|false`, `the key off changed a slip: ${row()}`);
       assert((await http.put("/billet-settings", { switches: { billets_payment_check_enabled: true } }, as(admin))).status === 200, "turn the key on");
+      assert((await http.get(cycleA, as(admin))).data.paymentActionsEnabled === true, "the relation does not say the key is on");
 
       // 36: no reason → 400 (nothing recorded); a CPF in the reason → 400; a reason → the payment, ONE line of the trail with author, date and reason
       for (const body of [{}, { reason: "" }, { reason: "oi" }, { reason: "x".repeat(301) }, { reason: "Pago, CPF 123.456.789-09 confirmado" }, { reason: "cpf 12345678909 ok ok" }]) {
@@ -1047,6 +1050,13 @@ let backend;
       assert(/claim:-\>aluno_diz_que_pagou:manual$/.test(events()), `the claim is not in the trail: ${events()}`);
       assert(Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`)) > noticesBefore, "the administration was not told");
       assert(!/(Aluno [A-Z]|RGM|R\$)/.test(psql(DB, `SELECT body FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto' ORDER BY id DESC LIMIT 1`)), "the warning has student data");
+      // one warning per slip and person a day: the second click of the same person the same day changes nothing and warns nobody again
+      const claimLines = () => Number(psql(DB, `SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${b} AND field = 'claim' AND "actorId" = ${coord.id}`));
+      assert(claimLines() === 1, `claim lines: ${claimLines()}`);
+      const noticesAfterFirst = Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`));
+      const again = await http.post(url("claim"), { note: "Aluno mandou o comprovante de novo" }, as(coord.token));
+      assert(again.status === 200 && again.data.changed === false && claimLines() === 1, `the second claim of the day: ${show(again)} ${claimLines()}`);
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`)) === noticesAfterFirst, "the second claim warned the administration again");
       assert((await http.post(url("claim", billetOf(S4)), {}, as(coord.token))).status === 404, "the coordination of polo A claims on polo B");
       for (const t of [consultor.token, tutorQa.token]) assert((await http.post(url("claim"), {}, as(t))).status === 403, "the claim by a consultant or a tutor");
       assert((await http.post(url("claim"), {}, as(admin))).status === 200, "the administrator claim");

@@ -1,7 +1,8 @@
 import { Op } from "sequelize";
 
 import AppError from "../../errors/AppError";
-import { todayInAppTz } from "../../helpers/AppTime";
+import { dayBounds, todayInAppTz } from "../../helpers/AppTime";
+import BilletEvent from "../../models/BilletEvent";
 import sequelize from "../../database";
 import Billet from "../../models/Billet";
 import BilletPayment from "../../models/BilletPayment";
@@ -198,6 +199,9 @@ export const claimPaid = async (billet: Billet, userId: number, note: unknown): 
   await assertEnabled();
   const text = note === undefined || note === null || note === "" ? null : reasonOf(note);
   const now = new Date();
+  // at most ONE warning per slip and person a day (the administration is not flooded by clicks): the next one of the day changes nothing
+  const today = await BilletEvent.count({ where: { billetId: billet.id, field: "claim", actorId: userId, at: { [Op.gte]: dayBounds(todayInAppTz()).start } } as any });
+  if (today) return { billet, changed: false };
   await recordEvent(billet.id, "claim", null, "aluno_diz_que_pagou", userId, "manual", text, now);
   const { notify, adminIds } = await import("../NotificationServices/Notify");
   await notify(await adminIds(), { kind: "billet_pay", level: "warning", title: "Aluno diz que pagou o boleto", body: "A coordenação avisou que um aluno diz ter pago o boleto. Confira o pagamento e, se estiver certo, dê a baixa na área Boletos. Nada foi alterado.", link: "/boletos", dedupeKey: `billet-claim/${billet.id}/${now.toISOString().slice(0, 10)}` }).catch(() => undefined);

@@ -323,6 +323,7 @@ Chave **`billets_payment_check_enabled`**, **desligada por padrão** (Configura�
 | **Aluno diz que pagou** | `POST /billets/items/:id/claim` `{ note? }` | coordenação **do polo** e administrador | **só um aviso** ao administrador (sino) e uma linha da trilha; **não muda nada** do boleto nem bloqueia |
 | **Trilha** | `GET /billets/items/:id/events` | só o administrador | as linhas de `BilletEvents` do boleto |
 
+- **`GET /billets/cycles/:mes/:polo` devolve `paymentActionsEnabled`** (a chave), para a tela só oferecer "Dar baixa" e "Desfazer a baixa" quando funcionam (em vez de um 409). O aviso "o aluno diz que pagou" é **um por boleto e pessoa por dia**: o segundo clique do mesmo dia não muda nada nem avisa de novo.
 - **A coordenação não marca pago, não marca "pago informado" e não segura nem cancela boleto.** O consultor e o tutor, 403 em tudo.
 - **O que a ação bloqueia:** boleto pago, "pago informado" vigente, em análise ou cancelado **sai do plano do lote** (o conteúdo muda e o lote que estava aprovado volta a rascunho para nova aprovação) e, se já estava na fila, **não sai no momento do envio** (a linha vira `cancelado` com o motivo `baixa_registrada`, `pago_informado`, `em_analise` ou `boleto_cancelado`). Desfazer a baixa ou liberar a análise devolve o boleto ao plano do próximo lote.
 - **Sem fonte de baixa** (planilha, tela do SIAA), **nenhum boleto vira `pago` sozinho** e nenhum lembrete é montado: a única fonte hoje é esta, a manual.
