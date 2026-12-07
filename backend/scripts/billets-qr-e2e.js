@@ -516,9 +516,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(JSON.stringify(ids) === JSON.stringify([S.A1.id, S.A2.id, S.A3.id, S.A4.id].sort()), `tutor A sees ${JSON.stringify(ids)}`);
       const body = JSON.stringify(mine.data);
       assert(!/amount|Cents|dueDate|venc|pdf|phone|5569988/i.test(body.replace(/"monthName":"[^"]*"/g, "")), `the tutor sees too much: ${body.slice(0, 300)}`);
-      // ESP-024 (1a): only the STATE of payment (never the amount, the due date or "vencido", which would tell the date)
-      assert(mine.data.students.every(s => ["nao_verificado", "pago_informado", "pago"].includes(s.payStatus) && !("situation" in s)), `payStatus: ${JSON.stringify(mine.data.students[0])}`);
-      assert(JSON.stringify(mine.data.counts) === JSON.stringify({ pagos: 0, pagoInformado: 0, naoVerificados: mine.data.students.length }), `counts: ${JSON.stringify(mine.data.counts)}`);
+      // ESP-024 (1a, decision of the coordination): the tutor's list stays as it was (C-07): NO state of payment, no count of payments, no "vencido"
+      assert(mine.data.students.every(s => !("payStatus" in s) && !("situation" in s) && !("paidAt" in s)) && !("counts" in mine.data), `the tutor's list has payment data: ${JSON.stringify(mine.data.students[0])} ${JSON.stringify(Object.keys(mine.data))}`);
       assert(mine.data.number && mine.data.number.state === "ativo", `own number: ${JSON.stringify(mine.data.number)}`);
       const other = await http.get("/billets/mine", as(tutors.E.token));
       assert(!other.data.students.some(s => [S.A1.id, S.A2.id].includes(s.studentId)), "tutor E sees tutor A's students");
