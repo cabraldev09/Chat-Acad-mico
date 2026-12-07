@@ -14,6 +14,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
+| `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
@@ -57,6 +58,19 @@ Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave d
 ## Sino de avisos novo (T15, chave `ui_v2_menu`)
 A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
 **Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
+
+## Conexões novas (T02, chave `ui_v2_conexoes`)
+Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desligada = a tela de Conexões de sempre (com a correção de "Outros canais", que vale em qualquer caso).
+- **Tela:** resumo de saúde (canais, conectados, com problema, conectando, com aviso de qualidade), lista com o **estado em texto** e o que fazer, botão **Conectar canal** (gestão). Carregando (esqueleto), vazio (texto e ação) e o cartão "Conectar meu WhatsApp" para quem não é da gestão.
+- **Conectar canal:** um modal com **categorias à esquerda** e **provedores à direita**, com **busca**. Só entra o que o sistema tem: WhatsApp oficial (API da Meta), WhatsApp por QR Code, Instagram (login), Messenger, Telegram e chat do site. Escolher o provedor abre o **formulário curto** (só o que o canal exige; o resto em "Opções avançadas", recolhido); **Voltar** mantém o que foi digitado.
+  - **Passos (clique contado):** WhatsApp por QR 3 cliques e 0 campos; Instagram 4 e sem sair da tela (janelinha que avisa a tela por mensagem e fecha sozinha); Telegram 4 e 1 campo (o nome vem do bot); chat do site 4 e 0 campos; WhatsApp oficial até 6 e 3 campos; Messenger até 5 e 2.
+  - **QR na mesma janela** (renova sozinho, "Gerar outro", código do telefone); **código do chat do site** na janela final; **URL de callback e token de verificação** (gerado no navegador, 24 bytes aleatórios, guardado cifrado) para colar na Meta.
+  - **"Verificar" na hora:** `POST /channels/verify` (só a gestão, 20 por minuto e 200 por dia por pessoa) confere o token no Telegram, na Meta (número do WhatsApp oficial) e no Messenger e diz em português o que está errado; ao tocar em Conectar sem ter verificado, a conferência roda antes e **um token inválido não salva**. Nada do token é guardado, devolvido ou escrito em log; só volta o nome do número, da página ou do bot.
+- **Detalhe do canal:** estado, QR, URL e token da Meta, código do site, reiniciar, gerar novo QR, desconectar e excluir (os dois com confirmação), histórico do celular, saúde e moderação do Instagram e "Opções avançadas" (o formulário de sempre).
+- **Permissões e polos:** as de sempre (a lista que o servidor entrega; coordenação só do polo; quem não é da gestão vê só o próprio número). O servidor confere tudo de novo.
+- **Fora desta versão:** login da Meta em um clique para o WhatsApp oficial (Cadastro Incorporado: depende de o app ser Provedor de Tecnologia aprovado pela Meta) e o Messenger por login do Facebook. Provedor que o sistema não tem não aparece.
+- **Paridade (07/12):** busca pelo nome na lista; no detalhe do canal oficial, número conectado, ID do número e ID da conta (só leitura); no cadastro por QR, as vagas livres (`WHATSAPP_MAX_QR`) antes de criar e, em "Opções avançadas", os intervalos fixos de envio (só leitura). Pausar um canal e link público do chat do site ainda não existem.
+- Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
 
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")

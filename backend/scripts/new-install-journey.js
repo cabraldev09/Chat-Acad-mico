@@ -3,7 +3,8 @@
 // the first administrator by invitation (bootstrap-production.js with ADMIN_INVITE=true, as deploy/tenants/novo-cliente.sh does), the API in
 // production mode WITHOUT the test switches (no SKIP_DEFAULT_DATA, no COMPANY_PROFILE) and the production build of the screens. Then, in a
 // headless Chrome: the administrator creates the password by the link, enters, lands on the setup assistant and goes through the five steps;
-// the WhatsApp step adds a QR number and answers "what this number brings" (ESP-016); the invited people create their passwords and enter;
+// the WhatsApp step adds a QR number (30 days of history by default, ESP-016/#319) and changes it to "only new messages"; the connections
+// screen of T02 is checked with its key on and off; the invited people create their passwords and enter;
 // the readiness agrees with the assistant; and no screen, e-mail preview, title or seeded data mentions the current operation.
 // Nothing real is touched: local database (dropped at the end), local ports, no e-mail, no WhatsApp session (the QR number is marked
 // connected in the throw-away database, there is no phone). Usage (folder backend, after `npm run build`; frontend with its packages):
@@ -151,7 +152,7 @@ const createPassword = async (page, link, password) => {
 
     console.log("\nTelas (build de produção)");
     execFileSync("npx", ["vite", "build", "--outDir", path.join(OUT, "build"), "--emptyOutDir"], { cwd: FRONT, env: { ...process.env, VITE_BACKEND_URL: `${API}/` }, stdio: "ignore" });
-    web = spawn("npx", ["vite", "preview", "--outDir", path.join(OUT, "build"), "--port", String(WEB_PORT), "--strictPort"], { cwd: FRONT, env: { ...process.env, VITE_BACKEND_URL: `${API}/` }, stdio: "ignore", detached: true });
+    web = spawn("npx", ["vite", "preview", "--outDir", path.join(OUT, "build"), "--port", String(WEB_PORT), "--strictPort"], { cwd: FRONT, env: { ...process.env, VITE_BACKEND_URL: `${API}/`, BROWSER: "none" }, stdio: "ignore", detached: true });
     if (!(await up(`${WEB}/login`, 60000))) throw new Error("the screens did not start");
     browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox"], executablePath: process.env.CHROME_BIN || undefined });
 
@@ -161,7 +162,7 @@ const createPassword = async (page, link, password) => {
     // the public site of the product (QA-R04: its sample conversation named the city of the current operation)
     await page.goto(`${WEB}/site`, { waitUntil: "networkidle0" }); await sleep(1500);
     const site = await look(page, "página pública /site");
-    check(!new RegExp(MENTION.source, "i").test(site) && /Quero Pedagogia/.test(site), "R04: o /site não cita a cidade nem a marca da operação atual");
+    check(!new RegExp(MENTION.source, "i").test(site) && /quero saber de Pedagogia/i.test(site), "R04: o /site não cita a cidade nem a marca da operação atual (e mostra a conversa de exemplo)");
 
     console.log("\nAdministrador: senha pelo convite, entrada e assistente");
     check(await createPassword(page, link, PASS.owner), "a dona cria a senha pelo link do convite");
@@ -200,17 +201,26 @@ const createPassword = async (page, link, password) => {
     // 4. a number by QR Code, on the screen Conexões
     await click(page, "Próximo passo"); await sleep(800);
     await click(page, "Abrir Conexões"); await page.waitForFunction(() => location.pathname === "/connections"); await sleep(1500);
+    // "Outros canais" opens the form already on another channel, never on the QR Code one (the defect of T02: both cards ran the same function)
+    await clickStarting(page, "Outros canais"); await sleep(1200);
+    const others = await page.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? d.innerText : ""; });
+    check(/WhatsApp Cloud API/.test(others) && !/Responsável pelo número/.test(others), "\"Outros canais\" abre o formulário em outro canal, não no WhatsApp por QR Code");
+    await page.keyboard.press("Escape"); await sleep(800);
     await clickStarting(page, "Adicionar WhatsApp"); await sleep(1200);
-    await page.type("[role=dialog] input[id]", "WhatsApp Centro");
+    // the name is the first text field of the form (it has no id of its own)
+    await page.type("[role=dialog] input:not([type=checkbox]):not([type=radio])", "WhatsApp Centro");
     await click(page, "Adicionar", "[role=dialog]"); await sleep(2500);
     t = await look(page, "Conexões");
-    check(/Histórico: Ainda não escolhido/.test(t), "o número novo começa sem escolha de histórico (nada antigo entra)");
-    // there is no phone here: the number is marked connected in the throw-away database, and the question of ESP-016 comes by itself
+    check(psql(`SELECT COUNT(*) FROM "Whatsapps" WHERE name = 'WhatsApp Centro' AND "historyMode" IS NULL`) === "1" && /Histórico: Últimos 30 dias \(padrão\), sem leitura da IA/.test(t), "o número novo fica no padrão: últimos 30 dias, sem leitura da IA");
+    // there is no phone here: the number is marked connected in the throw-away database. Since #319 nothing is asked on connecting
     psql(`UPDATE "Whatsapps" SET status = 'CONNECTED' WHERE name = 'WhatsApp Centro'`);
     await page.reload({ waitUntil: "networkidle0" }); await sleep(2500);
-    const dialog = await page.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? d.innerText : ""; });
+    check(!(await page.$("[role=dialog]")), "ao conectar, nada é perguntado (a cópia usa o padrão)");
+    // the management changes the choice on "Trazer histórico", with the warning about personal data
+    await click(page, "Trazer histórico"); await page.waitForSelector("[role=dialog]", { timeout: 8000 }); await sleep(800);
+    const dialog = await page.evaluate(() => document.querySelector("[role=dialog]").innerText);
     scan("pergunta do histórico", dialog);
-    check(dialog.includes("O que este número traz para o sistema?") && /LGPD/.test(dialog), "ao conectar, a pergunta do histórico aparece com o aviso de dados pessoais");
+    check(dialog.includes("O que este número traz para o sistema?") && /LGPD/.test(dialog), "\"Trazer histórico\" abre a escolha com o aviso de dados pessoais");
     await page.click('[role=dialog] input[type=radio][value=none]');
     await click(page, "Confirmar", "[role=dialog]"); await sleep(1500);
     t = await look(page, "Conexões (escolhido)");
@@ -256,6 +266,49 @@ const createPassword = async (page, link, password) => {
     // back as it was: the rest of the journey is the one of a new installation (rules off)
     await axios.delete(`${API}/ai-agents/${Number(mecAgent.agentId)}`, auth);
     await axios.put(`${API}/company`, { mecRules: false }, auth);
+
+    console.log("\nConexões novas (T02, chave ui_v2_conexoes): ligada e desligada");
+    // the new screen behind its key: the same installation, the key on. A new browser context (the public company answer is cached for a minute)
+    const flag = v => axios.put(`${API}/settings/ui_v2_conexoes`, { value: v }, auth);
+    const pick = (pg, start) => pg.evaluate(st => { const b = [...document.querySelectorAll('[aria-label="Canais"] button')].find(x => x.offsetParent !== null && x.innerText.trim().startsWith(st)); if (b) b.click(); return !!b; }, start);
+    await flag("false");
+    const before = await newPage(); await login(before, "dona@rede-nova.test", PASS.owner);
+    await before.goto(`${WEB}/connections`, { waitUntil: "networkidle0" }); await sleep(1500);
+    t = await look(before, "Conexões (chave desligada)");
+    check(/Adicionar WhatsApp/.test(t) && !/Conectar canal/.test(t), "chave desligada: a tela de Conexões é a de sempre");
+    await flag("true");
+    const cx = await newPage(); await login(cx, "dona@rede-nova.test", PASS.owner);
+    await cx.goto(`${WEB}/connections`, { waitUntil: "networkidle0" }); await sleep(1800);
+    t = await look(cx, "Conexões (chave ligada)");
+    check(/Conectar canal/.test(t) && /WhatsApp Centro/.test(t) && /Conectado/.test(t) && /1\s*conectado/i.test(t) && !/Adicionar WhatsApp/.test(t), "chave ligada: resumo de saúde, a lista com o estado em texto e o botão Conectar canal");
+    // a WhatsApp by QR Code: 3 clicks, no field (the name comes suggested)
+    await click(cx, "Conectar canal"); await cx.waitForSelector("[role=dialog]", { timeout: 8000 }); await sleep(600);
+    check(await pick(cx, "WhatsApp por QR Code"), "o catálogo lista o WhatsApp por QR Code");
+    await sleep(500);
+    await click(cx, "Conectar", "[role=dialog]");
+    await waitFor(async () => psql(`SELECT COUNT(*) FROM "Whatsapps" WHERE name = 'WhatsApp' AND channel = 'whatsapp'`) === "1", 15000, "the QR number of the new screen");
+    await sleep(1500);
+    const qrText = await cx.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? d.innerText : ""; });
+    scan("modal do QR (tela nova)", qrText);
+    check(/QR Code/.test(qrText), "o QR Code (ou o aviso de que está sendo gerado) aparece na mesma janela do cadastro", qrText.slice(0, 200));
+    await click(cx, "Concluir", "[role=dialog]"); await sleep(1500);
+    // the chat of the site: 0 fields, and the code to paste comes in the last window (no need to open "Editar")
+    await click(cx, "Conectar canal"); await cx.waitForSelector("[role=dialog]", { timeout: 8000 }); await sleep(500);
+    await click(cx, "Chat do site", "[role=dialog]"); await sleep(300);
+    check(await pick(cx, "Chat do site"), "o catálogo lista o chat do site");
+    await sleep(400);
+    await click(cx, "Conectar", "[role=dialog]");
+    await waitFor(async () => /widget\.js\?token=/.test(await cx.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? d.innerText : ""; })), 20000, "the code of the site chat in the last window");
+    check(true, "chat do site: o código para colar no site aparece na janela final");
+    await click(cx, "Concluir", "[role=dialog]"); await sleep(1500);
+    t = await look(cx, "Conexões (depois de conectar)");
+    check(/Chat do site/.test(t) && psql(`SELECT COUNT(*) FROM "Whatsapps"`) === "3", "os dois canais novos aparecem na lista");
+    // every screen ok with the key on, then back: the key off returns the screen of always
+    await flag("false");
+    const after = await newPage(); await login(after, "dona@rede-nova.test", PASS.owner);
+    await after.goto(`${WEB}/connections`, { waitUntil: "networkidle0" }); await sleep(1500);
+    t = await look(after, "Conexões (chave desligada de novo)");
+    check(/Adicionar WhatsApp/.test(t) && !/Conectar canal/.test(t), "desligar a chave devolve a tela de sempre");
 
     console.log("\nUsuários: convites pendentes (PM-02)");
     const owner = page;
@@ -312,7 +365,10 @@ const createPassword = async (page, link, password) => {
     check(roles.length > 0 && !roles.some(r => /Administra|Coordena/.test(r)), "a coordenação não convida para a gestão (sem Administrador e Coordenação)", roles.join(", "));
     await fill(coord, "#convidar-nome", "Tutora Centro"); await fill(coord, "#convidar-email", "tutora@rede-nova.test");
     await choose(coord, "Perfil", "Consultor"); await choose(coord, "Polo *", "Polo Centro");
-    await click(coord, "Convidar", "[role=dialog]"); await sleep(1800);
+    await click(coord, "Convidar", "[role=dialog]");
+    // the server answers only after the e-mail leaves: wait for the answer on the screen, not a fixed time
+    await waitFor(async () => /Convite enviado por e-mail/.test(await textOf(coord)), 20000, "the answer of the invite of the coordination");
+    await sleep(300);
     const sent = await coord.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d ? { text: d.innerText, code: !!d.querySelector("code") } : { text: "", code: false }; });
     check(sent.text.includes("Convite enviado por e-mail para tutora@rede-nova.test") && !sent.code, "a coordenação convida no seu polo e não vê o link (só vai por e-mail)", sent.text);
     await waitFor(() => smtp.mailedLinks("tutora@rede-nova.test").length === 1, 15000, "the invite e-mail");

@@ -33,6 +33,8 @@ const reducer = (state, action) => {
 			state[whatsAppIndex].updatedAt = whatsApp.updatedAt;
 			state[whatsAppIndex].qrcode = whatsApp.qrcode;
 			state[whatsAppIndex].retries = whatsApp.retries;
+			// since when it is in this state (the warning on top counts from here, not from when the number first fell)
+			if (whatsApp.statusSince !== undefined) state[whatsAppIndex].statusSince = whatsApp.statusSince;
 			// the reason shown under the status changes with it (and goes away when the connection is fine)
 			if ("statusNote" in whatsApp) state[whatsAppIndex].statusNote = whatsApp.statusNote;
 			if (whatsApp.session !== undefined) state[whatsAppIndex].session = whatsApp.session;
@@ -60,6 +62,9 @@ const reducer = (state, action) => {
 const useWhatsApps = () => {
 	const [whatsApps, dispatch] = useReducer(reducer, []);
 	const [loading, setLoading] = useState(true);
+	// the list could not be loaded (the new Conexões screen says so, with "Tentar de novo"; before, an error looked like "no connection")
+	const [error, setError] = useState(false);
+	const [attempt, setAttempt] = useState(0);
 	// the connections and their live updates exist only for a signed-in person: with no login (the login page) nothing is asked or opened
 	const { isAuth } = useContext(AuthContext) || {};
 
@@ -70,6 +75,7 @@ const useWhatsApps = () => {
 			return undefined;
 		}
 		setLoading(true);
+		setError(false);
 		const fetchSession = async () => {
 			try {
 				const { data } = await api.get("/whatsapp/");
@@ -77,12 +83,13 @@ const useWhatsApps = () => {
 				setLoading(false);
 			} catch (err) {
 				setLoading(false);
+				setError(true);
 				toastError(err);
 			}
 		};
 		fetchSession();
 		return undefined;
-	}, [isAuth]);
+	}, [isAuth, attempt]);
 
 	useEffect(() => {
 		if (!isAuth) return undefined;
@@ -111,7 +118,7 @@ const useWhatsApps = () => {
 		};
 	}, [isAuth]);
 
-	return { whatsApps, loading };
+	return { whatsApps, loading, error, reload: () => setAttempt(n => n + 1) };
 };
 
 export default useWhatsApps;

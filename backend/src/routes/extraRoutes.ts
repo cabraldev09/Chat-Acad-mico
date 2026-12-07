@@ -70,6 +70,7 @@ import * as AffMat from "../controllers/AffiliateMaterialController";
 import { affiliateUpload } from "../config/affiliateUpload";
 import { affiliateStaff, canAccessAffiliate } from "../helpers/Affiliates";
 import rateLimit from "../middleware/rateLimit";
+import channelVerifyLimits from "../middleware/channelVerifyLimits";
 import { uploadCapacity } from "../middleware/uploadCapacity";
 import { PUBLIC_UPLOAD_MAX_FILE_BYTES } from "../helpers/PublicUploadPolicy";
 import { isAllowedTrainingUpload } from "../services/AiServices/TrainZip";
@@ -353,6 +354,8 @@ r.get("/stats/overview", isAuth, Stats.overview);
 
 // channels
 r.get("/channels", isAuth, Channel.index);
+// T02: tests a token before saving the connection (the management; a few per minute and per day, nothing is kept)
+r.post("/channels/verify", isAuth, isManager, ...channelVerifyLimits(), Channel.verify);
 // Instagram login: the app of Meta is set once (managers); anyone signed in connects their own account
 r.get("/channels/instagram/status", isAuth, ChannelOAuth.status);
 // only the management connects an Instagram account (Conexões)

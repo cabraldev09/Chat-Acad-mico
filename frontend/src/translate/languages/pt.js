@@ -864,6 +864,7 @@ const messages = {
         ERR_DIAGNOSIS_ACTION: "Escolha as conversas e a correção (etapa, Não é lead ou Voltar ao funil).",
         ERR_DIAGNOSIS_STAGE: "Escolha uma etapa em andamento. Matrícula e perda têm o caminho próprio, no cartão do lead.",
         ERR_DIAGNOSIS_TOO_MANY: "Escolha no máximo 200 conversas por vez.",
+        ERR_CHANNEL_NOT_VERIFIABLE: "Este canal não tem conferência automática: salve e veja o estado na lista.",
         ERR_API_TOKEN_SCOPE: "Este token não tem permissão para esta ação.",
         ERR_MCP_NO_CONVERSATION: "Este lead ainda não tem conversa.",
         ERR_MCP_PIPELINE_NOT_FOUND: "Funil não encontrado.",
