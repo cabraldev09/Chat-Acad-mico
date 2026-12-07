@@ -51,7 +51,7 @@ Um lead de outro polo responde `404 ERR_LEAD_NOT_FOUND`, igual a um lead que nã
   (`{"codigo": valor}`, conferidos como na tela: opção fora da lista dá `400`). CPF e telefone não mudam pela API. Sem nenhum campo
   conhecido: `400 ERR_API_NOTHING_TO_CHANGE`. Responde `{"lead": {...}}` e manda o webhook `lead.updated` com `changed`.
 - **`POST /leads/:id/etapa`**: `{"stageId": 12}` ou `{"chave": "proposal"}` (a chave da etapa dentro do funil do lead). Etapa de
-  perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não tira um aluno matriculado de "Matriculado", nem para uma etapa aberta nem para uma etapa de perda
+  perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não tira um aluno matriculado de "Matriculado", nem um lead que está numa etapa de ganho sem matrícula (ganho registrado pela gestão), nem para uma etapa aberta nem para uma etapa de perda
   (`422 ERR_API_STAGE_NOT_ALLOWED`; a perda zeraria a matrícula, fecharia as tarefas e cancelaria o bônus do afiliado): a matrícula é confirmada só no sistema. Campo obrigatório da etapa faltando:
   `422 ERR_LEAD_FIELD_REQUIRED` com a lista dos campos.
 - **Tarefas**: `POST /leads/:id/tarefas` com `title`, `dueAt` (ISO), `type` (ligar, whatsapp, email, visita, proposta, documentos,
@@ -183,7 +183,7 @@ pessoa cola o seu no lugar de `COLE_SEU_TOKEN_AQUI`.
 | `ler_conversa` | `readings:work` | As últimas 40 mensagens da conversa mais recente do lead, **pseudonimizadas pelo mesmo código da fila de leituras** (`maskedConversation` em `ReadingServices/Queue.ts`): nomes do contato, do consultor e do lead viram `[NOME]`; CPF, telefone, e-mail e números de 6 dígitos ou mais viram marcadores. |
 
 - **Nunca matricula ninguém.** Nenhuma ferramenta confirma matrícula: `mover_etapa` recusa a etapa de matrícula (ganho) e não devolve um
-  aluno para uma etapa aberta (`ERR_API_STAGE_NOT_ALLOWED`), como a rota da API.
+  aluno (ou lead em etapa de ganho) para uma etapa aberta ou de perda (`ERR_API_STAGE_NOT_ALLOWED`), como a rota da API.
 - **Polos:** um lead de outro polo responde "Lead não encontrado nos polos deste token" (`ERR_LEAD_NOT_FOUND`), igual a um lead que não
   existe.
 - **Dados pessoais:** a conversa sai só pseudonimizada, como em `GET /leituras` (decisão do dono, issue #201 e PR #205), e por isso pede o
