@@ -544,3 +544,25 @@ describe("PR 4: estados vazios com ação e os textos no ?", () => {
     expect(screen.queryByRole("button", { name: /^Ajuda:/ })).toBeNull();
   });
 });
+
+describe("histórico do painel depois da baixa", () => {
+  it("com o painel aberto, dar a baixa relê o histórico", async () => {
+    const paid = { ...SAMPLE_VIEW, students: SAMPLE_VIEW.students.map((st) => (st.id === 2 ? { ...st, billet: { ...st.billet, situation: "pago", payStatus: "pago", paidAt: "2027-02-12", paidSource: "manual" } } : st)) };
+    let done = false;
+    api.get.mockImplementation((url) => {
+      if (/\/events$/.test(url)) return Promise.resolve({ data: { events: done ? [{ at: "2027-02-12T14:00:00Z", field: "payStatus", to: "pago", reason: "comprovante novo" }] : [] } });
+      return routes(ADMIN, done ? paid : SAMPLE_VIEW)(url);
+    });
+    api.post.mockImplementation(() => { done = true; return Promise.resolve({ data: {} }); });
+    mount();
+    await openPolo();
+    fireEvent.click(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Mais opções de Aluno Exemplo Dois" }));
+    const panel = screen.getByRole("dialog", { name: "Boleto de Aluno Exemplo Dois" });
+    await waitFor(() => expect(panel.textContent).toContain("Nenhuma mudança registrada neste boleto."));
+    fireEvent.click(within(panel).getByRole("button", { name: "Dar baixa" }));
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "comprovante novo" } });
+    const ask = screen.getByLabelText(/Motivo/).closest("[role=dialog]");
+    fireEvent.click(within(ask).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(panel.textContent).toContain("comprovante novo"));
+  });
+});

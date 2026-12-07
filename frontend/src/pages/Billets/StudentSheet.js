@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Button, Drawer, IconButton, makeStyles, useMediaQuery, useTheme } from "@material-ui/core";
 import { X } from "lucide-react";
 
@@ -29,15 +29,20 @@ const useStyles = makeStyles((theme) => ({
 const FIELD = { payStatus: "Pagamento", situation: "Situação", onHold: "Em análise", canceledAt: "Cancelamento", checkStatus: "Conferência" };
 const VALUE = { pago: "pago", nao_verificado: "não verificado", pago_informado: "pago informado" };
 
-const History = ({ billetId, classes }) => {
+// `version` is the billet as the list holds it now: after a baixa or an adjustment the list is read again, and so is the history
+const History = ({ billetId, version, classes }) => {
   const [events, setEvents] = useState(null);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(() => {
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let alive = true;
     setFailed(false);
-    setEvents(null);
-    api.get(`/billets/items/${billetId}/events`).then(({ data }) => setEvents((data && data.events) || [])).catch(() => setFailed(true));
-  }, [billetId]);
-  useEffect(() => { load(); }, [load]);
+    api.get(`/billets/items/${billetId}/events`)
+      .then(({ data }) => { if (alive) setEvents((data && data.events) || []); })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [billetId, version, retry]);
+  const load = () => { setEvents(null); setRetry((n) => n + 1); };
   if (failed) return <ErrorState compact title="Não foi possível carregar o histórico." onRetry={load} />;
   if (events === null) return <Skeleton height={48} style={{ borderRadius: 8 }} />;
   if (!events.length) return <div className={classes.muted}>Nenhuma mudança registrada neste boleto.</div>;
@@ -78,7 +83,7 @@ const StudentSheet = ({ row, onClose, me, busy, actions, noPdf, noMoney, payment
             {me.admin && b && b.id && (
               <section className={classes.section} aria-label="Histórico do boleto">
                 <h3 className={classes.h}>Histórico do boleto</h3>
-                <History billetId={b.id} classes={classes} />
+                <History key={b.id} billetId={b.id} version={b} classes={classes} />
               </section>
             )}
           </div>
