@@ -1,6 +1,7 @@
 import React from "react";
 import { readFileSync } from "fs";
-import { join } from "path";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MemoryRouter, Route, Switch } from "react-router-dom";
@@ -10,6 +11,8 @@ import Landing, { PlansPage, TopicRoute } from "../pages/Site/Landing";
 import { TOPICS } from "../pages/Site/topics";
 import { COMPARE, FULL, PLANS } from "../pages/Site/pricing";
 import { TOPIC_META, siteHtml } from "../pages/Site/meta";
+
+const here = dirname(fileURLToPath(import.meta.url));
 import { pageTransition } from "../pages/Site/motion";
 
 vi.mock("../pages/Site/track", () => ({ countVisit: vi.fn(), hit: vi.fn(), sendDemo: vi.fn(() => Promise.resolve({ data: { ok: true } })) }));
@@ -137,7 +140,7 @@ describe("site: troca de página com transição", () => {
 });
 
 describe("site: planos", () => {
-  const doc = readFileSync(join(__dirname, "../../../docs/PLANOS.md"), "utf8");
+  const doc = readFileSync(join(here, "../../../docs/PLANOS.md"), "utf8");
 
   it("os valores batem com o docs/PLANOS.md", () => {
     PLANS.forEach((p) => {
@@ -177,7 +180,7 @@ describe("site: prévia dos links das páginas por assunto", () => {
   });
 
   it("o vercel.json serve o html de cada assunto e o dos planos", () => {
-    const v = JSON.parse(readFileSync(join(__dirname, "../../vercel.json"), "utf8"));
+    const v = JSON.parse(readFileSync(join(here, "../../vercel.json"), "utf8"));
     [...SLUGS, "planos"].forEach((s) => {
       expect(v.rewrites.some((r) => r.source === `/site/${s}` && r.destination === `/site-${s}.html`)).toBe(true);
     });
@@ -188,7 +191,7 @@ describe("site: prévia dos links das páginas por assunto", () => {
 
 describe("site: painel fechado de verdade", () => {
   it("o estilo do painel respeita o atributo hidden (senão ele fica aberto na tela)", () => {
-    const src = readFileSync(join(__dirname, "../pages/Site/Shell.js"), "utf8");
+    const src = readFileSync(join(here, "../pages/Site/Shell.js"), "utf8");
     expect(src).toMatch(/\.st-mega\[hidden\]\{display:none\}/);
   });
 });
@@ -206,7 +209,7 @@ describe("site: faixas noturnas", () => {
   });
 
   it("o topo escuro sobe por trás do menu: o main do site não corta o que passa para cima", () => {
-    const src = readFileSync(join(__dirname, "../pages/Site/site.css.js"), "utf8");
+    const src = readFileSync(join(here, "../pages/Site/site.css.js"), "utf8");
     expect(src).toMatch(/main\.sl\{overflow-x:clip!important;overflow-y:visible\}/);
   });
 
@@ -259,7 +262,7 @@ describe("site: destaques da página inteira escura", () => {
   });
 
   it("a página inteira fica escura só no modo noite, e os quadros desenhados continuam claros", () => {
-    const src = readFileSync(join(__dirname, "../pages/Site/site.css.js"), "utf8");
+    const src = readFileSync(join(here, "../pages/Site/site.css.js"), "utf8");
     expect(src).toContain(".sl-night main.sl{--ink:var(--h-fff);");
     expect(src).toContain(":is(.sl-dsc,.sl-tp-art");
     expect(src).toContain(".sl-night .st-foot{--ink:var(--h-fff);");
