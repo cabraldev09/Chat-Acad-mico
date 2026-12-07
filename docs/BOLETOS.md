@@ -25,19 +25,6 @@ ficha) começam **desligadas**. Nada é enviado aos alunos sem um lote aprovado.
 As rotas estão em `backend/src/routes/billetRoutes.ts`. Toda rota que altera tem `isSystemAdmin`, menos a decisão do lote (`billetApprover`).
 Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
 
-## A tela de Boletos (relação por polo e situação do pagamento)
-
-A tela abre no polo escolhido no alto (mês e polo lado a lado) e traz, de cima para baixo:
-
-- **Indicadores do polo:** alunos, enviados, pagos, pendentes, vencidos e aguardando boleto, com a barra de pagos e o valor pago do total. Embaixo, a soma de todos os polos.
-- **Cartões dos polos:** cada um mostra o progresso de pagos, o valor total e o valor pago, e a etapa do envio. Clicar abre a relação do polo. Polo sem dado de pagamento diz "Pagamento ainda não informado".
-- **Abas:** Alunos (a relação), Importar, Conferir PDFs (com as contagens da conferência), Lotes, Pendências e Polos e números. Nada do que existia saiu: o que era a aba Resumo virou os indicadores e o botão "Exportar CSV" (que agora leva também a situação do pagamento); as ações de cada aluno (Ajustar, Opt-in, Anexar PDF, Sem boleto, Cobrar, PDF do em aberto) ficam em "Detalhes" na linha do aluno.
-- **Relação de alunos:** aluno e curso, RGM, canal, envio, vencimento, valor e situação (Pago, Pendente, Vencido, Aguardando, Em análise, Cancelado, Sem boleto), com busca por nome ou RGM, filtro por situação e ordenação. No celular, e sempre que a área fica estreita (menos de 900 px), vira uma lista de cartões.
-- **Dar baixa:** só o administrador, com motivo de 5 a 300 letras e data do pagamento opcional; "Desfazer a baixa" também só dele. Quem não é administrador não vê esses botões.
-- **Perfis:** a coordenação vê só os próprios polos; o tutor vê só a lista dos próprios alunos (sem valor nem vencimento); a secretaria (`billetDesk`) vê só a situação, sem PDF, sem valor e sem vencimento; consultor, acadêmico e relacionamento não veem boletos. Nenhum CPF aparece na tela.
-
-**A tela nunca inventa "pago".** O arquivo `frontend/src/pages/Billets/billetStatus.js` é o único que conhece o formato da API de pagamento (contrato em `Shared/tecnologia/contrato_boletos_estados.md`): "Pago" só aparece quando a API devolve a situação `pago`; sem a situação, o boleto aparece como "Sem confirmação". "Vencido" e "sem confirmação de pagamento" são o mesmo estado, que o servidor calcula pelo calendário no fuso da empresa, e **não quer dizer que o aluno não pagou**. Enquanto não houver fonte de baixa, todo boleto não pago leva a legenda "Pagamento não verificado".
-
 ## Como funciona
 
 0. **Polos do envio do mês (2B):** o cliente pode ter 1 ou vários polos. No alto da tela, o administrador vê os polos ativos, o
@@ -282,7 +269,7 @@ servidor, cada um com a situação (`sem PDF`, `PDF para conferir`, `marcado sem
   só destinos `@exemplo.test`), `backend/tests/billets/collect-windows.test.ts`, `frontend/src/__tests__/billets-collect-windows.test.js`.
 - RGMs ativos sem PDF: um teste no `billets-e2e.js` e `frontend/src/__tests__/billets-without-pdf.test.js`.
 - Unidade: `backend/tests/channels/billets.test.ts`, `backend/tests/channels/billets-qr.test.ts` (regras da fila com relógio simulado),
-  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`, `frontend/src/__tests__/billets-payment.test.js` (a relação e a situação do pagamento).
+  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`.
 - Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,
   com o provedor de teste do WhatsApp e o relógio da fila acelerado por `BILLETS_QR_SECOND_MS`, só com `NODE_ENV=test`). Os dois rodam no
   CI, no job `api-ponta-a-ponta (boletos dos alunos)`.
