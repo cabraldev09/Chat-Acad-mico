@@ -99,7 +99,7 @@ const Polos = ({ polos, siaa, reload, onLater }) => {
               <span>{p.name}</span>
               <span className={c.muted}>
                 {[[p.city, p.state].filter(Boolean).join(" - "), codes[p.id] ? `SIAA ${codes[p.id]}` : ""].filter(Boolean).join(" · ")}
-                {pending(p) ? <span style={{ color: "#d97706", fontWeight: 600 }}> · falta o código SIAA</span> : null}
+                {pending(p) ? <span style={{ color: "var(--ink-warn)", fontWeight: 600 }}> · falta o código SIAA</span> : null}
               </span>
             </li>
           ))}
