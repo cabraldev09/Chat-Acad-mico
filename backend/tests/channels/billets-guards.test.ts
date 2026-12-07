@@ -12,7 +12,8 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
 // the routes of the area as written in the router file (the models need a database to load, the check is on the text of the router)
-const ROLE_GUARDS = ["billetReader", "billetApprover", "billetTutor", "isSystemAdmin"];
+// "billetDesk" (ESP-024 6a): the permission of the secretaria, read from the database on every request
+const ROLE_GUARDS = ["billetReader", "billetApprover", "billetTutor", "billetDesk", "isSystemAdmin"];
 const routes = () =>
   [...read("src/routes/billetRoutes.ts").matchAll(/^r\.(get|post|put|delete|patch)\(\s*("[^"]+"|`[^`]+`)\s*,([^;]*)\);/gms)].map(m => ({ method: m[1].toUpperCase(), path: m[2].slice(1, -1), chain: m[3].split(",").map(x => x.trim()).filter(Boolean) }));
 
@@ -28,6 +29,20 @@ describe("D.2: o consultor não recebe boleto do SIAA", () => {
       const area = r.chain.indexOf("billetsArea");
       if (area >= 0) expect(area).toBeLessThan(r.chain.findIndex(c => ROLE_GUARDS.includes(c)));
     }
+  });
+  it("o registro de acesso ao PDF (S-3) só tem leitura, só do administrador: nenhuma rota edita ou apaga uma linha", () => {
+    const list = routes().filter(r => /access-log/.test(r.path));
+    expect(list.map(r => `${r.method} ${r.path}`)).toEqual(["GET /billets/access-log"]);
+    expect(list[0].chain).toContain("isSystemAdmin");
+    // the two routes that serve a PDF log the opening (and a refusal) before anything else is decided
+    expect(routes().find(r => r.path === "/billets/items/:id/pdf" && r.method === "GET")!.chain).toContain('accessLogger("items/pdf")');
+    expect(read("src/routes/messageRoutes.ts")).toMatch(/billet-pdf", isAuth, accessLogger\("messages\/billet-pdf"\)/);
+    const ctl = read("src/controllers/BilletController.ts");
+    expect(ctl).toMatch(/logAccess\(req, b\.id, "items\/pdf", "viewed"\)/);
+    expect(ctl).toMatch(/logAccess\(req, b\.id, "messages\/billet-pdf", "viewed"\)/);
+    // no other file of the area serves a PDF without the log
+    const servers = walk(path.join(ROOT, "src")).filter(f => /createReadStream/.test(fs.readFileSync(f, "utf8")) && /billet/i.test(fs.readFileSync(f, "utf8")));
+    expect(servers.map(f => path.relative(ROOT, f)).sort()).toEqual(["src/controllers/BilletController.ts"]);
   });
   it("/billets/mine é do tutor (antes respondia 200, vazio, a qualquer usuário)", () => {
     const mine = routes().find(r => r.path === "/billets/mine")!;

@@ -198,6 +198,10 @@ describe("rotas dos boletos: só o administrador altera; a coordenação só lê
       expect(line).not.toMatch(/\bisAdmin\b|\bisManager\b/);
       if (/^r\.get\(/.test(line)) continue;
       if (/\/decision"/.test(line)) expect(line).toMatch(/billetApprover/);
+      // "the student says they paid" (ESP-024 C.4): the coordination of the polo and the administrator, only a warning that changes nothing
+      else if (/\/items\/:id\/claim"/.test(line)) expect(line).toMatch(/billetReader, Billets\.claim/);
+      // the desk (ESP-024 6a): only asks the tutor to send; the permission is read from the database on every request
+      else if (/\/billets\/desk\/tickets\/:ticketId\/ask-tutor"/.test(line)) expect(line).toMatch(/billetDesk, canReadTicket/);
       else expect(line).toMatch(/isSystemAdmin/);
     }
   });

@@ -1,0 +1,285 @@
+import React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { ThemeProvider, createTheme } from "@material-ui/core/styles";
+
+// Boletos limpos (ESP-025, T17), atrás da chave ui_v2_boletos. Dados fictícios.
+vi.mock("../services/api", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
+vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
+vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(true)), promptDialog: vi.fn(() => Promise.resolve("motivo do teste")) }));
+
+import api from "../services/api";
+import { AuthContext } from "../context/Auth/AuthContext";
+import { CompanyContext } from "../context/Company/CompanyContext";
+import Billets from "../pages/Billets";
+import { SAMPLE_VIEW, buildRows } from "../pages/Billets/billetStatus";
+import { countsOf, mainAction, poloReason, shownRows } from "../pages/Billets/boardModel";
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 } });
+const polo = (id, name, extra = {}) => ({ id, name, siaaCode: "1893", selected: true, imported: true, students: 5, billets: { ok: 4, conferir: 0, bloqueado: 0, semBoleto: 1 }, batches: { rascunho: 0, aguardando: 0, aprovado: 0, concluido: 1 }, sends: { total: 4, delivered: 3, sent: 1, failed: 0, queued: 0 },
+  payment: { total: 4, enviados: 3, pagos: 1, pagoInformado: 0, pendentes: 2, vencidosSemConfirmacao: 1, emAnalise: 0, cancelados: 0, aguardando: 0, totalCents: 79600, paidCents: 19900 }, ...extra });
+const SUMMARY = { month: "2027-02", polos: [polo(1, "Polo Exemplo Centro"), polo(2, "Polo Exemplo Sem Codigo com um nome bem comprido", { siaaCode: "", selected: false, imported: false }), polo(3, "Polo Exemplo Norte", { selected: false })] };
+const OVERVIEW = (me) => ({ polos: SUMMARY.polos.map((p) => ({ id: p.id, name: p.name, siaaCode: p.siaaCode })), me, batches: [] });
+const ADMIN = { admin: true, approver: false, coordination: false };
+const COORD = { admin: false, approver: false, coordination: true };
+const routes = (me, view = SAMPLE_VIEW) => (url) => {
+  if (url === "/billets") return Promise.resolve({ data: OVERVIEW(me) });
+  if (url.startsWith("/billets/cycles/")) return Promise.resolve({ data: view });
+  if (/\/summary$/.test(url)) return Promise.resolve({ data: SUMMARY });
+  return Promise.resolve({ data: {} });
+};
+const mount = (uiV2 = { boletos: true }) => render(
+  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}>
+    <CompanyContext.Provider value={{ company: { uiV2 }, loaded: true, reload: () => Promise.resolve() }}><MemoryRouter initialEntries={["/boletos"]}><Billets /></MemoryRouter></CompanyContext.Provider>
+  </AuthContext.Provider></ThemeProvider>
+);
+const openPolo = async (name = "Polo Exemplo Centro") => {
+  await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name }));
+  await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+};
+const chip = (name) => within(screen.getByRole("group", { name: "Situação" })).getByRole("button", { name });
+const names = () => within(screen.getByRole("list", { name: "Alunos do polo" })).getAllByRole("listitem").map((i) => i.textContent.match(/Aluno Exemplo (Um|Dois|Três|Quatro|Cinco)/)[0]);
+const row = (name) => within(screen.getByRole("list", { name: "Alunos do polo" })).getByText(name).closest("[role=listitem]");
+
+describe("regras da tela limpa", () => {
+  it("contagens dos filtros = linhas mostradas, e ninguém fica fora de todos os filtros", () => {
+    const rows = buildRows(SAMPLE_VIEW);
+    const c = countsOf(rows);
+    expect(c).toMatchObject({ todos: 5, pago: 1, avencer: 2, vencido: 1, fora: 1, informado: 0, analise: 0 });
+    for (const key of Object.keys(c)) expect(shownRows(rows, { filter: key }).length, key).toBe(c[key]);
+    expect(c.pago + c.avencer + c.vencido + c.fora + c.informado + c.analise).toBe(c.todos);
+  });
+  it("uma ação por linha, conforme a situação e quem olha", () => {
+    const rows = buildRows(SAMPLE_VIEW);
+    const of = (i, who) => mainAction(rows[i], { admin: true, paymentReady: true, paymentOn: true, ...who });
+    expect(of(1)).toBe("baixa");
+    expect(of(0)).toBe("pdf");
+    expect(of(3)).toBe("pendencia");
+    expect(of(1, { admin: false })).toBe("pdf");
+    expect(of(1, { admin: false, noPdf: true })).toBeNull();
+    expect(of(1, { paymentOn: false })).toBe("pdf");
+    expect(mainAction({ ...rows[1], billet: { ...rows[1].billet, check: "conferir" } }, { admin: true, paymentReady: true, paymentOn: true })).toBe("conferir");
+    expect(poloReason({ siaaCode: "", selected: true })).toMatch(/código SIAA/);
+    expect(poloReason({ siaaCode: "1", selected: false })).toMatch(/fora do envio/);
+    expect(poloReason({ siaaCode: "1", selected: true })).toBe("");
+  });
+});
+
+describe("chave desligada: a tela de sempre", () => {
+  it("cartões dos polos, faixa de indicadores e a tabela de antes", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("payment-strip")).toBeTruthy());
+    expect(screen.queryByTestId("board-top")).toBeNull();
+    expect(screen.queryByRole("table", { name: "Polos do mês" })).toBeNull();
+  });
+});
+
+describe("chave ligada", () => {
+  it("com mais de um polo abre em Todos: tabela com nome inteiro e o motivo de quem está fora, sem cartões", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    expect(screen.queryByTestId("polo-cards")).toBeNull();
+    const table = screen.getByRole("table", { name: "Polos do mês" });
+    expect(within(table).getByText("Polo Exemplo Sem Codigo com um nome bem comprido")).toBeTruthy();
+    expect(within(table).getByText("Falta o código SIAA deste polo")).toBeTruthy();
+    expect(within(table).getByText("Este polo está fora do envio deste mês")).toBeTruthy();
+    // sem polo escolhido não há pedido do mês de um polo
+    expect(api.get.mock.calls.filter(([u]) => u.startsWith("/billets/cycles/"))).toEqual([]);
+  });
+
+  it("escolher o polo mostra o resumo curto e a lista; o motivo aparece na tela principal", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo("Polo Exemplo Sem Codigo com um nome bem comprido");
+    expect(screen.getByTestId("polo-reason").textContent).toBe("Falta o código SIAA deste polo");
+    expect(screen.getByTestId("board-summary").textContent).toMatch(/1 de 4 pagos/);
+    expect(names().length).toBe(5);
+  });
+
+  it("filtro por situação, busca e CSV com as mesmas linhas da tela", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    expect(chip("Todos (5)").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(chip("A vencer (2)"));
+    expect([...names()].sort()).toEqual(["Aluno Exemplo Cinco", "Aluno Exemplo Dois"]);
+    let blob = null;
+    const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    HTMLAnchorElement.prototype.click = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+      const text = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
+      const lines = text.replace(/^﻿/, "").trim().split(/\r?\n/);
+      expect(lines.length).toBe(1 + 2);
+      expect(lines.slice(1).map((l) => l.split(";")[0]).sort()).toEqual(["Aluno Exemplo Cinco", "Aluno Exemplo Dois"]);
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+    fireEvent.change(screen.getByLabelText("Buscar aluno por nome ou RGM"), { target: { value: "zzz" } });
+    expect(screen.getByText("Nenhum aluno com esse filtro")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    expect(names().length).toBe(5);
+  });
+
+  it("dar baixa é a ação da linha; Mais opções guarda o resto (ajustar, opt-in, cobrar, desfazer)", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    expect(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" })).toBeTruthy();
+    expect(within(row("Aluno Exemplo Um")).queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+    fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
+    for (const action of ["Ajustar", "Retirar opt-in", "Cobrar", "Desfazer a baixa"]) expect(within(row("Aluno Exemplo Um")).getByRole("button", { name: action }), action).toBeTruthy();
+    fireEvent.click(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" }));
+    expect(screen.getByRole("dialog", { name: "Dar baixa no boleto" })).toBeTruthy();
+  });
+
+  it("todas as funções de sempre continuam nas abas", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    for (const tab of ["Alunos", "Importar", "Conferir PDFs", "Lotes", "Pendências", "Polos e números"]) expect(screen.getByRole("tab", { name: new RegExp(tab) }), tab).toBeTruthy();
+  });
+
+  it("coordenação: sem baixa nem importação; a ajuda explica que vencido não quer dizer que não pagou", async () => {
+    api.get.mockImplementation(routes(COORD));
+    mount();
+    await openPolo();
+    expect(screen.queryByRole("button", { name: /^Dar baixa/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Importar/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ajuda sobre os boletos" }));
+    expect(screen.getByText(/Não quer dizer que o aluno não pagou/)).toBeTruthy();
+  });
+
+  it("a secretaria vê só a situação: sem valor e sem PDF", async () => {
+    api.get.mockImplementation(routes({ admin: false, approver: false, coordination: false, billetDesk: true }));
+    mount();
+    await openPolo();
+    expect(screen.queryByText(/R\$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Abrir PDF/ })).toBeNull();
+  });
+
+  it("sem a situação do servidor não há filtros de pagamento nem baixa", async () => {
+    const old = { ...SAMPLE_VIEW, students: SAMPLE_VIEW.students.map(({ billet, ...s }) => s) };
+    api.get.mockImplementation(routes(ADMIN, old));
+    mount();
+    await openPolo();
+    expect(screen.queryByRole("group", { name: "Situação" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Dar baixa/ })).toBeNull();
+    expect(screen.getByText("A situação de pagamento chega na próxima atualização.")).toBeTruthy();
+  });
+
+  it("tutor (403 na área): a tela dele é a de sempre, só com os próprios alunos, sem filtro de pagamento, valor ou vencimento", async () => {
+    api.get.mockImplementation((url) => {
+      if (url === "/billets") return Promise.reject(Object.assign(new Error("403"), { response: { status: 403 } }));
+      if (url === "/billets/mine") return Promise.resolve({ data: { month: "2027-02", students: [{ name: "Aluno do Tutor", state: "enviado" }] } });
+      return Promise.resolve({ data: {} });
+    });
+    mount();
+    await waitFor(() => expect(screen.getByText("Boletos dos meus alunos")).toBeTruthy());
+    expect(screen.queryByTestId("board-top")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Situação" })).toBeNull();
+    expect(screen.queryByText(/R\$|Vencimento|Pago/)).toBeNull();
+    // no month of a polo is asked for (the summary request is the same as always and the server refuses it to a tutor)
+    expect(api.get.mock.calls.some(([u]) => u.startsWith("/billets/cycles/"))).toBe(false);
+  });
+
+  it("no celular a linha vira cartão sem perder a ação", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: /max-width/.test(query), media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    try {
+      api.get.mockImplementation(routes(ADMIN));
+      mount();
+      await openPolo();
+      expect(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" })).toBeTruthy();
+    } finally { window.matchMedia = original; }
+  });
+});
+
+describe("revisão do #443: dados por aluno, ordenação, aviso de dado parcial e secretaria só com a situação", () => {
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const csvLines = async () => {
+    let blob = null;
+    const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    HTMLAnchorElement.prototype.click = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+      const text = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
+      return text.replace(/^﻿/, "").trim().split(/\r?\n/).map((l) => l.split(";"));
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+  };
+  const pickSort = (label) => { fireEvent.mouseDown(screen.getByRole("button", { name: /Nome|Situação|Vencimento|Valor/ })); fireEvent.click(screen.getByRole("option", { name: label })); };
+
+  it("cada aluno mostra curso, valor, vencimento, envio e canal, na linha e em Mais opções", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    const line = row("Aluno Exemplo Um").textContent;
+    for (const part of ["Curso Exemplo A", "Vence 10/02/2027", "R$ 199,00", "Envio: Entregue", "Canal: Tutor (QR)"]) expect(line, part).toContain(part);
+    fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
+    for (const label of ["Curso", "Valor", "Vencimento", "Envio", "Canal"]) expect(within(row("Aluno Exemplo Um")).getAllByText(label).length, label).toBeGreaterThan(0);
+  });
+
+  it("ordena por nome, situação, vencimento e valor, nas duas direções, e o CSV sai na ordem da tela", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    expect(names()[0]).toBe("Aluno Exemplo Cinco");
+    pickSort("Vencimento");
+    expect(names().slice(0, 2)).toEqual(["Aluno Exemplo Três", "Aluno Exemplo Um"]);
+    expect(names().slice(-1)).toEqual(["Aluno Exemplo Quatro"]);
+    const lines = await csvLines();
+    expect(lines.slice(1).map((l) => l[0])).toEqual(names());
+    fireEvent.click(screen.getByRole("button", { name: /Ordem crescente/ }));
+    expect(names()[0]).toBe("Aluno Exemplo Dois");
+    pickSort("Situação");
+    expect(names().length).toBe(5);
+  });
+
+  it("Todos os polos avisa quando algum polo ainda não tem dado de pagamento", async () => {
+    const partial = { ...SUMMARY, polos: [SUMMARY.polos[0], { ...SUMMARY.polos[1], payment: undefined }, SUMMARY.polos[2]] };
+    api.get.mockImplementation((url) => (/\/summary$/.test(url) ? Promise.resolve({ data: partial }) : routes(ADMIN)(url)));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("board-summary").textContent).toContain("Alguns polos ainda não têm dados de pagamento."));
+    cleanup();
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("board-summary")).toBeTruthy());
+    expect(screen.getByTestId("board-summary").textContent).not.toContain("Alguns polos");
+  });
+
+  it("secretaria com dois polos ou mais: nenhum valor em Todos, na lista, no painel nem no CSV", async () => {
+    api.get.mockImplementation(routes(DESK));
+    mount();
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    expect(screen.getByTestId("board-summary").textContent).toMatch(/pagos/);
+    expect(document.body.textContent).not.toMatch(/R\$/);
+    await openPolo();
+    expect(document.body.textContent).not.toMatch(/R\$|Vence \d/);
+    fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
+    expect(within(row("Aluno Exemplo Um")).queryByText("Valor")).toBeNull();
+    expect(within(row("Aluno Exemplo Um")).queryByText("Vencimento")).toBeNull();
+    const lines = await csvLines();
+    expect(lines[0]).not.toContain("Valor");
+    expect(lines[0]).not.toContain("Vencimento");
+    for (const line of lines) { expect(line.length).toBe(lines[0].length); expect(line.join(";")).not.toMatch(/199,00|\d{2}\/\d{2}\/2027/); }
+    fireEvent.mouseDown(screen.getByRole("button", { name: /Nome/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Nome", "Situação"]);
+  });
+
+  it("secretaria na tela de sempre: a faixa e os cartões também sem valores", async () => {
+    api.get.mockImplementation(routes(DESK));
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByTestId("payment-strip")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    expect(screen.getByTestId("payment-strip").textContent).not.toMatch(/R\$/);
+    expect(screen.getByTestId("polo-cards").textContent).not.toMatch(/R\$/);
+  });
+});

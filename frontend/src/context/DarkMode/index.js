@@ -33,8 +33,8 @@ export const ThemeProvider = ({ children }) => {
     if (meta) meta.setAttribute("content", darkMode ? "#161717" : company.color || "#0B4279");
   }, [darkMode, company.color]);
 
-  const toggleTheme = () => {
-    const next = mode === "auto" ? "light" : mode === "light" ? "dark" : "auto";
+  // chooses one appearance ("auto", "light" or "dark") at once
+  const chooseTheme = (next) => {
     try { if (next === "auto") window.localStorage.removeItem("theme"); else window.localStorage.setItem("theme", next); } catch (e) { /* private window */ }
     setMode(next);
     setDarkMode(next === "auto" ? system() : next === "dark");
@@ -45,7 +45,9 @@ export const ThemeProvider = ({ children }) => {
     [darkMode, company.color, company.colorAccent]
   );
 
-  const contextValue = useMemo(() => ({ darkMode, mode, toggleTheme }), [darkMode, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleTheme = () => chooseTheme(mode === "auto" ? "light" : mode === "light" ? "dark" : "auto");
+
+  const contextValue = useMemo(() => ({ darkMode, mode, toggleTheme, chooseTheme }), [darkMode, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <ThemeContext.Provider value={contextValue}>

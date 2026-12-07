@@ -214,7 +214,7 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
   - o texto é o de uma submissão feita pelo CRM com o texto aprovado.
 - O envio desses modelos só passa com a chave "Envio dos modelos dos boletos" ligada e só para os nomes salvos, mesmo com os outros
   modelos travados (`outbound_allow_templates`).
-- O nome do PDF no envio é `boleto-<mes>-<ano>.pdf`, sem nome, RGM ou CPF.
+- O nome do PDF no envio é `boleto-<mes>.pdf` (por exemplo `boleto-2027-03.pdf`), sem nome, RGM ou CPF (`QrQueue.ts`).
 
 ## Pendente: conferência de pagamento no SIAA
 Ainda não existe. Hoje o sistema não sabe se o aluno pagou o boleto (não há campo de pago nos boletos do mês) e não acessa o SIAA: só lê a planilha e os PDFs que o administrador sobe. O dono vai construir isso com o OpenBot.
@@ -295,3 +295,63 @@ servidor, cada um com a situação (`sem PDF`, `PDF para conferir`, `marcado sem
   repasse nem comissão: nenhum campo, tabela ou rota. O teste `billets-guards.test.ts` e o `billets-e2e.js` conferem o código, as migrações e o banco.
 - **Consultor:** 403 em toda rota de boleto (`/billets/*`, `/billet-settings*`, inclusive `/billets/mine`, que é do tutor) e no PDF da conversa.
   Toda rota da área tem um guarda de papel depois do login (o teste lê o roteador e falha se uma rota ficar só com o login).
+
+
+
+## Estado do boleto, pagamento e registro de acesso ao PDF (ESP-024, PR 1a)
+
+**Regra de ouro:** `pago` só existe com baixa registrada (hoje só a baixa manual do administrador, que chega no PR seguinte). "Vencido" **não é "não pagou"**: é o calendário.
+
+- **Campos novos em `Billets`** (migração aditiva `20270312000001`; os boletos de antes ficam todos `nao_verificado`): `payStatus` (`nao_verificado` | `pago_informado` | `pago`), `paidAt`, `paidSource`, `paidBy`, `paidNote`, `paidInformedUntil`, `canceledAt/By/Reason`, `holdAt/By/Reason` ("em análise"), `supersededById`, `replacesBilletId` (usados nos PRs seguintes).
+- **Tabelas novas:** `BilletEvents` (uma linha por mudança de campo de estado: campo, de, para, quem ou origem, motivo, quando), `BilletPayments` (uma linha por boleto: `billetId` único, data, fonte, `undone*`) e `BilletAccessLog` (quem abriu o PDF).
+- **Situação mostrada na tela** (`situation`, derivada no servidor; `services/BilletServices/StatusRules.ts`), por precedência: `cancelado` > `pago` > `pago_informado` (vale 14 dias) > `em_analise` > `vencido_sem_confirmacao` > `enviado` > `registrado` > `aguardando`.
+  - `vencido_sem_confirmacao`: boleto conferido cujo **vencimento efetivo** (a data do PDF; sábado, domingo e feriado passam para o próximo dia útil; feriados na chave `billets_holidays`, vazia por padrão) é anterior a hoje no fuso da empresa e que não tem baixa. Rótulo: "Vencido (sem confirmação de pagamento)". Nunca grava nem vira "pago".
+  - `pago_informado` vencido o prazo volta a `nao_verificado` (a tela já mostra assim, sem esperar rotina).
+- **`GET /billets/cycles/:mes/:polo`:** cada aluno ganha `course`, `situation` e `billet` (estado do boleto mensal, com `send`: o último envio); `counts.payment` traz as contagens do polo. **`GET /billets/months/:mes/summary`:** cada polo ganha `payment` (as mesmas chaves). Contrato com exemplos: `Shared/tecnologia/contrato_boletos_estados.md`.
+- **`GET /billets/mine` (tutor):** não muda (C-07): sem valor, vencimento, PDF, telefone **nem situação de pagamento**. O tutor só verá a situação de pagamento no detalhe do PR 8, que a Segurança revisa.
+- **Registro de acesso (S-3):** toda abertura de PDF (`GET /billets/items/:id/pdf` e `GET /messages/:id/billet-pdf`) grava uma linha em `BilletAccessLog` (boleto, usuário, papel, rota, hora); uma recusa grava `denied`. Um PDF que não pôde ser registrado não é servido. **Só o administrador lê** (`GET /billets/access-log`); nenhuma rota edita ou apaga linha. Só ids: sem nome, RGM, CPF ou valor. Retenção de **12 meses** (a rodada de retenção apaga as mais antigas). O relatório do titular (ESP-012) inclui as linhas dos boletos do aluno (`acessosAosBoletos`); como o registro só tem ids, o apagamento do titular não deixa dado pessoal nele.
+
+## Ações de pagamento: baixa manual, pago informado, em análise, cancelar e desfazer (ESP-024, PR 1b)
+
+Chave **`billets_payment_check_enabled`**, **desligada por padrão** (Configurações › Boletos dos alunos). Desligada, toda ação abaixo responde 409 `ERR_BILLET_PAYMENT_OFF` e nada muda. Todas com **motivo obrigatório** (5 a 300 caracteres, **sem CPF**: se parecer um, 400) e **idempotentes** (repetir a mesma ação responde `changed: false` e não grava nada de novo). Cada mudança é **uma linha** em `BilletEvents` (campo, de, para, quem, origem, motivo, quando).
+
+| Ação | Rota | Quem | Efeito |
+|---|---|---|---|
+| **Baixa manual** | `POST /billets/items/:id/payment` `{ reason, paidAt? }` | só o administrador | `BilletPayments` (uma linha por boleto), `payStatus = pago`, data (padrão hoje, nunca no futuro), `paidSource = manual`. Recusa boleto "sem boleto", bloqueado, substituído ou cancelado |
+| **Desfazer a baixa** | `POST /billets/items/:id/payment/undo` | só o administrador | marca `undone*` na baixa, volta a `nao_verificado`, o envio e o lembrete voltam a valer, avisa os aprovadores no sino (sem dado de aluno) |
+| **Pago informado** | `POST /billets/items/:id/paid-informed` | só o administrador | `pago_informado` por 14 dias (`billets_paid_informed_days`, 3 a 30); depois volta sozinho a `nao_verificado` (uma rotina grava a linha e avisa a administração). Não é "pago" |
+| **Em análise** | `POST /billets/items/:id/hold` e `/hold/release` | só o administrador | `holdAt`: bloqueia o envio e o lembrete |
+| **Cancelar** | `POST /billets/items/:id/cancel` | só o administrador | `canceledAt`; sai de todo lote que não foi enviado. Não cancela um boleto pago |
+| **Aluno diz que pagou** | `POST /billets/items/:id/claim` `{ note? }` | coordenação **do polo** e administrador | **só um aviso** ao administrador (sino) e uma linha da trilha; **não muda nada** do boleto nem bloqueia |
+| **Trilha** | `GET /billets/items/:id/events` | só o administrador | as linhas de `BilletEvents` do boleto |
+
+- **`GET /billets/cycles/:mes/:polo` devolve `paymentActionsEnabled`** (a chave), para a tela só oferecer "Dar baixa" e "Desfazer a baixa" quando funcionam (em vez de um 409). O aviso "o aluno diz que pagou" é **um por boleto e pessoa por dia**: o segundo clique do mesmo dia não muda nada nem avisa de novo.
+- **A coordenação não marca pago, não marca "pago informado" e não segura nem cancela boleto.** O consultor e o tutor, 403 em tudo.
+- **O que a ação bloqueia:** boleto pago, "pago informado" vigente, em análise ou cancelado **sai do plano do lote** (o conteúdo muda e o lote que estava aprovado volta a rascunho para nova aprovação) e, se já estava na fila, **não sai no momento do envio** (a linha vira `cancelado` com o motivo `baixa_registrada`, `pago_informado`, `em_analise` ou `boleto_cancelado`). Desfazer a baixa ou liberar a análise devolve o boleto ao plano do próximo lote.
+- **Sem fonte de baixa** (planilha, tela do SIAA), **nenhum boleto vira `pago` sozinho** e nenhum lembrete é montado: a única fonte hoje é esta, a manual.
+
+## Validade do boleto: quando ele pode ir ao aluno (ESP-024, PR 4a)
+
+Uma função só, **`billetValidity()`** (`services/BilletServices/Validity.ts`; as regras puras em `ValidityRules.ts`), lida do banco **a cada chamada**: no clique e de novo na hora do envio. Ela não muda nada. Um boleto é **válido** só quando **todas** as condições valem:
+
+1. conferido (`checkStatus = ok`); nunca bloqueado, "sem boleto" ou substituído;
+2. vencimento efetivo ≥ hoje no fuso da empresa (sábado, domingo e feriado de `billets_holidays` passam para o próximo dia útil);
+3. sem baixa, sem "pago informado" vigente, sem "em análise", não cancelado;
+4. PDF presente (não apagado e o arquivo na pasta);
+5. aluno ativo no mês (com o ajuste do administrador) e polo selecionado no ciclo;
+6. num lote `aprovado`, `enviando` ou `concluido` **e com o mesmo PDF que o aprovador viu** (S-2, abaixo); `pausado`, `cancelado`, `recusado`, `rascunho` e `aguardando` não valem;
+7. o aluno não pediu para sair (`optOut`) e tem opt-in registrado e não revogado;
+8. o número é um contato que o aluno já usou com a gente (escreveu antes); numa conversa, tem de ser o contato do próprio aluno;
+9. quando o número do envio é informado, o horário comercial dele.
+
+A resposta traz **todas** as condições que falham (`reasons`) e o texto de cada uma (`labels`). **"Válido" nunca vem sozinho:** vem com "pagamento não verificado" e `paymentVerified: false`. Vencido é `vencido` ("vencido (sem confirmação de pagamento)"): só o calendário, nada é gravado e o `payStatus` não muda.
+
+- **`GET /billets/items/:id/validity`**: quem lê a área (administrador, coordenação do polo, aprovador); consultor e tutor 403; boleto de outro polo 404. **Só estado**: sem PDF, link, valor ou dado do aluno. Não há botão de envio neste PR (o envio avulso é do 6b, que chama `assertBilletValid()`: 409 `ERR_BILLET_NOT_VALID` com os motivos).
+- **S-2, o PDF aprovado:** na aprovação, cada item do lote guarda o SHA-256 do PDF que a aprovação cobriu (`BilletBatchItems.approvedSha256`, migração `20270313000001`). Se o PDF do boleto mudar depois (por exemplo, o administrador reabre um boleto apagado e anexa outro arquivo), o boleto fica **"aguardando o aprovador"** e a fila do número do tutor **não o envia** (a linha vira `cancelado` com o motivo `pdf_diferente_do_aprovado`). Ele volta a valer quando um lote aprovado vir o PDF novo (a 2ª via, PR 4b). Um lote que volta a rascunho perde os SHA guardados. **Migração, falha fechada:** só os itens de lotes já aprovados cujo arquivo foi salvo antes da decisão (e não reaberto depois) recebem o SHA de hoje; o resto fica vazio e conta como "aguardando o aprovador".
+
+## Secretaria dos boletos: permissão e painel "Boleto do aluno" (ESP-024, PR 6a)
+- **Quem é a secretaria:** uma pessoa com a chave `Users.billetDesk` ligada. **Só o administrador liga ou desliga** (no cadastro da pessoa, ao editar; nunca na criação nem em convite) e só ele define o **número oficial da secretaria de cada polo** (Configurações › Boletos). A regra mora no serviço (`UpdateUserService`, que só lê a chave quando quem pede é administrador), não só na rota: coordenação, consultor e a própria pessoa não conseguem se dar o papel. Cada concessão ou retirada, e cada número de polo escolhido, entra em `BilletDeskLog` (quem, quando, valor). A pessoa precisa também do polo (`PoloMember`); sair do polo ou perder a chave fecha o painel na hora.
+- **Número oficial do polo (S-1):** uma única conexão oficial (API da Meta) ligada às filas do polo, escolhida pelo administrador (`Polos.billetDeskWhatsappId`). Outro número, o QR de tutor ou um número oficial de outro polo são recusados (`ERR_BILLET_DESK_NUMBER`).
+- **Painel (só leitura):** `GET /billets/desk/tickets/:ticketId` devolve só `slip` (mês, situação e, se vencido, desde quando), `channel` (`oficial` ou `sem_canal` com o motivo: `polo_sem_numero_oficial`, `conversa_em_outra_conexao`, `numero_oficial_desconectado`), `canSend` (sempre falso nesta versão) e `canAskTutor`. **Sem valor, sem PDF, sem link, sem id de boleto.** Conversa que não é de aluno, ou aluno de outro polo: o mesmo 404. Cada abertura entra no registro de acesso (`desk/panel`, só ids).
+- **Sem canal:** `POST /billets/desk/tickets/:ticketId/ask-tutor` cria uma tarefa para o tutor do aluno ("Aluno pediu o boleto: enviar pelo painel") ou, sem tutor, avisa a coordenação; uma por aluno por dia. Com canal oficial a rota responde 409.
+- **O PDF continua fora do alcance da secretaria** (S-4): as rotas de PDF seguem só para administração e coordenação. O envio pelo número oficial é o PR 6b.

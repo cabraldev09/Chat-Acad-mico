@@ -390,6 +390,48 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(q1(`SELECT state || '|' || "pauseReason" FROM "BilletSenders" WHERE "whatsappId" = ${tutors.J.w}`) === "pausado|optout", "J not paused by the opt-out");
       assert(q1(`SELECT ("optOutAt" IS NOT NULL)::text FROM "BilletSends" WHERE "billetId" = ${S.J1.billetId}`) === "true", "the answer to the slip is not counted");
     });
+    await test("baixa, pago informado, em análise ou cancelado DEPOIS da aprovação e ANTES da fila: o boleto não sai, com o motivo; o outro da mesma fila sai (C.4)", async () => {
+      assert((await http.put("/billet-settings", { switches: { billets_payment_check_enabled: true } }, as(admin))).status === 200, "turn the key on");
+      // five more students of tutor A, in the batch that is being sent: their rows wait in the queue (a future moment) while the administrator acts
+      const keys = ["Z1", "Z2", "Z3", "Z4", "Z5"];
+      keys.forEach(k => student(k, "A"));
+      const batchOfA = Number(q1(`SELECT "batchId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`));
+      // the rows go in a batch BEING SENT: only "enviando" sends (QrQueue.sendOne). Batch A may have finished already ("concluido" as soon as
+      // nothing of it waits on an active number: it depends on how fast the earlier sends went), and then the rows would wait 30 min more and
+      // never go. The test sets the state it needs and puts back the one it found.
+      const batchWas = q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchOfA}`);
+      for (const k of keys) {
+        q1(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", channel, "tutorId", "whatsappId", "contactId", status, "nextAttemptAt", "dueDate", kind, "createdAt", "updatedAt") VALUES (${batchOfA}, ${S[k].billetId}, ${S[k].id}, ${poloA}, 'whatsapp', ${tutors.A.id}, ${tutors.A.w}, ${S[k].contactId}, 'na_fila', NOW() + interval '2 hours', '${DUE}', 'mensal', NOW(), NOW())`);
+        // as in a real approved batch, the slip is an item of it with the SHA-256 the approval saw (ESP-024 S-2: the queue checks it)
+        q1(`INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT ${batchOfA}, id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${S[k].billetId}`);
+      }
+      // only after the rows exist: the sweep (every tick) closes a batch "enviando" with nothing waiting, so setting it before the INSERTs
+      // could be undone in between
+      q1(`UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchOfA}`);
+      const act = async (k, what, body) => { const x = await http.post(`/billets/items/${S[k].billetId}/${what}`, body, as(admin)); assert(x.status === 200 && x.data.changed === true, `${k} ${what}: ${show(x)}`); };
+      await act("Z1", "payment", { reason: "Pagamento conferido no extrato" });
+      await act("Z3", "hold", { reason: "O aluno contestou o valor" });
+      await act("Z4", "cancel", { reason: "Boleto emitido por engano" });
+      await act("Z5", "paid-informed", { reason: "O polo disse que o aluno pagou" });
+      // the moment of the queue comes: the four that stopped are cancelled with their reason and send nothing; the free one goes out
+      q1(`UPDATE "BilletSends" SET "nextAttemptAt" = NOW() WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+      const state = k => q1(`SELECT status || '|' || coalesce(reason, '') FROM "BilletSends" WHERE "billetId" = ${S[k].billetId}`);
+      try { await waitFor(() => st("Z2").startsWith("enviado"), 150000, "the free slip going out"); } catch (e) {
+        throw new Error(`${e.message}: ${keys.map(state).join(" ; ")} | batch: ${q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchOfA}`)} (was ${batchWas}) | sender: ${q1(`SELECT state || '|' || coalesce("pauseReason", '') || '|' || coalesce("nextAllowedAt"::text, '') FROM "BilletSenders" WHERE "whatsappId" = ${tutors.A.w}`)} | now ${q1("SELECT NOW()")}`);
+      }
+      await waitFor(() => ["Z1", "Z3", "Z4", "Z5"].every(k => state(k).startsWith("cancelado")), 30000, "the stopped slips being cancelled");
+      assert(state("Z1") === "cancelado|baixa_registrada" && state("Z3") === "cancelado|em_analise" && state("Z4") === "cancelado|boleto_cancelado" && state("Z5") === "cancelado|pago_informado", `reasons: ${keys.map(state).join(" ; ")}`);
+      for (const k of ["Z1", "Z3", "Z4", "Z5"]) assert(sendsTo(S[k].phone).length === 0, `${k}: the slip went out although it was stopped`);
+      assert(sendsTo(S.Z2.phone).length === 1, "the free slip did not go out once");
+      // undoing the payment brings the slip back for a NEW batch (it does not resend this one)
+      const undo = await http.post(`/billets/items/${S.Z1.billetId}/payment/undo`, { reason: "Baixa feita no aluno errado" }, as(admin));
+      assert(undo.status === 200 && undo.data.billet.payStatus === "nao_verificado", `undo: ${show(undo)}`);
+      assert(sendsTo(S.Z1.phone).length === 0 && state("Z1") === "cancelado|baixa_registrada", "the undo resent the slip");
+      // the rows of this test leave: the panels of the tutor that follow count only the students of the batch itself
+      q1(`DELETE FROM "BilletSends" WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+      q1(`DELETE FROM "BilletBatchItems" WHERE "batchId" = ${batchOfA} AND "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+      q1(`UPDATE "BilletBatches" SET status = '${batchWas}' WHERE id = ${batchOfA}`);
+    });
     await test("apagar para mim: uma vez depois da entrega; nunca apagar para todos; a mensagem do CRM fica (76)", async () => {
       const del = log.filter(e => e.call === "deleteForMe");
       for (const k of ["A1", "A2", "A3"]) {
@@ -450,10 +492,15 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
       let x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, { ...as(admin), responseType: "arraybuffer" });
       assert(x.status === 200 && x.headers["content-type"] === "application/pdf" && Buffer.from(x.data).slice(0, 5).toString() === "%PDF-" && /no-store/.test(x.headers["cache-control"]), `admin pdf: ${x.status}`);
+      // S-3: the opening is a line of the log (who, role, route); a refusal is a "denied" line
+      const logOf = (route, action, role) => Number(q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE route = '${route}' AND action = '${action}' AND role = '${role}'`));
+      assert(logOf("messages/billet-pdf", "viewed", "admin") >= 1, "the opening of the PDF by the administrator is not in the log");
       x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(tutors.A.token));
       assert(x.status === 403 || x.status === 404, `tutor pdf: ${x.status}`);
+      await waitFor(() => logOf("messages/billet-pdf", "denied", "tutor") >= 1, 5000, "the denied line of the tutor");
       x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(consultor.token));
       assert(x.status === 403 || x.status === 404, `consultant without access: ${x.status}`);
+      await waitFor(() => logOf("messages/billet-pdf", "denied", "consultor") >= 1, 5000, "the denied line of the consultant");
       assert((await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(tutors.A.token))).status === 403, "tutor by the area");
       // ESP-024 D.2: not even the consultant who owns the conversation opens the slip of the SIAA
       const ownerOfA1 = q1(`SELECT coalesce("userId"::text, 'NULL') FROM "Tickets" WHERE id = ${S.A1.ticket}`);
@@ -474,6 +521,23 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       x = await http.post(`/messages/${encodeURIComponent(msg)}/media`, {}, as(admin));
       assert(x.status === 403, `media again: ${show(x)}`);
       assert(filesIn(PUBLIC).length === publicBefore, "a file reached the public folder");
+    });
+    await test("registro de acesso ao PDF: 12 meses; a linha de 13 meses sai na rodada da retenção, a de 11 fica (85)", async () => {
+      q1(`INSERT INTO "BilletAccessLog" ("billetId", "userId", role, route, action, at, "createdAt", "updatedAt") VALUES (NULL, ${adminId}, 'admin', 'items/pdf', 'viewed', NOW() - interval '13 months', NOW(), NOW()), (NULL, ${adminId}, 'admin', 'items/pdf', 'viewed', NOW() - interval '11 months', NOW(), NOW())`);
+      await waitFor(() => q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at < NOW() - interval '12 months'`) === "0", 15000, "the old line leaving");
+      assert(q1(`SELECT COUNT(*) FROM "BilletAccessLog" WHERE at BETWEEN NOW() - interval '12 months' AND NOW() - interval '10 months'`) === "1", "the line of 11 months was erased");
+    });
+    await test("pago informado vencido volta a pagamento não verificado, sozinho, com a linha da trilha e o aviso à administração (39)", async () => {
+      const id = S.A2.billetId;
+      q1(`UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidInformedUntil" = NOW() - interval '1 minute' WHERE id = ${id}`);
+      await waitFor(() => q1(`SELECT "payStatus" || '|' || ("paidInformedUntil" IS NULL)::text FROM "Billets" WHERE id = ${id}`) === "nao_verificado|true", 15000, "the pago informado expiring");
+      assert(q1(`SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${id} AND field = 'payStatus' AND "fromValue" = 'pago_informado' AND "toValue" = 'nao_verificado' AND origin = 'sistema' AND "actorId" IS NULL`) === "1", "the expiry is not one line of the trail");
+      assert(Number(q1(`SELECT COUNT(*) FROM "Notifications" WHERE kind = 'billet_pay' AND title = 'Pago informado venceu'`)) >= 1, "the administration was not told");
+      // one that is still valid is left alone
+      q1(`UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidInformedUntil" = NOW() + interval '2 days' WHERE id = ${id}`);
+      await sleep(3000);
+      assert(q1(`SELECT "payStatus" FROM "Billets" WHERE id = ${id}`) === "pago_informado", "a valid pago informado was reset");
+      q1(`UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidInformedUntil" = NULL WHERE id = ${id}`);
     });
     await test("B-4: pela conversa, a coordenação só abre o PDF de boleto do seu polo; o administrador abre os dois", async () => {
       const msg = q1(`SELECT "providerMsgId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`);
@@ -506,6 +570,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(JSON.stringify(ids) === JSON.stringify([S.A1.id, S.A2.id, S.A3.id, S.A4.id].sort()), `tutor A sees ${JSON.stringify(ids)}`);
       const body = JSON.stringify(mine.data);
       assert(!/amount|Cents|dueDate|venc|pdf|phone|5569988/i.test(body.replace(/"monthName":"[^"]*"/g, "")), `the tutor sees too much: ${body.slice(0, 300)}`);
+      // ESP-024 (1a, decision of the coordination): the tutor's list stays as it was (C-07): NO state of payment, no count of payments, no "vencido"
+      assert(mine.data.students.every(s => !("payStatus" in s) && !("situation" in s) && !("paidAt" in s)) && !("counts" in mine.data), `the tutor's list has payment data: ${JSON.stringify(mine.data.students[0])} ${JSON.stringify(Object.keys(mine.data))}`);
       assert(mine.data.number && mine.data.number.state === "ativo", `own number: ${JSON.stringify(mine.data.number)}`);
       const other = await http.get("/billets/mine", as(tutors.E.token));
       assert(!other.data.students.some(s => [S.A1.id, S.A2.id].includes(s.studentId)), "tutor E sees tutor A's students");
@@ -516,6 +582,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
     });
     await test("G-02: o PDF sai no dia max(vencimento, último envio, último anexo) + N; nunca enquanto espera envio; nunca além de último PDF salvo + 60 + N; RGM do PDF sai junto; arquivo sem boleto também sai (18, 26)", async () => {
+      // the day read NOW (a run that crosses midnight in Brasília would keep the day it started on, and every "N days ago" would be one off)
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
       let r = await http.put("/billet-settings", { pdfRetentionDays: 0 }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_RETENTION_DAYS", `0 days: ${show(r)}`);
       assert((await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(coord.token))).status === 403, "the coordination sets the retention");
@@ -589,6 +657,118 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(fs.existsSync(path.join(dir, "990002.pdf")), "a file just written was erased");
       assert(fs.existsSync(path.join(dir, "leia-me.txt")), "a file without the name of a slip was erased");
     });
+    console.log("\nESP-024 4a: validade do boleto (B.4) e o PDF aprovado (S-2)");
+    // a polo of its own, a tutor whose number sends nothing until the test frees it, students due in 3 days
+    const poloV = Number(q1(`INSERT INTO "Polos" (name, active, "siaaCode", "createdAt", "updatedAt") VALUES ('Polo Validade Teste', true, '1977', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+    const cycleV = cycleOf(poloV);
+    {
+      const u = await mkUser("Tutor V Teste", "tutorv@x.com", "tutor");
+      const w = conn("Número tutor V", u.id);
+      q1(`UPDATE "Users" SET "whatsappId" = ${w} WHERE id = ${u.id}`);
+      tutors.V = { ...u, w };
+      // active (a paused number would make the students "sem canal"), but its next slip only tomorrow: the queue holds until the test frees it
+      q1(`INSERT INTO "BilletSenders" ("whatsappId", state, "knownNumber", "nextAllowedAt", "createdAt", "updatedAt") SELECT id, 'ativo', "pairedNumber", NOW() + interval '1 day', NOW(), NOW() FROM "Whatsapps" WHERE id = ${w}`);
+    }
+    ["V1", "V2"].forEach(k => student(k, "V", { polo: poloV, cycle: cycleV }));
+    student("V3", "V", { polo: poloV, cycle: cycleV, talkTo: null });
+    r = await http.post(`/billets/cycles/${MONTH}/${poloV}/batches`, { kind: "mensal" }, as(admin));
+    assert(r.status === 201, `batch V: ${show(r)}`);
+    const batchV = r.data.id;
+    // a slip made after the batch: in no batch
+    student("V4", "V", { polo: poloV, cycle: cycleV });
+    await approve(batchV);
+    await waitFor(() => q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchV}`) === "enviando", 20000, "batch V started");
+    const validity = (key, t = admin) => http.get(`/billets/items/${S[key].billetId}/validity`, as(t));
+
+    await test("a aprovação guarda o SHA-256 do PDF de cada boleto do lote (S-2)", async () => {
+      const rows = q1(`SELECT COUNT(*) || '|' || COUNT(*) FILTER (WHERE i."approvedSha256" = b."fileSha256") FROM "BilletBatchItems" i JOIN "Billets" b ON b.id = i."billetId" WHERE i."batchId" = ${batchV}`);
+      assert(rows === "3|3", `approved SHA: ${rows}`);
+    });
+    await test("boleto válido: \"válido\" sempre com \"pagamento não verificado\"; só estado, sem PDF, link, valor ou dado do aluno (8, 10, 94)", async () => {
+      const v = await validity("V1");
+      assert(v.status === 200 && v.data.valid === true && v.data.reasons.length === 0 && v.data.paymentVerified === false, `V1: ${show(v)}`);
+      assert(JSON.stringify(v.data.labels) === JSON.stringify(["válido", "pagamento não verificado"]), `labels: ${show(v)}`);
+      assert(JSON.stringify(Object.keys(v.data).sort()) === JSON.stringify(["billetId", "effectiveDueDate", "labels", "paymentVerified", "reasons", "valid"]), `fields: ${Object.keys(v.data)}`);
+      const body = JSON.stringify(v.data);
+      assert(!/pdf|http|url|amount|19900|199,00/i.test(body) && !body.includes(S.V1.name) && !body.includes(S.V1.phone), `the answer has more than the state: ${body}`);
+    });
+    await test("quem lê: consultor e tutor 403; coordenação de outro polo 404; o aprovador lê (94)", async () => {
+      assert((await validity("V1", consultor.token)).status === 403, "the consultant reads the validity");
+      assert((await validity("V1", tutors.V.token)).status === 403, "the tutor reads the validity");
+      assert((await validity("V1", coord.token)).status === 404, "the coordination of polo A reads polo V");
+      assert((await validity("V1", dono)).status === 200, "the approver does not read");
+      assert((await http.get(`/billets/items/${S.V1.billetId}/pdf`, as(consultor.token))).status === 403, "the consultant opens the PDF");
+    });
+    await test("uma condição inválida por vez, lida do banco (9)", async () => {
+      const b = S.V2.billetId;
+      const pdf = path.join(BILLETS_DIR, `${poloV}/${MONTH}/${b}.pdf`);
+      const cases = [
+        ["baixa_registrada", `UPDATE "Billets" SET "payStatus" = 'pago' WHERE id = ${b}`, `UPDATE "Billets" SET "payStatus" = 'nao_verificado' WHERE id = ${b}`],
+        ["pago_informado", `UPDATE "Billets" SET "payStatus" = 'pago_informado', "paidInformedUntil" = NOW() + interval '3 days' WHERE id = ${b}`, `UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidInformedUntil" = NULL WHERE id = ${b}`],
+        ["em_analise", `UPDATE "Billets" SET "holdAt" = NOW() WHERE id = ${b}`, `UPDATE "Billets" SET "holdAt" = NULL WHERE id = ${b}`],
+        ["cancelado", `UPDATE "Billets" SET "canceledAt" = NOW() WHERE id = ${b}`, `UPDATE "Billets" SET "canceledAt" = NULL WHERE id = ${b}`],
+        ["bloqueado", `UPDATE "Billets" SET "checkStatus" = 'bloqueado' WHERE id = ${b}`, `UPDATE "Billets" SET "checkStatus" = 'ok' WHERE id = ${b}`],
+        ["sem_boleto", `UPDATE "Billets" SET "checkStatus" = 'sem_boleto' WHERE id = ${b}`, `UPDATE "Billets" SET "checkStatus" = 'ok' WHERE id = ${b}`],
+        ["substituido", `UPDATE "Billets" SET "supersededById" = ${S.V1.billetId} WHERE id = ${b}`, `UPDATE "Billets" SET "supersededById" = NULL WHERE id = ${b}`],
+        ["sem_pdf", `UPDATE "Billets" SET "purgedAt" = NOW() WHERE id = ${b}`, `UPDATE "Billets" SET "purgedAt" = NULL WHERE id = ${b}`],
+        ["sem_pdf", () => fs.renameSync(pdf, `${pdf}.fora`), () => fs.renameSync(`${pdf}.fora`, pdf)],
+        ["aluno_inativo", `UPDATE "Students" SET "financeActiveOverride" = false WHERE id = ${S.V2.id}`, `UPDATE "Students" SET "financeActiveOverride" = NULL WHERE id = ${S.V2.id}`],
+        ["polo_nao_selecionado", `UPDATE "BilletCycles" SET selected = false WHERE id = ${cycleV}`, `UPDATE "BilletCycles" SET selected = true WHERE id = ${cycleV}`],
+        ["fora_de_lote_aprovado", `UPDATE "BilletBatches" SET status = 'pausado' WHERE id = ${batchV}`, `UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchV}`],
+        ["fora_de_lote_aprovado", `UPDATE "BilletBatches" SET status = 'cancelado' WHERE id = ${batchV}`, `UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchV}`],
+        ["opt_out", `UPDATE "Contacts" SET "optOut" = true WHERE id = ${S.V2.contactId}`, `UPDATE "Contacts" SET "optOut" = false WHERE id = ${S.V2.contactId}`],
+        ["sem_opt_in", `UPDATE "Students" SET "whatsappOptInRevokedAt" = NOW() WHERE id = ${S.V2.id}`, `UPDATE "Students" SET "whatsappOptInRevokedAt" = NULL WHERE id = ${S.V2.id}`]
+      ];
+      const run = step => (typeof step === "function" ? step() : q1(step));
+      for (const [reason, change, undo] of cases) {
+        run(change);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const v = await validity("V2");
+          assert(v.status === 200 && v.data.valid === false && JSON.stringify(v.data.reasons) === JSON.stringify([reason]) && !v.data.labels.includes("válido"), `${reason}: ${show(v)}`);
+        } finally { run(undo); }
+      }
+      assert((await validity("V2")).data.valid === true, "V2 did not come back to valid");
+      // the slip made after the batch, and the student who never wrote from that number
+      let v = await validity("V4");
+      assert(JSON.stringify(v.data.reasons) === JSON.stringify(["fora_de_lote_aprovado"]), `V4: ${show(v)}`);
+      v = await validity("V3");
+      assert(JSON.stringify(v.data.reasons) === JSON.stringify(["numero_nao_usado"]), `V3: ${show(v)}`);
+    });
+    await test("vencido ontem: \"vencido (sem confirmação de pagamento)\", nada gravado; feriado na lista empurra o vencimento (11, 13)", async () => {
+      const b = S.V2.billetId;
+      const weekday = d => new Date(`${d}T12:00:00Z`).getUTCDay();
+      let last = addDays(today, -1);
+      while ([0, 6].includes(weekday(last))) last = addDays(last, -1);
+      const before = q1(`SELECT "payStatus" || '|' || (SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${b}) FROM "Billets" WHERE id = ${b}`);
+      q1(`UPDATE "Billets" SET "pdfDueDate" = '${last}' WHERE id = ${b}`);
+      try {
+        let v = await validity("V2");
+        assert(v.data.valid === false && JSON.stringify(v.data.reasons) === JSON.stringify(["vencido"]) && JSON.stringify(v.data.labels) === JSON.stringify(["vencido (sem confirmação de pagamento)"]) && v.data.paymentVerified === false, `due ${last}: ${show(v)}`);
+        assert(q1(`SELECT "payStatus" || '|' || (SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${b}) FROM "Billets" WHERE id = ${b}`) === before, "the due date wrote something on the slip");
+        // that day a holiday of the polo: the due date moves to the next business day (today or later), the slip is valid again
+        q1(`INSERT INTO "Settings" (key, value, "createdAt", "updatedAt") VALUES ('billets_holidays', '{"${poloV}": ["${last}"]}', NOW(), NOW())`);
+        v = await validity("V2");
+        assert(v.data.valid === true && v.data.effectiveDueDate > last, `holiday: ${show(v)}`);
+      } finally {
+        q1(`DELETE FROM "Settings" WHERE key = 'billets_holidays'`);
+        q1(`UPDATE "Billets" SET "pdfDueDate" = '${DUE}' WHERE id = ${b}`);
+      }
+    });
+    await test("S-2: outro PDF depois da aprovação → aguardando o aprovador, e a fila não o envia; o PDF aprovado sai (83)", async () => {
+      // what the reopening of #337 does: another file on the same slip, with another SHA-256
+      const novo = crypto.randomBytes(32).toString("hex");
+      q1(`UPDATE "Billets" SET "fileSha256" = '${novo}', "pdfReopenedAt" = NOW() WHERE id = ${S.V1.billetId}`);
+      const v = await validity("V1");
+      assert(v.data.valid === false && JSON.stringify(v.data.reasons) === JSON.stringify(["aguardando_aprovador"]), `V1 after a new PDF: ${show(v)}`);
+      const sendOf = key => q1(`SELECT status || '|' || coalesce(reason, '') FROM "BilletSends" WHERE "billetId" = ${S[key].billetId}`);
+      assert(sendOf("V1") === "na_fila|" && sendOf("V2") === "na_fila|", `before the resume: ${sendOf("V1")} ${sendOf("V2")}`);
+      q1(`UPDATE "BilletSenders" SET "nextAllowedAt" = NOW() WHERE "whatsappId" = ${tutors.V.w}`);
+      await waitFor(() => sendOf("V1") !== "na_fila|" && /^(enviado|entregue|lido)\|/.test(sendOf("V2")), 30000, "the queue of V");
+      assert(sendOf("V1") === "cancelado|pdf_diferente_do_aprovado", `V1: ${sendOf("V1")}`);
+      assert(sendsTo(S.V1.phone).length === 0 && sendsTo(S.V2.phone).length === 1, `sends: V1 ${sendsTo(S.V1.phone).length}, V2 ${sendsTo(S.V2.phone).length}`);
+    });
+
     await test("LGPD: o log dos processos não tem nome nem telefone dos alunos (19)", async () => {
       Object.values(S).forEach(s => assert(!logs.includes(s.name) && !logs.includes(s.phone), `log shows ${s.name}`));
     });

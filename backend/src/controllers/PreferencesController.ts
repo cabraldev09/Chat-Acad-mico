@@ -30,6 +30,9 @@ const cleanSound = (input: any) => {
   };
 };
 
+// the keys of the help tips the person dismissed ("não mostrar de novo", ESP-025 T01): short known-looking keys only, no repeats, at most 40
+export const cleanHelpKeys = (input: any): string[] => (Array.isArray(input) ? [...new Set(input.filter((k: any) => typeof k === "string" && /^[a-z0-9_-]{1,40}$/.test(k)))].slice(0, 40) as string[] : []);
+
 export const show = async (req: Request, res: Response): Promise<Response> => {
   const user = await User.findByPk(req.user.id, { attributes: ["id", "preferences", "acceptsNewTickets", "maxOpenTickets"] });
   if (!user) throw new AppError("ERR_NO_PERMISSION", 403);
@@ -54,6 +57,10 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (Array.isArray(req.body?.savedFilters)) current.savedFilters = cleanQueues(req.body.savedFilters, 20);
   // "Comece aqui" taken out of the side menu by the person (the screen stays reachable and can bring it back)
   if (typeof req.body?.gettingStartedHidden === "boolean") current.gettingStartedHidden = req.body.gettingStartedHidden;
+  // "fazer depois" of the polos at the first access of the administrator (the assistant stops opening by itself; "Comece aqui" keeps asking)
+  if (typeof req.body?.polosSetupLater === "boolean") current.polosSetupLater = req.body.polosSetupLater;
+  // the help tips (one per screen) the person asked not to see again
+  if (Array.isArray(req.body?.helpDismissed)) current.helpDismissed = cleanHelpKeys(req.body.helpDismissed);
   if (typeof req.body?.acceptsNewTickets === "boolean") await user.update({ acceptsNewTickets: req.body.acceptsNewTickets });
   await user.update({ preferences: JSON.stringify(current) });
   return res.json({ ...current, availability: { acceptsNewTickets: user.acceptsNewTickets, maxOpenTickets: user.maxOpenTickets } });

@@ -20,6 +20,7 @@ import { activeStatuses, approverEmails, isApproverEmail } from "./Settings";
 import { billetTemplateFor, fillBilletVariables } from "./Templates";
 import { QrRoute, qrRoutesOf } from "./QrChannel";
 import { qrVariants, variantsHash } from "./QrSettings";
+import { blockReason } from "./StatusRules";
 
 // ESP-021, Parte 2: the batch of one polo that the owner approves before anything goes out. The approval is worth only for the content it
 // saw (SEGURANCA B-24): contentHash covers the slips, the SHA-256 of each PDF, the amount and due date, the destination of each channel, the
@@ -102,7 +103,9 @@ export const readPlan = async (batch: BilletBatch) => {
   const cycle = await BilletCycle.findByPk(batch.cycleId, { attributes: ["id", "channel"] });
   const channel: CycleChannel = cycle?.channel === "oficial" ? "oficial" : "qr_tutor";
   const routes = channel === "qr_tutor" ? await qrRoutesOf(students, contacts) : new Map<number, QrRoute>();
-  const plan = billets.filter(b => b.studentId && byId.get(b.studentId)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn, channel, routes.get(b.studentId!) || null));
+  // ESP-024 C.4: a slip that is paid, "pago informado", held or canceled does not go out (it leaves the plan, so the content changes and the approval is asked again)
+  const now = new Date();
+  const plan = billets.filter(b => b.studentId && byId.get(b.studentId) && !blockReason(b, now)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn, channel, routes.get(b.studentId!) || null));
   const template = await billetTemplateFor(batch.kind);
   const variants = channel === "qr_tutor" ? await qrVariants() : null;
   return { billets, students, plan, template, mailOn, channel, variants };
@@ -156,7 +159,8 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
   const active = new Set(students.filter(s => kind === "cobranca" || financeActiveOf(s, cycle.month, statuses) === true).map(s => s.id));
   const liveBatches = await BilletBatch.findAll({ where: { cycleId: cycle.id, kind, status: { [Op.in]: LIVE } } as any, attributes: ["id"] });
   const held = new Set(liveBatches.length ? (await BilletBatchItem.findAll({ where: { batchId: liveBatches.map(b => b.id) } as any, attributes: ["billetId"] })).map(i => i.billetId) : []);
-  const chosen = candidates.filter(b => active.has(b.studentId) && !held.has(b.id));
+  const now = new Date();
+  const chosen = candidates.filter(b => active.has(b.studentId) && !held.has(b.id) && !blockReason(b, now));
   if (!chosen.length) throw new AppError("ERR_BILLET_BATCH_EMPTY", 409);
   const batch = await BilletBatch.create({ cycleId: cycle.id, poloId: cycle.poloId, kind, status: "rascunho", createdBy: userId } as any);
   await BilletBatchItem.bulkCreate(chosen.map(b => ({ batchId: batch.id, billetId: b.id })) as any);
@@ -166,7 +170,7 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
 };
 
 // summary, template and hash read again; an approval that no longer matches the content goes back to "rascunho" (with the reason)
-export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean }> => {
+export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean; plan: PlanItem[] }> => {
   const { plan, template, mailOn, channel, variants } = await readPlan(batch);
   const official = !!(await officialNumberOf(batch.poloId));
   const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan, { channel, variants: variants ? variantsHash(variants) : null });
@@ -174,8 +178,12 @@ export const recompute = async (batch: BilletBatch, userId: number | null = null
   const scheduledFor = batch.kind === "mensal" ? await scheduleOf(plan.map(p => p.dueDate)) : null;
   const changed = !!batch.contentHash && batch.contentHash !== hash && ["aguardando", "aprovado"].includes(batch.status);
   await batch.update({ contentHash: hash, summary, templateName: template?.name || null, templateVersion: template?.version || null, scheduledFor, ...(changed ? { status: "rascunho", submittedBy: null, submittedAt: null, decidedBy: null, decidedAt: null } : {}) } as any);
-  if (changed) await event(batch.id, userId, "voltou_para_rascunho", `${why}: precisa de nova aprovação`);
-  return { changed };
+  if (changed) {
+    // S-2: the PDFs the old approval saw are worth nothing now
+    await BilletBatchItem.update({ approvedSha256: null } as any, { where: { batchId: batch.id } });
+    await event(batch.id, userId, "voltou_para_rascunho", `${why}: precisa de nova aprovação`);
+  }
+  return { changed, plan };
 };
 
 // a slip changed (new PDF, corrected by hand, removed): every open batch that holds it is read again
@@ -252,8 +260,17 @@ export const decideBatch = async (batch: BilletBatch, approver: { id: number; em
   if (batch.status !== "aguardando") throw new AppError("ERR_BILLET_BATCH_NOT_WAITING", 409);
   const clean = String(note || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!approve && clean.length < 5) throw new AppError("ERR_BILLET_REJECT_REASON", 400);
-  const { changed } = await recompute(batch, approver.id, "o conteúdo mudou antes da decisão");
+  const { changed, plan } = await recompute(batch, approver.id, "o conteúdo mudou antes da decisão");
   if (changed) throw new AppError("ERR_BILLET_BATCH_CHANGED", 409);
+  // S-2 (ESP-024 4a): each item keeps the SHA-256 of the PDF the approval covered (the same one in the hash just checked); an item left out of
+  // the plan (paid, held, canceled) keeps none. Written before the status, so a reading in between sees no approval (fail closed).
+  if (approve) {
+    await BilletBatchItem.update({ approvedSha256: null } as any, { where: { batchId: batch.id } });
+    for (const p of plan.filter(i => i.sha)) {
+      // eslint-disable-next-line no-await-in-loop
+      await BilletBatchItem.update({ approvedSha256: p.sha } as any, { where: { batchId: batch.id, billetId: p.billetId } });
+    }
+  }
   await batch.update({ status: approve ? "aprovado" : "recusado", decidedBy: approver.id, decidedAt: new Date(), decisionNote: clean || null } as any);
   await event(batch.id, approver.id, approve ? "aprovado" : "recusado", clean || null);
   return batch;

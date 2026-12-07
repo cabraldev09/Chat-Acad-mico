@@ -37,7 +37,7 @@ const stage = (p) => {
   return [p.billets.ok ? "Boletos conferidos" : "Nada importado", ""];
 };
 
-const PoloCards = ({ polos, poloId, onPick }) => {
+const PoloCards = ({ polos, poloId, onPick, noMoney = false }) => {
   const classes = useStyles();
   return (
     <div className={classes.outer}>
@@ -55,7 +55,7 @@ const PoloCards = ({ polos, poloId, onPick }) => {
               <>
                 <ProgressBar value={percent} label={`Pagos em ${p.name}`} />
                 <span className={classes.line}><span><span className={classes.strong}>{pay.paid}</span> de {pay.total} pagos</span><span className={classes.strong}>{percent}%</span></span>
-                <span className={classes.line}><span>Total {brl(pay.totalCents)}</span><span>Pago {brl(pay.paidCents)}</span></span>
+                {!noMoney && <span className={classes.line}><span>Total {brl(pay.totalCents)}</span><span>Pago {brl(pay.paidCents)}</span></span>}
               </>
             ) : (
               <span className={classes.line}><span>{p.students} aluno(s)</span><span>Pagamento ainda não informado</span></span>

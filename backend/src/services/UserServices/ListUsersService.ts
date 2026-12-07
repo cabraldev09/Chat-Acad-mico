@@ -27,7 +27,7 @@ const ListUsersService = async ({
 
   const { count, rows: users } = await User.findAndCountAll({
     where: whereCondition,
-    attributes: ["name", "id", "email", "profile", "role", "coordArea", "phone", "createdAt"],
+    attributes: ["name", "id", "email", "profile", "role", "coordArea", "phone", "billetDesk", "createdAt"],
     limit,
     offset,
     // users with several queues are one user (without this the total counted them once per queue)
