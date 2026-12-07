@@ -65,6 +65,8 @@ export interface Mail {
   replyTo?: string;
   // who the e-mail is about: it goes with the sender of that person's university (else the one of the conversation being worked on)
   leadId?: number | null;
+  // filled by sendMail: the logo of that university, for the header (MailServices/Brand)
+  logo?: { bytes: Buffer; type: string } | null;
 }
 
 const masked = (to: string): string => to.replace(/(.).+(@.+)/, "$1***$2");
@@ -86,7 +88,7 @@ const sendSmtp = async (cfg: MailConfig, mail: Mail): Promise<void> => {
     await transport.sendMail({
       from: `"${senderName(cfg)}" <${cfg.user}>`, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html,
       ...(mail.replyTo || cfg.replyTo ? { replyTo: mail.replyTo || cfg.replyTo } : {}),
-      attachments: logoAttachments(mail.html)
+      attachments: logoAttachments(mail.html, mail.logo)
     });
   } catch (err) {
     logger.warn(`mail to ${masked(mail.to)} failed: ${(err as Error).message}`);
@@ -115,7 +117,7 @@ export const resendPayload = (cfg: MailConfig, mail: Mail): CreateEmailOptions =
   html: mail.html,
   text: mail.text,
   ...(mail.replyTo || cfg.replyTo ? { replyTo: mail.replyTo || cfg.replyTo } : {}),
-  attachments: logoAttachments(mail.html).map(a => ({ filename: a.filename, content: a.content.toString("base64"), contentType: a.contentType, contentId: a.cid }))
+  attachments: logoAttachments(mail.html, mail.logo).map(a => ({ filename: a.filename, content: a.content.toString("base64"), contentType: a.contentType, contentId: a.cid }))
 });
 
 // The SDK answers { data, error } and does not throw: a 429 or a 5xx (or no answer at all) is tried again, any other error is a mistake of the request.
@@ -165,7 +167,32 @@ export const senderFor = async (cfg: MailConfig, mail: Pick<Mail, "leadId">): Pr
   return name || address ? { ...cfg, fromName: name || cfg.fromName, fromEmail: address || cfg.fromEmail } : cfg;
 };
 
-export const sendMail = async (mail: Mail): Promise<void> => {
+// the e-mail of a person of another university of the group goes out with that university's color, name, footer and logo (only a png or
+// jpg logo: the ones every mail app shows; otherwise the logo of the company stays). The default university keeps the brand of the company.
+export const brandedMail = async (mail: Mail): Promise<Mail> => {
+  const { currentInstitutionId, institutionFor } = await import("../../helpers/Institution");
+  const institutionId = currentInstitutionId();
+  if (!mail.leadId && !institutionId) return mail;
+  const inst = await institutionFor(mail.leadId ? { leadId: mail.leadId } : { institutionId });
+  if (!inst || inst.isDefault) return mail;
+  const { brandFooter, brandName, companyNow } = await import("../../helpers/Company");
+  const { rebrandHtml, rebrandText, mailLogoType } = await import("./Brand");
+  const from = { name: brandName(), color: companyNow().color || "#0B4279", footer: brandFooter() };
+  const name = inst.shortName || inst.name;
+  const to = { name, color: inst.brandColor || undefined, footer: [name, inst.footer].filter(Boolean).join(" · ") };
+  let logo: Mail["logo"] = null;
+  const type = mailLogoType(inst.logoFile);
+  if (inst.logoFile && type) {
+    const fs = await import("fs");
+    const path = await import("path");
+    const { PUBLIC_DIR } = await import("../../config/paths");
+    try { logo = { bytes: fs.readFileSync(path.join(PUBLIC_DIR, path.basename(inst.logoFile))), type }; } catch (e) { logo = null; }
+  }
+  return { ...mail, html: rebrandHtml(mail.html, from, to), text: rebrandText(mail.text, from, to), logo };
+};
+
+export const sendMail = async (original: Mail): Promise<void> => {
+  const mail = await brandedMail(original).catch(() => original);
   const cfg = await senderFor(await readMailConfig(), mail);
   if (cfg.provider === "resend") {
     await sendResend(cfg, mail);

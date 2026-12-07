@@ -219,9 +219,11 @@ const weightOf = (weight, size, strokeWidth) => {
   if (sw && sw >= 2.5) return "bold";
   return weight === "duotone" && px >= 40 ? "regular" : weight;
 };
+// A weight asked by the screen (weight="fill") wins, as before. The build drops the "thin" drawings (vite.config.js, phosphorWithoutThin):
+// "thin" becomes "light", so an icon never comes out empty.
 const make = (Icon, name, weight) => {
-  const C = React.forwardRef(({ size = 24, color = "currentColor", strokeWidth, absoluteStrokeWidth, ...rest }, ref) => (
-    React.createElement(Icon, { ref, size, color, weight: weightOf(weight, size, strokeWidth), ...rest })
+  const C = React.forwardRef(({ size = 24, color = "currentColor", strokeWidth, absoluteStrokeWidth, weight: asked, ...rest }, ref) => (
+    React.createElement(Icon, { ref, size, color, weight: asked ? (asked === "thin" ? "light" : asked) : weightOf(weight, size, strokeWidth), ...rest })
   ));
   C.displayName = name;
   return C;
