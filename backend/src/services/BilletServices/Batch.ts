@@ -101,7 +101,9 @@ export const officialNumberOf = async (poloId: number): Promise<{ id: number; na
 // the plan of a batch, read now (the contacts and the opt-in may have changed since it was made)
 export const readPlan = async (batch: BilletBatch) => {
   const items = await BilletBatchItem.findAll({ where: { batchId: batch.id }, attributes: ["billetId"] });
-  const billets = items.length ? await Billet.findAll({ where: { id: items.map(i => i.billetId) } as any }) : [];
+  // only the slips of the polo of the batch: a student who changed polo takes the slip along (ESP-024 4b), and the batch of the old polo
+  // must not show its amount or due date to the old coordination, nor send it (Segurança S-2)
+  const billets = items.length ? await Billet.findAll({ where: { id: items.map(i => i.billetId), poloId: batch.poloId } as any }) : [];
   const students = await Student.findAll({ where: { id: billets.map(b => b.studentId).filter(Boolean) } as any });
   const contacts = await contactsOf(students);
   const { mailConfigured } = await import("../MailServices/SendMail");
