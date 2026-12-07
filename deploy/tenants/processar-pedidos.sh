@@ -27,13 +27,14 @@ send_invite() {
   email=$(grep -E '^ADMIN_EMAIL=' "$dir/.env" | head -1 | cut -d= -f2-)
   front=$(grep -E '^FRONTEND_URL=' "$dir/.env" | head -1 | cut -d= -f2-)
   front=${front%/}
+  # one attempt only: the mark goes away now, whatever happens (a mark left behind would be a link waiting to be asked for)
+  rm -f "$dir/convite-pendente"
   link=$(docker exec -u node "cliente-$slug-api" node scripts/admin-invite-link.js "$email" 2>/dev/null | grep -E '/redefinir-senha/[a-f0-9]{64}$' | tail -1)
   case "$link" in
     "$front"/redefinir-senha/*) ;;
     *) echo "Convite não enviado: gere o link no servidor (scripts/admin-invite-link.js)"; return 0 ;;
   esac
   if out=$(printf '%s\n%s\n%s\n%s\n' "$email" "$slug" "$link" "$front" | docker exec -i -u node "$OPERATION_API" node scripts/enviar-convite-cliente.js 2>/dev/null); then
-    rm -f "$dir/convite-pendente"
     echo "$out" | tail -1
   else
     # the panel refuses a new "criar" for a client that exists: the way left is the link made on the server

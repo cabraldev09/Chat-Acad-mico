@@ -398,22 +398,30 @@ test("A-1: pedir \"criar\" para um cliente que já existe não gera nem envia li
   assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
 });
 
-test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido; se o e-mail falhar, diz como seguir", () => {
+test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido", () => {
   const t = setup();
   assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
   assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "cliente novo sem a marca do convite");
-  fs.writeFileSync(path.join(t.fake, "mail-down"), "");
-  let result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
-  assert.match(result.mensagem, /^Convite não enviado.*gere o link no servidor/);
-  assert.ok(!/peça a criação de novo/.test(result.mensagem));
-  assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")));
-  fs.rmSync(path.join(t.fake, "mail-down"));
-  result = ask(t, "p2", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
   assert.match(result.mensagem, /^convite enviado/);
   const sent = fs.readFileSync(path.join(t.fake, "invite-stdin"), "utf8").split("\n");
   assert.strictEqual(sent[0], "diretora@escola.com");
   assert.strictEqual(sent[3], "https://escola-sul.app.teste.local");
   assert.ok(!t.dockerLog().includes("intruso@fora.com"), "o e-mail do pedido foi usado");
+});
+
+test("se o e-mail falhar: diz o caminho que existe, a marca sai e um novo pedido não gera link", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  fs.writeFileSync(path.join(t.fake, "mail-down"), "");
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico" });
+  assert.match(result.mensagem, /^Convite não enviado.*gere o link no servidor/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "a marca ficou presa");
+  fs.rmSync(path.join(t.fake, "mail-down"));
+  fs.rmSync(path.join(t.fake, "invite-stdin"), { force: true });
+  const before = t.dockerLog().length;
+  ask(t, "p2", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico" });
+  assert.ok(!/admin-invite-link|enviar-convite-cliente/.test(t.dockerLog().slice(before)), "gerou link de novo");
 });
 
 test("um link que não é do endereço das telas do cliente não é enviado", () => {
