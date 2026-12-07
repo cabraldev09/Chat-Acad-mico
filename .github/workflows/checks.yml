@@ -81,9 +81,12 @@ jobs:
       - name: Avisos somem sozinhos
         working-directory: frontend
         run: node scripts/check-toast-timer.js
-      - name: Sem cor solta nova fora do tema (#hex)
+      - name: Sem cor solta nova fora do tema (#hex), em relação ao main
+        if: github.event_name == 'pull_request'
         working-directory: frontend
-        run: node scripts/check-hex-colors.js
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          HEX_BASE=FETCH_HEAD node scripts/check-hex-colors.js
       - name: Frontend sem variáveis inexistentes (evita tela branca)
         working-directory: frontend
         run: >
