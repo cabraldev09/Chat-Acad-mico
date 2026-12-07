@@ -195,12 +195,12 @@ describe("menu novo: grupos", () => {
   const groupOf = (title) => screen.getByRole("heading", { name: title }).closest("section");
   const names = (section) => [...section.querySelectorAll("a")].map((a) => a.getAttribute("data-dock"));
 
-  it("Estatísticas e Meu desempenho ficam em Análises, Configurações em Administração, Agendamentos e Campanhas em Automação e IA", async () => {
+  it("Estatísticas e Meu desempenho ficam em Análises, Configurações em Administração, Agendamentos, Campanhas e Publicações em Automação e IA", async () => {
     mount({ user: USERS.admin, uiV2: { menu: true } });
     await settle();
     expect(names(groupOf("Análises"))).toEqual(["Estatísticas", "Meu desempenho"]);
     expect(names(groupOf("Administração"))).toEqual(["Configurações"]);
-    expect(names(groupOf("Automação e IA"))).toEqual(["Agentes de IA", "Chatbot e fluxos", "Conexões", "Agendamentos", "Campanhas"]);
+    expect(names(groupOf("Automação e IA"))).toEqual(["Agentes de IA", "Chatbot e fluxos", "Conexões", "Agendamentos", "Campanhas", "Publicações"]);
     expect(names(groupOf("Atendimento"))).toEqual(["Conversas", "Contatos"]);
     expect(names(groupOf("CRM"))).toEqual(["Funil de captação", "Painel do CRM", "Tarefas", "Propostas", "Comissões", "Metas"]);
   });

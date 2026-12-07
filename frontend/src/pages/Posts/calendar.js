@@ -1,13 +1,15 @@
+import { appTz } from "../../utils/appTime";
+
 // Publicações: the pure parts of the screen (the week, the days, the situations), tested in src/__tests__/posts-calendar.test.js
 
 export const STATUS = {
-  draft: { label: "Rascunho", color: "#6b7280" },
-  scheduled: { label: "Agendado", color: "#0693e3" },
-  publishing: { label: "Publicando", color: "#f59e0b" },
-  published: { label: "Publicado", color: "#16a34a" },
-  failed: { label: "Falhou", color: "#dc2626" },
+  draft: { label: "Rascunho", color: "var(--c-muted)" },
+  scheduled: { label: "Agendado", color: "var(--c-leads)" },
+  publishing: { label: "Publicando", color: "var(--c-warn)" },
+  published: { label: "Publicado", color: "var(--c-won)" },
+  failed: { label: "Falhou", color: "var(--c-lost)" },
 };
-export const statusOf = (s) => STATUS[s] || { label: String(s || ""), color: "#6b7280" };
+export const statusOf = (s) => STATUS[s] || { label: String(s || ""), color: "var(--c-muted)" };
 
 export const KINDS = [
   { value: "image", label: "Imagem", hint: "Uma imagem JPG, PNG ou WEBP. O Instagram só aceita JPG: as outras são convertidas na hora de publicar.", accept: "image/jpeg,image/png,image/webp", multiple: false },
@@ -81,14 +83,38 @@ export const groupByDay = (posts, days) => {
   (posts || []).forEach((p) => {
     const d = postDate(p);
     if (!d) { undated.push(p); return; }
-    const k = dayKey(d);
+    const k = zoneDayKey(d);
     if (byDay[k]) byDay[k].push(p);
   });
   Object.values(byDay).forEach((list) => list.sort((a, b) => postDate(a) - postDate(b)));
   return { byDay, undated };
 };
 
-export const timeOf = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+// The days of the grid are calendar dates; the time of a post is in the time zone of the company (Configurações › Empresa), not the one of the
+// browser, so a person in another state schedules and reads the same hour the company sees.
+const zoneFields = (date, tz = appTz()) => {
+  const f = {};
+  new Intl.DateTimeFormat("en-CA", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(date).forEach((x) => { if (x.type !== "literal") f[x.type] = Number(x.value); });
+  return f;
+};
+export const zoneDayKey = (date) => { const f = zoneFields(date); return `${f.year}-${pad(f.month)}-${pad(f.day)}`; };
+export const timeOf = (date) => { const f = zoneFields(date); return `${pad(f.hour)}:${pad(f.minute)}`; };
+// today in the zone of the company, as a calendar date at local midnight (what weekStartOf and dayKey read)
+export const zoneToday = (now = new Date()) => { const f = zoneFields(now); return new Date(f.year, f.month - 1, f.day); };
+// the instant of a wall-clock time of the company's zone (two passes settle the daylight-saving offset)
+export const zoneInstant = (day, time) => {
+  const [y, m, d] = String(day).split("-").map(Number);
+  const [h, mi] = String(time).split(":").map(Number);
+  if ([y, m, d, h, mi].some((n) => !Number.isFinite(n))) return null;
+  const wall = Date.UTC(y, m - 1, d, h, mi);
+  let guess = wall;
+  for (let i = 0; i < 2; i += 1) {
+    const f = zoneFields(new Date(guess));
+    guess += wall - Date.UTC(f.year, f.month - 1, f.day, f.hour, f.minute);
+  }
+  return new Date(guess);
+};
 
 // the state of the screen: loading, the load failed, nothing in the week, or the posts
 export const pageState = ({ loading, error, posts }) => {
@@ -102,12 +128,12 @@ export const toLocalParts = (iso) => {
   if (!iso) return { day: "", time: "" };
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { day: "", time: "" };
-  return { day: dayKey(d), time: timeOf(d) };
+  return { day: zoneDayKey(d), time: timeOf(d) };
 };
 export const fromLocalParts = (day, time) => {
   if (!day || !time) return null;
-  const d = new Date(`${day}T${time}`);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  const d = zoneInstant(day, time);
+  return !d || Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
 // the first words of the caption, for a chip of the calendar

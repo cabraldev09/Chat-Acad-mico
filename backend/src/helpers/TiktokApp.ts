@@ -10,7 +10,8 @@ import { getPublicUrl } from "./PublicUrl";
 
 export const TIKTOK_AUTH_URL = process.env.TIKTOK_AUTH_URL || "https://www.tiktok.com/v2/auth/authorize/";
 export const TIKTOK_API = process.env.TIKTOK_API_URL || "https://open.tiktokapis.com";
-export const TIKTOK_SCOPES = ["user.info.basic", "video.publish", "video.upload"];
+// the system publishes by Direct Post (/v2/post/publish/video/init/), which asks video.publish only: no permission it does not use (A-3)
+export const TIKTOK_SCOPES = ["user.info.basic", "video.publish"];
 export const TIKTOK_PUBLISH_SCOPE = "video.publish";
 
 export const POSTS_TIKTOK_ENABLED = "posts_tiktok_enabled";

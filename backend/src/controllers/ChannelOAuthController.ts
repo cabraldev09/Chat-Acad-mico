@@ -4,7 +4,8 @@ import axios from "axios";
 import AppError from "../errors/AppError";
 import Whatsapp from "../models/Whatsapp";
 import User from "../models/User";
-import { isManagerRole, roleOf } from "../helpers/Roles";
+import { roleOf } from "../helpers/Roles";
+import { coordinationReachesConnection } from "../helpers/PoloAccess";
 import { maskSecret, isMasked, sealConfig } from "../helpers/Secrets";
 import { getConfig } from "../channels/types";
 import { setChannelStatus } from "../services/ChannelServices/ChannelStatus";
@@ -79,6 +80,8 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
   if (whatsappId) {
     const w = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "ownerId", "channel"] });
     if (!w || w.channel !== "instagram") throw new AppError("ERR_NO_WAPP_FOUND", 404);
+    // A-1: the coordination reconnects only the connections of its own polos
+    if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   }
 
   const params = new URLSearchParams({
@@ -86,7 +89,7 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
     redirect_uri: instagramRedirectUri(),
     response_type: "code",
     scope: (await scopes()).join(","),
-    state: signState(me, whatsappId),
+    state: signState(me, whatsappId, undefined, "instagram"),
     force_reauth: "true"
   });
   return res.json({ url: `${IG_AUTH_URL}?${params.toString()}` });
@@ -97,7 +100,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
   const back = (ok: boolean, message = "") =>
     res.redirect(`${frontBase()}/connections?instagram=${ok ? "ok" : "erro"}${message ? `&motivo=${encodeURIComponent(message.slice(0, 200))}` : ""}`);
 
-  const state = readState(String(req.query.state || ""));
+  const state = readState(String(req.query.state || ""), "instagram");
   if (req.query.error || req.query.error_reason) return back(false, String(req.query.error_description || "O acesso foi negado no Instagram."));
   if (!state || !req.query.code) return back(false, "Link de conexão expirado. Tente conectar de novo.");
 
@@ -137,6 +140,18 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
       return back(false, "Esta conta do Instagram é pessoal. Mude para conta Profissional (Comercial ou Criador) nas configurações do Instagram e tente de novo.");
     }
 
+    // A-1: before anything is saved, the connection this login would change (the one being reconnected, or the one of the same account) must
+    // be one the person reaches: the coordination does not take over a connection of another polo (or of the institution)
+    const owner = await User.findByPk(state.userId);
+    let whatsapp: Whatsapp | null = state.whatsappId ? await Whatsapp.findByPk(state.whatsappId) : null;
+    if (!whatsapp) {
+      const same = await Whatsapp.findAll({ where: { channel: "instagram" } as any });
+      whatsapp = same.find(w => getConfig(w).igUserId === igUserId) || null;
+    }
+    if (whatsapp && !(await coordinationReachesConnection({ user: owner } as any, whatsapp.ownerId))) {
+      return back(false, "Você não tem permissão para reconectar esta conexão: ela é de outro polo.");
+    }
+
     // 4. messages and reactions of this account come to the app webhook
     let subscribed = true;
     try {
@@ -152,16 +167,11 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
     const config = sealConfig(JSON.stringify({ mode: "oauth", accessToken: token, igUserId, username, tokenExpiresAt: expiresAt, subscribed, permissions, subscribedFields: subscribed ? IG_WEBHOOK_FIELDS : null, connectedAt: new Date().toISOString() })) as string;
 
     // reconnecting the same connection (or the same account, already connected once) updates it; otherwise a new one is created
-    let whatsapp: Whatsapp | null = state.whatsappId ? await Whatsapp.findByPk(state.whatsappId) : null;
-    if (!whatsapp) {
-      const same = await Whatsapp.findAll({ where: { channel: "instagram" } as any });
-      whatsapp = same.find(w => getConfig(w).igUserId === igUserId) || null;
-    }
     if (whatsapp) {
       await whatsapp.update({ config, session: `@${username}` });
     } else {
-      const owner = await User.findByPk(state.userId);
-      const ownerIsManager = !!owner && isManagerRole(roleOf(owner as any));
+      // the administration leaves the connection with no owner (it is everyone's); the coordination stays the owner of what it connects (A-2)
+      const isAdmin = !!owner && roleOf(owner as any) === "admin";
       let name = `Instagram @${username}`;
       for (let n = 2; await Whatsapp.findOne({ where: { name } }); n += 1) name = `Instagram @${username} ${n}`;
       const created = await CreateWhatsAppService({
@@ -169,7 +179,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
         status: "CONNECTED",
         channel: "instagram",
         config,
-        ownerId: ownerIsManager ? null : state.userId
+        ownerId: isAdmin ? null : state.userId
       });
       whatsapp = created.whatsapp;
       await whatsapp.update({ session: `@${username}` });

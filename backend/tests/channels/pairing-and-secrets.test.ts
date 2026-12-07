@@ -56,6 +56,12 @@ describe("the state that goes to Instagram and comes back", () => {
     expect(readState(`${other}.${signState(7, null).split(".")[1]}`)).toBeNull();
     expect(readState(signState(7, null, -1000))).toBeNull();
     expect(readState("")).toBeNull();
+    // A-6: the state says which login it was made for, and only that login accepts it
+    const ig = signState(7, null, undefined, "instagram");
+    expect(readState(ig, "instagram")).toMatchObject({ userId: 7, purpose: "instagram" });
+    expect(readState(ig, "facebook")).toBeNull();
+    expect(readState(ig, "tiktok")).toBeNull();
+    expect(readState(signState(7, null), "instagram")).toBeNull();
   });
 });
 

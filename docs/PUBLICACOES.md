@@ -81,7 +81,9 @@ a conta daquela rede.
   comentários da Página ligados, também `pages_read_engagement` e `pages_manage_engagement`. Uma permissão só é pedida com a sua chave
   ligada, porque pedir uma ainda não aprovada faz o login falhar.
 - **Quem usa:** o app e a chave, só a administração; conectar Páginas, a gestão (`isManager`), como no Instagram. Conectada pela
-  coordenação, a conexão fica com ela como responsável.
+  coordenação, a conexão fica com ela como responsável (`ownerId` é ela; a administração conecta sem dono). A coordenação só conecta,
+  reconecta ou troca Página e conta dentro dos seus polos (`coordinationReachesConnection`); a de outro polo recebe 403. O `state` do
+  login leva a finalidade (`facebook`, `instagram`, `tiktok`): o de um login não vale no callback de outro.
 
 ## Publicar na Página do Facebook (desligado por padrão)
 - **Chave:** `posts_facebook_enabled` (padrão `false`), no aviso do topo da tela (`PUT /posts/settings` com `{ facebook: true }`, só a
@@ -132,7 +134,7 @@ a conta daquela rede.
   (`tiktok_client_secret`, guardado lacrado). Rotas: `GET|PUT /posts/tiktok/app` (só a administração).
 - **Contas:** a tabela `SocialAccounts` (o TikTok não é um canal de conversa). A gestão conecta pelo **Login Kit** (OAuth v2,
   `GET /posts/tiktok/authorize`, volta em `/oauth/tiktok/callback` com o estado assinado) com os escopos `user.info.basic`,
-  `video.publish` e `video.upload`. O código vira o acesso (24 h) e o refresh token (365 dias) em `POST /v2/oauth/token/`; os dois ficam
+  `video.publish`. O código vira o acesso (24 h) e o refresh token (365 dias) em `POST /v2/oauth/token/`; os dois ficam
   lacrados em `config`. O acesso é renovado sozinho 5 minutos antes de vencer (e uma vez se o TikTok recusar com `access_token_invalid`);
   refresh recusado deixa a conta **Desconectada** e pede para conectar de novo. Remover a conta revoga o acesso no TikTok e volta os
   agendados dela para rascunho. A coordenação vê as contas que ela mesma conectou (a mesma regra das conexões).
@@ -178,7 +180,7 @@ a conta daquela rede.
 
 7. **TikTok** (developers.tiktok.com, não é a Meta): criar o app da empresa, adicionar **Login Kit** e **Content Posting API** com o
    **Direct Post** ligado, cadastrar o endereço de volta (`{PUBLIC_URL}/oauth/tiktok/callback`, mostrado em Contas do TikTok), pedir os
-   escopos `user.info.basic`, `video.publish` e `video.upload`, copiar a client key e o client secret para Contas do TikTok e ligar a
+   escopos `user.info.basic` e `video.publish`, copiar a client key e o client secret para Contas do TikTok e ligar a
    publicação. Para o modo "pelo endereço", verificar o domínio do `PUBLIC_URL` no painel. Depois, enviar o app para a **auditoria**
    (vídeo do fluxo da tela); até lá, só posts privados de contas privadas.
 
@@ -191,3 +193,11 @@ Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,
 `publishedAt`, `externalId`, `permalink`, `error`, `poloId`, `createdBy` e as colunas da fila (`attempts`, `nextAttemptAt`,
 `claimedAt`, `progress`).
+
+## Horário, privacidade e fila
+- **Horário:** o dia e a hora do agendamento valem no fuso da empresa (Configurações > Empresa), não no do navegador. Pode ser qualquer
+  hora e minuto; a semana do calendário e o "hoje" seguem o mesmo fuso.
+- **Comentários do Instagram:** `InstagramCommentActions` entra no expurgo por retenção (180 dias) e no apagamento do titular
+  (`CommentPrivacy.ts`, o texto do comentário vira "apagado").
+- **Fila:** editar, apagar e tentar de novo usam gravação condicional (`claimedAt` e `status`); se o publicador reservou o post no
+  mesmo instante, a resposta é 409 (`ERR_POST_LOCKED` ou `ERR_POST_NOT_FAILED`) e nada é publicado duas vezes.

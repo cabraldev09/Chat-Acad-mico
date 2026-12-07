@@ -139,13 +139,14 @@ export const removeAccount = async (req: Request, res: Response): Promise<Respon
 // TikTok sends the person back here (a page, not the API): the account is saved and the person goes back to Publicações
 export const callback = async (req: Request, res: Response): Promise<void> => {
   const back = (query: Record<string, string>) => res.redirect(`${frontBase()}/publicacoes?${new URLSearchParams(query).toString()}`);
-  const state = readState(String(req.query.state || ""));
+  const state = readState(String(req.query.state || ""), "tiktok");
   if (req.query.error) return back({ tiktok: "erro", motivo: String(req.query.error_description || "O acesso foi negado no TikTok.").slice(0, 200) });
   if (!state || !req.query.code) return back({ tiktok: "erro", motivo: "Link de conexão expirado. Tente conectar de novo." });
   try {
     if (!(await tiktokEnabled())) return back({ tiktok: "erro", motivo: "A publicação no TikTok está desligada." });
     const result = await connectTiktok(String(req.query.code), state);
-    const query: Record<string, string> = { tiktok: "ok", conta: result.name };
+    // the name of the account does not travel in the address (it would stay in the history, the logs and the referrer)
+    const query: Record<string, string> = { tiktok: "ok" };
     if (result.missing.length) query.faltou = result.missing.join(",");
     return back(query);
   } catch (err) {

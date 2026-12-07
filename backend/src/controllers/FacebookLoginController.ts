@@ -76,7 +76,7 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
 // the Meta sends the person back here (a page, not the API): the Pages are saved and the person goes back to Conexões
 export const callback = async (req: Request, res: Response): Promise<void> => {
   const back = (query: Record<string, string>) => res.redirect(`${frontBase()}/connections?${new URLSearchParams(query).toString()}`);
-  const state = readState(String(req.query.state || ""));
+  const state = readState(String(req.query.state || ""), "facebook");
   if (req.query.error || req.query.error_reason) return back({ facebook: "erro", motivo: String(req.query.error_description || "O acesso foi negado no Facebook.").slice(0, 200) });
   if (!state || !req.query.code) return back({ facebook: "erro", motivo: "Link de conexão expirado. Tente conectar de novo." });
   try {

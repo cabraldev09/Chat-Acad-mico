@@ -57,7 +57,15 @@ const notify = vi.fn(async () => 1);
 vi.mock("../../src/services/NotificationServices/Notify", () => ({ notify: (...a: any[]) => (notify as any)(...a), managerIdsOfPolos: async () => [1] }));
 vi.mock("../../src/models/Whatsapp", () => ({ default: { findByPk: vi.fn(async () => null) } }));
 vi.mock("../../src/models/AutomationTrigger", () => ({ default: { create: vi.fn() } }));
-vi.mock("../../src/models/User", () => ({ default: { findByPk: vi.fn(async (id: number) => ({ id, profile: id === 1 ? "admin" : "coordenacao" })) } }));
+// 1 = administrator; 7 and 9 = coordination of polo 10; 8 = coordination of polo 20 (with the real `role`, as in the database)
+vi.mock("../../src/models/User", () => ({ default: { findByPk: vi.fn(async (id: number) => ({ id, profile: id === 1 ? "admin" : "user", role: id === 1 ? "admin" : "coordenacao" })) } }));
+const members: Record<number, number[]> = { 7: [10], 9: [10], 8: [20] };
+vi.mock("../../src/models/PoloMember", () => ({
+  default: {
+    findAll: vi.fn(async ({ where }: any) => (members[where.userId] || []).map(poloId => ({ poloId }))),
+    count: vi.fn(async ({ where }: any) => (members[where.userId] || []).filter(p => (where.poloId[Object.getOwnPropertySymbols(where.poloId)[0]] as number[]).includes(p)).length)
+  }
+}));
 const account = (v: any) => {
   const a: any = { id: 20 + accounts.length, network: "tiktok", status: "CONNECTED", ownerId: null, ...v };
   a.update = vi.fn(async (p: any) => Object.assign(a, p));
@@ -106,8 +114,8 @@ const happy = (over: Record<string, any> = {}) => (method: string, p: string, bo
   if (key === "POST /v2/oauth/token/") {
     const form = new URLSearchParams(String(body));
     return form.get("grant_type") === "refresh_token"
-      ? { access_token: "acc-novo", expires_in: 86400, refresh_token: "ref-novo", refresh_expires_in: 31536000, open_id: "open-1", scope: "user.info.basic,video.publish,video.upload" }
-      : { access_token: "acc-1", expires_in: 86400, refresh_token: "ref-1", refresh_expires_in: 31536000, open_id: "open-1", scope: "user.info.basic,video.publish,video.upload" };
+      ? { access_token: "acc-novo", expires_in: 86400, refresh_token: "ref-novo", refresh_expires_in: 31536000, open_id: "open-1", scope: "user.info.basic,video.publish" }
+      : { access_token: "acc-1", expires_in: 86400, refresh_token: "ref-1", refresh_expires_in: 31536000, open_id: "open-1", scope: "user.info.basic,video.publish" };
   }
   if (key.startsWith("GET /v2/user/info/")) return ok({ user: { open_id: "open-1", display_name: "Escola Centro", avatar_url: "https://p16.tiktokcdn.test/a.jpg" } });
   if (key === "POST /v2/post/publish/creator_info/query/") return ok(CREATOR);
@@ -147,13 +155,14 @@ beforeEach(() => {
 });
 
 describe("TikTok: login e tokens", () => {
-  it("o endereço do login pede os três escopos, com o retorno assinado", async () => {
+  it("o endereço do login pede só os dois escopos que o sistema usa (A-3), com o retorno assinado e com finalidade (A-6)", async () => {
     const url = new URL(await tiktokAuthorizeUrl(7));
     expect(url.origin + url.pathname).toBe("https://www.tiktok.com/v2/auth/authorize/");
     expect(url.searchParams.get("client_key")).toBe("chave-cliente");
-    expect(url.searchParams.get("scope")).toBe("user.info.basic,video.publish,video.upload");
+    expect(url.searchParams.get("scope")).toBe("user.info.basic,video.publish");
     expect(url.searchParams.get("redirect_uri")).toBe("https://api.escola.test/oauth/tiktok/callback");
-    expect(readState(url.searchParams.get("state")!)).toMatchObject({ userId: 7 });
+    expect(readState(url.searchParams.get("state")!, "tiktok")).toMatchObject({ userId: 7 });
+    expect(readState(url.searchParams.get("state")!, "instagram")).toBeNull();
   });
   it("sem o app cadastrado: avisa", async () => {
     delete settings.tiktok_client_secret;
@@ -170,15 +179,43 @@ describe("TikTok: login e tokens", () => {
     expect(accounts[0]).toMatchObject({ network: "tiktok", externalId: "open-1", name: "Escola Centro", ownerId: null, status: "CONNECTED" });
     expect(accounts[0].config).not.toContain("acc-1");
     expect(accounts[0].config).not.toContain("ref-1");
-    expect(cfgOf(accounts[0])).toMatchObject({ accessToken: "acc-1", refreshToken: "ref-1", scopes: ["user.info.basic", "video.publish", "video.upload"] });
-    await connectTiktok("codigo2", { userId: 9, whatsappId: null, exp: Date.now() + 60000 });
+    expect(cfgOf(accounts[0])).toMatchObject({ accessToken: "acc-1", refreshToken: "ref-1", scopes: ["user.info.basic", "video.publish"] });
+    await connectTiktok("codigo2", { userId: 1, whatsappId: null, exp: Date.now() + 60000 });
     expect(accounts).toHaveLength(1);
+  });
+
+  it("A-2: a coordenação que conecta fica como dona da conta; o administrador deixa sem dono", async () => {
+    await connectTiktok("codigo", { userId: 9, whatsappId: null, exp: Date.now() + 60000 });
+    expect(accounts[0].ownerId).toBe(9);
+    accounts.length = 0;
+    await connectTiktok("codigo", { userId: 1, whatsappId: null, exp: Date.now() + 60000 });
+    expect(accounts[0].ownerId).toBeNull();
+  });
+
+  it("A-1: a coordenação de outro polo não sobrescreve a conta que é de outro polo ou da instituição", async () => {
+    const theirs = account({ externalId: "open-1", ownerId: 9, name: "Conta do polo 10" });
+    await expect(connectTiktok("codigo", { userId: 8, whatsappId: null, exp: Date.now() + 60000 })).rejects.toThrow(/permissão|outro polo/);
+    expect(theirs.update).not.toHaveBeenCalled();
+    accounts.length = 0;
+    const institution = account({ externalId: "open-1", ownerId: null });
+    await expect(connectTiktok("codigo", { userId: 8, whatsappId: null, exp: Date.now() + 60000 })).rejects.toThrow(/permissão|outro polo/);
+    expect(institution.update).not.toHaveBeenCalled();
+  });
+
+  it("A-1: o mesmo polo e o administrador entram de novo na conta e ela é atualizada", async () => {
+    const theirs = account({ externalId: "open-1", ownerId: 9, name: "Antigo" });
+    await connectTiktok("codigo", { userId: 7, whatsappId: null, exp: Date.now() + 60000 });
+    expect(theirs.name).toBe("Escola Centro");
+    const institution = account({ externalId: "open-2", ownerId: null, name: "Antigo" });
+    api = happy({ "POST /v2/oauth/token/": { access_token: "acc-2", expires_in: 86400, refresh_token: "ref-2", refresh_expires_in: 31536000, open_id: "open-2", scope: "user.info.basic,video.publish" } });
+    await connectTiktok("codigo", { userId: 1, whatsappId: null, exp: Date.now() + 60000 });
+    expect(institution.name).toBe("Escola Centro");
   });
 
   it("escopo de publicar deixado de fora: conecta e diz qual faltou", async () => {
     api = happy({ "POST /v2/oauth/token/": { access_token: "acc-1", expires_in: 86400, refresh_token: "ref-1", refresh_expires_in: 31536000, open_id: "open-1", scope: "user.info.basic" } });
     const r = await connectTiktok("codigo", { userId: 1, whatsappId: null, exp: Date.now() + 60000 });
-    expect(r.missing).toEqual(["video.publish", "video.upload"]);
+    expect(r.missing).toEqual(["video.publish"]);
   });
 
   it("acesso perto de vencer: renova com o refresh token antes de consultar o criador, e guarda os novos lacrados", async () => {

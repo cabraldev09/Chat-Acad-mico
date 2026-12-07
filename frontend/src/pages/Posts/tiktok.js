@@ -55,13 +55,13 @@ export const consentLinks = (c) => [
   { label: "Declaração de Uso de Música", href: MUSIC_URL },
 ];
 
-// the return of the TikTok login (?tiktok=ok&conta=...&faltou=... or ?tiktok=erro&motivo=...)
+// the return of the TikTok login (?tiktok=ok&faltou=... or ?tiktok=erro&motivo=...)
 export const tiktokResult = (search) => {
   const q = new URLSearchParams(search || "");
   const r = q.get("tiktok");
   if (r === "ok") {
     const missing = q.get("faltou");
-    const text = `Conta do TikTok conectada: ${q.get("conta") || "conta"}.`;
+    const text = "Conta do TikTok conectada.";
     return { ok: true, text: missing ? `${text} A conta não deu as permissões ${missing.split(",").join(", ")}: sem elas o sistema não publica. Use Entrar de novo e marque tudo.` : text };
   }
   if (r === "erro") return { ok: false, text: `Não foi possível conectar o TikTok: ${q.get("motivo") || "tente de novo."}` };

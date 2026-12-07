@@ -63,8 +63,8 @@ describe("TikTok: as regras do formulário", () => {
   });
 
   it("a volta do login: conectou, faltou permissão ou deu erro", () => {
-    expect(tiktokResult("?tiktok=ok&conta=Escola")).toEqual({ ok: true, text: "Conta do TikTok conectada: Escola." });
-    expect(tiktokResult("?tiktok=ok&conta=Escola&faltou=video.publish").text).toMatch(/video\.publish/);
+    expect(tiktokResult("?tiktok=ok")).toEqual({ ok: true, text: "Conta do TikTok conectada." });
+    expect(tiktokResult("?tiktok=ok&faltou=video.publish").text).toMatch(/video\.publish/);
     expect(tiktokResult("?tiktok=erro&motivo=Negado")).toEqual({ ok: false, text: "Não foi possível conectar o TikTok: Negado" });
     expect(tiktokResult("?x=1")).toBeNull();
   });

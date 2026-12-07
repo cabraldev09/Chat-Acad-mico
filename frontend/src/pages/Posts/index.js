@@ -1,3 +1,4 @@
+import { appTz } from "../../utils/appTime";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, makeStyles } from "@material-ui/core";
 import { ChevronLeft, ChevronRight, ExternalLink, Plus } from "lucide-react";
@@ -14,7 +15,7 @@ import PublishingBanner from "./PublishingBanner";
 import TiktokAccounts from "./TiktokAccounts";
 import { tiktokResult } from "./tiktok";
 import {
-  addDays, dayKey, groupByDay, kindOf, networkOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel,
+  addDays, dayKey, fromLocalParts, groupByDay, kindOf, networkOf, pageState, postDate, shortCaption, statusOf, timeOf, weekDays, weekLabel, weekStartOf, weekdayLabel, zoneDayKey, zoneToday,
 } from "./calendar";
 
 // Publicações (docs/PUBLICACOES.md): the week of the posts of the social networks, as a calendar or as a list. The administration and
@@ -22,20 +23,22 @@ import {
 const useStyles = makeStyles((theme) => ({
   bar: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 },
   nav: { display: "inline-flex", gap: 6, alignItems: "center" },
-  navBtn: { height: 36, minWidth: 36, padding: "0 10px" },
+  navBtn: { height: 36, minWidth: 36, padding: "0 10px", [theme.breakpoints.down("xs")]: { height: 44, minWidth: 44 } },
+  actions: { [theme.breakpoints.down("xs")]: { "& .MuiButton-root": { minHeight: 44 } } },
+  topBtn: { height: 36, [theme.breakpoints.down("xs")]: { height: 44 } },
   weekTitle: { fontWeight: 650, fontSize: 15, marginLeft: 4 },
   grid: {
     display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 8,
     [theme.breakpoints.down("sm")]: { gridTemplateColumns: "minmax(0, 1fr)" },
   },
   day: {
-    border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 12, background: "var(--surface, #fff)", minHeight: 180, minWidth: 0,
+    border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 12, background: "var(--surface)", minHeight: 180, minWidth: 0,
     display: "flex", flexDirection: "column", [theme.breakpoints.down("sm")]: { minHeight: 0 },
   },
   dayHead: { padding: "8px 10px", fontSize: 12.5, fontWeight: 700, borderBottom: "1px solid var(--line, rgba(148,163,184,.35))", display: "flex", gap: 6, alignItems: "baseline" },
-  today: { color: "var(--accent, #0b4279)" },
+  today: { color: "var(--accent)" },
   dayBody: { padding: 6, display: "grid", gap: 6, alignContent: "start" },
-  dayEmpty: { fontSize: 12, color: "var(--text-2, #64748b)", padding: "6px 4px" },
+  dayEmpty: { fontSize: 12, color: "var(--text-2)", padding: "6px 4px" },
   chip: {
     textAlign: "left", font: "inherit", color: "inherit", cursor: "pointer", border: "1px solid var(--line, rgba(148,163,184,.35))", borderLeft: "4px solid", borderRadius: 8,
     background: "var(--surface-2, rgba(11,66,121,.04))", padding: "6px 8px", display: "grid", gap: 2, minWidth: 0, width: "100%",
@@ -50,15 +53,15 @@ const useStyles = makeStyles((theme) => ({
   list: { display: "grid", gap: 8 },
   row: {
     display: "grid", gridTemplateColumns: "150px 110px minmax(0, 1fr) 130px", gap: 12, alignItems: "center", textAlign: "left", font: "inherit", color: "inherit",
-    border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 12, background: "var(--surface, #fff)", padding: "10px 12px", cursor: "pointer", width: "100%",
+    border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 12, background: "var(--surface)", padding: "10px 12px", cursor: "pointer", width: "100%",
     [theme.breakpoints.down("sm")]: { gridTemplateColumns: "minmax(0, 1fr)", gap: 4 },
   },
   rowText: { minWidth: 0, fontSize: 13.5, overflowWrap: "anywhere" },
-  rowError: { fontSize: 12.5, color: "#b91c1c", marginTop: 2 },
-  muted: { fontSize: 12.5, color: "var(--text-2, #64748b)" },
-  detailMedia: { width: "100%", maxHeight: 320, objectFit: "contain", borderRadius: 10, background: "var(--surface-2, #f1f5f9)", display: "block" },
+  rowError: { fontSize: 12.5, color: "var(--c-lost)", marginTop: 2 },
+  muted: { fontSize: 12.5, color: "var(--text-2)" },
+  detailMedia: { width: "100%", maxHeight: 320, objectFit: "contain", borderRadius: 10, background: "var(--surface-2)", display: "block" },
   detailGrid: { display: "grid", gap: 10 },
-  error: { background: "#fef2f2", color: "#991b1b", borderRadius: 10, padding: "8px 10px", fontSize: 13, overflowWrap: "anywhere" },
+  error: { background: "var(--note-bad-bg)", color: "var(--note-bad-text)", borderRadius: 10, padding: "8px 10px", fontSize: 13, overflowWrap: "anywhere" },
 }));
 
 const Badge = ({ status }) => {
@@ -69,13 +72,13 @@ const Badge = ({ status }) => {
 
 const when = (p) => {
   const d = postDate(p);
-  return d ? `${d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })} ${timeOf(d)}` : "Sem data";
+  return d ? `${d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", timeZone: appTz() })} ${timeOf(d)}` : "Sem data";
 };
 
 const Posts = () => {
   const classes = useStyles();
   const [view, setView] = useState("semana");
-  const [start, setStart] = useState(() => weekStartOf(new Date()));
+  const [start, setStart] = useState(() => weekStartOf(zoneToday()));
   const [posts, setPosts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -98,8 +101,8 @@ const Posts = () => {
   const load = useCallback(() => {
     setLoading(true);
     setError(false);
-    const from = start.toISOString();
-    const to = addDays(start, 7).toISOString();
+    const from = fromLocalParts(dayKey(start), "00:00");
+    const to = fromLocalParts(dayKey(addDays(start, 7)), "00:00");
     return api.get("/posts", { params: { from, to } })
       .then(({ data }) => { setPosts(Array.isArray(data) ? data : []); setLoading(false); })
       .catch(() => { setError(true); setLoading(false); });
@@ -118,7 +121,7 @@ const Posts = () => {
 
   const state = pageState({ loading, error, posts });
   const { byDay, undated } = useMemo(() => groupByDay(posts || [], days), [posts, days]);
-  const todayKey = dayKey(new Date());
+  const todayKey = zoneDayKey(new Date());
   const editable = (p) => ["draft", "scheduled", "failed"].includes(p.status);
 
   const open = (p) => setDetail(p);
@@ -127,7 +130,7 @@ const Posts = () => {
     setDetail(null);
     toast.success(status === "scheduled" ? "Publicação agendada." : "Rascunho salvo.");
     const d = postDate(data);
-    if (d && dayKey(weekStartOf(d)) !== dayKey(start)) setStart(weekStartOf(d));
+    if (d && dayKey(weekStartOf(zoneToday(d))) !== dayKey(start)) setStart(weekStartOf(zoneToday(d)));
     else load();
   };
   const retry = async (p) => {
@@ -174,8 +177,8 @@ const Posts = () => {
         actions={(
           <>
             <Segmented label="Como ver as publicações" items={[["semana", "Semana"], ["lista", "Lista"]]} value={view} onChange={setView} />
-            <Button variant="outlined" onClick={() => setTiktokOpen(true)} style={{ height: 36 }}>Contas do TikTok</Button>
-            <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={newPost} style={{ height: 36 }}>Nova publicação</Button>
+            <Button variant="outlined" onClick={() => setTiktokOpen(true)} className={classes.topBtn}>Contas do TikTok</Button>
+            <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={newPost} className={classes.topBtn}>Nova publicação</Button>
           </>
         )}
       />
@@ -183,7 +186,7 @@ const Posts = () => {
       <div className={classes.bar}>
         <span className={classes.nav}>
           <Button variant="outlined" className={classes.navBtn} onClick={() => setStart(addDays(start, -7))} aria-label="Semana anterior"><ChevronLeft size={16} /></Button>
-          <Button variant="outlined" className={classes.navBtn} onClick={() => setStart(weekStartOf(new Date()))}>Hoje</Button>
+          <Button variant="outlined" className={classes.navBtn} onClick={() => setStart(weekStartOf(zoneToday()))}>Hoje</Button>
           <Button variant="outlined" className={classes.navBtn} onClick={() => setStart(addDays(start, 7))} aria-label="Próxima semana"><ChevronRight size={16} /></Button>
         </span>
         <span className={classes.weekTitle}>{weekLabel(start)}</span>
@@ -262,8 +265,8 @@ const Posts = () => {
                 <div className={classes.muted}>{detail.connectionName || "Sem conta escolhida"}{detail.createdByName ? ` · criado por ${detail.createdByName}` : ""}</div>
               </div>
             </DialogContent>
-            <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
-              <Button onClick={() => remove(detail)} style={{ color: "#b91c1c" }} disabled={detail.status === "publishing"}>Apagar</Button>
+            <DialogActions className={classes.actions} style={{ flexWrap: "wrap", gap: 6 }}>
+              <Button onClick={() => remove(detail)} style={{ color: "var(--c-lost)" }} disabled={detail.status === "publishing"}>Apagar</Button>
               {detail.permalink ? <Button component="a" href={detail.permalink} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink size={15} />}>{networkOf(detail.network).open}</Button> : null}
               {detail.status === "failed" ? <Button variant="outlined" onClick={() => retry(detail)}>Tentar de novo</Button> : null}
               {editable(detail) ? <Button variant="contained" color="primary" onClick={() => { setEditing(detail); setDetail(null); }}>Editar</Button> : null}

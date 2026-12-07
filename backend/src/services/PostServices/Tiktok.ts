@@ -6,7 +6,8 @@ import AppError from "../../errors/AppError";
 import SocialAccount from "../../models/SocialAccount";
 import User from "../../models/User";
 import { OAuthState, signState } from "../../helpers/MetaApp";
-import { isManagerRole, roleOf } from "../../helpers/Roles";
+import { roleOf } from "../../helpers/Roles";
+import { coordinationReachesConnection } from "../../helpers/PoloAccess";
 import { openConfig, sealConfig } from "../../helpers/Secrets";
 import { publicFile } from "../../helpers/PublicFile";
 import {
@@ -26,7 +27,7 @@ import { publicMediaUrl } from "./Instagram";
 import { Progress, PublishContext, PublishError, Publisher, PublishResult } from "./PublishTypes";
 import { TIKTOK_PROBLEM_TEXT, tiktokOptionsOf, tiktokOptionsProblem } from "./TiktokRules";
 
-// TikTok (docs/PUBLICACOES.md): Login Kit (OAuth v2, scopes user.info.basic, video.publish, video.upload) gives the account; the Content
+// TikTok (docs/PUBLICACOES.md): Login Kit (OAuth v2, scopes user.info.basic and video.publish) gives the account; the Content
 // Posting API (Direct Post) publishes: creator_info (who posts, which privacy options, the longest video, what the creator turned off)
 // -> video/init (the file sent by us, FILE_UPLOAD, or downloaded by TikTok from our public address, PULL_FROM_URL) -> status/fetch until
 // PUBLISH_COMPLETE. The access token lasts 24 h and is renewed with the refresh token (365 days); both are sealed in SocialAccount.config.
@@ -85,7 +86,7 @@ export const tiktokAuthorizeUrl = async (userId: number): Promise<string> => {
     scope: TIKTOK_SCOPES.join(","),
     response_type: "code",
     redirect_uri: tiktokRedirectUri(),
-    state: signState(userId, null)
+    state: signState(userId, null, undefined, "tiktok")
   });
   return `${TIKTOK_AUTH_URL}?${q.toString()}`;
 };
@@ -114,15 +115,18 @@ export const connectTiktok = async (code: string, state: OAuthState, now = new D
   }
   const name = String(user.display_name || "Conta do TikTok").slice(0, 80);
   const owner = await User.findByPk(state.userId);
-  const ownerIsManager = !!owner && isManagerRole(roleOf(owner as any));
+  // the administration leaves the account with no owner (it is everyone's); the coordination stays the owner of what it connects (A-2), or it would lose it
+  const isAdmin = !!owner && roleOf(owner as any) === "admin";
   const config = sealConfig(JSON.stringify(tokens)) as string;
   const avatarUrl = typeof user.avatar_url === "string" ? user.avatar_url.slice(0, 500) : null;
 
   const existing = await SocialAccount.findOne({ where: { network: "tiktok", externalId: String(d.open_id) } as any });
+  // A-1: the coordination does not take over an account of another polo (or of the institution) by logging in with it
+  if (existing && !(await coordinationReachesConnection({ user: owner } as any, existing.ownerId))) throw new Error("Você não tem permissão para reconectar esta conta: ela é de outro polo.");
   if (existing) {
     await existing.update({ name, avatarUrl, config, status: "CONNECTED" } as any);
   } else {
-    await SocialAccount.create({ network: "tiktok", externalId: String(d.open_id), name, avatarUrl, config, status: "CONNECTED", ownerId: ownerIsManager ? null : state.userId } as any);
+    await SocialAccount.create({ network: "tiktok", externalId: String(d.open_id), name, avatarUrl, config, status: "CONNECTED", ownerId: isAdmin ? null : state.userId } as any);
   }
   return { name, missing: TIKTOK_SCOPES.filter(s => !tokens.scopes!.includes(s)) };
 };

@@ -8,7 +8,7 @@ import api from "../../services/api";
 // answers, starts the chosen flow.
 const useStyles = makeStyles(() => ({
   box: { border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 12, padding: "8px 12px 12px", display: "grid", gap: 12 },
-  hint: { fontSize: 12.5, color: "var(--text-2, #64748b)" },
+  hint: { fontSize: 12.5, color: "var(--text-2)" },
 }));
 
 export const emptyAutomation = () => ({ enabled: true, keywords: "", publicReplies: "", dmText: "", flowId: "" });

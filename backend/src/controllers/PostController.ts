@@ -191,17 +191,22 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   const post = await loadOwn(req);
   if (["publishing", "published"].includes(post.status)) throw new AppError("ERR_POST_LOCKED", 409);
   const fields = await fieldsFrom(req);
-  // a changed post starts over: containers created for the old media are not reused
-  post.set({ ...fields, progress: "{}" } as any);
-  await post.save();
-  return res.json((await viewsOf([post]))[0]);
+  // a changed post starts over: containers created for the old media are not reused. The write is conditional: if the queue reserved the post
+  // (or published it) between the reading above and now, nothing is written, or the post would go back to "scheduled" and go out twice
+  const [changed] = await SocialPost.update({ ...fields, progress: "{}" } as any, {
+    where: { id: post.id, claimedAt: null, status: { [Op.notIn]: ["publishing", "published"] } } as any
+  });
+  if (!changed) throw new AppError("ERR_POST_LOCKED", 409);
+  return res.json((await viewsOf([(await SocialPost.findByPk(post.id)) || post]))[0]);
 };
 
 // a published post leaves only this list (it stays on the network); one being published waits for the end
 export const remove = async (req: Request, res: Response): Promise<Response> => {
   const post = await loadOwn(req);
   if (post.status === "publishing") throw new AppError("ERR_POST_LOCKED", 409);
-  await post.destroy();
+  // conditional too: a post the queue reserved a moment ago is not deleted from under the publisher
+  const gone = await SocialPost.destroy({ where: { id: post.id, claimedAt: null, status: { [Op.ne]: "publishing" } } as any });
+  if (!gone) throw new AppError("ERR_POST_LOCKED", 409);
   return res.status(204).send();
 };
 
@@ -253,9 +258,12 @@ export const retry = async (req: Request, res: Response): Promise<Response> => {
   if (post.status !== "failed") throw new AppError("ERR_POST_NOT_FAILED", 409);
   const problem = postProblem(normalizePost({ ...post.toJSON(), media: parseJson(post.media, []), options: parseJson(post.options, {}), scheduledAt: new Date() }), { schedule: true });
   if (problem) throw new AppError(problem, 400);
-  post.set({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null } as any);
-  await post.save();
-  return res.json((await viewsOf([post]))[0]);
+  // only a post still failed and not reserved goes back to the queue: a second click, or the queue answering first, changes nothing (409)
+  const [changed] = await SocialPost.update({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null } as any, {
+    where: { id: post.id, status: "failed", claimedAt: null } as any
+  });
+  if (!changed) throw new AppError("ERR_POST_NOT_FAILED", 409);
+  return res.json((await viewsOf([(await SocialPost.findByPk(post.id)) || post]))[0]);
 };
 
 // how much of the 24-hour limit of publications the account used (asked to the network now; unknown when it does not answer)

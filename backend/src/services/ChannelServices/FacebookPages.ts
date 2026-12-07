@@ -4,7 +4,8 @@ import AppError from "../../errors/AppError";
 import Whatsapp from "../../models/Whatsapp";
 import User from "../../models/User";
 import { getConfig } from "../../channels/types";
-import { isManagerRole, roleOf } from "../../helpers/Roles";
+import { roleOf } from "../../helpers/Roles";
+import { coordinationReachesConnection } from "../../helpers/PoloAccess";
 import { sealConfig } from "../../helpers/Secrets";
 import { OAuthState, signState } from "../../helpers/MetaApp";
 import {
@@ -31,20 +32,24 @@ import { logger } from "../../utils/logger";
 export const fbReason = (err: any): string =>
   String(err?.response?.data?.error?.message || err?.message || err || "falha desconhecida").replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 300);
 
+// the coordination reaches only the connections of its polos (A-1): the administration reaches all. `user` is the person of the state (the callback has no request).
+const reaches = (user: any, w: Whatsapp): Promise<boolean> => coordinationReachesConnection({ user } as any, w.ownerId);
+
 export const facebookAuthorizeUrl = async (userId: number, whatsappId: number | null): Promise<string> => {
   if (!(await facebookLoginEnabled())) throw new AppError("ERR_FACEBOOK_LOGIN_OFF", 400);
   const app = await getFacebookApp();
   if (!isFacebookAppReady(app)) throw new AppError("ERR_FACEBOOK_APP_NOT_CONFIGURED", 400);
   if (whatsappId) {
-    const w = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "channel"] });
+    const w = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "channel", "ownerId"] });
     if (!w || w.channel !== "messenger") throw new AppError("ERR_NO_WAPP_FOUND", 404);
+    if (!(await reaches(await User.findByPk(userId), w))) throw new AppError("ERR_NO_PERMISSION", 403);
   }
   const params = new URLSearchParams({
     client_id: app.appId,
     redirect_uri: facebookRedirectUri(),
     response_type: "code",
     scope: (await facebookScopes()).join(","),
-    state: signState(userId, whatsappId),
+    state: signState(userId, whatsappId, undefined, "facebook"),
     // the person sees the screen to choose the Pages again (a Page added later is offered too)
     auth_type: "rerequest"
   });
@@ -80,9 +85,18 @@ export const connectFacebookPages = async (code: string, state: OAuthState): Pro
 
   const fields = await facebookWebhookFields();
   const owner = await User.findByPk(state.userId);
-  const ownerIsManager = !!owner && isManagerRole(roleOf(owner as any));
+  // the administration leaves the connection with no owner (it is everyone's); the coordination stays the owner of what it connects (A-2), or it would lose it
+  const isAdmin = !!owner && roleOf(owner as any) === "admin";
   const existing = await Whatsapp.findAll({ where: { channel: "messenger" } as any });
   const reconnecting = state.whatsappId ? existing.find(w => w.id === state.whatsappId) || null : null;
+
+  // A-1: before changing anything, no connection of another polo (or of the institution) is overwritten by the coordination, by id or by Page
+  if (reconnecting && !(await reaches(owner, reconnecting))) throw new Error("Você não tem permissão para reconectar esta conexão: ela é de outro polo.");
+  for (const page of pages) {
+    const same = existing.find(w => getConfig(w).pageId === String(page.id));
+    // eslint-disable-next-line no-await-in-loop
+    if (same && !(await reaches(owner, same))) throw new Error(`A Página ${String(page.name || page.id).slice(0, 80)} já está conectada em outro polo. Peça à coordenação desse polo ou à administração.`);
+  }
 
   const out: ConnectResult = { pages: [], missing, notSubscribed: [] };
   for (const page of pages) {
@@ -119,7 +133,7 @@ export const connectFacebookPages = async (code: string, state: OAuthState): Pro
       // eslint-disable-next-line no-await-in-loop
       for (let n = 2; await Whatsapp.findOne({ where: { name: label } as any }); n += 1) label = `Facebook ${name} ${n}`;
       // eslint-disable-next-line no-await-in-loop
-      const made = await CreateWhatsAppService({ name: label, status: "CONNECTED", channel: "messenger", config, ownerId: ownerIsManager ? null : state.userId });
+      const made = await CreateWhatsAppService({ name: label, status: "CONNECTED", channel: "messenger", config, ownerId: isAdmin ? null : state.userId });
       whatsapp = made.whatsapp;
       // eslint-disable-next-line no-await-in-loop
       await whatsapp.update({ session: name });

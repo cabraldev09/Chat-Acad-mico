@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       numero:
-        description: "Número com DDI e DDD (ex.: 5569992283812)"
+        description: "Número com DDI e DDD (ex.: 5569981003497)"
         required: true
       nome:
         description: "Começo do nome do lead (ex.: Oziana)"

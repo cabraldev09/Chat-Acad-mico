@@ -18,20 +18,21 @@ const useStyles = makeStyles((theme) => ({
   body: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 280px", gap: 20, [theme.breakpoints.down("sm")]: { gridTemplateColumns: "minmax(0, 1fr)" } },
   form: { display: "grid", gap: 14, minWidth: 0, alignContent: "start" },
   row: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10, [theme.breakpoints.down("xs")]: { gridTemplateColumns: "minmax(0, 1fr)" } },
-  hint: { fontSize: 12.5, color: "var(--text-2, #64748b)", marginTop: -6 },
+  hint: { fontSize: 12.5, color: "var(--text-2)", marginTop: -6 },
   files: { display: "grid", gap: 8 },
   file: { display: "grid", gridTemplateColumns: "44px minmax(0, 1fr) auto", gap: 10, alignItems: "center", border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 10, padding: 6 },
-  thumb: { width: 44, height: 44, borderRadius: 8, objectFit: "cover", background: "var(--surface-2, #f1f5f9)", display: "block" },
+  thumb: { width: 44, height: 44, borderRadius: 8, objectFit: "cover", background: "var(--surface-2)", display: "block" },
   fileName: { fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  upload: { height: 40, alignSelf: "start" },
-  preview: { border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 14, overflow: "hidden", alignSelf: "start", background: "var(--surface, #fff)" },
+  actions: { [theme.breakpoints.down("xs")]: { "& .MuiButton-root": { minHeight: 44 } } },
+  upload: { height: 40, alignSelf: "start", [theme.breakpoints.down("xs")]: { height: 44 } },
+  preview: { border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 14, overflow: "hidden", alignSelf: "start", background: "var(--surface)" },
   previewHead: { padding: "8px 10px", fontSize: 13, fontWeight: 650, borderBottom: "1px solid var(--line, rgba(148,163,184,.35))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  previewMedia: { width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block", background: "var(--surface-2, #f1f5f9)" },
+  previewMedia: { width: "100%", aspectRatio: "4 / 5", objectFit: "cover", display: "block", background: "var(--surface-2)" },
   previewStory: { aspectRatio: "9 / 16" },
-  previewEmpty: { display: "grid", placeItems: "center", color: "var(--text-2, #64748b)", fontSize: 12.5, padding: 12, textAlign: "center" },
+  previewEmpty: { display: "grid", placeItems: "center", color: "var(--text-2)", fontSize: 12.5, padding: 12, textAlign: "center" },
   previewText: { padding: "8px 10px", fontSize: 12.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 140, overflow: "hidden" },
-  previewDots: { fontSize: 11.5, color: "var(--text-2, #64748b)", padding: "4px 10px 0" },
-  counter: { fontSize: 11.5, textAlign: "right", color: "var(--text-2, #64748b)", marginTop: -10 },
+  previewDots: { fontSize: 11.5, color: "var(--text-2)", padding: "4px 10px 0" },
+  counter: { fontSize: 11.5, textAlign: "right", color: "var(--text-2)", marginTop: -10 },
 }));
 
 // the accounts of a network: the Instagram accounts and the Facebook Pages are connections (whatsappId); a TikTok account is an account
@@ -254,7 +255,7 @@ const PostEditor = ({ open, post, overview, onClose, onSaved }) => {
           </aside>
         </div>
       </DialogContent>
-      <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
+      <DialogActions className={classes.actions} style={{ flexWrap: "wrap", gap: 6 }}>
         <Button onClick={onClose} disabled={!!busy}>Cancelar</Button>
         <Button variant="outlined" onClick={() => save("draft")} disabled={!!busy || uploading}>{busy === "draft" ? "Salvando..." : "Salvar rascunho"}</Button>
         {tiktok && tiktokIssue ? <span className={classes.hint} style={{ marginTop: 0, flex: "1 1 200px" }}>Para agendar: {tiktokIssue}</span> : null}

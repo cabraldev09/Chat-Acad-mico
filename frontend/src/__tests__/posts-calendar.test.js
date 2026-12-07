@@ -13,6 +13,7 @@ vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promi
 import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Posts from "../pages/Posts";
+import { setAppTz } from "../utils/appTime";
 import { dayKey, fromLocalParts, groupByDay, kindOf, kindsOf, maxFiles, pageState, toLocalParts, weekDays, weekLabel, weekStartOf } from "../pages/Posts/calendar";
 import { accountsOf, emptyPost } from "../pages/Posts/PostEditor";
 
@@ -149,5 +150,22 @@ describe("tela Publicações", () => {
     const [url, body] = api.post.mock.calls[0];
     expect(url).toBe("/posts");
     expect(body.automation).toMatchObject({ enabled: true, keywords: "bolsa", dmText: "Oi! Te mando o link.", publicReplies: "" });
+  });
+});
+
+describe("horário no fuso da empresa", () => {
+  it("agenda e mostra a hora da empresa, não a do navegador", () => {
+    setAppTz("America/Porto_Velho");
+    const iso = fromLocalParts("2027-03-09", "18:30");
+    expect(iso).toBe("2027-03-09T22:30:00.000Z");
+    expect(toLocalParts(iso)).toEqual({ day: "2027-03-09", time: "18:30" });
+    setAppTz("America/Sao_Paulo");
+    expect(fromLocalParts("2027-03-09", "18:30")).toBe("2027-03-09T21:30:00.000Z");
+  });
+  it("coloca o post no dia da empresa perto da meia-noite", () => {
+    setAppTz("America/Porto_Velho");
+    const days = weekDays(weekStartOf(new Date(2027, 2, 9)));
+    const { byDay } = groupByDay([{ id: 1, scheduledAt: "2027-03-10T02:30:00.000Z" }], days);
+    expect(byDay["2027-03-09"].map((p) => p.id)).toEqual([1]);
   });
 });

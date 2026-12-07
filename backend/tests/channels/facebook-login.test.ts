@@ -36,7 +36,15 @@ vi.mock("../../src/models/Whatsapp", () => ({
     findOne: vi.fn(async ({ where }: any) => conns.find(w => w.name === where.name) || null)
   }
 }));
-vi.mock("../../src/models/User", () => ({ default: { findByPk: vi.fn(async (id: number) => ({ id, profile: id === 1 ? "admin" : "coordenacao" })) } }));
+// the people of the tests: 1 = administrator; 7 and 9 = coordination of polo 10; 8 = coordination of polo 20 (with the real `role`, as in the database)
+vi.mock("../../src/models/User", () => ({ default: { findByPk: vi.fn(async (id: number) => ({ id, profile: id === 1 ? "admin" : "user", role: id === 1 ? "admin" : "coordenacao" })) } }));
+const members: Record<number, number[]> = { 7: [10], 9: [10], 8: [20] };
+vi.mock("../../src/models/PoloMember", () => ({
+  default: {
+    findAll: vi.fn(async ({ where }: any) => (members[where.userId] || []).map(poloId => ({ poloId }))),
+    count: vi.fn(async ({ where }: any) => (members[where.userId] || []).filter(p => (where.poloId[Object.getOwnPropertySymbols(where.poloId)[0]] as number[]).includes(p)).length)
+  }
+}));
 vi.mock("../../src/services/WhatsappService/CreateWhatsAppService", () => ({ default: vi.fn(async (v: any) => ({ whatsapp: make(v) })) }));
 
 import { connectFacebookPages, facebookAuthorizeUrl, pagePermission } from "../../src/services/ChannelServices/FacebookPages";
@@ -180,5 +188,55 @@ describe("webhook do app: as Páginas chegam pelo id da Página", () => {
     expect(signatureMatches(raw, sig("outro"), ["ig-secret", "fb-secret"])).toBe(false);
     expect(signatureMatches(raw, "", ["ig-secret"])).toBe(false);
     expect(signatureMatches(raw, sig(""), ["", ""])).toBe(false);
+  });
+});
+
+describe("login do Facebook: a coordenação só alcança as conexões do próprio polo (A-1) e fica dona do que conecta (A-2)", () => {
+  const owned = (ownerId: number | null, extra: any = {}) => make({ channel: "messenger", name: `Conexão de ${ownerId}`, ownerId, config: JSON.stringify({ mode: "fb_login", pageId: "901", accessToken: "antigo" }), ...extra });
+
+  it("A-2: a coordenação que conecta uma Página fica como dona dela, e o administrador deixa sem dono", async () => {
+    await connectFacebookPages("c", state({ userId: 9 }));
+    expect(conns.map(w => w.ownerId)).toEqual([9, 9]);
+    conns.length = 0;
+    await connectFacebookPages("c", state({ userId: 1 }));
+    expect(conns.map(w => w.ownerId)).toEqual([null, null]);
+  });
+
+  it("A-1: a coordenação de outro polo não reconecta a conexão de um polo que não é o dela", async () => {
+    const theirs = owned(9);
+    await expect(connectFacebookPages("c", state({ userId: 8, whatsappId: theirs.id }))).rejects.toThrow(/permissão/);
+    expect(JSON.parse(theirs.config).accessToken).toBe("antigo");
+    expect(theirs.update).not.toHaveBeenCalled();
+  });
+
+  it("A-1: nem a conexão da instituição (sem dono) pode ser trocada pela coordenação", async () => {
+    const institution = owned(null);
+    await expect(connectFacebookPages("c", state({ userId: 8, whatsappId: institution.id }))).rejects.toThrow(/permissão/);
+    expect(institution.update).not.toHaveBeenCalled();
+  });
+
+  it("A-1: uma Página que já está numa conexão de outro polo não é sobrescrita ao conectar de novo", async () => {
+    const theirs = owned(9);
+    await expect(connectFacebookPages("c", state({ userId: 8 }))).rejects.toThrow(/outro polo|permissão/);
+    expect(theirs.update).not.toHaveBeenCalled();
+    expect(conns).toHaveLength(1);
+  });
+
+  it("A-1: a coordenação do mesmo polo e o administrador reconectam normalmente", async () => {
+    const theirs = owned(9);
+    graph = happy({ "GET me/accounts": { data: [PAGES[0]] } });
+    await connectFacebookPages("c", state({ userId: 7, whatsappId: theirs.id }));
+    expect(getConfig(theirs).accessToken).toBe("page-token-901");
+    const institution = owned(null, { config: JSON.stringify({ mode: "fb_login", pageId: "902", accessToken: "antigo" }) });
+    graph = happy({ "GET me/accounts": { data: [PAGES[1]] } });
+    await connectFacebookPages("c", state({ userId: 1, whatsappId: institution.id }));
+    expect(getConfig(institution).accessToken).toBe("page-token-902");
+  });
+
+  it("A-1: o endereço do login recusa a conexão de outro polo, e libera a do próprio polo", async () => {
+    const theirs = owned(9);
+    await expect(facebookAuthorizeUrl(8, theirs.id)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(facebookAuthorizeUrl(7, theirs.id)).resolves.toMatch(/dialog\/oauth/);
+    await expect(facebookAuthorizeUrl(1, theirs.id)).resolves.toMatch(/dialog\/oauth/);
   });
 });

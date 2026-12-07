@@ -9,9 +9,9 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 // screen says scheduling works but nothing is published; the administrator turns each one on here.
 const useStyles = makeStyles(() => ({
   box: { display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", borderRadius: 12, padding: "10px 14px", marginBottom: 12, fontSize: 13.5 },
-  off: { background: "#fffbeb", border: "1px solid #fcd34d", color: "#78350f" },
-  on: { background: "#f0fdf4", border: "1px solid #86efac", color: "#14532d" },
-  warn: { background: "#fef2f2", border: "1px solid #fca5a5", color: "#7f1d1d" },
+  off: { background: "var(--note-warn-bg)", border: "1px solid var(--note-warn-line)", color: "var(--note-warn-text)" },
+  on: { background: "var(--note-ok-bg)", border: "1px solid var(--note-ok-line)", color: "var(--note-ok-text)" },
+  warn: { background: "var(--note-bad-bg)", border: "1px solid var(--note-bad-line)", color: "var(--note-bad-text)" },
   text: { flex: "1 1 320px", minWidth: 0, overflowWrap: "anywhere" },
 }));
 

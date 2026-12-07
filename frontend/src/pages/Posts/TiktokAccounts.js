@@ -12,12 +12,13 @@ import { EmptyState, ErrorState } from "../../components/ui";
 
 // Contas do TikTok (Publicações): the management connects the accounts the posts go out by (the TikTok login); the administrator
 // registers the app of TikTok for Developers (client key and secret), chooses how the video is sent and marks when TikTok audited the app.
-const useStyles = makeStyles(() => ({
+const useStyles = makeStyles((theme) => ({
+  actions: { [theme.breakpoints.down("xs")]: { "& .MuiButton-root": { minHeight: 44 } } },
   list: { listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 },
   item: { display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", border: "1px solid var(--line, rgba(148,163,184,.35))", borderRadius: 10, padding: "8px 10px" },
   name: { fontWeight: 650, fontSize: 14, overflowWrap: "anywhere", minWidth: 0 },
-  muted: { fontSize: 12.5, color: "var(--text-2, #64748b)", overflowWrap: "anywhere" },
-  warn: { fontSize: 12.5, color: "#991b1b", overflowWrap: "anywhere" },
+  muted: { fontSize: 12.5, color: "var(--text-2)", overflowWrap: "anywhere" },
+  warn: { fontSize: 12.5, color: "var(--c-lost)", overflowWrap: "anywhere" },
   section: { marginTop: 16, display: "grid", gap: 8 },
   title: { fontSize: 13.5, fontWeight: 700, margin: 0 },
   steps: { paddingLeft: 20, margin: 0, fontSize: 13.5, lineHeight: 1.55 },
@@ -144,7 +145,7 @@ const TiktokAccounts = ({ open, onClose, onChanged }) => {
                       {a.status !== "CONNECTED" ? <div className={classes.warn}>Desconectada: use Conectar conta do TikTok com ela de novo.</div> : null}
                       {a.missing && a.missing.length ? <div className={classes.warn}>Faltou a permissão {a.missing.join(", ")}. Conecte de novo e marque tudo.</div> : null}
                     </span>
-                    <Button size="small" variant="outlined" style={{ height: 32 }} onClick={() => remove(a)} aria-label={`Remover a conta ${a.name}`}>Remover</Button>
+                    <Button size="small" variant="outlined" style={{ height: narrow ? 44 : 32 }} onClick={() => remove(a)} aria-label={`Remover a conta ${a.name}`}>Remover</Button>
                   </li>
                 ))}
               </ul>
@@ -161,7 +162,7 @@ const TiktokAccounts = ({ open, onClose, onChanged }) => {
             {!app.publicUrlIsHttps && <div className={classes.warn}>O endereço público do sistema não é https. O TikTok só aceita https; ajuste o PUBLIC_URL do servidor.</div>}
             <TextField fullWidth variant="outlined" size="small" label="Endereço de retorno (Redirect URI)" value={app.redirectUri || ""} InputProps={{
               readOnly: true,
-              endAdornment: <InputAdornment position="end"><IconButton size="small" aria-label="Copiar o endereço de retorno" onClick={() => copy(app.redirectUri)}><FileCopyOutlined fontSize="small" /></IconButton></InputAdornment>,
+              endAdornment: <InputAdornment position="end"><IconButton size={narrow ? "medium" : "small"} aria-label="Copiar o endereço de retorno" onClick={() => copy(app.redirectUri)}><FileCopyOutlined fontSize="small" /></IconButton></InputAdornment>,
             }} />
             <div className={classes.muted}>Permissões pedidas: {(app.scopes || []).join(", ")}</div>
             <TextField fullWidth variant="outlined" size="small" id="tiktok-client-key" label="Client key" value={clientKey} onChange={(e) => setClientKey(e.target.value)} />
@@ -173,12 +174,12 @@ const TiktokAccounts = ({ open, onClose, onChanged }) => {
             </TextField>
             <FormControlLabel control={<Switch color="primary" checked={!!app.audited} onChange={(e) => toggleAudited(e.target.checked)} disabled={busy || !app.configured} />} label="O TikTok já auditou o app" />
             <div>
-              <Button variant="outlined" onClick={() => saveApp({ clientKey, clientSecret })} disabled={busy} style={{ height: 36 }}>Salvar o app</Button>
+              <Button variant="outlined" onClick={() => saveApp({ clientKey, clientSecret })} disabled={busy} style={{ height: narrow ? 44 : 36 }}>Salvar o app</Button>
             </div>
           </div>
         )}
       </DialogContent>
-      <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
+      <DialogActions style={{ flexWrap: "wrap", gap: 6 }} className={classes.actions}>
         <Button onClick={onClose} disabled={busy}>Fechar</Button>
         {canConnect && (
           <Button variant="contained" color="primary" onClick={connect} disabled={busy} startIcon={busy ? <CircularProgress size={14} /> : null}>Conectar conta do TikTok</Button>
