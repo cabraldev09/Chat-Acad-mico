@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterConditions, orderOf, parseListFilters } from "../../src/helpers/TicketListFilters";
+import { CHANNEL_SQL, QUICK_SQL, filterConditions, orderOf, parseListFilters } from "../../src/helpers/TicketListFilters";
 
 // Filtros da caixa nova (ESP-025, T04). Dados fictícios.
 const sqlOf = (f: any, now = new Date("2027-02-12T15:00:00Z")): string[] => filterConditions(f, now).map((c: any) => String(c.val));
@@ -48,5 +48,19 @@ describe("filtros da lista de conversas", () => {
     const waiting = orderOf({ order: "waiting" })!;
     expect(waiting.length).toBe(2);
     expect(String(waiting[0][0].val)).toContain("lastMessageFromMe");
+  });
+
+  it("atalhos (C2): só os três nomes; o erro olha a própria mensagem e a agendada, a pendente da conversa ou do contato", () => {
+    for (const quick of ["ia", "erro", "agendadas"] as const) {
+      expect(parseListFilters({ quick })).toEqual({ quick });
+      expect(sqlOf({ quick })).toEqual([QUICK_SQL[quick]]);
+    }
+    expect(parseListFilters({ quick: "todas'; --" })).toEqual({});
+    expect(sqlOf({ quick: "outra" })).toEqual([]);
+    expect(QUICK_SQL.erro).toContain('em."id" = "Ticket"."lastMessageId"');
+    expect(QUICK_SQL.erro).toContain('em."ack" = -1');
+    expect(QUICK_SQL.agendadas).toContain(`sc."status" = 'pending'`);
+    expect(QUICK_SQL.agendadas).toContain('sc."ticketId" IS NULL AND sc."contactId" = "Ticket"."contactId"');
+    expect(Object.keys(CHANNEL_SQL)).toEqual(["whatsapp", "whatsapp_cloud", "instagram", "messenger", "telegram", "webchat"]);
   });
 });

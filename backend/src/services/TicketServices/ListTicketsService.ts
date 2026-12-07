@@ -49,12 +49,15 @@ interface Request {
   fila?: string;
   // the extra filters and order of the new inbox (helpers/TicketListFilters): they only narrow what the person already sees
   filters?: ListFilters;
+  // with countOnly: how many of that same list meet each condition (constants of helpers/TicketListFilters), in one query
+  aggregate?: Record<string, string>;
 }
 
 interface Response {
   tickets: Ticket[];
   count: number;
   hasMore: boolean;
+  totals?: Record<string, number>;
 }
 
 const ListTicketsService = async ({
@@ -77,7 +80,8 @@ const ListTicketsService = async ({
   attendantId,
   connectionId,
   fila,
-  filters = {}
+  filters = {},
+  aggregate
 }: Request): Promise<Response> => {
   let whereCondition: Filterable["where"] =
     historical === "true"
@@ -324,6 +328,13 @@ const ListTicketsService = async ({
     // a counter only joins what it filters on (the contact for a search, the tags for a tag): the other joins are only for showing
     // rows, and with them every chip of the screen cost a five-table COUNT DISTINCT on each new message
     const countInclude = includeCondition.filter((inc: any) => (inc.as === "contact" && !!searchParam) || (inc.as === "tags" && !!tagId));
+    if (aggregate) {
+      const include = countInclude.map((inc: any) => ({ ...inc, attributes: [], ...(inc.as === "tags" ? { through: { attributes: [] } } : {}) }));
+      const attributes = Object.entries(aggregate).map(([key, condition]) => [literal(`COUNT(DISTINCT "Ticket"."id") FILTER (WHERE ${condition})`), key] as any);
+      const [row] = (await Ticket.findAll({ where: finalWhere as any, include, attributes, raw: true })) as any[];
+      const totals = Object.fromEntries(Object.keys(aggregate).map(key => [key, Number(row?.[key] || 0)]));
+      return { tickets: [], count: 0, hasMore: false, totals };
+    }
     const total = await Ticket.count({ where: finalWhere as any, include: countInclude, distinct: countInclude.length > 0, col: "id" });
     return { tickets: [], count: total, hasMore: false };
   }

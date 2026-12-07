@@ -66,6 +66,7 @@ Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o pai
 - **No servidor** (`backend/src/helpers/TicketListFilters.ts`): `GET /tickets` e `GET /tickets/counts` aceitam `channel`, `window24` (`open`/`closed`), `lastFrom`, `lastTo` (AAAA-MM-DD, no fuso da empresa) e `order` (`oldest`/`waiting`). Os filtros são condições **a mais** por cima do que a pessoa já vê: só estreitam a lista, nunca alcançam conversa de fora do escopo. Valor fora das listas é ignorado. A janela usa a mesma regra do envio (última mensagem da pessoa, no mesmo número, há menos de 24 h). As contagens das abas seguem os mesmos filtros.
 - **Ao vivo:** com filtro ligado, uma mensagem nova não acrescenta sozinha uma conversa à lista (a tela não sabe se ela passa no filtro): atualiza as que já estão e pergunta de novo ao servidor, uma vez por rajada.
 - Chave desligada: painel e pedidos iguais aos de sempre.
+- **Atalhos e canais (C2):** "Com IA", "Com erro" (a última mensagem enviada falhou) e "Agendadas" (mensagem agendada ainda não enviada) filtram "Todas", com o número de cada um; a contagem por canal é um filtro de um toque. O servidor só calcula quando a caixa nova pede (`atalhos`), com o mesmo escopo de cada pessoa.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
