@@ -10,6 +10,7 @@ import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import useUiV2 from "../../hooks/useUiV2";
 import { isManager, isStrictAdmin } from "../../utils/access";
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
+import SiaaCodesNotice from "../../components/SiaaCodesNotice";
 import { STEPS } from "../GettingStarted";
 import { coreDone, coreSteps, guideFor, nextCore, otherSteps } from "./welcomeModel";
 
@@ -180,6 +181,8 @@ const Welcome = () => {
         <div className={classes.progressTop}><span data-testid="welcome-progress">{done} de {core.length}</span><span>{percent}%</span></div>
         <div className={classes.bar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label="Passos do começo feitos"><div className={classes.fill} style={{ width: `${percent}%` }} /></div>
       </header>
+
+      <SiaaCodesNotice missing={data.siaaMissing} />
 
       <div className={classes.cols}>
         <div className={classes.list}>

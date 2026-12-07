@@ -50,6 +50,7 @@ import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import { AuthContext } from "../context/Auth/AuthContext";
 import { screenInPlan } from "../utils/planModules";
 import { useCompany } from "../context/Company/CompanyContext";
+import ActivityIcon from "lucide-react/dist/esm/icons/activity";
 import useUiV2 from "../hooks/useUiV2";
 import MenuV2 from "./MenuV2";
 
@@ -263,6 +264,8 @@ const MainListItems = (props) => {
   // the new menu (ESP-025, T01): behind the key ui_v2_menu, off by default; off, nothing below changes
   const uiV2Menu = useUiV2("menu");
   const uiV2Welcome = useUiV2("boasvindas");
+  // the new dashboard (T03, /painel): behind the key ui_v2_dashboard; off, no item and no route change
+  const uiV2Dashboard = useUiV2("dashboard");
   const { company } = useCompany();
   const { whatsApps } = useContext(WhatsAppsContext);
   const { user } = useContext(AuthContext);
@@ -353,7 +356,7 @@ const MainListItems = (props) => {
   );
 
   if (uiV2Menu) {
-    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, t: (k) => i18n.t(k) };
+    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
     return (
       <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
         <span ref={dock.label} className="dock-label" aria-hidden="true" />
@@ -496,6 +499,9 @@ const MainListItems = (props) => {
       )}
       {/* two separate places: the management sees the whole team (Estatísticas); a consultant sees only their own (Meu desempenho);
           the tutor keeps the numbers of the tutoring */}
+      {uiV2Dashboard && (
+        <ListItemLink to="/painel" primary="Painel" icon={<ActivityIcon className="ico" />} collapsed={collapsed} />
+      )}
       {isManager(user) && (
         <ListItemLink
           to="/estatisticas"

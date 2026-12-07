@@ -89,6 +89,11 @@ export default function BilletSettings() {
     setBusy(true);
     try { const { data: d } = await api.put("/billet-settings/polo-codes", { codes }); fill(d); toast.success("Códigos salvos."); } catch (e) { toastError(e); } finally { setBusy(false); }
   };
+  // the official number of the desk (secretaria) of each polo: one official connection of the polo, or none (the panel then says "sem canal")
+  const saveDesk = async (poloId, value) => {
+    setBusy(true);
+    try { await api.put("/billet-settings/polo-desk", { poloId, whatsappId: value ? Number(value) : null }); toast.success("Número da secretaria salvo."); load(); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
   const saveTemplates = async () => {
     setBusy(true);
     try { await api.put("/billet-settings/templates", { templates: names }); toast.success("Modelos dos boletos conferidos e salvos."); load(); } catch (e) { toastError(e); } finally { setBusy(false); }
@@ -145,6 +150,22 @@ export default function BilletSettings() {
           </Fields>
         )}
         <SaveBar dirty={codesDirty} busy={busy} onSave={saveCodes} onDiscard={() => fill(data)} />
+      </SetCard>
+
+      <SetCard title="Número oficial da secretaria, por polo" sub="O número oficial (API da Meta) do polo que a secretaria dos boletos usa. Sem número escolhido, o painel do aluno mostra “sem canal” e não envia nada. Só entram números oficiais ligados às filas do polo.">
+        {(data.polos || []).length === 0 ? <div style={hint}>Nenhum polo ativo.</div> : (
+          <Fields>
+            {data.polos.map((p) => (
+              <TextField key={p.id} id={`desk-polo-${p.id}`} select variant="outlined" size="small" label={`${p.name} (secretaria)`} value={p.billetDeskWhatsappId || ""} disabled={busy}
+                SelectProps={{ native: true }} InputLabelProps={{ shrink: true }}
+                helperText={(p.officialNumbers || []).length ? "" : "Este polo não tem número oficial ligado às filas."}
+                onChange={(e) => saveDesk(p.id, e.target.value)}>
+                <option value="">Nenhum (sem canal)</option>
+                {(p.officialNumbers || []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </TextField>
+            ))}
+          </Fields>
+        )}
       </SetCard>
 
       <SetCard title="Guarda do PDF" sub="Quantos dias o PDF do boleto fica no servidor depois do vencimento ou do último envio (o que vier por último). Depois disso ele é apagado do servidor (e das próximas cópias de segurança): valor, vencimento e histórico continuam, mas o PDF não abre mais. Nunca é apagado enquanto o boleto espera envio. Padrão: 7 dias.">

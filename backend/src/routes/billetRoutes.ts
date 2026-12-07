@@ -11,6 +11,9 @@ import * as Billets from "../controllers/BilletController";
 import { accessLogger } from "../services/BilletServices/Status";
 import * as Windows from "../controllers/BilletWindowController";
 import * as WithoutPdf from "../controllers/BilletWithoutPdfController";
+import * as DeskController from "../controllers/BilletDeskController";
+import { billetDesk } from "../services/BilletServices/Desk";
+import { canReadTicket } from "../middleware/canAccessTicket";
 
 // Área "Boletos" (ESP-021). Every route of /billets answers 404 while the area is off (billets_enabled). Reading: the administrator, the
 // coordination (its polos) and the approver; consultant and tutor 403. Importing, checking, "cobrar" and the batches: only the administrator
@@ -52,6 +55,8 @@ r.post("/billets/cycles/:month/:poloId/students/:studentId/pdf", isAuth, billets
 r.put("/billets/students/:studentId/active", isAuth, billetsArea, isSystemAdmin, Billets.adjustStudent);
 r.put("/billets/students/:studentId/opt-in", isAuth, billetsArea, isSystemAdmin, Billets.optIn);
 r.get("/billets/items/:id/pdf", isAuth, accessLogger("items/pdf"), billetsArea, billetReader, Billets.pdf);
+// ESP-024 B.4 (4a): the validity of a slip (state only, no PDF): the readers of the area; consultant and tutor 403
+r.get("/billets/items/:id/validity", isAuth, billetsArea, billetReader, Billets.validity);
 // ESP-024 C (1b): the manual actions on the payment: only the administrator, with a reason; "claim" (the student says they paid) is also the
 // coordination of the polo, only a warning. The key billets_payment_check_enabled turns them off.
 r.post("/billets/items/:id/payment", isAuth, billetsArea, isSystemAdmin, Billets.payment);
@@ -85,5 +90,11 @@ r.get("/billets/windows/:id", isAuth, billetsArea, billetReader, Windows.show);
 r.post("/billets/windows/:id/cancel", isAuth, billetsArea, isSystemAdmin, Windows.cancel);
 r.post("/billets/windows/:id/started", isAuth, billetsArea, isSystemAdmin, Windows.started);
 // 2C (C-07): the tutor's own students and their state (filtered by responsibleUserId on the server; no amount, due date, PDF or phone)
+// ESP-024 6a: the desk ("secretaria"): the panel of the conversation (read only, no PDF, no amount) and "pedir ao tutor". The permission is read from the
+// database on every request and the person must already read the conversation (canReadTicket): the permission does not widen the access to it.
+r.get("/billets/desk/tickets/:ticketId", isAuth, billetsArea, billetDesk, canReadTicket, DeskController.panel);
+r.post("/billets/desk/tickets/:ticketId/ask-tutor", isAuth, billetsArea, billetDesk, canReadTicket, DeskController.askTutor);
+// the official number of the polo for the desk: only the administrator
+r.put("/billet-settings/polo-desk", isAuth, isSystemAdmin, DeskController.savePoloDesk);
 r.get("/billets/mine", isAuth, billetsArea, billetTutor, Billets.mine);
 export default r;

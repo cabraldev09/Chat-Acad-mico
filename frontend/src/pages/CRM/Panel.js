@@ -307,8 +307,10 @@ const Panel = ({ mode = "now" }) => {
                   )}
                   {/* the portfolio that came with a connected WhatsApp is shown apart: it is never counted as new leads of the period */}
                   {Number(attention.portfolio) > 0 && (
-                    <div className={classes.lane} style={{ marginBottom: 0 }} title="Conversas copiadas de um WhatsApp conectado. Não entram em Leads novos, Sem primeiro contato nem Esfriando.">
-                      <Archive size={15} /> <b>{nf(attention.portfolio)}</b> {Number(attention.portfolio) === 1 ? "lead da carteira importada" : "leads da carteira importada"}, fora dos leads novos
+                    <div className={classes.lane} style={{ marginBottom: 0 }} role="link" tabIndex={0} onClick={() => history.push("/crm/diagnostico")}
+                      onKeyDown={(e) => { if (e.key === "Enter") history.push("/crm/diagnostico"); }}
+                      title="Conversas copiadas de um WhatsApp conectado. Não entram em Leads novos, Sem primeiro contato nem Esfriando. Abra o Diagnóstico da carteira para conferir e corrigir.">
+                      <Archive size={15} /> <b>{nf(attention.portfolio)}</b> {Number(attention.portfolio) === 1 ? "lead da carteira importada" : "leads da carteira importada"}, fora dos leads novos · <u>ver diagnóstico</u>
                     </div>
                   )}
                   {reached.some((f) => f.reached > 0)

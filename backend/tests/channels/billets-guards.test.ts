@@ -12,7 +12,8 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
 // the routes of the area as written in the router file (the models need a database to load, the check is on the text of the router)
-const ROLE_GUARDS = ["billetReader", "billetApprover", "billetTutor", "isSystemAdmin"];
+// "billetDesk" (ESP-024 6a): the permission of the secretaria, read from the database on every request
+const ROLE_GUARDS = ["billetReader", "billetApprover", "billetTutor", "billetDesk", "isSystemAdmin"];
 const routes = () =>
   [...read("src/routes/billetRoutes.ts").matchAll(/^r\.(get|post|put|delete|patch)\(\s*("[^"]+"|`[^`]+`)\s*,([^;]*)\);/gms)].map(m => ({ method: m[1].toUpperCase(), path: m[2].slice(1, -1), chain: m[3].split(",").map(x => x.trim()).filter(Boolean) }));
 

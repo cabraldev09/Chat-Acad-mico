@@ -329,3 +329,29 @@ Chave **`billets_payment_check_enabled`**, **desligada por padrão** (Configura�
 - **A coordenação não marca pago, não marca "pago informado" e não segura nem cancela boleto.** O consultor e o tutor, 403 em tudo.
 - **O que a ação bloqueia:** boleto pago, "pago informado" vigente, em análise ou cancelado **sai do plano do lote** (o conteúdo muda e o lote que estava aprovado volta a rascunho para nova aprovação) e, se já estava na fila, **não sai no momento do envio** (a linha vira `cancelado` com o motivo `baixa_registrada`, `pago_informado`, `em_analise` ou `boleto_cancelado`). Desfazer a baixa ou liberar a análise devolve o boleto ao plano do próximo lote.
 - **Sem fonte de baixa** (planilha, tela do SIAA), **nenhum boleto vira `pago` sozinho** e nenhum lembrete é montado: a única fonte hoje é esta, a manual.
+
+## Validade do boleto: quando ele pode ir ao aluno (ESP-024, PR 4a)
+
+Uma função só, **`billetValidity()`** (`services/BilletServices/Validity.ts`; as regras puras em `ValidityRules.ts`), lida do banco **a cada chamada**: no clique e de novo na hora do envio. Ela não muda nada. Um boleto é **válido** só quando **todas** as condições valem:
+
+1. conferido (`checkStatus = ok`); nunca bloqueado, "sem boleto" ou substituído;
+2. vencimento efetivo ≥ hoje no fuso da empresa (sábado, domingo e feriado de `billets_holidays` passam para o próximo dia útil);
+3. sem baixa, sem "pago informado" vigente, sem "em análise", não cancelado;
+4. PDF presente (não apagado e o arquivo na pasta);
+5. aluno ativo no mês (com o ajuste do administrador) e polo selecionado no ciclo;
+6. num lote `aprovado`, `enviando` ou `concluido` **e com o mesmo PDF que o aprovador viu** (S-2, abaixo); `pausado`, `cancelado`, `recusado`, `rascunho` e `aguardando` não valem;
+7. o aluno não pediu para sair (`optOut`) e tem opt-in registrado e não revogado;
+8. o número é um contato que o aluno já usou com a gente (escreveu antes); numa conversa, tem de ser o contato do próprio aluno;
+9. quando o número do envio é informado, o horário comercial dele.
+
+A resposta traz **todas** as condições que falham (`reasons`) e o texto de cada uma (`labels`). **"Válido" nunca vem sozinho:** vem com "pagamento não verificado" e `paymentVerified: false`. Vencido é `vencido` ("vencido (sem confirmação de pagamento)"): só o calendário, nada é gravado e o `payStatus` não muda.
+
+- **`GET /billets/items/:id/validity`**: quem lê a área (administrador, coordenação do polo, aprovador); consultor e tutor 403; boleto de outro polo 404. **Só estado**: sem PDF, link, valor ou dado do aluno. Não há botão de envio neste PR (o envio avulso é do 6b, que chama `assertBilletValid()`: 409 `ERR_BILLET_NOT_VALID` com os motivos).
+- **S-2, o PDF aprovado:** na aprovação, cada item do lote guarda o SHA-256 do PDF que a aprovação cobriu (`BilletBatchItems.approvedSha256`, migração `20270313000001`). Se o PDF do boleto mudar depois (por exemplo, o administrador reabre um boleto apagado e anexa outro arquivo), o boleto fica **"aguardando o aprovador"** e a fila do número do tutor **não o envia** (a linha vira `cancelado` com o motivo `pdf_diferente_do_aprovado`). Ele volta a valer quando um lote aprovado vir o PDF novo (a 2ª via, PR 4b). Um lote que volta a rascunho perde os SHA guardados. **Migração, falha fechada:** só os itens de lotes já aprovados cujo arquivo foi salvo antes da decisão (e não reaberto depois) recebem o SHA de hoje; o resto fica vazio e conta como "aguardando o aprovador".
+
+## Secretaria dos boletos: permissão e painel "Boleto do aluno" (ESP-024, PR 6a)
+- **Quem é a secretaria:** uma pessoa com a chave `Users.billetDesk` ligada. **Só o administrador liga ou desliga** (no cadastro da pessoa, ao editar; nunca na criação nem em convite) e só ele define o **número oficial da secretaria de cada polo** (Configurações › Boletos). A regra mora no serviço (`UpdateUserService`, que só lê a chave quando quem pede é administrador), não só na rota: coordenação, consultor e a própria pessoa não conseguem se dar o papel. Cada concessão ou retirada, e cada número de polo escolhido, entra em `BilletDeskLog` (quem, quando, valor). A pessoa precisa também do polo (`PoloMember`); sair do polo ou perder a chave fecha o painel na hora.
+- **Número oficial do polo (S-1):** uma única conexão oficial (API da Meta) ligada às filas do polo, escolhida pelo administrador (`Polos.billetDeskWhatsappId`). Outro número, o QR de tutor ou um número oficial de outro polo são recusados (`ERR_BILLET_DESK_NUMBER`).
+- **Painel (só leitura):** `GET /billets/desk/tickets/:ticketId` devolve só `slip` (mês, situação e, se vencido, desde quando), `channel` (`oficial` ou `sem_canal` com o motivo: `polo_sem_numero_oficial`, `conversa_em_outra_conexao`, `numero_oficial_desconectado`), `canSend` (sempre falso nesta versão) e `canAskTutor`. **Sem valor, sem PDF, sem link, sem id de boleto.** Conversa que não é de aluno, ou aluno de outro polo: o mesmo 404. Cada abertura entra no registro de acesso (`desk/panel`, só ids).
+- **Sem canal:** `POST /billets/desk/tickets/:ticketId/ask-tutor` cria uma tarefa para o tutor do aluno ("Aluno pediu o boleto: enviar pelo painel") ou, sem tutor, avisa a coordenação; uma por aluno por dia. Com canal oficial a rota responde 409.
+- **O PDF continua fora do alcance da secretaria** (S-4): as rotas de PDF seguem só para administração e coordenação. O envio pelo número oficial é o PR 6b.

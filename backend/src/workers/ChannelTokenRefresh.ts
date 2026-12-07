@@ -39,7 +39,7 @@ export const refreshOne = async (w: Whatsapp): Promise<"ok" | "renewed" | "refus
     }
     // the profile answers: the account is still connected
     await axios.get(`${IG_GRAPH}/me`, { params: { fields: "user_id", access_token: getConfig(w).accessToken }, timeout: 15000 });
-    if (w.status !== "CONNECTED") await setChannelStatus(w, "CONNECTED");
+    if (w.status !== "CONNECTED" && !w.disconnectedAt) await setChannelStatus(w, "CONNECTED");
     return renewed ? "renewed" : "ok";
   } catch (err) {
     if (isRefused(err)) {

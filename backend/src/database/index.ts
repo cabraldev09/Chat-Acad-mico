@@ -51,6 +51,7 @@ import BilletBatchEvent from "../models/BilletBatchEvent";
 import BilletEvent from "../models/BilletEvent";
 import BilletPayment from "../models/BilletPayment";
 import BilletAccessLog from "../models/BilletAccessLog";
+import BilletDeskLog from "../models/BilletDeskLog";
 import BilletExportLog from "../models/BilletExportLog";
 import ResellerPlan from "../models/ResellerPlan";
 import ResellerPlanLog from "../models/ResellerPlanLog";
@@ -207,6 +208,7 @@ const models = [
   BilletEvent,
   BilletPayment,
   BilletAccessLog,
+  BilletDeskLog,
   BilletExportLog,
   ResellerPlan,
   ResellerPlanLog,

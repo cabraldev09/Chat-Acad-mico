@@ -158,7 +158,8 @@ const useSettings = () => {
   const save = useCallback(async (key, value) => {
     let previous;
     setValues((cur) => { previous = cur && cur[key]; return { ...cur, [key]: value }; });
-    try { await api.put(`/settings/${key}`, { value: String(value) }); toast.success("Configuração salva."); } catch (err) { setValues((cur) => ({ ...cur, [key]: previous })); toastError(err); }
+    // true: saved. false: refused or failed (the value goes back and the error is shown): who asked may say something else only after a true
+    try { await api.put(`/settings/${key}`, { value: String(value) }); toast.success("Configuração salva."); return true; } catch (err) { setValues((cur) => ({ ...cur, [key]: previous })); toastError(err); return false; }
   }, []);
   return [values, save, failed, () => setAttempt((n) => n + 1)];
 };
