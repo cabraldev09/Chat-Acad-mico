@@ -3538,7 +3538,11 @@ CREATE TABLE public."Leads" (
     "adAt" timestamp with time zone,
     "cpfHash" character varying(64),
     "customFields" jsonb DEFAULT '{}'::jsonb NOT NULL,
-    "pipelineId" integer
+    "pipelineId" integer,
+    "utmContent" character varying(120),
+    "utmTerm" character varying(120),
+    fbclid character varying(120),
+    gclid character varying(120)
 );
 
 
@@ -4275,7 +4279,14 @@ CREATE TABLE public."PoloPages" (
     "welcomeTemplate" character varying(512),
     "welcomeLanguage" character varying(12) DEFAULT 'pt_BR'::character varying NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "coverUrl" character varying(120),
+    address character varying(200),
+    "mapsUrl" character varying(500),
+    hours character varying(200),
+    highlights jsonb,
+    faq jsonb,
+    views integer DEFAULT 0 NOT NULL
 );
 
 
@@ -12167,6 +12178,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270314000001-billet-desk.js') ON C
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270315000001-billet-second-copy.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270316000001-whatsapp-last-attempt.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270320000001-reseller-plans.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270321000001-polo-pages-content.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

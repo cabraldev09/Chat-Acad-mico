@@ -35,3 +35,32 @@ Testes: `backend/tests/channels/polo-offers.test.ts` (a regra) e o cenário "o q
 - "Mudar o responsável" só aceita pessoas da equipe desse polo.
 - Na execução, um gatilho criado pela coordenação nunca alcança lead de outro polo: nem ao entrar na etapa, nem em "Aplicar aos que já estão", nem numa execução já agendada. "Passar para" alguém de fora da equipe do polo do lead é pulado, e o rodízio usa só a equipe desse polo.
 - Isso vale também para gatilhos antigos da coordenação sem polo: o limite vem dos polos de quem criou o gatilho.
+
+## Páginas do polo (captura e links)
+
+Ficam em **Configurações > Captação > Páginas dos polos**. A administração cuida das páginas de todos os polos; a coordenação, só das
+páginas dos polos em que está (o servidor confere em `crmPolosOf`; página de outro polo responde 404). Serviço:
+`backend/src/services/MarketingServices/PoloPages.ts`. Telas públicas: `frontend/src/pages/PoloPages/Capture.js` e `Links.js`.
+
+- **Página de captura** (`/p/<endereço>`): foto de capa (ou uma faixa na cor do polo), marca da universidade, nome e cidade do polo,
+  até 4 destaques, cursos agrupados por formato (tocar num curso escolhe o curso no formulário), "Como funciona" em 3 passos, endereço,
+  horário e "Ver no mapa", perguntas frequentes e o formulário (nome, WhatsApp com máscara, curso e o aceite da LGPD). Com WhatsApp do
+  polo, aparece o botão flutuante e, depois do envio, "Falar agora no WhatsApp". No celular, a barra "Quero ser contatado" fica no rodapé
+  enquanto o formulário não está na tela.
+- **Página de links** (`/l/<endereço>`): capa, logo ou iniciais, um ícone por tipo de link, endereço e horário do polo.
+- **O WhatsApp do polo** é o primeiro link de WhatsApp ativo da página de links.
+- **Foto de capa:** `POST /polo-pages/:id/cover` (campo `file`) e `DELETE /polo-pages/:id/cover`, mesma permissão do editor. Só JPG,
+  PNG ou WebP, conferidos pelos primeiros bytes, até 2 MB. O arquivo fica na pasta de envios com nome aleatório (a coluna `coverUrl`
+  guarda só o nome) e é servido sem login em `GET /public/polo-pages/<endereço>/capa`, como o logo da empresa.
+- **Limites dos textos:** endereço e horário até 200 caracteres; link do mapa só `https://`; até 4 destaques de 80 caracteres; até
+  6 perguntas (pergunta até 160, resposta até 600, as duas obrigatórias). Nada de preço, bolsa ou prazo nos textos.
+- **Números por página:** visitas (`POST /public/polo-pages/<endereço>/visita`, só um contador, no máximo 10 contadas a cada 10 minutos
+  por IP, nada de quem visitou é guardado), envios (linhas de `PoloPageSubmissions`) e a taxa (envios / visitas).
+- **Origem da visita:** o envio aceita `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `fbclid` e `gclid`
+  (cortados em 120 caracteres), guardados no lead (`Leads.utmContent`, `utmTerm`, `fbclid`, `gclid`), como os UTMs que já existiam.
+- **Editor:** seções Conteúdo, Contato e local, Perguntas, Links e Boas-vindas; prévia ao lado no computador e botão "Ver prévia" no
+  celular (usa as mesmas telas públicas com o rascunho); QR Code em PNG dos dois endereços.
+- **Tabelas:** `PoloPages` (com `coverUrl`, `address`, `mapsUrl`, `hours`, `highlights`, `faq`, `views`; migração
+  `20270321000001-polo-pages-content.ts`), `PoloPageLinks` e `PoloPageSubmissions`.
+
+Testes: `backend/tests/channels/polo-pages.test.ts` e `frontend/src/__tests__/polo-pages.test.js`.

@@ -1,6 +1,6 @@
-# Rotas da API (863)
+# Rotas da API (867)
 
-Públicas: 52 · logado (qualquer perfil): 390 · gestão: 253 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 54 · logado (qualquer perfil): 390 · gestão: 255 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -129,6 +129,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /:slug/captura (poloPagePublicRoutes.ts)
 - GET /:slug/links (poloPagePublicRoutes.ts)
 - POST /:slug/links/:linkId/clique (poloPagePublicRoutes.ts)
+- POST /:slug/visita (poloPagePublicRoutes.ts)
+- GET /:slug/capa (poloPagePublicRoutes.ts)
 - GET /:token (proposalPublicRoutes.ts)
 - GET /:token/pdf (proposalPublicRoutes.ts)
 - GET /revenda/metricas (resellerRoutes.ts)

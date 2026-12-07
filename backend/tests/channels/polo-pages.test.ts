@@ -1,4 +1,15 @@
+import fs from "fs";
+import path from "path";
+import express from "express";
+import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// the cover photos live in a throw-away folder
+const uploadDir = vi.hoisted(() => {
+  const d = `${String(process.env.TMPDIR || "/tmp").replace(/\/$/, "")}/polo-covers-${process.pid}-${Date.now()}`;
+  process.env.UPLOAD_DIR = d;
+  return d;
+});
 
 const { db, matches, withRowMethods, modelOf, upsertLead, sendApprovedTemplate } = vi.hoisted(() => {
 // Sequelize operators are global symbols (Symbol.for)
@@ -115,9 +126,10 @@ vi.mock("../../src/services/CrmServices/LeadCore", () => ({ upsertLead: (input: 
 vi.mock("../../src/services/MarketingServices/WelcomeTemplate", () => ({ sendApprovedTemplate: (...a: any[]) => (sendApprovedTemplate as any)(...a) }));
 
 import {
-  CAPTURE_SOURCE, PHONE_DAILY_MAX, allowedPolos, cleanLinkUrl, countClick, createPage, hrefOf, listPages, listSubmissions, phoneHash, publicCapture,
-  publicLinks, saveLinks, slugify, submitCapture, updatePage, validSlug
+  CAPTURE_SOURCE, MAX_COVER_BYTES, PHONE_DAILY_MAX, allowedPolos, cleanLinkUrl, countClick, countVisit, coverFileOf, createPage, hrefOf, listPages,
+  listSubmissions, phoneHash, publicCapture, publicLinks, removeCover, saveCover, saveLinks, slugify, submitCapture, updatePage, validSlug
 } from "../../src/services/MarketingServices/PoloPages";
+import publicRoutes from "../../src/routes/poloPagePublicRoutes";
 
 const page = (data: any) => {
   const row = withRowMethods({ id: db.pages.length + 1, institutionId: null, courseId: null, color: null, intro: "", captureEnabled: true, linksEnabled: true, welcomeEnabled: false, welcomeTemplate: null, welcomeLanguage: "pt_BR", ...data }, db.pages);
@@ -321,5 +333,128 @@ describe("gestão das páginas: admin em todos os polos, coordenação só nos s
     expect(forCoord[0]).toMatchObject({ leadId: null, name: null, otherPolo: true, created: false });
     const forAdmin = await listSubmissions(1, null);
     expect(forAdmin[0]).toMatchObject({ leadId: 900, name: "Pessoa de outro polo" });
+  });
+});
+
+// ---------- Páginas do polo 2.0 ----------
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 2)]);
+
+describe("conteúdo novo da página: destaques, perguntas, endereço, horário e mapa", () => {
+  it("guarda os campos limpos e recusa o que passa do limite", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro" });
+    const out: any = await updatePage(1, {
+      address: "  Rua das Flores, 100 - Centro ", hours: "Segunda a sexta, das 8h às 18h", mapsUrl: "https://maps.google.com/?q=polo",
+      highlights: ["Laboratório de informática", "  ", "Atendimento presencial"], faq: [{ q: "Preciso ir ao polo?", a: "Só nas provas." }, { q: "", a: "" }]
+    }, null);
+    expect(out).toMatchObject({ address: "Rua das Flores, 100 - Centro", hours: "Segunda a sexta, das 8h às 18h", mapsUrl: "https://maps.google.com/?q=polo" });
+    expect(out.highlights).toEqual(["Laboratório de informática", "Atendimento presencial"]);
+    expect(out.faq).toEqual([{ q: "Preciso ir ao polo?", a: "Só nas provas." }]);
+    expect(out.views).toBe(0);
+    const bad: Array<[any, string]> = [
+      [{ highlights: ["a", "b", "c", "d", "e"] }, "ERR_POLO_PAGE_HIGHLIGHTS"],
+      [{ highlights: ["x".repeat(81)] }, "ERR_POLO_PAGE_HIGHLIGHTS"],
+      [{ highlights: "texto" }, "ERR_POLO_PAGE_HIGHLIGHTS"],
+      [{ faq: Array.from({ length: 7 }, () => ({ q: "Pergunta?", a: "Resposta." })) }, "ERR_POLO_PAGE_FAQ"],
+      [{ faq: [{ q: "Pergunta sem resposta?", a: "" }] }, "ERR_POLO_PAGE_FAQ"],
+      [{ faq: [{ q: "P?", a: "r".repeat(601) }] }, "ERR_POLO_PAGE_FAQ"],
+      [{ mapsUrl: "http://maps.google.com" }, "ERR_POLO_PAGE_MAPS"],
+      [{ mapsUrl: "javascript:alert(1)" }, "ERR_POLO_PAGE_MAPS"],
+      [{ address: "r".repeat(201) }, "ERR_POLO_PAGE_ADDRESS"],
+      [{ hours: "h".repeat(201) }, "ERR_POLO_PAGE_HOURS"]
+    ];
+    for (const [input, code] of bad) await expect(updatePage(1, input, null)).rejects.toMatchObject({ message: code, statusCode: 400 });
+    const cleared: any = await updatePage(1, { mapsUrl: "", address: "", highlights: [], faq: [] }, null);
+    expect(cleared).toMatchObject({ mapsUrl: null, address: null, highlights: [], faq: [] });
+  });
+
+  it("a página pública traz os campos novos, os cursos por formato e o WhatsApp do polo", async () => {
+    const p = page({ slug: "polo-centro", poloId: 1, title: "Centro", address: "Rua A, 1", hours: "8h às 18h", mapsUrl: "https://maps.app/x", highlights: ["Perto do centro"], faq: [{ q: "P?", a: "R." }] });
+    db.links.push(withRowMethods({ id: 1, pageId: p.id, kind: "whatsapp", label: "WhatsApp antigo", url: "556900000000", position: 0, active: false, clicks: 0 }, db.links));
+    db.links.push(withRowMethods({ id: 2, pageId: p.id, kind: "whatsapp", label: "WhatsApp", url: "556932221000", position: 1, active: true, clicks: 0 }, db.links));
+    const data: any = await publicCapture("polo-centro");
+    expect(data).toMatchObject({ address: "Rua A, 1", hours: "8h às 18h", mapsUrl: "https://maps.app/x", highlights: ["Perto do centro"], faq: [{ q: "P?", a: "R." }], coverUrl: null });
+    expect(data.whatsapp).toBe("556932221000");
+    expect(data.courseGroups).toEqual([
+      { modality: "EAD", courses: [{ id: 11, name: "Pedagogia", modality: "EAD" }] },
+      { modality: "Semipresencial", courses: [{ id: 12, name: "Enfermagem", modality: "Semipresencial" }] }
+    ]);
+    // the counter of visits is never public
+    expect(data.views).toBeUndefined();
+  });
+});
+
+describe("foto de capa da página", () => {
+  it("aceita PNG, JPG e WebP pelos primeiros bytes; recusa outro tipo e foto grande", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro" });
+    await expect(saveCover(1, Buffer.from("<svg onload=alert(1)>"), null)).rejects.toMatchObject({ message: "ERR_POLO_PAGE_COVER", statusCode: 400 });
+    await expect(saveCover(1, undefined, null)).rejects.toMatchObject({ message: "ERR_POLO_PAGE_COVER" });
+    const big = Buffer.concat([PNG, Buffer.alloc(MAX_COVER_BYTES, 0)]);
+    await expect(saveCover(1, big, null)).rejects.toMatchObject({ message: "ERR_POLO_PAGE_COVER_SIZE", statusCode: 400 });
+    expect(MAX_COVER_BYTES).toBe(2 * 1024 * 1024);
+    expect(fs.existsSync(uploadDir) ? fs.readdirSync(uploadDir) : []).toEqual([]);
+  });
+
+  it("a coordenação não troca a capa de página de outro polo", async () => {
+    page({ slug: "polo-norte", poloId: 2, title: "Norte" });
+    await expect(saveCover(1, PNG, [1])).rejects.toMatchObject({ message: "ERR_POLO_PAGE_NOT_FOUND", statusCode: 404 });
+    await expect(removeCover(1, [1])).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("guarda a foto, troca apagando a anterior, serve pelo endereço da página e remove", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro" });
+    const first: any = await saveCover(1, PNG, [1]);
+    expect(first.coverUrl).toMatch(/^\/public\/polo-pages\/polo-centro\/capa\?v=[0-9a-f]+$/);
+    const firstFile = db.pages[0].coverUrl;
+    expect(fs.existsSync(path.join(uploadDir, firstFile))).toBe(true);
+    const second: any = await saveCover(1, JPG, null);
+    expect(second.coverUrl).not.toBe(first.coverUrl);
+    await new Promise(r => setTimeout(r, 20));
+    expect(fs.existsSync(path.join(uploadDir, firstFile))).toBe(false);
+    const served = await coverFileOf("polo-centro");
+    expect(served).toMatchObject({ type: "image/jpeg" });
+    expect(fs.readFileSync(served!.file).equals(JPG)).toBe(true);
+    expect((await publicCapture("polo-centro") as any).coverUrl).toBe(second.coverUrl);
+    const gone: any = await removeCover(1, null);
+    expect(gone.coverUrl).toBeNull();
+    expect(await coverFileOf("polo-centro")).toBeNull();
+    await new Promise(r => setTimeout(r, 20));
+    expect(fs.readdirSync(uploadDir)).toEqual([]);
+  });
+});
+
+describe("visitas da página de captura", () => {
+  it("soma 1 por visita, só em página no ar; nada de quem visitou fica guardado", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro", views: 0 });
+    page({ slug: "desligada", poloId: 1, title: "Off", captureEnabled: false, views: 0 });
+    expect(await countVisit("polo-centro")).toBe(true);
+    expect(await countVisit("polo-centro")).toBe(true);
+    expect(await countVisit("desligada")).toBe(false);
+    expect(await countVisit("../x")).toBe(false);
+    expect(db.pages[0].views).toBe(2);
+    expect(db.pages[1].views).toBe(0);
+    expect(((await listPages(null)).find(p => p.slug === "polo-centro") as any).views).toBe(2);
+  });
+
+  it("a rota pública limita as visitas contadas por endereço (IP)", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro", views: 0 });
+    const app = express();
+    app.use("/public/polo-pages", publicRoutes);
+    for (let i = 0; i < 25; i++) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await request(app).post("/public/polo-pages/polo-centro/visita");
+      expect(res.status).toBe(204);
+    }
+    expect(db.pages[0].views).toBeGreaterThan(0);
+    expect(db.pages[0].views).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("origem da visita: UTMs novos", () => {
+  it("guarda utm_content, utm_term, fbclid e gclid com o lead, cortados em 120", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Centro" });
+    await submitCapture("polo-centro", { ...ok, utm_content: "video-1", utm_term: "pedagogia ead", fbclid: "f".repeat(300), gclid: "g-123" } as any);
+    expect(upsertLead.mock.calls[0][0]).toMatchObject({ utmContent: "video-1", utmTerm: "pedagogia ead", fbclid: "f".repeat(120), gclid: "g-123" });
   });
 });

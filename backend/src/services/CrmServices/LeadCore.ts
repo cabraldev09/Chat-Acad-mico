@@ -159,6 +159,10 @@ export interface LeadInput {
   utmSource?: string;
   utmMedium?: string;
   utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  fbclid?: string;
+  gclid?: string;
   notes?: string;
   ownerId?: number | null;
   stageId?: number;
@@ -174,6 +178,7 @@ export interface LeadInput {
 const FILL_FIELDS: Array<keyof LeadInput> = [
   "email", "phone", "city", "state", "courseId", "modality", "shift", "entryTerm",
   "educationLevel", "enemScore", "financing", "utmSource", "utmMedium", "utmCampaign",
+  "utmContent", "utmTerm", "fbclid", "gclid",
   "cpf", "admissionType", "entryTerm", "decisionTimeline", "motivation"
 ];
 
@@ -313,6 +318,10 @@ const upsertLeadCore = async (
     utmSource: input.utmSource,
     utmMedium: input.utmMedium,
     utmCampaign: input.utmCampaign,
+    utmContent: input.utmContent,
+    utmTerm: input.utmTerm,
+    fbclid: input.fbclid,
+    gclid: input.gclid,
     notes: input.notes,
     consentAt: input.consentAt || null,
     affiliateId: input.affiliateId || null,
