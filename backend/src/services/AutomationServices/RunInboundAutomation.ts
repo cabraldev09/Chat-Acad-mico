@@ -22,7 +22,8 @@ import { runFlowForTicket } from "../FlowServices/Runner";
 import { runCampaignFlow } from "../FlowServices/CampaignFlow";
 import { moveCampaignReply } from "../CampaignServices/ReplyNumber";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
-import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { addActivity } from "../CrmServices/LeadCore";
+import { moveStageByFlow } from "../FlowServices/FlowStage";
 import { applyToLead } from "../AiServices/Tools";
 import Lead from "../../models/Lead";
 import Polo from "../../models/Polo";
@@ -176,7 +177,7 @@ const runNodeAction = async (ticket: Ticket, node: ChatbotNode): Promise<void> =
     }
     case "stage": {
       const lead = await Lead.findOne({ where: { contactId: ticket.contactId } });
-      if (lead && node.targetId) await changeStage(lead.id, node.targetId, null).catch(err => logger.warn(`chatbot stage: ${err}`));
+      if (lead && node.targetId) await moveStageByFlow(lead.id, Number(node.targetId), "Chatbot", ticket.id).catch(err => logger.warn(`chatbot stage: ${err}`));
       if (node.message) await say(ticket, node.message);
       await goNext(ticket, node);
       return;
