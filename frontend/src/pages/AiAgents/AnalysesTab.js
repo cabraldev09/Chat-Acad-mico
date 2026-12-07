@@ -9,7 +9,7 @@ import "../../styles/agentes-v2.css";
 // conversations it answered in the last 7 days, the hand-overs it recorded, the cost and the cost per conversation, the calls to the AI by
 // day and by weekday, and the failures of the last 30 days. Nothing here changes the agent.
 // There is NO "solved with nobody": the hand-overs recorded are only those of the commercial router with a lead (an attendance agent, or a
-// conversation a person took by hand, is not counted), so "answered minus hand-overs" would say "solved" where it is not (Auditor 2, #453).
+// conversation a person took by hand, is not counted), so "answered minus hand-overs" would say "solved" where it is not (Auditor 2, PR 453).
 export const t = (key, values) => i18n.t(`agentes.analises.${key}`, { ...(values || {}), interpolation: { escapeValue: false } });
 const nf = (n) => Number(n || 0).toLocaleString("pt-BR");
 const usd = (n) => `US$ ${Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
