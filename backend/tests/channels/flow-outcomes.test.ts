@@ -80,6 +80,13 @@ describe("A1: resultado de cada bloco", () => {
     expect(r.outcomes).toEqual([{ node: "a", kind: "error", code: "ERR_AI_FAILED" }]);
   });
 
+  it("um erro antes de uma etapa de IA continua contado (o passo que chega à etapa não perde os resultados)", async () => {
+    const g = graph([{ id: "m", type: "message", data: { text: "Olá" } }, { id: "st", type: "stage", data: { title: "Etapa", goal: "Conversar" } }], [["s", "m"], ["m", "st"]]);
+    const r = await advance(g, "s", state(), fx({ say: vi.fn(async () => ({ failed: true as const, status: 500 })) as any, aiTurn: vi.fn(async () => ({ text: "Oi" })) as any }));
+    expect(r.path.slice(0, 3)).toEqual(["s", "m", "st"]);
+    expect(r.outcomes).toContainEqual({ node: "m", kind: "error", code: "ERR_SEND_FAILED", status: 500 });
+  });
+
   it("mensagem, links e IA têm a saída opcional \"se der erro\"", () => {
     for (const type of ["message", "links", "ai", "webhook"]) {
       expect(exitsOf({ id: "n", type, data: {} } as any).find(h => h.handle === "error")).toMatchObject({ required: false });

@@ -534,7 +534,8 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         state.pending = null;
         // eslint-disable-next-line no-await-in-loop
         const step = await stageStep(graph, node, state, fx, input);
-        return { ...step, path: [...path, ...step.path.filter(id => id !== node.id)] };
+        // the outcomes of the blocks before the stage stay (a message that failed before the AI still counts as an error)
+        return { ...step, path: [...path, ...step.path.filter(id => id !== node.id)], outcomes: [...outcomes, ...(step.outcomes || [])] };
       }
       case "commercial":
         try {
