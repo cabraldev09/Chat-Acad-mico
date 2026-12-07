@@ -25,7 +25,9 @@ export const PLANS: Record<string, InstallPlanDef> = {
   completo: { label: "Completo", modules: "all", limits: {} },
   captacao: { label: "Captação", modules: ["boletos"], limits: { users: 3, polos: 1, qr: 1, official: 0, aiCredits: 1500 }, provisional: true },
   polo: { label: "Polo", modules: ["boletos"], limits: { users: 6, polos: 3, qr: 1, official: 1, aiCredits: 5000 }, provisional: true },
-  rede: { label: "Rede", modules: "all", limits: { users: 12, polos: 10, qr: 2, official: 2, aiCredits: 15000 }, provisional: true }
+  rede: { label: "Rede", modules: "all", limits: { users: 12, polos: 10, qr: 2, official: 2, aiCredits: 15000 }, provisional: true },
+  // "sob medida": no limit of its own (agreed in the contract)
+  gestao: { label: "Gestão Completa", modules: "all", limits: { users: null, polos: null, qr: null, official: null, aiCredits: null }, provisional: true }
 };
 export const DEFAULT_PLAN = "completo";
 

@@ -41,6 +41,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
 import PlanUsage from "./PlanUsage";
 import PlanUsageV2 from "./PlanUsageV2";
+import PlanPricing from "./PlanPricing";
 import BrandLoader from "../../components/BrandLoader";
 import NewScreens from "./NewScreens";
 import FrameV2 from "./FrameV2";
@@ -679,6 +680,7 @@ const SettingsHub = () => {
                 {current.id === "retencao" && system && <DataRetention />}
                 {current.id === "backup" && system && <CatalogBackup />}
                 {current.id === "revenda" && system && <Reseller />}
+                {current.id === "revenda" && system && uiV2 && <PlanPricing />}
                 {current.id === "telas" && system && <NewScreens values={values} save={save} />}
                 {current.id === "erros" && system && <ErrosDeTela />}
               </SectionBoundary>

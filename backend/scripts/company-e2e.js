@@ -486,7 +486,7 @@ let backend;
     await new Promise(r => backend.once("exit", r));
     const users = Number(psql(DB, `SELECT COUNT(*) FROM "Users"`));
     const polos = Number(psql(DB, `SELECT COUNT(*) FROM "Polos"`));
-    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PLANO: "Essencial", MAX_USUARIOS: String(users), MAX_POLOS: String(polos), MAX_OFICIAIS: "1", MODULOS: "campanhas", IA_TETO_DIARIO_USD: "2" }, stdio: ["ignore", "pipe", "pipe"] });
+    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PLANO: "Essencial", MAX_USUARIOS: String(users), MAX_POLOS: String(polos), MAX_OFICIAIS: "1", MODULOS: "campanhas", IA_TETO_DIARIO_USD: "2", RESELLER_OWNER_EMAILS: "admin@whaticket.com" }, stdio: ["ignore", "pipe", "pipe"] });
     backend.stdout.on("data", d => (log += d));
     backend.stderr.on("data", d => (log += d));
     await waitFor(async () => (await axios.get(`${API}/health`, { validateStatus: () => true })).status === 200, 30000, "backend up with the plan");
@@ -531,6 +531,31 @@ let backend;
       }
       assert((await http.get("/company/plan-usage")).status === 401, "it answered without a login");
       await http.put("/settings/ui_v2_config", { value: "false" }, as(admin2));
+    });
+    await test("Planos e preços: only the owner of the resale edits (with a record); anyone reads the saved prices, with nothing else", async () => {
+      // another administrator of the operation, who is not the owner (the same password as the first one)
+      psql(DB, `INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") SELECT 'Outro Admin', 'outro-admin@x.com', "passwordHash", 'admin', 'admin', NOW(), NOW() FROM "Users" WHERE email = 'admin@whaticket.com'`);
+      const other = (await http.post("/auth/login", { email: "outro-admin@x.com", password: "admin" })).data.token;
+      assert(other, "the second administrator");
+      const polo = { monthly: 1097.5, setup: 1997, extraUser: 49, users: 8, polos: 3, qr: 1, official: 1, aiCredits: 5000 };
+      for (const [who, t] of [["another administrator", other], ["the coordination", coord], ["a consultant", consultor]]) {
+        assert((await http.get("/revenda/planos", as(t))).status === 403, `${who} read the panel`);
+        assert((await http.put("/revenda/planos/polo", polo, as(t))).status === 403, `${who} changed a price`);
+      }
+      assert((await http.put("/revenda/planos/polo", polo)).status === 401, "without a login");
+      assert(psql(DB, `SELECT COUNT(*) FROM "ResellerPlans"`) === "0", "a refused request saved");
+      const bad = await http.put("/revenda/planos/polo", { ...polo, monthly: -1 }, as(admin2));
+      assert(bad.status === 400 && bad.data.error === "ERR_PLAN_VALUE", `negative: ${bad.status}`);
+      const saved = await http.put("/revenda/planos/polo", polo, as(admin2));
+      const mine = saved.data.plans.find(p => p.id === "polo");
+      assert(saved.status === 200 && mine.saved && mine.monthly === 1097.5 && mine.users === 8, `save: ${saved.status} ${JSON.stringify(saved.data).slice(0, 200)}`);
+      assert(saved.data.changes.some(c => c.field === "monthly" && c.from === "997" && c.to === "1097.5" && c.by), `the record: ${JSON.stringify(saved.data.changes)}`);
+      const open = await http.get("/public/planos");
+      assert(open.status === 200 && open.headers["cache-control"] === "public, max-age=60", `public: ${open.status}`);
+      assert(open.data.plans.length === 4 && open.data.plans.find(p => p.id === "polo").monthly === 1097.5, "the public price is not the saved one");
+      assert(!/@|updated|actor|saved|7\.82|fee/i.test(JSON.stringify(open.data)), `the public answer says too much: ${JSON.stringify(open.data).slice(0, 300)}`);
+      // the generic settings route is not a way around: the values live in their own tables
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key ILIKE '%plan%price%'`)) === 0, "prices in the settings");
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);

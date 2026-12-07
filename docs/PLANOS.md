@@ -102,6 +102,15 @@ Quem fornece o sistema troca um número **sem versão nova** com `PLAN_LIMITS` n
 `PLAN_LIMITS={"polo":{"users":8}}`. As variáveis `MAX_*` acima continuam valendo por cima. `null` = sem limite; `0` = o plano não inclui.
 Sem `INSTALL_PLAN` a instalação é `completo`, sem limite (a do dono).
 
+## Planos e preços pelo painel de revenda
+
+Em Configurações › Clientes da revenda, o **dono da revenda** (`RESELLER_OWNER_EMAILS`) edita, para Captação, Polo, Rede e Gestão
+Completa: mensalidade, implantação, usuário extra e os limites (atrás da chave `ui_v2_config`). Os valores ficam no **banco da operação**
+(`ResellerPlans`), com o registro de quem mudou o quê (`ResellerPlanLogs`). Enquanto nada é salvo valem os números da tabela do site (e o
+`PLAN_LIMITS`). "Sob medida" só na Gestão Completa. A taxa do sistema **não** entra aqui: fica no contrato.
+`GET /public/planos` (sem login, só leitura, cache de 1 minuto) devolve nome, preços e limites, para o site; só responde onde há dono da
+revenda configurado. **Os ambientes dos clientes têm banco próprio:** os limites salvos ainda não chegam a eles sozinhos (entra no B3).
+
 ## Padrão das áreas pelo plano da instalação (`INSTALL_PLAN`)
 
 Duas coisas diferentes, que convivem:

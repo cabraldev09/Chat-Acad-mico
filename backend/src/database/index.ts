@@ -53,6 +53,8 @@ import BilletPayment from "../models/BilletPayment";
 import BilletAccessLog from "../models/BilletAccessLog";
 import BilletDeskLog from "../models/BilletDeskLog";
 import BilletExportLog from "../models/BilletExportLog";
+import ResellerPlan from "../models/ResellerPlan";
+import ResellerPlanLog from "../models/ResellerPlanLog";
 import BilletImport from "../models/BilletImport";
 import BilletSend from "../models/BilletSend";
 import BilletSender from "../models/BilletSender";
@@ -208,6 +210,8 @@ const models = [
   BilletAccessLog,
   BilletDeskLog,
   BilletExportLog,
+  ResellerPlan,
+  ResellerPlanLog,
   BilletImport,
   BilletSend,
   BilletSender,

@@ -864,6 +864,7 @@ const messages = {
         ERR_FILE_TOO_LARGE: "O arquivo é maior do que o permitido. Envie um arquivo menor.",
         ERR_UPLOAD: "Não foi possível enviar o arquivo. Confira o arquivo e tente de novo.",
         ERR_CONNECTION_LIMIT: "Você já conectou o número que o administrador permite. Para conectar outro, remova o atual ou peça ao administrador para aumentar o limite.",
+        ERR_PLAN_VALUE: "Confira os valores do plano: números a partir de zero, em reais com até 2 casas. “Sob medida” só na Gestão Completa.",
         ERR_PLAN_USERS_LIMIT: "O plano contratado chegou ao limite de usuários. Remova um usuário que não usa mais ou fale com quem fornece o sistema para ampliar.",
         ERR_PLAN_POLOS_LIMIT: "O plano contratado chegou ao limite de polos. Fale com quem fornece o sistema para ampliar.",
         ERR_PLAN_OFFICIAL_LIMIT: "O plano contratado chegou ao limite de números oficiais do WhatsApp. Fale com quem fornece o sistema para ampliar.",
