@@ -27,7 +27,7 @@ export const monthSummary = async (month: string, readable: number[] | null) => 
   const studentRows: any[] = ids.length ? await Student.findAll({ where: { poloId: ids } as any, attributes: ["poloId", [fn("COUNT", col("id")), "n"]], group: ["poloId"], raw: true }) : [];
   const studentsOf = new Map(studentRows.map(r => [Number(r.poloId), Number(r.n)]));
 
-  const billetRows: any[] = cycleIds.length ? await Billet.findAll({ where: { cycleId: cycleIds, kind: "mensal" } as any, attributes: ["cycleId", "checkStatus", [fn("COUNT", col("id")), "n"]], group: ["cycleId", "checkStatus"], raw: true }) : [];
+  const billetRows: any[] = cycleIds.length ? await Billet.findAll({ where: { cycleId: cycleIds, kind: "mensal", supersededById: null } as any, attributes: ["cycleId", "checkStatus", [fn("COUNT", col("id")), "n"]], group: ["cycleId", "checkStatus"], raw: true }) : [];
   const billetsOf = new Map<number, Record<string, number>>();
   billetRows.forEach(r => { const m = billetsOf.get(Number(r.cycleId)) || {}; m[r.checkStatus] = Number(r.n); billetsOf.set(Number(r.cycleId), m); });
 

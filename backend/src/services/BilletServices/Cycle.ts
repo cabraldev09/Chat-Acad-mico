@@ -17,6 +17,7 @@ import { activeStatuses, parseRules, statusMatches } from "./Settings";
 import { fullPathOf, relPathOf, removePdf, sha256, writePdf } from "./Storage";
 import { logger } from "../../utils/logger";
 import { countable, countedOf, stateContext, stateView } from "./Status";
+import { isFixed, placePdf } from "./SecondCopy";
 import { paymentCounts } from "./StatusRules";
 
 // ESP-021, Parte 1: the list of the month of a polo, the status of the students (SIAA, D1), the PDFs and their check, the "cobrar" marks.
@@ -110,26 +111,32 @@ export const importPdfs = async (cycle: BilletCycle, files: ImportFile[], userId
     const owner = reading.rgm ? owners.get(reading.rgm) || null : null;
     const hinted = rgmOfFileName(label);
     const fileOwner = hinted ? owners.get(hinted) || null : null;
+    // ESP-024 4b (criterion 28): the same PDF again for a slip of this student that was already approved or sent → "repetido", nothing new.
+    // Before any approval, the twin stays a blocked row, as before (ESP-021)
+    // eslint-disable-next-line no-await-in-loop
+    if (twin && owner && twin.studentId === owner.id && (await isFixed(twin.id))) { out.refused.push({ file: label, reason: "repetido: o mesmo PDF já está no boleto deste aluno" }); continue; }
     const check = checkBillet({ reading, cycleMonth: cycle.month, cyclePoloId: cycle.poloId, duplicate: !!twin, owner, fileOwnerId: fileOwner?.id || null });
     // the student of the slip: the owner of the RGM when it is of this polo and nothing is wrong with the file; a PDF without a readable RGM
     // stays with the student the name of the file points to (to check by hand); a blocked PDF belongs to nobody
     const studentId = check.status === "bloqueado" ? null : owner && owner.poloId === cycle.poloId ? owner.id : !reading.rgm && fileOwner && fileOwner.poloId === cycle.poloId ? fileOwner.id : null;
     const fields = { pdfRgm: reading.rgm, pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate, fileSha256: hash, checkStatus: check.status, checkReason: check.reason, noBilletReason: null, confirmedBy: null, confirmedAt: null };
-    // eslint-disable-next-line no-await-in-loop
-    const existing = studentId ? await Billet.findOne({ where: { cycleId: cycle.id, studentId, kind: "mensal" } }) : null;
-    // G-02: a slip whose PDF was erased by the retention never gets a file again (it would stay on the disk with no end)
-    if (existing && existing.purgedAt) { out.refused.push({ file: label, reason: "o PDF deste boleto já foi apagado pelo prazo de guarda" }); continue; }
     let row: Billet;
-    if (existing) {
-      // a new PDF of the same student replaces the old one (the batch that held it goes back to "rascunho")
-      removePdf(existing.filePath);
+    let oldFile: string | null = null;
+    if (studentId) {
+      // a new PDF of the same student: a draft takes it in place (the batch goes back to "rascunho"); an approved or sent slip gets a 2nd copy
       // eslint-disable-next-line no-await-in-loop
-      row = await existing.update(fields as any);
+      const placed = await placePdf({ cycle, studentId, kind: "mensal", fields, hash, userId, reopen: false });
+      // G-02: a slip whose PDF was erased by the retention never gets a file again (it would stay on the disk with no end)
+      if (placed.outcome === "purged") { out.refused.push({ file: label, reason: "o PDF deste boleto já foi apagado pelo prazo de guarda" }); continue; }
+      if (placed.outcome === "repeated") { out.refused.push({ file: label, reason: "repetido: o mesmo PDF já está no boleto deste aluno" }); continue; }
+      row = placed.billet;
+      oldFile = placed.oldFilePath;
     } else {
       // eslint-disable-next-line no-await-in-loop
       row = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind: "mensal", createdBy: userId, ...fields } as any);
     }
     const rel = relPathOf(cycle.poloId, cycle.month, row.id);
+    if (oldFile && oldFile !== rel) removePdf(oldFile);
     writePdf(rel, f.bytes);
     // eslint-disable-next-line no-await-in-loop
     await row.update({ filePath: rel, pdfSavedAt: new Date() } as any);
@@ -144,7 +151,7 @@ export const importPdfs = async (cycle: BilletCycle, files: ImportFile[], userId
 // the check again for the cycle (after a new import of the statuses: who is active may have changed). A slip confirmed by hand keeps it.
 export const refreshChecksOf = async (cycle: BilletCycle): Promise<void> => {
   const owners = await ownersOf(cycle);
-  const rows = await Billet.findAll({ where: { cycleId: cycle.id, kind: "mensal", confirmedAt: null, purgedAt: null } as any });
+  const rows = await Billet.findAll({ where: { cycleId: cycle.id, kind: "mensal", confirmedAt: null, purgedAt: null, supersededById: null } as any });
   for (const b of rows) {
     if (b.checkStatus === "bloqueado" || b.checkStatus === "sem_boleto") continue;
     const owner = b.pdfRgm ? owners.get(b.pdfRgm) || null : null;
@@ -174,7 +181,7 @@ export const confirmBillet = async (billet: Billet, input: { rgm?: unknown; amou
   if (check.status === "bloqueado") throw new AppError("ERR_BILLET_OTHER_POLO", 409);
   if (!owner || !owner.active) throw new AppError("ERR_BILLET_NOT_ACTIVE", 409);
   if (check.status !== "ok") throw new AppError("ERR_BILLET_DUE_MONTH", 409);
-  const taken = await Billet.findOne({ where: { cycleId: cycle.id, studentId: owner.id, kind: billet.kind, id: { [Op.ne]: billet.id } } as any, attributes: ["id"] });
+  const taken = await Billet.findOne({ where: { cycleId: cycle.id, studentId: owner.id, kind: billet.kind, supersededById: null, id: { [Op.ne]: billet.id } } as any, attributes: ["id"] });
   if (taken) throw new AppError("ERR_BILLET_STUDENT_HAS_ONE", 409);
   await billet.update({ studentId: owner.id, pdfRgm: rgm, pdfAmountCents: amountCents, pdfDueDate: dueDate, checkStatus: "ok", checkReason: "conferido à mão", confirmedBy: userId, confirmedAt: new Date() } as any);
   await (await import("./Batch")).billetsChanged([billet.id], userId, "boleto conferido à mão");
@@ -203,7 +210,7 @@ export const markCharge = async (cycle: BilletCycle, studentId: number, input: {
   const dueDate = String(input.dueDate || "");
   if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 10000000 || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new AppError("ERR_BILLET_FIELDS", 400);
   const [row, created] = await Billet.findOrCreate({
-    where: { cycleId: cycle.id, studentId, kind: "cobranca" },
+    where: { cycleId: cycle.id, studentId, kind: "cobranca", supersededById: null } as any,
     defaults: { cycleId: cycle.id, poloId: cycle.poloId, studentId, kind: "cobranca", pdfRgm: normRgm(student.rgm), pdfAmountCents: amountCents, pdfDueDate: dueDate, checkStatus: "conferir", checkReason: "falta o PDF do boleto atualizado", chargedBy: userId, chargedAt: new Date(), createdBy: userId } as any
   });
   if (!created) await row.update({ pdfAmountCents: amountCents, pdfDueDate: dueDate, chargedBy: userId, chargedAt: new Date() } as any);
@@ -236,13 +243,24 @@ export const attachChargePdf = async (billet: Billet, file: ImportFile, userId: 
   if (twin) { status = "bloqueado"; reason = "PDF repetido: o mesmo arquivo já está em outro boleto"; }
   else if (reading.rgm && student && reading.rgm !== normRgm(student.rgm)) { status = "bloqueado"; reason = "o RGM do PDF é de outro aluno"; }
   else if (!reading.rgm || !reading.amountCents || !reading.dueDate) { status = "conferir"; reason = "não li RGM, valor ou vencimento no PDF"; }
-  removePdf(billet.filePath);
   const cycle = await BilletCycle.findByPk(billet.cycleId);
-  const rel = relPathOf(billet.poloId, cycle!.month, billet.id);
+  const fields = { fileSha256: hash, checkStatus: status, checkReason: reason, ...(status === "ok" ? { pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate } : {}), confirmedBy: null, confirmedAt: null };
+  // ESP-024 4b: a charge already approved or sent keeps its PDF and gets a 2nd copy; a draft (or a reopening) takes the new PDF in place
+  let row = billet;
+  if (!billet.supersededById && billet.studentId && billet.filePath && !billet.purgedAt) {
+    const placed = await placePdf({ cycle: cycle!, studentId: billet.studentId, kind: "cobranca", fields: { ...fields, pdfRgm: billet.pdfRgm, chargedBy: billet.chargedBy, chargedAt: billet.chargedAt, pdfAmountCents: (fields as any).pdfAmountCents ?? billet.pdfAmountCents, pdfDueDate: (fields as any).pdfDueDate ?? billet.pdfDueDate }, hash, userId, reopen: false });
+    if (placed.outcome === "repeated") throw new AppError("ERR_BILLET_REPEATED", 409);
+    row = placed.billet;
+    if (placed.outcome === "replaced") removePdf(billet.filePath);
+  } else {
+    removePdf(billet.filePath);
+    await billet.update({ ...reopen, ...fields } as any);
+  }
+  const rel = relPathOf(row.poloId, cycle!.month, row.id);
   writePdf(rel, file.bytes);
-  await billet.update({ ...reopen, filePath: rel, pdfSavedAt: new Date(), fileSha256: hash, checkStatus: status, checkReason: reason, ...(status === "ok" ? { pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate } : {}), confirmedBy: null, confirmedAt: null } as any);
-  await (await import("./Batch")).billetsChanged([billet.id], userId, "PDF da cobrança trocado");
-  return billet;
+  await row.update({ filePath: rel, pdfSavedAt: new Date() } as any);
+  await (await import("./Batch")).billetsChanged([row.id], userId, "PDF da cobrança trocado");
+  return row;
 };
 
 // ---- "sem boleto" (Parte 1, item 6): an active student with no PDF, with the reason; off the batch, counted on the check screen
@@ -255,7 +273,7 @@ export const markNoBillet = async (cycle: BilletCycle, student: Student, input: 
   if (!(NO_BILLET_REASONS as readonly string[]).includes(reason)) throw new AppError("ERR_BILLET_NO_BILLET_REASON", 400);
   const note = String(input.note || "").replace(/\s+/g, " ").trim().slice(0, 150);
   if (reason === "outro" && note.length < 5) throw new AppError("ERR_BILLET_NO_BILLET_REASON", 400);
-  const existing = await Billet.findOne({ where: { cycleId: cycle.id, studentId: student.id, kind: "mensal" } });
+  const existing = await Billet.findOne({ where: { cycleId: cycle.id, studentId: student.id, kind: "mensal", supersededById: null } as any });
   // a PDF already kept is removed first (the button "remover"), so nothing is lost by a click
   if (existing && existing.filePath) throw new AppError("ERR_BILLET_HAS_PDF", 409);
   const fields = { checkStatus: "sem_boleto", noBilletReason: reason, checkReason: reason === "outro" ? `sem boleto: ${note}` : `sem boleto: ${NO_BILLET_LABEL[reason]}`, confirmedBy: userId, confirmedAt: new Date() };
@@ -281,19 +299,25 @@ export const attachStudentPdf = async (cycle: BilletCycle, student: Student, fil
   else if (reading.rgm && reading.rgm !== normRgm(student.rgm)) check = { status: "bloqueado", reason: "o RGM do PDF é de outro aluno" };
   else check = checkBillet({ reading, cycleMonth: cycle.month, cyclePoloId: cycle.poloId, duplicate: false, owner: reading.rgm ? mine : null });
   if (!reading.rgm && check.status === "conferir") check = { status: "conferir", reason: "PDF anexado à mão sem RGM legível: confira" };
-  const existing = await Billet.findOne({ where: { cycleId: cycle.id, studentId: student.id, kind: "mensal" } });
+  const existing = await Billet.findOne({ where: { cycleId: cycle.id, studentId: student.id, kind: "mensal", supersededById: null } as any });
   // a blocked PDF belongs to nobody (it never reaches a batch); the row of the student, if any, stays as it was
   const studentId = check.status === "bloqueado" ? null : student.id;
   const fields = { pdfRgm: reading.rgm, pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate, fileSha256: hash, checkStatus: check.status, checkReason: check.reason, noBilletReason: null, confirmedBy: null, confirmedAt: null };
   let row: Billet;
-  if (existing && studentId) {
-    removePdf(existing.filePath);
-    // G-02: the row of a student whose PDF was erased gets a new one only as a reopening (the administrator; recorded)
-    row = await existing.update({ ...fields, ...reopenOf(existing, userId) } as any);
+  let oldFile: string | null = null;
+  if (studentId) {
+    // G-02: the row of a student whose PDF was erased gets a new one only as a reopening (the administrator; recorded). ESP-024 4b: an approved
+    // or sent slip gets a 2nd copy instead of losing its PDF
+    if (existing?.purgedAt) logger.info(`billet ${existing.id}: reaberto por novo PDF (usuário ${userId})`);
+    const placed = await placePdf({ cycle, studentId, kind: "mensal", fields, hash, userId, reopen: true });
+    if (placed.outcome === "repeated") throw new AppError("ERR_BILLET_REPEATED", 409);
+    row = placed.billet;
+    oldFile = placed.oldFilePath;
   } else {
     row = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind: "mensal", createdBy: userId, ...fields } as any);
   }
   const rel = relPathOf(cycle.poloId, cycle.month, row.id);
+  if (oldFile && oldFile !== rel) removePdf(oldFile);
   writePdf(rel, file.bytes);
   await row.update({ filePath: rel, pdfSavedAt: new Date() } as any);
   await (await import("./Batch")).billetsChanged([row.id], userId, "PDF anexado à mão");
@@ -345,11 +369,14 @@ export const cycleView = async (cycle: BilletCycle) => {
   const rowOf = (b: Billet) => {
     const state = stateView(b, stateCtx);
     return { id: b.id, studentId: b.studentId, kind: b.kind, check: b.checkStatus, reason: b.checkReason, rgm: b.pdfRgm, amountCents: b.pdfAmountCents, dueDate: b.pdfDueDate, hasPdf: !!b.filePath && !b.purgedAt, purgedAt: b.purgedAt, noBilletReason: b.noBilletReason || null, confirmed: !!b.confirmedAt, charged: !!b.chargedAt,
-      situation: state.situation, payStatus: state.payStatus, paidAt: state.paidAt, paidSource: state.paidSource, onHold: state.onHold, canceledAt: state.canceledAt, effectiveDueDate: state.effectiveDueDate };
+      situation: state.situation, payStatus: state.payStatus, paidAt: state.paidAt, paidSource: state.paidSource, onHold: state.onHold, canceledAt: state.canceledAt, effectiveDueDate: state.effectiveDueDate,
+      // ESP-024 4b: a slip replaced by a 2nd copy stays on the list as history, pointing to the one that replaced it
+      supersededById: b.supersededById || null, replacesBilletId: b.replacesBilletId || null };
   };
-  const count = (st: string) => billets.filter(b => b.kind === "mensal" && b.checkStatus === st).length;
+  const current = billets.filter(b => !b.supersededById);
+  const count = (st: string) => current.filter(b => b.kind === "mensal" && b.checkStatus === st).length;
   const activeList = list.filter(s => s.active);
-  const total = billets.filter(b => b.checkStatus === "ok").reduce((n, b) => n + (b.pdfAmountCents || 0), 0);
+  const total = current.filter(b => b.checkStatus === "ok").reduce((n, b) => n + (b.pdfAmountCents || 0), 0);
   return {
     cycle: { id: cycle.id, month: cycle.month, poloId: cycle.poloId, status: cycle.status, statusImportedAt: cycle.statusImportedAt, selected: !!cycle.selected, selectedAt: cycle.selectedAt || null, term: termOfCycle(cycle) },
     counts: {
@@ -358,7 +385,7 @@ export const cycleView = async (cycle: BilletCycle) => {
       semBoletoMarcado: count("sem_boleto"),
       semContato: activeList.filter(s => !s.hasWhatsapp && !s.hasEmail).length,
       semSituacao: list.filter(s => s.active === null).length,
-      cobrancas: billets.filter(b => b.kind === "cobranca").length,
+      cobrancas: current.filter(b => b.kind === "cobranca").length,
       totalCents: total,
       payment: paymentCounts(billets.filter(countable).map(b => countedOf(b, stateCtx)))
     },

@@ -1151,6 +1151,91 @@ let backend;
       assert((await http.post(`/billets/batches/${id}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
     });
 
+    console.log("\nESP-024 4b: nova 2ª via, repetido, um só vigente e o lote segunda_via");
+    await test("2ª via: repetido; 2 importações ao mesmo tempo → 1 vigente e 1 substituído; índice único; pedido de nova 2ª via; lote segunda_via no ciclo aberto, aprovado por outra pessoa; texto muda → rascunho (28 a 34)", async () => {
+      const donoId = Number(psql(DB, `SELECT id FROM "Users" WHERE email = 'dono@x.com'`));
+      const current = () => psql(DB, `SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "cycleId" = (SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}) AND "supersededById" IS NULL`);
+      const all = () => Number(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal'`));
+      const A = Number(current());
+      assert(A > 0 && !current().includes(","), `the slip of S1: ${current()}`);
+      const sentBefore = psql(DB, `SELECT (SELECT COUNT(*) FROM "Messages") || '|' || (SELECT COUNT(*) FROM "BilletSends")`);
+      // the slip of S1 was approved and sent: a batch "concluido" saw its PDF
+      psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${A}`);
+      psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${A}`);
+      // 28: the same PDF again → "repetido", nothing new
+      const same = fs.readFileSync(path.join(BILLETS_DIR, psql(DB, `SELECT "filePath" FROM "Billets" WHERE id = ${A}`)));
+      const due = psql(DB, `SELECT to_char("pdfDueDate", 'DD/MM/YYYY') FROM "Billets" WHERE id = ${A}`);
+      const n0 = all();
+      let r = await upload(`${cycleA}/pdfs`, [["s1-de-novo.pdf", same]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && /repetido/.test(r.data.refused[0]?.reason || ""), `the same PDF: ${show(r)}`);
+      assert(all() === n0 && current() === String(A), `the same PDF made a slip: ${all()} ${current()}`);
+      // 29: two different PDFs of the same student, kind and due date at the same moment: no error, one current slip and the old one replaced
+      const [r1, r2] = await Promise.all([
+        upload(`${cycleA}/pdfs`, [["s1-2via-a.pdf", slip("10010001", "219,00", due, ["segunda via a"])]], admin),
+        upload(`${cycleA}/pdfs`, [["s1-2via-b.pdf", slip("10010001", "229,00", due, ["segunda via b"])]], admin)
+      ]);
+      assert(r1.status === 200 && r2.status === 200 && r1.data.accepted === 1 && r2.data.accepted === 1, `two imports: ${show(r1)} ${show(r2)}`);
+      const B = Number(current());
+      assert(B && B !== A && !current().includes(","), `current after the race: ${current()}`);
+      assert(psql(DB, `SELECT "supersededById" FROM "Billets" WHERE id = ${A}`) === String(B) && psql(DB, `SELECT "replacesBilletId" FROM "Billets" WHERE id = ${B}`) === String(A), "the 2nd copy is not linked");
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "supersededById" IS NOT NULL`)) === 1 && all() === n0 + 1, `replaced slips: ${all()}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${A} AND field = 'supersededById' AND "toValue" = '${B}'`) === "1", "the replacement is not in the trail");
+      // the database keeps one current slip per student, kind and due date
+      let dup = "";
+      try { psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "pdfDueDate", "checkStatus", "createdAt", "updatedAt") SELECT "cycleId", "poloId", "studentId", kind, "pdfDueDate", 'ok', NOW(), NOW() FROM "Billets" WHERE id = ${B}`); } catch (e) { dup = String(e.message); }
+      assert(/billets_current_unique/.test(dup), `a second current slip was accepted: ${dup.slice(0, 200)}`);
+      // 30: the replaced slip is never valid
+      r = await http.get(`/billets/items/${A}/validity`, as(admin));
+      assert(r.status === 200 && r.data.valid === false && r.data.reasons.includes("substituido"), `validity of the replaced slip: ${show(r)}`);
+      // the relation shows the current slip, and the old one as history
+      const rel = (await http.get(cycleA, as(admin))).data;
+      assert(rel.students.find(s => s.id === S1).billet.id === B && rel.billets.find(b => b.id === A).supersededById === B, "the relation does not show the 2nd copy");
+      // 34: "Pedir nova 2ª via": one request, nothing to the student; consultant and tutor 403
+      r = await http.post(`/billets/items/${B}/refresh-request`, { reason: "Aluno pediu boleto novo" }, as(coord.token));
+      assert(r.status === 200 && r.data.changed === true && r.data.request.status === "pedido", `request: ${show(r)}`);
+      const again = await http.post(`/billets/items/${B}/refresh-request`, {}, as(admin));
+      assert(again.status === 200 && again.data.changed === false && again.data.request.id === r.data.request.id, `second request: ${show(again)}`);
+      for (const t of [consultor.token, tutorQa.token]) assert((await http.post(`/billets/items/${B}/refresh-request`, {}, as(t))).status === 403, "a consultant or a tutor asked");
+      assert((await http.post(`/billets/items/${B}/refresh-request`, { reason: "CPF 123.456.789-09" }, as(admin))).status === 400, "a CPF in the reason was accepted");
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletRefreshRequests" WHERE "billetId" = ${B}`) === "1", "more than one request");
+      assert(psql(DB, `SELECT (SELECT COUNT(*) FROM "Messages") || '|' || (SELECT COUNT(*) FROM "BilletSends")`) === sentBefore, "something was sent to the student");
+      // 32: the month of the slip is closed → the batch of the 2nd copies needs the open cycle ("abra o ciclo do mês")
+      psql(DB, `UPDATE "BilletCycles" SET status = 'fechado' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+      try {
+        r = await http.post(`${cycleA}/batches`, { kind: "segunda_via" }, as(admin));
+        assert(r.status === 409 && r.data.error === "ERR_BILLET_SECOND_COPY_CYCLE", `closed cycle: ${show(r)}`);
+        psql(DB, `INSERT INTO "BilletCycles" (month, "poloId", status, selected, "selectedAt", term, "createdAt", "updatedAt") VALUES ('2027-04', ${poloA}, 'aberto', true, NOW(), '2027/1', NOW(), NOW())`);
+        r = await http.post(`/billets/cycles/2027-04/${poloA}/batches`, { kind: "segunda_via" }, as(admin));
+        assert(r.status === 201, `batch of the 2nd copies: ${show(r)}`);
+        const sv = r.data.id;
+        const items = psql(DB, `SELECT string_agg("billetId"::text, ',') FROM "BilletBatchItems" WHERE "batchId" = ${sv}`).split(",").map(Number);
+        assert(items.includes(B) && !items.includes(A), `items: ${items}`);
+        // 31: without the approval the 2nd copy is not valid; the approver approves the N with one decision; who made the batch does not
+        assert((await http.get(`/billets/items/${B}/validity`, as(admin))).data.reasons.includes("fora_de_lote_aprovado"), "valid before the approval");
+        assert((await http.post(`/billets/batches/${sv}/submit`, {}, as(admin))).status === 200, "submit");
+        psql(DB, `UPDATE "BilletBatches" SET "createdBy" = ${donoId} WHERE id = ${sv}`);
+        r = await http.post(`/billets/batches/${sv}/decision`, { approve: true }, as(dono));
+        assert(r.status === 403 && r.data.error === "ERR_BILLET_SELF_APPROVAL", `the maker approved: ${show(r)}`);
+        psql(DB, `UPDATE "BilletBatches" SET "createdBy" = (SELECT id FROM "Users" WHERE email = 'admin@whaticket.com') WHERE id = ${sv}`);
+        r = await http.post(`/billets/batches/${sv}/decision`, { approve: true }, as(dono));
+        assert(r.status === 200 && r.data.status === "aprovado", `approve: ${show(r)}`);
+        const v = (await http.get(`/billets/items/${B}/validity`, as(admin))).data;
+        assert(!v.reasons.includes("fora_de_lote_aprovado") && !v.reasons.includes("aguardando_aprovador"), `after the approval: ${JSON.stringify(v)}`);
+        // it sends nothing by itself
+        await new Promise(res => setTimeout(res, 2500));
+        assert(psql(DB, `SELECT status FROM "BilletBatches" WHERE id = ${sv}`) === "aprovado" && psql(DB, `SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${sv}`) === "0", "the batch of the 2nd copies started a queue");
+        // 33: the text of the single send is part of what was approved
+        psql(DB, `INSERT INTO "Settings" (key, value, "createdAt", "updatedAt") VALUES ('billet_single_text', 'Texto de teste do envio avulso', NOW(), NOW())`);
+        r = await http.get(`/billets/batches/${sv}`, as(admin));
+        assert(r.data.status === "rascunho", `the text changed and the approval stayed: ${r.data.status}`);
+        assert(psql(DB, `SELECT COUNT(*) FROM "BilletBatchItems" WHERE "batchId" = ${sv} AND "approvedSha256" IS NOT NULL`) === "0", "the approved SHA stayed");
+        psql(DB, `DELETE FROM "Settings" WHERE key = 'billet_single_text'`);
+        assert((await http.post(`/billets/batches/${sv}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
+      } finally {
+        psql(DB, `UPDATE "BilletCycles" SET status = 'aberto' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+      }
+    });
+
     await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
       assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
       assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");

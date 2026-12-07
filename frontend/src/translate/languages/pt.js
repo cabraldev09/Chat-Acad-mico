@@ -967,6 +967,8 @@ const messages = {
         ERR_BILLET_CANCELED: "O boleto está cancelado.",
         ERR_BILLET_ALREADY_PAID: "O boleto já tem a baixa registrada. Desfaça a baixa antes, com um motivo.",
         ERR_BILLET_NOT_VALID: "O boleto não pode ser enviado agora. Veja o motivo na situação do boleto.",
+        ERR_BILLET_SECOND_COPY_CYCLE: "Abra o ciclo do mês do polo para montar o lote da 2ª via.",
+        ERR_BILLET_REPEATED: "Este PDF já está no boleto deste aluno (repetido).",
         ERR_BILLET_RETENTION_DAYS: "O prazo para apagar o PDF do boleto deve ficar entre 1 e 60 dias depois do vencimento.",
         ERR_BILLET_APPROVER_ACCOUNT: "Só um aprovador dos boletos pode alterar a conta de outro aprovador.",
         ERR_BILLET_APPROVER_MAIL: "Enquanto houver aprovadores dos boletos, só um aprovador altera o e-mail do sistema.",
