@@ -240,13 +240,13 @@ const MyPerformance = () => {
           {/* Saúde da carteira: the open leads by the days since the last contact, and the conversations forgotten */}
           {leads.health && leads.health.total > 0 && (
             <div aria-label="Saúde da carteira" style={{ display: "grid", gap: 6 }}>
-              <div style={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", background: "var(--surface-2, #eef2f7)" }} aria-hidden="true">
-                {[["emDia", "#16a34a"], ["esfriando", "#d97706"], ["parados", "#dc2626"]].map(([k, c]) => leads.health[k] > 0 && <span key={k} style={{ width: `${(leads.health[k] / leads.health.total) * 100}%`, background: c }} />)}
+              <div style={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", background: "var(--surface-2)" }} aria-hidden="true">
+                {[["emDia", "var(--c-won)"], ["esfriando", "var(--c-warn)"], ["parados", "var(--c-lost)"]].map(([k, c]) => leads.health[k] > 0 && <span key={k} style={{ width: `${(leads.health[k] / leads.health.total) * 100}%`, background: c }} />)}
               </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-2, #64748b)", display: "flex", gap: 12, flexWrap: "wrap" }}>
-                <span><b style={{ color: "#16a34a" }}>{num(leads.health.emDia)}</b> em dia (até 3 dias)</span>
-                <span><b style={{ color: "#d97706" }}>{num(leads.health.esfriando)}</b> esfriando (3 a 14 dias)</span>
-                <span><b style={{ color: "#dc2626" }}>{num(leads.health.parados)}</b> parados (mais de 14 dias)</span>
+              <div style={{ fontSize: 12.5, color: "var(--text-2)", display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <span><b style={{ color: "var(--c-won)" }}>{num(leads.health.emDia)}</b> em dia (até 3 dias)</span>
+                <span><b style={{ color: "var(--c-warn)" }}>{num(leads.health.esfriando)}</b> esfriando (3 a 14 dias)</span>
+                <span><b style={{ color: "var(--c-lost)" }}>{num(leads.health.parados)}</b> parados (mais de 14 dias)</span>
                 {Number(data.metrics.forgottenReply || 0) > 0 && <span><b>{num(data.metrics.forgottenReply)}</b> {Number(data.metrics.forgottenReply) === 1 ? "conversa esquecida" : "conversas esquecidas"}</span>}
               </div>
             </div>
