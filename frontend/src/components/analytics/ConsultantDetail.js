@@ -76,6 +76,8 @@ const Work = ({ m, process, coaching }) => {
     <Block title="Como trabalha" sub="Velocidade, retorno, propostas e o processo de venda seguido nas conversas.">
       <div className="cd-facts">
         <Fact label="1ª resposta" value={mins(m.firstContactMinutes)} hint="Média em horário comercial" />
+        <Fact label="Tempo de resposta" value={mins(m.replyMinutes)} hint="Cada vez que o cliente escreveu, em horário comercial" />
+        <Fact label="Taxa de resposta" value={m.answeredRate === null || m.answeredRate === undefined ? "—" : `${String(m.answeredRate).replace(".", ",")}%`} hint="Respondidas em até 24 h" />
         <Fact label="Resposta ao lead" value={mins(process && process.replyMedianMin)} hint={process && process.replyWithinSlaPct !== null && process.replyWithinSlaPct !== undefined ? `${pct(process.replyWithinSlaPct)} no prazo` : "Mediana"} />
         <Fact label="Retorno ao lead" value={followUp && followUp.n ? pct(followUp.pct) : "—"} hint={followUp && followUp.n ? `nas ${num(followUp.n)} conversas avaliadas` : `${num(m.followUpsDue)} para hoje`} />
         <Fact label="Propostas enviadas" value={num(m.proposalsSent)} hint={`${num(m.proposalsViewed)} abertas pelo lead`} />

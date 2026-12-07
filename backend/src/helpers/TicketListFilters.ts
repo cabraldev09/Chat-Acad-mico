@@ -8,6 +8,8 @@ import { dayBounds } from "./AppTime";
 export const FILTER_CHANNELS = ["whatsapp", "whatsapp_cloud", "instagram", "messenger", "telegram", "webchat"] as const;
 export const WINDOWS = ["open", "closed"] as const;
 export const ORDERS = ["recent", "oldest", "waiting"] as const;
+// the shortcuts by situation (C2): with the AI agent, whose last message failed to go, with a message scheduled and not sent yet
+export const QUICK = ["ia", "erro", "agendadas"] as const;
 // the channels where the 24 h window exists (services/OutboundServices/Policy.inMessagingWindow): on the others a free message can always go
 export const WINDOW_CHANNELS = ["whatsapp_cloud", "instagram", "messenger"] as const;
 
@@ -17,6 +19,7 @@ export interface ListFilters {
   lastFrom?: string;
   lastTo?: string;
   order?: "oldest" | "waiting";
+  quick?: (typeof QUICK)[number];
 }
 
 // the only values that go into the SQL: constants of the closed lists above (never text typed by somebody) and dates made by us
@@ -40,22 +43,35 @@ export const parseListFilters = (q: any): ListFilters => {
   if (lastTo) out.lastTo = lastTo;
   const order = oneOf(ORDERS, input.order);
   if (order && order !== "recent") out.order = order;
+  const quick = oneOf(QUICK, input.quick);
+  if (quick) out.quick = quick;
   return out;
 };
 
 // when the conversation was last spoken in (a conversation with no message yet counts by its last change)
 const LAST = 'COALESCE("Ticket"."lastMessageAt", "Ticket"."updatedAt")';
 
+const channelSql = (list: string): string => `EXISTS (SELECT 1 FROM "Whatsapps" fw WHERE fw."id" = "Ticket"."whatsappId" AND COALESCE(fw."channel", 'whatsapp') ${list})`;
+
+// "erro" reads the message itself: the failure Meta reports later changes the message and not the copy of its state on the conversation.
+// "agendadas": a schedule of this conversation, or of the contact when it names no conversation, still waiting to go.
+export const QUICK_SQL: Record<(typeof QUICK)[number], string> = {
+  ia: '"Ticket"."aiActive" IS TRUE',
+  erro: 'EXISTS (SELECT 1 FROM "Messages" em WHERE em."id" = "Ticket"."lastMessageId" AND em."ticketId" = "Ticket"."id" AND em."fromMe" = true AND em."ack" = -1)',
+  agendadas: 'EXISTS (SELECT 1 FROM "Schedules" sc WHERE sc."status" = \'pending\' AND (sc."ticketId" = "Ticket"."id" OR (sc."ticketId" IS NULL AND sc."contactId" = "Ticket"."contactId")))'
+};
+export const CHANNEL_SQL: Record<string, string> = Object.fromEntries(FILTER_CHANNELS.map(c => [c, channelSql(`= ${lit(c)}`)]));
+
 // the extra conditions, each one an SQL fragment over "Ticket"
 export const filterConditions = (f: ListFilters, now: Date = new Date()): any[] => {
   const out: any[] = [];
-  const channelOf = (list: string) => `EXISTS (SELECT 1 FROM "Whatsapps" fw WHERE fw."id" = "Ticket"."whatsappId" AND COALESCE(fw."channel", 'whatsapp') ${list})`;
-  if (f.channel && (FILTER_CHANNELS as readonly string[]).includes(f.channel)) out.push(literal(channelOf(`= ${lit(f.channel)}`)));
+  if (f.channel && (FILTER_CHANNELS as readonly string[]).includes(f.channel)) out.push(literal(CHANNEL_SQL[f.channel]));
+  if (f.quick && QUICK_SQL[f.quick]) out.push(literal(QUICK_SQL[f.quick]));
   if (f.window) {
     // the same rule as the send (LastInbound): any conversation of the contact on this number, a message of the person not deleted, less than 24 h ago
     const since = at(new Date(now.getTime() - 24 * 3600000));
     const inbound = `EXISTS (SELECT 1 FROM "Messages" wm JOIN "Tickets" wt ON wt."id" = wm."ticketId" WHERE wt."contactId" = "Ticket"."contactId" AND wt."whatsappId" = "Ticket"."whatsappId" AND wm."fromMe" = false AND wm."isDeleted" = false AND wm."createdAt" > ${since})`;
-    out.push(literal(`(${channelOf(`IN (${WINDOW_CHANNELS.map(lit).join(", ")})`)} AND ${f.window === "open" ? inbound : `NOT ${inbound}`})`));
+    out.push(literal(`(${channelSql(`IN (${WINDOW_CHANNELS.map(lit).join(", ")})`)} AND ${f.window === "open" ? inbound : `NOT ${inbound}`})`));
   }
   if (f.lastFrom) out.push(literal(`${LAST} >= ${at(dayBounds(f.lastFrom).start)}`));
   if (f.lastTo) out.push(literal(`${LAST} <= ${at(dayBounds(f.lastTo).end)}`));

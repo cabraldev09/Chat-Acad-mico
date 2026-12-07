@@ -78,7 +78,6 @@ Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desli
 - **Paridade (07/12):** busca pelo nome na lista; no detalhe do canal oficial, número conectado, ID do número e ID da conta (só leitura); no cadastro por QR, as vagas livres (`WHATSAPP_MAX_QR`) antes de criar e, em "Opções avançadas", os intervalos fixos de envio (só leitura). Pausar um canal e link público do chat do site ainda não existem.
 - Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
 
-
 ## Caixa de atendimento: filtros (T04, C1, chave `ui_v2_caixa`)
 Só a **lista**; a conversa aberta é a de sempre (decisão do dono). Roteiro: `Shared/analise/especificacoes/telas/T04-atendimento.md` e `PARIDADE_atendimento.md`.
 Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o painel ganha:
@@ -86,6 +85,7 @@ Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o pai
 - **No servidor** (`backend/src/helpers/TicketListFilters.ts`): `GET /tickets` e `GET /tickets/counts` aceitam `channel`, `window24` (`open`/`closed`), `lastFrom`, `lastTo` (AAAA-MM-DD, no fuso da empresa) e `order` (`oldest`/`waiting`). Os filtros são condições **a mais** por cima do que a pessoa já vê: só estreitam a lista, nunca alcançam conversa de fora do escopo. Valor fora das listas é ignorado. A janela usa a mesma regra do envio (última mensagem da pessoa, no mesmo número, há menos de 24 h). As contagens das abas seguem os mesmos filtros.
 - **Ao vivo:** com filtro ligado, uma mensagem nova não acrescenta sozinha uma conversa à lista (a tela não sabe se ela passa no filtro): atualiza as que já estão e pergunta de novo ao servidor, uma vez por rajada.
 - Chave desligada: painel e pedidos iguais aos de sempre.
+- **Atalhos e canais (C2):** "Com IA", "Com erro" (a última mensagem enviada falhou) e "Agendadas" (mensagem agendada ainda não enviada) filtram "Todas", com o número de cada um; a contagem por canal é um filtro de um toque. O servidor só calcula quando a caixa nova pede (`atalhos`), com o mesmo escopo de cada pessoa.
 
 ## Configurações: moldura nova (T06b, chave `ui_v2_config`)
 Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Muda só a moldura: o conteúdo de cada página, os nomes, a ordem dos grupos, os endereços (`?secao=`) e quem vê o quê são os de sempre.
@@ -96,13 +96,15 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - Celular: a lista é a primeira tela; a página abre inteira com Voltar.
 - Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
 
-## Boletos limpos (T17, chave `ui_v2_boletos`, PR 1 de 4)
+## Boletos limpos (T17, chave `ui_v2_boletos`, PRs 1 a 4)
 Roteiro: `Shared/analise/especificacoes/telas/T17-boletos-clean.md`. Só tela; o servidor continua decidindo o que cada pessoa vê.
 - **Uma linha no alto:** mês, polo (com "Todos"), busca por nome ou RGM, filtros de situação com contagem (Pago, A vencer, Vencido, Fora do envio; "Pago (informado)" e "Em análise" aparecem quando há) e "?".
 - **Resumo curto** no lugar dos cartões; em "Todos", uma tabela por polo (nome inteiro, pagos, motivo de estar fora) e o aviso quando algum polo ainda não tem dado de pagamento. Com mais de um polo a tela abre em "Todos". O motivo (sem código SIAA, fora do envio) aparece na tela do polo.
 - **Lista:** uma linha por aluno com nome, RGM, curso, vencimento, valor, envio, canal, a situação em texto e **uma** ação (Dar baixa, Conferir PDF, Ver pendência ou Abrir PDF); "Mais opções" traz o resto. Ordena por nome, situação, vencimento ou valor. O CSV leva exatamente as linhas da tela, na mesma ordem.
-- As abas de sempre (Importar, Conferir PDFs, Lotes, Pendências, Polos e números, Janelas) continuam; o painel lateral, o "Preparar envio" e os estados vazios são os PRs 2 a 4.
-- Perfis como antes: tutor vê só a tela dele (sem situação, valor ou vencimento), consultor não vê boletos, secretaria só a situação (sem valor nem vencimento em "Todos", na lista, na ordenação e no CSV, e sem valores na faixa e nos cartões da tela de sempre), coordenação só os polos dela.
+- **Painel do aluno (PR 2):** clicar no nome ou em "Mais opções" abre um painel à direita (no celular, tela cheia) com o boleto, a baixa, o PDF, os ajustes, o opt-in, o envio e, só para o administrador, o histórico das mudanças do boleto. Fecha com Esc.
+- **Sem abas (PR 3):** "Preparar envio" ("Envio do mês" para quem não é administrador) abre os passos Importar, Conferir PDFs e Lotes, cada um com o que falta; "Pendências" é um aviso no alto que filtra a lista, mostra o motivo por aluno e os RGMs sem PDF; o menu "Ajustes" leva a Polos e números (administrador) e Janelas do SIAA, também a partir de "Todos". Cada perfil alcança o mesmo que alcançava nas abas.
+- **Estados vazios e "?" (PR 4):** o motivo de o polo estar fora aparece mesmo sem nada importado, com "Preencher o código" (administrador do sistema) ou "Polos e números" (administrador); "Nada importado" tem "Importar" para o administrador e "peça à administração" para os demais. Os parágrafos de Importar, Polos e números e Janelas ficam no "?" de cada área; na tela, só a linha que evita erro.
+- Perfis como antes: tutor vê só a tela dele (sem situação, valor ou vencimento), consultor não vê boletos, secretaria só a situação (sem valor nem vencimento em "Todos", na lista, na ordenação, no CSV e na aba Lotes, que para ela também não mostra a amostra da mensagem; sem valores na faixa e nos cartões da tela de sempre), coordenação só os polos dela.
 
 ## Painel (T03, chave `ui_v2_dashboard`)
 Roteiro `Shared/analise/especificacoes/telas/T03-dashboard.md`. Rota nova `/painel` e item **Painel** no alto de Análises (nos dois menus), só com a chave
@@ -117,6 +119,9 @@ ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatistica
   administrador, com números agregados (sem nome de contato) e registro no log.
 - **Testes:** `frontend/src/__tests__/painel.test.js`, `backend/tests/channels/painel-scope.test.ts` e o caso "painel (T03)" de `analytics-e2e.js`
   (números contra o banco, mapa de calor, polo, perfis e planilha).
+
+## Planos e uso (T12, chave `ui_v2_config`)
+Com a chave, a página **Plano e uso** das Configurações mostra uma barra para usuários, polos, números por QR Code, números oficiais e respostas de IA no mês, com o aviso de perto do limite (80%) e limite atingido, o gasto de IA em dólar e as áreas do plano. **Só o administrador**, como a página de sempre: os números são da instalação inteira e a coordenação é de um polo (`GET /company/plan-usage` responde 403 aos demais). A instalação sem `PLANO` nem limites (a do dono) aparece como **Rede, sem limite**. Os limites e como trocá-los: `docs/PLANOS.md`.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).

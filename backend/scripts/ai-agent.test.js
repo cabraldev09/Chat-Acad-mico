@@ -248,7 +248,7 @@ function followUpHarness() {
       if (state.afterClaim) state.afterClaim();
       return [1];
     } },
-    '../../models/Lead': { findOne: async () => state.lead },
+    '../../models/Lead': { findAll: async () => state.lead ? [{ id: 1, wonAt: null, lostAt: null, ...state.lead }] : [], findOne: async () => state.lead },
     '../../models/ChatFlowRun': { count: async () => state.flow ? 1 : 0 },
     '../../models/Message': { findOne: async opts => opts.where.fromMe === false ? inbound : state.latest },
     '../TicketServices/ShowTicketService': async () => ticket,
