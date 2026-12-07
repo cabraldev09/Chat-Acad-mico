@@ -8,6 +8,7 @@ export const SCREEN_INFO = {
   conexoes: { name: "Conexões", text: "Catálogo de canais e a conexão por QR Code na mesma janela." },
   dashboard: { name: "Painel", text: "Os números do atendimento num painel." },
   automacoes: { name: "Automações", text: "Lista dos fluxos por grupo, com liga e desliga na linha, exportar e importar." },
+  boletos: { name: "Boletos", text: "Mês, polo, busca e situação numa linha, resumo curto e a lista de alunos com uma ação por linha." },
   config: { name: "Configurações", text: "Lista fixa à esquerda, com busca e grupos que abrem e fecham." },
 };
 

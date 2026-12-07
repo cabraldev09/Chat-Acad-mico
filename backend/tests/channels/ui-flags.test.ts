@@ -5,8 +5,8 @@ import { CREATABLE } from "../../src/services/SettingServices/UpdateSettingServi
 
 // Chaves das telas novas (ESP-025): dados fictícios.
 describe("chaves das telas novas (ui_v2)", () => {
-  it("são sete e podem ser criadas na primeira gravação", () => {
-    expect([...UI_FLAG_KEYS]).toEqual(["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config"]);
+  it("são oito e podem ser criadas na primeira gravação", () => {
+    expect([...UI_FLAG_KEYS]).toEqual(["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos"]);
     for (const k of UI_FLAG_KEYS) { expect(isUiFlagKey(k)).toBe(true); expect(CREATABLE).toContain(k); }
     expect(isUiFlagKey("ui_v2_inexistente")).toBe(false);
     expect(isUiFlagKey("company_name")).toBe(false);
@@ -19,11 +19,11 @@ describe("chaves das telas novas (ui_v2)", () => {
   });
 
   it("sem linha, ou com valor estranho, a chave está desligada; devolve só os booleanos", () => {
-    expect(uiFlagsFrom([])).toEqual({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false });
-    expect(uiFlagsFrom([{ key: "ui_v2_menu", value: "true" }, { key: "ui_v2_caixa", value: "false" }, { key: "ui_v2_conexoes", value: "true" }])).toEqual({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: true, automacoes: false, config: false });
+    expect(uiFlagsFrom([])).toEqual({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false });
+    expect(uiFlagsFrom([{ key: "ui_v2_menu", value: "true" }, { key: "ui_v2_caixa", value: "false" }, { key: "ui_v2_conexoes", value: "true" }])).toEqual({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: true, automacoes: false, config: false, boletos: false });
     expect(uiFlagsFrom([{ key: "ui_v2_caixa", value: "talvez" }]).caixa).toBe(false);
-    expect(uiFlagsFrom([{ key: "ui_v2", value: "true" }, { key: "company_name", value: "Nome" }, { key: "mail_pass", value: "segredo" }])).toEqual({ all: true, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false });
-    expect(Object.keys(uiFlagsFrom([{ key: "mail_pass", value: "segredo" }]))).toEqual(["all", "menu", "boasvindas", "caixa", "conexoes", "automacoes", "config"]);
+    expect(uiFlagsFrom([{ key: "ui_v2", value: "true" }, { key: "company_name", value: "Nome" }, { key: "mail_pass", value: "segredo" }])).toEqual({ all: true, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false });
+    expect(Object.keys(uiFlagsFrom([{ key: "mail_pass", value: "segredo" }]))).toEqual(["all", "menu", "boasvindas", "caixa", "conexoes", "automacoes", "config", "boletos"]);
     expect(uiFlagsFrom([{ key: "ui_v2_automacoes", value: "true" }]).automacoes).toBe(true);
     expect(uiFlagsFrom([{ key: "ui_v2", value: null }]).all).toBe(false);
   });
