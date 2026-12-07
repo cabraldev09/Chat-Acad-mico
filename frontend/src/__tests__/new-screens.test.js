@@ -16,7 +16,7 @@ import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
 import { CompanyContext } from "../context/Company/CompanyContext";
 import NewScreens from "../pages/SettingsHub/NewScreens";
-import { screensOf, settingKeyOf } from "../pages/SettingsHub/uiScreens";
+import { infoOf, screensOf, settingKeyOf } from "../pages/SettingsHub/uiScreens";
 import SettingsHub from "../pages/SettingsHub";
 import useUiV2, { PREVIEW_KEY, previewWith, resolveUiV2 } from "../hooks/useUiV2";
 
@@ -43,6 +43,13 @@ describe("lista e chaves", () => {
     expect(screensOf(null)).toEqual([]);
     expect(settingKeyOf("all")).toBe("ui_v2");
     expect(settingKeyOf("menu")).toBe("ui_v2_menu");
+  });
+
+  it("agentes tem nome e frase próprios e a caixa descreve os filtros que já chegaram", () => {
+    expect(infoOf("agentes").name).toBe("Agentes de IA");
+    expect(infoOf("agentes").text).toMatch(/Duplicar/);
+    expect(infoOf("caixa").text).not.toMatch(/próxima atualização/);
+    expect(infoOf("caixa").text).toMatch(/janela de 24 h/);
   });
   it("ver só para mim ACRESCENTA ao que a empresa ligou; tirar não desliga o que é da equipe", () => {
     const screens = ["all", "menu", "caixa"];
