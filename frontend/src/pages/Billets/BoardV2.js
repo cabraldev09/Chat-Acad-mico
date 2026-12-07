@@ -1,20 +1,20 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Button, IconButton, InputAdornment, MenuItem, Popover, TextField, makeStyles } from "@material-ui/core";
-import { ChevronDown, ChevronRight, Download, HelpCircle, MoreHorizontal, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, HelpCircle, MoreHorizontal, Search } from "lucide-react";
 
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import { ProgressBar, StatusBadge } from "./BilletParts";
 import { Details, useNarrow, useStudentStyles } from "./StudentsPanel";
-import { NO_PAYMENT_TEXT, pct, sumPolos } from "./billetStatus";
+import { CHANNEL_SHORT, NO_PAYMENT_TEXT, SEND_INFO, SORTS, pct, sortRows, sumPolos } from "./billetStatus";
 import { FILTERS, countsOf, mainAction, poloReason, poloRows, shownRows, stateText } from "./boardModel";
-import { brl, when } from "./format";
+import { brDate, brl, when } from "./format";
 
 // Boletos limpos (ESP-025, T17, atrás da chave ui_v2_boletos): uma linha no alto (mês, polo, busca, situação, ajuda), um resumo curto no lugar
 // dos cartões e a lista com uma ação por aluno. As funções de sempre continuam: nas abas e em "Mais opções" de cada linha.
 const PAGE = 50;
 const useStyles = makeStyles((theme) => ({
   top: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 },
-  month: { flex: "0 1 170px", minWidth: 140, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
+  month: { flex: "0 1 210px", minWidth: 200, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
   polo: { flex: "0 1 220px", minWidth: 160, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
   search: { flex: "1 1 200px", minWidth: 0, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
   chips: { display: "flex", flexWrap: "wrap", gap: 6, minWidth: 0 },
@@ -32,8 +32,11 @@ const useStyles = makeStyles((theme) => ({
   link: { border: 0, background: "transparent", padding: 0, minHeight: 32, font: "inherit", fontWeight: 600, color: "var(--text-1)", textAlign: "left", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 },
   row: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto auto", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderTop: "1px solid var(--line)", "&:first-child": { borderTop: 0 } },
   rowNarrow: { gridTemplateColumns: "minmax(0, 1fr) auto" },
-  name: { minWidth: 0, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  name: { minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" },
   action: { height: "var(--ctl-h)", whiteSpace: "nowrap" },
+  sub: { fontSize: "var(--fs-xs)", fontWeight: 400, color: "var(--text-2)", overflowWrap: "anywhere" },
+  tools: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 },
+  sort: { width: 170, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
   list: { minWidth: 0, overflow: "hidden" },
   foot: { display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" },
 }));
@@ -80,7 +83,7 @@ export const BoardTop = ({ month, onMonth, polos, poloId, onPolo, q, onQ, filter
 };
 
 // "Todos": uma tabela curta por polo; clicar escolhe o polo
-export const PolosBoard = ({ summary, failed, onRetry, onPolo }) => {
+export const PolosBoard = ({ summary, failed, onRetry, onPolo, noMoney = false }) => {
   const classes = useStyles();
   if (failed) return <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={onRetry} />;
   if (!summary) return <Skeleton height={160} style={{ borderRadius: 14 }} />;
@@ -90,8 +93,9 @@ export const PolosBoard = ({ summary, failed, onRetry, onPolo }) => {
     <>
       {all.known > 0 && (
         <div className={`ui-card ${classes.strip}`} data-testid="board-summary">
-          <div className={classes.stripTop}><strong>Todos os polos: {all.totals.paid} de {all.totals.total} pagos ({pct(all.totals.paid, all.totals.total)}%)</strong><span className={classes.muted}>{brl(all.totals.paidCents)} pagos de {brl(all.totals.totalCents)}</span></div>
+          <div className={classes.stripTop}><strong>Todos os polos: {all.totals.paid} de {all.totals.total} pagos ({pct(all.totals.paid, all.totals.total)}%)</strong>{!noMoney && <span className={classes.muted}>{brl(all.totals.paidCents)} pagos de {brl(all.totals.totalCents)}</span>}</div>
           <ProgressBar value={pct(all.totals.paid, all.totals.total)} label="Pagos em todos os polos" />
+          {all.partial && <div className={classes.muted}>Alguns polos ainda não têm dados de pagamento.</div>}
         </div>
       )}
       <div className={`ui-card ${classes.list}`} style={{ overflowX: "auto" }}>
@@ -145,7 +149,12 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
   const narrow = useNarrow(root);
   const [open, setOpen] = useState(null);
   const [shown, setShown] = useState(PAGE);
-  const visible = useMemo(() => filtered.slice(0, shown), [filtered, shown]);
+  const [sort, setSort] = useState("nome");
+  const [dir, setDir] = useState("asc");
+  // sem situação do servidor não se ordena por ela; a secretaria não ordena por valor nem por vencimento (a ordem contaria o que ela não vê)
+  const sorts = Object.entries(SORTS).filter(([k]) => (paymentReady || k !== "situacao") && (!noMoney || (k !== "valor" && k !== "vencimento")));
+  const ordered = useMemo(() => sortRows(filtered, sort, dir), [filtered, sort, dir]);
+  const visible = useMemo(() => ordered.slice(0, shown), [ordered, shown]);
   const wrap = (node) => <div ref={root} style={{ minWidth: 0, display: "grid", gap: 12 }}>{node}</div>;
 
   if (failed) return wrap(<ErrorState title="Não foi possível carregar a relação de alunos." onRetry={onRetry} />);
@@ -163,7 +172,15 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
     <div data-testid="students-panel" style={{ display: "grid", gap: 12, minWidth: 0 }}>
       <div className={classes.foot}>
         <span className={classes.muted}>{filtered.length} de {rows.length} aluno(s){importedAt ? ` · relação do SIAA de ${when(importedAt)}` : ""}</span>
-        <Button variant="outlined" className={classes.action} startIcon={<Download size={16} aria-hidden="true" />} onClick={() => onExport(filtered.map((r) => r.id))} disabled={!filtered.length}>Exportar CSV</Button>
+        <div className={classes.tools}>
+          <TextField select className={classes.sort} variant="outlined" size="small" label="Ordenar por" value={sort} onChange={(e) => { const v = e.target.value; setSort(v); }}>
+            {sorts.map(([k, label]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
+          </TextField>
+          <IconButton className={classes.help} aria-label={dir === "asc" ? "Ordem crescente: trocar para decrescente" : "Ordem decrescente: trocar para crescente"} onClick={() => setDir((d) => (d === "asc" ? "desc" : "asc"))}>
+            {dir === "asc" ? <ArrowUp size={18} aria-hidden="true" /> : <ArrowDown size={18} aria-hidden="true" />}
+          </IconButton>
+          <Button variant="outlined" className={classes.action} startIcon={<Download size={16} aria-hidden="true" />} onClick={() => onExport(ordered.map((r) => r.id))} disabled={!filtered.length}>Exportar CSV</Button>
+        </div>
       </div>
       {filtered.length === 0 ? (
         <EmptyState title="Nenhum aluno com esse filtro" text="" action={<Button size="small" onClick={onClear}>Limpar filtros</Button>} />
@@ -175,7 +192,16 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
             return (
               <div key={r.id} role="listitem">
                 <div className={`${classes.row} ${narrow ? classes.rowNarrow : ""}`}>
-                  <div className={classes.name} title={r.name}>{r.name}<div className={classes.muted}>RGM {r.rgm || "-"}</div></div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className={classes.name} title={r.name}>{r.name}</div>
+                    <div className={classes.sub}>{[`RGM ${r.rgm || "-"}`, r.course].filter(Boolean).join(" · ")}</div>
+                    <div className={classes.sub}>{[
+                      !noMoney && r.dueDate ? `Vence ${brDate(r.dueDate)}` : null,
+                      !noMoney && r.amountCents ? brl(r.amountCents) : null,
+                      `Envio: ${r.send ? SEND_INFO[r.send] || r.send : "-"}`,
+                      `Canal: ${r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "-"}`,
+                    ].filter(Boolean).join(" · ")}</div>
+                  </div>
                   {paymentReady ? <span style={narrow ? { gridColumn: "1" } : undefined}><StatusBadge state={r.state} label={stateText(r.state)} /></span> : <span />}
                   {kind ? <Button size="small" variant={kind === "baixa" ? "outlined" : "text"} color={kind === "baixa" ? "primary" : "default"} className={classes.action} disabled={busy && kind === "baixa"} aria-label={`${ACTION_TEXT[kind]}: ${r.name}`} onClick={() => run(kind, r)}>{ACTION_TEXT[kind]}</Button> : <span />}
                   <IconButton aria-label={`Mais opções de ${r.name}`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>{expanded ? <ChevronDown size={18} aria-hidden="true" /> : narrow ? <ChevronRight size={18} aria-hidden="true" /> : <MoreHorizontal size={18} aria-hidden="true" />}</IconButton>
@@ -183,7 +209,7 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
                 {expanded && (
                   <div style={{ borderTop: "1px solid var(--line)", background: "var(--surface-2)" }}>
                     {!noPdf && r.billet && r.billet.hasPdf && kind !== "pdf" && <div style={{ padding: "8px 16px 0" }}><Button size="small" variant="outlined" onClick={() => actions.openPdf(r.billet.id)} aria-label={`PDF de ${r.name}`}>Abrir PDF</Button></div>}
-                    <Details row={r} me={me} busy={busy} actions={actions} classes={details} noMoney={noMoney} />
+                    <Details row={r} me={me} busy={busy} actions={actions} classes={details} noMoney={noMoney} showAll />
                   </div>
                 )}
               </div>
