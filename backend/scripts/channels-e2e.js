@@ -10020,6 +10020,8 @@ const postMeta = (id, payload, secret, badSig) => {
       }
       const ticket = Number(sql(`INSERT INTO Tickets (status, contactId, isGroup, createdAt, updatedAt) VALUES ('closed', ${contactId}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
       sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('lgpd-msg-1', ${ticket}, ${contactId}, 'meu cpf é 52998224725', false, true, 'chat', 1, NOW(), NOW())`);
+      // O-4: the city, the state, the custom fields and the free texts of the funnel of the person
+      sql(`UPDATE Leads SET city='Cidade Titular', state='TT', customFields='{"turno_titular":"Noite Titular"}', motivation='motivo Titular', serviceTip='dica Titular', recoveryObjection='objeção Titular' WHERE id=${lead.id}`);
       // only the administrator
       assert((await http.get(`/contacts/${contactId}/data-export`, asUser(cons))).status === 403, "a consultant exported a person's data");
       assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, asUser(cons))).status === 403, "a consultant erased a person's data");
@@ -10029,6 +10031,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(out.data.leads.some(l => l.cpf === "52998224725" && l.email === "titular.lgpd@exemplo.com") && out.data.mensagens.some(m => /meu cpf/.test(m.texto)), `the export misses data: ${JSON.stringify(out.data).slice(0, 300)}`);
       // the erase asks for the typed confirmation
       assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "sim" }, auth())).status === 400, "erased without the typed confirmation");
+      const beforeErase = new Date(Date.now() - 5000).toISOString();
       const erased = await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, auth());
       assert(erased.status === 200 && erased.data.leads >= 1 && erased.data.messages >= 1, `erase ${erased.status} ${JSON.stringify(erased.data)}`);
       const row = sql(`SELECT name || '|' || COALESCE(phone,'') || '|' || COALESCE(email,'') || '|' || COALESCE(cpf,'') || '|' || COALESCE(cpfHash,'') || '|' || COALESCE(notes,'') FROM Leads WHERE id=${lead.id}`);
@@ -10037,6 +10040,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const contact = sql(`SELECT name || '|' || number || '|' || CAST(optOut AS INTEGER) FROM Contacts WHERE id=${contactId}`);
       assert(contact === `Titular removido|apagado-${contactId}|1`, `the contact still tells who the person is: ${contact}`);
       assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND body LIKE '%anotação pessoal%'`)) === 0, "the history kept the person's data");
+      // O-4: nothing of the person is left in the lead, and the API v1 and the screen return no value of it
+      assert(sql(`SELECT COALESCE(city,'') || '|' || COALESCE(state,'') || '|' || CAST(customFields AS TEXT) || '|' || COALESCE(motivation,'') || '|' || COALESCE(serviceTip,'') || '|' || COALESCE(recoveryObjection,'') FROM Leads WHERE id=${lead.id}`) === "||{}|||", "the lead kept the city, the state, a custom field or a free text");
+      const tk = (await http.post("/api-tokens", { name: "o4 leitura", scopes: ["leads:read"] }, auth())).data.token;
+      const viaApi = (await http.get(`/api/v1/leads?limite=200&atualizadoDesde=${encodeURIComponent(beforeErase)}`, { headers: { Authorization: `Bearer ${tk}` } })).data.find(l => l.id === lead.id);
+      assert(viaApi && viaApi.name === "Titular removido" && JSON.stringify(viaApi.customFields) === "{}" && !/Titular(?! removido)|Porto/.test(JSON.stringify(viaApi)), `the API v1 returns the person: ${JSON.stringify(viaApi)}`);
+      const viaScreen = (await http.get(`/leads/${lead.id}`, auth())).data;
+      assert(!viaScreen.city && !viaScreen.state && !/Titular(?! removido)/.test(JSON.stringify(viaScreen.customFields || {})), `the screen returns the person: ${JSON.stringify([viaScreen.city, viaScreen.state, viaScreen.customFields])}`);
     });
     await test("Painel do CRM: quem não é da gestão (tutora) vê só os próprios leads, nunca os da equipe", async () => {
       await http.post("/users", { name: "Tutora Sem Leads", email: "tutora-sem-leads@x.com", password: "senha123", role: "tutor" }, auth());
