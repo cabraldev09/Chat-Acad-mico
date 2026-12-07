@@ -145,13 +145,13 @@ describe("moldura nova das configurações", () => {
     mount();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/revenda/aviso-atraso"));
     await act(async () => { await Promise.resolve(); });
-    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "revenda" } });
+    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "suspender" } });
     expect(screen.getByRole("status").textContent).toMatch(/Nada encontrado/);
     cleanup();
     owner = true;
     mount();
     await waitFor(() => expect(within(nav()).getByRole("button", { name: "Revenda" })).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "revenda" } });
+    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "suspender" } });
     expect(within(nav()).getByRole("button", { name: "Revenda" })).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
