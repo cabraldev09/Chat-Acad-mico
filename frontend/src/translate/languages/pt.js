@@ -303,6 +303,10 @@ const messages = {
           user: {
             profile: "Perfil",
             logout: "Sair",
+            profileOpening: "Abrindo o perfil...",
+            profileFailed: "Não foi possível abrir o perfil agora. Confira a internet e tente de novo.",
+            profileRetry: "Tentar de novo",
+            profileClose: "Fechar",
           },
           darkMode: "Modo escuro",
         },

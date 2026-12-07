@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("../services/api", () => ({ default: { get: vi.fn(() => Promise.resolve({ data: {} })), put: vi.fn(), post: vi.fn() } }));
 const modalRenders = vi.fn();
@@ -19,6 +19,7 @@ import createAppTheme from "../theme";
 import dropThinWeight from "../icons/dropThinWeight";
 import { AuthContext } from "../context/Auth/AuthContext";
 import SidebarUserMenu from "../components/SidebarUserMenu";
+import LazyProfile from "../components/SidebarUserMenu/LazyProfile";
 import { Bell, Pause } from "../icons/phosphor-shim";
 
 afterEach(() => { cleanup(); modalRenders.mockClear(); });
@@ -76,5 +77,54 @@ describe("formulário de perfil fora da primeira carga", () => {
     fireEvent.click(await screen.findByText("Perfil"));
     await waitFor(() => expect(screen.getByRole("dialog").textContent).toBe("perfil 7"));
     expect(modalRenders).toHaveBeenCalledWith(true, 7);
+  });
+});
+
+describe("formulário de perfil sob demanda: abrindo e falha sem tela branca", () => {
+  const Fake = ({ open, userId }) => (open ? <div role="dialog" aria-label="perfil">perfil {userId}</div> : null);
+
+  it("enquanto o arquivo chega, uma janela diz que o perfil está abrindo", async () => {
+    let arrive;
+    const load = () => new Promise((resolve) => { arrive = () => resolve({ default: Fake }); });
+    render(<LazyProfile open onClose={vi.fn()} userId={7} load={load} />);
+    expect((await screen.findByRole("status")).textContent).toBe("Abrindo o perfil...");
+    await act(async () => { arrive(); });
+    expect((await screen.findByLabelText("perfil")).textContent).toBe("perfil 7");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("se o arquivo não vem, avisa e oferece tentar de novo, sem recarregar a página; a nova tentativa abre o perfil", async () => {
+    const reload = vi.fn();
+    const original = window.location;
+    delete window.location;
+    window.location = { ...original, reload };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    let calls = 0;
+    const load = () => { calls += 1; return calls === 1 ? Promise.reject(new Error("sem internet")) : Promise.resolve({ default: Fake }); };
+    const onClose = vi.fn();
+    render(<div><span>tela de trás</span><LazyProfile open onClose={onClose} userId={7} load={load} /></div>);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Não foi possível abrir o perfil/);
+    expect(screen.getByText("tela de trás")).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Tentar de novo"));
+    expect((await screen.findByLabelText("perfil")).textContent).toBe("perfil 7");
+    expect(calls).toBe(2);
+    expect(reload).not.toHaveBeenCalled();
+    quiet.mockRestore();
+    window.location = original;
+  });
+
+  it("fechar o aviso fecha o perfil e a próxima abertura tenta de novo", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    let calls = 0;
+    const load = () => { calls += 1; return calls === 1 ? Promise.reject(new Error("sem internet")) : Promise.resolve({ default: Fake }); };
+    const onClose = vi.fn();
+    const { rerender } = render(<LazyProfile open onClose={onClose} userId={7} load={load} />);
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByText("Fechar"));
+    expect(onClose).toHaveBeenCalled();
+    rerender(<LazyProfile open onClose={onClose} userId={7} load={load} />);
+    expect((await screen.findByLabelText("perfil")).textContent).toBe("perfil 7");
+    quiet.mockRestore();
   });
 });
