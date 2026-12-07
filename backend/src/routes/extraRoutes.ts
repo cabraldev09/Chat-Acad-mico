@@ -48,6 +48,7 @@ import * as Stats from "../controllers/StatsController";
 import * as Dashboard from "../controllers/DashboardController";
 import * as Channel from "../controllers/ChannelController";
 import * as ChannelOAuth from "../controllers/ChannelOAuthController";
+import * as FacebookLogin from "../controllers/FacebookLoginController";
 import * as Lead from "../controllers/LeadController";
 import * as Proposal from "../controllers/ProposalController";
 import * as Institutions from "../controllers/InstitutionController";
@@ -360,6 +361,12 @@ r.get("/channels/instagram/authorize", isAuth, isManager, ChannelOAuth.authorize
 // Instagram connected by the login (C-01). The administrator's alone, like the other credentials.
 r.get("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.getApp);
 r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
+// "Entrar com o Facebook" (Páginas): the same split as the Instagram login. The app and its switch are the administrator's; the
+// management connects the Pages (docs/PUBLICACOES.md)
+r.get("/channels/facebook/status", isAuth, FacebookLogin.status);
+r.get("/channels/facebook/authorize", isAuth, isManager, FacebookLogin.authorize);
+r.get("/channels/facebook/app", isAuth, isSystemAdmin, FacebookLogin.getApp);
+r.put("/channels/facebook/app", isAuth, isSystemAdmin, FacebookLogin.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
 r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
 r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);

@@ -51,7 +51,9 @@ export const LEADER_TASKS = [
   // ESP-024 part E: the alert of the second factor for the windows of collection in the SIAA
   "startBilletCollectAlerts",
   // the daily routine of the team (Configurações > Rotina e tarefas padrão)
-  "startDailyRoutine"
+  "startDailyRoutine",
+  // Publicações: the scheduled posts of the social networks (docs/PUBLICACOES.md)
+  "startPostPublisher"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

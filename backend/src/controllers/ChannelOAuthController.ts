@@ -11,6 +11,7 @@ import { setChannelStatus } from "../services/ChannelServices/ChannelStatus";
 import CreateWhatsAppService from "../services/WhatsappService/CreateWhatsAppService";
 import { frontBase } from "../services/MailServices/Notify";
 import { getIO } from "../libs/socket";
+import { PUBLISH_PERMISSION, instagramEnabled } from "../services/PostServices/Instagram";
 import { logger } from "../utils/logger";
 import {
   IG_AUTH_URL,
@@ -27,6 +28,10 @@ import {
   signState
 } from "../helpers/MetaApp";
 
+// the permissions the login asks: with the publishing of posts on (Publicações), also the one to publish; off, the login stays as it was
+// (asking a permission the Meta did not approve yet would make the login fail for every account)
+const scopes = async (): Promise<string[]> => ((await instagramEnabled()) ? [...IG_SCOPES, PUBLISH_PERMISSION] : IG_SCOPES);
+
 const providerReason = (err: any): string =>
   err?.response?.data?.error_message || err?.response?.data?.error?.message || err?.message || "falha desconhecida";
 
@@ -40,7 +45,7 @@ const appView = async () => {
     configured: isMetaAppReady(app),
     redirectUri: instagramRedirectUri(),
     webhookUrl: appWebhookUrl(),
-    scopes: IG_SCOPES,
+    scopes: await scopes(),
     publicUrlIsHttps: instagramRedirectUri().startsWith("https://")
   };
 };
@@ -80,7 +85,7 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
     client_id: app.appId,
     redirect_uri: instagramRedirectUri(),
     response_type: "code",
-    scope: IG_SCOPES.join(","),
+    scope: (await scopes()).join(","),
     state: signState(me, whatsappId),
     force_reauth: "true"
   });

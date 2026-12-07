@@ -50,6 +50,7 @@ const Contacts = lazy(() => import("../pages/Contacts/"));
 const QuickAnswers = lazy(() => import("../pages/QuickAnswers/"));
 const Schedules = lazy(() => import("../pages/Schedules/"));
 const Campaigns = lazy(() => import("../pages/Campaigns/"));
+const Posts = lazy(() => import("../pages/Posts/"));
 const Chatbot = lazy(() => import("../pages/Chatbot/"));
 const FlowBuilder = lazy(() => import("../pages/Chatbot/FlowBuilder"));
 const AiAgents = lazy(() => import("../pages/AiAgents/"));
@@ -201,6 +202,7 @@ const Routes = () => {
                 <Route exact path="/tags" component={ToTags} isPrivate managerOnly />
                 <Route exact path="/schedules" component={Schedules} isPrivate />
                 <Route exact path="/campaigns" component={Campaigns} isPrivate campaignsOnly />
+                <Route exact path="/publicacoes" component={Posts} isPrivate managerOnly />
                 <Route exact path="/chatbot" component={Chatbot} isPrivate managerOnly />
                 <Route exact path="/chatbot/:id" component={FlowBuilder} isPrivate managerOnly />
                 <Route exact path="/ai-agents/blocos/:id" component={FlowBuilder} isPrivate managerOnly />

@@ -1,0 +1,284 @@
+import { Request, Response } from "express";
+import { Op } from "sequelize";
+
+import AppError from "../errors/AppError";
+import SocialPost from "../models/SocialPost";
+import Whatsapp from "../models/Whatsapp";
+import SocialAccount from "../models/SocialAccount";
+import Polo from "../models/Polo";
+import User from "../models/User";
+import { roleOf } from "../helpers/Roles";
+import { coordinationReachesConnection, polosOfCoordination } from "../helpers/PoloAccess";
+import { signedFileUrl } from "../helpers/SignedFile";
+import { getConfig } from "../channels/types";
+import { automationProblem, canTouch, channelOf, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import { POSTS_TIKTOK_ENABLED, TIKTOK_PUBLISH_SCOPE, getTiktokApp, isTiktokAppReady, tiktokAudited, tiktokEnabled } from "../helpers/TiktokApp";
+import { tiktokOptionsProblem } from "../services/PostServices/TiktokRules";
+import { openConfig } from "../helpers/Secrets";
+import ChatFlow from "../models/ChatFlow";
+import { PUBLISH_PERMISSION, POSTS_IG_ENABLED, instagramEnabled, publishingQuota } from "../services/PostServices/Instagram";
+import { getPublicUrl } from "../helpers/PublicUrl";
+import { setSetting } from "../helpers/AppSettings";
+import { FB_PUBLISH_PERMISSION, POSTS_FB_ENABLED, facebookEnabled } from "../services/PostServices/Facebook";
+import { FB_LOGIN_MODE } from "../helpers/FacebookApp";
+
+// Publicações (docs/PUBLICACOES.md): the posts of the social networks, for the administration and the coordination (routes with
+// isManager). The coordination sees and changes the posts of its polos and the ones it created; it schedules only on the connections it
+// reaches on the Conexões screen (helpers/PoloAccess.ts).
+
+const me = (req: Request) => Number(req.user.id);
+const scopeOf = async (req: Request) => {
+  const role = roleOf(req.user);
+  const polos = await polosOfCoordination(req);
+  return { role, polos, me: me(req) };
+};
+
+// what the screen shows of a post: the media with a link the browser can open (signed, for the preview)
+export const postView = (p: SocialPost, extra: { connectionName?: string | null; createdByName?: string | null } = {}) => {
+  const media = parseJson<PostMedia[]>(p.media, []);
+  return {
+    id: p.id,
+    network: p.network,
+    kind: p.kind,
+    whatsappId: p.whatsappId || null,
+    accountId: p.accountId || null,
+    connectionName: extra.connectionName || null,
+    caption: p.caption || "",
+    firstComment: p.firstComment || "",
+    media: media.map(m => ({ ...m, url: signedFileUrl(m.file) })),
+    options: parseJson<Record<string, any>>(p.options, {}),
+    status: p.status,
+    scheduledAt: p.scheduledAt || null,
+    publishedAt: p.publishedAt || null,
+    externalId: p.externalId || null,
+    permalink: p.permalink || null,
+    error: p.error || null,
+    firstCommentStatus: p.firstCommentStatus || "none",
+    automation: parseJson(p.automation, null),
+    triggerId: p.triggerId || null,
+    attempts: p.attempts || 0,
+    poloId: p.poloId || null,
+    createdBy: p.createdBy || null,
+    createdByName: extra.createdByName || null,
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt
+  };
+};
+
+const viewsOf = async (rows: SocialPost[]) => {
+  const conns = await Whatsapp.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.whatsappId).filter(Boolean))] } } as any, attributes: ["id", "name"] });
+  const accs = await SocialAccount.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.accountId).filter(Boolean))] } } as any, attributes: ["id", "name"] });
+  const accName = new Map(accs.map(a => [a.id, a.name]));
+  const users = await User.findAll({ where: { id: { [Op.in]: [...new Set(rows.map(r => r.createdBy).filter(Boolean))] } } as any, attributes: ["id", "name"] });
+  const connName = new Map(conns.map(c => [c.id, c.name]));
+  const userName = new Map(users.map(u => [u.id, u.name]));
+  return rows.map(r => postView(r, { connectionName: (r.accountId ? accName.get(r.accountId) : connName.get(r.whatsappId)) || null, createdByName: userName.get(r.createdBy) || null }));
+};
+
+// the Instagram and Facebook Page connections this person may publish on (the same ones the Conexões screen shows them)
+const reachableConnections = async (req: Request): Promise<Whatsapp[]> => {
+  const all = await Whatsapp.findAll({ where: { channel: { [Op.in]: ["instagram", "messenger"] } } as any, order: [["name", "ASC"]] });
+  const out: Whatsapp[] = [];
+  // eslint-disable-next-line no-await-in-loop
+  for (const w of all) if (await coordinationReachesConnection(req, w.ownerId)) out.push(w);
+  return out;
+};
+
+// the TikTok accounts this person may publish on: the administration, all; the coordination, the ones of its polos (the same rule as
+// the connections: the account belongs to the person who connected it, null = the management)
+export const reachableAccounts = async (req: Request): Promise<SocialAccount[]> => {
+  const all = await SocialAccount.findAll({ where: { network: "tiktok" } as any, order: [["name", "ASC"]] });
+  const out: SocialAccount[] = [];
+  // eslint-disable-next-line no-await-in-loop
+  for (const a of all) if (await coordinationReachesConnection(req, a.ownerId)) out.push(a);
+  return out;
+};
+
+const loadOwn = async (req: Request): Promise<SocialPost> => {
+  const post = await SocialPost.findByPk(Number(req.params.id));
+  const { role, polos } = await scopeOf(req);
+  if (!post || !canTouch(post, role, me(req), polos)) throw new AppError("ERR_NOT_FOUND", 404);
+  return post;
+};
+
+// the connection and the polo a person chose must be theirs to choose
+const checkChoices = async (req: Request, input: { network: string; whatsappId: number | null; accountId: number | null; poloId: number | null }): Promise<void> => {
+  if (input.accountId) {
+    const a = await SocialAccount.findByPk(input.accountId, { attributes: ["id", "network", "ownerId"] });
+    if (!a || a.network !== input.network) throw new AppError("ERR_POST_CONNECTION", 400);
+    if (!(await coordinationReachesConnection(req, a.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+  if (input.whatsappId) {
+    const w = await Whatsapp.findByPk(input.whatsappId, { attributes: ["id", "channel", "ownerId"] });
+    if (!w || w.channel !== channelOf(input.network)) throw new AppError("ERR_POST_CONNECTION", 400);
+    if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
+  if (input.poloId) {
+    const { polos } = await scopeOf(req);
+    if (polos && !polos.includes(input.poloId)) throw new AppError("ERR_NO_PERMISSION", 403);
+    if (!(await Polo.findByPk(input.poloId, { attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  }
+};
+
+// "scheduled" asks for a post ready to go out; anything else keeps it a draft
+const fieldsFrom = async (req: Request) => {
+  const body = req.body || {};
+  const input = normalizePost(body);
+  const schedule = body.status === "scheduled";
+  const problem = postProblem(input, { schedule });
+  if (problem) throw new AppError(problem, 400);
+  // TikTok, before the audit of the app: only private posts (the queue checks it again)
+  if (schedule && input.network === "tiktok") {
+    const tiktokIssue = tiktokOptionsProblem(input.options, { audited: await tiktokAudited() });
+    if (tiktokIssue) throw new AppError(tiktokIssue, 400);
+  }
+  await checkChoices(req, input);
+  // the comment automation that starts when the post goes out (optional)
+  const automation = normalizeAutomation(body.automation);
+  const automationIssue = automationProblem(automation, input.kind, input.network);
+  if (automationIssue) throw new AppError(automationIssue, 400);
+  if (automation?.flowId && !(await ChatFlow.findByPk(automation.flowId, { attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  return {
+    network: input.network,
+    kind: input.kind,
+    whatsappId: input.whatsappId,
+    accountId: input.accountId,
+    caption: input.caption,
+    firstComment: input.firstComment,
+    media: JSON.stringify(input.media),
+    options: JSON.stringify(input.options),
+    scheduledAt: input.scheduledAt,
+    poloId: input.poloId,
+    automation: automation ? JSON.stringify(automation) : null,
+    status: schedule ? "scheduled" : "draft",
+    // a (re)scheduled post starts a clean queue: due at its time, no attempts, no error
+    nextAttemptAt: schedule ? input.scheduledAt : null,
+    attempts: 0,
+    claimedAt: null,
+    error: null
+  };
+};
+
+// the posts between two dates (the week of the calendar) and the drafts without a date
+export const index = async (req: Request, res: Response): Promise<Response> => {
+  const { role, polos } = await scopeOf(req);
+  const scope = postScope(role, me(req), polos);
+  const from = req.query.from ? new Date(String(req.query.from)) : null;
+  const to = req.query.to ? new Date(String(req.query.to)) : null;
+  const when: any[] = [];
+  if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
+    // a published post sits on the day it went out; the others on the day they are scheduled for
+    when.push({ publishedAt: { [Op.gte]: from, [Op.lt]: to } }, { publishedAt: null, scheduledAt: { [Op.gte]: from, [Op.lt]: to } }, { scheduledAt: null, publishedAt: null });
+  }
+  const where: any = { [Op.and]: [scope || {}, when.length ? { [Op.or]: when } : {}] };
+  const rows = await SocialPost.findAll({ where, order: [["scheduledAt", "ASC"], ["id", "DESC"]], limit: 500 });
+  return res.json(await viewsOf(rows));
+};
+
+export const show = async (req: Request, res: Response): Promise<Response> => {
+  const post = await loadOwn(req);
+  return res.json((await viewsOf([post]))[0]);
+};
+
+export const store = async (req: Request, res: Response): Promise<Response> => {
+  const fields = await fieldsFrom(req);
+  const post = await SocialPost.create({ ...fields, createdBy: me(req), progress: "{}" } as any);
+  return res.status(201).json((await viewsOf([post]))[0]);
+};
+
+// a post being published or already published is not changed (it would no longer match what is on the network)
+export const update = async (req: Request, res: Response): Promise<Response> => {
+  const post = await loadOwn(req);
+  if (["publishing", "published"].includes(post.status)) throw new AppError("ERR_POST_LOCKED", 409);
+  const fields = await fieldsFrom(req);
+  // a changed post starts over: containers created for the old media are not reused
+  post.set({ ...fields, progress: "{}" } as any);
+  await post.save();
+  return res.json((await viewsOf([post]))[0]);
+};
+
+// a published post leaves only this list (it stays on the network); one being published waits for the end
+export const remove = async (req: Request, res: Response): Promise<Response> => {
+  const post = await loadOwn(req);
+  if (post.status === "publishing") throw new AppError("ERR_POST_LOCKED", 409);
+  await post.destroy();
+  return res.status(204).send();
+};
+
+// what the screen needs to open: the accounts it may publish on and the polos it may choose
+export const overview = async (req: Request, res: Response): Promise<Response> => {
+  const { polos } = await scopeOf(req);
+  const conns = await reachableConnections(req);
+  const accounts = await reachableAccounts(req);
+  const tiktokApp = await getTiktokApp();
+  const poloRows = await Polo.findAll({ where: polos ? ({ id: { [Op.in]: polos.length ? polos : [0] } } as any) : {}, attributes: ["id", "name"], order: [["name", "ASC"]] });
+  return res.json({
+    isAdmin: roleOf(req.user) === "admin",
+    // the switch of the network (off: scheduling works, nothing goes out) and whether the Meta can download the files
+    publishing: { instagram: await instagramEnabled(), facebook: await facebookEnabled(), tiktok: await tiktokEnabled() },
+    // TikTok: whether the app is registered and audited (before the audit, only private posts)
+    tiktok: { configured: isTiktokAppReady(tiktokApp), audited: await tiktokAudited() },
+    publicUrlOk: /^https:\/\//.test(getPublicUrl()),
+    connections: conns.map(w => {
+      const c = getConfig(w);
+      const permissions: string[] = Array.isArray(c.permissions) ? c.permissions : [];
+      const page = w.channel === "messenger";
+      // "unknown": a connection by pasted key, or one connected before the system read the permissions
+      const byLogin = page ? c.mode === FB_LOGIN_MODE : c.mode === "oauth";
+      const needed = page ? FB_PUBLISH_PERMISSION : PUBLISH_PERMISSION;
+      const canPublish = !byLogin || !permissions.length ? "unknown" : permissions.includes(needed) ? "ok" : "missing";
+      return {
+        id: w.id, network: page ? "facebook" : "instagram", name: w.name,
+        username: page ? (c.pageName || null) : c.username ? `@${c.username}` : null, status: w.status, canPublish
+      };
+    }),
+    // the accounts of the networks that are only for publishing (TikTok): their ids are of SocialAccounts, not of connections
+    accounts: accounts.map(a => {
+      let scopes: string[] = [];
+      try {
+        const c = openConfig(JSON.parse(a.config || "{}"));
+        scopes = Array.isArray(c.scopes) ? c.scopes : [];
+      } catch (e) {
+        scopes = [];
+      }
+      return { id: a.id, network: a.network, name: a.name, status: a.status, canPublish: scopes.includes(TIKTOK_PUBLISH_SCOPE) ? "ok" : "missing" };
+    }),
+    polos: poloRows.map(p => ({ id: p.id, name: p.name }))
+  });
+};
+
+// a post that failed goes back to the queue now (the publisher asks the network about what it already created, so it never goes out twice)
+export const retry = async (req: Request, res: Response): Promise<Response> => {
+  const post = await loadOwn(req);
+  if (post.status !== "failed") throw new AppError("ERR_POST_NOT_FAILED", 409);
+  const problem = postProblem(normalizePost({ ...post.toJSON(), media: parseJson(post.media, []), options: parseJson(post.options, {}), scheduledAt: new Date() }), { schedule: true });
+  if (problem) throw new AppError(problem, 400);
+  post.set({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null } as any);
+  await post.save();
+  return res.json((await viewsOf([post]))[0]);
+};
+
+// how much of the 24-hour limit of publications the account used (asked to the network now; unknown when it does not answer)
+export const limit = async (req: Request, res: Response): Promise<Response> => {
+  const w = await Whatsapp.findByPk(Number(req.params.whatsappId));
+  if (!w || w.channel !== "instagram") throw new AppError("ERR_NOT_FOUND", 404);
+  if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  const quota = await publishingQuota(w);
+  return res.json(quota || { unknown: true });
+};
+
+// the switches of the publishing on each network: the administrator alone (route with isSystemAdmin), after the network approves the
+// permission. Only the networks sent are changed.
+const SWITCHES: Record<string, string> = { instagram: POSTS_IG_ENABLED, facebook: POSTS_FB_ENABLED, tiktok: POSTS_TIKTOK_ENABLED };
+export const saveSettings = async (req: Request, res: Response): Promise<Response> => {
+  const body = req.body || {};
+  const out: Record<string, boolean> = {};
+  for (const [network, key] of Object.entries(SWITCHES)) {
+    if (body[network] === undefined) continue;
+    const on = body[network] === true || body[network] === "true";
+    // eslint-disable-next-line no-await-in-loop
+    await setSetting(key, on ? "true" : "false");
+    out[network] = on;
+  }
+  return res.json(out);
+};
