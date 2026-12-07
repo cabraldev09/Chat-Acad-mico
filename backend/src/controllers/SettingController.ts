@@ -4,6 +4,7 @@ import { getIO } from "../libs/socket";
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { SEALED_SETTINGS } from "../helpers/SecretSettings";
+import { isUiFlagKey } from "../helpers/UiFlags";
 import User from "../models/User";
 import { approverEmails, isApproverEmail } from "../services/BilletServices/Settings";
 
@@ -42,6 +43,9 @@ export const update = async (
     const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
     if (!isApproverEmail(actor?.email)) throw new AppError("ERR_BILLET_APPROVER_MAIL", 403);
   }
+  // the switches of the new screens (ESP-025): the system administrator's alone (the coordination has these keys in the allow list below,
+  // so it is refused here first); the value is checked by the service
+  if (isUiFlagKey(key) && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the API token is the administrator's alone (it authenticates the external integrations)
   if (key === "userApiToken" && roleOf(req.user) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
   // the retention of conversations and voice notes deletes content: only through its own route (administrator, validated days)
