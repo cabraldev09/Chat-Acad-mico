@@ -23,6 +23,7 @@ import useUiV2, { PREVIEW_KEY, previewWith, resolveUiV2 } from "../hooks/useUiV2
 const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 }, border: { divider: "1px solid #ccc" }, palette: { cards: { background: "#fff" } } });
 const FLAGS = { all: false, menu: false, boasvindas: false, caixa: false };
 const reload = vi.fn();
+import { toast } from "react-toastify";
 beforeEach(() => { confirm.mockResolvedValue(true); window.localStorage.clear(); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -91,6 +92,37 @@ describe("página Telas novas", () => {
     expect(confirm).not.toHaveBeenCalled();
     fireEvent.click(team("Todas as telas novas"));
     await waitFor(() => expect(save).toHaveBeenCalledWith("ui_v2", "false"));
+  });
+
+  it("o aviso 'a tela de sempre volta' só aparece quando gravou e a tela ficou mesmo desligada", async () => {
+    // gravação recusada: nenhum aviso e a empresa não é relida
+    const failed = vi.fn(() => Promise.resolve(false));
+    wrap(<NewScreens values={{ ui_v2_menu: "true" }} save={failed} />);
+    fireEvent.click(team("Menu lateral"));
+    await waitFor(() => expect(failed).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    cleanup();
+    // "Todas" mantém a tela ligada: sem aviso
+    const ok = vi.fn(() => Promise.resolve(true));
+    wrap(<NewScreens values={{ ui_v2_menu: "true", ui_v2: "true" }} save={ok} />);
+    fireEvent.click(team("Menu lateral"));
+    await waitFor(() => expect(ok).toHaveBeenCalledWith("ui_v2_menu", "false"));
+    await act(async () => { await Promise.resolve(); });
+    expect(toast.info).not.toHaveBeenCalled();
+    cleanup();
+    // desligar "Todas" com uma tela ligada sozinha: ela continua, sem aviso
+    wrap(<NewScreens values={{ ui_v2: "true", ui_v2_caixa: "true" }} save={ok} />);
+    fireEvent.click(team("Todas as telas novas"));
+    await waitFor(() => expect(ok).toHaveBeenCalledWith("ui_v2", "false"));
+    await act(async () => { await Promise.resolve(); });
+    expect(toast.info).not.toHaveBeenCalled();
+    cleanup();
+    // desligou de verdade: avisa
+    wrap(<NewScreens values={{ ui_v2_menu: "true" }} save={ok} />);
+    fireEvent.click(team("Menu lateral"));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Menu lateral: a tela de sempre volta ao recarregar, em até 1 minuto."));
   });
 
   it("ver só para mim muda só este navegador, na hora, sem gravar configuração", async () => {
