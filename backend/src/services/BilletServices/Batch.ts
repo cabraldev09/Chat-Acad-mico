@@ -20,6 +20,7 @@ import { activeStatuses, approverEmails, isApproverEmail } from "./Settings";
 import { billetTemplateFor, fillBilletVariables } from "./Templates";
 import { QrRoute, qrRoutesOf } from "./QrChannel";
 import { qrVariants, variantsHash } from "./QrSettings";
+import { blockReason } from "./StatusRules";
 
 // ESP-021, Parte 2: the batch of one polo that the owner approves before anything goes out. The approval is worth only for the content it
 // saw (SEGURANCA B-24): contentHash covers the slips, the SHA-256 of each PDF, the amount and due date, the destination of each channel, the
@@ -102,7 +103,9 @@ export const readPlan = async (batch: BilletBatch) => {
   const cycle = await BilletCycle.findByPk(batch.cycleId, { attributes: ["id", "channel"] });
   const channel: CycleChannel = cycle?.channel === "oficial" ? "oficial" : "qr_tutor";
   const routes = channel === "qr_tutor" ? await qrRoutesOf(students, contacts) : new Map<number, QrRoute>();
-  const plan = billets.filter(b => b.studentId && byId.get(b.studentId)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn, channel, routes.get(b.studentId!) || null));
+  // ESP-024 C.4: a slip that is paid, "pago informado", held or canceled does not go out (it leaves the plan, so the content changes and the approval is asked again)
+  const now = new Date();
+  const plan = billets.filter(b => b.studentId && byId.get(b.studentId) && !blockReason(b, now)).map(b => planOf(b, byId.get(b.studentId)!, contacts.get(b.studentId)!, mailOn, channel, routes.get(b.studentId!) || null));
   const template = await billetTemplateFor(batch.kind);
   const variants = channel === "qr_tutor" ? await qrVariants() : null;
   return { billets, students, plan, template, mailOn, channel, variants };
@@ -156,7 +159,8 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
   const active = new Set(students.filter(s => kind === "cobranca" || financeActiveOf(s, cycle.month, statuses) === true).map(s => s.id));
   const liveBatches = await BilletBatch.findAll({ where: { cycleId: cycle.id, kind, status: { [Op.in]: LIVE } } as any, attributes: ["id"] });
   const held = new Set(liveBatches.length ? (await BilletBatchItem.findAll({ where: { batchId: liveBatches.map(b => b.id) } as any, attributes: ["billetId"] })).map(i => i.billetId) : []);
-  const chosen = candidates.filter(b => active.has(b.studentId) && !held.has(b.id));
+  const now = new Date();
+  const chosen = candidates.filter(b => active.has(b.studentId) && !held.has(b.id) && !blockReason(b, now));
   if (!chosen.length) throw new AppError("ERR_BILLET_BATCH_EMPTY", 409);
   const batch = await BilletBatch.create({ cycleId: cycle.id, poloId: cycle.poloId, kind, status: "rascunho", createdBy: userId } as any);
   await BilletBatchItem.bulkCreate(chosen.map(b => ({ batchId: batch.id, billetId: b.id })) as any);

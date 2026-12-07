@@ -386,6 +386,8 @@ const Billets = () => {
   const loose = view && view.billets ? view.billets.filter((x) => x.kind === "mensal" && (x.check !== "ok" || !x.studentId)) : [];
   const nameOf = (sid) => (view && view.students.find((x) => x.id === sid) || {}).name || "-";
   const studentActions = {
+    // the actions on the payment work only while the key is on (the server answers 409 otherwise): the screen does not offer them then
+    paymentOn: !(view && view.paymentActionsEnabled === false),
     openPdf,
     pay: (r) => setPayFor({ row: r, mode: "pay" }),
     undo: (r) => setPayFor({ row: r, mode: "undo" }),
