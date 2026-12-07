@@ -26,18 +26,24 @@ export const storeWebhook = async (whatsappId: number | null, raw: Buffer | unde
   return row;
 };
 
-// the app webhook (Instagram by login): each entry goes to the connection of its account
+// the connection an entry of the app webhook belongs to: a Page (object "page") is a Messenger connection made by the Facebook login, by
+// the Page id; anything else is an Instagram account connected by the login, by its account id
+export const connectionForEntry = <W extends { channel: string }>(connections: W[], object: string | undefined, entryId: unknown, configOf: (w: W) => Record<string, any> = w => getConfig(w as any)): W | null =>
+  connections.find(w => {
+    const c = configOf(w);
+    if (object === "page") return w.channel === "messenger" && c.mode === "fb_login" && String(c.pageId) === String(entryId);
+    return w.channel === "instagram" && c.mode === "oauth" && String(c.igUserId) === String(entryId);
+  }) || null;
+
+// the app webhook (Instagram and Facebook Pages by login): each entry goes to the connection of its account or Page
 const processApp = async (body: any): Promise<void> => {
   const { processMetaWebhook } = await import("../../channels/meta");
-  const connections = await Whatsapp.findAll({ where: { channel: "instagram" } as any });
+  const connections = await Whatsapp.findAll({ where: { channel: body?.object === "page" ? "messenger" : "instagram" } as any });
   let first: unknown = null;
   for (const entry of body?.entry || []) {
-    const whatsapp = connections.find(w => {
-      const c = getConfig(w);
-      return c.mode === "oauth" && String(c.igUserId) === String(entry.id);
-    });
+    const whatsapp = connectionForEntry(connections, body?.object, entry.id);
     if (!whatsapp) {
-      logger.warn(`Meta app webhook: no connection for account ${entry.id}`);
+      logger.warn(`Meta app webhook: no connection for ${body?.object === "page" ? "page" : "account"} ${entry.id}`);
       continue;
     }
     try {

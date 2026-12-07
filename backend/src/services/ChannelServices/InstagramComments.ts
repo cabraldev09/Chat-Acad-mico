@@ -208,13 +208,13 @@ const sendOnTicket = async (ticketId: number, body: string, links: CardButton[])
   await SendWhatsAppMessage({ body, ticket: await ShowTicketService(ticketId), automated: true, links });
 };
 
-// The person answered the private message of a comment. When the trigger requires following the account and the person does not follow
+// The person answered the private message of a comment (Instagram, or a Facebook Page by the Messenger, FacebookComments.ts). When the trigger requires following the account and the person does not follow
 // it, the system asks once (with "Abrir o perfil" and "Já sigo") and delivers when the person taps "Já sigo" and the Meta confirms the
 // follow. Then the link buttons of the trigger go (once) and its flow starts in this conversation. The private reply itself goes as text
 // only (the Meta documents it with a text message), so the buttons wait for this answer. `body`: what the person wrote or tapped.
 export const runCommentFlow = async (ticket: Ticket, body = ""): Promise<boolean> => {
   const number = String((ticket as any).contact?.number || "");
-  if (!number.startsWith("ig_")) return false;
+  if (!number.startsWith("ig_") && !number.startsWith("fb_")) return false;
   const pending = await InstagramCommentAction.findOne({
     where: { whatsappId: ticket.whatsappId, fromId: number.slice(3), dmStatus: "sent", flowStartedAt: null, createdAt: { [Op.gt]: new Date(Date.now() - DM_WINDOW_MS) } } as any,
     order: [["createdAt", "DESC"]]

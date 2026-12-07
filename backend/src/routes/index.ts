@@ -6,6 +6,7 @@ import poloPageRoutes from "./poloPageRoutes";
 import siteRoutes from "./siteRoutes";
 import billetRoutes from "./billetRoutes";
 import catalogRoutes from "./catalogRoutes";
+import postRoutes from "./postRoutes";
 import { Router } from "express";
 
 import userRoutes from "./userRoutes";
@@ -50,6 +51,7 @@ routes.use(poloPageRoutes);
 routes.use(siteRoutes);
 routes.use(billetRoutes);
 routes.use(catalogRoutes);
+routes.use(postRoutes);
 routes.use(analysisRoutes);
 
 routes.use(userRoutes);

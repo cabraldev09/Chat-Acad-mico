@@ -32,6 +32,7 @@ import Share2Icon from "lucide-react/dist/esm/icons/share-2";
 import WalletIcon from "lucide-react/dist/esm/icons/wallet";
 import GoalIcon from "lucide-react/dist/esm/icons/goal";
 import SlidersIcon from "lucide-react/dist/esm/icons/sliders-horizontal";
+import StoreIcon from "lucide-react/dist/esm/icons/store";
 import GraduationCapIcon from "lucide-react/dist/esm/icons/graduation-cap";
 import CoursesIcon from "lucide-react/dist/esm/icons/book-open";
 import FileSearchIcon from "lucide-react/dist/esm/icons/file-search";
@@ -41,6 +42,7 @@ import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
 import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
+import ImageIcon from "lucide-react/dist/esm/icons/image";
 
 import api from "../services/api";
 import openSocket from "../services/socket-io";
@@ -52,6 +54,7 @@ import { screenInPlan } from "../utils/planModules";
 import { useCompany } from "../context/Company/CompanyContext";
 import ActivityIcon from "lucide-react/dist/esm/icons/activity";
 import useUiV2 from "../hooks/useUiV2";
+import useResellerOwner from "../hooks/useResellerOwner";
 import MenuV2 from "./MenuV2";
 
 const useStyles = makeStyles((theme) => ({
@@ -304,6 +307,9 @@ const MainListItems = (props) => {
 
   // Boletos (ESP-021): on as soon as the area is on (by the plan of the installation or saved) for who reads it; checked again live
   const billetsArea = useBilletsArea(user);
+  // T16: a área da revenda, só para o dono (e com a chave ligada)
+  const resellerAccess = useResellerOwner();
+  const reseller = resellerAccess.v2 && resellerAccess.owner === true;
 
   // answers the team gave that the owner has not reviewed yet
   useEffect(() => {
@@ -356,7 +362,7 @@ const MainListItems = (props) => {
   );
 
   if (uiV2Menu) {
-    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
+    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, reseller, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
     return (
       <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
         <span ref={dock.label} className="dock-label" aria-hidden="true" />
@@ -497,6 +503,10 @@ const MainListItems = (props) => {
           collapsed={collapsed}
         />
       )}
+      {/* the posts of the social networks (the marketing of the management): the calendar of what goes out on Instagram */}
+      {isManager(user) && (
+        <ListItemLink to="/publicacoes" primary="Publicações" icon={<ImageIcon className="ico" />} collapsed={collapsed} />
+      )}
       {/* two separate places: the management sees the whole team (Estatísticas); a consultant sees only their own (Meu desempenho);
           the tutor keeps the numbers of the tutoring */}
       {uiV2Dashboard && (
@@ -534,6 +544,7 @@ const MainListItems = (props) => {
               )
             }
           />
+          {reseller && <ListItemLink to="/revenda" primary="Revenda" icon={<StoreIcon className="ico" />} collapsed={collapsed} />}
         </>
       )}
     </div>

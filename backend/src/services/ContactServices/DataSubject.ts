@@ -153,6 +153,9 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
   const studentsOfSubject = leadIds.length ? await Student.findAll({ where: { leadId: { [Op.in]: leadIds } } as any, attributes: ["id"] }) : [];
   const slipsOfSubject = studentsOfSubject.length ? (await Billet.findAll({ where: { studentId: { [Op.in]: studentsOfSubject.map(x => x.id) } } as any, attributes: ["id"] })).map(b => b.id) : [];
   if (slipsOfSubject.length) await BilletRefreshRequest.update({ reason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: slipsOfSubject }, reason: { [Op.ne]: null } } as any });
+  // what the comments of the Instagram and of the Pages kept about the person (the number of the contact is their id on the network)
+  const { eraseCommentsOf } = await import("../ChannelServices/CommentPrivacy");
+  await eraseCommentsOf([contact.number, contact.lid]).catch(err => logger.warn(`LGPD: comentários do contato ${contact.id} não apagados: ${err}`));
   // the contact stays (the conversations point to it) without anything that tells who the person is, and never receives a message again
   contact.set({ name: ERASED_NAME, email: "", number: `apagado-${contact.id}`, lid: null, profilePicUrl: null, optOut: true, noReply: true } as any);
   await contact.save();
