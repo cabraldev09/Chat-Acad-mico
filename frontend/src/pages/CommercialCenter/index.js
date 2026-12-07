@@ -75,16 +75,19 @@ const ConfigPanel = ({ config, consultants, onSaved }) => {
       </div>
       <div style={{ marginTop: 22 }}><BlockTitle title="Horário de trabalho por consultor" help="Preencha início e fim de cada dia em que a pessoa trabalha. Deixe em branco os dias de folga. O horário serve para dizer quem está no expediente e quem está parado." /></div>
       <div className={c.scroll}>
-        <table className={c.table} style={{ minWidth: 760 }}>
+        {/* on the phone (styles/ui.css, pk-stack) each consultant is a card with one day per line: the 760 px of the desktop do not apply */}
+        <table className={`${c.table} pk-stack pk-stack-1`} style={{ minWidth: 760 }}>
           <thead><tr><th>Consultor</th>{DAYS.map(([, d]) => <th key={d}>{d}</th>)}</tr></thead>
           <tbody>
             {consultants.map((b) => (
               <tr key={b.user.id} style={{ cursor: "default" }}>
-                <td>{b.user.name}</td>
+                <td data-main="1">{b.user.name}</td>
                 {DAYS.map(([dow, d]) => (
-                  <td key={dow}>
-                    <input aria-label={`${b.user.name} ${d} início`} type="time" className={c.input} style={{ width: 92 }} value={slot(b.user.id, dow).start} onChange={(e) => setSlot(b.user.id, dow, "start", e.target.value)} />
-                    <input aria-label={`${b.user.name} ${d} fim`} type="time" className={c.input} style={{ width: 92, marginTop: 4 }} value={slot(b.user.id, dow).end} onChange={(e) => setSlot(b.user.id, dow, "end", e.target.value)} />
+                  <td key={dow} data-label={d}>
+                    <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 4, maxWidth: "100%" }}>
+                      <input aria-label={`${b.user.name} ${d} início`} type="time" className={c.input} style={{ width: 92 }} value={slot(b.user.id, dow).start} onChange={(e) => setSlot(b.user.id, dow, "start", e.target.value)} />
+                      <input aria-label={`${b.user.name} ${d} fim`} type="time" className={c.input} style={{ width: 92 }} value={slot(b.user.id, dow).end} onChange={(e) => setSlot(b.user.id, dow, "end", e.target.value)} />
+                    </span>
                   </td>
                 ))}
               </tr>

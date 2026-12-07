@@ -257,19 +257,19 @@ const CourseList = () => {
       </div>
       {!data ? <BrandLoader size={28} /> : (
         <Card className="overflow-hidden"><div className="overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-left text-sm">
+          <table className="pk-stack w-full text-left text-sm md:min-w-[44rem]">
             <thead><tr className="border-b text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Curso</th><th className="px-4 py-3 font-medium">Formato</th><th className="px-4 py-3 font-medium">Prática exigida</th><th className="px-4 py-3 font-medium">Texto aprovado</th><th className="px-4 py-3 font-medium">Prints</th>{data.canManage ? <th className="px-4 py-3 font-medium">Oferta</th> : null}</tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={c.id} onClick={() => history.push(`/cursos/${c.id}`)} className={cn("cursor-pointer border-b last:border-0 hover:bg-muted/50", c.active === false && "opacity-60")}>
-                  <td className="px-4 py-3 font-medium text-slate-900">{c.name}{c.semesters ? <span className="ml-2 text-xs font-normal text-muted-foreground">{c.semesters} sem.</span> : null}</td>
-                  <td className="px-4 py-3"><Badge variant="outline" className={cn("border-transparent", FORMAT_TONE[c.mec.formato])}>{c.mec.formato}</Badge></td>
-                  <td className="px-4 py-3 text-slate-600">{c.mec.semPratica ? "Sem aulas práticas" : `${c.mec.percentualPresencial}% presencial`}</td>
-                  <td className="px-4 py-3 text-slate-600">{c.approvedText ? "Confirmado" : "Padrão do formato"}</td>
-                  <td className="px-4 py-3">{c.prints}{c.waiting ? <span className="ml-2 rounded bg-status-warning-bg px-1.5 py-0.5 text-xs text-status-warning">{c.waiting} a confirmar</span> : null}</td>
+                  <td data-main="1" className="px-4 py-3 font-medium text-slate-900">{c.name}{c.semesters ? <span className="ml-2 text-xs font-normal text-muted-foreground">{c.semesters} sem.</span> : null}</td>
+                  <td data-label="Formato" className="px-4 py-3"><Badge variant="outline" className={cn("border-transparent", FORMAT_TONE[c.mec.formato])}>{c.mec.formato}</Badge></td>
+                  <td data-label="Prática exigida" className="px-4 py-3 text-slate-600">{c.mec.semPratica ? "Sem aulas práticas" : `${c.mec.percentualPresencial}% presencial`}</td>
+                  <td data-label="Texto aprovado" className="px-4 py-3 text-slate-600">{c.approvedText ? "Confirmado" : "Padrão do formato"}</td>
+                  <td data-label="Prints" className="px-4 py-3">{c.prints}{c.waiting ? <span className="ml-2 rounded bg-status-warning-bg px-1.5 py-0.5 text-xs text-status-warning">{c.waiting} a confirmar</span> : null}</td>
                   {data.canManage ? (
-                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap text-xs font-semibold" style={{ color: c.active === false ? "#64748b" : "#15803d" }}>
+                    <td data-label="Oferta" className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap text-xs font-semibold" style={{ color: c.active === false ? "var(--c-muted)" : "var(--c-won)" }}>
                         <input type="checkbox" className="size-4" checked={c.active !== false} disabled={busyId === c.id} onChange={() => toggle(c)} aria-label={`Ofertar ${c.name}`} />
                         {c.active === false ? "Não ofertado" : "Ofertado"}
                       </label>
@@ -277,7 +277,7 @@ const CourseList = () => {
                   ) : null}
                 </tr>
               ))}
-              {list.length === 0 && <tr><td colSpan={data.canManage ? 6 : 5} className="py-8 text-center text-sm text-muted-foreground">Nenhum curso para este filtro.</td></tr>}
+              {list.length === 0 && <tr><td colSpan={data.canManage ? 6 : 5} data-main="1" className="py-8 text-center text-sm text-muted-foreground">Nenhum curso para este filtro.</td></tr>}
             </tbody>
           </table>
         </div></Card>
