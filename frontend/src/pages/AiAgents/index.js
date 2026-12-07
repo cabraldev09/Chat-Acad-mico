@@ -146,6 +146,7 @@ const AiAgents = () => {
                 </div>
                 <div className={classes.chips}>
                   <span className={classes.chip} style={a.active ? { background: "rgba(22,163,74,.14)", color: "#15803d" } : undefined}>{a.active ? "Ligado" : "Desligado"}</span>
+                  {a.persona && a.persona.mode === "acompanha" && <span className={classes.chip}>Só acompanha</span>}
                   <span className={classes.chip}>{f ? kind.label : "Modo simples"}</span>
                   {f && <span className={classes.chip} style={f.status === "published" ? undefined : { background: "rgba(217,119,6,.14)", color: "#b45309" }}>{f.status === "published" ? `Publicado v${f.version}${f.changed ? " · com mudanças" : ""}` : "Roteiro não publicado"}</span>}
                 </div>
