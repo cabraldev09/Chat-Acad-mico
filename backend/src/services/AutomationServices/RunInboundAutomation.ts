@@ -508,8 +508,8 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
     // answered by that trigger's flow (services/ChannelServices/InstagramComments.ts)
     {
       const ig = await import("../ChannelServices/InstagramComments");
-      if (await ig.runCommentFlow(ticket).catch(err => { logger.warn(`instagram comment flow: ${err}`); return false; })) {
-        trace(ticket, "a pessoa respondeu a mensagem privada de um comentário no Instagram: o fluxo do gatilho começou");
+      if (await ig.runCommentFlow(ticket, body).catch(err => { logger.warn(`instagram comment flow: ${err}`); return false; })) {
+        trace(ticket, "a pessoa respondeu a mensagem privada de um comentário no Instagram: o gatilho seguiu (pedido para seguir, botões ou fluxo)");
         return;
       }
       if (await ig.storyTriggerAnswers(ticket, body).catch(() => false)) {

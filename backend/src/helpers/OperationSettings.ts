@@ -6,6 +6,9 @@ export const OPERATION_DEFAULTS: Record<string, string> = {
   // the cap of the month for the Meta ("0" = no cap, the same the send applies: before, the screen showed US$ 148 that no send respected),
   // the rate used to show the values in reais, and whether a campaign may use a Marketing template (about 9 times the price of a Utility one)
   outbound_monthly_usd: "0", outbound_usd_brl: "5.40", outbound_allow_marketing: "false",
+  // Instagram and Messenger: a person may answer up to 7 days after the client's last message with the tag HUMAN_AGENT (helpers/HumanAgentTag).
+  // Off until the Meta approves the "Human Agent" permission of the app.
+  outbound_meta_human_agent: "false",
   // the quota of sends of each person in the month (campaigns and notices of the tutoring; 0 = no limit). The management has none.
   send_quota_monthly: "200",
   // automatic messages (AI, flows, follow-ups, cadences, reminders) of each QR Code number per day; 0 = no cap. The same default as
@@ -21,7 +24,7 @@ export const validateOperationSetting = (key: string, value: unknown): string =>
   if (!Object.hasOwnProperty.call(OPERATION_DEFAULTS, key)) throw new Error("ERR_OPERATION_SETTING");
   if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") throw new Error("ERR_OPERATION_SETTING");
   const text = String(value);
-  if (["crm_followup_enabled", "outbound_allow_templates", "outbound_allow_marketing"].includes(key)) {
+  if (["crm_followup_enabled", "outbound_allow_templates", "outbound_allow_marketing", "outbound_meta_human_agent"].includes(key)) {
     if (!["true", "false"].includes(text)) throw new Error("ERR_OPERATION_SETTING");
   } else if (!(text === "" && key.includes("meta_"))) {
     const n = Number(text);

@@ -133,6 +133,7 @@ const sequelize = new Sequelize({ ...baseConfig, ...apiConnection });
 import OutboundDelivery from "../models/OutboundDelivery";
 import MetaWebhookEvent from "../models/MetaWebhookEvent";
 import InstagramCommentAction from "../models/InstagramCommentAction";
+import InstagramComment from "../models/InstagramComment";
 import Notification from "../models/Notification";
 import OpenbotInsight from "../models/OpenbotInsight";
 import PoloInstitution from "../models/PoloInstitution";
@@ -147,7 +148,7 @@ import GoalChange from "../models/GoalChange";
 import DataPurgeRun from "../models/DataPurgeRun";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
