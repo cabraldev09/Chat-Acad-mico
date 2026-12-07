@@ -958,6 +958,8 @@ const messages = {
         ERR_INSIGHT_TOKEN_LIMIT: "Este token já tem o máximo de recomendações em vigor no painel. Espere vencerem ou serem dispensadas.",
         ERR_INSIGHT_LIMIT: "O painel já tem o máximo de recomendações do OpenBot em vigor. Tente de novo mais tarde.",
         ERR_CONTACT_NUMBER_INVALID: "Informe o número com o DDD, por exemplo 69 99999-0000. Espaços, traços e parênteses podem ficar.",
+        ERR_TRIGGER_DOWN_MINUTES: "Informe de 2 a 120 minutos para avisar que a conexão caiu.",
+        ERR_TRIGGER_NO_FLOW: "Este gatilho só avisa a equipe: ele não roda fluxo.",
         ERR_NO_PERMISSION: "Você não tem permissão para fazer isso.",
         ERR_NO_OTHER_WHATSAPP: "Deve haver pelo menos um WhatsApp padrão.",
         ERR_NO_DEF_WAPP_FOUND:

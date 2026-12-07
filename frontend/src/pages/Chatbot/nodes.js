@@ -90,6 +90,14 @@ const ACTIONS = {
 };
 const TRANSFER = { queue: "Para uma fila", user: "Para um atendente", polo_sales: "Comercial do polo do aluno", chosen_polo_sales: "Comercial do polo escolhido no fluxo", polo_tutoria: "Tutoria do polo do aluno", lead_owner: "Consultor que recebeu o lead" };
 export const ACTION_LABEL = ACTIONS;
+// A4 (ui_v2_automacoes): actions on the conversation that never create a lead
+export const ACTIONS_V2 = {
+  notify_team: "Avisar a equipe",
+  pause_automations: "Pausar as automações da conversa",
+  resume_automations: "Retomar as automações da conversa",
+  close_ticket: "Finalizar o atendimento",
+  remove_owner: "Tirar o responsável do lead",
+};
 export const FIELD_ACTIONS = { set: "Definir", clear: "Limpar", add: "Somar", append: "Acrescentar" };
 export const TRANSFER_LABEL = TRANSFER;
 
@@ -102,7 +110,7 @@ const summary = (type, d) => {
       const named = (d.buttons || []).filter((b) => b.label).map((b) => b.label);
       return `${d.text || "Escreva a mensagem"}${named.length ? `\n${named.join(" · ")}` : ""}`;
     }
-    case "crm": return ACTIONS[d.action] || "Escolha a ação";
+    case "crm": return ACTIONS[d.action] || ACTIONS_V2[d.action] || "Escolha a ação";
     case "delay": return `Espera ${d.minutes || "?"} min`;
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
     case "webhook": return d.url ? `${String(d.method || "POST").toUpperCase()} ${d.url}` : "Informe o endereço";
