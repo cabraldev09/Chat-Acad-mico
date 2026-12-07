@@ -516,6 +516,20 @@ export const publicLinks = async (slug: string) => {
   };
 };
 
+// what a link preview shows of a page (WhatsApp, Facebook, Instagram, Telegram...): see MarketingServices/PublicPagePreview. Null: off or unknown.
+export const pagePreview = async (slug: string, part: "capture" | "links") => {
+  const found = await publicPageOf(slug, part);
+  if (!found) return null;
+  const { page, polo, inst } = found;
+  return {
+    title: page.title,
+    intro: page.intro || "",
+    polo: { name: polo.name, city: polo.city || null, state: polo.state || null },
+    coverPath: coverPathOf(page),
+    institution: inst
+  };
+};
+
 // one click of a link: only the counter goes up (nothing about the person is kept)
 export const countClick = async (slug: string, linkId: unknown): Promise<boolean> => {
   if (!validSlug(slug) || !Number(linkId)) return false;

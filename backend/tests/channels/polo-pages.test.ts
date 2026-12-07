@@ -129,7 +129,7 @@ vi.mock("../../src/services/MarketingServices/WelcomeTemplate", () => ({ sendApp
 
 import {
   CAPTURE_SOURCE, MAX_COVER_BYTES, PHONE_DAILY_MAX, allowedPolos, cleanLinkUrl, countClick, countVisit, coverFileOf, createPage, hrefOf, listPages,
-  listSubmissions, phoneHash, publicCapture, publicLinks, removeCover, saveCover, saveLinks, slugify, submitCapture, updatePage, validSlug
+  listSubmissions, pagePreview, phoneHash, publicCapture, publicLinks, removeCover, saveCover, saveLinks, slugify, submitCapture, updatePage, validSlug
 } from "../../src/services/MarketingServices/PoloPages";
 import publicRoutes from "../../src/routes/poloPagePublicRoutes";
 
@@ -483,5 +483,18 @@ describe("evento Lead da Meta (API de Conversões) pela página de captura", () 
     const [, pageInfo] = queueWebsiteLead.mock.calls[0] as any[];
     expect(pageInfo.userAgent).toBe("Navegador/1.0");
     expect(JSON.stringify(pageInfo)).not.toMatch(/127\.0\.0\.1|::1|ffff/);
+  });
+});
+
+describe("prévia de link (pagePreview)", () => {
+  it("só da parte no ar e de polo ativo; traz título, polo, cidade e a capa", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Graduação", intro: "Venha", captureEnabled: true, linksEnabled: false, coverUrl: "polo-cover-1-0123456789abcdef.png" });
+    page({ slug: "polo-fechado", poloId: 3, title: "Fechado" });
+    const p = await pagePreview("polo-centro", "capture");
+    expect(p).toMatchObject({ title: "Graduação", intro: "Venha", polo: { name: "Polo Centro", city: "Porto Velho", state: "RO" } });
+    expect(p!.coverPath).toMatch(/^\/public\/polo-pages\/polo-centro\/capa\?v=[0-9a-f]{12}$/);
+    expect(await pagePreview("polo-centro", "links")).toBeNull();
+    expect(await pagePreview("polo-fechado", "capture")).toBeNull();
+    expect(await pagePreview("../x", "capture")).toBeNull();
   });
 });

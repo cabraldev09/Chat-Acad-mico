@@ -15,6 +15,7 @@ import routes from "./routes";
 import { planGuard } from "./helpers/Plan";
 import { logger } from "./utils/logger";
 import webchatRoutes from "./routes/webchatRoutes";
+import publicOgRoutes from "./routes/publicOgRoutes";
 import enrollmentFormPublicRoutes from "./routes/enrollmentFormPublicRoutes";
 import metaWebhookRoutes from "./routes/metaWebhookRoutes";
 import * as ChannelOAuth from "./controllers/ChannelOAuthController";
@@ -120,6 +121,8 @@ app.use("/public/aproveitamento", cors({ origin: true }), publicLimiter, aprovei
 app.use("/public/planos", cors({ origin: true }), publicLimiter, plansPublicRoutes);
 // the capture page and the links page of a polo (the pages are in the site: /p/<endereço> and /l/<endereço>)
 app.use("/public/polo-pages", cors({ origin: true }), publicLimiter, poloPagePublicRoutes);
+// the link previews of /p, /l and /curso (the Vercel sends only the readers of link previews here; /p of the API is the proposal)
+app.use("/public/og", publicLimiter, publicOgRoutes);
 app.use("/affiliate-portal", cors({ origin: true }), publicLimiter, affiliatePortalRoutes);
 app.use("/p", publicLimiter, proposalPublicRoutes);
 // the enrollment form of the lead's personal link (the page is in the site; only its origins call it)

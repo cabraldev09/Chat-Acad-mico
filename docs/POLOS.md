@@ -58,9 +58,21 @@ páginas dos polos em que está (o servidor confere em `crmPolosOf`; página de 
   por IP, nada de quem visitou é guardado), envios (linhas de `PoloPageSubmissions`) e a taxa (envios / visitas).
 - **Origem da visita:** o envio aceita `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `fbclid` e `gclid`
   (cortados em 120 caracteres), guardados no lead (`Leads.utmContent`, `utmTerm`, `fbclid`, `gclid`), como os UTMs que já existiam.
+- **Prévia do link** (WhatsApp, Facebook, Instagram, Telegram...): esses leitores não rodam o app, então a Vercel manda só eles
+  (pelo `user-agent`, a mesma regra do `/site` em `frontend/vercel.json`) de `/p/<endereço>`, `/l/<endereço>` e `/curso/<curso>`
+  para `GET /public/og/<p|l|curso>/<endereço>` da API (`MarketingServices/PublicPagePreview.ts`). A resposta é um HTML pequeno com título,
+  descrição, `og:image` (capa do polo; sem ela, logo da universidade em PNG/JPG/WebP, servida em `/public/og/universidade/<id>/logo`;
+  sem ela, logo da empresa), `og:url` e `canonical` com o endereço público (`FRONTEND_URL`) e um link para a página. Tudo escapado.
+  Página desligada ou desconhecida: 404 com marcas neutras. Quem abre no navegador continua no app.
+  - **Endereço da API no `vercel.json`:** a Vercel não lê variáveis nesse arquivo, então o endereço está escrito nas três regras, o
+    mesmo do `connect-src` da Content-Security-Policy do mesmo arquivo. Mudou a API de endereço, troque nos dois lugares
+    (`frontend/src/__tests__/link-previews.test.js` falha se só um mudar).
+  - Um ambiente por cliente (`VITE_TENANT_HOST_SUFFIX`) usa o mesmo `vercel.json`: as prévias dele viriam da API da operação. Hoje não
+    há cliente nesse modo; quando houver, a regra precisa de `has` por endereço.
 - **Editor:** seções Conteúdo, Contato e local, Perguntas, Links e Boas-vindas; prévia ao lado no computador e botão "Ver prévia" no
   celular (usa as mesmas telas públicas com o rascunho); QR Code em PNG dos dois endereços.
 - **Tabelas:** `PoloPages` (com `coverUrl`, `address`, `mapsUrl`, `hours`, `highlights`, `faq`, `views`; migração
   `20270321000001-polo-pages-content.ts`), `PoloPageLinks` e `PoloPageSubmissions`.
 
-Testes: `backend/tests/channels/polo-pages.test.ts` e `frontend/src/__tests__/polo-pages.test.js`.
+Testes: `backend/tests/channels/polo-pages.test.ts`, `backend/tests/channels/public-og.test.ts`, `frontend/src/__tests__/polo-pages.test.js`
+e `frontend/src/__tests__/link-previews.test.js`.

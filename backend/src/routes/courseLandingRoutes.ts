@@ -3,23 +3,16 @@ import express, { Request, Response } from "express";
 import { getSetting } from "../helpers/AppSettings";
 import rateLimit from "../middleware/rateLimit";
 import { normalizeEmail, normalizePhone } from "../helpers/Phone";
-import Course from "../models/Course";
 import { upsertLead } from "../services/CrmServices/LeadCore";
 import { institutionById } from "../helpers/Institution";
 import { getFrontendUrl } from "../helpers/PublicUrl";
 import { queueWebsiteLead } from "../services/MarketingServices/MetaConversions";
+import { courseOf } from "../services/MarketingServices/PublicPagePreview";
 
 // The public page of one course, for the site and for the ads: the course (never its price) and a form that opens a lead
 // already tied to it, with the origin (UTM) of the visit. Public: no login.
 const router = express.Router();
 
-// "12-pedagogia" -> the course 12
-const courseOf = async (slug: string): Promise<Course | null> => {
-  const m = String(slug || "").match(/^(\d+)(?:-.*)?$/);
-  if (!m) return null;
-  const course = await Course.findByPk(Number(m[1]));
-  return course && course.active ? course : null;
-};
 
 router.get("/:slug", async (req: Request, res: Response) => {
   const course = await courseOf(req.params.slug);
