@@ -9,6 +9,16 @@ export const isManager = (user) => accessLevel(user) !== "user";
 // the retention area: the maintainer (administrator) and the academic coordinator
 export const canOperateRetention = (user) => accessLevel(user) === "admin" || (!!user && user.role === "coordenacao" && user.coordArea === "academica");
 export const isStrictAdmin = (user) => accessLevel(user) === "admin";
+// who confirms (or undoes) an enrollment: the administration, the coordination and the consultant. The server answers 403 to the others (the tutor,
+// the academic and the relationship roles: "academico" is read as "tutor"), so the screens do not offer them the button or the question. A user
+// with no known role is a consultant, as on the server (helpers/Roles.roleOf).
+export const canEnrollLead = (user) => {
+  if (!user) return false;
+  if (user.profile === "admin") return true;
+  const known = ["coordenacao", "consultor", "tutor", "academico", "relacionamento"].includes(user.role);
+  const role = known ? user.role : "consultor";
+  return role === "coordenacao" || role === "consultor";
+};
 // a QR Code number the management gave to this person (they read its QR Code on their own phone)
 export const isOwnQrNumber = (user, w) => !!user && !!w && w.ownerId === user.id && (w.channel || "whatsapp") === "whatsapp";
 // who may connect a WhatsApp of their own by QR Code (the server checks the same: canConnectOwnQr)

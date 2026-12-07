@@ -14,6 +14,7 @@ import Whatsapp from "../../models/Whatsapp";
 import { logger } from "../../utils/logger";
 import { getAdapter } from "../../channels";
 import CreateMessageService from "../MessageServices/CreateMessageService";
+import { CardButton, linksFallbackText } from "../../helpers/LinkButtons";
 import { SYSTEM_AUTHOR, rememberAuthor } from "../../helpers/MessageAuthor";
 import {
   isUnofficial,
@@ -32,6 +33,8 @@ interface Request {
   outsideHoursNotice?: boolean;
   // a question with options: channels that have buttons send them natively (the text stays in the history)
   choices?: { question: string; options: Array<{ id: string; label: string }> };
+  // up to 3 buttons that open a page (helpers/LinkButtons): Instagram and Messenger send a card; the other channels the text with the links
+  links?: CardButton[];
   // the same key twice never sends twice (a retry of a send that already reached WhatsApp answers with the first one)
   deliveryKey?: string;
   // the person who sent it (the outbox); left out, it is the system's (helpers/MessageAuthor)
@@ -46,6 +49,7 @@ const sendMessage = async ({
   quotedMsg,
   automated = false,
   choices,
+  links,
   authorUserId,
   forwarded = false
 }: Request): Promise<ProviderMessage> => {
@@ -58,11 +62,15 @@ const sendMessage = async ({
   if (channel !== "whatsapp") {
     const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
     if (!whatsapp) throw new AppError("ERR_NO_WAPP_FOUND", 404);
-    const text = automated ? limitEmojis(formatBody(body, ticket.contact), 1) : formatBody(body, ticket.contact);
+    const typed = automated ? limitEmojis(formatBody(body, ticket.contact), 1) : formatBody(body, ticket.contact);
+    // the conversation keeps the text with the links written under it (what a channel without buttons sends)
+    const text = links && links.length ? linksFallbackText(typed, links) : typed;
     try {
       const adapter = getAdapter(channel);
       const sent =
-        choices && choices.options.length && adapter.sendChoices
+        links && links.length && adapter.sendLinks
+          ? await adapter.sendLinks(whatsapp, ticket.contact as any, typed, links)
+          : choices && choices.options.length && adapter.sendChoices
           ? await adapter.sendChoices(whatsapp, ticket.contact as any, choices.question, choices.options)
           : await adapter.sendText(whatsapp, ticket.contact as any, text);
       // the channel accepted it: from here on an error is only logged (sending again would deliver it twice)
@@ -107,7 +115,9 @@ const sendMessage = async ({
 
   const whatsapp = await Whatsapp.findByPk(ticket.whatsappId);
   if (!whatsapp) throw new AppError("ERR_NO_WAPP_FOUND", 404);
-  const text = automated ? limitEmojis(formatBody(body, ticket.contact), 1) : formatBody(body, ticket.contact);
+  const typed = automated ? limitEmojis(formatBody(body, ticket.contact), 1) : formatBody(body, ticket.contact);
+  // a QR Code number has no link buttons: the links go written under the text
+  const text = links && links.length ? linksFallbackText(typed, links) : typed;
 
   const t0 = Date.now();
   let typedMs = 0;
@@ -170,6 +180,6 @@ const sendMessage = async ({
   }
 };
 
-const SendWhatsAppMessage = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, automated: input.automated, optOutNotice: input.optOutNotice, outsideHoursNotice: input.outsideHoursNotice }, () => sendMessage(input));
+const SendWhatsAppMessage = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, byHuman: !input.automated && Number(input.authorUserId) > 0, automated: input.automated, optOutNotice: input.optOutNotice, outsideHoursNotice: input.outsideHoursNotice }, () => sendMessage(input));
 
 export default SendWhatsAppMessage;

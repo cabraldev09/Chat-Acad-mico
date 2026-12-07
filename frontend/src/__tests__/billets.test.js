@@ -89,13 +89,14 @@ describe("tela Boletos", () => {
     await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
     expect(screen.queryByRole("tab", { name: /Importar/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Polos e números/ })).toBeNull();
-    openTab("Alunos");
     await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
     expect(screen.queryByText("PDFs dos boletos")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Aluno Exemplo" }));
     expect(screen.queryByRole("button", { name: "Ajustar" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Opt-in" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
     expect(screen.queryByText("Montar lote do mês")).toBeNull();
-    expect(screen.getByRole("button", { name: "PDF" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "PDF de Aluno Exemplo" })).toBeTruthy();
   });
 
   it("administrador vê a importação e as ações dos alunos", async () => {
@@ -108,6 +109,8 @@ describe("tela Boletos", () => {
     expect(screen.getByRole("button", { name: "Relação do SIAA" }).disabled).toBe(false);
     expect(screen.queryByText(/A leitura da planilha do SIAA chega na próxima entrega/)).toBeNull();
     openTab("Alunos");
+    await waitFor(() => expect(screen.getByText("Aluno Exemplo")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Aluno Exemplo" }));
     await waitFor(() => expect(screen.getByText("Ajustar")).toBeTruthy());
     expect(screen.getByText("Retirar opt-in")).toBeTruthy();
   });
@@ -192,11 +195,12 @@ describe("tela Boletos", () => {
 
   it("os cartões mostram o resumo de cada polo e escolher outro polo recarrega o mês dele", async () => {
     const two = { ...summaryOf, polos: [...summaryOf.polos, { ...summaryOf.polos[0], id: 2, name: "Polo Dois", sends: { total: 4, delivered: 3, sent: 0, failed: 1, queued: 0 } }] };
-    api.get.mockImplementation((url) => (/\/summary$/.test(url) ? Promise.resolve({ data: two }) : routeGets({ admin: false, approver: false, coordination: true })(url)));
+    const twoPolos = { polos: [{ id: 1, name: "Polo Exemplo", code: "PX" }, { id: 2, name: "Polo Dois", code: "P2" }], me: { admin: false, approver: false, coordination: true }, batches: [] };
+    api.get.mockImplementation((url) => (/\/summary$/.test(url) ? Promise.resolve({ data: two }) : url === "/billets" ? Promise.resolve({ data: twoPolos }) : routeGets({ admin: false, approver: false, coordination: true })(url)));
     mount();
     await waitFor(() => expect(screen.getByText("Polo Dois")).toBeTruthy());
     expect(screen.getByText("1 com falha")).toBeTruthy();
-    fireEvent.click(screen.getByText("Polo Dois"));
+    fireEvent.click(screen.getByRole("listitem", { name: "Abrir a relação de Polo Dois" }));
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringMatching(/\/billets\/cycles\/[0-9-]+\/2$/)));
   });
 

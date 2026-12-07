@@ -140,12 +140,13 @@ const AiAgents = () => {
                   <span className={`${classes.icon} ${a.active ? "" : classes.iconOff}`}><Icon size={22} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className={classes.name} title={a.name}>{a.name}</div>
-                    <div className={classes.hint}>{a.provider === "openai" ? "GPT" : "Claude"} · {a.model}</div>
+                    <div className={classes.hint}>{a.provider === "openai" ? "GPT" : a.provider === "gemini" ? "Gemini" : "Claude"} · {a.model}</div>
                   </div>
                   <Tooltip title={a.active ? "Desligar o agente" : "Ligar o agente"}><label style={{ display: "inline-flex", margin: 0 }}><Switch size="small" color="primary" checked={!!a.active} onChange={() => toggle(a)} inputProps={{ "aria-label": a.active ? "Desligar o agente" : "Ligar o agente" }} /></label></Tooltip>
                 </div>
                 <div className={classes.chips}>
                   <span className={classes.chip} style={a.active ? { background: "rgba(22,163,74,.14)", color: "#15803d" } : undefined}>{a.active ? "Ligado" : "Desligado"}</span>
+                  {a.persona && a.persona.mode === "acompanha" && <span className={classes.chip}>Só acompanha</span>}
                   <span className={classes.chip}>{f ? kind.label : "Modo simples"}</span>
                   {f && <span className={classes.chip} style={f.status === "published" ? undefined : { background: "rgba(217,119,6,.14)", color: "#b45309" }}>{f.status === "published" ? `Publicado v${f.version}${f.changed ? " · com mudanças" : ""}` : "Roteiro não publicado"}</span>}
                 </div>

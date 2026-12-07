@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { makeStyles } from "@material-ui/core/styles";
 import {
@@ -19,6 +19,9 @@ import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
+import { ErrorState } from "../../components/ui";
+import { monthOptions } from "../../components/TeamManagement";
+import { PoloDetail, PoloNumbers } from "./PoloInsights";
 
 const FUNCTIONS = [
   { key: "comercial", label: "Comercial", hint: "Consultores que atendem candidatos e geram propostas." },
@@ -37,10 +40,11 @@ const DISTRIBUTION = [
 ];
 
 const useStyles = makeStyles((theme) => ({
-  grid: { display: "grid", gap: theme.spacing(2), gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", alignContent: "start", padding: theme.spacing(0.5, 0, 3), flex: 1, minHeight: 0, overflowY: "auto" },
+  grid: { display: "grid", gap: theme.spacing(2), gridTemplateColumns: "repeat(auto-fill, minmax(min(340px, 100%), 1fr))", alignContent: "start", padding: theme.spacing(0.5, 0, 3), flex: 1, minHeight: 0, overflowY: "auto" },
   card: { borderRadius: 16, border: `1px solid ${theme.palette.divider}`, backgroundColor: theme.palette.background.paper, padding: theme.spacing(2.25), display: "flex", flexDirection: "column", gap: theme.spacing(1.25) },
   head: { display: "flex", alignItems: "flex-start", gap: theme.spacing(1) },
-  name: { fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" },
+  name: { fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em", overflowWrap: "anywhere" },
+  nameButton: { all: "unset", cursor: "pointer", borderRadius: 4, "&:hover": { textDecoration: "underline" }, "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}` } },
   meta: { fontSize: 13, color: theme.palette.text.secondary },
   pill: { marginLeft: "auto", padding: "2px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600 },
   row: { display: "flex", alignItems: "center", gap: theme.spacing(1), padding: theme.spacing(0.75, 0), borderTop: `1px solid ${theme.palette.divider}` },
@@ -304,6 +308,21 @@ const Polos = () => {
   const [removing, setRemoving] = useState(null);
   const [offers, setOffers] = useState({ open: false, polo: null });
   const { user } = useContext(AuthContext);
+  const months = useMemo(() => monthOptions(), []);
+  const [month, setMonth] = useState(months[0].value);
+  // the numbers of the month of each polo (GET /team/polos): null while loading, false when it failed
+  const [numbers, setNumbers] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const loadNumbers = useCallback(() => {
+    setNumbers(null);
+    api.get("/team/polos", { params: { month } })
+      .then(({ data }) => setNumbers(new Map((data.polos || []).map((p) => [p.id, p]))))
+      .catch(() => setNumbers(false));
+  }, [month]);
+  useEffect(() => { loadNumbers(); }, [loadNumbers]);
+  // the coordination manages only the polos it belongs to (the same rule of the backend, middleware/scope.poloIdsOf)
+  const shown = isStrictAdmin(user) ? polos : polos.filter((p) => (p.members || []).some((m) => m.userId === user.id));
+  const monthLabel = (months.find((m) => m.value === month) || {}).label;
   // what a polo may sell: the administration, or the coordination of that polo (the backend checks it again)
   const canOffer = (p) => isStrictAdmin(user) || (p.members || []).some((m) => m.userId === user.id);
 
@@ -336,6 +355,7 @@ const Polos = () => {
       </ConfirmationModal>
       <PoloForm open={form.open} polo={form.polo} polos={polos} onClose={() => setForm({ open: false, polo: null })} onSaved={load} />
       <OffersDialog open={offers.open} polo={offers.polo} onClose={() => setOffers({ open: false, polo: null })} onSaved={load} />
+      <PoloDetail open={!!detail} polo={detail} month={month} monthLabel={monthLabel} onClose={() => setDetail(null)} />
       <TeamDialog open={team.open} polo={team.polo} users={users} onClose={() => setTeam({ open: false, polo: null })} onSaved={load} />
       <ImportWizard
         open={importOpen}
@@ -354,30 +374,37 @@ const Polos = () => {
       <MainHeader>
         <Title>Polos e equipes</Title>
         <MainHeaderButtonsWrapper>
+          <TextField select size="small" variant="outlined" label="Mês" value={month} onChange={(e) => setMonth(e.target.value)} style={{ minWidth: 180 }}>
+            {months.map((m) => (<MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>))}
+          </TextField>
           <Button variant="outlined" startIcon={<Upload size={16} />} onClick={() => setImportOpen(true)}>Importar planilha</Button>
           <Button variant="contained" color="primary" onClick={() => setForm({ open: true, polo: null })}>Novo polo</Button>
         </MainHeaderButtonsWrapper>
       </MainHeader>
       {loading ? (
         <div className={classes.empty}><CircularProgress /></div>
-      ) : polos.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className={classes.empty}>
-          <Typography variant="h6">Nenhum polo cadastrado</Typography>
-          <Typography variant="body2">Cadastre os polos e defina quem atende em cada função (comercial, tutoria, acadêmico e coordenação). Você pode importar uma planilha.</Typography>
+          <Typography variant="h6">{polos.length ? "Você ainda não está em nenhum polo" : "Nenhum polo cadastrado"}</Typography>
+          <Typography variant="body2">{polos.length ? "Peça à administração para incluir você na equipe de coordenação dos seus polos." : "Cadastre os polos e defina quem atende em cada função (comercial, tutoria, acadêmico e coordenação). Você pode importar uma planilha."}</Typography>
         </div>
       ) : (
         <div className={classes.grid}>
-          {polos.map((p) => (
+          {numbers === false && (
+            <div style={{ gridColumn: "1 / -1" }}><ErrorState compact title="Não foi possível carregar os números do mês." onRetry={loadNumbers} /></div>
+          )}
+          {shown.map((p) => (
             <div key={p.id} className={classes.card}>
               <div className={classes.head}>
                 <div>
-                  <div className={classes.name}>{p.name}</div>
+                  <div className={classes.name}><button type="button" className={classes.nameButton} onClick={() => setDetail(p)}>{p.name}</button></div>
                   <div className={classes.meta}>{[p.code && `Cód. ${p.code}`, [p.city, p.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ") || "Sem cidade informada"}</div>
                 </div>
                 <span className={classes.pill} style={p.active ? { color: "#15803d", backgroundColor: "rgba(22,163,74,.13)" } : { color: "#64748b", backgroundColor: "rgba(100,116,139,.15)" }}>
                   {p.active ? "Ativo" : "Inativo"}
                 </span>
               </div>
+              {numbers !== false && <PoloNumbers loading={numbers === null} stats={numbers ? numbers.get(p.id) : null} />}
               {(p.enrollsSemipresencial || p.enrollPoloId) && (
                 <div className={classes.meta} style={{ marginBottom: 6 }}>
                   {p.enrollsSemipresencial ? "Matricula cursos semipresenciais" : `Semipresencial: matrícula em ${(polos.find((x) => x.id === p.enrollPoloId) || {}).name || "outro polo"}`}
@@ -401,6 +428,7 @@ const Polos = () => {
               </div>
               <div className={classes.actions} style={{ flexWrap: "wrap" }}>
                 <Button size="small" variant="contained" color="primary" onClick={() => setTeam({ open: true, polo: p })}>Equipe</Button>
+                <Button size="small" variant="outlined" onClick={() => setDetail(p)}>Desempenho</Button>
                 {canOffer(p) && <Button size="small" variant="outlined" onClick={() => setOffers({ open: true, polo: p })}>Cursos</Button>}
                 <Button size="small" variant="outlined" onClick={() => setForm({ open: true, polo: p })}>Editar</Button>
                 <Button size="small" variant="outlined" color="secondary" style={{ marginLeft: "auto" }} onClick={() => setRemoving(p)}>Excluir</Button>

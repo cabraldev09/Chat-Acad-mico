@@ -22,6 +22,36 @@ import { logger } from "../../utils/logger";
 export const ERASED_NAME = "Titular removido";
 const ERASED_TEXT = "[apagado a pedido do titular]";
 
+// What stays of the meta of an activity after the erasure (allow-list): numbers and booleans (ids, counts, "additional"), and the few short words
+// that say what happened (who did it, the kind of record, the origin). Every other text (a free remark such as the "Obs." of an enrollment, an
+// e-mail, a name, an RGM, a city, a link) is erased. In the record of changes the ids and the origin stay; the values of the fields become "apagado".
+const KEEP_TEXT = new Set(["via", "kind", "author", "analysisKind", "source"]);
+const NOT_PERSONAL = new Set(["ownerId", "courseId", "source", "stageId", "pipelineId", "poloId"]);
+// the meta of an activity with its personal values erased (the same text when there is nothing to erase; an old free text is erased)
+export const scrubActivityMeta = (raw: string | null): string | null => {
+  if (!raw) return raw;
+  let meta: any;
+  try { meta = JSON.parse(raw); } catch (e) { return null; }
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return raw;
+  let changed = false;
+  Object.keys(meta).forEach(k => {
+    const v = meta[k];
+    if (v === null || typeof v === "number" || typeof v === "boolean") return;
+    if (k === "changes" && typeof v === "object" && !Array.isArray(v)) {
+      Object.keys(v).forEach(field => {
+        if (NOT_PERSONAL.has(field)) return;
+        v[field] = { from: v[field]?.from == null ? null : "apagado", to: v[field]?.to == null ? null : "apagado" };
+        changed = true;
+      });
+      return;
+    }
+    if (typeof v === "string" && KEEP_TEXT.has(k)) return;
+    meta[k] = null;
+    changed = true;
+  });
+  return changed ? JSON.stringify(meta) : raw;
+};
+
 const subjectOf = async (contactId: number) => {
   const contact = await Contact.findByPk(contactId);
   if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
@@ -76,6 +106,14 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
   }
   if (leadIds.length) {
     await LeadActivity.update({ body: ERASED_TEXT } as any, { where: { leadId: { [Op.in]: leadIds } } as any });
+    // X-2: the record of changes (meta.changes: name, e-mail, city, custom fields, before and after) and the personal values kept in the
+    // meta of the history (the e-mail of the student's access) lose their values too; which field changed, and when, stays
+    const withMeta = await LeadActivity.findAll({ where: { leadId: { [Op.in]: leadIds }, meta: { [Op.ne]: null } } as any, attributes: ["id", "meta"] });
+    for (const a of withMeta) {
+      const scrubbed = scrubActivityMeta(a.meta);
+      // eslint-disable-next-line no-await-in-loop
+      if (scrubbed !== a.meta) await LeadActivity.update({ meta: scrubbed } as any, { where: { id: a.id } });
+    }
     const proposals = await Proposal.findAll({ where: { leadId: { [Op.in]: leadIds } } });
     for (const p of proposals) {
       p.set({ recipientName: null, recipientCpf: null, recipientPhone: null } as any);

@@ -175,6 +175,6 @@ const sendMedia = async ({
   }
 };
 
-const SendWhatsAppMedia = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, automated: input.automated }, () => sendMedia(input));
+const SendWhatsAppMedia = (input: Request): Promise<ProviderMessage> => deliver(input.ticket, { key: input.deliveryKey, byHuman: !input.automated && Number(input.authorUserId) > 0, automated: input.automated }, () => sendMedia(input));
 
 export default SendWhatsAppMedia;

@@ -23,6 +23,8 @@ messageRoutes.get("/messages/:ticketId", isAuth, canReadTicket, MessageControlle
 
 messageRoutes.post("/messages/:ticketId/contact", isAuth, canSendTicket, MessageController.sendContact);
 messageRoutes.post("/messages/:ticketId/poll", isAuth, canSendTicket, MessageController.sendPoll);
+// a text with up to 3 buttons that open a page (Instagram and Messenger: a card; the other channels: the links in the text)
+messageRoutes.post("/messages/:ticketId/links", isAuth, canSendTicket, MessageController.sendLinks);
 messageRoutes.get("/messages/:ticketId/list", isAuth, canReadTicket, MessageController.listByKind);
 // the stickers of the number of the conversation (already received or sent), and sending one of them as a sticker
 messageRoutes.get("/messages/:ticketId/stickers", isAuth, canReadTicket, MessageController.stickers);

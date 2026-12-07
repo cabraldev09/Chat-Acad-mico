@@ -36,6 +36,8 @@ const useStyles = makeStyles((theme) => ({
         padding: 0,
         border: 0,
         textAlign: "left",
+        // a coluna alinhada à direita no computador (MUI: row-reverse) não troca a ordem do rótulo e do valor no cartão
+        flexDirection: "row",
         overflowWrap: "anywhere",
         "& > *": {
           maxWidth: "100%",
