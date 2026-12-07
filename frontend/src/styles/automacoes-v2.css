@@ -1,0 +1,39 @@
+/* Automações, lista nova por grupo (paridade A5, chave ui_v2_automacoes). Só variáveis do tema (src/styles/ui.css). */
+.au { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-3); align-items: start; color: var(--text-1); }
+@media (max-width: 899px) { .au { grid-template-columns: minmax(0, 1fr); } }
+.au-side { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--sp-2); display: grid; gap: 2px; }
+@media (max-width: 899px) { .au-side { display: none; } }
+.au-side-title { margin: var(--sp-1) var(--sp-2) var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-strong); color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; }
+.au-group { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; border: 0; background: transparent; color: var(--text-1); font: inherit; font-size: var(--fs-sm); text-align: left; padding: 0 var(--sp-2); min-height: 36px; border-radius: var(--radius-ctl); cursor: pointer; }
+.au-group:hover { background: var(--track); }
+.au-group[aria-current="true"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: var(--fw-strong); }
+.au-group span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-count { font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.au-main { display: grid; gap: var(--sp-2); min-width: 0; }
+.au-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.au-input, .au-select, .au-btn { height: var(--ctl-h); border-radius: var(--radius-ctl); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-sm); padding: 0 var(--sp-3); }
+.au-input { flex: 1 1 220px; min-width: 0; }
+.au-select { display: none; max-width: 100%; }
+@media (max-width: 899px) { .au-select { display: block; flex: 1 1 100%; } }
+.au-btn { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; font-weight: var(--fw-strong); white-space: nowrap; }
+.au-btn:hover { border-color: var(--accent); }
+.au-btn-main { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--surface); }
+.au-btn[disabled] { opacity: 0.6; cursor: default; }
+@media (pointer: coarse) { .au-input, .au-select, .au-btn, .au-group { min-height: var(--touch-min); } }
+.au-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.au-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--sp-2) var(--sp-3); }
+.au-row-name { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.au-row-sub { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; }
+.au-row-acts { display: flex; gap: var(--sp-1); align-items: center; }
+@media (max-width: 599px) { .au-row { grid-template-columns: auto minmax(0, 1fr); } .au-row-acts { grid-column: 1 / -1; justify-content: flex-end; } }
+/* the switch: a real button with role switch; the state is also written (never color only) */
+.au-switch { position: relative; width: 44px; height: 26px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--track); cursor: pointer; flex: none; padding: 0; }
+.au-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-card); transition: transform 0.15s ease; }
+.au-switch[aria-checked="true"] { background: var(--accent-strong); border-color: var(--accent-strong); }
+.au-switch[aria-checked="true"]::after { transform: translateX(18px); }
+.au-switch[disabled] { opacity: 0.6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .au-switch::after { transition: none; } }
+@media (pointer: coarse) { .au-switch { margin: 9px 0; } }
+.au-note { margin: 0; padding: var(--sp-4) var(--sp-3); text-align: center; font-size: var(--fs-sm); color: var(--text-2); border: 1px dashed var(--line-strong); border-radius: var(--radius-card); }
+.au-error { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--fs-sm); color: var(--ink-lost); }
+.au-skel { display: block; height: 64px; border-radius: var(--radius-card); background: var(--track); }

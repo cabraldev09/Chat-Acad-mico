@@ -1661,7 +1661,8 @@ CREATE TABLE public."ChatFlows" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     kind character varying(10) DEFAULT 'flow'::character varying NOT NULL,
-    "agentId" integer
+    "agentId" integer,
+    folder character varying(40)
 );
 
 
@@ -11682,6 +11683,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000003-instagram-comment-rep
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270310000001-billet-collect-windows.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000101-chat-flow-folder.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

@@ -878,6 +878,18 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, "publish");
       return f.id;
     };
+    // Automações, lista por grupo (paridade A5): o grupo de cada fluxo é guardado limpo, muda e some; a cópia leva o grupo e fica desligada
+    await test("automações: grupo do fluxo (criar, mover, limpar, duplicar) e a lista com o grupo", async () => {
+      const g = (await http.post("/flows", { name: "Fluxo do grupo", folder: "  Captação   de leads ", entry: { type: "manual" } }, auth())).data;
+      assert(g.folder === "Captação de leads", `folder on create: ${JSON.stringify(g.folder)}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "x".repeat(60) }, auth())).data.folder === "x".repeat(40), "folder not clipped to 40");
+      const copy = (await http.post(`/flows/${g.id}/duplicate`, {}, auth())).data;
+      assert(copy.folder === "x".repeat(40) && copy.status !== "published", `copy ${JSON.stringify({ folder: copy.folder, status: copy.status })}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "" }, auth())).data.folder === null, "folder not cleared");
+      const listed = (await http.get("/flows", auth())).data;
+      assert(listed.find(f => f.id === g.id).folder === null && listed.find(f => f.id === copy.id).folder === "x".repeat(40), "list without the folders");
+      assert((await http.delete(`/flows/${copy.id}`, auth())).status === 200 && (await http.delete(`/flows/${g.id}`, auth())).status === 200, "cleanup");
+    });
     let igCommentTrigger;
     await test("Instagram comment trigger: needs an action; the posts of the account can be listed; the login asks for the comments permission", async () => {
       const none = await http.post("/automation-triggers", { name: "Sem ação", event: "instagram.comment", config: { whatsappId: igConnId } }, auth());
