@@ -248,6 +248,13 @@ export interface Metrics {
   // average minutes (working hours only) from the creation of the lead to its first contact, and how many leads it is made of (for the weighted total)
   firstContactMinutes: number | null;
   firstContactSamples: number;
+  // every time the client wrote (the start of each turn of the client, not only the first message), in the conversations of the person:
+  // the average minutes (working hours) until a person of the team answered, and the share answered within 24 hours
+  replyMinutes: number | null;
+  replySamples: number;
+  answeredRate: number | null;
+  turns: number;
+  turnsAnswered: number;
   // leads of the person that arrived in the period (helpers/LeadOrigin), and the money (Revenue.ts): the enrollment fee paid and the monthly
   // fee contracted, with how many of those enrollments had no proposal and took the monthly fee of the course (estimated)
   newLeads: number;
@@ -259,7 +266,7 @@ export interface Metrics {
 
 const blank = (userId: number): Metrics => ({
   userId, messagesSent: 0, attendances: 0, peopleContacted: 0, reactivated: 0, leadsWorked: 0, pendingReply: 0, pendingReplySince: null, forgottenReply: 0, inProgress: 0, tasksOpen: 0, tasksOverdue: 0,
-  tasksDone: 0, followUpsDue: 0, proposalsSent: 0, proposalsViewed: 0, enrollments: 0, conversion: null, firstContactMinutes: null, firstContactSamples: 0,
+  tasksDone: 0, followUpsDue: 0, proposalsSent: 0, proposalsViewed: 0, enrollments: 0, conversion: null, firstContactMinutes: null, firstContactSamples: 0, replyMinutes: null, replySamples: 0, answeredRate: null, turns: 0, turnsAnswered: 0,
   newLeads: 0, feePaid: 0, feePayments: 0, monthlyContracted: 0, monthlyEstimated: 0
 });
 
@@ -342,6 +349,43 @@ export const computeMetrics = async (userIds: number[], period: Period, now: Dat
     acc.set(id, cur);
   });
   acc.forEach((v, id) => { const m = out.get(id); if (m) { m.firstContactMinutes = Math.round(v.sum / v.n); m.firstContactSamples = v.n; } });
+
+  // the answer to the client, every time the client wrote: the start of each turn of the client in the period (a message of the client with
+  // no other message of the client since the last one of the team), in the conversations of the person, and the first message a PERSON of
+  // the team wrote after it (the system, the AI and the bot do not count; the phone of a number by QR Code counts)
+  const turns = await rows(
+    `SELECT k.userId, k.asked, (SELECT MIN(r.createdAt) FROM Messages r WHERE r.ticketId = k.ticketId AND r.fromMe = true AND r.authorUserId > 0 AND r.createdAt > k.asked) AS replied
+     FROM (
+       SELECT t.userId, m.ticketId, m.createdAt AS asked FROM Messages m JOIN Tickets t ON t.id = m.ticketId
+       WHERE m.fromMe = false AND m.createdAt BETWEEN :from AND :to AND t.userId IN (:ids) AND ${CUSTOMER_TICKET}
+         AND NOT EXISTS (SELECT 1 FROM Messages p WHERE p.ticketId = m.ticketId AND p.fromMe = false AND p.createdAt < m.createdAt
+           AND p.createdAt > COALESCE((SELECT MAX(q.createdAt) FROM Messages q WHERE q.ticketId = m.ticketId AND q.fromMe = true AND q.createdAt < m.createdAt), m.createdAt - INTERVAL '30 days'))
+     ) k LIMIT 50000`,
+    rep
+  );
+  const replies = new Map<number, { sum: number; n: number; turns: number; answered: number }>();
+  turns.forEach(r => {
+    const id = Number(r.userId);
+    const cur = replies.get(id) || { sum: 0, n: 0, turns: 0, answered: 0 };
+    cur.turns += 1;
+    if (r.replied) {
+      const asked = new Date(r.asked);
+      const replied = new Date(r.replied);
+      if (+replied - +asked <= 24 * 3600 * 1000) cur.answered += 1;
+      cur.sum += businessMinutes(business, asked, replied);
+      cur.n += 1;
+    }
+    replies.set(id, cur);
+  });
+  replies.forEach((v, id) => {
+    const m = out.get(id);
+    if (!m) return;
+    m.turns = v.turns;
+    m.turnsAnswered = v.answered;
+    m.answeredRate = v.turns ? Math.round((v.answered / v.turns) * 1000) / 10 : null;
+    m.replySamples = v.n;
+    m.replyMinutes = v.n ? Math.round(v.sum / v.n) : null;
+  });
 
   // leads that arrived in the period (the imported portfolio stays out: the same rule of the CRM panel)
   (await rows(`SELECT l.ownerId AS userId, COUNT(*) AS n FROM Leads l WHERE l.ownerId IN (:ids) AND l.isHistorical = false AND ${LEAD_IN_INSTITUTION} AND ${liveSql()} AND ${arrivedSql()} BETWEEN :from AND :to GROUP BY l.ownerId`, rep)).forEach(r => set(r, "newLeads"));
@@ -475,7 +519,7 @@ export const bundlesFor = async (userIds: number[], period: Period, opts: { goal
 };
 
 // ---------------------------------------------------------------- manager views: totals, polos and alerts, all derived from the bundles
-const SUM_KEYS = KPI_KEYS.filter(k => k !== "conversion" && k !== "firstContactMinutes");
+const SUM_KEYS = KPI_KEYS.filter(k => !["conversion", "firstContactMinutes", "replyMinutes", "answeredRate"].includes(k));
 
 export const totalsOf = (bundles: ConsultantBundle[]): Record<string, number | null> => {
   const total: Record<string, number | null> = {};
@@ -483,6 +527,11 @@ export const totalsOf = (bundles: ConsultantBundle[]): Record<string, number | n
   // the average of the team is weighted by the number of leads of each person
   const samples = bundles.reduce((s, b) => s + (b.metrics.firstContactMinutes === null ? 0 : b.metrics.firstContactSamples), 0);
   total.firstContactMinutes = samples > 0 ? Math.round(bundles.reduce((s, b) => s + (b.metrics.firstContactMinutes === null ? 0 : b.metrics.firstContactMinutes * b.metrics.firstContactSamples), 0) / samples) : null;
+  // the time of answer weighted by the answers of each one; the share answered over every turn of the client of the team
+  const replySamples = bundles.reduce((s, b) => s + (b.metrics.replyMinutes === null ? 0 : b.metrics.replySamples), 0);
+  total.replyMinutes = replySamples > 0 ? Math.round(bundles.reduce((s, b) => s + (b.metrics.replyMinutes === null ? 0 : b.metrics.replyMinutes * b.metrics.replySamples), 0) / replySamples) : null;
+  const turns = bundles.reduce((s, b) => s + Number(b.metrics.turns || 0), 0);
+  total.answeredRate = turns > 0 ? Math.round((bundles.reduce((s, b) => s + Number(b.metrics.turnsAnswered || 0), 0) / turns) * 1000) / 10 : null;
   total.conversion = (total.leadsWorked as number) > 0 ? Math.round(((total.enrollments as number) / (total.leadsWorked as number)) * 1000) / 10 : null;
   // money is added cent by cent; how many enrollments took the monthly fee of the course
   (["feePaid", "monthlyContracted"] as const).forEach(k => { total[k] = bundles.reduce((s, b) => s + Math.round(Number(b.metrics[k] || 0) * 100), 0) / 100; });
