@@ -1,6 +1,8 @@
 import { NextFunction, Request, Response } from "express";
 
 import AppError from "../errors/AppError";
+import { currentPlan } from "./InstallPlan";
+import { savedLimitsOf } from "../services/ResellerServices/PlanCatalog";
 
 // THE PLAN OF THIS INSTALLATION (resale, docs/PLANOS.md). It is set by the reseller in the .env of the client's installation, never in the
 // screens of the client, and read at each call (a restart is not needed to read a change of the .env after it reaches the process).
@@ -72,15 +74,33 @@ export const planGuard = (req: Request, res: Response, next: NextFunction): void
 };
 
 // before creating one more: the count of what exists now (the caller's own query) against the limit of the plan
-const LIMIT_ERRORS: Record<"users" | "polos" | "official", string> = {
+export type LimitKind = "users" | "polos" | "official" | "qr";
+const LIMIT_ERRORS: Record<LimitKind, string> = {
   users: "ERR_PLAN_USERS_LIMIT",
   polos: "ERR_PLAN_POLOS_LIMIT",
-  official: "ERR_PLAN_OFFICIAL_LIMIT"
+  official: "ERR_PLAN_OFFICIAL_LIMIT",
+  qr: "ERR_PLAN_QR_LIMIT"
 };
-export const assertRoom = async (kind: "users" | "polos" | "official", count: () => Promise<number>): Promise<void> => {
-  const limit = planLimits()[kind];
-  if (!limit) return;
-  if ((await count()) >= limit) throw new AppError(LIMIT_ERRORS[kind], 403, { limit });
+
+// the limit of the plan of the installation (INSTALL_PLAN: captacao, polo, rede, gestao): what the owner saved in "Planos e preços", else the
+// default of helpers/InstallPlan. null = no limit (no INSTALL_PLAN, as in the owner's installation, a plan with no limit of its own, or a
+// plan that does not exist). 0 = the plan does not include it.
+export const installPlanLimit = async (kind: LimitKind): Promise<number | null> => {
+  if (!String(process.env.INSTALL_PLAN || "").trim()) return null;
+  const plan = currentPlan();
+  if (!plan.known) return null;
+  const value = ((await savedLimitsOf(plan.id)) || plan.limits)[kind];
+  return typeof value === "number" ? value : null;
+};
+
+export const assertRoom = async (kind: LimitKind, count: () => Promise<number>): Promise<void> => {
+  // MAX_* of the .env (a contract set by hand): the QR Code numbers have their own variable (WHATSAPP_MAX_QR)
+  const env = kind === "qr" ? null : planLimits()[kind];
+  const plan = await installPlanLimit(kind);
+  if (!env && plan === null) return;
+  const used = await count();
+  const hit = (env && used >= env ? env : null) ?? (plan !== null && used >= plan ? plan : null);
+  if (hit !== null) throw new AppError(LIMIT_ERRORS[kind], 403, { limit: hit });
 };
 
 // the daily AI budget in force: the one of the administrator (Limites e orçamento), never above the reseller's (0 there = no cap of its own)

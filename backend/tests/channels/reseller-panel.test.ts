@@ -66,4 +66,11 @@ describe("painel do revendedor (ESP-017)", () => {
     expect(list[0]).toMatchObject({ id, acao: "criar", cliente: "escola-sul", resultado: { ok: true } });
     await expect(writeRequest({ acao: "suspender", cliente: "escola-norte", por: "1" }, undefined as any)).rejects.toThrow("ERR_RESELLER_PANEL_OFF");
   });
+  it("o pedido de novo cliente aceita os planos captacao, polo, rede e gestao", async () => {
+    const dir = await tmp();
+    for (const plano of ["captacao", "polo", "rede", "gestao"]) {
+      const id = await writeRequest({ acao: "criar", cliente: `cli-${plano}`, email: "dir@sul.com", plano, por: "1" }, dir);
+      expect(JSON.parse(await fs.readFile(path.join(dir, "pedidos", `${id}.json`), "utf8"))).toMatchObject({ plano });
+    }
+  });
 });

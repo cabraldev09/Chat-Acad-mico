@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 
 import { Op, col, fn } from "sequelize";
 import AppError from "../errors/AppError";
-import { assertRoom, planLimits } from "../helpers/Plan";
+import { assertRoom, installPlanLimit, planLimits } from "../helpers/Plan";
 import Polo from "../models/Polo";
 import PoloMember from "../models/PoloMember";
 import Queue from "../models/Queue";
@@ -319,9 +319,11 @@ export const importPolos = async (req: Request, res: Response): Promise<Response
       continue;
     }
     // a new polo past the limit of the plan (resale, MAX_POLOS) is a line with an error; the others of the file go on
-    const room = planLimits().polos;
     // eslint-disable-next-line no-await-in-loop
-    if (!existing && room && (await Polo.count()) + (dryRun ? created : 0) >= room) {
+    const planRoom = await installPlanLimit("polos");
+    const room = [planLimits().polos, planRoom].filter((n): n is number => typeof n === "number").sort((a, b) => a - b)[0] ?? null;
+    // eslint-disable-next-line no-await-in-loop
+    if (!existing && room !== null && (await Polo.count()) + (dryRun ? created : 0) >= room) {
       rows.push({ line, status: "error", error: `O plano permite até ${room} polos. Fale com quem fornece o sistema para ampliar.`, ...it });
       continue;
     }

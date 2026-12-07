@@ -2,7 +2,7 @@
 # The buttons of the reseller panel (ESP-017): the API of the operation never runs Docker (it is exposed to the internet and has no access to the
 # server); it writes a request in painel/pedidos/ and this script, run by the server's cron every minute, carries it out with the scripts of this
 # folder and writes the result next to it (no secret in it). One request at a time; a request is read only once.
-#   pedido: {"acao":"criar|suspender|reativar","cliente":"<slug>","email":"...","nome":"...","plano":"basico|completo","por":"<admin>"}
+#   pedido: {"acao":"criar|suspender|reativar","cliente":"<slug>","email":"...","nome":"...","plano":"basico|completo|captacao|polo|rede|gestao","por":"<admin>"}
 # painel/pedidos/ is the API's (lib.sh, in_panel): this script, as root, reads a request only after moving it (rename) into a folder of its own,
 # skips one that is a link, gives it back right after, and writes the result by rename from that folder (a link at its name is replaced).
 set -uo pipefail
