@@ -122,6 +122,6 @@ export default function CopilotSettings({ processOnly = false, onSaved }) {
         set("steps", steps);
       }}>Adicionar etapa</Button>
     </Paper>
-    <div className={c.footer}>{!canSave && <span data-testid="copilot-readonly" style={{ fontSize: 13, color: "#64748b", marginRight: "auto" }}>Vale para todos os polos: só o administrador altera.</span>}<Button disabled={saving} onClick={load}>Recarregar</Button><Button variant="contained" color="primary" disabled={!canSave || saving || config.steps.some(s => !s.label.trim())} startIcon={saving ? <CircularProgress size={16} /> : <Save size={16} />} onClick={save}>{saving ? "Salvando…" : "Salvar alterações"}</Button></div>
+    <div className={c.footer}>{!canSave && <span data-testid="copilot-readonly" style={{ fontSize: 13, color: "var(--text-2)", marginRight: "auto" }}>Vale para todos os polos: só o administrador altera.</span>}<Button disabled={saving} onClick={load}>Recarregar</Button><Button variant="contained" color="primary" disabled={!canSave || saving || config.steps.some(s => !s.label.trim())} startIcon={saving ? <CircularProgress size={16} /> : <Save size={16} />} onClick={save}>{saving ? "Salvando…" : "Salvar alterações"}</Button></div>
   </div>;
 }
