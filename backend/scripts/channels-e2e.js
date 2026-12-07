@@ -11262,6 +11262,28 @@ const postMeta = (id, payload, secret, badSig) => {
       // the administration sees every number
       assert((await http.get("/crm/diagnostico", auth())).data.numbers.some(n => n.name === "WhatsApp da Leitura"), "the administration does not see the number");
     });
+    await test("Reorganizar a carteira: only the administrator; the preview changes nothing, applying needs that same preview and leaves the change in the activity", async () => {
+      const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
+      assert((await http.get("/crm/reorganizar", asUser(uTok))).status === 403, "a consultant saw the reorganization");
+      // a lead still named by its number whose contact has a real name
+      const stage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+      const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Pessoa Reorganizada', '5569900007711', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, stageId, contactId, source, isHistorical, createdAt, updatedAt) VALUES ('5569900007711', '5569900007711', ${stage}, ${c}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const nameBefore = sql(`SELECT name FROM Leads WHERE id=${lead}`);
+      const p = (await http.get("/crm/reorganizar", auth())).data;
+      const byRule = Object.fromEntries(p.rules.map(r => [r.rule, r]));
+      assert(p.token && p.rules.length === 4 && byRule.nome.sample.some(x => String(x.leadId) === lead && x.to === "Pessoa Reorganizada"), `preview ${JSON.stringify(p).slice(0, 400)}`);
+      assert(sql(`SELECT name FROM Leads WHERE id=${lead}`) === nameBefore, "the preview changed the lead");
+      assert((await http.post("/crm/reorganizar", { token: "outra", regras: ["nome"] }, auth())).status === 409, "a stale preview was applied");
+      assert((await http.post("/crm/reorganizar", { token: p.token, regras: [] }, auth())).status === 400, "applied with no rule");
+      assert((await http.post("/crm/reorganizar", { token: p.token, regras: ["nome"] }, asUser(uTok))).status === 403, "a consultant applied the reorganization");
+      const done = await http.post("/crm/reorganizar", { token: p.token, regras: ["nome"] }, auth());
+      assert(done.status === 200 && done.data.changes >= 1, `apply ${done.status} ${JSON.stringify(done.data)}`);
+      assert(sql(`SELECT name FROM Leads WHERE id=${lead}`) === "Pessoa Reorganizada", "the name was not applied");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead} AND body LIKE 'Reorganização da carteira%'`)) === 1, "no activity of the reorganization");
+      const after = (await http.get("/crm/reorganizar", auth())).data;
+      assert(!after.rules.find(r => r.rule === "nome").sample.some(x => String(x.leadId) === lead), "the same lead is still to reorganize");
+    });
 
     await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
       const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;

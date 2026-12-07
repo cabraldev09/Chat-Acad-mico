@@ -280,6 +280,21 @@ Cada correção fica na atividade do lead e na leitura, que passa a mostrar "cor
 
 Um id fora do escopo dá 403 e nada muda. A tela abre pela linha "carteira importada" do Painel do CRM.
 
+### Reorganizar a carteira (botão no Diagnóstico, só o administrador)
+Os leads criados antes das datas reais (CRM-B) e do autor de cada mensagem (CRM-A) recebem o que as conversas já mostram.
+
+**Sempre em dois passos:**
+1. **A prévia** (`GET /crm/reorganizar`) não muda nada. Ela traz quatro correções, cada uma com a contagem e exemplos de antes e depois:
+   - **primeiro contato vazio:** passa a ser a data da primeira mensagem escrita por alguém da equipe, inclusive pelo celular, depois da primeira mensagem do cliente;
+   - **último contato:** passa a ser a data da mensagem mais recente, do cliente ou da equipe, sem contar as automáticas, só para leads abertos;
+   - **dono:** o lead aberto sem dono, ou de alguém que nunca escreveu para a pessoa, vai para o dono do número QR por onde ela escreveu (um número com "IA atende primeiro" não conta);
+   - **nome:** o lead que ainda é só o número recebe o nome do contato.
+
+   Os grupos de duplicados aparecem só como contagem, com link para a tela Duplicados.
+2. **Aplicar** (`POST /crm/reorganizar`) exige o token da mesma prévia. Se a carteira mudou desde então, dá 409 e nada é aplicado.
+
+Nada é apagado. Cada lead alterado ganha uma atividade "Reorganização da carteira", com o antes e o depois.
+
 ### A avaliação do consultor (na mesma leitura)
 A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consultor atendeu. Não há uma segunda chamada à IA. Vale só para leads; colega, amigo e conversa curta não são avaliados.
 - **Notas de 0 a 10** (inteiras; `null` quando a conversa não mostra o ponto, e então ficam fora da média):
