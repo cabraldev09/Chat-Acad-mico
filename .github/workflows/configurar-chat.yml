@@ -3,7 +3,9 @@ name: Configurar o Chat no servidor
 # Ajustes no servidor sem abrir o terminal:
 #  - redefine a senha do administrador (o caminho ADMIN_RESET do bootstrap-production.js);
 #  - deixa o site entrar com e sem "www", só no endereço ingressa.site (FRONTEND_URL; o antigo saiu);
-#  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste.
+#  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste;
+#  - grava (ou atualiza) RESELLER_OWNER_EMAILS no deploy/vps/.env do servidor: os e-mails do dono da revenda, que são os únicos que usam o painel
+#    "Clientes da revenda". Vazio = não mexe. O log mostra só quantos e-mails foram gravados, nunca quais.
 # Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
 # o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
 on:
@@ -27,6 +29,10 @@ on:
         default: ""
       mail_forward_to:
         description: "Para onde vão os e-mails de endereços sem dono (vazio = mantém o atual)"
+        required: false
+        default: ""
+      reseller_owner_emails:
+        description: "E-mails do dono da revenda (RESELLER_OWNER_EMAILS), separados por vírgula, de contas que já existem (vazio = não mexe)"
         required: false
         default: ""
 
@@ -58,6 +64,24 @@ jobs:
           if [ -n "$PASS" ]; then
             [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
             [ -n "$(jq -r '.inputs.admin_email // ""' "$GITHUB_EVENT_PATH")" ] || { echo "::error::Informe o e-mail do administrador junto com a senha"; exit 1; }
+          fi
+          # os e-mails do dono da revenda: lidos do arquivo do evento (nunca por `env:`), conferidos antes de qualquer passo no servidor; o log
+          # só diz quantos são. O valor limpo (minúsculas, sem espaços, sem repetidos) vai para o arquivo do passo do servidor, não para o log.
+          RAW=$(jq -r '.inputs.reseller_owner_emails // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$RAW" ]; then
+            CLEAN=""; COUNT=0
+            IFS=',' read -ra PARTS <<< "$RAW"
+            for part in "${PARTS[@]}"; do
+              e=$(printf '%s' "$part" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+              [ -n "$e" ] || continue
+              echo "::add-mask::$e"
+              printf '%s' "$e" | grep -Eq '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' || { echo "::error::reseller_owner_emails: um dos e-mails não tem o formato nome@dominio"; exit 1; }
+              case ",$CLEAN," in *",$e,"*) continue ;; esac
+              CLEAN="${CLEAN:+$CLEAN,}$e"; COUNT=$((COUNT+1))
+            done
+            [ "$COUNT" -ge 1 ] && [ "$COUNT" -le 10 ] || { echo "::error::reseller_owner_emails: informe de 1 a 10 e-mails"; exit 1; }
+            install -m 600 /dev/null "$RUNNER_TEMP/owner_emails"; printf '%s' "$CLEAN" > "$RUNNER_TEMP/owner_emails"
+            echo "reseller_owner_emails: $COUNT e-mail(s) válidos"
           fi
       - name: Prepara o SSH
         env:
@@ -91,6 +115,32 @@ jobs:
           if [ -z "$ADM_PASS" ]; then echo "Sem senha informada: a senha do administrador não foi mexida"; exit 0; fi
           docker compose exec -T -e ADMIN_RESET=true -e ADMIN_EMAIL="$ADM_EMAIL" -e ADMIN_PASSWORD="$ADM_PASS" api node scripts/bootstrap-production.js
           REMOTE
+      - name: E-mails do dono da revenda (RESELLER_OWNER_EMAILS)
+        if: ${{ inputs.reseller_owner_emails != '' }}
+        run: |
+          OWNERS=$(cat "$RUNNER_TEMP/owner_emails")
+          COUNT=$(printf '%s' "$OWNERS" | tr ',' '\n' | grep -c .)
+          q() { printf '%q' "$1"; }
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" \
+            "OWNERS=$(q "$OWNERS") bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/chat-academico/deploy/vps
+          # só e-mails já validados (letras, números e . _ % + - @ ,): seguros dentro do sed
+          if grep -q '^RESELLER_OWNER_EMAILS=' .env; then
+            [ "$(grep '^RESELLER_OWNER_EMAILS=' .env | cut -d= -f2-)" = "$OWNERS" ] && { echo "RESELLER_OWNER_EMAILS já está igual: nada a fazer"; exit 0; }
+            sed -i "s#^RESELLER_OWNER_EMAILS=.*#RESELLER_OWNER_EMAILS=$OWNERS#" .env
+          else
+            printf '\nRESELLER_OWNER_EMAILS=%s\n' "$OWNERS" >> .env
+          fi
+          docker compose up -d api >/dev/null
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1)" = healthy ] && break
+            sleep 5
+          done
+          [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1)" = healthy ] || { echo "a API não ficou saudável"; exit 1; }
+          echo "RESELLER_OWNER_EMAILS gravado; só a API foi reiniciada"
+          REMOTE
+          echo "RESELLER_OWNER_EMAILS: $COUNT e-mail(s) gravado(s)"
       - name: Confere o login
         if: ${{ inputs.admin_password != '' }}
         env:

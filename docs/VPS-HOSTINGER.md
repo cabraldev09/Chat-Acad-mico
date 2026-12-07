@@ -232,6 +232,13 @@ e são processados na volta).
 - **Atualização** (`update.sh`) recria os dois contêineres: os números QR fecham e abrem como numa atualização de hoje.
 - **Backup**: o volume `/data` continua um só; o backup não muda.
 
+## Dono da revenda sem abrir o terminal (`RESELLER_OWNER_EMAILS`)
+O painel **Clientes da revenda** só abre para os e-mails de `RESELLER_OWNER_EMAILS` no `deploy/vps/.env` do servidor. Para gravar ou trocar a lista sem entrar no
+servidor: GitHub › Actions › **"Configurar o Chat no servidor"** › Run workflow › campo **`reseller_owner_emails`** (e-mails separados por vírgula, de contas que
+já existem; de 1 a 10). O workflow confere o formato antes de tocar no servidor, grava a linha `RESELLER_OWNER_EMAILS=` (cria se não existir; não mexe se já estiver
+igual), reinicia **só a API** (`docker compose up -d api`) e espera ela ficar saudável. O log mostra **só quantos** e-mails foram gravados, nunca quais, e o valor
+vem do arquivo do evento, nunca de `env:`. Campo vazio = não mexe em nada. Só o dono da conta de administração roda esse workflow.
+
 ## Monitor e alertas
 
 O que avisa quando algo dá errado, e onde o aviso chega.
