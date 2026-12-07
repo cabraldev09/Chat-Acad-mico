@@ -396,6 +396,11 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       const keys = ["Z1", "Z2", "Z3", "Z4", "Z5"];
       keys.forEach(k => student(k, "A"));
       const batchOfA = Number(q1(`SELECT "batchId" FROM "BilletSends" WHERE "billetId" = ${S.A1.billetId}`));
+      // the rows go in a batch BEING SENT: only "enviando" sends (QrQueue.sendOne). Batch A may have finished already ("concluido" as soon as
+      // nothing of it waits on an active number: it depends on how fast the earlier sends went), and then the rows would wait 30 min more and
+      // never go. The test sets the state it needs and puts back the one it found.
+      const batchWas = q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchOfA}`);
+      q1(`UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchOfA}`);
       for (const k of keys) {
         q1(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", channel, "tutorId", "whatsappId", "contactId", status, "nextAttemptAt", "dueDate", kind, "createdAt", "updatedAt") VALUES (${batchOfA}, ${S[k].billetId}, ${S[k].id}, ${poloA}, 'whatsapp', ${tutors.A.id}, ${tutors.A.w}, ${S[k].contactId}, 'na_fila', NOW() + interval '2 hours', '${DUE}', 'mensal', NOW(), NOW())`);
       }
@@ -408,7 +413,7 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       q1(`UPDATE "BilletSends" SET "nextAttemptAt" = NOW() WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
       const state = k => q1(`SELECT status || '|' || coalesce(reason, '') FROM "BilletSends" WHERE "billetId" = ${S[k].billetId}`);
       try { await waitFor(() => st("Z2").startsWith("enviado"), 150000, "the free slip going out"); } catch (e) {
-        throw new Error(`${e.message}: ${keys.map(state).join(" ; ")} | sender: ${q1(`SELECT state || '|' || coalesce("pauseReason", '') || '|' || coalesce("nextAllowedAt"::text, '') FROM "BilletSenders" WHERE "whatsappId" = ${tutors.A.w}`)} | now ${q1("SELECT NOW()")}`);
+        throw new Error(`${e.message}: ${keys.map(state).join(" ; ")} | batch: ${q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchOfA}`)} (was ${batchWas}) | sender: ${q1(`SELECT state || '|' || coalesce("pauseReason", '') || '|' || coalesce("nextAllowedAt"::text, '') FROM "BilletSenders" WHERE "whatsappId" = ${tutors.A.w}`)} | now ${q1("SELECT NOW()")}`);
       }
       await waitFor(() => ["Z1", "Z3", "Z4", "Z5"].every(k => state(k).startsWith("cancelado")), 30000, "the stopped slips being cancelled");
       assert(state("Z1") === "cancelado|baixa_registrada" && state("Z3") === "cancelado|em_analise" && state("Z4") === "cancelado|boleto_cancelado" && state("Z5") === "cancelado|pago_informado", `reasons: ${keys.map(state).join(" ; ")}`);
@@ -420,6 +425,7 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(sendsTo(S.Z1.phone).length === 0 && state("Z1") === "cancelado|baixa_registrada", "the undo resent the slip");
       // the rows of this test leave: the panels of the tutor that follow count only the students of the batch itself
       q1(`DELETE FROM "BilletSends" WHERE "billetId" IN (${keys.map(k => S[k].billetId).join(",")})`);
+      q1(`UPDATE "BilletBatches" SET status = '${batchWas}' WHERE id = ${batchOfA}`);
     });
     await test("apagar para mim: uma vez depois da entrega; nunca apagar para todos; a mensagem do CRM fica (76)", async () => {
       const del = log.filter(e => e.call === "deleteForMe");
@@ -571,6 +577,8 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       assert(q1(`SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${batchA} AND status = 'enviando'`) === "0", "a send stuck in enviando");
     });
     await test("G-02: o PDF sai no dia max(vencimento, último envio, último anexo) + N; nunca enquanto espera envio; nunca além de último PDF salvo + 60 + N; RGM do PDF sai junto; arquivo sem boleto também sai (18, 26)", async () => {
+      // the day read NOW (a run that crosses midnight in Brasília would keep the day it started on, and every "N days ago" would be one off)
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
       let r = await http.put("/billet-settings", { pdfRetentionDays: 0 }, as(admin));
       assert(r.status === 400 && r.data.error === "ERR_BILLET_RETENTION_DAYS", `0 days: ${show(r)}`);
       assert((await http.put("/billet-settings", { pdfRetentionDays: 7 }, as(coord.token))).status === 403, "the coordination sets the retention");
