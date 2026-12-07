@@ -1135,6 +1135,43 @@ ALTER SEQUENCE public."BilletCycles_id_seq" OWNED BY public."BilletCycles".id;
 
 
 --
+-- Name: BilletDeskLog; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletDeskLog" (
+    id integer NOT NULL,
+    kind character varying(8) NOT NULL,
+    "userId" integer,
+    "poloId" integer,
+    "actorId" integer,
+    value character varying(40),
+    at timestamp with time zone NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletDeskLog_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletDeskLog_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletDeskLog_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletDeskLog_id_seq" OWNED BY public."BilletDeskLog".id;
+
+
+--
 -- Name: BilletEvents; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4239,7 +4276,10 @@ CREATE TABLE public."Polos" (
     "financeContact" character varying(120),
     "siaaCode" character varying(20),
     "efiPayeeCode" character varying(255),
-    "efiSplitPct" integer DEFAULT 0 NOT NULL
+    "efiSplitPct" integer DEFAULT 0 NOT NULL,
+    "billetDeskWhatsappId" integer,
+    "billetDeskBy" integer,
+    "billetDeskAt" timestamp with time zone
 );
 
 
@@ -5397,7 +5437,10 @@ CREATE TABLE public."Users" (
     phone character varying(255),
     "lastSeenAt" timestamp with time zone,
     "acceptsNewTickets" boolean DEFAULT true NOT NULL,
-    "maxOpenTickets" integer DEFAULT 0 NOT NULL
+    "maxOpenTickets" integer DEFAULT 0 NOT NULL,
+    "billetDesk" boolean DEFAULT false NOT NULL,
+    "billetDeskBy" integer,
+    "billetDeskAt" timestamp with time zone
 );
 
 
@@ -5839,6 +5882,13 @@ ALTER TABLE ONLY public."BilletCollectWindows" ALTER COLUMN id SET DEFAULT nextv
 --
 
 ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('public."BilletCycles_id_seq"'::regclass);
+
+
+--
+-- Name: BilletDeskLog id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletDeskLog" ALTER COLUMN id SET DEFAULT nextval('public."BilletDeskLog_id_seq"'::regclass);
 
 
 --
@@ -6795,6 +6845,14 @@ ALTER TABLE ONLY public."BilletCollectWindows"
 
 ALTER TABLE ONLY public."BilletCycles"
     ADD CONSTRAINT "BilletCycles_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletDeskLog BilletDeskLog_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletDeskLog"
+    ADD CONSTRAINT "BilletDeskLog_pkey" PRIMARY KEY (id);
 
 
 --
@@ -9804,6 +9862,22 @@ ALTER TABLE ONLY public."BilletCycles"
 
 
 --
+-- Name: BilletDeskLog BilletDeskLog_actorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletDeskLog"
+    ADD CONSTRAINT "BilletDeskLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletDeskLog BilletDeskLog_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletDeskLog"
+    ADD CONSTRAINT "BilletDeskLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: BilletEvents BilletEvents_actorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10764,6 +10838,22 @@ ALTER TABLE ONLY public."PoloPages"
 
 
 --
+-- Name: Polos Polos_billetDeskBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Polos"
+    ADD CONSTRAINT "Polos_billetDeskBy_fkey" FOREIGN KEY ("billetDeskBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Polos Polos_billetDeskWhatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Polos"
+    ADD CONSTRAINT "Polos_billetDeskWhatsappId_fkey" FOREIGN KEY ("billetDeskWhatsappId") REFERENCES public."Whatsapps"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: Polos Polos_enrollPoloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11137,6 +11227,14 @@ ALTER TABLE ONLY public."TutoringIssues"
 
 ALTER TABLE ONLY public."TutoringIssues"
     ADD CONSTRAINT "TutoringIssues_tutorId_fkey" FOREIGN KEY ("tutorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: Users Users_billetDeskBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."Users"
+    ADD CONSTRAINT "Users_billetDeskBy_fkey" FOREIGN KEY ("billetDeskBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -11689,6 +11787,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js'
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000001-billet-batch-item-approved-sha.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000101-chat-flow-folder.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270314000001-billet-desk.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270316000001-whatsapp-last-attempt.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).

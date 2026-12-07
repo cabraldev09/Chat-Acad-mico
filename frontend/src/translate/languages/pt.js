@@ -904,6 +904,8 @@ const messages = {
         ERR_API_TOKEN_EXPIRED: "O token da API venceu. Crie um novo em API e webhooks.",
         ERR_API_INVALID_NUMBER: "Número inválido na consulta: limite, página e desde_id são números inteiros (limite e página a partir de 1).",
         ERR_API_TOKEN_COLLECT: "O token da coleta de boletos tem só a permissão de coleta e um único polo (o da janela).",
+        ERR_BILLET_DESK_NUMBER: "Escolha um número oficial que esteja ligado às filas deste polo.",
+        ERR_BILLET_DESK_HAS_CHANNEL: "Esta conversa tem canal oficial: o pedido ao tutor só vale quando não há canal.",
         ERR_BILLET_EVENT_FIELDS: "O aviso da coleta aceita só o campo “event”. Nenhum código do 2º fator é aceito.",
         ERR_BILLET_EVENT_KIND: "Aviso desconhecido. Use second_factor_needed, session_lost, session_started ou session_alive.",
         ERR_BILLET_WINDOW_TIMES: "Informe o dia e o horário da janela (início antes do fim, e o fim ainda por vir).",
