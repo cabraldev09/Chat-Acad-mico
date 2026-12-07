@@ -7285,6 +7285,44 @@ const postMeta = (id, payload, secret, badSig) => {
     // the agent of this connection answers before the flows that start on any message, so the flow tests below run with it off
     restoreActiveAiAgents = sql(`SELECT id FROM AiAgents WHERE whatsappId=${Number(cid)} AND active=true`).split("\n").filter(Boolean);
     sql(`UPDATE AiAgents SET active=false WHERE whatsappId=${Number(cid)}`);
+    await test("X-1: the commercial agent and the stage automation never take a student or a won lead out; an open lead still moves", async () => {
+      const [open1, open2] = sql(`SELECT id FROM LeadStages WHERE type='open' AND pipelineId IS NOT DISTINCT FROM (SELECT pipelineId FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1) ORDER BY position LIMIT 2`).split("\n").map(Number);
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      const affiliate = sql(`INSERT INTO Affiliates (name, refCode, portalToken, createdAt, updatedAt) VALUES ('Afiliado X1b', 'x1bref', 'x1bportal', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const make = (n, stage, enrolled) => {
+        const lead = Number(sql(`INSERT INTO Leads (name, phone, source, stageId, affiliateId, enrolledAt, wonAt, isHistorical, createdAt, updatedAt) VALUES ('Lead X1b ${n}', '551190001910${n}', 'API', ${stage}, ${affiliate}, ${enrolled ? "NOW()" : "NULL"}, ${stage === won ? "NOW()" : "NULL"}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        sql(`INSERT INTO AffiliateBonuses (affiliateId, leadId, kind, amount, status, createdAt, updatedAt) VALUES (${affiliate}, ${lead}, 'bonus', 50, 'pending', NOW(), NOW())`);
+        return lead;
+      };
+      const snapshot = l => sql(`SELECT CONCAT(stageId, '|', COALESCE(wonAt::text, '-'), '|', COALESCE(lostAt::text, '-'), '|', (SELECT string_agg(status, ',') FROM AffiliateBonuses WHERE leadId=Leads.id)) FROM Leads WHERE id=${l}`);
+      const run = code => execFileSync(process.execPath, ["-e", `require("reflect-metadata"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ ${code}; await new Promise(r=>setTimeout(r,2000)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 }).toString();
+
+      // the commercial agent: "sem interesse" is a column of loss
+      const enrolled = make(1, won, true), wonOnly = make(2, won, false), inOpen = make(3, open1, true), openLead = make(4, open1, false);
+      const before = [enrolled, wonOnly, inOpen].map(snapshot);
+      const out = run(`const Lead=require("./dist/models/Lead").default; const {dbPorts}=require("./dist/services/CommercialServices/Ports"); const {blankState}=require("./dist/services/CommercialServices/Slots"); const r=[]; for (const id of [${[enrolled, wonOnly, inOpen, openLead].join(",")}]) { const lead=await Lead.findByPk(id); r.push(await dbPorts(lead, blankState(id)).moveStage("no_interest", "teste")); } console.log("MOVED " + JSON.stringify(r))`);
+      assert(out.includes("MOVED [false,false,false,true]"), `the agent: ${out.slice(-300)}`);
+      [enrolled, wonOnly, inOpen].forEach((l, i) => assert(snapshot(l) === before[i], `the agent changed the lead ${l}: ${before[i]} -> ${snapshot(l)}`));
+
+      // the stage automation "move to another column"
+      const automation = async (from, to) => {
+        const r = await http.post("/crm/stage-automations", { stageId: from, action: "move_stage", delayMinutes: 120, params: { stageId: to } }, auth());
+        assert(r.status === 201, `automation ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.id;
+      };
+      const fromWon = await automation(won, open2), fromOpen = await automation(open1, open2);
+      const open3 = make(5, open1, false);
+      const plan = (a, l) => sql(`INSERT INTO StageAutomationRuns (automationId, leadId, dueAt, status, createdAt, updatedAt) VALUES (${a}, ${l}, NOW() - INTERVAL '1 minute', 'pending', NOW(), NOW())`);
+      plan(fromWon, enrolled); plan(fromWon, wonOnly); plan(fromOpen, inOpen); plan(fromOpen, open3);
+      run(`await require("./dist/services/CrmServices/StageAutomations").runDue(200)`);
+      [enrolled, wonOnly, inOpen].forEach((l, i) => {
+        assert(snapshot(l) === before[i], `the automation changed the lead ${l}: ${before[i]} -> ${snapshot(l)}`);
+        assert(sql(`SELECT CONCAT(status, '|', note) FROM StageAutomationRuns WHERE leadId=${l}`).includes("matriculado"), `the skip of ${l} is not in the history`);
+      });
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${open3}`) === String(open2), `an open lead did not move: ${sql(`SELECT CONCAT(status, '|', note) FROM StageAutomationRuns WHERE leadId=${open3}`)}`);
+      for (const id of [fromWon, fromOpen]) await http.delete(`/crm/stage-automations/${id}`, auth());
+      for (const l of [enrolled, wonOnly, inOpen, openLead, open3]) sql(`DELETE FROM AffiliateBonuses WHERE leadId=${l}`);
+    });
     await test("chatbot can ask a question, offer polos and call a webhook", async () => {
       sql("DELETE FROM ChatbotNodes");
       const root = (await http.post("/chatbot-nodes", { title: "Quero me matricular", action: "ask", message: "Qual o seu nome completo?", field: "nome", position: 1 }, auth())).data;
