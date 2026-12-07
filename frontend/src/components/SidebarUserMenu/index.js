@@ -10,7 +10,7 @@ import Menu from "@material-ui/core/Menu";
 import MenuItem from "@material-ui/core/MenuItem";
 import ExpandLessIcon from "@material-ui/icons/ExpandLess";
 
-import UserModal from "../UserModal";
+import LazyProfile, { loadProfile } from "./LazyProfile";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { i18n } from "../../translate/i18n";
 
@@ -40,14 +40,18 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
+// the profile form comes on demand, with its own opening and failure windows (LazyProfile)
 const SidebarUserMenu = ({ collapsed }) => {
   const classes = useStyles();
   const { user, handleLogout } = useContext(AuthContext);
   const [userModalOpen, setUserModalOpen] = useState(false);
+  // stays mounted after the first opening, so closing keeps its animation
+  const [userModalUsed, setUserModalUsed] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const handleMenu = (event) => {
+    loadProfile().catch(() => undefined); // ready by the time "Perfil" is chosen
     setAnchorEl(event.currentTarget);
     setMenuOpen(true);
   };
@@ -58,6 +62,7 @@ const SidebarUserMenu = ({ collapsed }) => {
   };
 
   const handleOpenUserModal = () => {
+    setUserModalUsed(true);
     setUserModalOpen(true);
     handleCloseMenu();
   };
@@ -122,11 +127,9 @@ const SidebarUserMenu = ({ collapsed }) => {
           {i18n.t("mainDrawer.appBar.user.logout")}
         </MenuItem>
       </Menu>
-      <UserModal
-        open={userModalOpen}
-        onClose={() => setUserModalOpen(false)}
-        userId={user?.id}
-      />
+      {userModalUsed && (
+        <LazyProfile open={userModalOpen} onClose={() => setUserModalOpen(false)} userId={user?.id} />
+      )}
     </>
   );
 };
