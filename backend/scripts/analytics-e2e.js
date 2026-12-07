@@ -2359,7 +2359,8 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const k = await get(admin, "/painel/atividades", day);
       const kt = k.data.totals;
       assert(k.status === 200 && kt.total === 3 && kt.done === 2 && kt.late === 1 && kt.open === 0, `tasks ${JSON.stringify(kt)}`);
-      assert(kt.avgDoneSeconds === Math.round(((90 + 180) / 2) * 60), `task time ${kt.avgDoneSeconds}`);
+      // created at 09:00, done at 10:30 (90 min) and at 11:30 (150 min): 120 min on average
+      assert(kt.avgDoneSeconds === Math.round(((90 + 150) / 2) * 60), `task time ${kt.avgDoneSeconds}`);
       assert(k.data.doneByDay[0].done === 2 && k.data.byType.find(r => r.type === "ligar").name === "Ligação", `by day/type ${JSON.stringify(k.data.byType)}`);
       assert((await get(joao, "/painel/atividades", day)).data.totals.total === 2, "the consultant saw someone else's tasks");
       assert((await get(coord, "/painel/atividades", day)).data.totals.total === 2, "the coordination saw the tasks of another polo");
