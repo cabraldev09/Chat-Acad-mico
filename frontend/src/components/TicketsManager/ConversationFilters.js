@@ -10,6 +10,7 @@ import { Check, Search, SlidersHorizontal, Users, X } from "lucide-react";
 
 import { wa } from "../chat/chatTheme";
 import { matchesSearch } from "../../utils/search";
+import { CHANNEL_NAMES, ORDER_NAMES, PERIODS, WINDOW_CHANNELS, WINDOW_NAMES } from "./inboxFilters";
 
 // The filters of the conversations: one panel instead of a row of cut dropdowns. Queues, attendant, connection and labels are chips and a short list, the
 // active ones are shown (and removed) under the search, and everything clears with one click. The state is the one of TicketsManager.
@@ -111,9 +112,50 @@ const connectionState = (status) => {
   return { label: "Desconectado", color: "#dc2626" };
 };
 
+// one row of chips where one value is chosen (clicking it again clears it)
+const Choice = ({ label, value, options, onChange, classes, allLabel, hint }) => (
+  <div className={classes.section} role="group" aria-label={label}>
+    <div className={classes.label}>{label}</div>
+    <div className={classes.chips}>
+      <button type="button" className={clsx(classes.chip, !value && classes.chipOn)} onClick={() => onChange("")} aria-pressed={!value}>{allLabel}</button>
+      {Object.entries(options).map(([key, text]) => (
+        <button key={key} type="button" className={clsx(classes.chip, value === key && classes.chipOn)} onClick={() => onChange(value === key ? "" : key)} aria-pressed={value === key}>
+          {value === key && <Check size={13} />}{text}
+        </button>
+      ))}
+    </div>
+    {hint ? <div className={classes.rowHint} style={{ marginTop: 6 }}>{hint}</div> : null}
+  </div>
+);
+
+const dateStyle = (classes) => ({ flex: "1 1 130px", minWidth: 0, height: 40, boxSizing: "border-box", borderRadius: 10, border: "1px solid var(--line-strong)", background: "var(--surface)", color: "var(--text-1)", padding: "0 10px", font: "inherit", fontSize: 13.5 });
+
+const InboxSections = ({ inbox, setInbox, channels, classes }) => {
+  const set = (patch) => setInbox({ ...inbox, ...patch });
+  return (
+    <>
+      {channels.length > 1 && <Choice classes={classes} label="Canal" allLabel="Todos" value={inbox.channel} options={Object.fromEntries(channels.map((c) => [c, CHANNEL_NAMES[c]]))} onChange={(v) => set({ channel: v })} />}
+      {channels.some((c) => WINDOW_CHANNELS.includes(c)) && (
+        <Choice classes={classes} label="Janela de 24 h" allLabel="Qualquer" value={inbox.window24} options={WINDOW_NAMES} onChange={(v) => set({ window24: v })}
+          hint="Vale para o WhatsApp oficial, o Instagram e o Messenger. Com a janela fechada, só um modelo aprovado pode ser enviado." />
+      )}
+      <Choice classes={classes} label="Última mensagem" allLabel="Qualquer data" value={inbox.period} options={PERIODS} onChange={(v) => set({ period: v, lastFrom: "", lastTo: "" })} />
+      {inbox.period === "custom" && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <input type="date" aria-label="Última mensagem a partir de" style={dateStyle(classes)} value={inbox.lastFrom} max={inbox.lastTo || undefined} onChange={(e) => { const v = e.target.value; set({ lastFrom: v }); }} />
+          <input type="date" aria-label="Última mensagem até" style={dateStyle(classes)} value={inbox.lastTo} min={inbox.lastFrom || undefined} onChange={(e) => { const v = e.target.value; set({ lastTo: v }); }} />
+        </div>
+      )}
+      <Choice classes={classes} label="Ordem" allLabel="Mais recentes" value={inbox.order} options={ORDER_NAMES} onChange={(v) => set({ order: v })} />
+    </>
+  );
+};
+
 const FiltersPanel = ({
   onClose, onClear, active, userQueues, selectedQueueIds, onQueues, queueTouched, onAllQueues, manager, attendants, attendantId, setAttendantId,
   connections, connectionId, setConnectionId, tags, tagId, setTagId, isAdmin, showAllTickets, setShowAllTickets,
+  // the filters of the new inbox (ui_v2_caixa): null = the panel of always
+  inbox = null, setInbox, inboxChannels = [],
 }) => {
   const classes = useStyles();
   const [find, setFind] = useState("");
@@ -179,6 +221,7 @@ const FiltersPanel = ({
             </div>
           </div>
         )}
+        {inbox && <InboxSections inbox={inbox} setInbox={setInbox} channels={inboxChannels} classes={classes} />}
         {tags.length > 0 && (
           <div className={classes.section}>
             <div className={classes.label}>Etiquetas</div>

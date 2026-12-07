@@ -28,6 +28,7 @@ import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
 import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 import ImageIcon from "lucide-react/dist/esm/icons/image";
+import ActivityIcon from "lucide-react/dist/esm/icons/activity";
 
 import { canOperateRetention, canSeeConnections, isManager } from "../utils/access";
 import { screenInPlan } from "../utils/planModules";
@@ -37,10 +38,11 @@ import { screenInPlan } from "../utils/planModules";
 // vê é EXATAMENTE o que o menu de sempre mostra (src/__tests__/menu-v2.test.js compara os dois, perfil a perfil). Nenhuma rota muda.
 // Um ícone por item, sem repetir (scripts/check-menu-icons.js confere este arquivo também).
 //
-// ctx: { user, whatsApps, company, gettingStarted, billetsArea, tasks, followUps, aiReview, connectionWarning, t }
+// ctx: { user, whatsApps, company, gettingStarted, billetsArea, tasks, followUps, aiReview, connectionWarning, dashboard, t }
+//   dashboard = the key ui_v2_dashboard (T03): the item Painel, at the top of Análises
 //   tasks = { overdue, today, triage, triageLate, onboarding } (useMyTasks); t = i18n.t
 export const buildMenu = (ctx) => {
-  const { user, whatsApps, company, gettingStarted, welcomeGuide, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, t = (k) => k } = ctx;
+  const { user, whatsApps, company, gettingStarted, welcomeGuide, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, dashboard = false, t = (k) => k } = ctx;
   const manager = isManager(user);
   const roleKey = user.profile === "admin" ? "admin" : user.role || "consultor";
   const commercial = ["admin", "coordenacao", "consultor"].includes(roleKey);
@@ -105,6 +107,7 @@ export const buildMenu = (ctx) => {
       manager && { id: "publicacoes", to: "/publicacoes", label: "Publicações", icon: ImageIcon, keywords: "posts instagram facebook tiktok redes sociais agendar" },
     ] },
     { id: "analises", label: "Análises", items: [
+      dashboard && { id: "painel", to: "/painel", label: "Painel", icon: ActivityIcon, keywords: "dashboard atendimento atividades mapa de calor tempo de resposta" },
       manager && { id: "estatisticas", to: "/estatisticas", alsoActive: ["/reports", "/estatisticas/tutoria", "/estatisticas/captacao", "/estatisticas/site"], label: "Estatísticas", icon: BarChartIcon, keywords: "relatorios numeros equipe" },
       ["tutor", "academico"].includes(user.role) && !manager
         ? { id: "minha-tutoria", to: "/estatisticas/tutoria", label: "Minha tutoria", icon: LineChartIcon, keywords: "numeros tutoria" }

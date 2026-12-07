@@ -220,3 +220,17 @@ describe("item do menu para quem não é da gestão", () => {
     expect(toOf(USERS.admin, true)).toEqual([]);
   });
 });
+
+describe("Boas-vindas: código SIAA dos polos", () => {
+  it("mostra o aviso quando o servidor manda a contagem, e nada sem pendência", async () => {
+    server = { ...stepsWith(["empresa", "polos"]), siaaMissing: 2 };
+    mount(<Welcome />);
+    await screen.findByText("Falta o código SIAA de 2 polos");
+    expect(screen.getByText("Informar os códigos").closest("a").getAttribute("href")).toBe("/configuracoes?secao=boletos");
+    cleanup();
+    server = { ...stepsWith(["empresa", "polos"]), siaaMissing: 0 };
+    mount(<Welcome />);
+    await screen.findByTestId("welcome-progress");
+    expect(screen.queryByText(/Falta o código SIAA/)).toBeNull();
+  });
+});

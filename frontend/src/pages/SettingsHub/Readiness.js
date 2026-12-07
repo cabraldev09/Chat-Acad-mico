@@ -6,6 +6,7 @@ import { toast } from "react-toastify";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
+import SiaaCodesNotice from "../../components/SiaaCodesNotice";
 
 // Configurações → Prontidão do sistema: what is still missing before the team works on the system, each item saying where to fix it
 const card = { border: "1px solid var(--line-strong)", borderRadius: 12, background: "var(--surface)", padding: 16, boxShadow: "var(--shadow-card)", minWidth: 0 };
@@ -90,6 +91,7 @@ function MemoryCard({ memory }) {
 export default function Readiness() {
   const [items, setItems] = useState(null);
   const [memory, setMemory] = useState(null);
+  const [siaaMissing, setSiaaMissing] = useState(0);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -97,7 +99,7 @@ export default function Readiness() {
   const load = useCallback(async () => {
     setBusy(true);
     setFailed(false);
-    try { const { data } = await api.get("/system/readiness"); setItems(data.items || []); setMemory(data.memory || null); } catch (err) { setFailed(true); toastError(err); }
+    try { const { data } = await api.get("/system/readiness"); setItems(data.items || []); setMemory(data.memory || null); setSiaaMissing(data.siaaMissing || 0); } catch (err) { setFailed(true); toastError(err); }
     setBusy(false);
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -151,6 +153,7 @@ export default function Readiness() {
 
   return (
     <div style={{ display: "grid", gap: 14, minWidth: 0 }}>
+      <SiaaCodesNotice missing={siaaMissing} />
       <div style={{ ...card, display: "grid", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           {required.length ? <AlertCircle size={22} color={tone} /> : pending.length ? <AlertTriangle size={22} color={tone} /> : <CheckCircle2 size={22} color={tone} />}

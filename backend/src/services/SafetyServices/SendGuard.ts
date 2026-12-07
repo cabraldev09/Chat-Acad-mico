@@ -22,6 +22,18 @@ const MIN_GAP_AUTOMATED_MS = 1800;
 const MAX_PER_MINUTE = 20;
 const MAX_WAIT_MS = 25000; // longer than this and we refuse instead of queueing
 const BREAKER_THRESHOLD = 5; // consecutive failures
+const TYPING_MIN_MS = 1000;
+const TYPING_CAP_MS = 3000;
+const TYPING_JITTER_MS = 500;
+
+// the fixed pace of a QR Code number, shown on the screen Conexões (read only)
+export const SEND_PACE = {
+  gapMs: MIN_GAP_MS,
+  automatedGapMs: MIN_GAP_AUTOMATED_MS,
+  perMinute: MAX_PER_MINUTE,
+  typingMinMs: TYPING_MIN_MS,
+  typingMaxMs: TYPING_CAP_MS + TYPING_JITTER_MS
+};
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const rand = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
@@ -68,7 +80,7 @@ export const paceSend = async (
 
 // How long a person would take to type this (1s to 3.5s): the lead just wrote and is waiting, so the "typing…" is short
 export const typingDelay = (text: string): number =>
-  Math.min(3000, 1000 + text.length * 15) + rand(0, 500);
+  Math.min(TYPING_CAP_MS, TYPING_MIN_MS + text.length * 15) + rand(0, TYPING_JITTER_MS);
 
 // ------------------------------------------------------------- limits
 

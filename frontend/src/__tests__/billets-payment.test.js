@@ -158,6 +158,8 @@ describe("tela Boletos: relação de alunos com a situação de pagamento", () =
     fireEvent.click(screen.getByRole("button", { name: "Dar baixa em Aluno Exemplo Dois" }));
     const confirm = screen.getByRole("button", { name: "Dar baixa" });
     expect(confirm.disabled).toBe(true);
+    // LGPD: the reason stays in the history of the slip; the screen tells not to write data of the student in it
+    expect(screen.getByText(/Não escreva nome, CPF, RGM, telefone ou outro dado do aluno/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "ok" } });
     expect(confirm.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Motivo"), { target: { value: "comprovante conferido" } });

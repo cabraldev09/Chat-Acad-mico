@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 
 import { aiError } from "../services/AiServices/Provider";
+import { cleanFolder } from "../helpers/FlowFolder";
 import AppError from "../errors/AppError";
 import { roleOf } from "../helpers/Roles";
 import { outboundTargets } from "../services/FlowServices/Graph";
@@ -92,6 +93,7 @@ const present = async (flow: ChatFlow, withGraph = false) => {
     agent: agent ? { id: agent.id, name: agent.name, active: agent.active, provider: agent.provider, model: agent.model } : null,
     name: flow.name,
     description: flow.description,
+    folder: flow.folder || null,
     whatsappId: flow.whatsappId,
     status: flow.status,
     entry: parseEntry(flow.entry),
@@ -147,6 +149,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     kind,
     agentId,
     description: clip(b.description, 200) || template?.description || null,
+    folder: cleanFolder(b.folder),
     whatsappId: b.whatsappId ? Number(b.whatsappId) : null,
     entry: kind === "agent" ? JSON.stringify({ type: "agent", keywords: [] }) : entryOf(b.entry || template?.entry || { type: "first_message" }),
     draft: JSON.stringify(graph),
@@ -164,6 +167,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.name = clip(b.name, 80);
   }
   if (b.description !== undefined) patch.description = clip(b.description, 200) || null;
+  if (b.folder !== undefined) patch.folder = cleanFolder(b.folder);
   if (b.whatsappId !== undefined) patch.whatsappId = b.whatsappId ? Number(b.whatsappId) : null;
   if (b.entry !== undefined) patch.entry = entryOf(b.entry);
   if (b.graph !== undefined) {
@@ -239,7 +243,7 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
   const flow = await load(req.params.id);
   // a copy is a new flow (it may go to another number): its addresses outside the CRM are the administrator's to approve again
   assertOutboundAllowed(req, parseGraph(flow.draft));
-  const copy = await ChatFlow.create({ name: clip(`${flow.name} (cópia)`, 80), kind: flow.kind || "flow", agentId: flow.agentId, description: flow.description, whatsappId: flow.whatsappId, entry: flow.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(flow.draft))), createdBy: uid(req) } as any);
+  const copy = await ChatFlow.create({ name: clip(`${flow.name} (cópia)`, 80), kind: flow.kind || "flow", agentId: flow.agentId, description: flow.description, folder: flow.folder || null, whatsappId: flow.whatsappId, entry: flow.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(flow.draft))), createdBy: uid(req) } as any);
   return res.status(201).json(await present(copy, true));
 };
 

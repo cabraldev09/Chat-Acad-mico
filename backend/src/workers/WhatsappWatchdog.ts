@@ -46,6 +46,7 @@ const tick = async (): Promise<void> => {
     const rows = await Whatsapp.findAll({ where: { channel: "whatsapp" } as any });
     const now = Date.now();
     for (const w of rows) {
+      if (w.disconnectedAt) continue;
       const minutes = w.statusSince ? (now - new Date(w.statusSince).getTime()) / 60000 : 0;
       const watch = sessionWatch(w.id);
       const recently = now - (lastTry.get(w.id) || 0) < 10 * 60000;
