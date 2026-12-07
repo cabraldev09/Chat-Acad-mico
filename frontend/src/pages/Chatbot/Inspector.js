@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import NumberField from "../../components/NumberField";
 import { ACTION_LABEL, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
+import { LinkButtonsFields, linkButtonsProblem } from "../../components/LinkButtonsEditor";
 
 const FIELDS = [
   ["nome", "Nome (vai para o cadastro do lead)"], ["email", "E-mail (vai para o cadastro)"], ["cidade", "Cidade (vai para o cadastro)"],
@@ -145,6 +146,15 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       <Typography variant="caption" color="textSecondary">{b.hint}</Typography>
 
       {node.type === "message" && <Section>{text("Mensagem")}<VarsHint /></Section>}
+      {node.type === "links" && (
+        <Section>
+          {text("Mensagem")}
+          <Typography variant="caption" color="textSecondary">Botões (até 3). No Instagram e no Messenger aparecem como botões; no WhatsApp os links vão escritos embaixo do texto.</Typography>
+          <LinkButtonsFields idPrefix={`lb-${node.id}`} buttons={d.buttons || []} onChange={(buttons) => set({ buttons })} />
+          {linkButtonsProblem(d.text, d.buttons, { allowVars: true }) && <Typography variant="caption" color="error">{linkButtonsProblem(d.text, d.buttons, { allowVars: true })}</Typography>}
+          <VarsHint />
+        </Section>
+      )}
 
       {node.type === "buttons" && (
         <Section>

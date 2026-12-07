@@ -291,6 +291,8 @@ export const handleMessage = async (
           body: processedMessage.body
         });
       } else {
+        // a person of the team answers: an agent in "só acompanha" still reads and leaves its note (it never sends)
+        if (!optedOut) import("../services/AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));
         logger.info(`Automação do ticket ${ticket.id}: não rodou (${optedOut ? "a pessoa pediu para não receber mensagens" : `a conversa está com o atendente ${ticket.userId}`})`);
       }
     }

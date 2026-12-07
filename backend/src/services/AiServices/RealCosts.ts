@@ -70,22 +70,23 @@ export const monthStart = (now = new Date()): Date => {
   return new Date(asUtc.getTime() + (asUtc.getTime() - shown.getTime()));
 };
 
-export const estimatedSince = async (since: Date, provider?: "openai" | "anthropic"): Promise<number> => {
-  const filter = provider === "openai" ? `AND COALESCE(model, '') !~* '(claude|anthropic)'` : provider === "anthropic" ? `AND COALESCE(model, '') ~* '(claude|anthropic)'` : "";
+// "openai": what went to OpenAI; "others": what went to the providers without a bill read here (Anthropic and Gemini)
+export const estimatedSince = async (since: Date, provider?: "openai" | "others"): Promise<number> => {
+  const filter = provider === "openai" ? `AND COALESCE(model, '') !~* '(claude|anthropic|gemini)'` : provider === "others" ? `AND COALESCE(model, '') ~* '(claude|anthropic|gemini)'` : "";
   const rows: any[] = await sequelize.query(`SELECT COALESCE(SUM("estimatedUsd"), 0)::float AS usd FROM "AiUsage" WHERE "createdAt" >= :since ${filter}`, { replacements: { since }, type: QueryTypes.SELECT });
   return Number(rows[0]?.usd || 0);
 };
 
 export interface Budget { limit: number; spent: number; remaining: number; pct: number; source: "real" | "estimado"; warn: boolean }
 
-// the budget of the month typed by the manager and what was spent: the OpenAI's real bill when the admin key exists (+ the Anthropic estimate),
+// the budget of the month typed by the manager and what was spent: the OpenAI's real bill when the admin key exists (+ the Anthropic and Gemini estimate),
 // otherwise the system's estimate; warns from 80%
 export const monthBudget = async (): Promise<Budget | null> => {
   const limit = Number(String(await getSetting("ai_monthly_budget_usd", "0")).replace(",", ".")) || 0;
   if (limit <= 0) return null;
   const since = monthStart();
   const real = await openaiRealCosts(since).catch(() => null);
-  const spent = real && real.ok ? real.usd + (await estimatedSince(since, "anthropic")) : await estimatedSince(since);
+  const spent = real && real.ok ? real.usd + (await estimatedSince(since, "others")) : await estimatedSince(since);
   const pct = Math.round((spent / limit) * 1000) / 10;
   return { limit, spent: Math.round(spent * 100) / 100, remaining: Math.round(Math.max(0, limit - spent) * 100) / 100, pct, source: real && real.ok ? "real" : "estimado", warn: pct >= 80 };
 };

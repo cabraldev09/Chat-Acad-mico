@@ -18,10 +18,13 @@ export const API_SCOPES = {
   "tasks:write": "Criar e concluir tarefas dos leads",
   "notes:read": "Ler as anotações dos leads",
   "notes:write": "Escrever anotações nos leads",
-  "events:read": "Ler o registro de mudanças dos leads (etapa, responsável e campos)"
+  "events:read": "Ler o registro de mudanças dos leads (etapa, responsável e campos)",
+  "billets:collect": "Avisar o CRM do andamento da coleta dos boletos no SIAA (só envia avisos; não lê nada; um só polo)"
 } as const;
 export type ApiScope = keyof typeof API_SCOPES;
 export const FULL_ACCESS = "*";
+// the token of the collection agent (ESP-024, S-8): its only scope, and one polo (the one of the window it reports on)
+export const COLLECT_SCOPE: ApiScope = "billets:collect";
 
 export const MAX_EXPIRY_DAYS = 365;
 export const DEFAULT_EXPIRY_DAYS = 90;
@@ -65,6 +68,8 @@ export const cleanTokenInput = (b: any, now = new Date()): TokenInput => {
     poloIds = [...new Set(b.poloIds.map(Number))] as number[];
     if (poloIds.some(n => !Number.isInteger(n) || n <= 0)) throw new AppError("ERR_API_TOKEN_POLOS", 400);
   }
+  // S-8: the token of the collection agent has this scope alone and is tied to ONE polo (it reaches only the windows of that polo)
+  if (scopes.includes(COLLECT_SCOPE) && (scopes.length !== 1 || !poloIds || poloIds.length !== 1)) throw new AppError("ERR_API_TOKEN_COLLECT", 400);
   const days = b?.expiresInDays === undefined || b?.expiresInDays === null || b?.expiresInDays === "" ? DEFAULT_EXPIRY_DAYS : Number(b.expiresInDays);
   if (!Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS) throw new AppError("ERR_API_TOKEN_EXPIRY", 400);
   return { name, scopes, poloIds, expiresAt: new Date(now.getTime() + days * 86400000) };
@@ -72,3 +77,12 @@ export const cleanTokenInput = (b: any, now = new Date()): TokenInput => {
 
 // what req.apiToken carries after isAuthApi
 export interface ApiCaller { id: number | null; scopes: string[]; poloIds: number[] | null; legacy: boolean }
+
+// X-7: a number of the query (limite, pagina, desde_id): empty = the default; anything but a whole number from min on = 400 (never an
+// error of the database); above max = max
+export const queryInt = (v: unknown, def: number, min: number, max: number = Number.MAX_SAFE_INTEGER): number => {
+  if (v === undefined || v === null || v === "") return def;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < min) throw new AppError("ERR_API_INVALID_NUMBER", 400);
+  return Math.min(n, max);
+};

@@ -39,6 +39,7 @@ Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token
 | `POST /messages/send` | `messages:send` | só para número de lead desses polos (`403 ERR_API_TOKEN_POLO`); a rota antiga `/api/messages/send` segue a mesma regra e ainda exige conexão de um desses polos (veja abaixo) |
 | `GET /indicadores?de=&ate=&polo=` | `indicators:read` | só esses polos; `polo` fora deles: `403 ERR_API_TOKEN_POLO` |
 | `GET /leituras?limite=` e `POST /leituras/:id` | `readings:work` | só leituras de leads desses polos (as sem polo ficam para tokens de todos os polos) |
+| `POST /billets/collect/windows/:id/events` | `billets:collect` | **só** o agente de coleta dos boletos (ESP-024): o escopo sozinho e **um único polo**, o da janela; o acesso total (`*`) **não vale** aqui; só o campo `event`; nada é lido (veja `docs/BOLETOS.md`) |
 | `POST /insights` | `insights:write` | grava para a gestão geral; **não é filtrada por polo** (veja "Recomendações do OpenBot") |
 | `POST /mcp` (servidor MCP) | qualquer token válido conecta; cada ferramenta pede o escopo da rota equivalente | as mesmas regras de polo das rotas (veja "Servidor MCP") |
 
@@ -50,23 +51,35 @@ Um lead de outro polo responde `404 ERR_LEAD_NOT_FOUND`, igual a um lead que nã
   (`{"codigo": valor}`, conferidos como na tela: opção fora da lista dá `400`). CPF e telefone não mudam pela API. Sem nenhum campo
   conhecido: `400 ERR_API_NOTHING_TO_CHANGE`. Responde `{"lead": {...}}` e manda o webhook `lead.updated` com `changed`.
 - **`POST /leads/:id/etapa`**: `{"stageId": 12}` ou `{"chave": "proposal"}` (a chave da etapa dentro do funil do lead). Etapa de
-  perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não devolve um aluno para uma etapa aberta
-  (`422 ERR_API_STAGE_NOT_ALLOWED`): a matrícula é confirmada só no sistema. Campo obrigatório da etapa faltando:
+  perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não tira um aluno matriculado de "Matriculado", nem para uma etapa aberta nem para uma etapa de perda
+  (`422 ERR_API_STAGE_NOT_ALLOWED`; a perda zeraria a matrícula, fecharia as tarefas e cancelaria o bônus do afiliado): a matrícula é confirmada só no sistema. Campo obrigatório da etapa faltando:
   `422 ERR_LEAD_FIELD_REQUIRED` com a lista dos campos.
 - **Tarefas**: `POST /leads/:id/tarefas` com `title`, `dueAt` (ISO), `type` (ligar, whatsapp, email, visita, proposta, documentos,
   matricula, outro) e `userId` opcional (sem ele, o responsável do lead). `?abertas=1` lista só as abertas. Concluir:
   `POST /leads/:id/tarefas/:taskId/concluir`.
-- **Notas**: `POST /leads/:id/notas` com `text` (até 2.000 caracteres). São as anotações do lead, nunca as notas internas das conversas.
+- **Notas**: `POST /leads/:id/notas` com `text` (até 2.000 caracteres). O `GET` e o webhook `note.created` trazem **só as notas comuns**:
+  as escritas por uma pessoa na tela do lead e as gravadas pela API. As notas que o sistema escreve **nunca saem**: o resumo da conversa
+  no repasse entre equipes, o resumo da IA (com nome e telefone), os protocolos da tutoria, a nota do agente de IA e as notas internas das
+  conversas. Notas da tela anteriores a esta regra (sem a marca de autoria) também não saem.
 - **Lote**: `POST /leads/lote` com `{"leads": [{"request_id": "a1", "name": "...", "phone": "..."}, ...]}`, até 100 por vez (no
   máximo 10 lotes por minuto). Cada item tem a sua resposta em `results`, na mesma ordem, com o seu `request_id`: `201` (criado),
   `200` com `"merged": true` (caiu num lead que já existia) ou o erro do item. Um item com erro não para os outros.
 - **Eventos**: `GET /eventos` devolve as mudanças de etapa, de responsável e de campos (`kind`: `stage`, `owner`, `field`), com `from`,
   `to`, `at` e `by` (`pessoa`, `api` ou `sistema`), das mais antigas para as mais novas. Leia de onde parou com
   `?desde_id=` (o `next_desde_id` da resposta anterior); `more: true` quer dizer que há mais.
+  - `from` e `to` dos **campos** (nome, e-mail, cidade, campos personalizados, curso, origem) só vêm para um token que também tem
+    `leads:read`; sem ele, o evento diz só o campo e quando mudou. Etapa e responsável (ids) vêm sempre.
+  - Depois de um apagamento a pedido do titular (LGPD), os valores pessoais antigos viram `"apagado"` no registro.
+- **Números da consulta** (`limite`, `pagina`, `desde_id`): inteiros (`limite` e `pagina` a partir de 1). Outro valor responde
+  `400 ERR_API_INVALID_NUMBER`; acima do máximo da rota vale o máximo.
 
 ### Webhooks: eventos novos e pausa automática
 
-Eventos novos: `task.created`, `task.done`, `note.created` (além de `lead.merged` e `ticket.closed`). Um webhook que falha
+Eventos novos: `task.created`, `task.done`, `note.created` (além de `lead.merged` e `ticket.closed`).
+- **`note.created` só chega a um webhook que marca esse evento**: "Todos os eventos" (`*`) não o inclui, porque leva texto livre.
+- **Respostas do aluno nas 48 horas depois de um boleto** (a mesma janela que as tira da IA) **não saem** no `message.received`.
+
+Um webhook que falha
 **20 vezes seguidas** fica **pausado por 1 hora**: as entregas esperam (não se perdem e não gastam tentativas), a administração recebe
 um aviso e ele volta sozinho. Uma entrega que dá certo zera a contagem. Em Integrações > Webhooks aparece "Pausado até HH:MM" com o
 botão "Retomar agora".
@@ -292,3 +305,12 @@ sistema vezes as leituras feitas pelo OpenBot. Mandar as conversas pseudonimizad
 
 Voltar o código (git revert) **não** devolve os tokens em texto: depois de reverter, os tokens precisam ser criados de novo. O token de
 Configurações não muda.
+
+### Limites conhecidos (revisão de 04/12, a decidir)
+- **`leads:write`** criava leads; desde a API de trabalho no CRM, também altera, move de etapa e faz lote, nos polos do token. Os tokens
+  com esse escopo que já existiam ganharam esse poder. Revise os tokens em API e webhooks ou crie tokens novos com o que cada integração
+  precisa (X-4).
+- **`customFields`** sai no `GET /leads` e no `PATCH`. Um campo personalizado sensível (documento, saúde, renda) sai pela API sem marcação:
+  confira os campos em CRM > Configurações > Campos e listas antes de dar `leads:read` a uma integração (X-5).
+- **Entregas de webhook que falharam** (`failed`) não são apagadas pela limpeza, nem pelo apagamento do titular, e guardam o conteúdo
+  que levavam (X-6).

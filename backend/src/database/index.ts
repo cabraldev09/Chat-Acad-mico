@@ -1,6 +1,9 @@
 import WebhookDelivery from "../models/WebhookDelivery";
 import MetaConversionEvent from "../models/MetaConversionEvent";
 import LeadMagnetSubmission from "../models/LeadMagnetSubmission";
+import PoloPage from "../models/PoloPage";
+import PoloPageLink from "../models/PoloPageLink";
+import PoloPageSubmission from "../models/PoloPageSubmission";
 import { transactionContext } from "../helpers/TransactionContext";
 import { Sequelize } from "sequelize-typescript";
 import User from "../models/User";
@@ -45,9 +48,12 @@ import Billet from "../models/Billet";
 import BilletBatch from "../models/BilletBatch";
 import BilletBatchItem from "../models/BilletBatchItem";
 import BilletBatchEvent from "../models/BilletBatchEvent";
+import BilletExportLog from "../models/BilletExportLog";
 import BilletImport from "../models/BilletImport";
 import BilletSend from "../models/BilletSend";
 import BilletSender from "../models/BilletSender";
+import BilletCollectWindow from "../models/BilletCollectWindow";
+import BilletAlertLog from "../models/BilletAlertLog";
 import ConsentTerm from "../models/ConsentTerm";
 import TemplateSubmission from "../models/TemplateSubmission";
 import StudentToken from "../models/StudentToken";
@@ -127,6 +133,7 @@ const sequelize = new Sequelize({ ...baseConfig, ...apiConnection });
 import OutboundDelivery from "../models/OutboundDelivery";
 import MetaWebhookEvent from "../models/MetaWebhookEvent";
 import InstagramCommentAction from "../models/InstagramCommentAction";
+import InstagramComment from "../models/InstagramComment";
 import Notification from "../models/Notification";
 import OpenbotInsight from "../models/OpenbotInsight";
 import PoloInstitution from "../models/PoloInstitution";
@@ -141,10 +148,13 @@ import GoalChange from "../models/GoalChange";
 import DataPurgeRun from "../models/DataPurgeRun";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
+  PoloPage,
+  PoloPageLink,
+  PoloPageSubmission,
   DemoRequest,
   SiteStat,
   User,
@@ -189,9 +199,12 @@ const models = [
   BilletBatch,
   BilletBatchItem,
   BilletBatchEvent,
+  BilletExportLog,
   BilletImport,
   BilletSend,
   BilletSender,
+  BilletCollectWindow,
+  BilletAlertLog,
   ConsentTerm,
   TemplateSubmission,
   StudentToken,

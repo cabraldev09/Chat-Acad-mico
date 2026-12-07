@@ -1555,6 +1555,63 @@ const postMeta = (id, payload, secret, badSig) => {
         okSrv.close(); badSrv.close();
       }
     });
+    await test("X-1/X-2/X-3/X-7: only the notes written by a person or by the API leave (API and note.created, never with \"*\"); the system's notes stay; erasing the person erases the old values of the record of changes; events without leads:read carry no values; bad numbers are 400", async () => {
+      const api = (t, method, url, body) => http.request({ method, url, data: body, headers: { Authorization: `Bearer ${t}` } });
+      const mk = async body => { const r = await http.post("/api-tokens", body, auth()); assert(r.status === 201, `token ${r.status} ${JSON.stringify(r.data)}`); return r.data.token; };
+      const full = await mk({ name: "x1 tudo", scopes: ["leads:read", "leads:write", "notes:read", "notes:write", "events:read"] });
+      const evOnly = await mk({ name: "x3 só eventos", scopes: ["events:read"] });
+      const stage = Number(sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 1`));
+      const contact = Number(sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Titular X1', '5569955550301', 'titular.x1@exemplo.com', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lx = Number(sql(`INSERT INTO Leads (name, phone, email, source, stageId, contactId, isHistorical, createdAt, updatedAt) VALUES ('Titular X1', '5569955550301', 'titular.x1@exemplo.com', 'API', ${stage}, ${contact}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const dead = "http://127.0.0.1:9/hook";
+      const hookNotes = (await http.post("/webhooks-config", { name: "X1 notas", url: dead, events: ["note.created"], active: true }, auth())).data;
+      const hookAll = (await http.post("/webhooks-config", { name: "X1 todos", url: dead, events: ["*"], active: true }, auth())).data;
+      const delivered = hook => sql(`SELECT COALESCE(string_agg(payload, E'\\n'), '') FROM WebhookDeliveries WHERE webhookId=${hook}`).split("\n").filter(Boolean).map(p => JSON.parse(p)).filter(p => p.event === "note.created" && Number(p.data.leadId) === lx);
+      try {
+        // X-1: a note of the screen, a note of the API and two the system writes (the AI's summary with name and phone; a handoff summary)
+        assert((await http.post(`/leads/${lx}/activities`, { type: "note", body: "Nota escrita na tela" }, auth())).status < 300, "the screen note");
+        assert((await api(full, "post", `/api/v1/leads/${lx}/notas`, { text: "Nota da integração" })).status === 201, "the API note");
+        execFileSync("node", ["-e", `require("./dist/database"); const { addActivity } = require("./dist/services/CrmServices/LeadCore"); addActivity(${lx}, null, "note", "Resumo do atendimento. Nome: Titular X1. Telefone: 5569955550301").then(() => addActivity(${lx}, ${sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`)}, "note", "Resumo da conversa no repasse: o aluno pediu o boleto")).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } });
+        const notes = (await api(full, "get", `/api/v1/leads/${lx}/notas`)).data.map(n => n.text).sort();
+        assert(JSON.stringify(notes) === JSON.stringify(["Nota da integração", "Nota escrita na tela"]), `the API notes: ${JSON.stringify(notes)}`);
+        await waitFor(async () => delivered(hookNotes.id).length === 2, 12000, "the note.created of the two common notes");
+        assert(!delivered(hookNotes.id).some(p => /Resumo/.test(p.data.text)), "a system note left by the webhook");
+        assert(delivered(hookAll.id).length === 0, "\"*\" received note.created");
+        // the screen still shows every note
+        assert((await http.get(`/leads/${lx}/activities`, auth())).data.filter(a => a.type === "note").length === 4, "the screen lost a note");
+        // X-7: numbers of the query
+        for (const u of ["/api/v1/leads?limite=-1", "/api/v1/leads?limite=1.5", "/api/v1/leads?pagina=0", "/api/v1/eventos?desde_id=1e400", "/api/v1/eventos?limite=abc"]) {
+          // eslint-disable-next-line no-await-in-loop
+          const r = await api(full, "get", u);
+          assert(r.status === 400 && r.data.error === "ERR_API_INVALID_NUMBER", `${u}: ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        assert((await api(full, "get", "/api/v1/leads?limite=2&pagina=1")).status === 200, "a good page was refused");
+        // X-3: the values of the fields only for a token that also reads leads
+        const since = Number(sql(`SELECT COALESCE(MAX(id), 0) FROM LeadActivities`));
+        assert((await api(full, "patch", `/api/v1/leads/${lx}`, { name: "Titular X1 Corrigido", email: "novo.x1@exemplo.com" })).status === 200, "patch");
+        const evOf = async t => (await api(t, "get", `/api/v1/eventos?desde_id=${since}&limite=500`)).data.events.filter(e => e.leadId === lx && e.kind === "field");
+        const withValues = await evOf(full);
+        assert(withValues.some(e => e.field === "email" && e.from === "titular.x1@exemplo.com" && e.to === "novo.x1@exemplo.com"), `the full token: ${JSON.stringify(withValues)}`);
+        const noValues = await evOf(evOnly);
+        assert(noValues.some(e => e.field === "email") && noValues.every(e => !("from" in e) && !("to" in e)), `events:read alone read values: ${JSON.stringify(noValues)}`);
+        // an enrollment with the free remark of the consultant ("Obs."): the activity keeps it in its meta (and in the text) until the person is erased
+        const poloX = (await http.post("/polos", { name: "Polo X2 Teste", code: "X2T", state: "RO" }, auth())).data;
+        const enr = await http.post(`/leads/${lx}/enroll`, { rgm: nextRgm(), poloId: poloX.id, tutorId: "auto", fee: "exempt", whatsappId: Number(sql(`SELECT id FROM Whatsapps ORDER BY id LIMIT 1`)), note: "Obs livre OBS-SEGREDO-77 do consultor" }, auth());
+        assert(enr.status === 200, `enroll with a remark: ${enr.status} ${JSON.stringify(enr.data).slice(0, 300)}`);
+        assert(sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).includes("OBS-SEGREDO-77"), "the remark is not in the meta of the enrollment (the test would prove nothing)");
+        // X-2: erasing the person erases the old values of the record of changes
+        assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, auth())).status === 200, "erase");
+        const afterErase = await evOf(full);
+        assert(afterErase.some(e => e.field === "email") && !JSON.stringify(afterErase).match(/titular|x1@|Corrigido/i), `old values after erasing: ${JSON.stringify(afterErase)}`);
+        assert(!sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`).match(/titular|x1@|Corrigido/i), "the history kept the person's values");
+        // the free remark of the enrollment, the RGM and the names of the meta are gone too; the ids and the kind stay
+        const metas = sql(`SELECT COALESCE(string_agg(meta, ' '), '') FROM LeadActivities WHERE leadId=${lx}`);
+        assert(!/OBS-SEGREDO-77|Polo X2 Teste|"rgm":"\d/.test(metas), `the meta kept a free text: ${metas.slice(0, 400)}`);
+        assert(/"kind":"enrollment"/.test(metas) && new RegExp(`"poloId":${poloX.id}`).test(metas), "the ids and the kind of the enrollment are gone");
+      } finally {
+        for (const h of [hookNotes, hookAll]) await http.put(`/webhooks-config/${h.id}`, { active: false }, auth()).catch(() => undefined);
+      }
+    });
     await test("CRM orders newest leads first, with the same order on the board and subsequent pages", async () => {
       const ids = [];
       try {
@@ -1815,6 +1872,58 @@ const postMeta = (id, payload, secret, badSig) => {
       const resent = await http.post(`/ficha-publica/${token}/submit`);
       assert(resent.status === 200 && sql(`SELECT city FROM Leads WHERE id=${leadId}`) === "Campinas", `an enrolled student could not send the form ${resent.status}`);
       assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${tutorF.id} AND kind='enrollment_form'`)) === 1, "the tutor was not told about the form");
+      // N-1 and N-1b: an enrolled student leaves "Matriculado" (back to an open column, which undoes the enrollment, or to a column of LOSS, which zeroes
+      // the win, closes the tasks and cancels the bonus of the affiliate) only by who enrolls (administration, coordination, consultant). The tutor of
+      // the student, the academic and the relationship roles get 403 BEFORE any word about the lead (not the "confirm" question, not the 400 of a
+      // required field), even as the owner of the lead and with access to it; nothing changes. The academic and the relationship role are made members
+      // of the polo of the lead so that the lead is theirs to reach: the 403 must come from this gate, not from the scope of the lead
+      {
+        const openStageN1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+        const lostStageN1 = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`);
+        const poloN1 = sql(`SELECT COALESCE(poloId::text, '') FROM Leads WHERE id=${leadId}`) || sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('N1P', 'Polo N1', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`UPDATE Leads SET poloId=${poloN1} WHERE id=${leadId}`);
+        const snapshot = () => sql(`SELECT CONCAT(CASE WHEN enrolledAt IS NULL THEN 0 ELSE 1 END, '|', onboardingStatus, '|', COALESCE(onboardingTutorId, 0), '|', stageId, '|', COALESCE(wonAt::text, '-'), '|', COALESCE(lostAt::text, '-'), '|', (SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL), '|', (SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId}), '|', (SELECT COALESCE(string_agg(status, ','), '-') FROM AffiliateBonuses WHERE leadId=${leadId})) FROM Leads WHERE id=${leadId}`);
+        const academicN1 = (await http.post("/users", { name: "Acadêmica N1", email: "n1-academico@x.com", password: "senha123", role: "academico" }, auth())).data;
+        const relationN1 = (await http.post("/users", { name: "Relacionamento N1", email: "n1-relacionamento@x.com", password: "senha123", role: "relacionamento" }, auth())).data;
+        sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${poloN1}, ${academicN1.id}, 'tutoria', NOW(), NOW()), (${poloN1}, ${relationN1.id}, 'tutoria', NOW(), NOW()), (${poloN1}, ${tutorF.id}, 'tutoria', NOW(), NOW())`);
+        // a pending bonus of an affiliate, and a task that is open: what the move to "perdido" would cancel and close
+        const affiliateN1 = sql(`INSERT INTO Affiliates (name, refCode, portalToken, createdAt, updatedAt) VALUES ('Afiliado N1', 'n1ref', 'n1portal', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`INSERT INTO AffiliateBonuses (affiliateId, leadId, kind, amount, status, createdAt, updatedAt) VALUES (${affiliateN1}, ${leadId}, 'bonus', 50, 'pending', NOW(), NOW())`);
+        sql(`INSERT INTO LeadTasks (leadId, userId, type, title, dueAt, createdAt, updatedAt) VALUES (${leadId}, ${tutorF.id}, 'whatsapp', 'Tarefa aberta do N1', NOW() + INTERVAL '1 day', NOW(), NOW())`);
+        // a field the management made required for BOTH columns: the 403 must come before the 400 of the missing field
+        const fieldN1 = (await http.post("/crm/lead-fields", { name: "Campo N1 obrigatório", type: "text", requiredStageIds: [Number(openStageN1), Number(lostStageN1)] }, auth())).data;
+        assert(fieldN1.id, `field ${JSON.stringify(fieldN1)}`);
+        const tokenOf = async email => (await http.post("/auth/login", { email, password: "senha123" })).data.token;
+        const before = snapshot();
+        const ownerBefore = sql(`SELECT COALESCE(ownerId::text, '') FROM Leads WHERE id=${leadId}`);
+        for (const [who, email, uid] of [["tutor", "ficha-tutora@x.com", tutorF.id], ["academico", "n1-academico@x.com", academicN1.id], ["relacionamento", "n1-relacionamento@x.com", relationN1.id]]) {
+          const token = await tokenOf(email);
+          sql(`UPDATE Leads SET ownerId=${uid} WHERE id=${leadId}`);
+          // the proof that the lead is theirs to reach (the scope of the lead lets them in): without it the 403 below could be the scope, not the new gate
+          const reach = await http.get(`/leads/${leadId}/activities`, asUser(token));
+          assert(reach.status === 200, `${who} does not reach the lead (the test would not prove the gate): ${reach.status}`);
+          for (const body of [{ stageId: Number(openStageN1), undoEnroll: true }, { stageId: Number(openStageN1) }, { stageId: Number(lostStageN1), lostReason: "Desistiu de estudar" }, { stageId: Number(lostStageN1) }]) {
+            const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
+            assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} (owner) moved an enrolled lead out of "Matriculado": ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+          }
+        }
+        sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore} WHERE id=${leadId}`);
+        assert(snapshot() === before, `the enrollment, the win, the tasks or the bonus changed: ${before} -> ${snapshot()}`);
+        assert(/pending$/.test(snapshot()) && sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL AND title='Tarefa aberta do N1'`) === "1", "the bonus or the task did not stay as it was");
+        // the API v1 never takes an enrolled student out of "Matriculado" either (open or lost)
+        const apiToken = (await http.post("/api-tokens", { name: "n1", scopes: ["leads:write"] }, auth())).data.token;
+        for (const body of [{ stageId: Number(lostStageN1), lostReason: "Desistiu" }, { stageId: Number(openStageN1) }]) {
+          const r = await http.post(`/api/v1/leads/${leadId}/etapa`, body, asUser(apiToken));
+          assert(r.status === 422 && r.data.error === "ERR_API_STAGE_NOT_ALLOWED", `the API moved an enrolled lead: ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        assert(snapshot() === before, "the API changed the enrolled lead");
+        // the administration is not stopped by the required field of the column in this move only because it is asked: it gets the 400 with the fields
+        const adminLost = await http.put(`/leads/${leadId}/stage`, { stageId: Number(lostStageN1), lostReason: "Teste do campo" }, auth());
+        assert(adminLost.status === 400 && adminLost.data.error === "ERR_LEAD_FIELD_REQUIRED", `the administration did not get the field question: ${adminLost.status} ${JSON.stringify(adminLost.data).slice(0, 160)}`);
+        await http.delete(`/crm/lead-fields/${fieldN1.id}`, auth());
+        sql(`DELETE FROM AffiliateBonuses WHERE leadId=${leadId}`);
+        sql(`DELETE FROM LeadTasks WHERE leadId=${leadId} AND title='Tarefa aberta do N1'`);
+      }
       // taking an enrolled student back to an open column asks first, then undoes the enrollment
       const openStage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const asked = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage) }, auth());
@@ -1823,6 +1932,15 @@ const postMeta = (id, payload, secret, badSig) => {
       const undone = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage), undoEnroll: true }, auth());
       assert(undone.status === 200 && sql(`SELECT COALESCE(enrolledAt::text,'') FROM Leads WHERE id=${leadId}`) === "", `undo the enrollment ${undone.status}`);
       assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Matrícula desfeita%'`) === "1", "the undoing is not in the history");
+      // the consultant who owns the lead (who enrolls) keeps asking first and undoing, as before
+      {
+        const consultantId = sql(`SELECT id FROM Users WHERE email='ficha-cons@x.com'`);
+        sql(`UPDATE Leads SET enrolledAt=NOW(), ownerId=${consultantId} WHERE id=${leadId}`);
+        const askedC = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage) }, asUser(other));
+        assert(askedC.status === 409 && askedC.data.error === "ERR_ENROLL_UNDO_CONFIRM", `consultant, asked: ${askedC.status} ${JSON.stringify(askedC.data).slice(0, 120)}`);
+        const undoneC = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage), undoEnroll: true }, asUser(other));
+        assert(undoneC.status === 200 && sql(`SELECT COALESCE(enrolledAt::text,'') FROM Leads WHERE id=${leadId}`) === "", `consultant undid: ${undoneC.status} ${JSON.stringify(undoneC.data).slice(0, 120)}`);
+      }
       // erasing on request of the person (LGPD): only the management, and the pictures go
       assert((await http.delete(`/leads/${leadId}/enrollment-form`, asUser(other))).status === 403, "a consultant erased the form");
       assert((await http.delete(`/leads/${leadId}/enrollment-form`, auth())).status === 200, "erase");
@@ -7848,6 +7966,58 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.put(`/courses/${id}`, { active: false }, auth());
       assert((await fetch(`${API}/public/courses/${slug}`)).status === 404, "an inactive course stayed public");
     });
+    await test("pages of a polo: the capture page opens a lead in the polo with its origin, never twice; the links page counts clicks; the coordination manages only its polos", async () => {
+      const mine = (await http.post("/polos", { name: "Polo da Página", code: "PAG1", city: "Vilhena", state: "RO" }, auth())).data;
+      const other = (await http.post("/polos", { name: "Polo de Outra Página", code: "PAG2", city: "Cacoal", state: "RO" }, auth())).data;
+      await http.post("/users", { name: "Coordenação Página", email: "coord-pagina@x.com", password: "senha123", role: "coordenacao", coordArea: "comercial" }, auth());
+      const coordId = Number(sql(`SELECT id FROM Users WHERE email='coord-pagina@x.com'`));
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${mine.id}, ${coordId}, 'coordenacao', NOW(), NOW())`);
+      const coordTk = (await http.post("/auth/login", { email: "coord-pagina@x.com", password: "senha123" })).data.token;
+      // the coordination: only its polos
+      const refused = await http.post("/polo-pages", { poloId: other.id, title: "Página de outro polo" }, asUser(coordTk));
+      assert(refused.status === 403 && refused.data.error === "ERR_POLO_PAGE_POLO", `the coordination created a page of another polo: ${refused.status}`);
+      const made = await http.post("/polo-pages", { poloId: mine.id, title: "Polo da Página", whatsapp: "(69) 3322-1100" }, asUser(coordTk));
+      assert(made.status === 201 && made.data.slug === "polo-da-pagina" && made.data.welcomeEnabled === false, `create ${made.status} ${JSON.stringify(made.data).slice(0, 200)}`);
+      const adminPage = (await http.post("/polo-pages", { poloId: other.id, title: "Outra página" }, auth())).data;
+      const listed = (await http.get("/polo-pages", asUser(coordTk))).data;
+      const seen = listed.pages.map(p => p.id);
+      assert(listed.polos.length === 1 && listed.polos[0].id === mine.id, "the coordination was offered a polo that is not its own");
+      assert(seen.includes(made.data.id) && !seen.includes(adminPage.id), "the coordination saw a page of another polo");
+      assert((await http.put(`/polo-pages/${adminPage.id}`, { title: "Mudou" }, asUser(coordTk))).status === 404, "the coordination changed a page of another polo");
+      await http.post("/users", { name: "Consultor Página", email: "cons-pagina@x.com", password: "senha123", role: "consultor" }, auth());
+      assert((await http.get("/polo-pages", asUser((await http.post("/auth/login", { email: "cons-pagina@x.com", password: "senha123" })).data.token))).status === 403, "a consultant read the pages");
+
+      const slug = made.data.slug;
+      const page = await fetch(`${API}/public/polo-pages/${slug}/captura`);
+      assert(page.status === 200, `public capture ${page.status}`);
+      const pageBody = await page.json();
+      assert(pageBody.polo.name === "Polo da Página" && /LGPD/.test(pageBody.consent) && pageBody.courses.length > 0, `capture page ${JSON.stringify(pageBody).slice(0, 200)}`);
+      const course = pageBody.courses[0].id;
+      const post = data => fetch(`${API}/public/polo-pages/${slug}/captura`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const person = { name: "Lucas Captura", phone: "(69) 98888-5511", courseId: course, consent: true, utm_source: "instagram", utm_medium: "bio", utm_campaign: "vestibular-2030" };
+      assert((await post({ ...person, consent: false })).status === 400, "accepted without consent");
+      assert((await post({ ...person, name: "Robo Captura", website: "http://spam" })).status === 200, "the honeypot answered an error");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Robo Captura'`) === "0", "a robot created a lead");
+      assert((await post(person)).status === 200, "valid capture");
+      const row = sql(`SELECT CONCAT(poloId, '|', source, '|', utmSource, '|', utmMedium, '|', utmCampaign, '|', courseId, '|', CAST(consentAt IS NOT NULL AS INTEGER)) FROM Leads WHERE name='Lucas Captura'`);
+      assert(row === `${mine.id}|Página de captura|instagram|bio|vestibular-2030|${course}|1`, `lead ${row}`);
+      assert((await post(person)).status === 200, "the same person again");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name='Lucas Captura'`) === "1", "the same person was duplicated");
+      assert(sql(`SELECT COUNT(*) FROM PoloPageSubmissions WHERE pageId=${made.data.id}`) === "2" && sql(`SELECT COUNT(*) FROM PoloPageSubmissions WHERE phoneHash LIKE '%98888%'`) === "0", "submissions");
+      const sent = (await http.get(`/polo-pages/${made.data.id}/envios`, asUser(coordTk))).data;
+      assert(sent.length === 2 && sent[0].name === "Lucas Captura", `submissions list ${JSON.stringify(sent).slice(0, 200)}`);
+
+      // the links page: the WhatsApp of the polo and the capture page; a click is only a number
+      const links = await (await fetch(`${API}/public/polo-pages/${slug}/links`)).json();
+      const wa = links.links.find(l => l.kind === "whatsapp");
+      assert(wa && wa.href === "https://wa.me/556933221100" && links.links.some(l => l.href === `/p/${slug}`), `links ${JSON.stringify(links).slice(0, 200)}`);
+      assert((await fetch(`${API}/public/polo-pages/${slug}/links/${wa.id}/clique`, { method: "POST" })).status === 204, "click");
+      assert(sql(`SELECT clicks FROM PoloPageLinks WHERE id=${wa.id}`) === "1", "the click was not counted");
+      assert((await fetch(`${API}/public/polo-pages/${adminPage.slug}/links/${wa.id}/clique`, { method: "POST" })).status === 204 && sql(`SELECT clicks FROM PoloPageLinks WHERE id=${wa.id}`) === "1", "a click through another page was counted");
+      // switched off: as if it did not exist
+      await http.put(`/polo-pages/${made.data.id}`, { captureEnabled: false, linksEnabled: false }, asUser(coordTk));
+      assert((await fetch(`${API}/public/polo-pages/${slug}/captura`)).status === 404 && (await fetch(`${API}/public/polo-pages/${slug}/links`)).status === 404, "a page switched off stayed public");
+    });
     await test("screening flow: the answers fill the lead (they set the score) and whoever is ready to decide goes straight to a consultant", async () => {
       const templates = (await http.get("/flow-templates", auth())).data;
       assert(templates.some(x => x.key === "triagem-de-qualificacao") && templates.some(x => x.key === "follow-up-lead-parado") && templates.some(x => x.key === "lembrete-prazo-matricula"), "the new templates are not offered");
@@ -9796,9 +9966,10 @@ const postMeta = (id, payload, secret, badSig) => {
       await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${rita.leadId} AND status='answered'`) === "4", 10000, "the score");
       await waitFor(() => viaRel(before).some(x => x.body && x.body.type === "text" && /Obrigado pela nota/.test(x.body.text.body)), 10000, "the thanks by the relationship number");
       assert(viaTutor(before).length === 0, "something went out from the tutor's number");
-      // a detractor stays in the queue for the team to call
-      assert(sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", `detractor conversation ${sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`)}`);
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, "the alert task");
+      // a detractor stays in the queue for the team to call. The thanks goes out BEFORE the label, the alert and the task are written (Nps.ts,
+      // captureNpsAnswer), so on a slow runner these are read a moment later: wait for them, as the twin test of Davi does
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", 10000, "the detractor conversation waiting in the queue");
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, 10000, "the alert task");
 
       // Caio wrote to the institution's number a minute ago: the survey goes with buttons, and a number typed to the TUTOR is not the answer
       await textOnRel(caio.from, "wamid.rel-c1", "oi, tudo bem?", "Caio");
