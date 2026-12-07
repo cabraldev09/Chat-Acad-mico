@@ -1,3 +1,5 @@
+import { format, parseISO } from "date-fns";
+
 // T02 Conexões (ESP-025, chave ui_v2_conexoes): o catálogo de canais e os ajudantes sem React (testados à parte).
 // Só entra aqui canal que o sistema realmente tem: WhatsApp oficial (API da Meta), WhatsApp por QR Code, Instagram (login), Messenger, Telegram e
 // chat do site. Provedor que não temos não aparece, nem como "em breve".
@@ -103,12 +105,16 @@ export const STATUS = {
 };
 export const statusOf = (w) => STATUS[w && w.status] || { text: "Estado desconhecido", tone: "muted" };
 
+// desligada por uma pessoa (não é falha): quem e quando
+export const turnedOff = (w) => !!w && w.status === "DISCONNECTED" && !!w.disconnectedAt;
+export const turnedOffText = (w) => `Desconectada${w.disconnectedByName ? ` por ${w.disconnectedByName}` : ""} em ${format(parseISO(w.disconnectedAt), "dd/MM 'às' HH:mm")}.`;
+
 // o resumo de saúde do topo: quantos canais, quantos conectados, quantos pedem atenção
 export const healthOf = (list) => {
   const items = list || [];
   const connected = items.filter((w) => w.status === "CONNECTED").length;
   const connecting = items.filter((w) => ["OPENING", "PAIRING", "qrcode"].includes(w.status)).length;
-  const problem = items.filter((w) => ["DISCONNECTED", "TIMEOUT"].includes(w.status)).length;
+  const problem = items.filter((w) => ["DISCONNECTED", "TIMEOUT"].includes(w.status) && !turnedOff(w)).length;
   // um aviso de qualidade de um canal conectado (o servidor confere a cada 10 minutos) também pede atenção
   const warned = items.filter((w) => w.status === "CONNECTED" && w.statusNote).length;
   return { total: items.length, connected, connecting, problem, warned };
@@ -117,6 +123,7 @@ export const healthOf = (list) => {
 // o que dizer ao lado de um canal com problema: a causa que o servidor guardou, ou a ação padrão
 export const nextAction = (w) => {
   if (!w) return "";
+  if (turnedOff(w)) return turnedOffText(w);
   if (w.status === "qrcode") return "Leia o QR Code com o celular do número.";
   if (w.status === "DISCONNECTED") return w.channel === "instagram" ? "Entre de novo com a conta do Instagram." : "Use Reiniciar. Se não voltar, leia o QR Code de novo ou confira o token.";
   if (w.status === "TIMEOUT") return "Abra o WhatsApp no celular e confira a internet; depois use Reiniciar.";

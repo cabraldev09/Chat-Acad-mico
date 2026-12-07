@@ -40,7 +40,7 @@ const CopyBlock = ({ label, text }) => (
   </div>
 );
 
-const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false, canReadQr = () => true }) => {
+const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false, canReadQr = () => true, userId }) => {
   const small = useMediaQuery("(max-width: 700px)");
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("whatsapp");
@@ -52,7 +52,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const [info, setInfo] = useState(null);
   const [verifyToken, setVerifyToken] = useState("");
   const [ig, setIg] = useState({ loaded: false, configured: false, state: "idle", reason: "" });
-  // as pessoas que podem ser responsáveis por um número por QR Code (o servidor entrega só as dos polos de quem pergunta)
+  // as pessoas que podem ser responsáveis por um número por QR Code
   const [owners, setOwners] = useState(null);
   const popupRef = useRef(null);
   // as vagas de número por QR Code e o ritmo fixo de envio (o servidor entrega só à gestão)
@@ -72,11 +72,17 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     popupRef.current = null;
   }, [open]);
 
-  // o responsável pelo número por QR Code: pessoas da equipe (as do polo da coordenação, como o servidor entrega)
+  // o responsável pelo número por QR Code: pessoas da equipe. A lista de usuários vem inteira; para a coordenação ficam só as dos polos
+  // dela (é o que o servidor aceita: fora do polo, 403)
   useEffect(() => {
     if (!open || providerId !== "whatsapp" || owners !== null) return;
-    fetchAllUsersPage().then(({ data }) => setOwners((data.users || []).filter((u) => u.profile !== "admin" && u.role !== "admin"))).catch(() => setOwners([]));
-  }, [open, providerId, owners]);
+    const mine = coordination
+      ? api.get("/polos").then(({ data }) => new Set((data || []).filter((p) => (p.members || []).some((m) => m.userId === userId)).flatMap((p) => p.members.map((m) => m.userId))))
+      : Promise.resolve(null);
+    Promise.all([fetchAllUsersPage(), mine])
+      .then(([{ data }, ids]) => setOwners((data.users || []).filter((u) => u.profile !== "admin" && u.role !== "admin" && (!ids || ids.has(u.id)))))
+      .catch(() => setOwners([]));
+  }, [open, providerId, owners, coordination, userId]);
 
   useEffect(() => {
     if (!open || providerId !== "whatsapp") return;
@@ -253,7 +259,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
                   <option value="">Escolha uma pessoa do seu polo</option>
                   {(owners || []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
-                <small>O número é dessa pessoa: as conversas chegam para ela e só ela e a gestão leem o QR Code.</small>
+                <small>O número é dessa pessoa: as conversas chegam para ela, e o QR Code é lido só por ela ou pelo administrador.</small>
               </div>
             ) : null
           )}

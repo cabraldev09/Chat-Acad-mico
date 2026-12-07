@@ -8,7 +8,7 @@ import toastError from "../../../errors/toastError";
 import ChannelIcon, { CHANNELS } from "../../../components/ChannelIcon";
 import { confirmDialog } from "../../../components/ConfirmDialog";
 import QrInline from "./QrInline";
-import { nextAction, statusOf } from "./catalog";
+import { nextAction, statusOf, turnedOff } from "./catalog";
 
 // T02: o detalhe de um canal: estado em texto, o que fazer, o QR na mesma janela, reiniciar, desconectar e excluir (com confirmação). O que é de
 // quem gerencia (opções avançadas, histórico, aviso da Meta) só aparece para quem pode; o servidor confere de novo.
@@ -90,7 +90,7 @@ const DetailDialog = ({ whatsApp, onClose, canManage, canReadQr, isManager, isSy
         {canManage && (
           <>
             {w.status === "DISCONNECTED" && w.channel === "instagram" && onInstagramLogin && <button type="button" className="cx-btn cx-btn--primary" disabled={busy} onClick={() => onInstagramLogin(w)}>Entrar de novo</button>}
-            {["DISCONNECTED", "TIMEOUT"].includes(w.status) && w.channel !== "instagram" && <button type="button" className="cx-btn cx-btn--primary" disabled={busy} onClick={restart}>Reiniciar</button>}
+            {["DISCONNECTED", "TIMEOUT"].includes(w.status) && w.channel !== "instagram" && <button type="button" className="cx-btn cx-btn--primary" disabled={busy} onClick={restart}>{turnedOff(w) ? "Conectar" : "Reiniciar"}</button>}
             {w.status === "CONNECTED" && w.channel !== "instagram" && <button type="button" className="cx-btn" disabled={busy} onClick={restart}>Reiniciar</button>}
             {isQr && ["DISCONNECTED", "TIMEOUT"].includes(w.status) && <button type="button" className="cx-btn" disabled={busy} onClick={newQr}>Gerar novo QR Code</button>}
             {isQr && w.status === "CONNECTED" && onHistory && <button type="button" className="cx-btn" disabled={!!copying} onClick={() => onHistory(w)}>{copying ? (copying.total ? `Copiando ${copying.done}/${copying.total}` : "Copiando…") : "Trazer histórico"}</button>}

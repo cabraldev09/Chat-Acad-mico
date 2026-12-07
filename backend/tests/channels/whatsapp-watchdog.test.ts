@@ -56,4 +56,24 @@ describe("o watchdog não reabre para sempre um número que não volta", () => {
     expect(started).toEqual([]);
     vi.useRealTimers();
   });
+
+  it("preso em \"abrindo\" há 15 minutos é reaberto, mesmo com uma tentativa recente: o vigia conta desde a queda", async () => {
+    const t0 = Date.now() + 24 * 3600000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t0);
+    rows.push({ id: 11, name: "Preso", channel: "whatsapp", status: "OPENING", statusSince: new Date(t0 - 15 * 60000), lastAttemptAt: new Date(t0 - 60000), update: async () => undefined });
+    await runWhatsappWatchdogOnce();
+    expect(started).toEqual([11]);
+    vi.useRealTimers();
+  });
+
+  it("não reabre o que uma pessoa desligou de propósito", async () => {
+    const t0 = Date.now() + 72 * 3600000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t0);
+    rows.push({ id: 31, name: "Desligado", channel: "whatsapp", status: "DISCONNECTED", statusSince: new Date(t0 - 3600000), disconnectedAt: new Date(t0 - 3600000), update: async () => undefined });
+    await runWhatsappWatchdogOnce();
+    expect(started).toEqual([]);
+    vi.useRealTimers();
+  });
 });

@@ -33,17 +33,23 @@ describe("aviso de conexão caída", () => {
   it("o QR lido tira o aviso na hora", async () => {
     await mount(number());
     expect(screen.getByRole("alert").textContent).toContain("esperando a leitura do QR Code há 27 min");
-    await session({ status: "OPENING", statusNote: NOTE, statusSince: ago(0), qrcode: "" });
+    await session({ status: "OPENING", statusNote: NOTE, statusSince: ago(0), lastAttemptAt: ago(0), qrcode: "" });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("uma nova tentativa zera a contagem: o tempo é o da última, não o do começo da queda", async () => {
+  it("uma nova tentativa não esconde nem adia o aviso: o texto diz há quanto tempo foi a última", async () => {
     await mount(number({ status: "OPENING" }));
     expect(screen.getByRole("alert").textContent).toContain("está abrindo há muito tempo há 27 min");
-    await session({ status: "OPENING", statusSince: ago(2), statusNote: "Abrindo de novo (tentativa 2)." });
+    await session({ status: "OPENING", lastAttemptAt: ago(2.8), statusNote: "Abrindo de novo (tentativa 2)." });
+    const text = screen.getByRole("alert").textContent;
+    expect(text).toContain("está abrindo há muito tempo (última tentativa há 2 min)");
+    expect(text).not.toContain("há 27 min");
+  });
+
+  it("com o QR lido num número que já estava abrindo, o aviso sai: conta desde a leitura", async () => {
+    await mount(number({ status: "OPENING" }));
+    await session({ status: "OPENING", statusNote: NOTE, lastAttemptAt: ago(0), qrcode: "" });
     expect(screen.queryByRole("alert")).toBeNull();
-    await session({ status: "OPENING", statusSince: ago(16.8) });
-    expect(screen.getByRole("alert").textContent).toContain("há 16 min");
   });
 
   it("carregando há tempo demais depois do QR lido: diz que está carregando, sem pedir para ler de novo", async () => {
@@ -55,5 +61,10 @@ describe("aviso de conexão caída", () => {
     expect(text).toContain("está carregando as conversas há 45 min");
     expect(text).not.toContain("está abrindo há muito tempo");
     expect(text).not.toContain("O sistema tenta reabrir sozinho");
+  });
+
+  it("desconectada de propósito não é falha: nenhum aviso", async () => {
+    await mount(number({ status: "DISCONNECTED", statusSince: ago(60), disconnectedAt: ago(60), disconnectedByName: "Pessoa Exemplo" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

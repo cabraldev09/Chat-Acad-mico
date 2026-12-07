@@ -15,8 +15,9 @@ const startSession = async (
   // creating or updating a QR-code connection. API channel adapters still run.
   if (process.env.SKIP_WHATSAPP_SESSIONS && whatsapp.channel === "whatsapp") return;
 
-  // each attempt restarts the clock of the warning on the screen (a number already opening would keep the old time)
-  await whatsapp.update({ status: "OPENING", statusSince: new Date() });
+  // lastAttemptAt only: statusSince is "since when it is like this" (the watchdog and the alerts count from it)
+  // whoever calls this wants it on (the automatic restarts skip what a person turned off)
+  await whatsapp.update({ status: "OPENING", lastAttemptAt: new Date(), disconnectedAt: null, disconnectedByName: null } as any);
 
   const io = getIO();
   io.emit("whatsappSession", {

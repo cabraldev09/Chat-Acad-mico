@@ -30,8 +30,9 @@ import { resolveUiV2 } from "../hooks/useUiV2";
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : {} }));
-  fetchAllUsersPage.mockResolvedValue({ data: { users: [{ id: 7, name: "Ana Exemplo", role: "consultor" }, { id: 1, name: "Dona", profile: "admin" }] } });
+  // /polos: a coordenação (id 3) e Ana estão no polo 1; Beto, no polo 2
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : url === "/polos" ? [{ id: 1, members: [{ userId: 3 }, { userId: 7 }] }, { id: 2, members: [{ userId: 8 }] }] : {} }));
+  fetchAllUsersPage.mockResolvedValue({ data: { users: [{ id: 7, name: "Ana Exemplo", role: "consultor" }, { id: 8, name: "Beto Outro Polo", role: "consultor" }, { id: 1, name: "Dona", profile: "admin" }] } });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -370,6 +371,8 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     const select = await dialog().findByLabelText("Responsável pelo número");
     await within(select).findByRole("option", { name: "Ana Exemplo" });
     expect(within(select).queryByRole("option", { name: "Dona" })).toBeNull();
+    expect(within(select).queryByRole("option", { name: "Beto Outro Polo" })).toBeNull();   // de outro polo: o servidor recusaria
+    expect(screen.getByRole("dialog").textContent).toContain("lido só por ela ou pelo administrador");
     c.click(dialog().getByRole("button", { name: "Conectar" }));
     expect((await dialog().findByRole("alert")).textContent).toContain("Escolha o responsável");
     expect(api.post).not.toHaveBeenCalled();
@@ -508,5 +511,19 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     expect((await dialog().findByTestId("cx-qr-room")).textContent).toContain("estão ocupadas");
     expect(dialog().getByRole("button", { name: "Conectar" }).disabled).toBe(true);
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("desconectada de propósito: diz quem e quando, não conta como problema e o botão é Conectar", async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount(ADMIN, [{ ...TG, disconnectedAt: "2027-03-10T12:30:00.000Z", disconnectedByName: "Pessoa Exemplo" }]);
+    const row = within(screen.getByTestId("cx-row-13"));
+    expect(row.getByText(/Desconectada por Pessoa Exemplo em 10\/03 às/)).toBeTruthy();
+    expect(row.queryByText(/Use Reiniciar/)).toBeNull();
+    expect(screen.getByRole("group", { name: "Resumo dos canais" }).textContent).toContain("0com problema");
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Telegram Escola" }));
+    const d = within(await screen.findByRole("dialog"));
+    expect(d.queryByRole("button", { name: "Reiniciar" })).toBeNull();
+    fireEvent.click(d.getByRole("button", { name: "Conectar" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/whatsappsession/13"));
   });
 });
