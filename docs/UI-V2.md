@@ -4,6 +4,9 @@ As telas remodeladas nascem **atrás de uma chave por empresa**, desligada por p
 chave desligada. **Voltar atrás = desligar a chave** (sem publicar nada; vale depois de recarregar a tela e em até cerca de 1 minuto, veja "Quando a mudança chega"). Identidade visual própria (Catalina, Cerulean, Gorse); nada é copiado
 de outro produto.
 
+## Onde ligar: Configurações > Sistema > Telas novas
+Só o **administrador do sistema** vê a página. Uma linha por chave que o servidor informa (`company.uiV2`; chave nova aparece sozinha), com o que a tela muda, o interruptor **"Para a equipe"** (pede confirmação ao ligar; usa o `PUT /settings/:chave`) e o botão **"Ver só para mim"** (pré-visualização neste navegador, na hora). A mudança para a equipe chega ao recarregar, em até 1 minuto; desligar volta a tela de sempre. A página não fica atrás de chave. Nomes e frases em `frontend/src/pages/SettingsHub/uiScreens.js`.
+
 ## As chaves
 Escopo (decisão do dono, 06/12): ficam **intactos** o CRM (leads, funil, contatos), a proposta, a análise curricular e a análise acadêmica; o kanban do funil não entra. Entram o
 menu, o atendimento (caixa), o painel, as conexões, as automações e as configurações. Cada tela ganha a sua chave **no PR dela**.
@@ -26,7 +29,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 
 **Pré-visualização do dono:** só o perfil `admin`, só neste navegador, sem afetar a equipe. No console do navegador:
 `localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,boasvindas"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
-A pré-visualização vale por cima da chave da empresa. Os outros perfis a ignoram.
+A pré-visualização é para o administrador: `"all"` liga tudo e `"off"` desliga tudo só para ele; uma lista **acrescenta** as telas citadas ao que a empresa já ligou. Os outros perfis a ignoram. O mais simples é usar a página "Telas novas".
 
 **Voltar atrás = desligar a chave** (uma chamada `PUT /settings/ui_v2_caixa` com `"false"`, ou o `localStorage` acima para só o seu navegador).
 

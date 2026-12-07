@@ -20,13 +20,13 @@ export const readPreview = () => {
   try { return window.localStorage.getItem(PREVIEW_KEY) || ""; } catch (e) { return ""; }
 };
 
-// "all" liga tudo, "off" desliga tudo, a lista liga só as telas citadas; vazio = sem pré-visualização
+// "all" liga tudo e "off" desliga tudo (para mim); uma lista liga TAMBÉM as telas citadas, sem desligar as que a empresa já ligou; vazio = sem pré-visualização
 export const previewSays = (preview, screen) => {
   const v = String(preview || "").trim().toLowerCase();
   if (!v) return null;
   if (v === "all") return true;
   if (v === "off") return false;
-  return v.split(",").map((x) => x.trim()).includes(screen);
+  return v.split(",").map((x) => x.trim()).includes(screen) ? true : null;
 };
 
 // a regra inteira, sem React (testada à parte): a pré-visualização do administrador vence a chave da empresa
@@ -38,6 +38,16 @@ export const resolveUiV2 = ({ flags, screen, admin, preview }) => {
   }
   if (!flags || typeof flags !== "object") return false;
   return flags[screen] === true || flags.all === true;
+};
+
+// "ver só para mim": liga ou desliga UMA tela na pré-visualização deste navegador ("all" = todas)
+export const previewWith = (preview, screen, on, screens) => {
+  const v = String(preview || "").trim().toLowerCase();
+  if (screen === "all") return on ? "all" : "";
+  const known = (screens || []).filter((x) => x !== "all");
+  const list = v === "all" ? known : v === "off" ? [] : v.split(",").map((x) => x.trim()).filter(Boolean);
+  const next = on ? [...new Set([...list, screen])] : list.filter((x) => x !== screen);
+  return next.join(",");
 };
 
 export const setUiV2Preview = (value) => {
@@ -60,6 +70,17 @@ const useUiV2 = (screen) => {
     return () => { window.removeEventListener(PREVIEW_EVENT, read); window.removeEventListener("storage", read); };
   }, []);
   return resolveUiV2({ flags: company && company.uiV2, screen, admin, preview });
+};
+
+// the preview of this browser, following the changes (the page "Telas novas")
+export const useUiV2Preview = () => {
+  const [preview, setPreview] = useState(readPreview);
+  useEffect(() => {
+    const read = () => setPreview(readPreview());
+    window.addEventListener(PREVIEW_EVENT, read);
+    return () => window.removeEventListener(PREVIEW_EVENT, read);
+  }, []);
+  return preview;
 };
 
 export default useUiV2;
