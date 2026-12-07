@@ -25,8 +25,7 @@ r.post("/revenda/faturas/verificar", isAuth, isSystemAdmin, isResellerOwner, Res
 r.post("/revenda/faturas/:id/suspender", isAuth, isSystemAdmin, isResellerOwner, Reseller.invoiceSuspend);
 r.get("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailShow);
 r.put("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailSave);
-// "Planos e preços": the owner of the resale edits; anyone reads the prices (the site), with a short cache
+// "Planos e preços": the owner of the resale edits (anyone reads the prices at /public/planos: routes/plansPublicRoutes)
 r.get("/revenda/planos", isAuth, isSystemAdmin, isResellerOwner, Plans.index);
 r.put("/revenda/planos/:id", isAuth, isSystemAdmin, isResellerOwner, Plans.update);
-r.get("/public/planos", rateLimit({ windowMs: 60000, max: 60, key: req => `pp:${req.ip}` }), Plans.publicList);
 export default r;

@@ -71,7 +71,11 @@ describe("planos e preços (fonte única no banco da operação)", () => {
     const routes = fs.readFileSync("src/routes/resellerRoutes.ts", "utf8");
     expect(routes).toContain('r.get("/revenda/planos", isAuth, isSystemAdmin, isResellerOwner, Plans.index);');
     expect(routes).toContain('r.put("/revenda/planos/:id", isAuth, isSystemAdmin, isResellerOwner, Plans.update);');
-    expect(routes).toMatch(/r\.get\("\/public\/planos", rateLimit\([^\n]+Plans\.publicList\);/);
-    expect(routes).not.toMatch(/r\.(post|put|delete)\("\/public\/planos/);
+    // /public is the private files (a signed link): the prices are mounted before it, only for reading and with the limit of the public pages
+    const app = fs.readFileSync("src/app.ts", "utf8");
+    const mount = app.indexOf('app.use("/public/planos", cors({ origin: true }), publicLimiter, plansPublicRoutes);');
+    expect(mount).toBeGreaterThan(0);
+    expect(mount).toBeLessThan(app.indexOf("privateFiles,"));
+    expect(fs.readFileSync("src/routes/plansPublicRoutes.ts", "utf8")).not.toMatch(/r\.(post|put|delete|patch|use|all)\(/);
   });
 });
