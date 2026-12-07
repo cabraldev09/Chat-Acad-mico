@@ -251,6 +251,59 @@ O que vira no CRM:
 A antiga tela **Recuperação** (abas Parados, Esquecidos, Qualificados e Matrículas a confirmar, "Ler de novo", campanha com oferta) saiu do
 sistema em 01/12. As matrículas a confirmar ficam na coluna do funil e em Tarefas; reler um número é pelo workflow acima.
 
+### Diagnóstico da carteira (`/crm/diagnostico`)
+A leitura continua colocando os leads no funil sozinha, como foi decidido em 01/12. O Diagnóstico mostra o que ela encontrou e deixa
+corrigir em lote (decisão do dono em 07/12).
+
+**A tela mostra:**
+- **Por número:** a data da cópia e o progresso da leitura (lidas, na fila, com erro).
+- **Seis situações**, tiradas do resultado de cada leitura (`services/ReadingServices/Diagnosis.ts`):
+  - Quentes;
+  - Para retomar;
+  - Esquecidos;
+  - Perdidos;
+  - Matrículas a confirmar;
+  - Não é lead.
+- **Lista:** filtrável por número e por situação, com o resumo, o próximo passo, a etapa atual e "Abrir conversa".
+
+**Correções em lote** (`POST /crm/diagnostico/lote`, até 200 por vez):
+- **Mudar etapa.**
+- **Não é lead:** o contato vira amigo ou família e sai do funil e das estatísticas, como o botão da conversa. Um lead já matriculado não muda.
+- **Voltar ao funil:** desfaz o "Não é lead".
+
+Cada correção fica na atividade do lead e na leitura, que passa a mostrar "corrigido".
+
+**Quem vê:**
+- a administração vê tudo;
+- a coordenação, os leads dos seus polos;
+- os demais, só as conversas em que foram o consultor ou que vieram pelo próprio número.
+
+Um id fora do escopo dá 403 e nada muda. A tela abre pela linha "carteira importada" do Painel do CRM.
+
+### Reorganizar a carteira (botão no Diagnóstico, só o administrador)
+Os leads criados antes das datas reais (CRM-B) e do autor de cada mensagem (CRM-A) recebem o que as conversas já mostram.
+
+**Sempre em dois passos:**
+1. **A prévia** (`GET /crm/reorganizar`) não muda nada. Ela traz quatro correções, cada uma com a contagem e exemplos de antes e depois:
+   - **primeiro contato vazio:** passa a ser a data da primeira mensagem escrita por alguém da equipe, inclusive pelo celular, depois da primeira mensagem do cliente;
+   - **último contato:** passa a ser a data da mensagem mais recente, do cliente ou da equipe, sem contar as automáticas, só para leads abertos;
+   - **dono:** o lead aberto sem dono, ou de alguém que nunca escreveu para a pessoa, vai para o dono do número QR por onde ela escreveu (um número com "IA atende primeiro" não conta). O destino precisa ser:
+     - alguém da área comercial (consultor ou coordenação), nunca o administrador nem a tutoria;
+     - ativo e recebendo leads (`acceptsNewTickets`);
+     - do polo do lead (um lead ainda sem polo pode ir para qualquer um deles).
+
+     Com a fila comum ligada, esta correção não é feita: o dono é quem pega o lead na fila.
+   - **nome:** o lead que ainda é só o número recebe o nome do contato.
+
+   Os grupos de duplicados aparecem só como contagem, com link para a tela Duplicados.
+2. **Aplicar** (`POST /crm/reorganizar`, com `regras` e o `token` de cada regra escolhida da prévia):
+   - se os dados de uma regra mudaram desde a prévia, essa regra dá 409 e nada é aplicado. Mudar o dono de um lead não impede aplicar os nomes;
+   - cada lead é gravado numa transação, junto com a atividade, e só se ainda tiver o valor que a prévia leu. Se mudou, fica como está;
+   - o erro de um lead não para os outros;
+   - no máximo 500 leads por vez: a resposta diz quantos restam (`remaining`), e a tela pede uma prévia nova para o resto.
+
+Nada é apagado. Cada lead alterado ganha uma atividade "Reorganização da carteira", com o antes e o depois, que é o caminho de volta (não há botão de desfazer). A troca de dono e de nome segue o caminho normal: o histórico que a API v1 lê em `/eventos`, as tarefas do dono anterior, o polo, a nota do lead, a tela e o webhook `lead.updated`. Isso só vale para o dono e o nome: as duas datas só gravam o campo e a atividade.
+
 ### A avaliação do consultor (na mesma leitura)
 A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consultor atendeu. Não há uma segunda chamada à IA. Vale só para leads; colega, amigo e conversa curta não são avaliados.
 - **Notas de 0 a 10** (inteiras; `null` quando a conversa não mostra o ponto, e então ficam fora da média):

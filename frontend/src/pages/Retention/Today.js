@@ -100,7 +100,7 @@ const Today = ({ onChanged }) => {
     setBusy(false);
   };
 
-  if (!data) return <Typography className={classes.empty}>{failed ? "Não foi possível carregar a lista. Atualize a página." : <CircularProgress size={22} />}</Typography>;
+  if (!data) return <Typography component="div" className={classes.empty}>{failed ? "Não foi possível carregar a lista. Atualize a página." : <CircularProgress size={22} />}</Typography>;
   return (
     <div className={classes.sheet}>
       <div className={classes.top}>

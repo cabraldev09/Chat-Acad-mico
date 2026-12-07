@@ -870,6 +870,37 @@ let backend;
       } finally { try { psql("postgres", `DROP DATABASE IF EXISTS ${MIG} WITH (FORCE)`); } catch (e) { /* gone */ } }
     });
 
+    await test("migração 20270313000001 (S-2): só o item aprovado com o PDF salvo antes da decisão recebe o SHA; o resto fica vazio (falha fechada); reverter remove só a coluna (4a)", async () => {
+      const MIG = `${DB}_mig2`;
+      const migEnv = { ...env, DB_NAME: MIG };
+      const names = fs.readdirSync(path.join(ROOT, "dist/database/migrations")).filter(f => /^\d+-.*\.js$/.test(f)).sort();
+      const mine = names.find(f => /^20270313000001-billet-batch-item-approved-sha\.js$/.test(f));
+      assert(mine, "the migration is not built");
+      const before = names[names.indexOf(mine) - 1];
+      const run = args => execFileSync("npx", ["sequelize", ...args], { cwd: ROOT, env: migEnv, stdio: "pipe" });
+      try {
+        psql("postgres", `CREATE DATABASE ${MIG}`);
+        run(["db:migrate", "--to", before]);
+        psql(MIG, `INSERT INTO "Polos" (name, active, "createdAt", "updatedAt") VALUES ('Polo Migração', true, NOW(), NOW())`);
+        psql(MIG, `INSERT INTO "BilletCycles" (month, "poloId", status, "createdAt", "updatedAt") SELECT '2027-03', id, 'aberto', NOW(), NOW() FROM "Polos" WHERE name = 'Polo Migração'`);
+        // one batch per case: [status, PDF saved before (-) or after (+) the decision, reopened after the decision]
+        const cases = { ok: ["concluido", "-1 day", false], enviando: ["enviando", "-1 day", false], aprovado: ["aprovado", "-1 day", false], depois: ["concluido", "+1 day", false], reaberto: ["concluido", "-1 day", true], rascunho: ["rascunho", "-1 day", false], pausado: ["pausado", "-1 day", false] };
+        for (const [k, [status, saved, reopened]] of Object.entries(cases)) {
+          psql(MIG, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT id, "poloId", 'mensal', '${status}', ${status === "rascunho" ? "NULL" : "NOW() - interval '10 days'"}, NOW(), NOW() FROM "BilletCycles" LIMIT 1`);
+          psql(MIG, `INSERT INTO "Billets" ("cycleId", "poloId", kind, "pdfRgm", "fileSha256", "checkStatus", "pdfSavedAt", "pdfReopenedAt", "createdAt", "updatedAt") SELECT c.id, c."poloId", 'mensal', '${k}', '${sha(k)}', 'ok', NOW() - interval '10 days' + interval '${saved}', ${reopened ? "NOW() - interval '2 days'" : "NULL"}, NOW() - interval '20 days', NOW() FROM "BilletCycles" c LIMIT 1`);
+          psql(MIG, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), (SELECT id FROM "Billets" WHERE "pdfRgm" = '${k}'), NOW(), NOW()`);
+        }
+        const items = () => psql(MIG, `SELECT COUNT(*) FROM "BilletBatchItems"`);
+        run(["db:migrate"]);
+        const got = psql(MIG, `SELECT string_agg(b."pdfRgm" || '=' || (i."approvedSha256" = b."fileSha256")::text, ',' ORDER BY b."pdfRgm") FROM "BilletBatchItems" i JOIN "Billets" b ON b.id = i."billetId" WHERE i."approvedSha256" IS NOT NULL`);
+        assert(got === "aprovado=true,enviando=true,ok=true", `backfill: ${got}`);
+        assert(items() === "7", "the migration changed the items");
+        run(["db:migrate:undo", "--name", mine]);
+        assert(psql(MIG, `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'BilletBatchItems' AND column_name = 'approvedSha256'`) === "0" && items() === "7", "the reversal");
+        run(["db:migrate"]);
+      } finally { try { psql("postgres", `DROP DATABASE IF EXISTS ${MIG} WITH (FORCE)`); } catch (e) { /* gone */ } }
+    });
+
     console.log("\n3A e 3C: modelos");
     await test("modelos dos boletos: sem número oficial nada é salvo; criar modelo na Meta é só do administrador", async () => {
       let r = await http.put("/billet-settings/templates", { templates: { mensal: "boleto_mensalidade_v1" } }, as(admin));
