@@ -94,6 +94,16 @@ describe("moldura nova das configurações", () => {
     await waitFor(() => expect(within(nav()).getByLabelText("1 pendência(s) obrigatória(s)")).toBeTruthy(), { timeout: 3000 });
   });
 
+  it("o item da página aberta é trazido para a vista, mesmo no fim da lista", async () => {
+    const seen = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(opts) { seen.push([this.textContent, opts]); };
+    try {
+      mount({ path: "/configuracoes?secao=erros" });
+      await waitFor(() => expect(seen.some(([text, opts]) => /Erros de tela/.test(text) && opts.block === "nearest")).toBe(true));
+    } finally { Element.prototype.scrollIntoView = original; }
+  });
+
   it("uma lista que é página própria (Usuários) não ganha um segundo título", async () => {
     mount({ path: "/configuracoes?secao=usuarios" });
     await waitFor(() => expect(screen.getByTestId("users-page")).toBeTruthy(), { timeout: 4000 });

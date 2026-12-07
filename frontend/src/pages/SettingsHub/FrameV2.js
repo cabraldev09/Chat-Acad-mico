@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, InputAdornment, TextField, makeStyles } from "@material-ui/core";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Search, Store } from "lucide-react";
 
@@ -60,6 +60,13 @@ const FrameV2 = ({ items, found, query, setQuery, current, onOpen, narrow, listO
     return next;
   });
 
+  // the item of the open page is brought into view (a page at the end of the list is not left hidden below the fold)
+  const listRef = useRef(null);
+  useEffect(() => {
+    const on = listRef.current && listRef.current.querySelector('[aria-current="page"]');
+    if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+  }, [current.id, listOnPhone, owner]);
+
   const searching = !!query.trim();
   const showList = !narrow || listOnPhone || searching;
   const showPage = !narrow || (!listOnPhone && !searching);
@@ -90,7 +97,7 @@ const FrameV2 = ({ items, found, query, setQuery, current, onOpen, narrow, listO
             <TextField fullWidth size="small" variant="outlined" className={classes.find} placeholder="Buscar uma configuração" value={query} inputProps={{ "aria-label": "Buscar uma configuração" }}
               onChange={(e) => { const v = e.target.value; setQuery(v); }} InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} aria-hidden="true" /></InputAdornment> }} />
           </div>
-          <div className={classes.list}>
+          <div className={classes.list} ref={listRef}>
             {profile && item(profile)}
             {sections.map((s) => {
               // a search shows what it found; otherwise a group closes, except the one of the open page
