@@ -29,7 +29,7 @@ import toastError from "../../errors/toastError";
 import { wa } from "../chat/chatTheme";
 import { colorOf, initialsOf } from "../../utils/avatar";
 
-// "+55 69 99228-3812", as the WhatsApp shows a Brazilian number
+// "+55 69 98100-3497", as the WhatsApp shows a Brazilian number
 export const prettyNumber = (raw) => {
 	const n = String(raw || "").replace(/\D/g, "");
 	if (/^55\d{10,11}$/.test(n)) {
