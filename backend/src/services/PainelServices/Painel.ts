@@ -133,14 +133,14 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
     // of the conversation.
     q(
       `WITH seq AS (
-         SELECT m.ticketId, m.createdAt, m.fromMe, LAG(m.fromMe) OVER (PARTITION BY m.ticketId ORDER BY m.createdAt, m.id) AS prevFromMe
+         SELECT m.id AS mid, m.ticketId, m.createdAt, m.fromMe, LAG(m.fromMe) OVER (PARTITION BY m.ticketId ORDER BY m.createdAt, m.id) AS prevFromMe
          FROM Messages m JOIN Tickets t ON t.id = m.ticketId
          WHERE m.createdAt BETWEEN :from AND :to AND m.isDeleted = false AND (m.fromMe = false OR m.authorUserId IS NULL OR m.authorUserId <> 0)
            AND ${BASE} AND ${SCOPE}
        ), turns AS (
          SELECT ticketId, createdAt, fromMe,
-                LAG(createdAt) OVER (PARTITION BY ticketId ORDER BY createdAt) AS prevAt,
-                LAG(fromMe) OVER (PARTITION BY ticketId ORDER BY createdAt) AS prevTurnFromMe
+                LAG(createdAt) OVER (PARTITION BY ticketId ORDER BY createdAt, mid) AS prevAt,
+                LAG(fromMe) OVER (PARTITION BY ticketId ORDER BY createdAt, mid) AS prevTurnFromMe
          FROM seq WHERE prevFromMe IS NULL OR prevFromMe <> fromMe
        )
        SELECT ${dayOf("tu.createdAt")} AS day, t.queueId, qu.name AS queueName, t.userId, u.name AS userName,
