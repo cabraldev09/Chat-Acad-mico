@@ -1,7 +1,6 @@
 import { Op, UniqueConstraintError } from "sequelize";
 
 import AppError from "../../errors/AppError";
-import sequelize from "../../database";
 import Billet from "../../models/Billet";
 import BilletBatch from "../../models/BilletBatch";
 import BilletBatchEvent from "../../models/BilletBatchEvent";
@@ -10,7 +9,6 @@ import BilletCycle from "../../models/BilletCycle";
 import BilletRefreshRequest from "../../models/BilletRefreshRequest";
 import BilletSend from "../../models/BilletSend";
 import { logger } from "../../utils/logger";
-import { reasonOf } from "./Pay";
 import { recordEvent } from "./Status";
 import { blockReason } from "./StatusRules";
 
@@ -49,9 +47,9 @@ export interface PlaceResult { billet: Billet; outcome: PlaceOutcome; oldFilePat
 
 const reopenFields = (b: Billet, userId: number): Record<string, unknown> => (b.purgedAt ? { purgedAt: null, pdfReopenedBy: userId, pdfReopenedAt: new Date() } : {});
 
-const placeOnce = (input: PlaceInput): Promise<PlaceResult> => sequelize.transaction(async transaction => {
+const placeOnce = (input: PlaceInput): Promise<PlaceResult> => Billet.sequelize!.transaction(async transaction => {
   const { cycle, studentId, kind, fields, hash, userId } = input;
-  await sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", { replacements: { key: `billet:${studentId}:${kind}` }, transaction });
+  await Billet.sequelize!.query("SELECT pg_advisory_xact_lock(hashtext(:key))", { replacements: { key: `billet:${studentId}:${kind}` }, transaction });
   // the current slip of the student and kind with the SAME due date, in ANY cycle (the unique index is for every cycle: the 2nd copy of a closed
   // month arrives through the open cycle); otherwise the current slip of this cycle
   const due = fields.pdfDueDate ? String(fields.pdfDueDate).slice(0, 10) : null;
@@ -123,6 +121,8 @@ export const placePdf = async (input: PlaceInput): Promise<PlaceResult> => {
 export interface RefreshResult { request: BilletRefreshRequest; changed: boolean }
 export const requestRefresh = async (billet: Billet, userId: number, rawReason: unknown): Promise<RefreshResult> => {
   if (billet.checkStatus === "sem_boleto" || billet.checkStatus === "bloqueado" || !billet.studentId) throw new AppError("ERR_BILLET_NOT_ACTIONABLE", 409);
+  // (Pay is loaded here, not at the top: Cycle loads this module, and Pay loads the database)
+  const { reasonOf } = await import("./Pay");
   const reason = rawReason === undefined || rawReason === null || rawReason === "" ? null : reasonOf(rawReason);
   const open = await BilletRefreshRequest.findOne({ where: { billetId: billet.id, status: "pedido" } as any });
   if (open) return { request: open, changed: false };

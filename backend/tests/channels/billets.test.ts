@@ -200,6 +200,9 @@ describe("rotas dos boletos: só o administrador altera; a coordenação só lê
       if (/\/decision"/.test(line)) expect(line).toMatch(/billetApprover/);
       // "the student says they paid" (ESP-024 C.4): the coordination of the polo and the administrator, only a warning that changes nothing
       else if (/\/items\/:id\/claim"/.test(line)) expect(line).toMatch(/billetReader, Billets\.claim/);
+      // "Pedir nova 2ª via" (ESP-024 B.9, 4b): the coordination of the polo and the administrator (the controller checks the role, billetFrom the
+      // polo); it only records a request, nothing goes to the student
+      else if (/\/items\/:id\/refresh-request"/.test(line)) expect(line).toMatch(/billetReader, Billets\.refreshRequest/);
       else expect(line).toMatch(/isSystemAdmin/);
     }
   });
