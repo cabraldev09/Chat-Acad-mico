@@ -1205,7 +1205,7 @@ let backend;
       // 32: the month of the slip is closed → the batch of the 2nd copies needs the open cycle ("abra o ciclo do mês")
       psql(DB, `UPDATE "BilletCycles" SET status = 'fechado' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
       try {
-        r = await http.post(`${cycleA}/batches`, { kind: "segunda_via" }, as(admin));
+        r = await http.post(`${cycleA}/batches`, { kind: "segundavia" }, as(admin));
         assert(r.status === 409 && r.data.error === "ERR_BILLET_SECOND_COPY_CYCLE", `closed cycle: ${show(r)}`);
         // the cycle of April of the polo (it may exist already, from the tests of the selection): open and selected
         const april = psql(DB, `SELECT COALESCE(MAX(id)::text, '') FROM "BilletCycles" WHERE month = '2027-04' AND "poloId" = ${poloA}`);
@@ -1217,7 +1217,7 @@ let backend;
           // eslint-disable-next-line no-await-in-loop
           assert((await http.delete(`/billets/batches/${held}/items/${B}`, as(admin))).status === 200, "take the 2nd copy out of the draft");
         }
-        r = await http.post(`/billets/cycles/2027-04/${poloA}/batches`, { kind: "segunda_via" }, as(admin));
+        r = await http.post(`/billets/cycles/2027-04/${poloA}/batches`, { kind: "segundavia" }, as(admin));
         assert(r.status === 201, `batch of the 2nd copies: ${show(r)}`);
         const sv = r.data.id;
         const items = psql(DB, `SELECT string_agg("billetId"::text, ',') FROM "BilletBatchItems" WHERE "batchId" = ${sv}`).split(",").map(Number);

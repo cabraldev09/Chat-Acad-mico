@@ -131,7 +131,7 @@ export const resumeSender = async (whatsappId: number, userId: number, note: str
 const startBatches = async (): Promise<void> => {
   const now = new Date();
   // ESP-024 4b: the batch of the 2nd copies never starts a queue (it is the approved origin of the single sends)
-  const ready = await BilletBatch.findAll({ where: { status: "aprovado", kind: { [Op.ne]: "segunda_via" }, [Op.or]: [{ scheduledFor: null }, { scheduledFor: { [Op.lte]: now } }] } as any });
+  const ready = await BilletBatch.findAll({ where: { status: "aprovado", kind: { [Op.ne]: "segundavia" }, [Op.or]: [{ scheduledFor: null }, { scheduledFor: { [Op.lte]: now } }] } as any });
   for (const batch of ready) {
     // eslint-disable-next-line no-await-in-loop
     await startBatch(batch).catch(err => logger.warn(`billet batch ${batch.id} not started: ${(err as Error).message}`));

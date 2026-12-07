@@ -32,10 +32,11 @@ export const errorCodeOf = (err: unknown): string => {
   const e = err as { code?: unknown; responseCode?: unknown; name?: unknown } | null;
   return String(e?.code || e?.responseCode || e?.name || "erro").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "erro";
 };
-export const BATCH_KINDS = ["mensal", "cobranca", "segunda_via"] as const;
-// ESP-024 4b: the batch of the 2nd copies of a polo. One approval covers the N slips; it sends nothing by itself (it stays "aprovado" and is the
+export const BATCH_KINDS = ["mensal", "cobranca", "segundavia"] as const;
+// ESP-024 4b: the batch of the 2nd copies of a polo (the ESP calls it "segunda_via"; the column BilletBatches.kind holds 10 letters, and a
+// new migration does not change a column: the stored value is "segundavia"). One approval covers the N slips; it sends nothing by itself (it stays "aprovado" and is the
 // origin of the single sends of PR 6b): the queue never starts it.
-export const SECOND_COPY = "segunda_via";
+export const SECOND_COPY = "segundavia";
 const OPEN = ["rascunho", "aguardando", "aprovado"];
 const LIVE = [...OPEN, "enviando", "pausado"];
 

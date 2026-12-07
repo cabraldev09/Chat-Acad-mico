@@ -1007,7 +1007,7 @@ CREATE TABLE public."BilletBatches" (
     id integer NOT NULL,
     "cycleId" integer NOT NULL,
     "poloId" integer NOT NULL,
-    kind character varying(16) NOT NULL,
+    kind character varying(10) NOT NULL,
     status character varying(12) DEFAULT 'rascunho'::character varying NOT NULL,
     "contentHash" character varying(64),
     summary jsonb,
