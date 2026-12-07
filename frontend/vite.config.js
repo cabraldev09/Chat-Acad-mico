@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { siteHtml } from "./src/pages/Site/meta.js";
+import { TOPIC_META, siteHtml } from "./src/pages/Site/meta.js";
 import iconMap from "./src/icons/map.js";
 import dropThinWeight from "./src/icons/dropThinWeight.js";
 
@@ -99,7 +99,10 @@ const sitePage = () => ({
   apply: "build",
   writeBundle(opts) {
     const dir = opts.dir || "build";
-    writeFileSync(join(dir, "site.html"), siteHtml(readFileSync(join(dir, "index.html"), "utf8"), siteBase()));
+    const index = readFileSync(join(dir, "index.html"), "utf8");
+    writeFileSync(join(dir, "site.html"), siteHtml(index, siteBase()));
+    // one copy for each page of the site (/site/captacao, /site/planos...), with its own title and description (vercel.json serves it)
+    Object.entries(TOPIC_META).forEach(([slug, meta]) => writeFileSync(join(dir, `site-${slug}.html`), siteHtml(index, siteBase(), meta, `/site/${slug}`)));
   },
 });
 

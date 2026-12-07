@@ -15,7 +15,6 @@ const Security = () => (
   <section id="seguranca" className="sl-sec-sec">
     <div className="st-wrap">
       <div className="sl-rv sl-head">
-        <span className="sl-eb">Segurança e privacidade</span>
         <h2 className="sl-h2">Seus dados, suas regras, desde o primeiro dia</h2>
       </div>
       <div className="sl-sec-g">

@@ -2,14 +2,15 @@ import React from "react";
 
 import { AppLink } from "../Shell";
 import { contactHref } from "../config";
-import { Marquee } from "../motion";
+import { Marquee, Sky, spot } from "../motion";
 
 // The close: a dark band with the last call, under a strip of what the system does that crosses the page at an angle.
 
 const WORDS = ["Caixa de entrada", "Assistente de IA", "CRM de matrículas", "Proposta de bolsa", "Taxa com Pix", "Fluxos e campanhas", "Tutoria e retenção", "Estatísticas"];
 
 const Closing = () => (
-  <section id="comecar" className="sl-band">
+  <section id="comecar" className="sl-band" onMouseMove={spot}>
+    <Sky />
     <div className="sl-ribbon" aria-hidden="true"><Marquee items={WORDS} render={(w) => <>{w}<em /></>} /></div>
     <div className="st-wrap sl-band-in sl-rv">
       <span className="sl-band-art a" aria-hidden="true">
