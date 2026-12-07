@@ -4,6 +4,8 @@ import { Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, IconBu
 import { Check, Image as ImageIcon, ListChecks, Pencil, Plus, Trash2, Zap } from "lucide-react";
 
 import ConfirmationModal from "../../components/ConfirmationModal";
+import BrandLoader from "../../components/BrandLoader";
+import { ErrorState, Skeleton } from "../../components/ui";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
@@ -26,7 +28,7 @@ const useStyles = makeStyles((theme) => ({
   postCard: { position: "relative", border: theme.border.divider, borderRadius: 10, overflow: "hidden", padding: 0, background: "none", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: "inherit", "&[aria-pressed=true]": { outline: `2px solid ${theme.palette.primary.main}` } },
   postImg: { width: "100%", aspectRatio: "1 / 1", objectFit: "cover", display: "block", background: theme.palette.action.hover },
   postCap: { fontSize: 12, padding: "6px 8px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  postOn: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: "50%", background: theme.palette.primary.main, color: "#fff", display: "grid", placeItems: "center" },
+  postOn: { position: "absolute", top: 6, right: 6, width: 22, height: 22, borderRadius: "50%", background: theme.palette.primary.main, color: "white", display: "grid", placeItems: "center" },
   runs: { display: "grid", gap: 8 },
   run: { border: theme.border.divider, borderRadius: 10, padding: "10px 12px", fontSize: 13.5, minWidth: 0, overflowWrap: "anywhere" },
   runHead: { display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontWeight: 600 },
@@ -59,7 +61,7 @@ const PostPicker = ({ connectionId, value, onChange, label, help }) => {
       <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Escolher o post</DialogTitle>
         <DialogContent>
-          {posts === null && <div className={classes.empty}>Carregando os posts...</div>}
+          {posts === null && <BrandLoader size={28} label="Carregando os posts" />}
           {error && <div className={classes.empty}>Não foi possível buscar os posts. Confira a conexão do Instagram em Conexões.</div>}
           {posts && !error && posts.length === 0 && <div className={classes.empty}>Nenhum post encontrado nesta conta.</div>}
           {posts && posts.length > 0 && (
@@ -97,7 +99,7 @@ const CommentRuns = ({ trigger, onClose }) => {
     <Dialog open={!!trigger} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>Execuções: {trigger ? trigger.name : ""}</DialogTitle>
       <DialogContent>
-        {rows === null && <div className={classes.empty}>Carregando...</div>}
+        {rows === null && <BrandLoader size={28} label="Carregando as execuções" />}
         {error && <div className={classes.empty}>Não foi possível carregar as execuções.</div>}
         {rows && !error && rows.length === 0 && <div className={classes.empty}>Nenhum comentário respondido ainda.</div>}
         <div className={classes.runs}>
@@ -250,6 +252,7 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
 const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [events, setEvents] = useState([]);
   const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], pages: [], connections: [], queues: [] });
   // A2 (ui_v2_automacoes): the new events show only with the key; off, the list of always
@@ -258,7 +261,7 @@ const Triggers = ({ flows }) => {
   const [edit, setEdit] = useState(null); // null | {} (new) | trigger
   const [del, setDel] = useState(null);
 
-  const load = useCallback(() => api.get("/automation-triggers").then(({ data }) => setRows(data)).catch((e) => { toastError(e); setRows([]); }), []);
+  const load = useCallback(() => api.get("/automation-triggers").then(({ data }) => { setRows(data); setFailed(false); }).catch(() => setFailed(true)), []);
   useEffect(() => {
     load();
     api.get("/automation-events").then(({ data }) => setEvents(data)).catch(() => undefined);
@@ -283,7 +286,12 @@ const Triggers = ({ flows }) => {
       <div style={{ marginBottom: 12 }}><Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setEdit({})}>Novo gatilho</Button></div>
       <Paper variant="outlined" style={{ borderRadius: 16, overflow: "hidden" }}>
         <div className={classes.head}><span>Ativo</span><span>Nome</span><span>Quando isso acontece</span><span>Executar o fluxo</span><span>Execuções</span><span /></div>
-        {rows === null && <div className={classes.empty}>Carregando gatilhos...</div>}
+        {failed && !rows && <ErrorState title="Não foi possível carregar os gatilhos." onRetry={load} />}
+        {rows === null && !failed && (
+          <div style={{ display: "grid", gap: 8, padding: 12 }} aria-busy="true" aria-label="Carregando os gatilhos">
+            {[0, 1, 2].map((i) => <Skeleton key={i} height={44} />)}
+          </div>
+        )}
         {rows && rows.length === 0 && <div className={classes.empty}><Zap size={32} style={{ opacity: 0.6 }} /><div style={{ fontWeight: 700, margin: "6px 0 2px" }}>Nenhum gatilho ainda</div>Crie o primeiro, por exemplo “Novo contato → Boas-vindas”.</div>}
         {(rows || []).map((t) => (
           <div key={t.id} className={classes.row}>

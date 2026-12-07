@@ -188,6 +188,8 @@ const Users = () => {
           onRetry={() => setReload((n) => n + 1)}
           users={users}
           filtered={filtered}
+          onClearFilters={() => { setSearchParam(""); setPoloId(""); setRole(""); }}
+          onAdd={() => { setSelectedUser(null); setUserModalOpen(true); }}
           canChange={canChange}
           canDelete={isStrictAdmin(me)}
           pendingOf={pendingOf}

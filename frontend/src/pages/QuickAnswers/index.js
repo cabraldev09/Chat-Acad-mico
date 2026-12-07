@@ -3,7 +3,7 @@ import openSocket from "../../services/socket-io";
 
 import { Button, IconButton, makeStyles, Tooltip, InputAdornment, TextField } from "@material-ui/core";
 import SearchIcon from "@material-ui/icons/Search";
-import { Copy, Pencil, Trash2 } from "lucide-react";
+import { Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -16,7 +16,7 @@ import QuickAnswersModal from "../../components/QuickAnswersModal";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import { toast } from "react-toastify";
 import toastError from "../../errors/toastError";
-import BrandLoader from "../../components/BrandLoader";
+import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_QUICK_ANSWERS") {
@@ -70,19 +70,18 @@ const useStyles = makeStyles((theme) => ({
     ...theme.scrollbarStyles,
   },
   intro: { color: theme.palette.text.secondary, fontSize: 14, margin: theme.spacing(0, 0.5, 2), maxWidth: 760 },
-  grid: { display: "grid", gap: theme.spacing(2), gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))" },
+  grid: { display: "grid", gap: theme.spacing(2), gridTemplateColumns: "repeat(auto-fill, minmax(min(320px, 100%), 1fr))" },
   card: { display: "flex", flexDirection: "column", gap: theme.spacing(1), padding: theme.spacing(2), borderRadius: 14, border: theme.border.divider, background: theme.palette.cards.background, minWidth: 0 },
   head: { display: "flex", alignItems: "center", gap: 4 },
   shortcut: { flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, color: theme.palette.primary.main, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   // the text keeps the line breaks and bullets exactly as they will be sent
   text: { margin: 0, fontFamily: "inherit", fontSize: 13.5, lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-word", display: "-webkit-box", WebkitLineClamp: 9, WebkitBoxOrient: "vertical", overflow: "hidden" },
-  empty: { textAlign: "center", color: theme.palette.text.secondary, padding: theme.spacing(6, 2) },
 }));
 
 const QuickAnswers = () => {
   const classes = useStyles();
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [pageNumber, setPageNumber] = useState(1);
   const [searchParam, setSearchParam] = useState("");
   const [quickAnswers, dispatch] = useReducer(reducer, []);
@@ -91,6 +90,8 @@ const QuickAnswers = () => {
   const [deletingQuickAnswers, setDeletingQuickAnswers] = useState(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     dispatch({ type: "RESET" });
@@ -99,6 +100,7 @@ const QuickAnswers = () => {
 
   useEffect(() => {
     setLoading(true);
+    setFailed(false);
     const delayDebounceFn = setTimeout(() => {
       const fetchQuickAnswers = async () => {
         try {
@@ -109,14 +111,16 @@ const QuickAnswers = () => {
           setHasMore(data.hasMore);
           setLoading(false);
         } catch (err) {
-          toastError(err);
+          // the first page failing leaves nothing on screen: say so in place; a later page keeps the list and warns
+          if (pageNumber === 1) setFailed(true);
+          else toastError(err);
           setLoading(false);
         }
       };
       fetchQuickAnswers();
     }, 500);
     return () => clearTimeout(delayDebounceFn);
-  }, [searchParam, pageNumber]);
+  }, [searchParam, pageNumber, reloadKey]);
 
   useEffect(() => {
     const socket = openSocket();
@@ -218,6 +222,9 @@ const QuickAnswers = () => {
           <TextField
             placeholder={i18n.t("quickAnswers.searchPlaceholder")}
             type="search"
+            variant="outlined"
+            size="small"
+            inputProps={{ "aria-label": "Pesquisar respostas rápidas" }}
             value={searchParam}
             onChange={handleSearch}
             InputProps={{
@@ -273,12 +280,23 @@ const QuickAnswers = () => {
             </div>
           ))}
         </div>
-        {!loading && quickAnswers.length === 0 && (
-          <div className={classes.empty}>
-            {searchParam ? "Nenhuma resposta encontrada para essa busca." : "Nenhuma resposta rápida ainda. Use o botão acima para criar a primeira."}
+        {failed && quickAnswers.length === 0 && (
+          <ErrorState title="Não foi possível carregar as respostas rápidas." onRetry={() => setReloadKey((k) => k + 1)} />
+        )}
+        {!loading && !failed && quickAnswers.length === 0 && (
+          searchParam ? (
+            <EmptyState icon={<MessageSquare size={20} />} title="Nenhuma resposta encontrada para essa busca."
+              action={<Button variant="outlined" color="primary" onClick={() => setSearchParam("")}>Limpar busca</Button>} />
+          ) : (
+            <EmptyState icon={<MessageSquare size={20} />} title="Nenhuma resposta rápida ainda." text="Crie textos prontos para usar nas conversas com /atalho."
+              action={<Button variant="contained" color="primary" onClick={handleOpenQuickAnswersModal}>{i18n.t("quickAnswers.buttons.add")}</Button>} />
+          )
+        )}
+        {loading && (
+          <div className={classes.grid} aria-busy="true" aria-label="Carregando as respostas rápidas" style={{ marginTop: quickAnswers.length ? 16 : 0 }}>
+            {Array.from({ length: quickAnswers.length ? 2 : 6 }).map((_, i) => <Skeleton key={i} height={150} style={{ borderRadius: 14 }} />)}
           </div>
         )}
-        {loading && <BrandLoader size={28} />}
       </div>
     </MainContainer>
   );

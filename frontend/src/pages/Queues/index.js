@@ -27,6 +27,7 @@ import { DeleteOutline, Edit } from "@material-ui/icons";
 import QueueModal from "../../components/QueueModal";
 import { toast } from "react-toastify";
 import ConfirmationModal from "../../components/ConfirmationModal";
+import { EmptyState, ErrorState } from "../../components/ui";
 
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
@@ -89,7 +90,9 @@ const Queues = () => {
   const classes = useStyles();
 
   const [queues, dispatch] = useReducer(reducer, []);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [queueModalOpen, setQueueModalOpen] = useState(false);
   const [selectedQueue, setSelectedQueue] = useState(null);
@@ -98,17 +101,18 @@ const Queues = () => {
   useEffect(() => {
     (async () => {
       setLoading(true);
+      setFailed(false);
       try {
         const { data } = await api.get("/queue");
         dispatch({ type: "LOAD_QUEUES", payload: data });
 
         setLoading(false);
       } catch (err) {
-        toastError(err);
+        setFailed(true);
         setLoading(false);
       }
     })();
-  }, []);
+  }, [reloadKey]);
 
   useEffect(() => {
     const socket = openSocket();
@@ -268,6 +272,13 @@ const Queues = () => {
             </>
           </TableBody>
         </ResponsiveTable>
+        {failed && queues.length === 0 && (
+          <ErrorState title="Não foi possível carregar as filas." onRetry={() => setReloadKey((k) => k + 1)} />
+        )}
+        {!loading && !failed && queues.length === 0 && (
+          <EmptyState title="Nenhuma fila ainda." text="As filas separam as conversas por assunto ou equipe."
+            action={<Button variant="contained" color="primary" onClick={handleOpenQueueModal}>{i18n.t("queues.buttons.add")}</Button>} />
+        )}
       </Paper>
     </MainContainer>
   );

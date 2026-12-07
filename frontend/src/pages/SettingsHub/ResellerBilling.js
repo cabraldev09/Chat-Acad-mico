@@ -6,6 +6,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ui";
+import BrandLoader from "../../components/BrandLoader";
 import { downloadFile } from "../../utils/saveBlob";
 import { SetCard } from "./ui";
 
@@ -17,11 +18,15 @@ const lastMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d
 
 export const BillingForm = ({ cliente, onSaved }) => {
   const [f, setF] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api.get(`/revenda/clientes/${cliente}/cobranca`).then(({ data }) => setF(data || { plano: "basico", valorPorPolo: "", minimoPolos: 1, diaVencimento: 10, pagadorNome: "", pagadorDocumento: "", pagadorEmail: "", responsavelNome: "" })).catch(toastError);
+  const load = useCallback(() => {
+    setFailed(false);
+    api.get(`/revenda/clientes/${cliente}/cobranca`).then(({ data }) => setF(data || { plano: "basico", valorPorPolo: "", minimoPolos: 1, diaVencimento: 10, pagadorNome: "", pagadorDocumento: "", pagadorEmail: "", responsavelNome: "" })).catch(() => setFailed(true));
   }, [cliente]);
-  if (!f) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
+  useEffect(() => { load(); }, [load]);
+  if (failed && !f) return <ErrorState compact title="Não foi possível carregar a cobrança." onRetry={load} />;
+  if (!f) return <BrandLoader size={28} />;
   const set = (k) => (e) => { const v = e.target.value; setF((x) => ({ ...x, [k]: v })); };
   const save = async () => {
     setBusy(true);
@@ -57,7 +62,7 @@ export const LateNotice = () => {
   }, []);
   useEffect(() => { load(); }, [load]);
   if (error) return <ErrorState onRetry={load} />;
-  if (!t) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
+  if (!t) return <BrandLoader size={28} />;
   const set = (k) => (e) => { const v = e.target.value; setT((x) => ({ ...x, [k]: v })); };
   const save = async () => {
     setBusy(true);
@@ -66,7 +71,7 @@ export const LateNotice = () => {
   };
   return (
     <SetCard title="Aviso de atraso ao cliente (e-mail)" sub="Sai com 15 dias de atraso para o e-mail de cobrança do cliente. Você recebe o seu aviso por e-mail e no sino.">
-      <Typography variant="body2" style={{ marginBottom: 8, color: t.ligado ? "#15803d" : "#b45309" }}>
+      <Typography variant="body2" style={{ marginBottom: 8, color: t.ligado ? "var(--c-won)" : "var(--c-warn)" }}>
         {t.ligado ? "Ligado: o cliente recebe este e-mail." : "Desligado: o cliente não recebe nada. Para ligar, aprove o texto e defina RESELLER_LATE_MAIL_CLIENT=on no servidor."}
       </Typography>
       <div style={{ display: "grid", gap: 8 }}>
@@ -122,14 +127,14 @@ const ResellerBilling = ({ hideNotice = false }) => {
     <>
     <SetCard title="Cobrança dos clientes" sub="Mensalidade por polo + a taxa da plataforma que não veio pelo repasse da Efí − estornos. Só contagens e valores, nenhum aluno.">
       {data && !data.cobrancaLigada && (
-        <Typography variant="body2" style={{ marginBottom: 8, color: "#b45309" }}>A geração de faturas está desligada neste servidor (RESELLER_BILLING). A apuração aparece mesmo assim.</Typography>
+        <Typography variant="body2" style={{ marginBottom: 8, color: "var(--c-warn)" }}>A geração de faturas está desligada neste servidor (RESELLER_BILLING). A apuração aparece mesmo assim.</Typography>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <TextField size="small" variant="outlined" type="month" label="Mês" value={mes} InputLabelProps={{ shrink: true }} onChange={(e) => { const v = e.target.value; if (v) setMes(v); }} />
         <Button variant="outlined" onClick={exportCsv}>Exportar CSV</Button>
         {data && data.cobrancaLigada && <Button variant="contained" color="primary" disabled={busy} onClick={generate}>{busy ? "Gerando…" : `Gerar faturas de ${mes}`}</Button>}
       </div>
-      {!data ? <Typography variant="body2" color="textSecondary">Carregando…</Typography> : data.clientes.length === 0 ? (
+      {!data ? <BrandLoader size={28} /> : data.clientes.length === 0 ? (
         <Typography variant="body2" color="textSecondary">Nenhum cliente ainda.</Typography>
       ) : (
         <div style={{ overflowX: "auto" }}>
@@ -143,15 +148,15 @@ const ResellerBilling = ({ hideNotice = false }) => {
               {data.clientes.map((c) => (
                 <React.Fragment key={c.cliente}>
                   <tr style={{ borderTop: "1px solid rgba(128,128,128,.2)" }}>
-                    <td style={{ padding: "6px 8px" }}><b>{c.cliente}</b>{!c.ambienteRespondeu && <Typography variant="caption" display="block" style={{ color: "#dc2626" }}>ambiente não respondeu</Typography>}{c.wallet && <WalletLine wallet={c.wallet} />}</td>
+                    <td style={{ padding: "6px 8px" }}><b>{c.cliente}</b>{!c.ambienteRespondeu && <Typography variant="caption" display="block" style={{ color: "var(--c-lost)" }}>ambiente não respondeu</Typography>}{c.wallet && <WalletLine wallet={c.wallet} />}</td>
                     <td style={{ padding: "6px 8px" }}>{c.polos ?? "—"}</td>
                     <td style={{ padding: "6px 8px" }}>{c.taxasPagas} ({brl(c.valorTaxasPagas)})</td>
                     <td style={{ padding: "6px 8px" }}>{brl(c.viaSplit)}</td>
                     <td style={{ padding: "6px 8px" }}>{brl(c.aFaturar)}</td>
-                    <td style={{ padding: "6px 8px" }}>{c.estornos ? `− ${brl(c.estornos)}` : "—"}{c.estornosAConferir && c.estornosAConferir.quantidade > 0 && <Typography variant="caption" display="block" style={{ color: "#b45309" }}>{c.estornosAConferir.quantidade} a conferir ({brl(c.estornosAConferir.taxa)}), sem crédito: marcado pelo cliente, não confirmado pela Efí</Typography>}</td>
+                    <td style={{ padding: "6px 8px" }}>{c.estornos ? `− ${brl(c.estornos)}` : "—"}{c.estornosAConferir && c.estornosAConferir.quantidade > 0 && <Typography variant="caption" display="block" style={{ color: "var(--c-warn)" }}>{c.estornosAConferir.quantidade} a conferir ({brl(c.estornosAConferir.taxa)}), sem crédito: marcado pelo cliente, não confirmado pela Efí</Typography>}</td>
                     <td style={{ padding: "6px 8px" }}>{c.configurado ? brl(c.mensalidade) : <i>configurar</i>}</td>
                     <td style={{ padding: "6px 8px", fontWeight: 700 }}>{brl(c.total)}</td>
-                    <td style={{ padding: "6px 8px" }}>{c.situacao}{c.fatura && c.fatura.lastError ? <Typography variant="caption" display="block" style={{ color: "#dc2626" }}>{c.fatura.lastError}</Typography> : null}</td>
+                    <td style={{ padding: "6px 8px" }}>{c.situacao}{c.fatura && c.fatura.lastError ? <Typography variant="caption" display="block" style={{ color: "var(--c-lost)" }}>{c.fatura.lastError}</Typography> : null}</td>
                     <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
                       <Button size="small" onClick={() => setEditing(editing === c.cliente ? null : c.cliente)}>{editing === c.cliente ? "Fechar" : "Mensalidade"}</Button>
                       {c.fatura && c.fatura.billetLink && <Button size="small" href={c.fatura.billetLink} target="_blank" rel="noopener noreferrer">Boleto</Button>}
@@ -174,7 +179,7 @@ const ResellerBilling = ({ hideNotice = false }) => {
 // Segurança S-C3: the Wallet ID the client's environment uses for the platform fee (only its end) and whether Efí accepted it
 const WALLET_TEXT = { conferido: "aceito pela Efí", recusado: "recusado pela Efí", nao_conferido: "ainda não conferido na Efí", sem_wallet: "sem Wallet ID: a taxa da plataforma vai para a fatura" };
 export const WalletLine = ({ wallet }) => (
-  <Typography variant="caption" display="block" style={{ color: wallet.situacao === "conferido" ? undefined : "#dc2626" }}>
+  <Typography variant="caption" display="block" style={{ color: wallet.situacao === "conferido" ? undefined : "var(--c-lost)" }}>
     {wallet.final ? `Wallet …${wallet.final}: ` : ""}{WALLET_TEXT[wallet.situacao] || wallet.situacao}
   </Typography>
 );

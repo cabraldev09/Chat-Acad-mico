@@ -7,9 +7,8 @@ import {
 import ptBR from "date-fns/locale/pt-BR";
 
 import api from "../../services/api";
-import { ErrorState } from "../../components/ui";
+import { ErrorState, Skeleton } from "../../components/ui";
 import { isOverdue } from "./shared";
-import BrandLoader from "../../components/BrandLoader";
 
 // The two other ways of seeing the tasks: a board with one column per moment (late, today, tomorrow, this week, later) where a card is dragged
 // to another day, and a calendar of the month or of the week. The list stays the main view (Tasks.js); these share its actions.
@@ -22,58 +21,58 @@ const useStyles = makeStyles((theme) => ({
     display: "flex", flexDirection: "column", minHeight: 0, borderRadius: 12, background: "var(--surface-2, rgba(11,66,121,.05))", border: "1px solid var(--line, rgba(148,163,184,.3))",
     [theme.breakpoints.down("sm")]: { minHeight: "auto" },
   },
-  colOver: { outline: "2px dashed var(--accent, #0b4279)", outlineOffset: -2 },
+  colOver: { outline: "2px dashed var(--accent)", outlineOffset: -2 },
   colHead: { padding: "10px 12px 8px", borderBottom: "3px solid", display: "flex", alignItems: "baseline", gap: 8, fontWeight: 700, fontSize: 13, textTransform: "uppercase", letterSpacing: ".04em" },
-  colCount: { fontWeight: 600, color: "var(--text-2, #64748b)", textTransform: "none", letterSpacing: 0 },
+  colCount: { fontWeight: 600, color: "var(--text-2)", textTransform: "none", letterSpacing: 0 },
   colBody: { flex: 1, overflowY: "auto", padding: 8, display: "grid", gap: 8, alignContent: "start", ...theme.scrollbarStyles, [theme.breakpoints.down("sm")]: { overflowY: "visible" } },
   card: {
-    borderRadius: 10, padding: "8px 10px", background: "var(--surface, #fff)", border: "1px solid var(--line, rgba(148,163,184,.35))", cursor: "grab", display: "grid", gap: 3, minWidth: 0,
+    borderRadius: 10, padding: "8px 10px", background: "var(--surface)", border: "1px solid var(--line, rgba(148,163,184,.35))", cursor: "grab", display: "grid", gap: 3, minWidth: 0,
     "&:active": { cursor: "grabbing" },
   },
-  cardLead: { fontSize: 12.5, color: "var(--text-2, #64748b)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  cardLead: { fontSize: 12.5, color: "var(--text-2)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   cardTitle: { fontSize: 13.5, fontWeight: 600, overflowWrap: "anywhere" },
-  cardFoot: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2, #64748b)" },
+  cardFoot: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)" },
   icon: {
     width: 28, height: 28, borderRadius: 8, border: "1px solid var(--line-strong, rgba(148,163,184,.5))", background: "transparent", color: "inherit",
     display: "inline-grid", placeItems: "center", cursor: "pointer", flex: "none",
   },
-  emptyCol: { fontSize: 12.5, color: "var(--text-2, #64748b)", padding: "10px 4px", textAlign: "center" },
+  emptyCol: { fontSize: 12.5, color: "var(--text-2)", padding: "10px 4px", textAlign: "center" },
   calBar: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 4px" },
   seg: { display: "inline-flex", borderRadius: 8, border: "1px solid var(--line-strong, rgba(148,163,184,.5))", overflow: "hidden" },
   segBtn: { border: 0, background: "transparent", color: "inherit", font: "inherit", fontSize: 13, height: 32, padding: "0 12px", cursor: "pointer" },
-  segOn: { background: "var(--accent, #0b4279)", color: "#fff", fontWeight: 700 },
+  segOn: { background: "var(--accent)", color: "white", fontWeight: 700 },
   calTitle: { fontWeight: 700, fontSize: 15, textTransform: "capitalize", minWidth: 160 },
   grid: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: 1, background: "var(--line, rgba(148,163,184,.3))", borderRadius: 10, overflow: "hidden", border: "1px solid var(--line, rgba(148,163,184,.3))" },
-  dow: { background: "var(--surface-2, #f1f5f9)", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", padding: "6px 8px", textAlign: "center" },
+  dow: { background: "var(--surface-2)", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", padding: "6px 8px", textAlign: "center" },
   cell: {
-    background: "var(--surface, #fff)", minHeight: 96, padding: 6, display: "grid", alignContent: "start", gap: 3, minWidth: 0, cursor: "pointer", border: 0, textAlign: "left", font: "inherit", color: "inherit",
+    background: "var(--surface)", minHeight: 96, padding: 6, display: "grid", alignContent: "start", gap: 3, minWidth: 0, cursor: "pointer", border: 0, textAlign: "left", font: "inherit", color: "inherit",
     [theme.breakpoints.down("sm")]: { minHeight: 52, padding: 4 },
   },
   cellOut: { opacity: 0.45 },
-  cellSel: { boxShadow: "inset 0 0 0 2px var(--accent, #0b4279)" },
+  cellSel: { boxShadow: "inset 0 0 0 2px var(--accent)" },
   dayNum: { fontSize: 12, fontWeight: 700, display: "inline-grid", placeItems: "center", width: 22, height: 22, borderRadius: 99 },
-  dayToday: { background: "var(--accent, #0b4279)", color: "#fff" },
+  dayToday: { background: "var(--accent)", color: "white" },
   chip: {
     fontSize: 11.5, borderRadius: 6, padding: "1px 6px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", borderLeft: "3px solid",
     background: "var(--surface-2, rgba(11,66,121,.06))", [theme.breakpoints.down("sm")]: { display: "none" },
   },
   dots: { display: "none", gap: 3, flexWrap: "wrap", [theme.breakpoints.down("sm")]: { display: "flex" } },
   dot: { width: 6, height: 6, borderRadius: 99 },
-  more: { fontSize: 11, color: "var(--text-2, #64748b)", [theme.breakpoints.down("sm")]: { display: "none" } },
+  more: { fontSize: 11, color: "var(--text-2)", [theme.breakpoints.down("sm")]: { display: "none" } },
   dayList: { marginTop: 10, display: "grid", gap: 8 },
   dayHead: { fontWeight: 700, fontSize: 13, textTransform: "capitalize" },
 }));
 
-const COLOR = { late: "#dc2626", today: "#d97706", soon: "#2563eb", done: "#94a3b8" };
+const COLOR = { late: "var(--c-lost)", today: "var(--c-warn)", soon: "var(--c-blue)", done: "var(--text-3)" };
 const toneOf = (t) => (t.doneAt ? "done" : isOverdue(t.dueAt) ? "late" : isToday(parseISO(t.dueAt)) ? "today" : "soon");
 
 // the columns of the board, in order; `drop` says where a card dropped there goes (keeping its hour), null = cannot drop there
 const COLUMNS = [
-  { key: "late", label: "Atrasadas", color: "#dc2626", drop: null },
-  { key: "today", label: "Hoje", color: "#d97706", drop: () => new Date() },
-  { key: "tomorrow", label: "Amanhã", color: "#2563eb", drop: () => addDays(new Date(), 1) },
-  { key: "week", label: "Esta semana", color: "#0f766e", drop: () => addDays(new Date(), 2) },
-  { key: "later", label: "Depois", color: "#64748b", drop: () => addDays(startOfWeek(addWeeks(new Date(), 1), { weekStartsOn: 1 }), 0) },
+  { key: "late", label: "Atrasadas", color: "var(--c-lost)", drop: null },
+  { key: "today", label: "Hoje", color: "var(--c-warn)", drop: () => new Date() },
+  { key: "tomorrow", label: "Amanhã", color: "var(--c-blue)", drop: () => addDays(new Date(), 1) },
+  { key: "week", label: "Esta semana", color: "var(--c-teal)", drop: () => addDays(new Date(), 2) },
+  { key: "later", label: "Depois", color: "var(--c-muted)", drop: () => addDays(startOfWeek(addWeeks(new Date(), 1), { weekStartsOn: 1 }), 0) },
 ];
 // which column a task belongs to (the week ends on Sunday: on Saturday and Sunday "Esta semana" is empty, the next days are in "Depois")
 export const columnOf = (t, now = new Date()) => {
@@ -122,7 +121,13 @@ export const TaskBoard = ({ rows, failed, onRetry, onToggle, onOpen, onMove, sho
     return g;
   }, [rows]);
   if (failed) return <ErrorState title="Não foi possível carregar as tarefas" text="Confira a conexão e tente de novo." onRetry={onRetry} compact />;
-  if (rows === null) return <div className={classes.emptyCol}>Carregando as tarefas...</div>;
+  if (rows === null) {
+    return (
+      <div className={classes.board} aria-busy="true" aria-label="Carregando as tarefas">
+        {COLUMNS.map((c) => <Skeleton key={c.key} height={180} style={{ borderRadius: 12 }} />)}
+      </div>
+    );
+  }
   const byId = Object.fromEntries((rows || []).map((t) => [String(t.id), t]));
   return (
     <div className={classes.board}>
@@ -224,7 +229,7 @@ export const TaskCalendar = ({ params, reloadKey, onToggle, onOpen, showOwner })
           </div>
           <div className={classes.dayList}>
             <div className={classes.dayHead}>{format(selected, "EEEE, dd/MM", { locale: ptBR })}</div>
-            {rows === null ? <BrandLoader size={28} /> : picked.length === 0 ? <div className={classes.emptyCol}>Nenhuma tarefa neste dia.</div> : picked.map((t) => (
+            {rows === null ? <Skeleton height={56} style={{ borderRadius: 10 }} /> : picked.length === 0 ? <div className={classes.emptyCol}>Nenhuma tarefa neste dia.</div> : picked.map((t) => (
               <Card key={t.id} t={t} classes={classes} onToggle={(x) => { onToggle(x); setTimeout(load, 500); }} onOpen={onOpen} showOwner={showOwner} draggable={false} />
             ))}
           </div>

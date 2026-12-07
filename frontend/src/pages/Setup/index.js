@@ -8,6 +8,8 @@ import toastError from "../../errors/toastError";
 import { i18n } from "../../translate/i18n";
 import { CompanyForm } from "../SettingsHub/Company";
 import { SetCard, Fields } from "../SettingsHub/ui";
+import BrandLoader from "../../components/BrandLoader";
+import { ErrorState } from "../../components/ui";
 import { useCompany } from "../../context/Company/CompanyContext";
 import { ROLES, parseTeamCsv } from "./invites";
 
@@ -36,7 +38,7 @@ const useStyles = makeStyles((theme) => ({
   link: { wordBreak: "break-all", fontSize: 12.5, padding: theme.spacing(0.75, 1), borderRadius: 8, background: theme.palette.action.hover },
 }));
 
-const Done = ({ ok }) => <span style={{ color: ok ? "#16a34a" : "#d97706", fontWeight: 600, fontSize: 13 }}>{ok ? "Feito" : "Falta"}</span>;
+const Done = ({ ok }) => <span style={{ color: ok ? "var(--c-won)" : "var(--c-warn)", fontWeight: 600, fontSize: 13 }}>{ok ? "Feito" : "Falta"}</span>;
 
 // ------------------------------------------------------------------ step 1: the company and the institutions it sells
 const Institutions = ({ status, reload }) => {
@@ -184,7 +186,7 @@ const Team = ({ polos, status, reload }) => {
         <TextField multiline minRows={4} variant="outlined" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder={"Nome;E-mail;Perfil;Polo\nAna Lima;ana@suaempresa.com.br;Consultor;Centro"} inputProps={{ "aria-label": "Planilha da equipe" }} />
         {rows.length > 0 && (
           <ul className={c.list}>
-            {rows.map((r) => <li key={r.line} className={c.item}><span>{r.name || "—"} · {r.email || "—"}</span><span className={c.muted} style={{ color: r.problems.length || r.refused ? "#dc2626" : undefined }}>{r.problems.length ? `Corrija: ${r.problems.join(", ")}` : r.refused ? `Não convidado: ${r.refused}` : "Pronto para convidar"}</span></li>)}
+            {rows.map((r) => <li key={r.line} className={c.item}><span>{r.name || "—"} · {r.email || "—"}</span><span className={c.muted} style={{ color: r.problems.length || r.refused ? "var(--c-lost)" : undefined }}>{r.problems.length ? `Corrija: ${r.problems.join(", ")}` : r.refused ? `Não convidado: ${r.refused}` : "Pronto para convidar"}</span></li>)}
           </ul>
         )}
         <div className={c.row}><Button variant="outlined" onClick={many} disabled={busy || !ready.length}>Convidar {ready.length || ""} da planilha</Button></div>
@@ -239,7 +241,7 @@ const Ai = ({ status, reload }) => {
   };
   return (
     <SetCard title="Agente de IA (opcional)" sub="O agente atende os leads a qualquer hora, tira as dúvidas dos cursos e passa para o consultor na hora da proposta. Você pode deixar desligado.">
-      {!status.ai.key && <span className={c.muted} style={{ color: "#d97706" }}>Sem chave de IA, o agente não responde. Cadastre em Agentes de IA → Chaves.</span>}
+      {!status.ai.key && <span className={c.muted} style={{ color: "var(--c-warn)" }}>Sem chave de IA, o agente não responde. Cadastre em Agentes de IA → Chaves.</span>}
       {status.ai.agents.length > 0 ? (
         <ul className={c.list}>
           {status.ai.agents.map((a) => <li key={a.id} className={c.item}><span>{a.name}</span><span className={c.row}><span className={c.muted}>{a.active ? "ligado" : "desligado"}</span><Button size="small" onClick={() => toggle(a)}>{a.active ? "Desligar" : "Ligar"}</Button></span></li>)}
@@ -288,8 +290,8 @@ const Setup = () => {
     try { await api.put("/me/preferences", { polosSetupLater: true }); history.push("/tickets"); } catch (err) { toastError(err); }
   };
 
-  if (failed && !status) return <div className={c.page}><SetCard title="Assistente de implantação" sub="Não foi possível carregar."><Button variant="outlined" onClick={reload}>Tentar de novo</Button></SetCard></div>;
-  if (!status) return <div className={c.page}><SetCard title="Assistente de implantação" sub="Carregando..." /></div>;
+  if (failed && !status) return <div className={c.page}><SetCard title="Assistente de implantação"><ErrorState compact title="Não foi possível carregar o assistente." onRetry={reload} /></SetCard></div>;
+  if (!status) return <div className={c.page}><SetCard title="Assistente de implantação"><BrandLoader size={28} /></SetCard></div>;
 
   const step = STEPS[active].key;
   return (

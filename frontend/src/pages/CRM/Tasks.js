@@ -10,7 +10,7 @@ import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
 import Title from "../../components/Title";
-import { ErrorState } from "../../components/ui";
+import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
 import toastError from "../../errors/toastError";
@@ -32,8 +32,8 @@ const useStyles = makeStyles((theme) => ({
     display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap",
   },
   tabOn: { background: "var(--surface-2, rgba(11,66,121,.08))", fontWeight: 700 },
-  count: { minWidth: 20, height: 20, borderRadius: 99, padding: "0 6px", fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "var(--line, #e5e7eb)" },
-  countLate: { background: "#dc2626", color: "#fff" },
+  count: { minWidth: 20, height: 20, borderRadius: 99, padding: "0 6px", fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "var(--line)" },
+  countLate: { background: "var(--c-lost)", color: "white" },
   list: { flex: 1, overflowY: "auto", overflowX: "hidden", marginTop: theme.spacing(1), ...theme.scrollbarStyles },
   // each task is a card with a stripe of the colour of its urgency (late, today, next days, done)
   row: {
@@ -44,14 +44,14 @@ const useStyles = makeStyles((theme) => ({
     [theme.breakpoints.down("sm")]: { gridTemplateColumns: "auto auto minmax(0,1fr)", gap: theme.spacing(1), margin: theme.spacing(0.75, 0.5) },
   },
   typeIcon: { width: 34, height: 34, borderRadius: "50%", display: "grid", placeItems: "center", flex: "none" },
-  dayHead: { display: "flex", alignItems: "center", gap: 8, padding: theme.spacing(1.5, 1.5, 0.25), fontSize: 12, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2, #64748b)" },
+  dayHead: { display: "flex", alignItems: "center", gap: 8, padding: theme.spacing(1.5, 1.5, 0.25), fontSize: 12, fontWeight: 700, letterSpacing: ".04em", textTransform: "uppercase", color: "var(--text-2)" },
   summaryChip: { display: "inline-flex", alignItems: "center", gap: 6, height: 28, padding: "0 10px", borderRadius: 99, fontSize: 12.5, background: "var(--surface-2, rgba(11,66,121,.06))", color: "var(--text-1, inherit)", border: "1px solid transparent", font: "inherit", cursor: "pointer", "& b": { fontVariantNumeric: "tabular-nums" } },
   summaryOn: { borderColor: "currentColor", fontWeight: 700 },
-  lateTag: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 99, background: "rgba(220,38,38,.12)", color: "#dc2626" },
+  lateTag: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 700, padding: "1px 8px", borderRadius: 99, background: "rgba(220,38,38,.12)", color: "var(--c-lost)" },
   due: { fontSize: 13, textAlign: "right", whiteSpace: "nowrap", [theme.breakpoints.down("sm")]: { gridColumn: "3", textAlign: "left" } },
   // the buttons go to a line of their own below the large screens: the list never gets wider than the screen
   actions: { display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "wrap", [theme.breakpoints.down("md")]: { gridColumn: "1 / -1", justifyContent: "flex-start", paddingLeft: 52 }, [theme.breakpoints.down("sm")]: { paddingLeft: 0 } },
-  actionMain: { background: "var(--accent, #0b4279)", borderColor: "var(--accent, #0b4279)", color: "#fff" },
+  actionMain: { background: "var(--accent)", borderColor: "var(--accent)", color: "white" },
   action: {
     display: "inline-flex", alignItems: "center", gap: 5, height: 30, boxSizing: "border-box", border: "1px solid var(--line-strong, rgba(148,163,184,.5))", borderRadius: 8,
     background: "var(--surface, transparent)", color: "inherit", padding: "0 10px", font: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
@@ -59,15 +59,15 @@ const useStyles = makeStyles((theme) => ({
   chip: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 700, padding: "1px 8px", borderRadius: 99 },
   views: { display: "inline-flex", borderRadius: 8, border: "1px solid var(--line-strong, rgba(148,163,184,.5))", overflow: "hidden", flex: "none" },
   viewBtn: { display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", color: "inherit", font: "inherit", fontSize: 13, height: 32, padding: "0 12px", cursor: "pointer" },
-  viewOn: { background: "var(--accent, #0b4279)", color: "#fff", fontWeight: 700 },
+  viewOn: { background: "var(--accent)", color: "white", fontWeight: 700 },
   // the bar of the selected tasks: stays at the bottom of the list while the person scrolls
   bulk: {
     position: "sticky", bottom: 0, zIndex: 2, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: theme.spacing(1, 1.5),
-    background: "var(--surface, #fff)", borderTop: "1px solid var(--line, rgba(148,163,184,.35))", boxShadow: "0 -6px 16px rgba(15,23,42,.08)",
+    background: "var(--surface)", borderTop: "1px solid var(--line, rgba(148,163,184,.35))", boxShadow: "0 -6px 16px rgba(15,23,42,.08)",
   },
-  empty: { padding: 40, textAlign: "center", color: "var(--text-2, #64748b)", fontSize: 14 },
-  note: { fontSize: 12.5, color: "var(--text-2, #64748b)", marginTop: 2, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
-  groupCount: { minWidth: 20, height: 18, borderRadius: 99, padding: "0 6px", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "var(--line, #e5e7eb)", color: "var(--text-1, inherit)", letterSpacing: 0 },
+  skeletons: { display: "grid", gap: theme.spacing(1), padding: theme.spacing(1.5, 1) },
+  note: { fontSize: 12.5, color: "var(--text-2)", marginTop: 2, overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+  groupCount: { minWidth: 20, height: 18, borderRadius: 99, padding: "0 6px", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", background: "var(--line)", color: "var(--text-1, inherit)", letterSpacing: 0 },
   // "Rotina de hoje": the tasks of the day the management gave to everyone (Configurações > Rotina e tarefas padrão)
   routine: { margin: theme.spacing(0, 0, 1), padding: theme.spacing(1, 1.5), display: "grid", gap: 2 },
   routineRow: { display: "flex", alignItems: "center", gap: 6, minWidth: 0, fontSize: 13.5 },
@@ -77,14 +77,14 @@ const useStyles = makeStyles((theme) => ({
 const TYPES = { ligar: "Ligar", whatsapp: "WhatsApp", email: "E-mail", visita: "Visita", proposta: "Proposta", documentos: "Documentos", matricula: "Matrícula", outro: "Outro" };
 // the kind of contact, with its icon and colour (the same in the summary on top and in each card)
 const TYPE_LOOK = {
-  ligar: [Phone, "#2563eb"], whatsapp: [MessageCircle, "#16a34a"], email: [Mail, "#7c3aed"], visita: [MapPin, "#ea580c"],
-  proposta: [FileText, "#0f766e"], documentos: [Folder, "#ca8a04"], matricula: [GraduationCap, "#0f766e"], outro: [ClipboardList, "#64748b"],
+  ligar: [Phone, "var(--c-blue)"], whatsapp: [MessageCircle, "var(--c-won)"], email: [Mail, "var(--c-violet)"], visita: [MapPin, "var(--c-orange)"],
+  proposta: [FileText, "var(--c-teal)"], documentos: [Folder, "var(--c-gold)"], matricula: [GraduationCap, "var(--c-teal)"], outro: [ClipboardList, "var(--c-muted)"],
 };
 const lookOf = (type) => TYPE_LOOK[type] || TYPE_LOOK.outro;
 // "Confirmar a matrícula": the enrollment the reading of a conversation found; a person confirms it (with the RGM and the proof) or says it is not
 const isConfirm = (t) => /^confirm-enroll-/.test(String(t.automationKey || ""));
 const kindOf = (t) => (isConfirm(t) ? "matricula" : t.type in TYPE_LOOK ? t.type : "outro");
-const URGENCY = { late: "#dc2626", today: "#d97706", soon: "#2563eb", done: "#94a3b8" };
+const URGENCY = { late: "var(--c-lost)", today: "var(--c-warn)", soon: "var(--c-blue)", done: "var(--text-3)" };
 const urgencyOf = (t, done) => (done ? "done" : isOverdue(t.dueAt) ? "late" : isToday(parseISO(t.dueAt)) ? "today" : "soon");
 // the heading of a day in the list: late ones together, then today, tomorrow and each day by its name
 const dayOf = (t, done) => {
@@ -260,15 +260,15 @@ const Tasks = () => {
         {selecting && !done
           ? <Checkbox color="secondary" checked={!!picked[t.id]} onChange={() => setPicked((cur) => ({ ...cur, [t.id]: !cur[t.id] }))} inputProps={{ "aria-label": "Selecionar a tarefa" }} />
           : <Checkbox color="primary" checked={done} onChange={() => toggle(t)} inputProps={{ "aria-label": done ? "Reabrir a tarefa" : "Concluir a tarefa" }} />}
-        <span className={classes.typeIcon} style={{ background: `${typeColor}1f`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
+        <span className={classes.typeIcon} style={{ background: `color-mix(in srgb, ${typeColor} 12%, transparent)`, color: typeColor }} title={TYPES[kindOf(t)] || t.type} aria-hidden="true"><TypeIcon size={16} /></span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 600, textDecoration: done ? "line-through" : "none", opacity: done ? 0.6 : 1, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            {t.priority === "high" && !done && <span className={classes.chip} style={{ background: "rgba(220,38,38,.12)", color: "#b91c1c" }}><AlertTriangle size={12} /> Urgente</span>}
+            {t.priority === "high" && !done && <span className={classes.chip} style={{ background: "rgba(220,38,38,.12)", color: "var(--c-lost)" }}><AlertTriangle size={12} /> Urgente</span>}
             <span style={{ overflowWrap: "anywhere" }}>{t.title}</span>
             {late && <span className={classes.lateTag}><Clock size={12} /> atrasada há {formatDistanceToNowStrict(parseISO(t.dueAt), { locale: ptBR })}</span>}
           </div>
           {t.note ? <div className={classes.note} style={{ opacity: done ? 0.6 : 1 }}>{t.note}</div> : null}
-          <div style={{ fontSize: 12.5, color: "var(--text-2, #64748b)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
+          <div style={{ fontSize: 12.5, color: "var(--text-2)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
             <span style={{ fontWeight: 600, color: "var(--text-1, inherit)" }}>{t.lead ? t.lead.name : t.kind === "routine" ? "Rotina" : ""}</span>
             {t.lead && t.lead.stage ? <StagePill stage={t.lead.stage} size="sm" /> : null}
             {t.lead && t.lead.phone ? <span>{phoneOf(t.lead.phone)}</span> : null}
@@ -277,7 +277,7 @@ const Tasks = () => {
             {done && t.closedReason && CLOSED[t.closedReason] ? <span>{CLOSED[t.closedReason]}</span> : null}
           </div>
         </div>
-        <span className={classes.due} style={{ color: late ? "#dc2626" : undefined, fontWeight: late ? 700 : 400 }}>
+        <span className={classes.due} style={{ color: late ? "var(--c-lost)" : undefined, fontWeight: late ? 700 : 400 }}>
           {done && t.doneAt ? `Concluída ${format(parseISO(t.doneAt), "dd/MM HH:mm")}${t.doneBy ? ` por ${t.doneBy.name.split(" ")[0]}` : ""}` : `${late ? "Venceu " : ""}${format(parseISO(t.dueAt), "dd/MM HH:mm")}`}
         </span>
         <div className={classes.actions}>
@@ -359,10 +359,10 @@ const Tasks = () => {
             <div key={t.id} className={classes.routineRow}>
               <Checkbox color="primary" size="small" checked={!!t.doneAt} onChange={() => routineDone(t)} inputProps={{ "aria-label": t.doneAt ? `Reabrir: ${t.title}` : `Concluir: ${t.title}` }} />
               <span style={{ flex: 1, minWidth: 0, textDecoration: t.doneAt ? "line-through" : "none", opacity: t.doneAt ? 0.6 : 1, overflowWrap: "anywhere" }}>
-                {t.priority === "high" && !t.doneAt && <b style={{ color: "#b91c1c" }}>Urgente: </b>}{t.title}
+                {t.priority === "high" && !t.doneAt && <b style={{ color: "var(--c-lost)" }}>Urgente: </b>}{t.title}
                 {t.note ? <span className={classes.note} style={{ display: "block", marginTop: 0 }}>{t.note}</span> : null}
               </span>
-              <span style={{ fontSize: 12.5, whiteSpace: "nowrap", color: !t.doneAt && isOverdue(t.dueAt) ? "#dc2626" : "var(--text-2, #64748b)" }}>{format(parseISO(t.dueAt), "HH:mm")}</span>
+              <span style={{ fontSize: 12.5, whiteSpace: "nowrap", color: !t.doneAt && isOverdue(t.dueAt) ? "var(--c-lost)" : "var(--text-2)" }}>{format(parseISO(t.dueAt), "HH:mm")}</span>
             </div>
           ))}
         </Paper>
@@ -384,9 +384,14 @@ const Tasks = () => {
       )}
       {view === "list" && <Paper variant="outlined" className={classes.list}>
         {failed ? <ErrorState title="Não foi possível carregar as tarefas" text="Confira a conexão e tente de novo." onRetry={load} compact /> : rows === null ? (
-          <div className={classes.empty}>Carregando as tarefas...</div>
+          <div className={classes.skeletons} aria-busy="true" aria-label="Carregando as tarefas">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={64} style={{ borderRadius: 12 }} />)}
+          </div>
         ) : shown.length === 0 ? (
-          <div className={classes.empty}>{EMPTY[TABS[tab][0]]}</div>
+          <EmptyState icon={<ListTodo size={20} />} title={EMPTY[TABS[tab][0]]}
+            action={TABS[tab][0] !== "open" && TABS[tab][0] !== "done"
+              ? <button type="button" className={classes.action} onClick={() => setTab(3)}>Ver todas as abertas</button>
+              : <button type="button" className={classes.action} onClick={() => history.push("/crm")}>Abrir o CRM</button>} />
         ) : <>
           {sections.map((sec) => (
             <React.Fragment key={sec.key}>

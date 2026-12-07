@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ErrorState } from "../../components/ui";
+import BrandLoader from "../../components/BrandLoader";
 import { BillingForm, WalletLine } from "../SettingsHub/ResellerBilling";
 import { askChange } from "./actions";
 import { brl, monthLabel, number, pendingOf, pendingText, planName, situationOf } from "./model";
@@ -60,7 +61,7 @@ const ClientDetail = () => {
         <div role="tabpanel">
           <section className="rv-card">
             <h3>Fatura de {monthLabel(mes)}</h3>
-            {billing === null ? <p className="rv-note">Carregando…</p> : !bill ? <p className="rv-note">Sem dados deste mês.</p> : (
+            {billing === null ? <BrandLoader size={28} label="Carregando a fatura" /> : !bill ? <p className="rv-note">Sem dados deste mês.</p> : (
               <>
                 <Row label="Situação">{bill.situacao}</Row>
                 <Row label="Total">{brl(bill.total)}</Row>

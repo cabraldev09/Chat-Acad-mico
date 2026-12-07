@@ -133,7 +133,7 @@ const Overview = ({ filter, today, onPolo }) => {
       <section className="ov-panel" aria-busy={wait ? "true" : undefined}>
         <header>
           <div><h2>Matrículas e taxa paga por semana</h2><p>Barras: matrículas. Linha: taxa de matrícula paga, em reais.</p></div>
-          <div className="ov-legend" aria-hidden="true"><span><i style={{ background: "var(--c-brand, #0b4279)" }} />Matrículas</span><span><i style={{ background: "#16a34a" }} />Taxa paga</span></div>
+          <div className="ov-legend" aria-hidden="true"><span><i style={{ background: "var(--c-brand)" }} />Matrículas</span><span><i style={{ background: "var(--c-won)" }} />Taxa paga</span></div>
         </header>
         {wait ? <div className="ov-skel" style={{ height: 240, width: "100%" }} /> : weeks.some((w) => w.enrollments || w.feePaid) ? <WeekChart weeks={weeks} /> : <p className="ov-note">Nenhuma matrícula nem taxa paga no período.</p>}
       </section>

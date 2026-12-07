@@ -182,7 +182,7 @@ const Commercial = ({ params }) => {
           <div className="mx-list" style={{ gap: 6 }}>
             {(d.process.steps && d.process.steps.length ? d.process.steps : d.process.skipped.map((x) => ({ step: x.step, label: x.label, skipped: x.n, share: d.process.samples ? (x.n * 100) / d.process.samples : 0, done: null, previousShare: null, top: null }))).map((x, idx) => {
               const share = Math.round(x.share || 0);
-              const tone = share >= 25 ? "#dc2626" : share >= 10 ? "#d97706" : share > 0 ? "#64748b" : "#16a34a";
+              const tone = share >= 25 ? "var(--c-lost)" : share >= 10 ? "var(--c-warn)" : share > 0 ? "var(--c-muted)" : "var(--c-won)";
               const trend = x.previousShare === null || x.previousShare === undefined ? null : Math.round((x.share || 0) - x.previousShare);
               const body = (
                 <>
@@ -199,7 +199,7 @@ const Commercial = ({ params }) => {
                       {x.skipped > 0 && <span>{num(x.skipped)} de {num(d.process.samples || 0)} conversas</span>}
                       {x.done !== null && x.done !== undefined && <span>{num(x.done)} fizeram</span>}
                       {x.top && <span>Mais pulou: <b style={{ color: "var(--text-1)" }}>{x.top.name}</b> ({num(x.top.n)})</span>}
-                      {trend !== null && trend !== 0 && <span style={{ color: trend > 0 ? "#dc2626" : "#16a34a", fontWeight: 600 }}>{trend > 0 ? `+${trend}` : trend} p.p. que o período anterior</span>}
+                      {trend !== null && trend !== 0 && <span style={{ color: trend > 0 ? "var(--c-lost)" : "var(--c-won)", fontWeight: 600 }}>{trend > 0 ? `+${trend}` : trend} p.p. que o período anterior</span>}
                     </span>
                   </span>
                   {x.skipped > 0 && <ChevronRight size={15} aria-hidden="true" style={{ opacity: 0.6, flex: "none" }} />}
@@ -359,7 +359,7 @@ const Now = ({ params }) => {
     <div style={{ display: "grid", gap: 12 }}>
       {data.unassigned && data.unassigned.open > 0 && (
         <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 16px", borderRadius: 14, background: "rgba(217,119,6,.12)", border: "1px solid rgba(217,119,6,.35)" }}>
-          <AlertTriangle size={18} style={{ color: "#d97706", flex: "none" }} />
+          <AlertTriangle size={18} style={{ color: "var(--c-warn)", flex: "none" }} />
           <span style={{ flex: 1, minWidth: 200, fontSize: 14 }}>
             <b>{data.unassigned.open} {data.unassigned.open === 1 ? "tarefa sem responsável" : "tarefas sem responsável"}</b>
             {data.unassigned.overdue > 0 ? ` (${data.unassigned.overdue} atrasada${data.unassigned.overdue === 1 ? "" : "s"})` : ""}
