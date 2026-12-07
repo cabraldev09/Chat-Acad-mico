@@ -25,6 +25,7 @@ import { hasSested } from "../services/CampaignServices/Templates";
 // the ready flows; the bot of the SESTED only where that university exists (a new installation never sees it)
 const visibleTemplates = async () => ((await hasSested()) ? TEMPLATES : TEMPLATES.filter(t => t.key !== "sested-qualificacao"));
 import { sameAgentInstitution, stageAgentIds } from "../services/FlowServices/AgentInstitution";
+import { wonStageIssues } from "../services/FlowServices/FlowStage";
 
 const uid = (req: Request): number => Number(req.user.id);
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
@@ -181,7 +182,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
 export const validate = async (req: Request, res: Response): Promise<Response> => {
   const flow = await load(req.params.id);
   const graph = req.body?.graph ? cleanGraph(req.body.graph) : cleanGraph(flow.draft);
-  return res.json({ issues: validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }) });
+  return res.json({ issues: [...validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }), ...(await wonStageIssues(graph))] });
 };
 
 // the draft becomes what people talk to; a flow with errors never goes live
@@ -190,7 +191,7 @@ export const publish = async (req: Request, res: Response): Promise<Response> =>
   const graph = restoreGraphSecrets(cleanGraph(req.body?.graph || flow.draft), parseGraph(flow.draft));
   assertOutboundAllowed(req, graph, flow.draft, flow.published);
   await assertStageAgentInstitutions(flow.agentId || null, flow.whatsappId || null, graph);
-  const issues = validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind });
+  const issues = [...validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }), ...(await wonStageIssues(graph))];
   if (issues.some(i => i.level === "error")) return res.status(422).json({ error: "ERR_FLOW_HAS_ERRORS", issues });
   await flow.update({ draft: JSON.stringify(graph), published: JSON.stringify(graph), status: "published", version: flow.version + 1, publishedAt: new Date() });
   // every publication is kept: it can be read and restored later
