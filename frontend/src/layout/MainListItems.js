@@ -9,6 +9,7 @@ import ListItemText from "@material-ui/core/ListItemText";
 import ListSubheader from "@material-ui/core/ListSubheader";
 import Divider from "@material-ui/core/Divider";
 import MessagesSquareIcon from "lucide-react/dist/esm/icons/messages-square";
+import AtSignIcon from "lucide-react/dist/esm/icons/at-sign";
 // one icon per entry, never repeated (src/layout/menuIcons.test.js checks it)
 import PlugIcon from "lucide-react/dist/esm/icons/plug-2";
 import ContactIcon from "lucide-react/dist/esm/icons/contact";
@@ -364,6 +365,10 @@ const MainListItems = (props) => {
         icon={<MessagesSquareIcon className="ico" />}
         collapsed={collapsed}
       />
+      {/* the comments of the Instagram posts (answer in public or in private), for whoever works with an Instagram connection */}
+      {user.role !== "relacionamento" && (whatsApps || []).some((w) => w.channel === "instagram") && (
+        <ListItemLink to="/instagram/comentarios" primary="Comentários" icon={<AtSignIcon className="ico" />} collapsed={collapsed} />
+      )}
       {/* the team works from the conversations and the CRM; the full list of contacts is for the management */}
       {isManager(user) && (
         <ListItemLink
