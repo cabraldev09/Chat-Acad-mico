@@ -95,8 +95,8 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-// The search box keeps what is typed to itself, so a key does not redraw the list; the list gets the text 250 ms after the
-// last key (and asks the server 150 ms later, the same 400 ms as before). Clearing the search from outside clears the box.
+// The search box keeps what is typed to itself, so a key does not redraw the list; the list gets the text 400 ms after the
+// last key (the same wait as before: each key starts it again) and asks the server at once. Clearing the search from outside clears the box.
 const SearchBox = ({ value, onSearch }) => {
   const [text, setText] = useState(value);
   const sent = useRef(value);
@@ -105,7 +105,7 @@ const SearchBox = ({ value, onSearch }) => {
   }, [value]);
   useEffect(() => {
     if (text === sent.current) return undefined;
-    const t = setTimeout(() => { sent.current = text; onSearch(text); }, 250);
+    const t = setTimeout(() => { sent.current = text; onSearch(text); }, 400);
     return () => clearTimeout(t);
   }, [text, onSearch]);
   return (
@@ -218,18 +218,17 @@ const Contacts = () => {
     setPageNumber(1);
   }, [searchParam]);
 
-  // only the typed search waits for the person to stop typing; the first load, the next page and a reload ask at once
-  const lastSearch = useRef(searchParam);
+  // the typed search already waited in the box (SearchBox): every change asks at once, and a newer one cancels the request still on its way
   useEffect(() => {
     setLoading(true);
-    const typing = lastSearch.current !== searchParam;
-    lastSearch.current = searchParam;
     let current = true;
+    const ask = new AbortController();
     const delayDebounceFn = setTimeout(() => {
       const fetchContacts = async () => {
         try {
           const { data } = await api.get("/contacts/", {
             params: { searchParam, pageNumber },
+            signal: ask.signal,
           });
           if (!current) return;
           dispatch({ type: "LOAD_CONTACTS", payload: data.contacts });
@@ -237,14 +236,14 @@ const Contacts = () => {
           setTotal(data.count);
           setLoading(false);
         } catch (err) {
-          if (!current) return;
+          if (!current) return; // cancelled or replaced by a newer search: nothing to show
           toastError(err);
           setLoading(false);
         }
       };
       fetchContacts();
-    }, typing ? 150 : 0);
-    return () => { current = false; clearTimeout(delayDebounceFn); };
+    }, 0);
+    return () => { current = false; clearTimeout(delayDebounceFn); ask.abort(); };
   }, [searchParam, pageNumber, reloadKey]);
 
   useEffect(() => {

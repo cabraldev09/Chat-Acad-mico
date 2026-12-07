@@ -60,15 +60,50 @@ describe("Contatos rápidos no celular, com o mesmo comportamento", () => {
     fireEvent.change(box, { target: { value: "Contato Fictício 12" } });
     expect(box.value).toBe("contato fictício 12"); // em minúsculas, como antes
     expect(rowDraws).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(250); }); // a caixa entrega o texto à lista
-    act(() => { vi.advanceTimersByTime(149); });
+    act(() => { vi.advanceTimersByTime(399); });
     expect(api.get).toHaveBeenCalledTimes(1);
-    act(() => { vi.advanceTimersByTime(2); });
+    act(() => { vi.advanceTimersByTime(1); }); // a caixa entrega o texto à lista
+    act(() => { vi.advanceTimersByTime(0); }); // e a lista pede na hora
     expect(api.get).toHaveBeenCalledTimes(2);
     expect(api.get.mock.calls[1][1].params).toEqual({ searchParam: "contato fictício 12", pageNumber: 1 });
     vi.useRealTimers();
     await waitFor(() => expect(screen.getByText("Contato Fictício 120")).toBeTruthy());
     expect(screen.queryByText("Contato Fictício 3")).toBeNull();
+  });
+
+  it("duas teclas com 300 ms entre elas fazem um pedido só (cada tecla reinicia a espera)", async () => {
+    page();
+    await waitFor(() => expect(rowDraws).toHaveBeenCalledTimes(150));
+    vi.useFakeTimers();
+    const box = screen.getByPlaceholderText("Pesquisar...");
+    fireEvent.change(box, { target: { value: "f" } });
+    act(() => { vi.advanceTimersByTime(300); });
+    fireEvent.change(box, { target: { value: "fi" } });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(100); });
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect(api.get.mock.calls[1][1].params.searchParam).toBe("fi");
+    vi.useRealTimers();
+  });
+
+  it("uma busca nova cancela o pedido anterior que ainda não voltou", async () => {
+    page();
+    await waitFor(() => expect(rowDraws).toHaveBeenCalledTimes(150));
+    const signals = [];
+    api.get.mockImplementation((url, { params, signal }) => {
+      signals.push(signal);
+      return new Promise((resolve) => setTimeout(() => resolve({ data: { contacts: people.filter((c) => c.name.toLowerCase().includes(params.searchParam || "")), hasMore: false, count: 150 } }), 600));
+    });
+    const box = screen.getByPlaceholderText("Pesquisar...");
+    fireEvent.change(box, { target: { value: "fictício 1" } });
+    await waitFor(() => expect(signals.length).toBe(1), { timeout: 1500 });
+    expect(signals[0].aborted).toBe(false);
+    fireEvent.change(box, { target: { value: "fictício 2" } });
+    await waitFor(() => expect(signals.length).toBe(2), { timeout: 1500 });
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
   });
 
   it("limpar a busca por fora (depois de excluir) limpa a caixa", async () => {
