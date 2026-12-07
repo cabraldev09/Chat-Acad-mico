@@ -28,6 +28,7 @@ import PaymentStrip from "./PaymentStrip";
 import PayDialog from "./PayDialog";
 import StudentsPanel from "./StudentsPanel";
 import { BoardTop, PolosBoard, PoloSummary, StudentList } from "./BoardV2";
+import { BoardActions, BoardSubHeader, SEND_TABS, SETTINGS_TABS, sendSteps } from "./BoardNav";
 import { countsOf, shownRows } from "./boardModel";
 import useUiV2 from "../../hooks/useUiV2";
 
@@ -223,6 +224,7 @@ const Billets = () => {
   const uiV2 = useUiV2("boletos");
   const [q, setQ] = useState("");
   const [stateFilter, setStateFilter] = useState("todos");
+  const [onlyPending, setOnlyPending] = useState(false);
   const [ov, setOv] = useState(null);
   const [ovFailed, setOvFailed] = useState(false);
   const [month, setMonth] = useState(thisMonth());
@@ -427,6 +429,10 @@ const Billets = () => {
   // a secretaria (billetDesk) vê só a situação: sem PDF, sem valor e sem vencimento
   const deskOnly = isDesk(me);
   const otherBatches = (ov.batches || []).filter((x) => !(x.month === month && String(x.poloId) === String(poloId)));
+  // Boletos limpos: os passos do envio (com o que falta) e os motivos de pendência por aluno que está na lista
+  const steps = sendSteps({ admin: !!me.admin, desk: deskOnly, cycle: !!(view && view.cycle), counts: c, loose: loose.length, batches: (view && view.batches) || [] });
+  const reasons = {};
+  ((view && view.pending) || []).forEach((p) => { if (rows.some((r) => r.id === p.studentId)) reasons[p.studentId] = reasons[p.studentId] ? `${reasons[p.studentId]}; ${p.reason}` : p.reason; });
 
   return (
     <MainContainer>
@@ -443,16 +449,21 @@ const Billets = () => {
       </MainHeader>
       <div className={classes.body} style={uiV2 ? { alignContent: "start" } : undefined}>
         {uiV2 && ov.polos.length > 0 && (
-          <BoardTop month={month} onMonth={setMonth} polos={ov.polos} poloId={poloId} onPolo={(v) => { setPoloId(v); setQ(""); setStateFilter("todos"); setTab("relacao"); }}
-            q={q} onQ={setQ} filter={stateFilter} onFilter={(f) => { setStateFilter(f); setTab("relacao"); }} counts={countsOf(rows)} showSituation={paymentReady && !!(view && view.cycle)} />
+          <BoardTop month={month} onMonth={setMonth} polos={ov.polos} poloId={poloId} onPolo={(v) => { setPoloId(v); setQ(""); setStateFilter("todos"); setOnlyPending(false); setTab("relacao"); }}
+            q={q} onQ={setQ} filter={stateFilter} onFilter={(f) => { setStateFilter(f); setTab("relacao"); }} counts={countsOf(rows)} showSituation={paymentReady && !!(view && view.cycle)} showFilters={tab === "relacao"}
+            extra={tab === "relacao" ? <BoardActions admin={!!me.admin} showSend={poloId !== "all"} firstStep={steps[0].tab} onOpen={setTab} /> : null} />
         )}
-        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : uiV2 && poloId === "all" ? (
+        {uiV2 && ov.polos.length > 0 && tab !== "relacao" && (
+          <BoardSubHeader tab={tab} steps={steps} admin={!!me.admin} backText={poloId === "all" ? "Voltar aos polos" : "Voltar aos alunos"} onBack={() => setTab("relacao")} onStep={setTab} />
+        )}
+        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : uiV2 && poloId === "all" && !SETTINGS_TABS.includes(tab) ? (
           <PolosBoard summary={summary} failed={sumFailed} onRetry={loadSummary} noMoney={deskOnly} onPolo={(v) => { setPoloId(v); setTab("relacao"); }} />
         ) : (
           <>
             {uiV2 ? (
-              !viewFailed && !(view && !view.cycle) && (
-                <PoloSummary polo={selectedSummary} totals={view ? stripTotals : null} paymentReady={paymentReady} noMoney={deskOnly} pending={view && view.pending ? view.pending.length : 0} onPending={() => setTab("pendencias")} />
+              tab === "relacao" && !viewFailed && !(view && !view.cycle) && (
+                <PoloSummary polo={selectedSummary} totals={view ? stripTotals : null} paymentReady={paymentReady} noMoney={deskOnly} pending={view && view.pending ? view.pending.length : 0}
+                  pendingStudents={Object.keys(reasons).length} onlyPending={onlyPending} showPending={!!(view && view.cycle)} onPending={() => setOnlyPending((v) => !v)} />
               )
             ) : (
               <>
@@ -460,7 +471,7 @@ const Billets = () => {
                 {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards noMoney={deskOnly} polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
               </>
             )}
-            <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
+            {!uiV2 && <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
               <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto" indicatorColor="primary" textColor="primary">
                 <Tab value="relacao" label={`Alunos${view && view.cycle ? ` (${view.students.length})` : ""}`} />
                 {me.admin && <Tab value="importar" label="Importar" />}
@@ -470,7 +481,7 @@ const Billets = () => {
                 {me.admin && <Tab value="config" label="Polos e números" />}
                 <Tab value="janelas" label="Janelas do SIAA" />
               </Tabs>
-            </Paper>
+            </Paper>}
 
             {tab === "janelas" && <CollectWindows admin={!!me.admin} polos={ov.polos} focusId={Number(new URLSearchParams(search).get("janela")) || null} />}
 
@@ -536,8 +547,12 @@ const Billets = () => {
 
             {tab === "relacao" && (viewFailed || !view || view.cycle ? (
               uiV2 ? (
-                <StudentList key={poloId} rows={rows} filtered={shownRows(rows, { q, filter: paymentReady ? stateFilter : "todos" })} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
-                  onExport={exportCsv} onClear={() => { setQ(""); setStateFilter("todos"); }} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} onTab={setTab} />
+                <>
+                {onlyPending && view && view.cycle && !Object.keys(reasons).length ? <EmptyState title="Nenhuma pendência." text="" /> :
+                <StudentList key={poloId} reasons={onlyPending ? reasons : null} rows={rows} filtered={shownRows(rows, { q, filter: paymentReady ? stateFilter : "todos" }).filter((r) => !onlyPending || reasons[r.id])} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
+                  onExport={exportCsv} onClear={() => { setQ(""); setStateFilter("todos"); setOnlyPending(false); }} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} onTab={(t) => { if (t === "pendencias") setOnlyPending(true); else setTab(t); }} />}
+                {onlyPending && view && view.cycle && <WithoutPdf month={month} poloId={poloId} admin={!!me.admin} refreshKey={view.counts ? view.counts.ok + view.counts.conferir : 0} />}
+                </>
               ) : <StudentsPanel rows={rows} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
                 onExport={exportCsv} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} />
             ) : (

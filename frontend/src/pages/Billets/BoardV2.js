@@ -37,6 +37,7 @@ const useStyles = makeStyles((theme) => ({
   name: { minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" },
   action: { height: "var(--ctl-h)", whiteSpace: "nowrap" },
   sub: { fontSize: "var(--fs-xs)", fontWeight: 400, color: "var(--text-2)", overflowWrap: "anywhere" },
+  reason: { fontSize: "var(--fs-xs)", fontWeight: 600, color: "var(--ink-warn)", overflowWrap: "anywhere" },
   tools: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 },
   sort: { width: 170, "& .MuiOutlinedInput-root": { height: "var(--ctl-h)" } },
   list: { minWidth: 0, overflow: "hidden" },
@@ -51,7 +52,7 @@ const HELP = [
   "A planilha do SIAA é lida no navegador: o arquivo e o CPF não vão ao servidor.",
 ];
 
-export const BoardTop = ({ month, onMonth, polos, poloId, onPolo, q, onQ, filter, onFilter, counts, showSituation }) => {
+export const BoardTop = ({ month, onMonth, polos, poloId, onPolo, q, onQ, filter, onFilter, counts, showSituation, showFilters = true, extra = null }) => {
   const classes = useStyles();
   const [help, setHelp] = useState(null);
   return (
@@ -61,7 +62,7 @@ export const BoardTop = ({ month, onMonth, polos, poloId, onPolo, q, onQ, filter
         {polos.length > 1 && <MenuItem value="all">Todos</MenuItem>}
         {polos.map((p) => <MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>)}
       </TextField>
-      {poloId !== "all" && (
+      {poloId !== "all" && showFilters && (
         <>
           <TextField className={classes.search} variant="outlined" size="small" placeholder="Buscar por nome ou RGM" value={q} inputProps={{ "aria-label": "Buscar aluno por nome ou RGM" }}
             onChange={(e) => { const v = e.target.value; onQ(v); }} InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} aria-hidden="true" /></InputAdornment> }} />
@@ -77,6 +78,7 @@ export const BoardTop = ({ month, onMonth, polos, poloId, onPolo, q, onQ, filter
         </>
       )}
       <IconButton className={classes.help} aria-label="Ajuda sobre os boletos" aria-haspopup="dialog" aria-expanded={!!help} onClick={(e) => setHelp(e.currentTarget)}><HelpCircle size={18} aria-hidden="true" /></IconButton>
+      {extra}
       <Popover open={!!help} anchorEl={help} onClose={() => setHelp(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} classes={{ paper: classes.helpPaper }}>
         {HELP.map((t) => <div key={t}>{t}</div>)}
       </Popover>
@@ -119,7 +121,7 @@ export const PolosBoard = ({ summary, failed, onRetry, onPolo, noMoney = false }
 };
 
 // o resumo curto do polo escolhido, com o motivo quando ele está fora e o aviso das pendências
-export const PoloSummary = ({ polo, totals, paymentReady, noMoney, pending, onPending }) => {
+export const PoloSummary = ({ polo, totals, paymentReady, noMoney, pending, pendingStudents, onlyPending, showPending, onPending }) => {
   const classes = useStyles();
   const reason = poloReason(polo);
   return (
@@ -136,7 +138,12 @@ export const PoloSummary = ({ polo, totals, paymentReady, noMoney, pending, onPe
           <ProgressBar value={pct(totals.paid, totals.total)} label="Pagos no polo" />
         </div>
       ) : null}
-      {pending > 0 && <div className={`ui-card ${classes.notice}`}><span>{pending} pendência(s) neste polo.</span><Button size="small" variant="outlined" className={classes.action} onClick={onPending}>Ver pendências</Button></div>}
+      {showPending && (
+        <div className={`ui-card ${classes.notice}`} data-testid="polo-pending">
+          <span>{pending > 0 ? `${pending} pendência(s) em ${pendingStudents} aluno(s).` : "Sem pendências neste polo."}</span>
+          <Button size="small" variant="outlined" className={classes.action} aria-pressed={onlyPending} onClick={onPending}>{onlyPending ? "Mostrar todos os alunos" : pending > 0 ? "Ver pendências" : "RGMs sem PDF"}</Button>
+        </div>
+      )}
     </>
   );
 };
@@ -144,7 +151,7 @@ export const PoloSummary = ({ polo, totals, paymentReady, noMoney, pending, onPe
 const ACTION_TEXT = { conferir: "Conferir PDF", baixa: "Dar baixa", pendencia: "Ver pendência", pdf: "Abrir PDF" };
 
 // a lista: uma linha por aluno (no celular, um cartão), com a situação em texto e uma ação; "Mais opções" abre o resto na própria linha
-export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy, importedAt, onExport, onClear, actions, noPdf, noMoney, paymentReady, onTab }) => {
+export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy, importedAt, onExport, onClear, actions, noPdf, noMoney, paymentReady, onTab, reasons = null }) => {
   const classes = useStyles();
   const root = useRef(null);
   const narrow = useNarrow(root);
@@ -203,6 +210,7 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
                       `Envio: ${r.send ? SEND_INFO[r.send] || r.send : "-"}`,
                       `Canal: ${r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "-"}`,
                     ].filter(Boolean).join(" · ")}</span>
+                    {reasons && reasons[r.id] && <span className={classes.reason}>Pendência: {reasons[r.id]}</span>}
                   </button>
                   {paymentReady ? <span style={narrow ? { gridColumn: "1" } : undefined}><StatusBadge state={r.state} label={stateText(r.state)} /></span> : <span />}
                   {kind ? <Button size="small" variant={kind === "baixa" ? "outlined" : "text"} color={kind === "baixa" ? "primary" : "default"} className={classes.action} disabled={busy && kind === "baixa"} aria-label={`${ACTION_TEXT[kind]}: ${r.name}`} onClick={() => run(kind, r)}>{ACTION_TEXT[kind]}</Button> : <span />}

@@ -73,13 +73,14 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - Celular: a lista é a primeira tela; a página abre inteira com Voltar.
 - Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
 
-## Boletos limpos (T17, chave `ui_v2_boletos`, PRs 1 e 2 de 4)
+## Boletos limpos (T17, chave `ui_v2_boletos`, PRs 1 a 3 de 4)
 Roteiro: `Shared/analise/especificacoes/telas/T17-boletos-clean.md`. Só tela; o servidor continua decidindo o que cada pessoa vê.
 - **Uma linha no alto:** mês, polo (com "Todos"), busca por nome ou RGM, filtros de situação com contagem (Pago, A vencer, Vencido, Fora do envio; "Pago (informado)" e "Em análise" aparecem quando há) e "?".
 - **Resumo curto** no lugar dos cartões; em "Todos", uma tabela por polo (nome inteiro, pagos, motivo de estar fora) e o aviso quando algum polo ainda não tem dado de pagamento. Com mais de um polo a tela abre em "Todos". O motivo (sem código SIAA, fora do envio) aparece na tela do polo.
 - **Lista:** uma linha por aluno com nome, RGM, curso, vencimento, valor, envio, canal, a situação em texto e **uma** ação (Dar baixa, Conferir PDF, Ver pendência ou Abrir PDF); "Mais opções" traz o resto. Ordena por nome, situação, vencimento ou valor. O CSV leva exatamente as linhas da tela, na mesma ordem.
 - **Painel do aluno (PR 2):** clicar no nome ou em "Mais opções" abre um painel à direita (no celular, tela cheia) com o boleto, a baixa, o PDF, os ajustes, o opt-in, o envio e, só para o administrador, o histórico das mudanças do boleto. Fecha com Esc.
-- As abas de sempre (Importar, Conferir PDFs, Lotes, Pendências, Polos e números, Janelas) continuam; o "Preparar envio" e os estados vazios são os PRs 3 e 4.
+- **Sem abas (PR 3):** "Preparar envio" ("Envio do mês" para quem não é administrador) abre os passos Importar, Conferir PDFs e Lotes, cada um com o que falta; "Pendências" é um aviso no alto que filtra a lista, mostra o motivo por aluno e os RGMs sem PDF; o menu "Ajustes" leva a Polos e números (administrador) e Janelas do SIAA, também a partir de "Todos". Cada perfil alcança o mesmo que alcançava nas abas.
+- Os estados vazios e os parágrafos no "?" são o PR 4.
 - Perfis como antes: tutor vê só a tela dele (sem situação, valor ou vencimento), consultor não vê boletos, secretaria só a situação (sem valor nem vencimento em "Todos", na lista, na ordenação, no CSV e na aba Lotes, que para ela também não mostra a amostra da mensagem; sem valores na faixa e nos cartões da tela de sempre), coordenação só os polos dela.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")

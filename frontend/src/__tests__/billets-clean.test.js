@@ -184,19 +184,12 @@ describe("chave ligada", () => {
     }
   });
 
-  it("todas as funções de sempre continuam nas abas", async () => {
-    api.get.mockImplementation(routes(ADMIN));
-    mount();
-    await openPolo();
-    for (const tab of ["Alunos", "Importar", "Conferir PDFs", "Lotes", "Pendências", "Polos e números"]) expect(screen.getByRole("tab", { name: new RegExp(tab) }), tab).toBeTruthy();
-  });
-
   it("coordenação: sem baixa nem importação; a ajuda explica que vencido não quer dizer que não pagou", async () => {
     api.get.mockImplementation(routes(COORD));
     mount();
     await openPolo();
     expect(screen.queryByRole("button", { name: /^Dar baixa/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Importar/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ajuda sobre os boletos" }));
     expect(screen.getByText(/Não quer dizer que o aluno não pagou/)).toBeTruthy();
   });
@@ -347,7 +340,8 @@ describe("aba Lotes", () => {
     });
     mount();
     await openPolo();
-    fireEvent.click(screen.getByRole("tab", { name: "Lotes" }));
+    fireEvent.click(screen.getByRole("button", { name: me.admin ? "Preparar envio" : "Envio do mês" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Passos do envio" })).getByRole("button", { name: /Lotes/ }));
     const line = screen.getByRole("button", { name: "Lote 7" }).parentElement.textContent;
     fireEvent.click(screen.getByRole("button", { name: "Lote 7" }));
     const dialog = await screen.findByRole("dialog");
@@ -370,5 +364,97 @@ describe("aba Lotes", () => {
     const { line, dialog } = await open(ADMIN);
     expect(line).toMatch(/R\$\s199,00/);
     for (const part of ["Total", "Valor", "Vencimento", "Como a mensagem fica", "(10/02/2027)"]) expect(dialog.textContent, part).toContain(part);
+  });
+});
+
+describe("PR 3: Preparar envio, pendências e Ajustes", () => {
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const PENDING = [{ studentId: 2, reason: "sem contato (WhatsApp e e-mail)" }, { studentId: 2, reason: "sem opt-in e sem e-mail" }, { studentId: 5, reason: "sem boleto" }];
+  const VIEW = { ...SAMPLE_VIEW, pending: PENDING, counts: { ...SAMPLE_VIEW.counts, semBoleto: 1 }, batches: [{ id: 7, kind: "mensal", status: "rascunho", students: 1, totalCents: 19900 }, { id: 8, kind: "mensal", status: "aguardando", students: 1, totalCents: 19900 }] };
+  const WITHOUT = { count: 1, withoutRgm: 0, students: [{ id: 5, rgm: "100005", name: "Aluno Exemplo Cinco", state: "sem_pdf" }] };
+  const serve = (me, view = VIEW) => api.get.mockImplementation((url) => {
+    if (url.endsWith("/without-pdf")) return Promise.resolve({ data: WITHOUT });
+    if (url === "/billets/windows") return Promise.resolve({ data: { windows: [] } });
+    if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
+    if (/^\/billets\/months\/.*\/polos$/.test(url)) return Promise.resolve({ data: { month: "2027-02", polos: [] } });
+    return routes(me, view)(url);
+  });
+  const steps = () => within(screen.getByRole("navigation", { name: "Passos do envio" })).getAllByRole("listitem").map((i) => i.textContent);
+  const menu = () => { fireEvent.click(screen.getByRole("button", { name: "Ajustes" })); return screen.getAllByRole("menuitem").map((i) => i.textContent); };
+
+  it("não há mais abas; Preparar envio traz os três passos com o que falta e volta aos alunos", async () => {
+    serve(ADMIN);
+    mount();
+    await openPolo();
+    expect(screen.queryByRole("tab")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Preparar envio" }));
+    expect(steps()).toEqual(["1. Importar1 ativo(s) sem boleto", "2. Conferir PDFsnada a conferir", "3. Lotes1 em rascunho, 1 aguardando aprovação"]);
+    expect(screen.getByRole("button", { name: "Relação do SIAA" })).toBeTruthy();
+    expect(screen.queryByTestId("students-panel")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Situação" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Conferir PDFs/ }));
+    expect(screen.getByText("Nenhum PDF para conferir.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Lotes/ }));
+    expect(screen.getByRole("button", { name: "Lote 7" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar aos alunos" }));
+    expect(screen.getByTestId("students-panel")).toBeTruthy();
+  });
+
+  it("cada perfil vê só os passos e os ajustes que já via nas abas", async () => {
+    for (const [me, expected, items] of [[COORD, ["1. Conferir PDFs", "2. Lotes"], ["Janelas do SIAA"]], [DESK, ["1. Lotes"], ["Janelas do SIAA"]]]) {
+      serve(me);
+      mount();
+      await openPolo();
+      expect(menu()).toEqual(items);
+      cleanup();
+      mount();
+      await openPolo();
+      fireEvent.click(screen.getByRole("button", { name: "Envio do mês" }));
+      expect(steps().map((t, i) => t.startsWith(expected[i]))).toEqual(expected.map(() => true));
+      cleanup();
+    }
+  });
+
+  it("pendências: o aviso filtra a lista, mostra o motivo de cada aluno e os RGMs sem PDF; o CSV segue a lista", async () => {
+    serve(ADMIN);
+    mount();
+    await openPolo();
+    expect(screen.getByTestId("polo-pending").textContent).toContain("3 pendência(s) em 2 aluno(s).");
+    fireEvent.click(screen.getByRole("button", { name: "Ver pendências" }));
+    expect(names().sort()).toEqual(["Aluno Exemplo Cinco", "Aluno Exemplo Dois"]);
+    expect(row("Aluno Exemplo Dois").textContent).toContain("Pendência: sem contato (WhatsApp e e-mail); sem opt-in e sem e-mail");
+    await waitFor(() => expect(screen.getByTestId("sem-pdf").textContent).toContain("RGMs ativos sem PDF (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar todos os alunos" }));
+    expect(names().length).toBe(5);
+    expect(screen.queryByTestId("sem-pdf")).toBeNull();
+  });
+
+  it("sem pendências, os RGMs sem PDF continuam alcançáveis", async () => {
+    serve(ADMIN, SAMPLE_VIEW);
+    mount();
+    await openPolo();
+    fireEvent.click(screen.getByRole("button", { name: "RGMs sem PDF" }));
+    expect(screen.getByText("Nenhuma pendência.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("sem-pdf")).toBeTruthy());
+  });
+
+  it("Ajustes abre Polos e números e as Janelas, também a partir de Todos os polos", async () => {
+    serve(ADMIN);
+    mount();
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
+    expect(menu()).toEqual(["Polos e números", "Janelas do SIAA"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByTestId("collect-windows")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Voltar aos polos" }));
+    expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy();
+  });
+
+  it("chave desligada: as abas de sempre", async () => {
+    serve(ADMIN);
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Janelas do SIAA" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ajustes" })).toBeNull();
   });
 });
