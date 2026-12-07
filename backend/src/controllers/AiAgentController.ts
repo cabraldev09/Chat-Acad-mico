@@ -52,6 +52,7 @@ import { DEFAULT_SLOTS } from "../services/AiServices/Tools";
 import { isUrlSafe, safeRequest } from "../helpers/SafeUrl";
 import { dayBounds, shiftDays, getAppTz } from "../helpers/AppTime";
 import ChatFlow from "../models/ChatFlow";
+import { parseGraph, stripGraphSecrets } from "../services/FlowServices/Graph";
 import ChatFlowRun from "../models/ChatFlowRun";
 import ChatFlowStat from "../models/ChatFlowStat";
 import { AGENT_TEMPLATES, convertAgent, templateSummary } from "../services/FlowServices/AgentTemplates";
@@ -207,6 +208,60 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
     await f.destroy();
   }
   return crud.remove(req, res);
+};
+
+// G1 (ui_v2_agentes): a copy of the agent, TURNED OFF and with no number, queue of review or phone of its own (it answers nobody until the
+// team sets it and turns it on). It takes the settings, the persona (without a pending draft), its own knowledge (the documents and their
+// pieces, copied in the database: nothing is read again by the AI) and its blocks as a draft. The documents shared by every agent stay shared.
+// What the team taught this agent (learnings, rules, test cases) and its history are not copied. The key of the provider stays sealed.
+export const duplicate = async (req: Request, res: Response): Promise<Response> => {
+  const agent = await loadAgent(req.params.id);
+  // an agent with its own key of the provider: only the administrator copies it (the coordination never creates an agent with a key,
+  // and a copy would be a new agent with the administrator's key)
+  if (String(agent.getDataValue("apiKey") || "").trim() && roleOf((req as any).user || {}) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
+  const v: any = agent.get({ plain: true });
+  const persona = v.persona && typeof v.persona === "object" && !Array.isArray(v.persona) ? { ...v.persona } : v.persona;
+  if (persona && typeof persona === "object") delete persona.draft;
+  const copy = await AiAgent.create({
+    name: `${agent.name} (cópia)`.slice(0, 80),
+    institutionId: v.institutionId,
+    provider: v.provider,
+    model: v.model,
+    apiKey: agent.getDataValue("apiKey"),
+    systemPrompt: v.systemPrompt,
+    knowledgeBase: v.knowledgeBase,
+    handoffMessage: v.handoffMessage,
+    maxHistory: v.maxHistory,
+    persona,
+    maxTokens: v.maxTokens,
+    dailyTokenCap: v.dailyTokenCap,
+    handoffAfterTurns: v.handoffAfterTurns,
+    waitSeconds: v.waitSeconds,
+    functions: v.functions,
+    slots: v.slots,
+    learnFromTeam: v.learnFromTeam,
+    queueId: v.queueId,
+    active: false,
+    whatsappId: null,
+    whatsappIds: null,
+    reviewNumber: null,
+    reviewWhatsappId: null
+  } as any);
+  const docs = await KbDocument.findAll({ where: { agentId: agent.id } as any });
+  for (const d of docs) {
+    // eslint-disable-next-line no-await-in-loop
+    const doc = await KbDocument.create({ title: d.title, kind: d.kind, source: d.source, keywords: d.keywords, topic: d.topic, courseId: d.courseId, content: d.content, agentId: copy.id } as any);
+    // eslint-disable-next-line no-await-in-loop
+    const chunks = await KbChunk.findAll({ where: { documentId: d.id }, order: [["position", "ASC"]] });
+    // eslint-disable-next-line no-await-in-loop
+    if (chunks.length) await KbChunk.bulkCreate(chunks.map(c => ({ documentId: doc.id, position: c.position, content: c.content, contentNorm: c.contentNorm, embedding: c.embedding })) as any);
+  }
+  const flows = await ChatFlow.findAll({ where: { agentId: agent.id, kind: "agent" } as any });
+  for (const f of flows) {
+    // eslint-disable-next-line no-await-in-loop
+    await ChatFlow.create({ name: `${f.name} (cópia)`.slice(0, 80), kind: "agent", agentId: copy.id, description: f.description, entry: f.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(f.draft))), createdBy: uid(req) } as any);
+  }
+  return res.status(201).json({ id: copy.id, name: copy.name, active: false, documents: docs.length, flows: flows.length });
 };
 
 export const getKeys = async (_req: Request, res: Response): Promise<Response> =>

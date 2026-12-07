@@ -17,7 +17,7 @@ const EXPORT_KEEP_DAYS = 365;
 export const withoutPdf = async (cycle: BilletCycle): Promise<WithoutPdfRow[]> => {
   const statuses = await activeStatuses();
   const students = await Student.findAll({ where: { poloId: cycle.poloId } as any, attributes: ["id", "name", "rgm", ...STATUS_ATTRS], order: [["name", "ASC"]] });
-  const billets = await Billet.findAll({ where: { cycleId: cycle.id, kind: "mensal", studentId: { [Op.ne]: null } } as any, attributes: ["id", "studentId", "checkStatus", "filePath", "purgedAt"] });
+  const billets = await Billet.findAll({ where: { cycleId: cycle.id, kind: "mensal", studentId: { [Op.ne]: null }, supersededById: null } as any, attributes: ["id", "studentId", "checkStatus", "filePath", "purgedAt"] });
   const byStudent = new Map(billets.map(b => [b.studentId as number, b]));
   const out: WithoutPdfRow[] = [];
   for (const s of students) {

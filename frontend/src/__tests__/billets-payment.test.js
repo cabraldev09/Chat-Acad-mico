@@ -346,6 +346,7 @@ describe("exportar CSV e o aviso 'chega na próxima atualização'", () => {
     let blob = null;
     const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
     URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    URL.revokeObjectURL = vi.fn(); // o download revoga o endereço 10 s depois: sem isto, o timer estoura depois do teste
     HTMLAnchorElement.prototype.click = vi.fn();
     try {
       fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));

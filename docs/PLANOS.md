@@ -94,6 +94,23 @@ módulo voltar ao plano.
 - `frontend/src/utils/planModules.js`: esconde do menu as telas de módulos fora do plano.
 - Testes: `backend/tests/channels/plan-limits.test.ts` e os casos de plano em `backend/scripts/company-e2e.js`.
 
+## Limites de cada plano (`INSTALL_PLAN` = `captacao`, `polo` ou `rede`)
+
+Os números ficam **num lugar só**: `backend/src/helpers/InstallPlan.ts`, com os valores da tabela do site (provisórios até o dono
+confirmar): usuários, polos, números por QR Code, números oficiais e respostas de IA por mês (resposta do agente ou sugestão do copiloto).
+Quem fornece o sistema troca um número **sem versão nova** com `PLAN_LIMITS` no `.env` da instalação (JSON), por exemplo
+`PLAN_LIMITS={"polo":{"users":8}}`. As variáveis `MAX_*` acima continuam valendo por cima. `null` = sem limite; `0` = o plano não inclui.
+Sem `INSTALL_PLAN` a instalação é `completo`, sem limite (a do dono).
+
+## Planos e preços pelo painel de revenda
+
+Em Configurações › Clientes da revenda, o **dono da revenda** (`RESELLER_OWNER_EMAILS`) edita, para Captação, Polo, Rede e Gestão
+Completa: mensalidade, implantação, usuário extra e os limites (atrás da chave `ui_v2_config`). Os valores ficam no **banco da operação**
+(`ResellerPlans`), com o registro de quem mudou o quê (`ResellerPlanLogs`). Enquanto nada é salvo valem os números da tabela do site (e o
+`PLAN_LIMITS`). "Sob medida" só na Gestão Completa. A taxa do sistema **não** entra aqui: fica no contrato.
+`GET /public/planos` (sem login, só leitura, cache de 1 minuto) devolve nome, preços e limites, para o site; só responde onde há dono da
+revenda configurado. **Os ambientes dos clientes têm banco próprio:** os limites salvos ainda não chegam a eles sozinhos (entra no B3).
+
 ## Padrão das áreas pelo plano da instalação (`INSTALL_PLAN`)
 
 Duas coisas diferentes, que convivem:

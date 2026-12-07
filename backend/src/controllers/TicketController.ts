@@ -8,7 +8,7 @@ import { getIO } from "../libs/socket";
 import CreateTicketService from "../services/TicketServices/CreateTicketService";
 import DeleteTicketService from "../services/TicketServices/DeleteTicketService";
 import ListTicketsService from "../services/TicketServices/ListTicketsService";
-import { parseListFilters } from "../helpers/TicketListFilters";
+import { CHANNEL_SQL, QUICK_SQL, parseListFilters } from "../helpers/TicketListFilters";
 import ShowTicketService from "../services/TicketServices/ShowTicketService";
 import { pickUserForQueue } from "../services/AutomationServices/AutoAssignTicket";
 import { moveToTutorNumber, tutorMoveFor } from "../services/TicketServices/TutorNumber";
@@ -158,9 +158,12 @@ export const counts = async (req: Request, res: Response): Promise<Response> => 
   }
   const role = roleOf(req.user);
   // the chips follow the filters of the inbox too, so each count matches its list
-  const filters = parseListFilters(q);
+  // (the shortcut chosen is left out here: it narrows only the list of "Todas", and the other chips keep their own numbers)
+  const { quick, ...filters } = parseListFilters(q);
+  // C2: the numbers of the shortcuts and of each channel, only when the new inbox asks for them, for the view it is showing
+  const view = ["everything", "open", "pending"].includes(String((q as any).atalhos)) ? String((q as any).atalhos) : "";
   const base = { userId, queueIds, role, countOnly: true, allQueues: q.allQueues, attendantId: q.attendantId, connectionId: q.connectionId, filters };
-  const key = `ticket-counts:${userId}:${queueIds.join(",")}:${q.allQueues || ""}:${q.attendantId || ""}:${q.connectionId || ""}:${q.tagId || ""}:${q.showAll || ""}:${JSON.stringify(filters)}`;
+  const key = `ticket-counts:${userId}:${queueIds.join(",")}:${q.allQueues || ""}:${q.attendantId || ""}:${q.connectionId || ""}:${q.tagId || ""}:${q.showAll || ""}:${JSON.stringify(filters)}:${view}`;
   const { remember } = await import("../helpers/TtlCache");
   const result = await remember(key, Number(process.env.TICKET_COUNTS_MS ?? 1500), async () => {
     const [open, pending, unreadPrivate, unreadGroups, queue] = await Promise.all([
@@ -171,7 +174,18 @@ export const counts = async (req: Request, res: Response): Promise<Response> => 
       // the common queue (zero while it is off or for the profiles that do not take from it)
       ListTicketsService({ ...base, groups: "exclude", fila: "true", status: "pending" })
     ]);
-    return { open: open.count, pending: pending.count, unread: unreadPrivate.count, groupUnread: unreadGroups.count, queue: queue.count };
+    const chips = { open: open.count, pending: pending.count, unread: unreadPrivate.count, groupUnread: unreadGroups.count, queue: queue.count };
+    if (!view) return chips;
+    // the same parameters as the list each number stands for: the number and the list always agree
+    const all = { historical: "all", showAll: "true", tagId: q.tagId };
+    const shown = view === "open" ? { status: "open", groups: "exclude", tagId: q.tagId, showAll: q.showAll === "true" ? "true" : undefined }
+      : view === "pending" ? { status: "pending", groups: "exclude", tagId: q.tagId } : all;
+    const { channel, ...anyChannel } = filters;
+    const [shortcuts, channels] = await Promise.all([
+      ListTicketsService({ ...base, ...all, aggregate: QUICK_SQL }),
+      ListTicketsService({ ...base, ...shown, filters: anyChannel, aggregate: CHANNEL_SQL })
+    ]);
+    return { ...chips, shortcuts: shortcuts.totals, channels: channels.totals };
   });
   return res.json(result);
 };

@@ -153,6 +153,8 @@ const UpdateTicketService = async ({
   if (status && status !== oldStatus) fire(status === "closed" ? "ticket.closed" : status === "open" ? "ticket.opened" : "ticket.pending", { ticketId: ticket.id, contactId: ticket.contactId });
   if (userChanged) syncHandoffTasks(ticket.contactId).catch(() => undefined);
   if (userChanged && userId) fire("ticket.assigned", { ticketId: ticket.id, contactId: ticket.contactId, userId });
+  // A2: "Conversa mudou de fila" (a flow that moved it never starts the same trigger again: Events.ts, chain)
+  if (queueChanged && queueId) fire("ticket.queue_changed", { ticketId: ticket.id, contactId: ticket.contactId, queueId });
 
   if (status === "closed" && oldStatus !== "closed") {
     await ticket.update({ closedAt: new Date() });

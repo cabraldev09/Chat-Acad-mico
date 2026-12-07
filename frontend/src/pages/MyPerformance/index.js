@@ -237,6 +237,20 @@ const MyPerformance = () => {
               {leads.stale > 0 && <button type="button" className="gv-tag" data-tone="warn" style={{ border: 0, cursor: "pointer", font: "inherit", fontSize: 12.5, fontWeight: 650, padding: "5px 12px" }} onClick={() => go("/crm?followUp=overdue")}>{num(leads.stale)} esfriando</button>}
             </div>
           )}
+          {/* Saúde da carteira: the open leads by the days since the last contact, and the conversations forgotten */}
+          {leads.health && leads.health.total > 0 && (
+            <div aria-label="Saúde da carteira" style={{ display: "grid", gap: 6 }}>
+              <div style={{ display: "flex", height: 8, borderRadius: 99, overflow: "hidden", background: "var(--surface-2)" }} aria-hidden="true">
+                {[["emDia", "var(--c-won)"], ["esfriando", "var(--c-warn)"], ["parados", "var(--c-lost)"]].map(([k, c]) => leads.health[k] > 0 && <span key={k} style={{ width: `${(leads.health[k] / leads.health.total) * 100}%`, background: c }} />)}
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--text-2)", display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <span><b style={{ color: "var(--c-won)" }}>{num(leads.health.emDia)}</b> em dia (até 3 dias)</span>
+                <span><b style={{ color: "var(--c-warn)" }}>{num(leads.health.esfriando)}</b> esfriando (3 a 14 dias)</span>
+                <span><b style={{ color: "var(--c-lost)" }}>{num(leads.health.parados)}</b> parados (mais de 14 dias)</span>
+                {Number(data.metrics.forgottenReply || 0) > 0 && <span><b>{num(data.metrics.forgottenReply)}</b> {Number(data.metrics.forgottenReply) === 1 ? "conversa esquecida" : "conversas esquecidas"}</span>}
+              </div>
+            </div>
+          )}
           {funnel.some((s) => s.value > 0)
             ? <Funnel steps={funnel} onStep={() => go("/crm")} valueHint="Leads nesta etapa agora" footer="O número é quem está em cada etapa agora; a porcentagem, quem está nela ou adiante." />
             : <EmptyNote>Nenhum lead em andamento com você.</EmptyNote>}

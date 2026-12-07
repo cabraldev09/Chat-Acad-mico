@@ -5,6 +5,7 @@ import AppError from "../errors/AppError";
 import Whatsapp from "../models/Whatsapp";
 import User from "../models/User";
 import { isManagerRole, roleOf } from "../helpers/Roles";
+import { coordinationReachesConnection, polosOfCoordination } from "../helpers/PoloAccess";
 import { maskSecret, isMasked, sealConfig } from "../helpers/Secrets";
 import { getConfig } from "../channels/types";
 import { setChannelStatus } from "../services/ChannelServices/ChannelStatus";
@@ -65,6 +66,8 @@ export const status = async (req: Request, res: Response): Promise<Response> => 
 };
 
 // ------------------------------------------------------------------ Instagram login
+// The coordination connects only the accounts of the connections it reaches (helpers/PoloAccess, the same rule as the rest of "Conexões":
+// the connections of people of its polos; one with no owner is the institution's, the administration's alone).
 export const authorize = async (req: Request, res: Response): Promise<Response> => {
   const app = await getMetaApp();
   if (!isMetaAppReady(app)) throw new AppError("ERR_META_APP_NOT_CONFIGURED", 400);
@@ -73,6 +76,8 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
 
   if (whatsappId) {
     const w = await Whatsapp.findByPk(whatsappId, { attributes: ["id", "ownerId", "channel"] });
+    // the same 403 for a connection out of reach and for one that does not exist: nothing is told about it
+    if ((await polosOfCoordination(req)) && !(w && (await coordinationReachesConnection(req, w.ownerId)))) throw new AppError("ERR_NO_PERMISSION", 403);
     if (!w || w.channel !== "instagram") throw new AppError("ERR_NO_WAPP_FOUND", 404);
   }
 
@@ -87,6 +92,21 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
   return res.json({ url: `${IG_AUTH_URL}?${params.toString()}` });
 };
 
+// The way back has no session: who asked comes in the signed state, and the permission is read again from the database (the link lives
+// 15 minutes). False when the person no longer manages connections or any of the connections is out of their reach.
+const mayChange = async (userId: number, connections: Array<Whatsapp | null>): Promise<boolean> => {
+  const person = await User.findByPk(userId, { attributes: ["id", "profile", "role"] });
+  if (!person || !isManagerRole(roleOf(person as any))) return false;
+  const asRequest = { user: { id: String(person.id), profile: person.profile, role: person.role } } as unknown as Request;
+  for (const w of connections) if (w && !(await coordinationReachesConnection(asRequest, w.ownerId))) return false; // eslint-disable-line no-await-in-loop
+  return true;
+};
+
+// a page (the browser is coming from Instagram), with the 403 and nothing about any connection
+const forbidden = (res: Response): void => {
+  res.status(403).type("html").send(`<!doctype html><meta charset="utf-8"><title>Sem permissão</title><p>Você não tem permissão para esta ação.</p><p><a href="${frontBase()}/connections">Voltar para Conexões</a></p>`);
+};
+
 // Instagram sends the person back here (a page, not the API): the connection is saved and they are sent to the connections screen.
 export const callback = async (req: Request, res: Response): Promise<void> => {
   const back = (ok: boolean, message = "") =>
@@ -97,6 +117,9 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
   if (!state || !req.query.code) return back(false, "Link de conexão expirado. Tente conectar de novo.");
 
   try {
+    // before talking to Instagram: the person still manages connections and still reaches the one they asked to reconnect
+    const asked = state.whatsappId ? await Whatsapp.findByPk(state.whatsappId) : null;
+    if (!(await mayChange(state.userId, [asked]))) return forbidden(res);
     const app = await getMetaApp();
     if (!isMetaAppReady(app)) return back(false, "O app da Meta não está configurado.");
     const code = String(req.query.code).replace(/#_$/, "");
@@ -132,6 +155,11 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
       return back(false, "Esta conta do Instagram é pessoal. Mude para conta Profissional (Comercial ou Criador) nas configurações do Instagram e tente de novo.");
     }
 
+    // reconnecting the same connection (or the same account, already connected once) updates it; otherwise a new one is created
+    const sameAccount = (await Whatsapp.findAll({ where: { channel: "instagram" } as any })).filter(w => getConfig(w).igUserId === igUserId);
+    // an account that already lives in a connection out of reach is not taken over (nor subscribed again, nor connected a second time)
+    if (!(await mayChange(state.userId, [asked, ...sameAccount]))) return forbidden(res);
+
     // 4. messages and reactions of this account come to the app webhook
     let subscribed = true;
     try {
@@ -146,12 +174,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
 
     const config = sealConfig(JSON.stringify({ mode: "oauth", accessToken: token, igUserId, username, tokenExpiresAt: expiresAt, subscribed, permissions, subscribedFields: subscribed ? IG_WEBHOOK_FIELDS : null, connectedAt: new Date().toISOString() })) as string;
 
-    // reconnecting the same connection (or the same account, already connected once) updates it; otherwise a new one is created
-    let whatsapp: Whatsapp | null = state.whatsappId ? await Whatsapp.findByPk(state.whatsappId) : null;
-    if (!whatsapp) {
-      const same = await Whatsapp.findAll({ where: { channel: "instagram" } as any });
-      whatsapp = same.find(w => getConfig(w).igUserId === igUserId) || null;
-    }
+    let whatsapp: Whatsapp | null = asked || sameAccount[0] || null;
     if (whatsapp) {
       await whatsapp.update({ config, session: `@${username}` });
     } else {

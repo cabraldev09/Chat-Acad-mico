@@ -1,4 +1,6 @@
 import { linksFallbackText } from "../../helpers/LinkButtons";
+import { inMessagingWindow } from "../OutboundServices/Policy";
+import { lastInboundAt } from "../OutboundServices/LastInbound";
 import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
@@ -21,7 +23,7 @@ import { fire } from "../../helpers/Fire";
 import { applyToLead } from "../AiServices/Tools";
 import AutoAssignTicket from "../AutomationServices/AutoAssignTicket";
 import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
-import { addActivity, changeStage, ensureLead as ensureContactLead, pickOwner, upsertLead } from "../CrmServices/LeadCore";
+import { addActivity, ensureLead as ensureContactLead, pickOwner, upsertLead } from "../CrmServices/LeadCore";
 import ShowTicketService from "../TicketServices/ShowTicketService";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
@@ -54,9 +56,10 @@ import { transcribeMessage, isVoiceNote } from "../AiServices/Transcribe";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { syncHandoffTasks } from "../CrmServices/HandoffTasks";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
+import { moveStageByFlow } from "./FlowStage";
 import { paceBeforeSend } from "../../helpers/ReplyPace";
 import { ownNumberOf, pickQueueOwner, readableNumber } from "./QueueOwner";
-import { notify, notifyManagers } from "../NotificationServices/Notify";
+import { managerIdsOfPolos, notify, notifyManagers } from "../NotificationServices/Notify";
 import { polishReply, repeatsHandoff, withoutRepeats } from "../../helpers/ReplyPolish";
 
 // invisible mark: bot messages are told apart from the team's
@@ -97,6 +100,9 @@ export interface FlowContext {
 }
 
 // Effects of a real conversation: it sends, saves and moves things in the CRM.
+// A4: the actions of the block "Ação no CRM" that act on the conversation (and its lead, when there is one) and never create a lead
+export const TEAM_ACTIONS = ["notify_team", "pause_automations", "resume_automations", "close_ticket", "remove_owner"];
+
 export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowContext = {}): Effects => {
   // the lead (created when it does not exist yet) and its commercial state, with what the CRM already knows
   const commercialOf = async (node: FlowNode) => {
@@ -122,6 +128,63 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     return { ...t, text: signed(t.text, agent), single: !styleOf(agent).splitMessages };
   };
   const leadOf = async (): Promise<Lead | null> => Lead.findOne({ where: { contactId: ticket.contactId } });
+
+  // A4: tell the team, pause or resume the automations of this conversation, close it, take the responsible person off its lead
+  const teamAction = async (node: FlowNode): Promise<string> => {
+    const d = node.data || {};
+    const now = await Ticket.findByPk(ticket.id, { attributes: ["id", "status", "userId", "queueId", "contactId", "aiActive"] });
+    if (!now) return "";
+    switch (d.action) {
+      case "notify_team": {
+        // N-1: a fixed text of the flow and the name of the flow, with the link of the conversation; never the name of the contact or a
+        // variable of the conversation, the lead or the answers ({{...}} is taken out). The people: the management of the polo of the
+        // conversation (never another polo's coordination), the responsible person of the lead, or one chosen person. At most once per
+        // conversation and block every 10 minutes (the key of the bell is permanent, so the window goes in it).
+        const text = String(d.text || "").replace(/\{\{[^}]*\}\}/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
+        const lead = await leadOf();
+        const queue = now.queueId ? await Queue.findByPk(now.queueId, { attributes: ["id", "poloId"] }) : null;
+        const polos = [queue?.poloId, lead?.poloId].filter(Boolean) as number[];
+        let to: number[] = [];
+        if (d.audience === "owner") to = lead?.ownerId ? [lead.ownerId] : [];
+        else if (d.audience === "user") to = Number(d.userId) > 0 ? [Number(d.userId)] : [];
+        else to = await managerIdsOfPolos(polos);
+        const window = Math.floor(Date.now() / 600000);
+        await notify(to, { kind: "flow_notice", level: d.level === "warning" ? "warning" : "info", title: `Automação “${flowName}”`.slice(0, 160), body: text || null, link: `/tickets/${ticket.id}`, dedupeKey: `flow_notice:${flowCtx.flowId || 0}:${node.id}:${ticket.id}:${window}` });
+        return "";
+      }
+      case "pause_automations":
+        // the automations of this conversation stop (the AI and the menu of the chatbot); the run that is going ends normally
+        await now.update({ aiActive: false } as any);
+        await TicketEvent.create({ ticketId: ticket.id, type: "automation_paused", actorId: null, note: `Automações pausadas pelo fluxo “${flowName}”` } as any).catch(() => undefined);
+        return "";
+      case "resume_automations": {
+        // P-1: never with a person attending, with a contact who asked not to receive messages, or in a finished conversation
+        const contact = await Contact.findByPk(ticket.contactId, { attributes: ["id", "noReply"] });
+        if (now.userId || now.status === "closed" || contact?.noReply) return "";
+        await now.update({ aiActive: true } as any);
+        await TicketEvent.create({ ticketId: ticket.id, type: "automation_resumed", actorId: null, note: `Automações retomadas pelo fluxo “${flowName}”` } as any).catch(() => undefined);
+        return "";
+      }
+      case "close_ticket":
+        // F-1: an automatic run never finishes a conversation that a person is attending
+        if (now.userId || now.status === "closed") return "";
+        await ticket.update({ chatbotNodeId: FLOW_DONE });
+        await UpdateTicketService({ ticketData: { status: "closed" }, ticketId: ticket.id });
+        return "";
+      case "remove_owner": {
+        // R-1: never of an enrolled or won lead; the history says so and the tasks follow (as when the owner changes)
+        const lead = await leadOf();
+        if (!lead || !lead.ownerId || (lead as any).enrolledAt || (lead as any).wonAt) return "";
+        const before = lead.ownerId;
+        await lead.update({ ownerId: null } as any);
+        await addActivity(lead.id, null, "system", `Responsável retirado pelo fluxo “${flowName}”`);
+        await syncHandoffTasks(lead.contactId, before).catch(() => undefined);
+        return "";
+      }
+      default:
+        return "";
+    }
+  };
   const collectedOf = (vars: Record<string, any>) => LEAD_FIELDS.filter(k => vars[k]).reduce((o: Record<string, string>, k) => ({ ...o, [k]: String(vars[k]) }), {});
 
   const ensureLead = async (vars: Record<string, any>, node: FlowNode): Promise<Lead> => {
@@ -296,8 +359,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     },
 
     async say(text, choices, links) {
-      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that
-      if (await humanHasTicket(ticket.id)) return;
+      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that (A1: a warning of the block)
+      if (await humanHasTicket(ticket.id)) return "skipped";
       // what the AI wrote is polished (price as scholarship, no robotic confirmations) and a repeated "a consultant will continue" is dropped
       if (flowCtx.agentId) {
         text = await withoutRepeats(ticket.id, polishReply(text));
@@ -305,7 +368,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
       // the AI types like a person (the first answer of the conversation goes at once); menus of a plain chatbot flow are not delayed
       if (flowCtx.agentId) await paceBeforeSend(ticket, text);
-      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return;
+      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return "skipped";
       const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined, links: links && links.length ? links : undefined });
       try {
         await send();
@@ -319,6 +382,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           const meta = (err as any)?.response?.data?.error;
           noteAutomation(ticket.id, `a resposta não saiu pelo WhatsApp: ${meta ? `${meta.message || "erro"} (código ${meta.code}${meta.error_data?.details ? `, ${meta.error_data.details}` : ""})` : (err as any)?.message || err}`);
           await TicketEvent.create({ ticketId: ticket.id, type: "send_failed", actorId: null, note: `O agente de IA não conseguiu enviar uma mensagem: “${String(text).slice(0, 160)}”` } as any).catch(() => undefined);
+          // A1: the block counts an error with the HTTP status only (the counters never keep the message of the error)
+          return { failed: true, status: (err as any)?.response?.status ?? null };
         }
       }
     },
@@ -326,6 +391,22 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     async readField(field) {
       if (field === "hours") return isWithinBusinessHours(await ticket.$get("whatsapp").then(w => w as any)) ? "open" : "closed";
       if (field === "channel") return ticket.whatsapp?.channel || "whatsapp";
+      // A3 (Segurança, 07/12: aprovado): conditions on this conversation and its lead only, read now from the database
+      if (field === "ticket.window") {
+        // the 24 h of the official API (and Instagram/Messenger): always "open" on the channels without a window
+        const channel = ticket.whatsapp?.channel || (await ticket.$get("whatsapp").then((w: any) => w?.channel)) || "whatsapp";
+        return inMessagingWindow(channel, await lastInboundAt(ticket.contactId, ticket.whatsappId)) ? "open" : "closed";
+      }
+      if (field === "ticket.attendant" || field === "ticket.status" || field === "ticket.queue") {
+        const now = await Ticket.findByPk(ticket.id, { attributes: ["id", "userId", "status", "queueId"] });
+        if (field === "ticket.attendant") return now && now.userId ? "yes" : "no";
+        if (field === "ticket.status") return now ? String(now.status || "") : "";
+        return now && now.queueId ? String(now.queueId) : "";
+      }
+      if (field === "lead.owner") {
+        const owned = await leadOf();
+        return owned && owned.ownerId ? "yes" : "no";
+      }
       const lead = await leadOf();
       if (field === "tag") {
         if (!lead) return "";
@@ -354,11 +435,13 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
 
     async crm(node, vars) {
       const d = node.data || {};
+      // A4 (ui_v2_automacoes; Segurança 07/12: N-1, F-1, P-1, R-1): actions on the conversation that never create a lead
+      if (TEAM_ACTIONS.includes(d.action)) return teamAction(node);
       const lead = await ensureLead(vars, node);
       switch (d.action) {
         case "send_to_crm": {
           await applyToLead(ticket, collectedOf(vars));
-          if (d.stageId) await changeStage(lead.id, Number(d.stageId), null).catch(err => logger.warn(`flow stage: ${err}`));
+          if (d.stageId) await moveStageByFlow(lead.id, Number(d.stageId), flowName, ticket.id).catch(err => logger.warn(`flow stage: ${err}`));
           if (d.tagId) await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
           // the university of the bot (a SESTED bot on the shared official number): the lead, its proposal and its courses are of it
           if (Number(d.institutionId) > 0 && Number(lead.institutionId) !== Number(d.institutionId)) await lead.update({ institutionId: Number(d.institutionId) });
@@ -396,7 +479,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           return String(lead.id);
         }
         case "move_stage":
-          await changeStage(lead.id, Number(d.stageId), null).catch(err => logger.warn(`flow stage: ${err}`));
+          await moveStageByFlow(lead.id, Number(d.stageId), flowName, ticket.id).catch(err => logger.warn(`flow stage: ${err}`));
           return "";
         case "add_tag": {
           const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
