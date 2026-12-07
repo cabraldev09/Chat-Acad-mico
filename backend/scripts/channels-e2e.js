@@ -5184,7 +5184,21 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${x.lead} AND body LIKE '%pulado por%matriculado%'`) === "2", `the skip of the two blocks is not in the history of ${x.lead}`);
       });
       assert(sql(`SELECT stageId FROM Leads WHERE id=${openLead.lead}`) === String(open2), `an open lead did not move: ${snapshot(openLead.lead)}`);
-      for (const x of [enrolled, wonOnly, openLead]) {
+      // an open lead is never taken INTO a win column by a flow: the win (and the bonus) comes only from the enrollment on the screen
+      const toWon = (await http.post("/flows", { name: "Leva para o ganho X1", entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "a", type: "crm", data: { action: "move_stage", stageId: won } },
+        { id: "b", type: "crm", data: { action: "send_to_crm", stageId: won } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "a" }, { id: "2", source: "a", target: "b" }, { id: "3", source: "b", target: "e" }] } }, auth())).data;
+      const refusedPublish = await http.post(`/flows/${toWon.id}/publish`, {}, auth());
+      assert(refusedPublish.status === 422 && /só pela matrícula/.test(JSON.stringify(refusedPublish.data)), `publishing a block to the win column: ${refusedPublish.status} ${JSON.stringify(refusedPublish.data).slice(0, 200)}`);
+      // one published before this rule: when it runs, it skips
+      sql(`UPDATE ChatFlows SET published=draft, status='published' WHERE id=${toWon.id}`);
+      const stays = make(4, open1, false, false);
+      const staysBefore = snapshot(stays.lead);
+      execFileSync(process.execPath, ["-e", `require("reflect-metadata"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ await require("./dist/services/FlowServices/Runner").startFlowForTicket(${toWon.id}, ${stays.ticket}); await new Promise(r=>setTimeout(r,3000)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 });
+      assert(snapshot(stays.lead) === staysBefore, `the flow won an open lead: ${staysBefore} -> ${snapshot(stays.lead)}`);
+      assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${stays.lead} AND body LIKE '%só pela matrícula%'`) === "2", "the skip of the win column is not in the history");
+      for (const x of [enrolled, wonOnly, openLead, stays]) {
         sql(`DELETE FROM AffiliateBonuses WHERE leadId=${x.lead}`);
         sql(`UPDATE Tickets SET status='closed' WHERE id=${x.ticket}`);
       }
