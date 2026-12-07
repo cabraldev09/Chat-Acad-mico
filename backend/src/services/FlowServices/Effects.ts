@@ -1,4 +1,6 @@
 import { linksFallbackText } from "../../helpers/LinkButtons";
+import { inMessagingWindow } from "../OutboundServices/Policy";
+import { lastInboundAt } from "../OutboundServices/LastInbound";
 import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
@@ -328,6 +330,22 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     async readField(field) {
       if (field === "hours") return isWithinBusinessHours(await ticket.$get("whatsapp").then(w => w as any)) ? "open" : "closed";
       if (field === "channel") return ticket.whatsapp?.channel || "whatsapp";
+      // A3 (Segurança, 07/12: aprovado): conditions on this conversation and its lead only, read now from the database
+      if (field === "ticket.window") {
+        // the 24 h of the official API (and Instagram/Messenger): always "open" on the channels without a window
+        const channel = ticket.whatsapp?.channel || (await ticket.$get("whatsapp").then((w: any) => w?.channel)) || "whatsapp";
+        return inMessagingWindow(channel, await lastInboundAt(ticket.contactId, ticket.whatsappId)) ? "open" : "closed";
+      }
+      if (field === "ticket.attendant" || field === "ticket.status" || field === "ticket.queue") {
+        const now = await Ticket.findByPk(ticket.id, { attributes: ["id", "userId", "status", "queueId"] });
+        if (field === "ticket.attendant") return now && now.userId ? "yes" : "no";
+        if (field === "ticket.status") return now ? String(now.status || "") : "";
+        return now && now.queueId ? String(now.queueId) : "";
+      }
+      if (field === "lead.owner") {
+        const owned = await leadOf();
+        return owned && owned.ownerId ? "yes" : "no";
+      }
       const lead = await leadOf();
       if (field === "tag") {
         if (!lead) return "";
