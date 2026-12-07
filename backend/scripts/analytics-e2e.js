@@ -2278,6 +2278,105 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert((await http.post("/proposals", { leadId: lR, courseId: cB.id, params }, as(admin))).status === 201, "after clearing, the course was still refused");
       sql(`UPDATE Courses SET active = false WHERE id IN (${cA.id}, ${cB.id})`);
     });
+    // T03, o painel (/painel, chave ui_v2_dashboard): cada número bate com a contagem feita à mão no banco; o mapa de calor acende só a hora
+    // certa; o polo muda tudo; o administrador vê tudo, a coordenação os seus polos (outro polo = 403), o consultor só o que é seu; a planilha
+    // só para o administrador, sem nome de contato. Dados fictícios em dias passados fixos (nenhum outro teste escreve nesses dias).
+    await test("painel (T03): números contra o banco, mapa de calor, polo, perfis e planilha só do administrador", async () => {
+      const tz = sql(`SELECT COALESCE((SELECT value FROM Settings WHERE key = 'appTimezone'), '${process.env.APP_TIMEZONE || "America/Sao_Paulo"}')`) || "America/Sao_Paulo";
+      const at = (day, hhmm) => `(TIMESTAMP '${day} ${hhmm}:00' AT TIME ZONE '${tz}')`;
+      const pA = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('PNA', 'Polo Painel A', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const pB = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('PNB', 'Polo Painel B', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const qA = Number(sql(`INSERT INTO Queues (name, color, poloId, createdAt, updatedAt) VALUES ('Fila Painel A', '#101010', ${pA}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const qB = Number(sql(`INSERT INTO Queues (name, color, poloId, createdAt, updatedAt) VALUES ('Fila Painel B', '#202020', ${pB}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${pA}, ${ids.coord}, 'coordenacao', NOW(), NOW())`);
+      let n = 0;
+      const conv = ({ day, hhmm, queue, owner, status, firstMin, closeMin }) => {
+        n += 1;
+        const contact = sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('Contato Painel ${n}', 'tg_pn_${n}', '', false, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const c = at(day, hhmm);
+        return Number(sql(`INSERT INTO Tickets (status, contactId, whatsappId, queueId, userId, aiActive, unreadMessages, isGroup, createdAt, updatedAt, firstResponseAt, closedAt) VALUES ('${status}', ${contact}, ${connectionId}, ${queue}, ${owner || "NULL"}, false, 0, false, ${c}, ${c}, ${firstMin === undefined ? "NULL" : `${c} + INTERVAL '${firstMin} minutes'`}, ${closeMin === undefined ? "NULL" : `${c} + INTERVAL '${closeMin} minutes'`}) RETURNING id`).split("\n")[0]);
+      };
+      // Tuesday 2025-01-07: four conversations; Tuesday 2025-01-14: one, at 14h
+      const D = "2025-01-07";
+      const t1 = conv({ day: D, hhmm: "14:20", queue: qA, owner: ids.joao, status: "closed", firstMin: 10, closeMin: 60 });
+      conv({ day: D, hhmm: "09:05", queue: qB, owner: ids.gabrielli, status: "open", firstMin: 30 });
+      conv({ day: D, hhmm: "16:40", queue: qA, owner: null, status: "pending" });
+      conv({ day: D, hhmm: "11:15", queue: qB, owner: ids.joao, status: "open" });
+      conv({ day: "2025-01-14", hhmm: "14:05", queue: qA, owner: ids.laura, status: "open" });
+      // replies in t1: the customer at 14:20, the team at 14:30; the customer at 14:40, the team at 14:45 (an automatic message does not count)
+      const msg = (k, ticket, hhmm, fromMe, author) => sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, authorUserId, createdAt, updatedAt) SELECT 'pn-${k}', t.id, t.contactId, 'Mensagem fictícia', ${fromMe}, true, 'chat', 0, ${author === undefined ? "NULL" : author}, ${at(D, hhmm)}, NOW() FROM Tickets t WHERE t.id = ${ticket}`);
+      msg(1, t1, "14:20", false); msg(2, t1, "14:22", true, 0); msg(3, t1, "14:30", true, ids.joao); msg(4, t1, "14:40", false); msg(5, t1, "14:45", true, ids.joao);
+      const get = (token, path, params) => http.get(path, { ...as(token), params });
+      const day = { range: "custom", from: D, to: D };
+
+      // 1. the administrator: every number matches the database
+      const a = await get(admin, "/painel/atendimento", day);
+      assert(a.status === 200, `admin ${a.status} ${JSON.stringify(a.data).slice(0, 200)}`);
+      const counted = sql(`SELECT COUNT(*) || '|' || SUM(CASE WHEN status='closed' THEN 1 ELSE 0 END) || '|' || SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) || '|' || SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) FROM Tickets WHERE createdAt BETWEEN ${at(D, "00:00")} AND ${at(D, "23:59")}`);
+      const tt = a.data.totals;
+      assert(`${tt.started}|${tt.finished}|${tt.inProgress}|${tt.waiting}` === counted && counted === "4|1|2|1", `totals ${JSON.stringify(tt)} vs ${counted}`);
+      assert(tt.avgStartSeconds === 1200 && tt.avgDurationSeconds === 3600, `times ${JSON.stringify(tt)}`);
+      // reply time in clock time, summed in the database: 14:20 -> 14:30 (the automatic message at 14:22 does not count) and 14:40 -> 14:45
+      assert(tt.avgReplySeconds === 450 && a.data.replyByDay[0].avgReplySeconds === 450, `reply ${tt.avgReplySeconds} ${JSON.stringify(a.data.replyByDay)}`);
+      assert(a.data.byUser.find(r => r.id === ids.joao).avgReplySeconds === 450, `reply by person ${JSON.stringify(a.data.byUser)}`);
+      assert(a.data.perDay.length === 1 && a.data.perDay[0].started === 4, `perDay ${JSON.stringify(a.data.perDay)}`);
+      const byQueue = Object.fromEntries(a.data.byQueue.map(r => [r.name, r.started]));
+      assert(byQueue["Fila Painel A"] === 2 && byQueue["Fila Painel B"] === 2, `byQueue ${JSON.stringify(byQueue)}`);
+      assert(a.data.byChannel.length === 1 && a.data.byChannel[0].channel === "telegram" && a.data.byChannel[0].started === 4, `byChannel ${JSON.stringify(a.data.byChannel)}`);
+      assert(a.data.polos.some(p => p.id === pA) && a.data.polos.some(p => p.id === pB), "the administrator does not see every polo");
+
+      // 2. the grid: one conversation at 14h on a Tuesday lights only that square
+      const h = await get(admin, "/painel/atendimento", { range: "custom", from: "2025-01-14", to: "2025-01-14" });
+      const lit = [];
+      h.data.heat.forEach((row, d) => row.forEach((v, hr) => { if (v) lit.push(`${d}:${hr}:${v}`); }));
+      assert(JSON.stringify(lit) === JSON.stringify(["2:14:1"]), `heat ${JSON.stringify(lit)}`);
+
+      // 3. the polo changes every block
+      const onlyA = await get(admin, "/painel/atendimento", { ...day, poloId: pA });
+      assert(onlyA.data.totals.started === 2 && onlyA.data.byQueue.every(r => r.name === "Fila Painel A"), `polo A ${JSON.stringify(onlyA.data.totals)}`);
+
+      // 4. the coordination: its polos only; another polo is 403
+      const c = await get(coord, "/painel/atendimento", day);
+      // (the coordination is also in polos of other tests of this suite: its list has polo A and never polo B)
+      assert(c.status === 200 && c.data.scope === "polos" && c.data.totals.started === 2 && c.data.polos.some(p => p.id === pA) && !c.data.polos.some(p => p.id === pB), `coord ${c.status} ${JSON.stringify(c.data.totals)} ${JSON.stringify(c.data.polos)}`);
+      assert((await get(coord, "/painel/atendimento", { ...day, poloId: pB })).status === 403, "the coordination read another polo");
+      assert((await get(coord, "/painel/atividades", { ...day, poloId: pB })).status === 403, "the coordination read the tasks of another polo");
+      // the consultant: only their own, whatever polo is asked; nobody else's conversation in progress
+      const j = await get(joao, "/painel/atendimento", { ...day, poloId: pB });
+      assert(j.status === 200 && j.data.scope === "own" && j.data.totals.started === 2 && j.data.polos.length === 0, `joao ${j.status} ${JSON.stringify(j.data.totals)}`);
+      const live = (await get(joao, "/painel/atendimento", day)).data.live.map(r => r.ticketId);
+      assert(live.length > 0 && live.every(id => Number(sql(`SELECT userId FROM Tickets WHERE id = ${id}`)) === ids.joao), `joao live ${JSON.stringify(live)}`);
+      assert((await http.get("/painel/atendimento", { params: day })).status === 401, "the dashboard answered without a login");
+
+      // 5. tasks of the period
+      const lead = polo => Number(sql(`INSERT INTO Leads (name, phone, source, stageId, poloId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('Lead Painel ${polo}', '55690${Math.floor(Math.random() * 1e7)}', 'Painel', (SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1), ${polo}, ${ids.joao}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lA = lead(pA);
+      const lB = lead(pB);
+      const task = (leadId, owner, type, doneMin) => sql(`INSERT INTO LeadTasks (title, type, dueAt, doneAt, leadId, userId, kind, priority, createdAt, updatedAt) VALUES ('Tarefa fictícia', '${type}', ${at(D, "10:00")}, ${doneMin === undefined ? "NULL" : `${at(D, "10:00")} + INTERVAL '${doneMin} minutes'`}, ${leadId}, ${owner}, 'manual', 'normal', ${at(D, "09:00")}, NOW())`);
+      task(lA, ids.joao, "ligar", 30);
+      task(lA, ids.joao, "visita");
+      task(lB, ids.gabrielli, "whatsapp", 90);
+      const k = await get(admin, "/painel/atividades", day);
+      const kt = k.data.totals;
+      assert(k.status === 200 && kt.total === 3 && kt.done === 2 && kt.late === 1 && kt.open === 0, `tasks ${JSON.stringify(kt)}`);
+      // created at 09:00, done at 10:30 (90 min) and at 11:30 (150 min): 120 min on average
+      assert(kt.avgDoneSeconds === Math.round(((90 + 150) / 2) * 60), `task time ${kt.avgDoneSeconds}`);
+      assert(k.data.doneByDay[0].done === 2 && k.data.byType.find(r => r.type === "ligar").name === "Ligação", `by day/type ${JSON.stringify(k.data.byType)}`);
+      assert((await get(joao, "/painel/atividades", day)).data.totals.total === 2, "the consultant saw someone else's tasks");
+      assert((await get(coord, "/painel/atividades", day)).data.totals.total === 2, "the coordination saw the tasks of another polo");
+
+      // 6. the spreadsheet: the administrator alone, numbers only (no contact name)
+      const sheet = await get(admin, "/painel/exportar.csv", day);
+      assert(sheet.status === 200 && /text\/csv/.test(sheet.headers["content-type"]) && /Iniciados;4/.test(sheet.data) && !/Contato Painel/.test(sheet.data), `sheet ${sheet.status} ${String(sheet.data).slice(0, 200)}`);
+      for (const [who, token] of [["coordination", coord], ["consultant", joao], ["tutor", tutor], ["academic", academico], ["relationship", relacionamento]]) {
+        assert((await get(token, "/painel/exportar.csv", day)).status === 403, `${who} downloaded the spreadsheet`);
+      }
+      // the other profiles read their own dashboard (no 403, nothing of anyone else)
+      for (const token of [tutor, academico, relacionamento]) {
+        const r = await get(token, "/painel/atendimento", day);
+        assert(r.status === 200 && r.data.scope === "own" && r.data.totals.started === 0, `own profile ${r.status} ${JSON.stringify(r.data.totals)}`);
+      }
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);

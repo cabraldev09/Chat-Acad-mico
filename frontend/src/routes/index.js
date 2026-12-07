@@ -59,6 +59,7 @@ const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
 const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
+const Painel = lazy(() => import("../pages/Painel/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
 const CrmBoard = lazy(() => import("../pages/CRM/Board"));
@@ -208,6 +209,8 @@ const Routes = () => {
                 <Route exact path="/gestao-comercial" component={() => <Redirect to="/estatisticas" />} isPrivate />
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
+                {/* T03, behind the key ui_v2_dashboard: with it off, the page sends the person to the screen of always */}
+                <Route exact path="/painel" component={Painel} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
                 <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />
