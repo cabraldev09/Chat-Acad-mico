@@ -1655,7 +1655,13 @@ CREATE TABLE public."ChatFlowStats" (
     "nodeId" character varying(255) NOT NULL,
     entered integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    succeeded integer DEFAULT 0 NOT NULL,
+    warned integer DEFAULT 0 NOT NULL,
+    failed integer DEFAULT 0 NOT NULL,
+    "lastErrorCode" character varying(40),
+    "lastErrorStatus" integer,
+    "lastErrorAt" timestamp with time zone
 );
 
 
@@ -11962,6 +11968,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js'
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000001-billet-batch-item-approved-sha.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000101-chat-flow-folder.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000201-chat-flow-stat-outcomes.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270314000001-billet-desk.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270315000001-billet-second-copy.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270316000001-whatsapp-last-attempt.js') ON CONFLICT DO NOTHING;

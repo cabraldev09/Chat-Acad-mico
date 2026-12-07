@@ -1,7 +1,8 @@
 import React, { useEffect } from "react";
 import { Handle, Position, useUpdateNodeInternals } from "react-flow-renderer";
+import { i18n } from "../../translate/i18n";
 import {
-  Bot, CornerDownRight, Database, Flag, GitBranch, Link2, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow,
+  AlertTriangle, Bot, CheckCircle2, CornerDownRight, Database, Flag, GitBranch, Link2, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow, XCircle,
 } from "lucide-react";
 
 // The blocks of a flow: what each one is called, how it looks and what it starts with.
@@ -136,6 +137,32 @@ const Exit = ({ id, label, muted, count }) => (
   </div>
 );
 
+// A1 (ui_v2_automacoes): successes, warnings and errors of the block, each with its icon and number (never color alone), and the last
+// error as a fixed sentence of its code (the counters never keep the message of an error)
+const at = (v) => { try { const d = new Date(v); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } catch (e) { return ""; } };
+export const lastErrorText = (e) => {
+  if (!e) return "";
+  const known = i18n.t(`automacoes.code.${e.code}`);
+  const text = known && !known.startsWith("automacoes.") ? known : i18n.t("automacoes.code.ERR_DESCONHECIDO");
+  return `${text}${e.status ? ` (HTTP ${e.status})` : ""}${e.at ? ` · ${at(e.at)}` : ""}`;
+};
+const Outcomes = ({ o }) => {
+  const label = i18n.t("automacoes.counters", { ok: o.ok, warn: o.warn, error: o.error, interpolation: { escapeValue: false } });
+  const chip = (Icon, n, tone) => (
+    <span className="v2-chip" data-tone={tone} style={{ minHeight: 20 }}><Icon size={11} aria-hidden="true" />{n}</span>
+  );
+  return (
+    <div style={{ padding: "6px 10px 0", display: "grid", gap: 4 }} role="group" aria-label={label} title={label}>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        {chip(CheckCircle2, o.ok, "won")}
+        {chip(AlertTriangle, o.warn, o.warn ? "warn" : "muted")}
+        {chip(XCircle, o.error, o.error ? "lost" : "muted")}
+      </div>
+      {o.error && o.lastError ? <div style={{ fontSize: 11, color: "var(--ink-lost)" }}>{i18n.t("automacoes.lastError")}: {lastErrorText(o.lastError)}</div> : null}
+    </div>
+  );
+};
+
 const FlowNode = ({ id, type, data, selected }) => {
   const b = BLOCKS[type];
   const Icon = b.icon;
@@ -158,6 +185,7 @@ const FlowNode = ({ id, type, data, selected }) => {
       <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summary(type, data) && !data.text && ["message", "links", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
         {summary(type, data)}
       </div>
+      {data.__outcome && !comment && type !== "start" ? <Outcomes o={data.__outcome} /> : null}
       {type === "buttons" && (
         <>
           {(data.options || []).map((o) => <Exit key={o.id} id={String(o.id)} label={o.label || "Opção sem nome"} />)}
@@ -194,7 +222,14 @@ const FlowNode = ({ id, type, data, selected }) => {
           <Exit id="error" label="Deu erro" muted />
         </>
       )}
-      {["start", "message", "links", "ask", "crm", "delay", "commercial", "setfield"].includes(type) && (
+      {["message", "links"].includes(type) && data.__errorExit && (
+        <>
+          <Exit id="out" label={i18n.t("automacoes.exitOk")} />
+          <Exit id="error" label={i18n.t("automacoes.exitError")} muted />
+        </>
+      )}
+      {type === "ai" && data.__errorExit && <Exit id="error" label={i18n.t("automacoes.exitError")} muted />}
+      {(["start", "ask", "crm", "delay", "commercial", "setfield"].includes(type) || (["message", "links"].includes(type) && !data.__errorExit)) && (
         <Handle type="source" position={Position.Right} id="out" style={{ ...handleStyle, top: 22 }} />
       )}
     </div>

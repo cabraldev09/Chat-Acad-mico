@@ -1,4 +1,6 @@
 import { linksFallbackText } from "../../helpers/LinkButtons";
+import { inMessagingWindow } from "../OutboundServices/Policy";
+import { lastInboundAt } from "../OutboundServices/LastInbound";
 import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
@@ -297,8 +299,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     },
 
     async say(text, choices, links) {
-      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that
-      if (await humanHasTicket(ticket.id)) return;
+      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that (A1: a warning of the block)
+      if (await humanHasTicket(ticket.id)) return "skipped";
       // what the AI wrote is polished (price as scholarship, no robotic confirmations) and a repeated "a consultant will continue" is dropped
       if (flowCtx.agentId) {
         text = await withoutRepeats(ticket.id, polishReply(text));
@@ -306,7 +308,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
       // the AI types like a person (the first answer of the conversation goes at once); menus of a plain chatbot flow are not delayed
       if (flowCtx.agentId) await paceBeforeSend(ticket, text);
-      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return;
+      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return "skipped";
       const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined, links: links && links.length ? links : undefined });
       try {
         await send();
@@ -320,6 +322,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           const meta = (err as any)?.response?.data?.error;
           noteAutomation(ticket.id, `a resposta não saiu pelo WhatsApp: ${meta ? `${meta.message || "erro"} (código ${meta.code}${meta.error_data?.details ? `, ${meta.error_data.details}` : ""})` : (err as any)?.message || err}`);
           await TicketEvent.create({ ticketId: ticket.id, type: "send_failed", actorId: null, note: `O agente de IA não conseguiu enviar uma mensagem: “${String(text).slice(0, 160)}”` } as any).catch(() => undefined);
+          // A1: the block counts an error with the HTTP status only (the counters never keep the message of the error)
+          return { failed: true, status: (err as any)?.response?.status ?? null };
         }
       }
     },
@@ -327,6 +331,22 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     async readField(field) {
       if (field === "hours") return isWithinBusinessHours(await ticket.$get("whatsapp").then(w => w as any)) ? "open" : "closed";
       if (field === "channel") return ticket.whatsapp?.channel || "whatsapp";
+      // A3 (Segurança, 07/12: aprovado): conditions on this conversation and its lead only, read now from the database
+      if (field === "ticket.window") {
+        // the 24 h of the official API (and Instagram/Messenger): always "open" on the channels without a window
+        const channel = ticket.whatsapp?.channel || (await ticket.$get("whatsapp").then((w: any) => w?.channel)) || "whatsapp";
+        return inMessagingWindow(channel, await lastInboundAt(ticket.contactId, ticket.whatsappId)) ? "open" : "closed";
+      }
+      if (field === "ticket.attendant" || field === "ticket.status" || field === "ticket.queue") {
+        const now = await Ticket.findByPk(ticket.id, { attributes: ["id", "userId", "status", "queueId"] });
+        if (field === "ticket.attendant") return now && now.userId ? "yes" : "no";
+        if (field === "ticket.status") return now ? String(now.status || "") : "";
+        return now && now.queueId ? String(now.queueId) : "";
+      }
+      if (field === "lead.owner") {
+        const owned = await leadOf();
+        return owned && owned.ownerId ? "yes" : "no";
+      }
       const lead = await leadOf();
       if (field === "tag") {
         if (!lead) return "";

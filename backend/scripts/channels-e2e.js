@@ -7748,6 +7748,13 @@ const postMeta = (id, payload, secret, badSig) => {
         await waitFor(() => sentTexts(before).some(t => t.includes("RGM")), 12000, "the question (2)");
         await inboundCloud(from2, "wamid.api-4", "999");
         await waitFor(() => sentTexts(before).some(t => t.includes("O sistema não respondeu agora.")), 15000, "the error exit");
+        // A1: the API block counts its successes and its error by CODE and HTTP status (never the key, the address or the answer)
+        const blockStats = async () => (await http.get(`/flows/${flow.id}/stats`, auth())).data.blocks || {};
+        await waitFor(async () => ((await blockStats()).api || {}).error >= 1, 8000, "the error of the API block");
+        const st = await blockStats();
+        assert(st.api.ok >= 1 && st.api.error >= 1 && st.api.lastError.code === "ERR_API_FAILED" && st.api.lastError.status === 503, `api block ${JSON.stringify(st.api)}`);
+        assert(st.erro.ok >= 1 && st.ok.ok >= 1 && st.rgm.ok >= 1, `other blocks ${JSON.stringify(st)}`);
+        assert(!/chave-e2e|127\.0\.0\.1|alunos/.test(JSON.stringify(st)), "the counters carry the key, the address or the call");
 
         // the runs: the management sees both, without names or texts; a consultant does not
         const runs = await http.get(`/flows/${flow.id}/runs`, auth());
@@ -7761,6 +7768,26 @@ const postMeta = (id, payload, secret, badSig) => {
       } finally {
         sys.close();
       }
+    });
+    // A3: conditions on the conversation (24 h window of the official API, attendant, situation, queue) and on its lead (responsible)
+    await test("automações: condições da conversa e do lead (janela de 24 h, atendente, situação, fila, responsável)", async () => {
+      const g = { nodes: [
+        { id: "s", type: "start", data: {} },
+        { id: "cond", type: "condition", data: { rules: [{ id: "r1", label: "Janela aberta, sem atendente", all: [
+          { field: "ticket.window", op: "eq", value: "open" }, { field: "ticket.attendant", op: "eq", value: "no" }, { field: "ticket.status", op: "neq", value: "closed" }, { field: "lead.owner", op: "in", value: "yes,no" }] }] } },
+        { id: "sim", type: "message", data: { text: "Condições A3: todas valeram." } },
+        { id: "nao", type: "message", data: { text: "Condições A3: alguma não valeu." } },
+        { id: "e", type: "end", data: {} }],
+      edges: [{ id: "1", source: "s", target: "cond" }, { id: "2", source: "cond", target: "sim", sourceHandle: "r1" }, { id: "3", source: "cond", target: "nao", sourceHandle: "else" },
+        { id: "4", source: "sim", target: "e" }, { id: "5", source: "nao", target: "e" }] };
+      const flow = (await http.post("/flows", { name: "Condições da conversa", entry: { type: "keyword", keywords: ["condicoesa3"] }, graph: g }, auth())).data;
+      const pub = await http.post(`/flows/${flow.id}/publish`, {}, auth());
+      assert(pub.status === 200, `publish ${pub.status} ${JSON.stringify(pub.data.issues || pub.data)}`);
+      const before = graph.sent.length;
+      await inboundCloud("5511910000093", "wamid.cond-a3-1", "condicoesa3");
+      await waitFor(() => sentTexts(before).some(t => t.includes("Condições A3: todas valeram.")), 15000, "the conditions of the conversation");
+      assert(!sentTexts(before).some(t => t.includes("alguma não valeu")), "the else exit also ran");
+      assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).data.status === "draft", "unpublish");
     });
     await test("visual flows: the person chooses the polo (number, name, city, typo), the lead and the conversation go to that polo, the whole path", async () => {
       const vil = (await http.post("/polos", { name: "Polo Vilhena", code: "VIL", city: "Vilhena", state: "RO" }, auth())).data;
