@@ -20,17 +20,19 @@ afterEach(() => cleanup());
 describe("G2: análises do agente", () => {
   it("contas: resolvidas sem pessoa, custo por conversa e respostas por dia da semana", () => {
     const s = summaryOf(USAGE, CENTRAL);
-    expect([s.conversations, s.handed, s.solved, s.solvedRate, s.errors30, s.calls]).toEqual([20, 5, 15, 75, 3, 64]);
+    expect([s.conversations, s.handed, s.errors30, s.calls]).toEqual([20, 5, 3, 64]);
+    // no "solved with nobody": the hand-overs recorded do not cover every way a conversation reaches a person
+    expect("solved" in s || "solvedRate" in s).toBe(false);
     expect(s.costPerConversation).toBeCloseTo(0.075);
     expect([s.byWeekday[2], s.byWeekday[3]]).toEqual([10 + 24, 30]); // 01/12 e 08/12 são terças, 02/12 é quarta
-    expect(summaryOf({ conversations: 0, costUsd: null }, {}).solvedRate).toBe(null);
     expect(summaryOf({ conversations: 4, costUsd: null }, {}).costPerConversation).toBe(null);
   });
 
   it("mostra os números, as falhas em destaque com texto e pede só as rotas que já existem", async () => {
     render(<AnalysesTab agentId={7} />);
-    await waitFor(() => expect(screen.getByText("75%")).toBeTruthy());
-    expect(screen.getByText("15 conversa(s) sem passar para a equipe.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Repasses registrados pelo agente")).toBeTruthy());
+    expect(screen.queryByText(/Resolvidas sem pessoa/)).toBeNull();
+    expect(screen.queryByText("%", { exact: false })).toBeNull();
     expect(screen.getByText("US$ 1,50")).toBeTruthy();
     expect(screen.getByText(/0,075 por conversa/)).toBeTruthy();
     expect(screen.getByText("A conversa foi para a equipe. Veja a chave e o saldo do provedor.")).toBeTruthy();
@@ -44,6 +46,6 @@ describe("G2: análises do agente", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch("Não foi possível carregar as análises.");
     fail = false;
     fireEvent.click(screen.getByText("Tentar de novo"));
-    await waitFor(() => expect(screen.getByText("75%")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Repasses registrados pelo agente")).toBeTruthy());
   });
 });

@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, CircleDollarSign, MessagesSquare, RefreshCw, UserCheck, Zap } from "lucide-react";
+import { AlertTriangle, CircleDollarSign, MessagesSquare, RefreshCw, UserCheck, Zap } from "lucide-react";
 
 import api from "../../services/api";
 import { i18n } from "../../translate/i18n";
 import "../../styles/agentes-v2.css";
 
 // G2 (ui_v2_agentes): the results of the agent in one place, from what the system already records (GET /ai-agents/:id/usage and /central):
-// conversations it answered in the last 7 days, the ones it passed to the team, the ones it solved with nobody, the cost and the cost per
-// conversation, the calls to the AI by day and by weekday, and the failures of the last 30 days. Nothing here changes the agent.
+// conversations it answered in the last 7 days, the hand-overs it recorded, the cost and the cost per conversation, the calls to the AI by
+// day and by weekday, and the failures of the last 30 days. Nothing here changes the agent.
+// There is NO "solved with nobody": the hand-overs recorded are only those of the commercial router with a lead (an attendance agent, or a
+// conversation a person took by hand, is not counted), so "answered minus hand-overs" would say "solved" where it is not (Auditor 2, #453).
 export const t = (key, values) => i18n.t(`agentes.analises.${key}`, { ...(values || {}), interpolation: { escapeValue: false } });
 const nf = (n) => Number(n || 0).toLocaleString("pt-BR");
 const usd = (n) => `US$ ${Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
@@ -18,15 +20,12 @@ export const summaryOf = (usage, central) => {
   const conversations = Number((usage && usage.conversations) || 0);
   const week = (central && central.week) || {};
   const handed = Number(week.handedOver || 0);
-  const solved = Math.max(0, conversations - handed);
   const cost = usage && usage.costUsd !== null && usage.costUsd !== undefined ? Number(usage.costUsd) : null;
   const byWeekday = [0, 0, 0, 0, 0, 0, 0];
   ((usage && usage.perDay) || []).forEach((d) => { const day = new Date(`${d.day}T12:00:00`); if (!Number.isNaN(day.getTime())) byWeekday[day.getDay()] += Number(d.calls || 0); });
   return {
     conversations,
     handed,
-    solved,
-    solvedRate: conversations ? Math.round((solved / conversations) * 100) : null,
     unanswered: Number(week.unanswered || 0),
     cost,
     costPerConversation: cost !== null && conversations ? cost / conversations : null,
@@ -84,7 +83,6 @@ const AnalysesTab = ({ agentId }) => {
       <p className="ag-note">{t("period")}</p>
       <div className="ag-grid">
         <Stat icon={MessagesSquare} label={t("conversations")} value={nf(s.conversations)} hint={t("conversationsHint")} />
-        <Stat icon={CheckCircle2} label={t("solved")} value={s.solvedRate === null ? t("noValue") : `${s.solvedRate}%`} hint={t("solvedHint", { solved: nf(s.solved) })} />
         <Stat icon={UserCheck} label={t("handed")} value={nf(s.handed)} hint={t("handedHint")} />
         <Stat icon={CircleDollarSign} label={t("cost")} value={s.cost === null ? t("noPrice") : usd(s.cost)} hint={s.costPerConversation === null ? t("costHint") : t("perConversation", { value: usd(s.costPerConversation) })} />
         <Stat icon={Zap} label={t("calls")} value={nf(s.calls)} hint={t("callsHint")} />
