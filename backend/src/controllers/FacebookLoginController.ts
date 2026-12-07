@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import AppError from "../errors/AppError";
 import { roleOf } from "../helpers/Roles";
 import { isMasked, maskSecret } from "../helpers/Secrets";
-import { setSetting } from "../helpers/AppSettings";
+import { getSetting, setSetting } from "../helpers/AppSettings";
 import { appWebhookUrl, getMetaApp, readState, saveMetaApp } from "../helpers/MetaApp";
 import {
   FB_LOGIN_ENABLED,
@@ -17,6 +17,7 @@ import {
 } from "../helpers/FacebookApp";
 import { connectFacebookPages, facebookAuthorizeUrl, fbReason } from "../services/ChannelServices/FacebookPages";
 import { FB_COMMENTS_ENABLED, facebookCommentsEnabled } from "../services/ChannelServices/FacebookComments";
+import { EMBEDDED_CONFIG_KEY, saveEmbeddedConfigId } from "../services/ChannelServices/WhatsAppEmbeddedSignup";
 import { frontBase } from "../services/MailServices/Notify";
 import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
@@ -44,15 +45,19 @@ const appView = async () => {
     verifyToken: meta.verifyToken,
     scopes: await facebookScopes(),
     webhookFields: await facebookWebhookFields(),
-    publicUrlIsHttps: facebookRedirectUri().startsWith("https://")
+    publicUrlIsHttps: facebookRedirectUri().startsWith("https://"),
+    // WhatsApp oficial em um clique (Cadastro Incorporado): o ID da configuração de login "WhatsApp Embedded Signup" deste mesmo app
+    embeddedConfigId: String(await getSetting(EMBEDDED_CONFIG_KEY, "")).trim()
   };
 };
 
 export const getApp = async (_req: Request, res: Response): Promise<Response> => res.json(await appView());
 
 export const putApp = async (req: Request, res: Response): Promise<Response> => {
-  const { appId, appSecret, loginEnabled, commentsEnabled } = req.body || {};
+  const { appId, appSecret, loginEnabled, commentsEnabled, embeddedConfigId } = req.body || {};
   if (appId !== undefined && appId !== "" && !/^\d{6,25}$/.test(String(appId).trim())) throw new AppError("ERR_FACEBOOK_APP_ID", 400);
+  // checked (and saved) before the app: a wrong id changes nothing
+  if (embeddedConfigId !== undefined) await saveEmbeddedConfigId(embeddedConfigId);
   await saveFacebookApp({
     appId: appId === undefined ? undefined : String(appId),
     appSecret: typeof appSecret === "string" && !isMasked(appSecret) ? appSecret : undefined

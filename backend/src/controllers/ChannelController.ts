@@ -126,7 +126,8 @@ export const info = async (req: Request, res: Response): Promise<Response> => {
     out.webhook = lastWebhook(whatsapp.id);
     out.webhookCheck = lastWebhookCheck(whatsapp.id);
     // a Page connected by "Entrar com o Facebook" delivers to the webhook of the app, not to the URL of the connection
-    if (whatsapp.channel === "messenger" && getConfig(whatsapp).mode === "fb_login") {
+    // the same for an official number connected by "Entrar com o Facebook" (Cadastro Incorporado)
+    if ((whatsapp.channel === "messenger" && getConfig(whatsapp).mode === "fb_login") || (whatsapp.channel === "whatsapp_cloud" && getConfig(whatsapp).mode === "embedded_signup")) {
       out.webhookUrl = `${publicUrl}/webhooks/meta`;
       out.viaLogin = true;
     }
@@ -222,4 +223,15 @@ export const instagramCommentVisibility = async (req: Request, res: Response): P
   const { setHidden } = await import("../services/ChannelServices/InstagramCommentInbox");
   const row = await setHidden(await instagramOf(req.params.whatsappId), String(req.params.commentId), req.body.hidden === true);
   return res.json({ id: row.id, hidden: row.hideStatus === "hidden" });
+};
+
+// WhatsApp oficial em um clique (Cadastro Incorporado da Meta): se o botão "Entrar com o Facebook" aparece, e a conexão feita com o que a
+// janelinha da Meta devolveu. O token nunca volta na resposta.
+export const embeddedSignupStatus = async (_req: Request, res: Response): Promise<Response> => {
+  const { embeddedSignupStatus: statusOf } = await import("../services/ChannelServices/WhatsAppEmbeddedSignup");
+  return res.json(await statusOf());
+};
+export const embeddedSignup = async (req: Request, res: Response): Promise<Response> => {
+  const { connectEmbeddedSignup } = await import("../services/ChannelServices/WhatsAppEmbeddedSignup");
+  return res.json(await connectEmbeddedSignup(req, req.body || {}));
 };
