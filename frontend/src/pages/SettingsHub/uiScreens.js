@@ -7,6 +7,7 @@ export const SCREEN_INFO = {
   caixa: { name: "Caixa de atendimento", text: "Filtros novos na lista de conversas, quando chegarem numa próxima atualização. A conversa aberta não muda." },
   conexoes: { name: "Conexões", text: "Catálogo de canais e a conexão por QR Code na mesma janela." },
   dashboard: { name: "Painel", text: "Os números do atendimento num painel." },
+  boletos: { name: "Boletos", text: "Mês, polo, busca e situação numa linha, resumo curto e a lista de alunos com uma ação por linha." },
   config: { name: "Configurações", text: "Lista fixa à esquerda, com busca e grupos que abrem e fecham." },
 };
 

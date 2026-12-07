@@ -27,6 +27,9 @@ import { STATE_INFO, buildRows, cycleTotals, markPaid, paymentReady as hasPaymen
 import PaymentStrip from "./PaymentStrip";
 import PayDialog from "./PayDialog";
 import StudentsPanel from "./StudentsPanel";
+import { BoardTop, PolosBoard, PoloSummary, StudentList } from "./BoardV2";
+import { countsOf, shownRows } from "./boardModel";
+import useUiV2 from "../../hooks/useUiV2";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
@@ -210,6 +213,10 @@ const Billets = () => {
   const classes = useStyles();
   const history = useHistory();
   const { search } = useLocation();
+  // the clean screen (ESP-025, T17), off by default: off, nothing below changes
+  const uiV2 = useUiV2("boletos");
+  const [q, setQ] = useState("");
+  const [stateFilter, setStateFilter] = useState("todos");
   const [ov, setOv] = useState(null);
   const [ovFailed, setOvFailed] = useState(false);
   const [month, setMonth] = useState(thisMonth());
@@ -240,7 +247,8 @@ const Billets = () => {
     setOvFailed(false);
     api.get("/billets").then(({ data }) => {
       setOv(data);
-      setPoloId((cur) => cur || (data.polos[0] ? String(data.polos[0].id) : ""));
+      // the clean screen opens on "Todos" when there is more than one polo (the table takes the place of the cards)
+      setPoloId((cur) => cur || (uiV2 && data.polos.length > 1 ? "all" : data.polos[0] ? String(data.polos[0].id) : ""));
     }).catch((e) => {
       const st = e.response && e.response.status;
       // off (404) or not for this person (403): a notice on the page, not an error
@@ -248,11 +256,11 @@ const Billets = () => {
       else if (st === 403) setOvFailed("denied");
       else { toastError(e); setOvFailed(true); }
     });
-  }, []);
+  }, [uiV2]);
   useEffect(() => { loadOverview(); }, [loadOverview]);
 
   const loadCycle = useCallback(() => {
-    if (!poloId || !/^\d{4}-\d{2}$/.test(month)) return;
+    if (!poloId || poloId === "all" || !/^\d{4}-\d{2}$/.test(month)) return;
     setViewFailed(false);
     api.get(`/billets/cycles/${month}/${poloId}`).then(({ data }) => setView(data)).catch((e) => { toastError(e); setViewFailed(true); });
   }, [month, poloId]);
@@ -306,10 +314,12 @@ const Billets = () => {
       toast.info(`PDF anexado: ${CHECK[data.check] || data.check}${data.reason ? ` (${data.reason})` : ""}.`);
     });
   };
-  const exportCsv = () => {
+  // `only`: the ids on the screen (the clean list exports what it shows); without it, every student, as always
+  const exportCsv = (only) => {
+    const wanted = Array.isArray(only) ? new Set(only) : null;
     // the column "Pagamento" exists only when the server brought the situation (header and cells together)
     const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento", ...(paymentReady ? ["Pagamento"] : [])]];
-    view.students.forEach((st) => {
+    view.students.filter((st) => !wanted || wanted.has(st.id)).forEach((st) => {
       const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
       const pay = rows.find((r) => r.id === st.id);
       lines.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
@@ -413,20 +423,34 @@ const Billets = () => {
     <MainContainer>
       <MainHeader>
         <Title>Boletos</Title>
-        <div className={classes.row}>
+        {!uiV2 && <div className={classes.row}>
           <TextField variant="outlined" size="small" type="month" label="Mês" InputLabelProps={{ shrink: true }} value={month} onChange={(e) => setMonth(e.target.value)} className={classes.field} />
           {ov.polos.length > 0 && (
             <TextField select variant="outlined" size="small" label="Polo" value={poloId} onChange={(e) => { const v = e.target.value; setPoloId(v); }} className={classes.field} style={{ minWidth: 200 }} data-testid="polo-select">
               {ov.polos.map((p) => <MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>)}
             </TextField>
           )}
-        </div>
+        </div>}
       </MainHeader>
       <div className={classes.body}>
-        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
+        {uiV2 && ov.polos.length > 0 && (
+          <BoardTop month={month} onMonth={setMonth} polos={ov.polos} poloId={poloId} onPolo={(v) => { setPoloId(v); setQ(""); setStateFilter("todos"); setTab("relacao"); }}
+            q={q} onQ={setQ} filter={stateFilter} onFilter={(f) => { setStateFilter(f); setTab("relacao"); }} counts={countsOf(rows)} showSituation={paymentReady && !!(view && view.cycle)} />
+        )}
+        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : uiV2 && poloId === "all" ? (
+          <PolosBoard summary={summary} failed={sumFailed} onRetry={loadSummary} onPolo={(v) => { setPoloId(v); setTab("relacao"); }} />
+        ) : (
           <>
-            {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} />}
-            {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
+            {uiV2 ? (
+              !viewFailed && !(view && !view.cycle) && (
+                <PoloSummary polo={selectedSummary} totals={view ? stripTotals : null} paymentReady={paymentReady} noMoney={deskOnly} pending={view && view.pending ? view.pending.length : 0} onPending={() => setTab("pendencias")} />
+              )
+            ) : (
+              <>
+                {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} />}
+                {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
+              </>
+            )}
             <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
               <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto" indicatorColor="primary" textColor="primary">
                 <Tab value="relacao" label={`Alunos${view && view.cycle ? ` (${view.students.length})` : ""}`} />
@@ -502,7 +526,10 @@ const Billets = () => {
             )}
 
             {tab === "relacao" && (viewFailed || !view || view.cycle ? (
-              <StudentsPanel rows={rows} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
+              uiV2 ? (
+                <StudentList key={poloId} rows={rows} filtered={shownRows(rows, { q, filter: paymentReady ? stateFilter : "todos" })} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
+                  onExport={exportCsv} onClear={() => { setQ(""); setStateFilter("todos"); }} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} onTab={setTab} />
+              ) : <StudentsPanel rows={rows} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
                 onExport={exportCsv} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} />
             ) : (
               <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />

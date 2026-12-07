@@ -12,7 +12,7 @@ import { useCompany } from "../context/Company/CompanyContext";
 //
 // Pré-visualização só no navegador do administrador (o dono testa antes de ligar para a equipe): ui_v2_preview no localStorage,
 // "all", "off" ou uma lista de telas separadas por vírgula ("menu,caixa"). Vale por cima da chave da empresa e só para o perfil admin.
-export const UI_V2_SCREENS = ["menu", "boasvindas", "caixa", "config"];
+export const UI_V2_SCREENS = ["menu", "boasvindas", "caixa", "config", "boletos"];
 export const PREVIEW_KEY = "ui_v2_preview";
 export const PREVIEW_EVENT = "ui-v2-preview";
 
