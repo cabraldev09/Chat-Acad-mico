@@ -403,6 +403,9 @@ r.put("/polos/:id/coverage", isAuth, isManager, PoloCtl.setCoverage);
 // what the polo may sell (new EAD regulation): the administration, or the coordination of that polo (checked in the controller)
 r.get("/polos/:id/offers", isAuth, isManager, PoloCtl.offers);
 r.put("/polos/:id/offers", isAuth, isManager, PoloCtl.setOffers);
+// the universities the polo serves: the administration, or the coordination of that polo (checked in the controller)
+r.get("/polos/:id/institutions", isAuth, isManager, PoloCtl.institutions);
+r.put("/polos/:id/institutions", isAuth, isManager, PoloCtl.setInstitutions);
 r.post("/polos", isAuth, isManager, PoloCtl.store);
 r.post("/polos/import", isAuth, isManager, PoloCtl.importPolos);
 r.put("/polos/:id", isAuth, isManager, PoloCtl.update);
