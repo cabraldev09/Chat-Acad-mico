@@ -26,7 +26,7 @@ import resellerRoutes from "./resellerRoutes";
 import { clearCacheOnChange } from "../middleware/refCache";
 import isAuth from "../middleware/isAuth";
 import rateLimit from "../middleware/rateLimit";
-import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import * as ClientErrors from "../controllers/ClientErrorController";
 
 const routes = Router();
@@ -36,10 +36,10 @@ routes.use(clearCacheOnChange);
 
 // A screen that fails to draw in someone's browser is reported here and kept in the database (see Configurações > Erros de tela)
 routes.post("/client-errors", isAuth, rateLimit({ windowMs: 60000, max: 20, key: req => `ce:${(req as any).user?.id || req.ip}` }), ClientErrors.store);
-routes.get("/client-errors", isAuth, isAdmin, ClientErrors.index);
-routes.get("/client-errors/summary", isAuth, isAdmin, ClientErrors.summary);
-routes.put("/client-errors/resolve", isAuth, isAdmin, ClientErrors.resolve);
-routes.delete("/client-errors", isAuth, isAdmin, ClientErrors.clear);
+routes.get("/client-errors", isAuth, isSystemAdmin, ClientErrors.index);
+routes.get("/client-errors/summary", isAuth, isSystemAdmin, ClientErrors.summary);
+routes.put("/client-errors/resolve", isAuth, isSystemAdmin, ClientErrors.resolve);
+routes.delete("/client-errors", isAuth, isSystemAdmin, ClientErrors.clear);
 
 routes.use(operationsRoutes);
 routes.use(dataRetentionRoutes);
