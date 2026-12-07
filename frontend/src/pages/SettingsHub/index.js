@@ -15,7 +15,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
+  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store, LayoutTemplate,
 } from "lucide-react";
 
 import MainContainer, { EmbeddedContext } from "../../components/MainContainer";
@@ -41,6 +41,7 @@ import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
 import PlanUsage from "./PlanUsage";
 import BrandLoader from "../../components/BrandLoader";
+import NewScreens from "./NewScreens";
 
 // the lists that used to be pages of their own open here, beside the menu (loaded only when opened)
 const UsersPage = lazy(() => import("../Users"));
@@ -90,6 +91,7 @@ const GROUPS = [
   { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
   { id: "revenda", section: "Sistema", label: "Clientes da revenda", icon: Store, hint: "Ambientes dos clientes: criar, suspender e acompanhar", admin: true, system: true, keywords: "revenda cliente ambiente subdomínio suspender reativar plano painel revendedor" },
   { id: "integracoes", section: "Sistema", label: "API e webhooks", icon: Plug, hint: "Tokens das integrações e avisos para outros sistemas", admin: true, system: true, embed: true, keywords: "api chaves de api token integrações webhook aviso sistema externo openbot escopos" },
+  { id: "telas", section: "Sistema", label: "Telas novas", icon: LayoutTemplate, hint: "Ligar as telas novas para a equipe ou ver antes", admin: true, system: true, keywords: "telas novas layout visual menu boas-vindas conexões painel caixa ligar desligar pré-visualização ui" },
   { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, system: true, keywords: "erro falha tela navegador" },
 ];
 // old links (alerts, bookmarks) to groups that were renamed or merged
@@ -700,6 +702,7 @@ const SettingsHub = () => {
                 {current.id === "retencao" && system && <DataRetention />}
                 {current.id === "backup" && system && <CatalogBackup />}
                 {current.id === "revenda" && system && <Reseller />}
+                {current.id === "telas" && system && <NewScreens values={values} save={save} />}
                 {current.id === "erros" && system && <ErrosDeTela />}
               </SectionBoundary>
             )}
