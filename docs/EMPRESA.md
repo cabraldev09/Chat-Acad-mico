@@ -74,6 +74,12 @@ da Meta (número oficial, webhook, modelos) quando há número oficial cadastrad
 Tutoria quando há tutor na equipe. Antes disso são recomendações (um cliente só com números QR fica "pronto" nos dois lugares). Na operação
 atual, que usa os três, nada muda. Depois do login, a página inicial leva o administrador de uma instalação sem empresa ao assistente.
 
+**Primeiro acesso e polos.** Sem nenhum polo ativo, a página inicial do administrador abre o assistente no passo **Polos**
+(`/implantacao?passo=polos`), antes do resto. "Fazer depois" fica guardado para a pessoa (`polosSetupLater` em `/me/preferences`) e o
+"Comece aqui" continua cobrando. Cada polo tem nome, cidade/UF e o **código no SIAA** (opcional, 1 a 10 dígitos, sem repetir; só o
+administrador do sistema informa, no cadastro ou em Configurações › Boletos dos alunos). Com a área de boletos ligada, "Comece aqui" e
+Prontidão mostram ao administrador "Falta o código SIAA de N polos".
+
 ## Convite de funcionário
 
 `POST /invites` (administração; coordenação só para os próprios polos e nunca para administrador ou coordenação) cria a pessoa com uma senha
