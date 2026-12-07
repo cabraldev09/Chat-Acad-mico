@@ -316,14 +316,18 @@ const Billets = () => {
   };
   // `only`: the ids on the screen (the clean list exports what it shows); without it, every student, as always
   const exportCsv = (only) => {
-    const wanted = Array.isArray(only) ? new Set(only) : null;
+    const wanted = Array.isArray(only) ? only : null;
+    // a secretaria vê só a situação: o arquivo dela não leva valor nem vencimento
+    const desk = !!(ov.me && ov.me.billetDesk && !ov.me.admin && !ov.me.coordination);
+    const money = (cells) => (desk ? [] : cells);
     // the column "Pagamento" exists only when the server brought the situation (header and cells together)
-    const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento", ...(paymentReady ? ["Pagamento"] : [])]];
-    view.students.filter((st) => !wanted || wanted.has(st.id)).forEach((st) => {
+    const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", ...money(["Valor", "Vencimento"]), ...(paymentReady ? ["Pagamento"] : [])]];
+    // com a lista da tela: as mesmas linhas, na mesma ordem
+    (wanted ? wanted.map((id) => view.students.find((st) => st.id === id)).filter(Boolean) : view.students).forEach((st) => {
       const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
       const pay = rows.find((r) => r.id === st.id);
       lines.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
-        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : "", ...(paymentReady ? [pay ? STATE_INFO[pay.state].label : ""] : [])]);
+        bl ? CHECK[bl.check] || bl.check : "sem boleto", ...money([bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : ""]), ...(paymentReady ? [pay ? STATE_INFO[pay.state].label : ""] : [])]);
     });
     const url = URL.createObjectURL(new Blob([toCsv(lines)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -432,13 +436,13 @@ const Billets = () => {
           )}
         </div>}
       </MainHeader>
-      <div className={classes.body}>
+      <div className={classes.body} style={uiV2 ? { alignContent: "start" } : undefined}>
         {uiV2 && ov.polos.length > 0 && (
           <BoardTop month={month} onMonth={setMonth} polos={ov.polos} poloId={poloId} onPolo={(v) => { setPoloId(v); setQ(""); setStateFilter("todos"); setTab("relacao"); }}
             q={q} onQ={setQ} filter={stateFilter} onFilter={(f) => { setStateFilter(f); setTab("relacao"); }} counts={countsOf(rows)} showSituation={paymentReady && !!(view && view.cycle)} />
         )}
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : uiV2 && poloId === "all" ? (
-          <PolosBoard summary={summary} failed={sumFailed} onRetry={loadSummary} onPolo={(v) => { setPoloId(v); setTab("relacao"); }} />
+          <PolosBoard summary={summary} failed={sumFailed} onRetry={loadSummary} noMoney={deskOnly} onPolo={(v) => { setPoloId(v); setTab("relacao"); }} />
         ) : (
           <>
             {uiV2 ? (
@@ -447,8 +451,8 @@ const Billets = () => {
               )
             ) : (
               <>
-                {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} />}
-                {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
+                {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} noMoney={deskOnly} />}
+                {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards noMoney={deskOnly} polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
               </>
             )}
             <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>

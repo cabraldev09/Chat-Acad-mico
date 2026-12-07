@@ -6,7 +6,7 @@ import api from "../../services/api";
 import { ErrorState, Skeleton } from "../../components/ui";
 import { StatusBadge } from "./BilletParts";
 import { Details, useStudentStyles } from "./StudentsPanel";
-import { CHANNEL_SHORT, SEND_INFO, STATE } from "./billetStatus";
+import { STATE } from "./billetStatus";
 import { stateText } from "./boardModel";
 import { when } from "./format";
 
@@ -74,11 +74,7 @@ const StudentSheet = ({ row, onClose, me, busy, actions, noPdf, noMoney, payment
               {canPay && <Button variant="contained" color="primary" className={classes.action} disabled={busy} onClick={() => actions.pay(row)}>Dar baixa</Button>}
               {!noPdf && b && b.hasPdf && <Button variant="outlined" className={classes.action} onClick={() => actions.openPdf(b.id)}>Abrir PDF</Button>}
             </div>
-            <Details row={row} me={me} busy={busy} actions={actions} classes={details} noMoney={noMoney} />
-            <section className={classes.section} aria-label="Envio">
-              <h3 className={classes.h}>Envio</h3>
-              <div className={classes.line}>{row.send ? SEND_INFO[row.send] || row.send : "Ainda não entrou numa fila de envio."}{row.sentAt ? ` em ${when(row.sentAt)}` : ""}{row.channel ? ` · ${CHANNEL_SHORT[row.channel] || row.channel}` : ""}</div>
-            </section>
+            <Details row={row} me={me} busy={busy} actions={actions} classes={details} noMoney={noMoney} showAll />
             {me.admin && b && b.id && (
               <section className={classes.section} aria-label="Histórico do boleto">
                 <h3 className={classes.h}>Histórico do boleto</h3>

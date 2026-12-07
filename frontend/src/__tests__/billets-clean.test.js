@@ -140,7 +140,7 @@ describe("chave ligada", () => {
     fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
     const panel = sheet("Aluno Exemplo Um");
     for (const action of ["Ajustar", "Retirar opt-in", "Cobrar", "Desfazer a baixa", "Abrir PDF"]) expect(within(panel).getByRole("button", { name: action }), action).toBeTruthy();
-    expect(within(panel).getByRole("region", { name: "Envio" }).textContent).toMatch(/Entregue em/);
+    for (const part of ["EnvioEntregue", "Enviado em", "CanalTutor (QR)"]) expect(panel.textContent, part).toContain(part);
     await waitFor(() => expect(within(panel).getByText(/comprovante conferido/)).toBeTruthy());
     expect(api.get).toHaveBeenCalledWith("/billets/items/11/events");
   });
@@ -243,5 +243,92 @@ describe("chave ligada", () => {
       await openPolo();
       expect(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" })).toBeTruthy();
     } finally { window.matchMedia = original; }
+  });
+});
+
+describe("revisão do #443: dados por aluno, ordenação, aviso de dado parcial e secretaria só com a situação", () => {
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const sheet = (name) => screen.getByRole("dialog", { name: `Boleto de ${name}` });
+  const csvLines = async () => {
+    let blob = null;
+    const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    HTMLAnchorElement.prototype.click = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+      const text = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
+      return text.replace(/^﻿/, "").trim().split(/\r?\n/).map((l) => l.split(";"));
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+  };
+  const pickSort = (label) => { fireEvent.mouseDown(screen.getByRole("button", { name: /Nome|Situação|Vencimento|Valor/ })); fireEvent.click(screen.getByRole("option", { name: label })); };
+
+  it("cada aluno mostra curso, valor, vencimento, envio e canal, na linha e no painel", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    const line = row("Aluno Exemplo Um").textContent;
+    for (const part of ["Curso Exemplo A", "Vence 10/02/2027", "R$ 199,00", "Envio: Entregue", "Canal: Tutor (QR)"]) expect(line, part).toContain(part);
+    fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
+    for (const label of ["Curso", "Valor", "Vencimento", "Envio", "Canal"]) expect(within(sheet("Aluno Exemplo Um")).getAllByText(label).length, label).toBeGreaterThan(0);
+  });
+
+  it("ordena por nome, situação, vencimento e valor, nas duas direções, e o CSV sai na ordem da tela", async () => {
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await openPolo();
+    expect(names()[0]).toBe("Aluno Exemplo Cinco");
+    pickSort("Vencimento");
+    expect(names().slice(0, 2)).toEqual(["Aluno Exemplo Três", "Aluno Exemplo Um"]);
+    expect(names().slice(-1)).toEqual(["Aluno Exemplo Quatro"]);
+    const lines = await csvLines();
+    expect(lines.slice(1).map((l) => l[0])).toEqual(names());
+    fireEvent.click(screen.getByRole("button", { name: /Ordem crescente/ }));
+    expect(names()[0]).toBe("Aluno Exemplo Dois");
+    pickSort("Situação");
+    expect(names().length).toBe(5);
+  });
+
+  it("Todos os polos avisa quando algum polo ainda não tem dado de pagamento", async () => {
+    const partial = { ...SUMMARY, polos: [SUMMARY.polos[0], { ...SUMMARY.polos[1], payment: undefined }, SUMMARY.polos[2]] };
+    api.get.mockImplementation((url) => (/\/summary$/.test(url) ? Promise.resolve({ data: partial }) : routes(ADMIN)(url)));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("board-summary").textContent).toContain("Alguns polos ainda não têm dados de pagamento."));
+    cleanup();
+    api.get.mockImplementation(routes(ADMIN));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("board-summary")).toBeTruthy());
+    expect(screen.getByTestId("board-summary").textContent).not.toContain("Alguns polos");
+  });
+
+  it("secretaria com dois polos ou mais: nenhum valor em Todos, na lista, no painel nem no CSV", async () => {
+    api.get.mockImplementation(routes(DESK));
+    mount();
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    expect(screen.getByTestId("board-summary").textContent).toMatch(/pagos/);
+    expect(document.body.textContent).not.toMatch(/R\$/);
+    await openPolo();
+    expect(document.body.textContent).not.toMatch(/R\$|Vence \d/);
+    fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
+    const panel = sheet("Aluno Exemplo Um");
+    expect(within(panel).queryByText("Valor")).toBeNull();
+    expect(within(panel).queryByText("Vencimento")).toBeNull();
+    expect(panel.textContent).not.toMatch(/R\$/);
+    fireEvent.click(within(panel).getByRole("button", { name: "Fechar o painel do aluno" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const lines = await csvLines();
+    expect(lines[0]).not.toContain("Valor");
+    expect(lines[0]).not.toContain("Vencimento");
+    for (const line of lines) { expect(line.length).toBe(lines[0].length); expect(line.join(";")).not.toMatch(/199,00|\d{2}\/\d{2}\/2027/); }
+    fireEvent.mouseDown(screen.getByRole("button", { name: /Nome/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Nome", "Situação"]);
+  });
+
+  it("secretaria na tela de sempre: a faixa e os cartões também sem valores", async () => {
+    api.get.mockImplementation(routes(DESK));
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByTestId("payment-strip")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("polo-cards")).toBeTruthy());
+    expect(screen.getByTestId("payment-strip").textContent).not.toMatch(/R\$/);
+    expect(screen.getByTestId("polo-cards").textContent).not.toMatch(/R\$/);
   });
 });

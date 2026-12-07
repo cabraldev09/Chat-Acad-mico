@@ -77,7 +77,7 @@ const StateCell = ({ state, classes }) => (
 
 const Fact = ({ label, children, classes }) => <div className={classes.fact}><span className={classes.factL}>{label}</span><span>{children}</span></div>;
 
-export const Details = ({ row, me, busy, actions, classes, noMoney }) => {
+export const Details = ({ row, me, busy, actions, classes, noMoney, showAll = false }) => {
   const st = row.student;
   const bl = row.billet;
   const ch = row.charge;
@@ -85,6 +85,11 @@ export const Details = ({ row, me, busy, actions, classes, noMoney }) => {
   return (
     <div className={classes.detail}>
       <div className={classes.facts}>
+        {showAll && <Fact classes={classes} label="Curso">{row.course || "-"}</Fact>}
+        {showAll && !noMoney && <Fact classes={classes} label="Valor">{row.amountCents ? brl(row.amountCents) : "-"}</Fact>}
+        {showAll && !noMoney && <Fact classes={classes} label="Vencimento">{brDate(row.dueDate)}</Fact>}
+        {showAll && <Fact classes={classes} label="Envio">{row.send ? SEND_INFO[row.send] || row.send : "-"}</Fact>}
+        {showAll && <Fact classes={classes} label="Canal">{row.channel ? CHANNEL_SHORT[row.channel] || row.channel : "-"}</Fact>}
         <Fact classes={classes} label="Situação no SIAA">{st.siaaStatus || <span className={classes.muted}>sem situação no mês</span>}</Fact>
         <Fact classes={classes} label="Conta como ativo">{st.active === null || st.active === undefined ? "-" : st.active ? "Sim" : "Não"}{st.adjusted ? " (ajustado à mão)" : ""}</Fact>
         <Fact classes={classes} label="Contato">{contact}{st.optOut ? " · pediu para não receber" : ""}{st.hasWhatsapp && !st.talkedBefore ? " · nunca conversou" : ""}</Fact>
