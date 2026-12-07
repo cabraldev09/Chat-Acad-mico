@@ -981,6 +981,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("connects and reads the business phone number", async () => {
       cid = await createConnection("Cloud", "whatsapp_cloud", cloudCfg);
       assert((await http.get(`/whatsapp/${cid}`, auth())).data.session === "+55 11 99999-0000", "session label");
+      // the detail of the channel shows the number and its identifiers (read only), never the token
+      const shown = (await http.get(`/channels/${cid}/info`, auth())).data;
+      assert(shown.number === "+55 11 99999-0000" && shown.phoneNumberId === "PN1" && shown.accountId === "WABA1", `identifiers ${JSON.stringify(shown)}`);
+      assert(!JSON.stringify(shown).includes("CLOUD-TOKEN") && !JSON.stringify(shown).includes(cloudCfg.appSecret), "a key on the detail");
     });
     await test("inbound text keeps the phone number as contact", async () => {
       const r = await postMeta(cid, cloudEvent([{ from: "5511988887777", id: "wamid.in1", type: "text", text: { body: "Quero saber sobre Direito" } }]), cloudCfg.appSecret);
@@ -11680,7 +11684,11 @@ const postMeta = (id, payload, secret, badSig) => {
         const own = (await http.post("/auth/login", { email, password: "senha123" })).data.token;
         const r = await verify("messenger", { accessToken: secret }, asUser(own));
         assert(r.status === 403, `${role} -> ${r.status}`);
+        const list = (await http.get("/channels", asUser(own))).data;
+        assert(list.every(c => !c.limits && !c.pace), `${role} sees the limits of the numbers`);
       }
+      const qr = (await http.get("/channels", auth())).data.find(c => c.type === "whatsapp");
+      assert(qr.limits.max === 200 && qr.limits.used === Number(sql("SELECT COUNT(*) FROM Whatsapps WHERE channel='whatsapp'")) && qr.pace.perMinute === 20, `limits ${JSON.stringify(qr)}`);
       const rows = () => `${sql("SELECT COUNT(*) FROM Whatsapps")}|${sql("SELECT COUNT(*) FROM Settings")}`;
       const before = rows();
       const answers = [];

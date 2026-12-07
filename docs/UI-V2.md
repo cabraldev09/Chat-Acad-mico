@@ -69,7 +69,8 @@ Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desli
 - **Detalhe do canal:** estado, QR, URL e token da Meta, código do site, reiniciar, gerar novo QR, desconectar e excluir (os dois com confirmação), histórico do celular, saúde e moderação do Instagram e "Opções avançadas" (o formulário de sempre).
 - **Permissões e polos:** as de sempre (a lista que o servidor entrega; coordenação só do polo; quem não é da gestão vê só o próprio número). O servidor confere tudo de novo.
 - **Fora desta versão:** login da Meta em um clique para o WhatsApp oficial (Cadastro Incorporado: depende de o app ser Provedor de Tecnologia aprovado pela Meta) e o Messenger por login do Facebook. Provedor que o sistema não tem não aparece.
-- Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `backend/tests/channels/verify-credentials.test.ts`.
+- **Paridade (07/12):** busca pelo nome na lista; no detalhe do canal oficial, número conectado, ID do número e ID da conta (só leitura); no cadastro por QR, as vagas livres (`WHATSAPP_MAX_QR`) antes de criar e, em "Opções avançadas", os intervalos fixos de envio (só leitura). Pausar um canal e link público do chat do site ainda não existem.
+- Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
 
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")

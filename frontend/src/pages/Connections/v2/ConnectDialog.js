@@ -16,6 +16,8 @@ import { CATEGORIES, PROVIDERS, buildCreatePayload, makeVerifyToken, missingFiel
 // o nome do campo no painel da Meta (não se traduz)
 const WEBHOOK_FIELD = "messages";
 
+const seconds = (ms) => `${(ms / 1000).toLocaleString("pt-BR")} s`;
+
 const copy = async (text) => {
   try { await navigator.clipboard.writeText(text); toast.success("Copiado."); } catch (e) { toast.info(text); }
 };
@@ -53,6 +55,8 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   // as pessoas que podem ser responsáveis por um número por QR Code (o servidor entrega só as dos polos de quem pergunta)
   const [owners, setOwners] = useState(null);
   const popupRef = useRef(null);
+  // as vagas de número por QR Code e o ritmo fixo de envio (o servidor entrega só à gestão)
+  const [qrInfo, setQrInfo] = useState(null);
 
   const provider = providerId ? PROVIDERS[providerId] : null;
   // o nome já vem sugerido (único); no Telegram começa vazio e, vazio, usa o nome do bot
@@ -64,6 +68,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     setQuery(""); setCategoryId("whatsapp"); setProviderId(null); setDrafts({}); setResult(null); setBusy(false); setCreated(null); setInfo(null); setVerifyToken("");
     setIg({ loaded: false, configured: false, state: "idle", reason: "" });
     setOwners(null);
+    setQrInfo(null);
     popupRef.current = null;
   }, [open]);
 
@@ -72,6 +77,11 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     if (!open || providerId !== "whatsapp" || owners !== null) return;
     fetchAllUsersPage().then(({ data }) => setOwners((data.users || []).filter((u) => u.profile !== "admin" && u.role !== "admin"))).catch(() => setOwners([]));
   }, [open, providerId, owners]);
+
+  useEffect(() => {
+    if (!open || providerId !== "whatsapp") return;
+    api.get("/channels").then(({ data }) => setQrInfo((Array.isArray(data) && data.find((c) => c.type === "whatsapp")) || null)).catch(() => setQrInfo(null));
+  }, [open, providerId]);
 
   // o Instagram: o aplicativo da Meta já está cadastrado? (a conferência só acontece ao escolher o Instagram)
   useEffect(() => {
@@ -160,6 +170,8 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   };
 
   const live = created && whatsApps.find((w) => w.id === created.id);
+  const room = provider && provider.qr && qrInfo && qrInfo.limits ? Math.max(0, qrInfo.limits.max - qrInfo.limits.used) : null;
+  const pace = qrInfo && qrInfo.pace;
   const title = created ? "Canal conectado" : provider ? provider.name : "Conectar canal";
 
   const catalog = (
@@ -245,6 +257,13 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
               </div>
             ) : null
           )}
+          {room !== null && (
+            <div className="cx-result" data-ok={room > 0 ? "true" : "false"} role="status" data-testid="cx-qr-room">
+              {room > 0
+                ? `Vagas de número por QR Code: ${room} de ${qrInfo.limits.max} livres.`
+                : `As ${qrInfo.limits.max} vagas de número por QR Code estão ocupadas. Exclua um número que não é usado ou use o WhatsApp oficial.`}
+            </div>
+          )}
           {provider.qr && (
             <details className="cx-adv">
               <summary>Opções avançadas</summary>
@@ -253,6 +272,16 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
                 <input id="cx-phone" inputMode="tel" placeholder="Número com DDD, só se não puder ler o QR" value={draft.pairingPhone} onChange={(e) => { const v = e.target.value; setDraft({ pairingPhone: v }); }} />
                 <small>Função e mensagens: depois de criar, em Detalhes › Opções avançadas.</small>
               </div>
+              {pace && (
+                <div className="cx-field">
+                  <label>Intervalos de envio (proteção contra bloqueio, iguais para todos os números)</label>
+                  <ul className="cx-note" style={{ paddingLeft: 18, margin: 0 }}>
+                    <li>Entre duas mensagens: pelo menos {seconds(pace.gapMs)} (equipe) e {seconds(pace.automatedGapMs)} (automações).</li>
+                    <li>No máximo {pace.perMinute} mensagens por minuto.</li>
+                    <li>“Digitando” antes das mensagens automáticas: de {seconds(pace.typingMinMs)} a {seconds(pace.typingMaxMs)}.</li>
+                  </ul>
+                </div>
+              )}
               {!coordination && owners && owners.length > 0 && (
                 <div className="cx-field">
                   <label htmlFor="cx-owner-adv">Responsável pelo número (opcional)</label>
@@ -268,7 +297,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
           {result && <div className="cx-result" data-ok={result.ok ? "true" : "false"} role={result.ok ? "status" : "alert"}>{result.ok ? `Conferido: ${result.name || "tudo certo"}.` : result.reason}</div>}
           <div className="cx-foot">
             {provider.verify && <button type="button" className="cx-btn" disabled={busy} onClick={verifyClick}>Verificar</button>}
-            <button type="button" className="cx-btn cx-btn--primary" disabled={busy} onClick={connect}>{busy ? "Conectando…" : "Conectar"}</button>
+            <button type="button" className="cx-btn cx-btn--primary" disabled={busy || room === 0} onClick={connect}>{busy ? "Conectando…" : "Conectar"}</button>
           </div>
         </>
       )}

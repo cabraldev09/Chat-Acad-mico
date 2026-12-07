@@ -67,6 +67,13 @@ const DetailDialog = ({ whatsApp, onClose, canManage, canReadQr, isManager, isSy
           {w.status === "qrcode" && isQr && canReadQr && <QrInline whatsAppId={w.id} onConnected={() => undefined} />}
           {w.status === "qrcode" && isQr && !canReadQr && <p className="cx-note">Este número ainda não foi conectado. O QR Code só é lido pelo responsável pelo número ou pelo administrador.</p>}
           <Row label="Canal">{(CHANNELS[w.channel || "whatsapp"] || CHANNELS.whatsapp).label}</Row>
+          {w.channel === "whatsapp_cloud" && info && (
+            <>
+              <Row label="Número conectado">{info.number || "—"}</Row>
+              <Row label="ID do número">{info.phoneNumberId || "—"}</Row>
+              <Row label="ID da conta do WhatsApp Business">{info.accountId || "Não informado pela Meta"}</Row>
+            </>
+          )}
           {w.owner && isManager && <Row label="Número de">{w.owner.name}</Row>}
           <Row label="Última atualização">{w.updatedAt ? format(parseISO(w.updatedAt), "dd/MM/yy HH:mm") : "—"}</Row>
           {isQr && <Row label="Histórico">{historyText}</Row>}

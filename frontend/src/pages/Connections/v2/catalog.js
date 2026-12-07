@@ -76,6 +76,8 @@ export const PROVIDERS = {
 };
 
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// a busca da lista de canais: pelo nome, sem acento nem maiúscula
+export const filterByName = (list, query) => { const q = norm(query).trim(); return q ? list.filter((w) => norm(w.name).includes(q)) : list; };
 
 // a busca: o que casa com o nome, a descrição ou as palavras do provedor (sem acento e sem maiúscula); vazio = tudo
 export const searchProviders = (query) => {

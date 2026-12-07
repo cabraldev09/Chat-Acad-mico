@@ -22,7 +22,7 @@ import InstagramDialog from "../InstagramDialog";
 import MyNumberDialog from "../MyNumberDialog";
 import ConnectDialog from "./ConnectDialog";
 import DetailDialog from "./DetailDialog";
-import { healthOf, nextAction, statusOf } from "./catalog";
+import { filterByName, healthOf, nextAction, statusOf } from "./catalog";
 
 // T02 Conexões (ESP-025, chave ui_v2_conexoes): a tela nova. Resumo de saúde, lista com o estado em texto, "Conectar canal" (catálogo em modal) e o
 // detalhe de cada canal. As mesmas permissões da tela de sempre: a gestão vê e conecta tudo (a coordenação, o que é do seu polo, como o servidor já
@@ -51,6 +51,8 @@ const ConnectionsV2 = () => {
   const [copying, setCopying] = useState({});
   const [connecting, setConnecting] = useState(false);
   const detail = list.find((w) => w.id === detailId) || null;
+  const [search, setSearch] = useState("");
+  const shown = filterByName(list, search);
   // o número do setor de relacionamento (escolhido em Retenção › Configurar) e a chave da cópia das conversas do celular
   const [relationshipId, setRelationshipId] = useState(0);
   const [copyOn, setCopyOn] = useState(null);
@@ -175,8 +177,16 @@ const ConnectionsV2 = () => {
             )}
           </div>
         ) : (
-          <ul className="cx-list">
-            {list.map((w) => {
+          <>
+            {list.length > 1 && (
+              <div className="cx-field" style={{ maxWidth: 360 }}>
+                <label htmlFor="cx-list-search">Buscar pelo nome</label>
+                <input id="cx-list-search" type="search" value={search} onChange={(e) => { const v = e.target.value; setSearch(v); }} />
+                {search.trim() && <small role="status">{shown.length === 0 ? "Nenhum canal com esse nome." : `${shown.length} de ${list.length} canais`}</small>}
+              </div>
+            )}
+            <ul className="cx-list">
+            {shown.map((w) => {
               const st = statusOf(w);
               const hint = nextAction(w);
               return (
@@ -199,7 +209,8 @@ const ConnectionsV2 = () => {
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          </>
         )}
         <p className="cx-note">O WhatsApp desconecta os aparelhos vinculados quando o celular fica cerca de 14 dias sem internet. Abra o WhatsApp no celular pelo menos uma vez por semana.</p>
       </div>

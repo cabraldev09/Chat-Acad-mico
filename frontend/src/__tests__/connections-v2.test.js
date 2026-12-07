@@ -447,4 +447,50 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     mount(CONSULTOR, [QR]);
     expect(screen.queryByRole("switch")).toBeNull();
   });
+
+  it("C1: o detalhe do canal oficial mostra o número, o ID do número e a conta, sem chave nenhuma", async () => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/channels/11/info" ? { number: "+55 11 90000-0000", phoneNumberId: "123456789012345", accountId: "987654321098765" } : url === "/settings" ? [] : {} }));
+    mount(ADMIN, [WA]);
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de WhatsApp oficial Centro" }));
+    const d = within(await screen.findByRole("dialog"));
+    expect(await d.findByText("+55 11 90000-0000")).toBeTruthy();
+    expect(d.getByText("123456789012345")).toBeTruthy();
+    expect(d.getByText("987654321098765")).toBeTruthy();
+    expect(d.queryByRole("textbox")).toBeNull();
+  });
+
+  it("C2: a busca da lista acha pelo nome, sem acento nem maiúscula, e diz quando não acha", () => {
+    mount(ADMIN, [WA, QR, { ...TG, name: "Telegram Matrícula" }]);
+    const box = screen.getByLabelText("Buscar pelo nome");
+    type(box, "matricula");
+    expect(screen.getByTestId("cx-row-13")).toBeTruthy();
+    expect(screen.queryByTestId("cx-row-11")).toBeNull();
+    expect(screen.getByText("1 de 3 canais")).toBeTruthy();
+    type(box, "zzz");
+    expect(screen.getByText("Nenhum canal com esse nome.")).toBeTruthy();
+    type(box, "");
+    expect(screen.getByTestId("cx-row-11")).toBeTruthy();
+  });
+
+  it("C4: antes de criar um número por QR Code aparecem as vagas e os intervalos; sem vaga, não cria", async () => {
+    const pace = { gapMs: 1500, automatedGapMs: 1800, perMinute: 20, typingMinMs: 1000, typingMaxMs: 3500 };
+    let used = 1;
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/channels" ? [{ type: "whatsapp", limits: { max: 3, used }, pace }] : url === "/settings" ? [] : {} }));
+    mount(ADMIN, []);
+    const c = clicker();
+    await openModal(c);
+    c.click(provider(/WhatsApp por QR Code/));
+    expect((await dialog().findByTestId("cx-qr-room")).textContent).toContain("2 de 3 livres");
+    expect(screen.getByRole("dialog").textContent).toContain("pelo menos 1,5 s (equipe) e 1,8 s (automações)");
+    expect(screen.getByRole("dialog").textContent).toContain("de 1 s a 3,5 s");
+    expect(dialog().getByRole("button", { name: "Conectar" }).disabled).toBe(false);
+    cleanup();
+    used = 3;
+    mount(ADMIN, []);
+    await openModal(c);
+    c.click(provider(/WhatsApp por QR Code/));
+    expect((await dialog().findByTestId("cx-qr-room")).textContent).toContain("estão ocupadas");
+    expect(dialog().getByRole("button", { name: "Conectar" }).disabled).toBe(true);
+    expect(api.post).not.toHaveBeenCalled();
+  });
 });
