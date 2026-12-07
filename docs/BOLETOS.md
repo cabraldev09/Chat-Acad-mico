@@ -327,3 +327,22 @@ Chave **`billets_payment_check_enabled`**, **desligada por padrão** (Configura�
 - **A coordenação não marca pago, não marca "pago informado" e não segura nem cancela boleto.** O consultor e o tutor, 403 em tudo.
 - **O que a ação bloqueia:** boleto pago, "pago informado" vigente, em análise ou cancelado **sai do plano do lote** (o conteúdo muda e o lote que estava aprovado volta a rascunho para nova aprovação) e, se já estava na fila, **não sai no momento do envio** (a linha vira `cancelado` com o motivo `baixa_registrada`, `pago_informado`, `em_analise` ou `boleto_cancelado`). Desfazer a baixa ou liberar a análise devolve o boleto ao plano do próximo lote.
 - **Sem fonte de baixa** (planilha, tela do SIAA), **nenhum boleto vira `pago` sozinho** e nenhum lembrete é montado: a única fonte hoje é esta, a manual.
+
+## Validade do boleto: quando ele pode ir ao aluno (ESP-024, PR 4a)
+
+Uma função só, **`billetValidity()`** (`services/BilletServices/Validity.ts`; as regras puras em `ValidityRules.ts`), lida do banco **a cada chamada**: no clique e de novo na hora do envio. Ela não muda nada. Um boleto é **válido** só quando **todas** as condições valem:
+
+1. conferido (`checkStatus = ok`); nunca bloqueado, "sem boleto" ou substituído;
+2. vencimento efetivo ≥ hoje no fuso da empresa (sábado, domingo e feriado de `billets_holidays` passam para o próximo dia útil);
+3. sem baixa, sem "pago informado" vigente, sem "em análise", não cancelado;
+4. PDF presente (não apagado e o arquivo na pasta);
+5. aluno ativo no mês (com o ajuste do administrador) e polo selecionado no ciclo;
+6. num lote `aprovado`, `enviando` ou `concluido` **e com o mesmo PDF que o aprovador viu** (S-2, abaixo); `pausado`, `cancelado`, `recusado`, `rascunho` e `aguardando` não valem;
+7. o aluno não pediu para sair (`optOut`) e tem opt-in registrado e não revogado;
+8. o número é um contato que o aluno já usou com a gente (escreveu antes); numa conversa, tem de ser o contato do próprio aluno;
+9. quando o número do envio é informado, o horário comercial dele.
+
+A resposta traz **todas** as condições que falham (`reasons`) e o texto de cada uma (`labels`). **"Válido" nunca vem sozinho:** vem com "pagamento não verificado" e `paymentVerified: false`. Vencido é `vencido` ("vencido (sem confirmação de pagamento)"): só o calendário, nada é gravado e o `payStatus` não muda.
+
+- **`GET /billets/items/:id/validity`**: quem lê a área (administrador, coordenação do polo, aprovador); consultor e tutor 403; boleto de outro polo 404. **Só estado**: sem PDF, link, valor ou dado do aluno. Não há botão de envio neste PR (o envio avulso é do 6b, que chama `assertBilletValid()`: 409 `ERR_BILLET_NOT_VALID` com os motivos).
+- **S-2, o PDF aprovado:** na aprovação, cada item do lote guarda o SHA-256 do PDF que a aprovação cobriu (`BilletBatchItems.approvedSha256`, migração `20270313000001`). Se o PDF do boleto mudar depois (por exemplo, o administrador reabre um boleto apagado e anexa outro arquivo), o boleto fica **"aguardando o aprovador"** e a fila do número do tutor **não o envia** (a linha vira `cancelado` com o motivo `pdf_diferente_do_aprovado`). Ele volta a valer quando um lote aprovado vir o PDF novo (a 2ª via, PR 4b). Um lote que volta a rascunho perde os SHA guardados. **Migração, falha fechada:** só os itens de lotes já aprovados cujo arquivo foi salvo antes da decisão (e não reaberto depois) recebem o SHA de hoje; o resto fica vazio e conta como "aguardando o aprovador".

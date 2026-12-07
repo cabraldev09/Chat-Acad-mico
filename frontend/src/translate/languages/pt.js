@@ -966,6 +966,7 @@ const messages = {
         ERR_BILLET_NOT_ACTIONABLE: "Este boleto não aceita essa ação (sem boleto, bloqueado ou substituído por outro).",
         ERR_BILLET_CANCELED: "O boleto está cancelado.",
         ERR_BILLET_ALREADY_PAID: "O boleto já tem a baixa registrada. Desfaça a baixa antes, com um motivo.",
+        ERR_BILLET_NOT_VALID: "O boleto não pode ser enviado agora. Veja o motivo na situação do boleto.",
         ERR_BILLET_RETENTION_DAYS: "O prazo para apagar o PDF do boleto deve ficar entre 1 e 60 dias depois do vencimento.",
         ERR_BILLET_APPROVER_ACCOUNT: "Só um aprovador dos boletos pode alterar a conta de outro aprovador.",
         ERR_BILLET_APPROVER_MAIL: "Enquanto houver aprovadores dos boletos, só um aprovador altera o e-mail do sistema.",
