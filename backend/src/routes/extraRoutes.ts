@@ -1,4 +1,5 @@
 import * as Tutoria from "../controllers/TutoriaController";
+import * as Diagnosis from "../controllers/DiagnosisController";
 import * as AnalysisCtl from "../controllers/AnalysisController";
 import * as SendReleases from "../controllers/SendReleaseController";
 import * as Notifications from "../controllers/NotificationController";
@@ -433,6 +434,13 @@ r.put("/crm/list-items/:id", isAuth, isManager, LeadField.updateItem);
 r.delete("/crm/list-items/:id", isAuth, isManager, LeadField.removeItem);
 r.get("/crm/board", isAuth, Lead.board);
 r.get("/crm/metrics", isAuth, Lead.metrics);
+// Diagnóstico da carteira (CRM-C): what the reading of the copied conversations found, and corrections in batch. Everyone logged in; the
+// controller limits it (the administration everything, the coordination its polos, the others their own conversations and numbers)
+r.get("/crm/diagnostico", isAuth, Diagnosis.index);
+r.post("/crm/diagnostico/lote", isAuth, Diagnosis.batch);
+// Reorganizar a carteira (CRM-D): only the administrator of the system; the preview never changes anything, applying needs its token
+r.get("/crm/reorganizar", isAuth, isSystemAdmin, Diagnosis.reorganizePreview);
+r.post("/crm/reorganizar", isAuth, isSystemAdmin, Diagnosis.reorganizeApply);
 r.get("/crm/triage", isAuth, Lead.triageList);
 // duplicated leads: the groups (management), the twins of one lead, joining up to 5 (management) and the consultant's request to join
 r.get("/leads/duplicates", isAuth, isManager, Lead.duplicatesIndex);

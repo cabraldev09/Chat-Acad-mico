@@ -1,6 +1,6 @@
-# Rotas da API (826)
+# Rotas da API (831)
 
-Públicas: 51 · logado (qualquer perfil): 381 · gestão: 238 · admin: 124 · internas (porta interna, só com o segredo): 8
+Públicas: 51 · logado (qualquer perfil): 384 · gestão: 238 · admin: 126 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -184,6 +184,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /schedules/:id (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato, e o destino passa por assertOutboundTarget (ScheduleController.authorize)
 - POST /schedules/:id/cancel (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato (ScheduleController.authorize)
 - DELETE /schedules/:id (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato (ScheduleController.authorize)
+- POST /crm/diagnostico/lote (extraRoutes.ts): cada leitura passa pelo mesmo escopo do GET (administração tudo, coordenação os seus polos, os demais só as próprias conversas e números); um id fora do escopo dá 403 e nada muda (DiagnosisController.batch, scopeOf)
 - PUT /me/preferences (extraRoutes.ts): ação da própria pessoa: preferências e disponibilidade do próprio usuário (PreferencesController.update)
 - POST /course-materials/:id/send (extraRoutes.ts): material do curso sem dado pessoal; o envio confere a conversa com assertTicketAccess (CourseMaterialController.send)
 - POST /leads (extraRoutes.ts): quem não é gestão só cria no próprio nome e o lead repetido de outra carteira é recusado (LeadController.store, twinOutOfScope)
