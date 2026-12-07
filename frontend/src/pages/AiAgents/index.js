@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, Menu, MenuItem, Switch, Tooltip, makeStyles } from "@material-ui/core";
-import { AlertTriangle, ChevronDown, ChevronRight, Filter, GraduationCap, Headphones, Key, Plus, Scale, Trash2, UserCheck, Workflow } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Copy, Filter, GraduationCap, Headphones, Key, Plus, Scale, Trash2, UserCheck, Workflow } from "lucide-react";
 
 import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
@@ -19,6 +19,9 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
+import useUiV2 from "../../hooks/useUiV2";
+import { confirmDialog } from "../../components/ConfirmDialog";
+import { i18n } from "../../translate/i18n";
 
 const useStyles = makeStyles((theme) => ({
   wrap: { display: "flex", flexDirection: "column", flex: 1, overflowY: "auto", overflowX: "hidden", ...theme.scrollbarStyles, gap: theme.spacing(2), paddingBottom: theme.spacing(3) },
@@ -50,6 +53,9 @@ const AiAgents = () => {
   const [flows, setFlows] = useState([]);
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(null);
+  // G1 (ui_v2_agentes): duplicate an agent (the copy is born turned off, with no number of its own)
+  const uiV2 = useUiV2("agentes");
+  const tr = (k, v) => i18n.t(`agentes.${k}`, { ...(v || {}), interpolation: { escapeValue: false } });
   // ?abrir=chave (from Prontidão do sistema) opens that window directly
   const { search } = useLocation();
   const [dialog, setDialog] = useState(() => { const a = new URLSearchParams(search).get("abrir"); return ["chave", "funil", "mec", "assume"].includes(a) ? a : null; });
@@ -158,6 +164,11 @@ const AiAgents = () => {
                   ) : (
                     <Tooltip title="Passa este agente para o desenho em blocos, em edição. Nada muda para as pessoas até você publicar."><span><IconAction title="Converter em blocos" onClick={() => convert(a)}><Workflow size={17} /></IconAction></span></Tooltip>
                   )}
+                  {uiV2 && <IconAction title={tr("duplicate", { name: a.name })} onClick={async () => {
+                    const ok = await confirmDialog({ title: tr("duplicateTitle", { name: a.name }), message: tr("duplicateText"), confirmText: tr("duplicateConfirm") });
+                    if (!ok) return;
+                    try { const { data } = await api.post(`/ai-agents/${a.id}/duplicate`); toast.success(tr("duplicated", { name: data.name })); load(); } catch (e) { toastError(e); }
+                  }}><Copy size={17} /></IconAction>}
                   <IconAction title="Remover agente" onClick={() => setRemoving(a)}><Trash2 size={17} /></IconAction>
                 </div>
               </div>

@@ -596,6 +596,14 @@ const messages = {
           col: { name: "Nome", total: "Total", open: "Em aberto", done: "Finalizadas", late: "Atrasadas", avg: "Tempo médio" },
         },
       },
+      // agentes de IA, telas novas (paridade G1 a G3, chave ui_v2_agentes)
+      agentes: {
+        duplicate: "Duplicar {{name}}",
+        duplicateTitle: "Duplicar {{name}}?",
+        duplicateText: "A cópia nasce desligada e sem número próprio, com as mesmas configurações, instruções, base de conhecimento do agente e o roteiro em edição. O que a equipe ensinou (aprendizados, regras e casos de teste) não vai junto.",
+        duplicateConfirm: "Duplicar",
+        duplicated: "Cópia criada: {{name}}. Ela está desligada.",
+      },
       backendErrors: {
         ERR_CPF_INVALID: "CPF inválido. Confira os números.",
         ERR_COURSE_SEMESTERS: "A duração do curso deve ser um número de semestres de 1 a 20.",
