@@ -114,6 +114,7 @@ describe("chave ligada", () => {
     let blob = null;
     const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
     URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    URL.revokeObjectURL = vi.fn(); // o download revoga o endereço 10 s depois: sem isto, o timer estoura depois do teste
     HTMLAnchorElement.prototype.click = vi.fn();
     try {
       fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
@@ -246,6 +247,7 @@ describe("revisão do #443: dados por aluno, ordenação, aviso de dado parcial 
     let blob = null;
     const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
     URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    URL.revokeObjectURL = vi.fn(); // o download revoga o endereço 10 s depois: sem isto, o timer estoura depois do teste
     HTMLAnchorElement.prototype.click = vi.fn();
     try {
       fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
