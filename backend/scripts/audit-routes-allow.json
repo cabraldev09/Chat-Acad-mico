@@ -51,5 +51,6 @@
   { "method": "PUT", "path": "/tickets/read-all", "reason": "marca como lidas só as conversas da própria pessoa; a coordenação só as dos seus polos (TicketController.readAll)" },
   { "method": "POST", "path": "/tickets", "reason": "abre a conversa no nome de quem pede, só em contato livre ou que a pessoa já alcança (TicketController.store)" },
   { "method": "PUT", "path": "/lead-tasks/:taskId/routine-done", "reason": "só tarefas da rotina (sem lead) e só a própria pessoa a quem a tarefa foi dada (LeadController.setRoutineDone)" },
-  { "method": "POST", "path": "/lead-tasks/bulk", "reason": "cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)" }
+  { "method": "POST", "path": "/lead-tasks/bulk", "reason": "cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)" },
+  { "method": "POST", "path": "/crm/diagnostico/lote", "reason": "cada leitura passa pelo mesmo escopo do GET (administração tudo, coordenação os seus polos, os demais só as próprias conversas e números); um id fora do escopo dá 403 e nada muda (DiagnosisController.batch, scopeOf)" }
 ]
