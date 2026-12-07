@@ -114,17 +114,72 @@ describe("formulário de perfil sob demanda: abrindo e falha sem tela branca", (
     window.location = original;
   });
 
-  it("fechar o aviso fecha o perfil e a próxima abertura tenta de novo", async () => {
+  it("fechar o aviso fecha mesmo (não reabre nem tenta de novo sozinho); abrir Perfil de novo tenta outra vez", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     let calls = 0;
     const load = () => { calls += 1; return calls === 1 ? Promise.reject(new Error("sem internet")) : Promise.resolve({ default: Fake }); };
-    const onClose = vi.fn();
-    const { rerender } = render(<LazyProfile open onClose={onClose} userId={7} load={load} />);
+    let open = true;
+    const onClose = vi.fn(() => { open = false; });
+    const { rerender } = render(<LazyProfile open={open} onClose={onClose} userId={7} load={load} />);
     await screen.findByRole("alert");
     fireEvent.click(screen.getByText("Fechar"));
-    expect(onClose).toHaveBeenCalled();
-    rerender(<LazyProfile open onClose={onClose} userId={7} load={load} />);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rerender(<LazyProfile open={open} onClose={onClose} userId={7} load={load} />);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toBe(1);
+    expect(screen.queryByLabelText("perfil")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    open = true;
+    rerender(<LazyProfile open={open} onClose={onClose} userId={7} load={load} />);
     expect((await screen.findByLabelText("perfil")).textContent).toBe("perfil 7");
+    expect(calls).toBe(2);
     quiet.mockRestore();
+  });
+
+});
+
+describe("arquivo do perfil que falha no build publicado: a aba não recarrega", () => {
+  const swapLocation = () => {
+    const reload = vi.fn();
+    const original = window.location;
+    delete window.location;
+    window.location = { ...original, reload };
+    return { reload, restore: () => { window.location = original; } };
+  };
+  // what Vite does when the file of an import() does not come: it fires vite:preloadError and, if nobody stops it, the import fails
+  const viteImport = (fail) => () => {
+    const e = new Event("vite:preloadError", { cancelable: true });
+    e.payload = new Error("Failed to fetch dynamically imported module");
+    window.dispatchEvent(e);
+    return e.defaultPrevented ? Promise.resolve(undefined) : fail ? Promise.reject(e.payload) : Promise.resolve({ default: () => null });
+  };
+
+  it("durante a carga do perfil o aviso do Vite não recarrega a aba e a falha chega ao aviso do perfil; fora dela, recarrega como antes", async () => {
+    const { installChunkRecovery, withoutReload } = await import("../utils/lazyPage");
+    installChunkRecovery();
+    const loc = swapLocation();
+    try { sessionStorage.clear(); } catch (e) { /* none */ }
+    await expect(withoutReload(viteImport(true))).rejects.toThrow("Failed to fetch");
+    expect(loc.reload).not.toHaveBeenCalled();
+    // the same failure of another file (a page) still reloads once, as before
+    await viteImport(true)();
+    expect(loc.reload).toHaveBeenCalledTimes(1);
+    loc.restore();
+  });
+
+  it("o carregador do perfil passa pela janela sem recarga e, com o arquivo falhando, mostra o aviso sem recarregar", async () => {
+    const { loadProfile } = await import("../components/SidebarUserMenu/LazyProfile");
+    expect(String(loadProfile)).toMatch(/withoutReload/);
+    const { withoutReload } = await import("../utils/lazyPage");
+    const loc = swapLocation();
+    try { sessionStorage.clear(); } catch (e) { /* none */ }
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const load = () => withoutReload(viteImport(true));
+    render(<LazyProfile open onClose={vi.fn()} userId={7} load={load} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Não foi possível abrir o perfil/);
+    expect(loc.reload).not.toHaveBeenCalled();
+    quiet.mockRestore();
+    loc.restore();
   });
 });
