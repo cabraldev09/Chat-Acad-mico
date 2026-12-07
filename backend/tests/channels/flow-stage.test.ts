@@ -63,6 +63,16 @@ describe("bloco de etapa do fluxo", () => {
     expect(noteAutomation).not.toHaveBeenCalled();
   });
 
+  it("o agente comercial, o acompanhamento automático e a automação de etapa perguntam antes de mover", () => {
+    for (const file of ["src/services/CommercialServices/Ports.ts", "src/services/CommercialServices/Watcher.ts", "src/services/CrmServices/StageAutomations.ts"]) {
+      const src = fs.readFileSync(file, "utf8");
+      // every real move of a lead is preceded by the question
+      expect(src.indexOf("isWonOrEnrolled(lead.id)"), file).toBeGreaterThan(0);
+      expect(src.indexOf("isWonOrEnrolled(lead.id)"), file).toBeLessThan(src.indexOf("await changeStage("));
+      expect(src.match(/await changeStage\(/g), file).toHaveLength(1);
+    }
+  });
+
   it("os blocos de etapa do fluxo e do chatbot antigo passam todos por aqui", () => {
     for (const file of ["src/services/FlowServices/Effects.ts", "src/services/AutomationServices/RunInboundAutomation.ts"]) {
       const src = fs.readFileSync(file, "utf8");
