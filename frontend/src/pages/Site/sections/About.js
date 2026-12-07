@@ -15,7 +15,7 @@ const BLOCKS = [
 ];
 
 const GROUPS = TOPICS;
-const COLORS = ["#2f6bff", "#22c55e", "#f59e0b", "#ec4899", "#8b5cf6"];
+const COLORS = ["var(--h-2f6bff)", "var(--h-22c55e)", "var(--h-f59e0b)", "var(--h-ec4899)", "var(--h-8b5cf6)"];
 
 const About = () => {
   const [gi, setGi] = useState(0);

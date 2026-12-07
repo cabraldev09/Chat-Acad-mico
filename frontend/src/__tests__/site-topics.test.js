@@ -260,9 +260,9 @@ describe("site: destaques da página inteira escura", () => {
 
   it("a página inteira fica escura só no modo noite, e os quadros desenhados continuam claros", () => {
     const src = readFileSync(join(__dirname, "../pages/Site/site.css.js"), "utf8");
-    expect(src).toContain(".sl-night main.sl{--ink:#fff;");
+    expect(src).toContain(".sl-night main.sl{--ink:var(--h-fff);");
     expect(src).toContain(":is(.sl-dsc,.sl-tp-art");
-    expect(src).toContain(".sl-night .st-foot{--ink:#fff;");
+    expect(src).toContain(".sl-night .st-foot{--ink:var(--h-fff);");
     expect(src).not.toMatch(/(^|\n)main\.sl\{--ink/);
   });
 
