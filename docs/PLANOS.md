@@ -46,7 +46,7 @@ MAX_POLOS=1
 MAX_OFICIAIS=0
 WHATSAPP_MAX_QR=1
 IA_TETO_DIARIO_USD=2
-MODULOS=boletos
+MODULOS=
 
 # Polo
 PLANO=Polo
@@ -202,3 +202,12 @@ export const PLANS: Record<string, InstallPlanDef> = {
 Ao criar o ambiente de um cliente, o provisionamento (#303, ainda em rascunho) deve passar `INSTALL_PLAN=<plano contratado>` no
 ambiente do servidor do cliente e, num teste grátis, `INSTALL_TRIAL_ENDS=<data de fim>`. Sem a variável do plano, o cliente recebe o `completo`. Mudar o plano depois = trocar a variável e reiniciar o
 servidor; os módulos que o administrador já salvou não mudam.
+
+## Bloqueio por limite (INSTALL_PLAN)
+
+Quando a instalação tem `INSTALL_PLAN` definido (`captacao`, `polo`, `rede` ou `gestao`), criar usuário, polo ou número acima do
+limite do plano é recusado com erro traduzido: `ERR_PLAN_USERS_LIMIT`, `ERR_PLAN_POLOS_LIMIT`, `ERR_PLAN_QR_LIMIT` (QR Code) e
+`ERR_PLAN_OFFICIAL_LIMIT` (API oficial). O limite vale na ordem: o que o dono salvou em "Planos e preços" (tabela `ResellerPlans`),
+senão o padrão de `backend/src/helpers/InstallPlan.ts` (com `PLAN_LIMITS`). Limite vazio ("sob medida", como na Gestão Completa) não
+limita; `0` quer dizer que o plano não inclui. As variáveis `MAX_*` do `.env` continuam valendo junto. Sem `INSTALL_PLAN` (instalação
+do dono) nada muda. O módulo Boletos não vem ligado no plano Captação (o administrador pode ligar em Configurações).

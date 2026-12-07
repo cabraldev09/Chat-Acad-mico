@@ -75,7 +75,8 @@ export const panelDir = (): string | null => process.env.RESELLER_PANEL_DIR || n
 export const SLUG_RE = /^[a-z][a-z0-9-]{2,29}$/;
 const RESERVED = ["api", "www", "app", "admin", "painel", "revenda", "mail", "smtp", "caddy", "db", "chat", "operacao", "status", "static"];
 export const validSlug = (s: string): boolean => SLUG_RE.test(s) && !s.endsWith("-") && !RESERVED.includes(s);
-export const PLANS = ["basico", "completo"];
+// basico/completo: the first two plans of the panel; captacao, polo, rede and gestao: the plans of docs/PLANOS.md (they set INSTALL_PLAN of the client)
+export const PLANS = ["basico", "completo", "captacao", "polo", "rede", "gestao"];
 
 export interface PanelEntry { slug: string; dominio: string; plano: string; estado: string; criadoEm: string; url: string; tokenMetricas?: string }
 

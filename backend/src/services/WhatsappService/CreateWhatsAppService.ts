@@ -64,6 +64,8 @@ const CreateWhatsAppService = async ({
 
   // the official numbers of the plan (resale, MAX_OFICIAIS); the QR Code numbers keep their own limit (WHATSAPP_MAX_QR)
   if (channel === "whatsapp_cloud") await assertRoom("official", () => Whatsapp.count({ where: { channel: "whatsapp_cloud" } }));
+  // the QR Code numbers of the plan (INSTALL_PLAN, docs/PLANOS.md); the capacity of the server (WHATSAPP_MAX_QR) is checked by the controller
+  if (channel === "whatsapp") await assertRoom("qr", () => Whatsapp.count({ where: { channel: "whatsapp" } }));
 
   const whatsappFound = await Whatsapp.findOne();
 

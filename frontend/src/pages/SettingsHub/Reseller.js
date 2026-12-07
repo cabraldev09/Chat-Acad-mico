@@ -122,6 +122,10 @@ const Reseller = () => {
             onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, plano: v })); }}>
             <MenuItem value="basico">Básico</MenuItem>
             <MenuItem value="completo">Completo</MenuItem>
+            <MenuItem value="captacao">Captação</MenuItem>
+            <MenuItem value="polo">Polo</MenuItem>
+            <MenuItem value="rede">Rede</MenuItem>
+            <MenuItem value="gestao">Gestão Completa</MenuItem>
           </TextField>
           <Button variant="contained" color="primary" disabled={!valid || busy} onClick={create} style={{ height: 40 }}>{busy ? "Enviando…" : "Criar cliente"}</Button>
         </div>
