@@ -143,8 +143,12 @@ export const canClaimLead = async (req: Request, _res: Response, next: NextFunct
 // academic and the relationship roles never do, not even for a lead they own or can read (they receive the student, they do not enroll
 // one). The role is checked BEFORE the lead, so the answer does not say whether the lead exists.
 export const ENROLL_ROLES = ["admin", "coordenacao", "consultor"];
-export const canEnrollLead = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+// also the way back: undoing an enrollment (PUT /leads/:id/stage with undoEnroll) is for the same roles (N-1: it had no role check)
+export const assertEnrollRole = (req: Request): void => {
   if (!ENROLL_ROLES.includes(reqRole(req))) throw new AppError("ERR_NO_PERMISSION", 403);
+};
+export const canEnrollLead = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  assertEnrollRole(req);
   await assertLead(req, req.params.id);
   next();
 };
