@@ -21,10 +21,10 @@ import { ensureLegacy, matchFaq, searchChunks } from "./Kb";
 import { logUsage, tokensToday } from "./Usage";
 import { refusesSampling, withRetry } from "./Provider";
 import { geminiChat } from "./Gemini";
-import { Slot, missingSlots, runTool, slotsOf, stageSlots, stageToolDefs, toolDefs } from "./Tools";
+import { Slot, bookingHoursLine, missingSlots, runTool, slotsOf, stageSlots, stageToolDefs, toolDefs } from "./Tools";
 import { StageData } from "../FlowServices/StageSpec";
 import { pendingSteps, pendingText, stepsOf } from "../FlowServices/StepLock";
-import { handoffToHuman, HandoffReason } from "./Handoff";
+import { endByAgent, handoffToHuman, HandoffReason } from "./Handoff";
 import { captureUnknown, notifyOwner } from "./Learning";
 import { trainingBlock } from "./Training";
 import { burstOf, textOfMessage } from "./Media";
@@ -33,7 +33,7 @@ import { splitIntoBlocks } from "../CommercialServices/Blocks";
 import { MEC_CORE_BLOCK } from "../CommercialServices/MecKnowledge";
 import { mecRulesOn } from "../../helpers/Company";
 import { askRules, signed, styleOf, styleRules } from "./Style";
-import { hearsAudio, samplingOf } from "./AgentOptions";
+import { hearsAudio, observesOnly, samplingOf, toolEnabled } from "./AgentOptions";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { unsupportedFact } from "../CommercialServices/Guards";
 import { forChannel } from "../../helpers/ChannelText";
@@ -64,14 +64,16 @@ const activeAgentsForTicket = async (ticket: Ticket): Promise<AiAgent[]> => {
   const institutionId = institution?.id || legacyId;
   const owners: any[] = [{ institutionId }];
   if (institutionId === legacyId) owners.push({ institutionId: { [Op.is]: null } });
-  return AiAgent.findAll({ where: { active: true, [Op.or]: owners } as any, order: [["id", "ASC"]] });
+  // an agent that only follows the conversations ("só acompanha") never answers: it writes notes for the team (AiServices/Observe.ts)
+  return (await AiAgent.findAll({ where: { active: true, [Op.or]: owners } as any, order: [["id", "ASC"]] })).filter(a => !observesOnly(a.persona));
 };
 
 export const agentForTicketInstitution = async (ticket: Ticket, agentId: number): Promise<AiAgent | null> => {
   const agent = await AiAgent.findByPk(agentId);
   const institution = await institutionFor({ ticket });
   const legacyId = await legacyInstitutionId();
-  if (!agent) return null;
+  // chosen by a flow or a campaign, an agent in "só acompanha" still does not talk to the person
+  if (!agent || observesOnly(agent.persona)) return null;
   const ticketInstitutionId = institution?.id || legacyId;
   return sameAgentInstitution(agent.institutionId, ticketInstitutionId, legacyId) ? agent : null;
 };
@@ -93,7 +95,7 @@ export const findAgentForTicket = async (ticket: Ticket): Promise<AiAgent | null
 
 // the agent that sells: an active one whose published flow has the commercial block; else the first active one
 export const commercialAgent = async (active?: AiAgent[]): Promise<AiAgent | null> => {
-  const agents = active || (await AiAgent.findAll({ where: { active: true }, order: [["id", "ASC"]] }));
+  const agents = active || (await AiAgent.findAll({ where: { active: true }, order: [["id", "ASC"]] })).filter(a => !observesOnly(a.persona));
   if (!agents.length) return null;
   const ChatFlow = (await import("../../models/ChatFlow")).default;
   const flows = await ChatFlow.findAll({ where: { kind: "agent", agentId: agents.map(a => a.id) } as any, attributes: ["agentId", "published", "draft"] });
@@ -301,6 +303,9 @@ export interface AiResult {
   toolLog: Array<{ name: string; args: any; result: string }>;
   // the checklist of the stage: the steps (1-based) done after this turn
   stepsDone?: number[];
+  // the agent ended the attendance by itself because the subject was solved (encerrar_atendimento): the conversation closes after the answer
+  resolved?: boolean;
+  endReason?: string;
 }
 
 interface RespondOptions {
@@ -328,7 +333,7 @@ interface RespondOptions {
 }
 
 // the tools that only write down what the model understood: when the model already answered in the same turn, nothing more is asked of it
-const FINAL_TOOLS = new Set(["registrar_turno", "escolher_resultado", "salvar_lead", "passo_concluido"]);
+const FINAL_TOOLS = new Set(["registrar_turno", "escolher_resultado", "salvar_lead", "passo_concluido", "encerrar_atendimento"]);
 
 // the short identity of the commercial agent and the few rules that cannot be forgotten (every other rule is in the code)
 const COMMERCIAL_RULES = [
@@ -495,9 +500,14 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   const progress = stage ? stepsProgress(stage, opts.stepsDone || [], opts.stepsHeld) : "";
   // what the management wrote for the column the lead is in (CRM > Automatizar, "Guia da etapa")
   const columnGuide = opts.leadId ? await stageGuideOf(Number(opts.leadId)).catch(() => null) : null;
+  // the scheduling tool: the model cannot guess today's date nor when the team works (both in the company timezone)
+  const booking = !stage && toolEnabled(agent.persona, "agendar_horario") && !observesOnly(agent.persona)
+    ? [todayLine(), await bookingHoursLine().catch(() => ""), "Para marcar uma ligação ou visita: pergunte uma pergunta por vez (primeiro o dia, depois o horário) e só confirme depois que agendar_horario devolver agendado=true."].filter(Boolean).join("\n")
+    : null;
   const dynamicText = [
     opts.resume || null,
     columnGuide,
+    booking,
     commercial
       ? commercialDynamic(promptSlots(opts.commercial?.slots || {}), opts.summary || null, passages.map(forProvider), stage as StageData)
       : dynamicPrompt(agent, opts.summary || null, promptSlots(collected), passages.map(forProvider), slots, stage),
@@ -528,6 +538,15 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
     // message (once: when the model already said it, it is not repeated)
     const handoffText = qualified && !isHandoffNotice(text) ? agent.handoffMessage || "Vou chamar um consultor para preparar sua proposta e continuar sua matrícula." : null;
     if (qualified) text = dropClosingQuestion(text);
+    // the agent ended the attendance: solved, a goodbye that waits for nothing (no question, no next step); to the team, the usual handoff
+    const resolved = !stage && !ctx.flowStarted && ctx.endAction === "resolvido";
+    const toTeam = !stage && !ctx.flowStarted && ctx.endAction === "equipe";
+    if (resolved) text = dropClosingQuestion(text.replace(HANDOFF_MARKER, "").replace(UNKNOWN_MARKER, "")).trim();
+    if (resolved || toTeam) return ({
+      stepsDone: ctx.stepsDone, qualified: false, handoffText: null, flowStarted: false, text: resolved ? forChannel(text, channel) : "", handoff: toTeam, unknown: false,
+      resolved, endReason: ctx.endReason, sources, tools: toolsUsed, collected, tokens, rounds, latencyMs: Date.now() - started, cacheHits: academic.cacheHits,
+      turn: ctx.turn, academicPatch: academic.patch, topics, toolLog, evidence: evidence.join("\n")
+    });
     return ({
     stepsDone: ctx.stepsDone,
     qualified,
@@ -783,7 +802,7 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
   const ticket = await ShowTicketService(ticketId);
   if (!ticket.aiActive || ticket.userId || ticket.status === "closed" || !robotMayTalk(ticket)) return;
   const agent = await findAgentForTicket(ticket);
-  if (!agent) return;
+  if (!agent || observesOnly(agent.persona)) return;
   // one server at a time answers this conversation
   const { claimAi, releaseAi } = await import("../FlowServices/Claim");
   if (!(await claimAi(ticket.id))) return;
@@ -870,7 +889,7 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
       await handoff(ticket, agent, "pedido", say);
       return;
     }
-    if (!result.text) { await handoff(ticket, agent, "sem_resposta", say); return; }
+    if (!result.text && !result.resolved) { await handoff(ticket, agent, "sem_resposta", say); return; }
     if (result.text) {
       const out = signed(result.text, agent);
       // "uma mensagem só" holds for a normal answer; a long one still goes in short bubbles, never as a wall
@@ -880,6 +899,11 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
 
     const turns = (ticket.aiTurns || 0) + 1;
     await ticket.update({ aiTurns: turns });
+    // the subject was solved and the agent said goodbye: the attendance ends here (the conversation closes)
+    if (result.resolved) {
+      await endByAgent(ticket.id, agent, result.endReason || null);
+      return;
+    }
     const fresh = await Ticket.findByPk(ticket.id);
 
     // this answer completed what was needed: the notice that a consultant continues goes as its own message, then the handover

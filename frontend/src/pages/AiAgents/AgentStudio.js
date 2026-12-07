@@ -5,8 +5,8 @@ import {
   Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, Slider, Switch, TextField, makeStyles,
 } from "@material-ui/core";
 import {
-  ArrowLeft, BarChart3, Bell, BookOpen, Brain, Calculator, Clock, FileText, History, Info, ListChecks, MapPin, Plus, RotateCcw, Save, Search, Settings, Tag,
-  Trash2, User, Workflow, Wrench,
+  ArrowLeft, BarChart3, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, Plus, RotateCcw, Save, Search, Settings, Tag,
+  Trash2, User, Users, Workflow, Wrench,
 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
@@ -77,6 +77,14 @@ const INSTRUCTION_BLOCKS = [
 ];
 
 const REGISTERS = [["", "Pelo tom de voz"], ["formal", "Formal"], ["informal", "Informal"], ["descontraido", "Descontraído"]];
+
+// how the agent works: it answers the people, or it only follows the conversations and writes notes for the team
+export const MODES = [
+  ["responde", "Responde as pessoas", "Conversa com os leads nas conexões e filas escolhidas, usando as ferramentas ligadas abaixo."],
+  ["acompanha", "Só acompanha", "Não envia nada ao lead. Lê a conversa (também a que alguém da equipe atende) e deixa uma nota interna com a resposta que daria, os dados que percebeu e quando uma pessoa deve assumir."],
+];
+// the actions that start off: the administrator turns each one on
+const OFF_BY_DEFAULT = ["colocar_etiqueta", "agendar_horario", "encerrar_atendimento"];
 
 // the sections of the page, in the order of the menu; the old tabs of the editor (0 to 3) still open the matching section
 export const SECTIONS = [
@@ -271,7 +279,8 @@ const AgentStudio = () => {
   const setFollow = (patch) => setPersona("followUp", { ...(p.followUp || {}), steps, ...patch });
   const setStep = (i, patch) => setFollow({ steps: steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const tools = p.tools || {};
-  const toolOn = (name) => (tools[name] === undefined ? name !== "colocar_etiqueta" : tools[name] === true);
+  const toolOn = (name) => (tools[name] === undefined ? !OFF_BY_DEFAULT.includes(name) : tools[name] === true);
+  const watching = p.mode === "acompanha";
   const setTool = (name, on) => setPersona("tools", { ...tools, [name]: on });
   const toolTagIds = (Array.isArray(p.toolTags) ? p.toolTags : []).map((t) => Number(t.id));
   const draft = (agent && agent.persona && agent.persona.draft) || null;
@@ -348,6 +357,13 @@ const AgentStudio = () => {
   const tempOn = p.temperature !== undefined && p.temperature !== null;
   const topicText = (val) => (Array.isArray(val) ? val.join("\n") : val || "");
   const opt = (props) => <Opt classes={classes} {...props} />;
+  // what the agent can do, in one line (the switches below are the permissions)
+  const allowed = [
+    "Salvar os dados do lead", "Passar para a equipe",
+    toolOn("buscar_curso") && "Buscar cursos", toolOn("listar_polos") && "Listar polos", p.simulateScholarship === true && "Estimar bolsa",
+    toolOn("colocar_etiqueta") && "Colocar etiqueta", toolOn("agendar_horario") && "Marcar ligação ou visita", toolOn("encerrar_atendimento") && "Encerrar o atendimento",
+    (Array.isArray(v.functions) ? v.functions : []).length > 0 && `Iniciar ${v.functions.length} ${v.functions.length === 1 ? "fluxo" : "fluxos"}`,
+  ].filter(Boolean);
 
   return (
     <MainContainer>
@@ -360,7 +376,7 @@ const AgentStudio = () => {
               <div style={{ minWidth: 0, maxWidth: "100%" }}>
                 <div className={classes.name} title={v.name}>{v.name.trim() || "Novo agente de IA"}</div>
                 <div className={classes.sub}>{v.provider === "openai" ? "OpenAI" : v.provider === "gemini" ? "Gemini" : "Claude"} · {v.model || "sem modelo"}</div>
-                <span className={classes.status} style={v.active ? { color: "#15803d", background: "rgba(22,163,74,.12)" } : { color: "#64748b", background: "rgba(100,116,139,.14)" }}>{v.active ? "Ligado" : "Desligado"}{dirty ? " · não salvo" : ""}</span>
+                <span className={classes.status} style={v.active ? { color: "#15803d", background: "rgba(22,163,74,.12)" } : { color: "#64748b", background: "rgba(100,116,139,.14)" }}>{v.active ? (watching ? "Só acompanha" : "Ligado") : "Desligado"}{dirty ? " · não salvo" : ""}</span>
               </div>
             </div>
             <nav className={classes.nav} aria-label="Seções do agente">
@@ -415,7 +431,20 @@ const AgentStudio = () => {
                     <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Descrição (só a equipe vê)" value={p.description || ""} onChange={(e) => setPersona("description", e.target.value)} inputProps={{ maxLength: 300 }} placeholder="Ex.: atende os leads de graduação EAD do Instagram e do site." />
                     {intro && <p className={classes.hint}>Primeira mensagem de cada conversa: “{intro}”</p>}
                   </div>
-                  {opt({ title: "Agente ligado", text: v.active ? "Responde as pessoas nas conexões e filas escolhidas em Configurações." : "Desligado: as conversas ficam com a equipe.", checked: !!v.active, onChange: (on) => set("active", on) })}
+                  {opt({ title: "Agente ligado", text: !v.active ? "Desligado: as conversas ficam com a equipe." : watching ? "Acompanha as conversas das conexões e filas escolhidas em Configurações, sem responder." : "Responde as pessoas nas conexões e filas escolhidas em Configurações.", checked: !!v.active, onChange: (on) => set("active", on) })}
+                  {opt({
+                    icon: watching ? Eye : MessageSquare, title: "Como o agente trabalha", text: (MODES.find(([key]) => key === (watching ? "acompanha" : "responde")) || [])[2], open: true,
+                    children: (
+                      <>
+                        <div className={classes.seg} role="radiogroup" aria-label="Como o agente trabalha">
+                          {MODES.map(([key, label]) => (
+                            <button key={key} type="button" role="radio" aria-checked={(watching ? "acompanha" : "responde") === key} className={`${classes.segBtn} ${(watching ? "acompanha" : "responde") === key ? classes.segOn : ""}`} onClick={() => setPersona("mode", key)}>{label}</button>
+                          ))}
+                        </div>
+                        {watching && <p className={classes.hint}>As notas aparecem na conversa, em Notas internas, uma por mensagem nova do lead. Retomadas, fluxos, agendamentos e etiquetas ficam desligados. O consumo conta como sugestão do copiloto, dentro do limite diário do agente.</p>}
+                      </>
+                    ),
+                  })}
                   {opt({
                     title: "Cor do avatar", text: "Ajuda a equipe a reconhecer o agente nas listas.", open: true,
                     children: (
@@ -641,16 +670,27 @@ const AgentStudio = () => {
 
               {section === "ferramentas" && (
                 <>
-                  <h2 className={classes.h}>Ferramentas</h2>
-                  <p className={classes.lead}>O que o agente pode consultar ou fazer no sistema durante a conversa. Ligue só o necessário.</p>
-                  <div className={classes.group}>Internas</div>
-                  {opt({ icon: Save, title: "Salvar os dados do lead", text: "Guarda no cadastro o que a pessoa informou (nome, cidade, curso). É assim que o agente qualifica.", always: "Obrigatória" })}
+                  <h2 className={classes.h}>Ferramentas e permissões</h2>
+                  <p className={classes.lead}>Cada ação que o agente pode fazer, com a sua chave. O que estiver desligado ele não consegue fazer, mesmo que a pessoa peça. Ligue só o necessário.</p>
+                  <div className={classes.card} aria-live="polite">
+                    <div className={classes.cardTitle}>{watching ? "Neste modo o agente só lê" : "Este agente pode"}</div>
+                    {watching ? (
+                      <div className={classes.cardText}>Em “Só acompanha” as consultas servem para a nota da equipe: nada é gravado no CRM, enviado, marcado ou encerrado.</div>
+                    ) : (
+                      <div className={classes.chips}>
+                        {allowed.map((label) => <span key={label} className={classes.pill} style={{ color: "#0369a1", background: "rgba(6,147,227,.10)" }}>{label}</span>)}
+                      </div>
+                    )}
+                  </div>
+                  <div className={classes.group}>Consultar</div>
                   {opt({ icon: Search, title: "Buscar cursos", text: "Consulta o catálogo: nível, modalidade, duração e mensalidade de tabela.", checked: toolOn("buscar_curso"), onChange: (on) => setTool("buscar_curso", on) })}
                   {opt({ icon: MapPin, title: "Listar polos", text: "Consulta os polos ativos, com cidade e estado.", checked: toolOn("listar_polos"), onChange: (on) => setTool("listar_polos", on) })}
                   {opt({ icon: Calculator, title: "Estimar bolsa", text: "Calcula uma estimativa com o percentual que o aluno informar. Não é oferta.", checked: p.simulateScholarship === true, onChange: (on) => setPersona("simulateScholarship", on) })}
+                  <div className={classes.group}>Agir no CRM</div>
+                  {opt({ icon: Save, title: "Salvar os dados do lead", text: "Guarda no cadastro o que a pessoa informou (nome, cidade, curso). É assim que o agente qualifica.", always: watching ? "Só anota" : "Obrigatória" })}
                   {opt({
-                    icon: Tag, title: "Colocar etiqueta no lead", text: "Só as etiquetas que você escolher. Útil para marcar interesse, curso ou urgência.", checked: toolOn("colocar_etiqueta"), onChange: (on) => setTool("colocar_etiqueta", on),
-                    children: toolOn("colocar_etiqueta") ? (
+                    icon: Tag, title: "Colocar etiqueta no lead", text: "Só as etiquetas que você escolher. Útil para marcar interesse, curso ou urgência.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("colocar_etiqueta"), onChange: (on) => setTool("colocar_etiqueta", on),
+                    children: !watching && toolOn("colocar_etiqueta") ? (
                       <TextField select fullWidth variant="outlined" margin="dense" label="Etiquetas que o agente pode colocar" value={toolTagIds} onChange={(e) => setPersona("toolTags", e.target.value.map((tid) => ({ id: Number(tid), name: (tags.find((t) => Number(t.id) === Number(tid)) || {}).name || "" })))}
                         helperText={tags.length ? "Até 20. O agente não consegue usar nenhuma outra etiqueta." : "Nenhuma etiqueta cadastrada ainda."}
                         SelectProps={{ multiple: true, renderValue: (sel) => tags.filter((t) => sel.includes(Number(t.id))).map((t) => t.name).join(", ") }}>
@@ -658,8 +698,18 @@ const AgentStudio = () => {
                       </TextField>
                     ) : null,
                   })}
+                  {opt({
+                    icon: CalendarClock, title: "Marcar ligação ou visita", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("agendar_horario"), onChange: (on) => setTool("agendar_horario", on),
+                    text: "Pergunta o dia e depois o horário, uma coisa por vez, e cria uma tarefa com data para o consultor responsável pelo lead. Só aceita horários dentro do horário de atendimento (Configurações > Horário e atendimento), no fuso da empresa, e só confirma ao lead o que ficou gravado.",
+                  })}
+                  <div className={classes.group}>Conversa</div>
+                  {opt({ icon: Users, title: "Passar para a equipe", text: "Quando a pessoa pede um humano, o agente não sabe a resposta ou terminou de qualificar. A mensagem e quem assume ficam em Comportamentos e na central do agente.", always: watching ? "Desligada neste modo" : "Sempre ativa" })}
+                  {opt({
+                    icon: CheckCircle2, title: "Encerrar o atendimento sozinho", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("encerrar_atendimento"), onChange: (on) => setTool("encerrar_atendimento", on),
+                    text: "Quando a dúvida foi resolvida e a pessoa se despede, o agente responde com uma despedida curta e encerra a conversa, com o motivo no histórico e no lead. Também pode passar a conversa para a equipe por conta própria.",
+                  })}
                   <div className={classes.group}>Fluxos que o agente pode iniciar</div>
-                  <div className={classes.card}><FunctionsTab value={v.functions} onChange={(list) => set("functions", list)} /></div>
+                  {watching ? <div className={classes.card}><div className={classes.cardText}>Em “Só acompanha” o agente não inicia fluxos.</div></div> : <div className={classes.card}><FunctionsTab value={v.functions} onChange={(list) => set("functions", list)} /></div>}
                 </>
               )}
 

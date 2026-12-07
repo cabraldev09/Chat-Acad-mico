@@ -112,7 +112,7 @@ const waitOf = async (flow: ChatFlow, nodeId: string | null): Promise<number> =>
 
 const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: string | null): Promise<void> => {
   if (flow.agentId && !(await agentForTicketInstitution(ticket, flow.agentId))) {
-    noteAutomation(ticket.id, "o roteiro com IA não começou: o agente pertence a outra universidade da conversa");
+    noteAutomation(ticket.id, "o roteiro com IA não começou: o agente pertence a outra universidade da conversa ou está em \"Só acompanha\"");
     return;
   }
   const graph = parseGraph(flow.published);
