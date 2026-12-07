@@ -306,6 +306,8 @@ const messages = {
             profileOpening: "Abrindo o perfil...",
             profileFailed: "Não foi possível abrir o perfil agora. Confira a internet e tente de novo.",
             profileRetry: "Tentar de novo",
+            profileFailedAgain: "O perfil ainda não abriu. Pode ser a internet ou uma versão nova do sistema publicada agora: tente de novo ou recarregue a página.",
+            profileReload: "Recarregar a página",
             profileClose: "Fechar",
           },
           darkMode: "Modo escuro",
