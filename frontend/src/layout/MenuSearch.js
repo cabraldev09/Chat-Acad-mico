@@ -4,6 +4,7 @@ import { Dialog, IconButton, InputAdornment, TextField, makeStyles } from "@mate
 import { Search } from "lucide-react";
 
 import { searchMenu } from "./menuModel";
+import { OPEN_SEARCH_EVENT } from "./HelpButton";
 
 // A busca rápida de tela do menu novo (ESP-025, T01): Ctrl+K (ou Cmd+K) abre, digitar filtra, as setas escolhem, Enter abre e Esc fecha.
 // Só aparece o que o menu mostra para esta pessoa (a lista vem do mesmo modelo do menu). Esconder um item não troca o 403 da rota.
@@ -66,8 +67,11 @@ const MenuSearch = ({ items, collapsed }) => {
       e.preventDefault();
       setOpen(true);
     };
+    // the help button of the footer asks for it too
+    const onAsk = () => setOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener(OPEN_SEARCH_EVENT, onAsk);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener(OPEN_SEARCH_EVENT, onAsk); };
   }, []);
 
   // the chosen option stays in view
