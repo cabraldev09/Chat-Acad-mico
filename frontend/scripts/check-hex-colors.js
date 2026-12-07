@@ -1,52 +1,53 @@
 /* eslint-disable */
-// ESP-025: nenhuma cor solta (#hex) nova fora do tema. As cores moram em src/theme/palette.js e em src/styles/ui.css (variáveis); o resto
-// usa as variáveis. Como o sistema já tinha cores soltas, o que existe hoje fica numa linha de base (scripts/hex-baseline.json, uma
-// contagem por arquivo) e a conta só pode DESCER: arquivo que passa da contagem, ou arquivo novo com #hex, falha.
-//   node scripts/check-hex-colors.js            confere
-//   node scripts/check-hex-colors.js --update   regrava a linha de base (só depois de TIRAR cores; nunca para esconder cores novas)
+// ESP-025: nenhuma cor solta (#hex) NOVA fora do tema. As cores moram em src/theme/palette.js e em src/styles/ui.css (variáveis); o resto
+// usa as variáveis. O sistema já tinha cores soltas, então a conta é contra a base do PR: um arquivo falha quando tem MAIS #hex do que tinha
+// na base (o main), ou quando é um arquivo novo com #hex. Tirar cores sempre pode. Não há lista para manter e o main pode andar à vontade.
+//   node scripts/check-hex-colors.js [base]     base = ref do git (padrão: HEX_BASE ou origin/main)
+// No CI (PR): git fetch --depth=1 origin <base> e HEX_BASE=FETCH_HEAD.
 const fs = require("fs");
 const path = require("path");
+const { execFileSync } = require("child_process");
 
 const SRC = path.resolve(__dirname, "../src");
-const BASE = path.resolve(__dirname, "hex-baseline.json");
 // onde as cores PODEM morar, e o que não é tela (testes)
 const ALLOWED = [/^theme\//, /^styles\/ui\.css$/, /^__tests__\//];
 const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
+const count = (text) => (String(text).match(HEX) || []).length;
 
-const walk = (dir, out = []) => {
-  for (const name of fs.readdirSync(dir)) {
-    const full = path.join(dir, name);
-    if (fs.statSync(full).isDirectory()) walk(full, out);
-    else if (/\.(js|css)$/.test(name)) out.push(full);
-  }
-  return out;
-};
+const git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+const base = process.argv.slice(2).find((a) => !a.startsWith("-")) || process.env.HEX_BASE || "origin/main";
 
-const counts = {};
-for (const file of walk(SRC)) {
-  const rel = path.relative(SRC, file).split(path.sep).join("/");
-  if (ALLOWED.some((re) => re.test(rel))) continue;
-  const n = (fs.readFileSync(file, "utf8").match(HEX) || []).length;
-  if (n) counts[rel] = n;
-}
-
-if (process.argv.includes("--update")) {
-  const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));
-  fs.writeFileSync(BASE, `${JSON.stringify(sorted, null, 1)}\n`);
-  console.log(`Linha de base gravada: ${Object.keys(sorted).length} arquivos, ${Object.values(sorted).reduce((a, b) => a + b, 0)} cores soltas.`);
+let root;
+try {
+  root = git(["rev-parse", "--show-toplevel"], __dirname).trim();
+  git(["rev-parse", "--verify", `${base}^{commit}`], root);
+} catch (e) {
+  // sem a base não há como comparar: no CI isso é erro (nunca passar sem olhar); na máquina de quem escreve, só avisa
+  const msg = `Não achei a base "${base}" para comparar as cores (git fetch origin main).`;
+  if (process.env.CI) { console.error(msg); process.exit(1); }
+  console.warn(`${msg} Nada conferido.`);
   process.exit(0);
 }
 
-const base = JSON.parse(fs.readFileSync(BASE, "utf8"));
+const srcRel = path.relative(root, SRC).split(path.sep).join("/");
+// o que mudou em relação à base, mais o que ainda nem foi versionado
+const changed = [...new Set([
+  ...git(["diff", "--name-only", "--diff-filter=AM", base, "--", srcRel], root).split("\n"),
+  ...git(["ls-files", "--others", "--exclude-standard", "--", srcRel], root).split("\n"),
+])].filter((f) => /\.(js|css)$/.test(f));
 const bad = [];
-for (const [file, n] of Object.entries(counts)) {
-  const allowed = base[file] || 0;
-  if (n > allowed) bad.push(`${file}: ${n} cor(es) #hex (a linha de base permite ${allowed}). Use uma variável do tema (var(--...)) ou theme/palette.js.`);
+let added = 0;
+for (const file of changed) {
+  const rel = file.slice(srcRel.length + 1);
+  if (ALLOWED.some((re) => re.test(rel))) continue;
+  const now = fs.existsSync(path.join(root, file)) ? count(fs.readFileSync(path.join(root, file), "utf8")) : 0;
+  let before = 0;
+  try { before = count(git(["show", `${base}:${file}`], root)); } catch (e) { before = 0; }
+  if (now > before) { bad.push(`${rel}: ${now} cor(es) #hex (a base tinha ${before}). Use uma variável do tema (var(--...)) ou theme/palette.js.`); added += now - before; }
 }
 if (bad.length) {
   console.error(bad.join("\n"));
+  console.error(`${added} cor(es) solta(s) nova(s) em relação a ${base}.`);
   process.exit(1);
 }
-const total = Object.values(counts).reduce((a, b) => a + b, 0);
-const was = Object.values(base).reduce((a, b) => a + b, 0);
-console.log(`Cores soltas: ${total} (linha de base ${was}); nenhuma nova.${total < was ? " Dá para baixar a linha de base com --update." : ""}`);
+console.log(`Cores soltas: nenhuma nova em relação a ${base} (${changed.length} arquivo(s) de tela mudado(s) conferido(s)).`);

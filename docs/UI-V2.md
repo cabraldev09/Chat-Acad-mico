@@ -43,5 +43,5 @@ Sem emojis; ícones só do `phosphor-shim.js` e sem repetir os do menu; carregan
 perfis explícitos (403 no que não é permitido); textos em português.
 
 ## Cores soltas
-`node scripts/check-hex-colors.js` falha quando um arquivo passa da contagem de `#hex` da linha de base (`scripts/hex-baseline.json`) ou quando um arquivo novo traz `#hex`.
-As cores moram em `src/theme/palette.js` e `src/styles/ui.css`. A linha de base só desce.
+`node scripts/check-hex-colors.js` (no CI, só em PR) compara com o main: um arquivo falha quando tem **mais** `#hex` do que tinha na base, ou quando é um arquivo novo com `#hex`. Tirar cores sempre pode.
+As cores moram em `src/theme/palette.js` e `src/styles/ui.css`. Não há lista para manter, então o main pode andar e os PRs em curso não quebram por causa de cores que já estavam lá.
