@@ -1,7 +1,7 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, TextField, Tooltip, makeStyles } from "@material-ui/core";
-import { CalendarClock, CalendarDays, ClipboardPaste, Copy, ImageDown, LayoutGrid, Pencil, Plus, Settings2, Table2, Trash2 } from "lucide-react";
+import { CalendarClock, CalendarDays, ClipboardPaste, Copy, ImageDown, LayoutGrid, Pencil, Plus, Settings2, Table2, Target, Trash2 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -15,7 +15,7 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
 import { brDecimal, copyPng, downloadPng, renderPng } from "../../utils/shareImage";
 import api from "../../services/api";
-import { ErrorState, SkeletonCards } from "../../components/ui";
+import { EmptyState, ErrorState, SkeletonCards } from "../../components/ui";
 import toastError from "../../errors/toastError";
 import { appTz } from "../../utils/appTime";
 import { useCompany } from "../../context/Company/CompanyContext";
@@ -85,13 +85,13 @@ const useStyles = makeStyles((theme) => ({
   body: { flex: 1, overflowY: "auto", overflowX: "hidden", ...theme.scrollbarStyles, paddingBottom: theme.spacing(3) },
   periods: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: theme.spacing(1.5) },
   chipBtn: { border: theme.border.divider, background: "transparent", color: "inherit", borderRadius: 999, padding: "6px 14px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, "&:hover": { background: theme.palette.action.hover } },
-  chipOn: { background: theme.palette.primary.main, color: "#fff", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
+  chipOn: { background: theme.palette.primary.main, color: "white", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
   // always on screen while the list scrolls: what is being looked at (the semester or a month) is never out of sight
   months: { display: "flex", gap: 6, flexWrap: "wrap", marginBottom: theme.spacing(2), position: "sticky", top: 0, zIndex: 3, padding: "8px 0", background: theme.palette.background.default },
   viewing: { display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, padding: "4px 6px 4px 12px", borderRadius: 999, background: "color-mix(in srgb, var(--c-brand) 10%, transparent)", color: "var(--c-brand)" },
   stripOn: { "& $stripBar": { boxShadow: "0 0 0 2px var(--c-brand)" }, color: "var(--c-brand)", fontWeight: 700 },
   monthBtn: { border: theme.border.divider, background: theme.palette.cards.background, color: "inherit", borderRadius: 12, padding: "6px 12px 7px", cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, textAlign: "left", minWidth: 76, "&:hover": { background: theme.palette.action.hover } },
-  monthOn: { background: theme.palette.primary.main, color: "#fff", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
+  monthOn: { background: theme.palette.primary.main, color: "white", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
   monthCount: { display: "block", fontSize: 11.5, fontWeight: 600, opacity: 0.75, marginTop: 1, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   monthBar: { height: 4, borderRadius: 4, marginTop: 6, background: "rgba(127,140,160,.3)", overflow: "hidden" },
   hero: {
@@ -109,7 +109,7 @@ const useStyles = makeStyles((theme) => ({
   toolbar: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: theme.spacing(1.5) },
   seg: { display: "inline-flex", border: theme.border.divider, borderRadius: 10, overflow: "hidden" },
   segBtn: { border: 0, background: "transparent", color: "inherit", padding: "6px 12px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" },
-  segOn: { background: theme.palette.primary.main, color: "#fff" },
+  segOn: { background: theme.palette.primary.main, color: "white" },
   grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", gap: theme.spacing(1.5) },
   card: { background: "var(--card-bg, var(--surface))", border: "1px solid var(--card-line, var(--line))", borderRadius: 14, position: "relative", overflow: "hidden", boxShadow: "var(--card-shadow)", transition: "border-color .15s ease", "&:hover": { borderColor: "var(--c-brand)" } },
   // the name of the polo on a navy band: the head of the card, read first
@@ -132,7 +132,6 @@ const useStyles = makeStyles((theme) => ({
   tableWrap: { overflowX: "auto", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: "var(--radius-card)" },
   table: { borderCollapse: "collapse", width: "100%", minWidth: 860, fontSize: 13.5, fontVariantNumeric: "tabular-nums", "& th": { background: "var(--surface-2)", color: "var(--text-2)", fontSize: 12.5, fontWeight: 600, padding: "10px 12px", textAlign: "center", whiteSpace: "nowrap", borderBottom: "1px solid var(--line)" }, "& td": { padding: "9px 12px", textAlign: "center", borderBottom: theme.border.divider }, "& td:nth-child(2), & th:nth-child(2)": { textAlign: "left" }, "& tfoot td": { fontWeight: 700, background: theme.palette.action.hover } },
   hint: { fontSize: 12.5, color: theme.palette.text.secondary },
-  empty: { textAlign: "center", color: theme.palette.text.secondary, padding: theme.spacing(6, 2) },
   editRow: { display: "grid", gridTemplateColumns: "minmax(160px,1.6fr) 92px 92px 92px 36px", gap: 8, alignItems: "center", padding: "6px 0", borderBottom: theme.border.divider, [theme.breakpoints.down("xs")]: { gridTemplateColumns: "1fr 1fr 1fr 36px" } },
   monthRow: { display: "grid", gridTemplateColumns: "minmax(70px, 110px) minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "4px 0" },
   sheet: { width: "100%", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12.5, whiteSpace: "pre", overflowX: "auto" },
@@ -341,7 +340,7 @@ const PoloDialog = ({ open, onClose, row, data, onSaved }) => {
             <NumberField variant="outlined" size="small" value={f.adjust[i]} onChange={(v) => setF({ ...f, adjust: f.adjust.map((x, k) => (k === i ? v : x)) })} />
           </div>
         ))}
-        <div className={classes.hint} style={{ marginTop: 8, color: f.target !== null && sum !== f.target ? "#b45309" : undefined }}>
+        <div className={classes.hint} style={{ marginTop: 8, color: f.target !== null && sum !== f.target ? "var(--c-warn)" : undefined }}>
           Soma dos meses: {sum}{f.target !== null ? ` de ${f.target} do semestre${sum === f.target ? "" : sum > f.target ? ` (${sum - f.target} a mais)` : ` (faltam ${f.target - sum})`}` : ""}.
         </div>
       </DialogContent>
@@ -454,7 +453,7 @@ const ImportDialog = ({ open, onClose, goal, onSaved }) => {
           <div style={{ marginTop: 12 }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>O que vai acontecer: {preview.updated} polos atualizados, {preview.created} novos{preview.errors ? `, ${preview.errors} linhas com problema` : ""}.</div>
             {preview.rows.map((r) => (
-              <div key={r.line} className={classes.hint} style={{ color: r.status === "error" ? "#b91c1c" : undefined }}>
+              <div key={r.line} className={classes.hint} style={{ color: r.status === "error" ? "var(--c-lost)" : undefined }}>
                 {r.status === "new" ? "Novo" : r.status === "update" ? "Atualiza" : "Erro"} · {r.name || "linha sem nome"}{r.status !== "error" ? ` · meta ${r.target} · realizado ${r.done} · cancelados ${r.canceled}` : " · confira o nome e a meta"}
               </div>
             ))}
@@ -590,9 +589,9 @@ const PoloGoals = () => {
       <div className={classes.body}>
         <GoalsTabs current="polo" />
         {!goal && (
-          <div className={classes.empty}>
-            Ainda não há um período de metas por polo.{manager ? " Crie o semestre, defina o início e o fim, e carregue a planilha dos polos." : " As metas aparecem aqui quando a administração cadastrar."}
-          </div>
+          <EmptyState icon={<Target size={20} />} title="Ainda não há um período de metas por polo."
+            text={manager ? "Crie o semestre, defina o início e o fim, e carregue a planilha dos polos." : "As metas aparecem aqui quando a administração cadastrar."}
+            action={manager ? <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setDialog("period-new")}>Novo semestre</Button> : null} />
         )}
 
         {goal && (
@@ -666,7 +665,11 @@ const PoloGoals = () => {
               <Button size="small" variant="outlined" startIcon={<Copy size={15} />} onClick={copyImage} disabled={busy}>Copiar imagem</Button>
             </div>
 
-            {shown.rows.length === 0 && <div className={classes.empty}>Nenhum polo com meta neste período.{manager ? " Use “Carregar planilha” ou “Editar metas”." : ""}</div>}
+            {shown.rows.length === 0 && (
+              <EmptyState title="Nenhum polo com meta neste período."
+                text={manager ? "Carregue a planilha dos polos ou defina as metas à mão." : undefined}
+                action={manager ? <Button variant="contained" color="primary" startIcon={<ClipboardPaste size={16} />} onClick={() => setDialog("import")}>Carregar planilha</Button> : null} />
+            )}
 
             {view === "cards" && shown.rows.length > 0 && (
               <div className={classes.grid}>
@@ -691,7 +694,7 @@ const PoloGoals = () => {
                       <div className={classes.nums}>
                         <div><div className={classes.numLabel}>Feitas</div><div className={classes.numVal}>{r.p.done}</div></div>
                         <div><div className={classes.numLabel}>{month ? `Meta de ${monthShort(month)}` : "Meta"}</div><div className={classes.numVal}>{r.p.target === null ? "—" : r.p.target}</div></div>
-                        <div><div className={classes.numLabel}>{r.p.missing !== null && r.p.missing < 0 ? "Acima" : "Faltam"}</div><div className={classes.numVal} style={{ color: r.p.missing !== null && r.p.missing <= 0 ? "#15803d" : undefined }}>{r.p.missing === null ? "—" : Math.abs(r.p.missing)}</div></div>
+                        <div><div className={classes.numLabel}>{r.p.missing !== null && r.p.missing < 0 ? "Acima" : "Faltam"}</div><div className={classes.numVal} style={{ color: r.p.missing !== null && r.p.missing <= 0 ? "var(--c-won)" : undefined }}>{r.p.missing === null ? "—" : Math.abs(r.p.missing)}</div></div>
                       </div>
                       {r.target !== null && (
                         <div className={classes.strip} aria-label="Meta e feitas por mês">
@@ -735,7 +738,7 @@ const PoloGoals = () => {
                   <tbody>
                     {shown.rows.map((r) => (
                       <tr key={r.poloId}>
-                        <td>{r.code || "—"}</td><td style={{ fontWeight: 600 }}>{r.name}</td><td>{r.p.target === null ? "—" : r.p.target}</td><td>{r.p.done}</td><td style={{ color: r.p.missing !== null && r.p.missing <= 0 ? "#15803d" : undefined, fontWeight: r.p.missing !== null && r.p.missing < 0 ? 600 : undefined }} title={r.p.missing !== null && r.p.missing < 0 ? "Acima da meta" : undefined}>{r.p.missing === null ? "—" : r.p.missing}</td>
+                        <td>{r.code || "—"}</td><td style={{ fontWeight: 600 }}>{r.name}</td><td>{r.p.target === null ? "—" : r.p.target}</td><td>{r.p.done}</td><td style={{ color: r.p.missing !== null && r.p.missing <= 0 ? "var(--c-won)" : undefined, fontWeight: r.p.missing !== null && r.p.missing < 0 ? 600 : undefined }} title={r.p.missing !== null && r.p.missing < 0 ? "Acima da meta" : undefined}>{r.p.missing === null ? "—" : r.p.missing}</td>
                         <td style={{ background: TONE[r.p.status].soft, fontWeight: 700, color: TONE[r.p.status].bg }}>{pctLabel(r.p.pct)}</td>
                         <td>{signedPerDay(r.p.missing, totals.daysLeft, r.p.perDay)}</td>
                         {!month && <><td>{r.inCourse}</td><td>{r.canceled}</td><td>{brDecimal(r.canceledPct)}%</td></>}
@@ -744,7 +747,7 @@ const PoloGoals = () => {
                   </tbody>
                   <tfoot>
                     <tr>
-                      <td /><td style={{ textAlign: "left" }}>TOTAL</td><td>{totals.target}</td><td>{totals.done}</td><td style={{ color: totals.missing <= 0 ? "#15803d" : undefined }}>{totals.missing}</td><td>{pctLabel(totals.pct)}</td><td>{signedPerDay(totals.missing, totals.daysLeft, totals.perDay)}</td>
+                      <td /><td style={{ textAlign: "left" }}>TOTAL</td><td>{totals.target}</td><td>{totals.done}</td><td style={{ color: totals.missing <= 0 ? "var(--c-won)" : undefined }}>{totals.missing}</td><td>{pctLabel(totals.pct)}</td><td>{signedPerDay(totals.missing, totals.daysLeft, totals.perDay)}</td>
                       {!month && <><td>{totals.inCourse}</td><td>{totals.canceled}</td><td>{brDecimal(totals.canceledPct)}%</td></>}
                     </tr>
                   </tfoot>

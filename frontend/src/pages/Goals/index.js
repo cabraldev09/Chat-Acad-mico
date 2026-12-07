@@ -3,7 +3,7 @@ import { Prompt } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Autocomplete } from "@material-ui/lab";
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, TextField, Tooltip, Typography, makeStyles } from "@material-ui/core";
-import { CalendarDays, Copy, Download, ImageDown, Plus, Repeat2, Save, Trash2 } from "lucide-react";
+import { CalendarDays, Copy, Download, ImageDown, Plus, Repeat2, Save, Target, Trash2 } from "lucide-react";
 
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
@@ -15,7 +15,7 @@ import ShareFrame from "../../components/ShareFrame";
 import BrandLogo from "../../components/BrandLogo";
 import { copyPng, downloadPng, renderPng } from "../../utils/shareImage";
 import api from "../../services/api";
-import { ErrorState, SkeletonCards } from "../../components/ui";
+import { EmptyState, ErrorState, SkeletonCards } from "../../components/ui";
 import toastError from "../../errors/toastError";
 import { fetchAllUsers } from "../Affiliates/shared";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -39,21 +39,20 @@ const useStyles = makeStyles((theme) => ({
   body: { flex: 1, overflowY: "auto", overflowX: "hidden", ...theme.scrollbarStyles, paddingBottom: theme.spacing(3) },
   tabs: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: theme.spacing(2) },
   tab: { border: theme.border.divider, background: "transparent", color: "inherit", borderRadius: 999, padding: "6px 14px", cursor: "pointer", fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, "&:hover": { background: theme.palette.action.hover } },
-  tabOn: { background: theme.palette.primary.main, color: "#fff", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
+  tabOn: { background: theme.palette.primary.main, color: "white", borderColor: theme.palette.primary.main, "&:hover": { background: theme.palette.primary.main } },
   layout: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 380px", gap: theme.spacing(2), alignItems: "start", [theme.breakpoints.down("md")]: { gridTemplateColumns: "1fr" } },
   card: { background: theme.palette.cards.background, border: theme.border.divider, borderRadius: 14, padding: theme.spacing(2), marginBottom: theme.spacing(2) },
   head: { display: "flex", gap: theme.spacing(1.5), flexWrap: "wrap", alignItems: "center", marginBottom: theme.spacing(1.5) },
   hint: { fontSize: 12.5, color: theme.palette.text.secondary },
   bar: { height: 8, borderRadius: 999, background: theme.palette.action.selected, overflow: "hidden", position: "relative", minWidth: 80 },
-  fill: { height: "100%", borderRadius: 999, background: "#0693E3", transition: "width .6s cubic-bezier(.2,.8,.2,1)" },
+  fill: { height: "100%", borderRadius: 999, background: "var(--c-leads)", transition: "width .6s cubic-bezier(.2,.8,.2,1)" },
   row: { display: "grid", gridTemplateColumns: "minmax(150px, 1.4fr) minmax(130px, 1.2fr) 74px 74px minmax(110px, 1fr) 34px", gap: 8, alignItems: "center", padding: "8px 0", borderBottom: theme.border.divider, [theme.breakpoints.down("sm")]: { gridTemplateColumns: "1fr 1fr", rowGap: 10 } },
   rowHead: { fontSize: 12, fontWeight: 600, color: theme.palette.text.secondary, [theme.breakpoints.down("sm")]: { display: "none" } },
   done: { fontVariantNumeric: "tabular-nums", fontWeight: 700 },
-  pre: { whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 14, lineHeight: 1.55, background: theme.palette.type === "dark" ? "#005c4b" : "#d9fdd3", color: theme.palette.type === "dark" ? "#e9edef" : "#111b21", padding: theme.spacing(1.5, 2), borderRadius: 12, margin: theme.spacing(1, 0) },
+  pre: { whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 14, lineHeight: 1.55, background: "var(--wa-bubble-bg)", color: "var(--wa-bubble-text)", padding: theme.spacing(1.5, 2), borderRadius: 12, margin: theme.spacing(1, 0) },
   seg: { display: "inline-flex", border: theme.border.divider, borderRadius: 10, overflow: "hidden", marginBottom: 6 },
   segBtn: { border: 0, background: "transparent", color: "inherit", padding: "5px 12px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" },
-  segOn: { background: theme.palette.primary.main, color: "#fff" },
-  empty: { textAlign: "center", color: theme.palette.text.secondary, padding: theme.spacing(6, 2) },
+  segOn: { background: theme.palette.primary.main, color: "white" },
 }));
 
 const Goals = () => {
@@ -160,6 +159,8 @@ const Goals = () => {
   });
 
   const userOptions = users.map((u) => ({ id: u.id, name: u.name }));
+  // a new period starts on the 26th of the last month and ends on the 26th of this one
+  const openNew = () => { const t = new Date(); const y = t.getFullYear(); const m = t.getMonth(); setPeriod({ startsOn: `${m === 0 ? y - 1 : y}-${String(m === 0 ? 12 : m).padStart(2, "0")}-26`, endsOn: `${y}-${String(m + 1).padStart(2, "0")}-26` }); setNewOpen(true); };
 
   return (
     <MainContainer>
@@ -167,7 +168,7 @@ const Goals = () => {
       <MainHeader>
         <Title>Metas da equipe</Title>
         <MainHeaderButtonsWrapper>
-          {manager && <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => { const t = new Date(); const y = t.getFullYear(); const m = t.getMonth(); setPeriod({ startsOn: `${m === 0 ? y - 1 : y}-${String(m === 0 ? 12 : m).padStart(2, "0")}-26`, endsOn: `${y}-${String(m + 1).padStart(2, "0")}-26` }); setNewOpen(true); }}>Nova meta</Button>}
+          {manager && <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={openNew}>Nova meta</Button>}
         </MainHeaderButtonsWrapper>
       </MainHeader>
 
@@ -185,7 +186,9 @@ const Goals = () => {
         )}
 
         {goals && goals.length === 0 && (
-          <div className={classes.empty}>{manager ? "Nenhum período de metas ainda. Use “Nova meta” para criar o primeiro, por exemplo de 26/09 a 26/10." : "Ainda não há metas de consultores cadastradas. Elas aparecem aqui quando a gestão cadastrar."}</div>
+          <EmptyState icon={<Target size={20} />} title="Nenhum período de metas ainda."
+            text={manager ? "Crie o primeiro período, por exemplo de 26/09 a 26/10." : "As metas dos consultores aparecem aqui quando a gestão cadastrar."}
+            action={manager ? <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={openNew}>Nova meta</Button> : null} />
         )}
 
         {view && !manager && (
@@ -202,12 +205,12 @@ const Goals = () => {
             </div>
             {view.members.length === 0 && <div className={classes.hint}>Nenhum consultor neste período.</div>}
             {view.members.map((m, i) => (
-              <div key={m.id || `r${i}`} style={{ padding: "10px 0", borderTop: "1px solid rgba(11,66,121,.1)" }}>
+              <div key={m.id || `r${i}`} style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline" }}>
                   <b style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.label || "Sem nome"}</b>
                   <b style={{ fontVariantNumeric: "tabular-nums", flex: "none" }}>{m.done}{m.target ? ` / ${m.target}` : ""}</b>
                 </div>
-                <div className={classes.bar} style={{ marginTop: 6 }}><div className={classes.fill} style={{ width: `${m.pct || 0}%`, background: m.reached ? "#16a34a" : "#0693E3" }} /></div>
+                <div className={classes.bar} style={{ marginTop: 6 }}><div className={classes.fill} style={{ width: `${m.pct || 0}%`, background: m.reached ? "var(--c-won)" : "var(--c-leads)" }} /></div>
                 <div className={classes.hint} style={{ marginTop: 4 }}>{m.reached ? "Meta batida" : m.target ? `Faltam ${m.missing}${m.pace ? ` (${String(m.pace).replace(".", ",")} por dia)` : ""}` : "Sem meta definida"}</div>
               </div>
             ))}
@@ -253,7 +256,7 @@ const Goals = () => {
                     <NumberField size="small" variant="outlined" value={m.manual} onChange={(v) => setMember(i, { manual: v })} />
                     <div>
                       <div className={classes.done}>{m.done}{m.target ? ` / ${m.target}` : ""} {m.reached ? "✅" : ""}</div>
-                      <div className={classes.bar}><div className={classes.fill} style={{ width: `${m.pct || 0}%`, background: m.reached ? "#16a34a" : "#0693E3" }} /></div>
+                      <div className={classes.bar}><div className={classes.fill} style={{ width: `${m.pct || 0}%`, background: m.reached ? "var(--c-won)" : "var(--c-leads)" }} /></div>
                       <div className={classes.hint}>{m.auto ? `${m.auto} do CRM` : "sem matrícula no CRM"}{m.missing ? ` · falta ${m.missing}${m.pace ? ` (${String(m.pace).replace(".", ",")}/dia)` : ""}` : ""}</div>
                     </div>
                     <IconButton size="small" aria-label="Remover linha" onClick={() => change((d) => { d.members.splice(i, 1); })}><Trash2 size={16} /></IconButton>

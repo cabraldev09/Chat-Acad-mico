@@ -26,6 +26,8 @@
   --c-blue: #2563eb;
   --c-orange: #ea580c;
   --c-gold: #ca8a04;
+  --wa-bubble-bg: #d9fdd3;
+  --wa-bubble-text: #111b21;
   --track: rgba(15, 23, 42, 0.06);
   --grid: rgba(100, 116, 139, 0.16);
   /* the light blue of the logo: the highlight of the side menu and of the focused things */
@@ -66,6 +68,8 @@
   --c-blue: #60a5fa;
   --c-orange: #fb923c;
   --c-gold: #facc15;
+  --wa-bubble-bg: #005c4b;
+  --wa-bubble-text: #e9edef;
   --track: rgba(255, 255, 255, 0.08);
   --grid: rgba(255, 255, 255, 0.08);
   --accent: #6db3ea;
