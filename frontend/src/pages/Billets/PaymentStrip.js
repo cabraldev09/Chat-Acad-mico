@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Clock, HelpCircle, Send, UserCircle2 } fro
 
 import { Skeleton } from "../../components/ui";
 import { ProgressBar, toneStyle } from "./BilletParts";
-import { pct } from "./billetStatus";
+import { NO_PAYMENT_TEXT, pct } from "./billetStatus";
 import { brl } from "./format";
 
 // A faixa de indicadores do polo escolhido: alunos, enviados, pagos, pendentes, vencidos e sem confirmação, com a barra de pagos.
@@ -33,13 +33,27 @@ const TILES = [
   ["waiting", "Aguardando boleto", HelpCircle, "muted", "sem boleto conferido"],
 ];
 
-const PaymentStrip = ({ title, totals, allPolos }) => {
+const PaymentStrip = ({ title, totals, allPolos, paymentReady = true }) => {
   const classes = useStyles();
   if (!totals) {
     return (
       <div className={classes.wrap} data-testid="payment-strip-loading" aria-busy="true">
         <div className={classes.grid}>{TILES.map(([k]) => <Skeleton key={k} height={78} style={{ borderRadius: 14 }} />)}</div>
         <Skeleton height={64} style={{ borderRadius: 14 }} />
+      </div>
+    );
+  }
+  // sem a situação de pagamento do servidor: só o que é verdade (os alunos) e a frase de que ela chega na próxima atualização
+  if (!paymentReady) {
+    return (
+      <div className={classes.wrap} data-testid="payment-strip">
+        <div className={classes.grid} role="list" aria-label={`Indicadores de ${title}`}>
+          <div role="listitem" className={`ui-card ${classes.tile}`}>
+            <div className={classes.top}><span>Alunos</span><span className={classes.icon} style={toneStyle("muted")}><UserCircle2 size={15} aria-hidden="true" /></span></div>
+            <div className={classes.n} data-testid="ind-students">{totals.students}</div>
+          </div>
+        </div>
+        <div className={`ui-card ${classes.prog}`} role="status"><div className={classes.hint}>{NO_PAYMENT_TEXT}</div></div>
       </div>
     );
   }

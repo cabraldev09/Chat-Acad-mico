@@ -172,7 +172,7 @@ describe("segurança do boleto na conversa (C-01, C-04, R-01 a R-03)", () => {
   });
   it("o PDF da conversa abre só pela rota autenticada, com acesso à conversa; tutor, consultor, acadêmico e relacionamento recebem 403 (critério 75, atualizado pela ESP-024 D.2 e S-4)", () => {
     const routes = read("src/routes/messageRoutes.ts");
-    expect(routes).toMatch(/messageRoutes\.get\("\/messages\/:messageId\/billet-pdf", isAuth, canReadMessage, messagePdf\)/);
+    expect(routes).toMatch(/messageRoutes\.get\("\/messages\/:messageId\/billet-pdf", isAuth, accessLogger\("messages\/billet-pdf"\), canReadMessage, messagePdf\)/);
     const ctl = read("src/controllers/BilletController.ts");
     const fn = ctl.slice(ctl.indexOf("export const messagePdf"));
     // only the administrator and the coordination (of the polo) open it: every other role, the tutor included, is refused
