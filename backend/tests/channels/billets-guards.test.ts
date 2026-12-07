@@ -42,9 +42,14 @@ describe("D.2: o consultor não recebe boleto do SIAA", () => {
     // the coordination reads only the slips of its polos (B-4)
     expect(fn).toMatch(/roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\)/);
   });
-  it("a API v1 não tem rota de boleto", () => {
-    const hits = walk(path.join(ROOT, "src/routes")).filter(f => /ApiV1|apiV1|api-v1/i.test(f)).filter(f => /billet/i.test(read(path.relative(ROOT, f))));
-    expect(hits).toEqual([]);
+  it("a API v1 não tem rota de boleto (só o aviso da coleta, que não lê nem entrega boleto)", () => {
+    // the only billet path of API v1 is the event of the collection agent (ESP-024 S-8: token with the "billets:collect" scope and one
+    // polo, body only {"event"}); no route of API v1 reads, lists or sends a slip, a PDF or a student
+    const ALLOWED = new Set(["post /billets/collect/windows/:id/events"]);
+    const routes = walk(path.join(ROOT, "src/routes")).filter(f => /ApiV1|apiV1|api-v1/i.test(f)).flatMap(f =>
+      [...read(path.relative(ROOT, f)).matchAll(/\.(get|post|put|patch|delete)\(\s*["'`]([^"'`]+)["'`]/g)].map(m => `${m[1]} ${m[2]}`));
+    expect(routes.filter(r => /billet|boleto/i.test(r) && !ALLOWED.has(r))).toEqual([]);
+    expect(routes).toContain("post /billets/collect/windows/:id/events");
   });
 });
 
