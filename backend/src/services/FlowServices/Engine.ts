@@ -1,4 +1,5 @@
 import { isEmail } from "../../helpers/Email";
+import { cleanLinkButtons } from "../../helpers/LinkButtons";
 import { FlowNode, Graph, handleOf, nextNodeId } from "./Graph";
 import { cleanStage } from "./StageSpec";
 import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } from "./StepLock";
@@ -9,7 +10,8 @@ import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } f
 
 export interface Effects {
   // the text is what the history shows; `choices` lets channels with buttons send them natively
-  say(text: string, choices?: { question: string; options: Array<{ id: string; label: string }> }): Promise<void>;
+  // `links`: up to 3 buttons that open a page (Instagram and Messenger show them as a card; other channels get the links in the text)
+  say(text: string, choices?: { question: string; options: Array<{ id: string; label: string }> }, links?: Array<{ label: string; url: string }>): Promise<void>;
   // what the AI wrote: sent as short bubbles, one after the other, like a person
   sayBlocks?(text: string, max?: number): Promise<void>;
   // the value a condition looks at ("lead.course", "tag", "hours", "channel", "message"...)
@@ -426,6 +428,17 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         await fx.say(render(d.text, state.vars, who));
         current = go();
         break;
+      case "links": {
+        // the variables of the person may go in the text and in the address; a button whose address became invalid is left out
+        const buttons = (Array.isArray(d.buttons) ? d.buttons : [])
+          .map((b: any) => cleanLinkButtons([{ label: render(String(b?.label || ""), state.vars, who), url: render(String(b?.url || ""), state.vars, who) }]))
+          .filter((b: any) => b && b.length)
+          .map((b: any) => b[0]);
+        // eslint-disable-next-line no-await-in-loop
+        await fx.say(render(d.text, state.vars, who), undefined, buttons);
+        current = go();
+        break;
+      }
       case "buttons": {
         state.nodeId = node.id;
         state.tries = 0;

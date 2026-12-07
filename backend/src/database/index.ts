@@ -1,6 +1,9 @@
 import WebhookDelivery from "../models/WebhookDelivery";
 import MetaConversionEvent from "../models/MetaConversionEvent";
 import LeadMagnetSubmission from "../models/LeadMagnetSubmission";
+import PoloPage from "../models/PoloPage";
+import PoloPageLink from "../models/PoloPageLink";
+import PoloPageSubmission from "../models/PoloPageSubmission";
 import { transactionContext } from "../helpers/TransactionContext";
 import { Sequelize } from "sequelize-typescript";
 import User from "../models/User";
@@ -127,6 +130,7 @@ const sequelize = new Sequelize({ ...baseConfig, ...apiConnection });
 import OutboundDelivery from "../models/OutboundDelivery";
 import MetaWebhookEvent from "../models/MetaWebhookEvent";
 import InstagramCommentAction from "../models/InstagramCommentAction";
+import InstagramComment from "../models/InstagramComment";
 import Notification from "../models/Notification";
 import OpenbotInsight from "../models/OpenbotInsight";
 import PoloInstitution from "../models/PoloInstitution";
@@ -142,10 +146,13 @@ import DataPurgeRun from "../models/DataPurgeRun";
 import SocialPost from "../models/SocialPost";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
+  PoloPage,
+  PoloPageLink,
+  PoloPageSubmission,
   DemoRequest,
   SiteStat,
   User,

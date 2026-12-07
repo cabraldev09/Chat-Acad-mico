@@ -16,7 +16,7 @@ import { canAccessContact } from "../middleware/canAccessContact";
 import { cached } from "../middleware/refCache";
 import { crmReport } from "../controllers/ReportController";
 import * as Preferences from "../controllers/PreferencesController";
-import canManageWhatsapp, { connectionInScope } from "../middleware/canManageWhatsapp";
+import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
@@ -26,7 +26,7 @@ import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
-import { canAccessLead, canClaimLead, canReadLead, canAccessOnboarding, canAccessProposal, canAccessPayment, loadCrmPolos } from "../middleware/scope";
+import { canAccessLead, canClaimLead, canEnrollLead, canReadLead, canAccessOnboarding, canAccessProposal, canAccessPayment, loadCrmPolos } from "../middleware/scope";
 import * as EnrollmentForm from "../controllers/EnrollmentFormController";
 import * as TutoringIssue from "../controllers/TutoringIssueController";
 import uploadConfig from "../config/upload";
@@ -198,6 +198,7 @@ r.delete("/api-tokens/:id", isAuth, isSystemAdmin, ApiToken.remove);
 
 // AI agents
 r.get("/ai-agents", isAuth, isManager, Ai.index);
+r.get("/ai-agents/providers", isAuth, isManager, Ai.providers);
 r.post("/ai-agents", isAuth, isManager, Ai.store);
 r.put("/ai-agents/:id", isAuth, isManager, Ai.update);
 r.delete("/ai-agents/:id", isAuth, isManager, Ai.remove);
@@ -362,6 +363,15 @@ r.put("/channels/instagram/app", isAuth, isSystemAdmin, ChannelOAuth.putApp);
 r.get("/channels/:whatsappId/info", isAuth, isManager, connectionInScope, Channel.info);
 r.get("/channels/:whatsappId/instagram/health", isAuth, isManager, connectionInScope, Channel.instagramHealth);
 r.get("/channels/:whatsappId/instagram/media", isAuth, isManager, connectionInScope, Channel.instagramMedia);
+// the moderation of the comments of an Instagram connection (hide the ones with phone, CPF, e-mail or a word of the list): the management
+r.get("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.instagramModeration);
+r.put("/channels/:whatsappId/instagram/moderation", isAuth, isManager, connectionInScope, Channel.saveInstagramModeration);
+// "Comentários": the latest comments of an Instagram connection, answered in public or in private (one private reply per comment, 7 days),
+// by whoever uses that connection (middleware/canManageWhatsapp.canUseInstagramConnection); showing or hiding a comment is the management's
+r.get("/instagram/comment-connections", isAuth, Channel.instagramCommentConnections);
+r.get("/channels/:whatsappId/instagram/comments", isAuth, canUseInstagramConnection, Channel.instagramComments);
+r.post("/channels/:whatsappId/instagram/comments/:commentId/reply", isAuth, canUseInstagramConnection, Channel.replyInstagramComment);
+r.post("/channels/:whatsappId/instagram/comments/:commentId/visibility", isAuth, isManager, connectionInScope, Channel.instagramCommentVisibility);
 r.get("/channels/:whatsappId/safety", isAuth, canManageWhatsapp, Channel.safety);
 r.get("/channels/:whatsappId/groups", isAuth, canManageWhatsapp, Channel.groups);
 
@@ -612,7 +622,7 @@ r.put("/leads/:id/onboarding/checklist", isAuth, canAccessOnboarding, Lead.onboa
 // the print of the enrollment: read (the RGM fills the field) before confirming, and seen later
 r.post("/leads/:id/enrollment-proof", isAuth, canAccessLead, materialUpload.single("file"), Enrollment.uploadProof);
 r.get("/leads/:id/enrollment-proof/:proofId/file", isAuth, canAccessLead, Enrollment.proofFile);
-r.post("/leads/:id/enroll", isAuth, canAccessLead, Lead.enroll);
+r.post("/leads/:id/enroll", isAuth, canEnrollLead, Lead.enroll);
 r.get("/leads/:id/enrollments", isAuth, canAccessLead, Lead.enrollments);
 r.post("/leads/:id/onboarding", isAuth, canAccessOnboarding, Lead.onboarding);
 r.put("/leads/:id/onboarding", isAuth, canAccessOnboarding, Lead.editOnboarding);

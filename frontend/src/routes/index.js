@@ -71,6 +71,7 @@ const CrmDuplicates = lazy(() => import("../pages/CRM/Duplicates"));
 const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
 const Billets = lazy(() => import("../pages/Billets"));
+const InstagramComments = lazy(() => import("../pages/InstagramComments"));
 const Goals = lazy(() => import("../pages/Goals"));
 const PoloGoals = lazy(() => import("../pages/PoloGoals"));
 const Retention = lazy(() => import("../pages/Retention"));
@@ -98,6 +99,9 @@ const inPage = (Page) => (props) => (
 const PortalLoginPage = inPage(PortalLogin);
 const CoursePageRoute = inPage(CoursePage);
 const AproveitamentoRoute = inPage(Aproveitamento);
+// the capture page and the links page of a polo (no login)
+const PoloCaptureRoute = inPage(lazy(() => import("../pages/PoloPages/Capture")));
+const PoloLinksRoute = inPage(lazy(() => import("../pages/PoloPages/Links")));
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
 import { isSiteHost } from "../pages/Site/config";
 const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
@@ -158,6 +162,8 @@ const Routes = () => {
             <Route exact path="/afiliado/:token" component={AffiliatePortalPage} publicPage />
             <Route exact path="/curso/:slug" component={CoursePageRoute} publicPage />
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
+            <Route exact path="/p/:slug" component={PoloCaptureRoute} publicPage />
+            <Route exact path="/l/:slug" component={PoloLinksRoute} publicPage />
             {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
             <Route exact path="/site" component={SiteLanding} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
@@ -184,6 +190,7 @@ const Routes = () => {
                 <Route exact path="/polos" component={ToPolos} isPrivate managerOnly />
                 {/* the area answers 404 when off and 403 to who does not read it (the approver may not be a manager) */}
                 <Route exact path="/boletos" component={Billets} isPrivate />
+                <Route exact path="/instagram/comentarios" component={InstagramComments} isPrivate />
                 <Route exact path="/ambientacao" component={Onboarding} isPrivate />
                 <Route exact path="/meus-alunos" component={Tutoria} isPrivate academicOnly />
                 <Route exact path="/quickAnswers" component={QuickAnswers} isPrivate />

@@ -40,9 +40,9 @@ function isolated(relative, mocks) {
   instance._compile(fs.readFileSync(filename, 'utf8'), filename);
   return instance.exports;
 }
-function harness(provider = 'openai') {
+function harness(provider = 'openai', model = 'test-model') {
   const calls = [], sent = [], handoffs = [], usages = [];
-  const agent = { id: 1, name: 'Matrículas', provider, model: 'test-model', apiKey: 'test-key', persona: { rules: 'Nunca solicitar CPF.', forbidden: 'Não prometer desconto.' }, maxHistory: 12, dailyTokenCap: 10000, handoffAfterTurns: 14 };
+  const agent = { id: 1, name: 'Matrículas', provider, model, apiKey: 'test-key', persona: { rules: 'Nunca solicitar CPF.', forbidden: 'Não prometer desconto.' }, maxHistory: 12, dailyTokenCap: 10000, handoffAfterTurns: 14 };
   const inbound = { id: 'in-1', fromMe: false, body: 'Quero estudar Direito.', createdAt: new Date() };
   const ticket = { id: 10, aiActive: true, status: 'pending', aiTurns: 0, aiSlots: {}, contact: { name: 'Ana', update: async data => Object.assign(ticket.contact, data) }, whatsapp: { channel: 'whatsapp_cloud' }, update: async data => Object.assign(ticket, data) };
   const state = { latest: inbound, history: [inbound], faq: null, used: 0, responses: [], toolRuns: 0, flow: false, emptySlots: false };
@@ -54,7 +54,7 @@ function harness(provider = 'openai') {
     runTool: async (_name, input, ctx) => { state.toolRuns++; Object.assign(ctx.collected, input); Object.assign(ticket.aiSlots, input); if (state.flow) ctx.flowStarted = true; return { completo: !missing(agent, ctx.collected).length }; }
   };
   const service = isolated('services/AiServices/RunAiAgent.js', {
-    axios: { post: async (url, body) => { calls.push({ url, body }); const next = state.responses.shift(); if (next instanceof Error) throw next; if (!next) throw new Error('Unexpected API call'); return { data: next }; } },
+    axios: { post: async (url, body, config) => { calls.push({ url, body, config }); const next = state.responses.shift(); if (next instanceof Error) throw next; if (!next) throw new Error('Unexpected API call'); return { data: next }; } },
     '../../models/AiAgent': { findAll: async () => [agent] },
     '../../models/ChatFlow': { findAll: async () => state.flows || [] },
     '../../models/Message': { findOne: async () => state.latest, findAll: async () => [...state.history].reverse() },
@@ -84,6 +84,12 @@ function harness(provider = 'openai') {
     './Style': { styleRules: () => '', styleOf: () => ({}), signed: t => t }
 
   });
+  const geminiUsage = { promptTokenCount: 50, cachedContentTokenCount: 20, candidatesTokenCount: 10 };
+  if (provider === 'gemini') return {
+    agent, ticket, inbound, state, calls, sent, handoffs, usages, service, say: async (_ticket, body) => { sent.push(body); },
+    response: text => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: geminiUsage }),
+    toolCall: input => ({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'salvar_lead', args: input }, thoughtSignature: 'assinatura' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 50 } })
+  };
   const response = text => provider === 'openai' ? { choices: [{ message: { role: 'assistant', content: text } }], usage: { prompt_tokens: 50, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 20 } } } : { content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 30, cache_read_input_tokens: 20, output_tokens: 10 } };
   const toolCall = input => provider === 'openai' ? { choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'tool-1', type: 'function', function: { name: 'salvar_lead', arguments: JSON.stringify(input) } }] } }], usage: { prompt_tokens: 50 } } : { content: [{ type: 'tool_use', id: 'tool-1', name: 'salvar_lead', input }], stop_reason: 'tool_use', usage: { input_tokens: 50 } };
   return { agent, ticket, inbound, state, calls, sent, handoffs, usages, service, response, toolCall, say: async (_ticket, body) => { sent.push(body); } };
@@ -349,4 +355,44 @@ test('reply from model is discarded if a human assumes the conversation', async 
   h.state.responses.push(answer);
   await h.service.runAiForTicket(h.ticket.id, h.say);
   assert.equal(h.sent.length, 0); assert.equal(h.handoffs.length, 0);
+});
+
+test('Gemini: tool round trip with the key in the header, the model turn sent back as it came and the usage counted', async () => {
+  const h = harness('gemini', 'gemini-2.5-flash');
+  h.state.responses.push(h.toolCall({ nome: 'Ana', curso: 'Direito' }), h.response('Ótimo, já anotei. Qual sua cidade?'));
+  const result = await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'Sou a Ana e quero Direito.' }], collected: {} });
+  assert.equal(h.calls.length, 2);
+  assert.match(h.calls[0].url, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent$/);
+  assert.doesNotMatch(h.calls[0].url, /key=/);
+  assert.equal(h.calls[0].config.headers['x-goog-api-key'], 'test-key');
+  assert.ok(h.calls[0].config.timeout > 0);
+  assert.ok(h.calls[0].body.systemInstruction.parts[0].text.length > 0);
+  assert.equal(h.calls[0].body.tools[0].functionDeclarations[0].name, 'salvar_lead');
+  const second = h.calls[1].body.contents;
+  assert.deepEqual(second[second.length - 2], { role: 'model', parts: [{ functionCall: { name: 'salvar_lead', args: { nome: 'Ana', curso: 'Direito' } }, thoughtSignature: 'assinatura' }] });
+  assert.equal(second[second.length - 1].parts[0].functionResponse.name, 'salvar_lead');
+  assert.equal(h.state.toolRuns, 1);
+  assert.deepEqual(result.tools, ['salvar_lead']);
+  // name and course complete the data: the agent qualifies (the closing question is dropped, the team continues)
+  assert.match(result.text, /já anotei/);
+  assert.equal(result.qualified, true);
+  assert.deepEqual(result.tokens, { input: 100, output: 10, cacheRead: 20 });
+  // the budget (callWithBudget) receives the usage already in the shape the accounting reads
+  assert.deepEqual(policy.usageCounts(h.usages[1].usage), { input: 50, output: 10, cacheRead: 20, cacheWrite: 0 });
+});
+
+test('Gemini: the daily cap stops the agent before any call', async () => {
+  const h = harness('gemini', 'gemini-2.5-flash');
+  h.state.used = h.agent.dailyTokenCap;
+  await assert.rejects(h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'Oi' }], collected: {} }), /ERR_AI_TOKEN_CAP/);
+  assert.equal(h.calls.length, 0);
+});
+
+test('Gemini: a plain answer (summary, rewrite) goes through the same provider', async () => {
+  const h = harness('gemini', 'gemini-2.5-flash');
+  h.state.responses.push(h.response('Resumo curto.'));
+  const out = await h.service.askOnce(h.agent, 'test-key', 'Você resume.', 'Conversa', 200, { kind: 'summary' });
+  assert.equal(out.text, 'Resumo curto.');
+  assert.equal(h.calls[0].body.systemInstruction.parts[0].text, 'Você resume.');
+  assert.equal(h.calls[0].body.generationConfig.maxOutputTokens, 200);
 });

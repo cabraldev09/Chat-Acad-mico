@@ -46,7 +46,7 @@ export const readiness = async (): Promise<ReadinessItem[]> => {
   // What the setup assistant leaves optional (the AI, an official number of the Meta, the tutoring) is required only once the installation
   // uses it; before that it is a recommendation, so "pronto" in the assistant and here say the same (a client may use only QR numbers).
   const aiInUse = (await AiAgent.count({ where: { active: true } as any })) > 0;
-  const ai = (await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY;
+  const ai = (await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || (await getSecretSetting("ai_gemini_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY;
   add("ai", "Chave de IA", !!ai, aiInUse ? "required" : "recommended", ai ? "Configurada." : aiInUse ? "Sem chave, o agente e o copiloto não respondem." : "Sem chave, o agente de IA e o copiloto ficam sem responder (a IA é opcional).", "Agentes de IA → Chaves");
 
   const cloud = await Whatsapp.findAll({ where: { channel: "whatsapp_cloud" } as any });

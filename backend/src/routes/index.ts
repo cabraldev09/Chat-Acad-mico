@@ -2,6 +2,7 @@ import companyRoutes from "./companyRoutes";
 import operationsRoutes from "./operationsRoutes";
 import dataRetentionRoutes from "./dataRetentionRoutes";
 import captureRoutes from "./captureRoutes";
+import poloPageRoutes from "./poloPageRoutes";
 import siteRoutes from "./siteRoutes";
 import billetRoutes from "./billetRoutes";
 import catalogRoutes from "./catalogRoutes";
@@ -46,6 +47,7 @@ routes.use(dataRetentionRoutes);
 // the company of this installation: its public brand comes before every router that asks for a login
 routes.use(companyRoutes);
 routes.use(captureRoutes);
+routes.use(poloPageRoutes);
 routes.use(siteRoutes);
 routes.use(billetRoutes);
 routes.use(catalogRoutes);

@@ -132,7 +132,9 @@ export default function Operations({ part = "acompanhamento" }) {
   if (part === "modelos") {
     if (!has(settings, "outbound_allow_templates")) return null;
     const on = settings.outbound_allow_templates === "true";
+    const human = settings.outbound_meta_human_agent === "true";
     return (
+      <>
       <SetCard title="Envio com modelos aprovados" sub="Sem esta autorização nada sai fora das 24 horas: abertura dos departamentos, boas-vindas da matrícula e campanhas com modelo.">
         <FormControlLabel style={{ margin: 0 }} control={<Switch color="primary" checked={on} disabled={busy} onChange={async (e) => {
           const v = String(e.target.checked);
@@ -140,6 +142,16 @@ export default function Operations({ part = "acompanhamento" }) {
           try { const { data } = await api.put("/operations/config", { outbound_allow_templates: v }); setSaved(data); setSettings(data); toast.success(v === "true" ? "Envio com modelos autorizado." : "Envio com modelos desligado."); } catch (err) { toastError(err); load(); } finally { setBusy(false); }
         }} />} label={on ? "Autorizado" : "Desligado"} />
       </SetCard>
+      {has(settings, "outbound_meta_human_agent") && (
+        <SetCard title="Instagram e Messenger: resposta humana até 7 dias" sub="Depois de 24 horas sem mensagem da pessoa, o Instagram e o Messenger só aceitam resposta de uma pessoa da equipe, até 7 dias, com a etiqueta Human Agent da Meta. Ligue só depois que a Meta aprovar o recurso Human Agent no app; sem a aprovação, a Meta recusa o envio. Vale só para o que a equipe digita: a IA, os fluxos, as campanhas e os lembretes continuam presos às 24 horas.">
+          <FormControlLabel style={{ margin: 0 }} control={<Switch color="primary" checked={human} disabled={busy} onChange={async (e) => {
+            const v = String(e.target.checked);
+            setSettings((cur) => ({ ...cur, outbound_meta_human_agent: v })); setBusy(true);
+            try { const { data } = await api.put("/operations/config", { outbound_meta_human_agent: v }); setSaved(data); setSettings(data); toast.success(v === "true" ? "Resposta humana até 7 dias ligada." : "Resposta humana até 7 dias desligada."); } catch (err) { toastError(err); load(); } finally { setBusy(false); }
+          }} />} label={human ? "Ligada" : "Desligada (padrão)"} />
+        </SetCard>
+      )}
+      </>
     );
   }
 
