@@ -9,6 +9,7 @@ import { chatIdOf } from "../../helpers/ChatId";
 import Billet from "../../models/Billet";
 import BilletBatch from "../../models/BilletBatch";
 import BilletBatchEvent from "../../models/BilletBatchEvent";
+import BilletBatchItem from "../../models/BilletBatchItem";
 import BilletCycle from "../../models/BilletCycle";
 import BilletSend from "../../models/BilletSend";
 import BilletSender from "../../models/BilletSender";
@@ -229,6 +230,12 @@ const sendOne = async (row: BilletSend, conn: Whatsapp, pace: QrPace): Promise<O
   const stopped = blockReason(billet, new Date());
   if (stopped) {
     await finish(row, "cancelado", stopped);
+    return { kind: "skipped" };
+  }
+  // ESP-024 S-2: only the PDF the approver saw goes out (a new PDF attached after the approval waits for a new one)
+  const item = await BilletBatchItem.findOne({ where: { batchId: row.batchId, billetId: billet.id } as any, attributes: ["approvedSha256"] });
+  if (!item?.approvedSha256 || item.approvedSha256 !== billet.fileSha256) {
+    await finish(row, "cancelado", "pdf_diferente_do_aprovado");
     return { kind: "skipped" };
   }
   // everything checked again at the moment of the send (C-02): never another number

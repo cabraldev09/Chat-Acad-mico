@@ -61,6 +61,13 @@ Com uma universidade só, ou numa conversa da padrão, nada muda.
 - **E-mail:** os e-mails sobre um aluno (convite e senha do portal, análise publicada, acesso ativado) saem com o remetente da
   universidade dele. O nome é o do remetente da universidade, senão o nome curto. No Resend, o endereço também muda: precisa estar num
   domínio verificado. No SMTP, o endereço é sempre o da conta. A universidade padrão sem remetente próprio usa o de Configurações.
+  - **Marca no próprio e-mail:** o e-mail sobre uma pessoa de outra universidade que não a padrão sai também com a cor e o logo
+    dela no cabeçalho, o nome dela no lugar do logo (o texto alternativo da imagem) e o rodapé dela. O texto da mensagem não muda
+    (`MailServices/Brand.ts`, `brandedMail` em `SendMail.ts`).
+  - **Logo:** só um arquivo png ou jpg vai no cabeçalho, porque são os que todo aplicativo de e-mail mostra. Sem logo, ou com outro
+    formato, fica o logo da empresa.
+  - **Cor e rodapé:** uma cor que não seja um hexadecimal de 6 dígitos, ou um campo vazio, mantém o da empresa.
+  - **Universidade padrão e e-mail sem universidade:** saem com a marca da empresa, como antes.
 - **Páginas públicas:**
   - Formulário de captação de uma universidade: `/leadform/<token>/u/<endereço>`. Mostra o nome, o logo e a cor dela e só os cursos que
     a conversa dela ofereceria; o lead já chega com a universidade.
@@ -93,7 +100,7 @@ em funcionamento.
 
 - Configurações próprias por universidade (`InstitutionSettings`), caindo na configuração geral: Efí, número da tutoria, formulário.
 - Polos que servem várias universidades (`PoloInstitutions`).
-- Logo da universidade nos e-mails e no portal do aluno e do afiliado.
+- Logo da universidade no portal do aluno e do afiliado (nos e-mails já está).
 - Filtro "Universidade" em Metas e Custos (o de Campanhas já existe, veja abaixo).
 
 ## Bot da SESTED (número oficial compartilhado com o comercial)

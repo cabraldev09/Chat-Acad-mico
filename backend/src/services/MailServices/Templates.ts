@@ -58,9 +58,9 @@ const build = (subject: string, l: Layout): MailBody => {
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px"><tr><td style="background:#fff7e6;border:1px solid #f3d9a4;border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.5;color:#6b4a00">${rich(l.alert)}</td></tr></table>`
     : "";
   const button = l.button
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="border-radius:10px;background:${BLUE}"><a href="${esc(l.button.link)}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px">${esc(l.button.label)}</a></td></tr></table>
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 22px"><tr><td style="border-radius:10px;background:${BLUE()}"><a href="${esc(l.button.link)}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:10px">${esc(l.button.label)}</a></td></tr></table>
     <p style="margin:0 0 6px;font-size:12px;line-height:1.5;color:${MUTED}">Se o botão não abrir, copie e cole este endereço no navegador:</p>
-    <p style="margin:0 0 18px;font-size:12px;line-height:1.5;color:${BLUE};word-break:break-all"><a href="${esc(l.button.link)}" style="color:${BLUE}">${esc(l.button.link)}</a></p>`
+    <p style="margin:0 0 18px;font-size:12px;line-height:1.5;color:${BLUE()};word-break:break-all"><a href="${esc(l.button.link)}" style="color:${BLUE()}">${esc(l.button.link)}</a></p>`
     : "";
   const notes = (l.notes || []).map(n => `<p style="margin:0 0 8px;font-size:13px;line-height:1.55;color:${MUTED}">${rich(n)}</p>`).join("");
   const year = new Date().getFullYear();
