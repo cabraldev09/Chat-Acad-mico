@@ -61,17 +61,18 @@ const Clients = () => {
                   const waiting = billing === null ? "Carregando…" : "—";
                   return (
                     <tr key={c.cliente} data-testid={`rv-client-${c.cliente}`}>
-                      <td data-label="Cliente"><Link className="rv-link" to={`/revenda/clientes/${c.cliente}`}>{c.cliente}</Link><small>{c.dominio}</small></td>
+                      <td data-label="Cliente"><Link className="rv-link" to={`/revenda/clientes/${c.cliente}`} title={`Abrir ${c.cliente}`}>{c.cliente}</Link><small>{c.dominio}</small></td>
                       <td data-label="Plano">{planName(c.plano)}</td>
                       <td data-label="Situação"><span className="v2-chip" data-tone={s.tone}>{s.text}</span>{pending && <small role="status">{pendingText(pending)}</small>}</td>
                       <td data-label="Polos">{number(c.metricas && c.metricas.polos)}</td>
                       <td data-label="Mensalidade">{bill ? (bill.configurado ? brl(bill.mensalidade) : "A configurar") : waiting}</td>
                       <td data-label={`Fatura de ${monthLabel(mes)}`}>{bill ? bill.situacao : waiting}</td>
-                      <td className="rv-actions">
-                        <Link className="rv-btn" to={`/revenda/clientes/${c.cliente}`} aria-label={`Abrir ${c.cliente}`}>Abrir</Link>
+                      <td>
+                        <div className="rv-actions">
                         {c.estado === "suspenso"
                           ? <button type="button" className="rv-btn" disabled={!!pending} aria-label={`Reativar ${c.cliente}`} onClick={() => askChange(c.cliente, "reativar", load)}>Reativar</button>
                           : <button type="button" className="rv-btn rv-btn--danger" disabled={!!pending} aria-label={`Suspender ${c.cliente}`} onClick={() => askChange(c.cliente, "suspender", load)}>Suspender</button>}
+                        </div>
                       </td>
                     </tr>
                   );

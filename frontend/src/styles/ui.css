@@ -327,10 +327,11 @@ details > :not(summary) { box-sizing: border-box; }
 .rv-field { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--text-2); }
 .rv-field input, .rv-field select { min-height: var(--ctl-h); min-width: 180px; padding: 0 var(--sp-2); border: 1px solid var(--line-strong); border-radius: var(--radius-ctl); background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-sm); }
 .rv-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); color: var(--text-1); }
-.rv-table th, .rv-table td { text-align: left; vertical-align: top; padding: var(--sp-2); border-bottom: 1px solid var(--line); }
+.rv-table th, .rv-table td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--line); }
 .rv-table th { color: var(--text-2); font-size: var(--fs-xs); }
 .rv-table small { display: block; color: var(--text-2); overflow-wrap: anywhere; }
-.rv-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rv-table td:first-child { min-width: 180px; }
+.rv-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: var(--sp-1); }
 .rv-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-5) var(--sp-3); text-align: center; color: var(--text-2); border: 1px dashed var(--line-strong); border-radius: var(--radius-card); }
 .rv-empty b { color: var(--text-1); }
 .rv-empty .rv-btn { align-self: center; }
@@ -355,6 +356,7 @@ details > :not(summary) { box-sizing: border-box; }
   .rv-table tr { border: 1px solid var(--line); border-radius: var(--radius-card); margin-bottom: var(--sp-2); padding: var(--sp-1); }
   .rv-table td { border: 0; padding: var(--sp-1) var(--sp-2); }
   .rv-table td[data-label]::before { content: attr(data-label) ": "; color: var(--text-2); font-size: var(--fs-xs); }
-  .rv-table td.rv-actions { display: flex; }
+  .rv-table td:first-child { min-width: 0; }
+  .rv-actions { flex-wrap: wrap; justify-content: flex-start; }
   .rv-row { grid-template-columns: minmax(0, 1fr); }
 }
