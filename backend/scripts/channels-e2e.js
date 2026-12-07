@@ -10840,6 +10840,39 @@ const postMeta = (id, payload, secret, badSig) => {
       const today = (await http.get("/crm/metrics", { params: { from: pvhDay, to: pvhDay, ownerId: owner }, ...auth() })).data.kpi;
       assert(Number(today.leads) === 1, `new leads of today ${JSON.stringify(today)}`);
     });
+    await test("value metrics: the time and the share of answers every time the client wrote, the health of the open portfolio and the weekly report to the management", async () => {
+      await http.post("/users", { name: "Consultora Resposta", email: "resposta@x.com", password: "senha123", role: "consultor" }, auth());
+      const tok = (await http.post("/auth/login", { email: "resposta@x.com", password: "senha123" })).data.token;
+      const me = Number(sql(`SELECT id FROM Users WHERE email='resposta@x.com'`));
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp da Consultora Resposta", channel: "whatsapp", ownerId: me }, auth())).data;
+      inDb(`
+        const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
+        const min=60000, now=Date.now();
+        // answered: the client wrote twice in a row (one turn), the consultant answered 10 minutes later
+        const a=await Contact.create({name:"Cliente Respondida",number:"5569955556601",channel:"whatsapp"});
+        const ta=await Ticket.create({contactId:a.id,whatsappId:${qr.id},status:"open",userId:${me},segment:"sales",isGroup:false});
+        await Message.create({id:"resp-a1",ticketId:ta.id,contactId:a.id,fromMe:false,body:"Oi, quero saber de Pedagogia",mediaType:"chat",createdAt:new Date(now-40*min)});
+        await Message.create({id:"resp-a2",ticketId:ta.id,contactId:a.id,fromMe:false,body:"Tem bolsa?",mediaType:"chat",createdAt:new Date(now-39*min)});
+        await Message.create({id:"resp-a3",ticketId:ta.id,contactId:a.id,fromMe:true,body:"Tem sim! Te explico",mediaType:"chat",authorUserId:${me},createdAt:new Date(now-29*min)});
+        // not answered: the client wrote, only the bot (author 0) said something
+        const b=await Contact.create({name:"Cliente Sem Resposta",number:"5569955556602",channel:"whatsapp"});
+        const tb=await Ticket.create({contactId:b.id,whatsappId:${qr.id},status:"open",userId:${me},segment:"sales",isGroup:false});
+        await Message.create({id:"resp-b1",ticketId:tb.id,contactId:b.id,fromMe:false,body:"Bom dia, qual o valor?",mediaType:"chat",createdAt:new Date(now-20*min)});
+        await Message.create({id:"resp-b2",ticketId:tb.id,contactId:b.id,fromMe:true,body:"\u200eJá vamos te atender",mediaType:"chat",authorUserId:0,createdAt:new Date(now-19*min)});
+        console.log("ok");`);
+      const d = (await http.get("/analytics/me/overview", { params: { range: "today" }, ...asUser(tok) })).data;
+      const m = d.metrics;
+      assert(m.turns === 2 && m.turnsAnswered === 1 && m.answeredRate === 50 && m.replySamples === 1 && m.replyMinutes !== null && m.replyMinutes >= 0, `answers ${JSON.stringify({ turns: m.turns, a: m.turnsAnswered, r: m.answeredRate, n: m.replySamples, min: m.replyMinutes })}`);
+      assert(d.leads && d.leads.health && typeof d.leads.health.total === "number" && d.leads.health.emDia + d.leads.health.esfriando + d.leads.health.parados === d.leads.health.total, `health ${JSON.stringify(d.leads && d.leads.health)}`);
+      const defs = (await http.get("/analytics/definitions", auth())).data;
+      const keys = (Array.isArray(defs) ? defs : defs.kpis || defs.definitions || []).map(k => k.key);
+      assert(keys.includes("replyMinutes") && keys.includes("answeredRate"), `definitions ${keys.join(",")}`);
+      // the weekly report: one notice to each person of the management, never data of a lead
+      const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+      inDb(`const { runWeeklyReport } = require("./dist/workers/WeeklyReport"); const out = await runWeeklyReport("${today}"); console.log("FIXTURE" + JSON.stringify(out));`);
+      const note = sql(`SELECT CONCAT(title, '|', body) FROM Notifications WHERE userId=1 AND kind='weekly_report' ORDER BY id DESC LIMIT 1`);
+      assert(/^Resultado da semana/.test(note) && /Tempo de resposta/.test(note) && /Carteira aberta/.test(note) && !/Cliente Respondida|5569955556601/.test(note), `weekly report ${note}`);
+    });
     await test("a friend leaves the copilot at once; \"Gerar proposta\" of a contact brings the client back, and a lead of another consultant is said, not hidden", async () => {
       const fx = JSON.parse(inDb(`
         const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
