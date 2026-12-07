@@ -3,7 +3,7 @@
 // usa as variáveis. O sistema já tinha cores soltas, então a conta é contra a base do PR: um arquivo falha quando tem MAIS #hex do que tinha
 // na base (o main), ou quando é um arquivo novo com #hex. Tirar cores sempre pode. Não há lista para manter e o main pode andar à vontade.
 //   node scripts/check-hex-colors.js [base]     base = ref do git (padrão: HEX_BASE ou origin/main)
-// No CI (PR): git fetch --depth=1 origin <base> e HEX_BASE=FETCH_HEAD.
+// No CI (PR): o commit testado é o merge do PR no main daquele momento; a base é o primeiro pai dele (HEX_BASE=HEAD^1), não a ponta de hoje do main.
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
