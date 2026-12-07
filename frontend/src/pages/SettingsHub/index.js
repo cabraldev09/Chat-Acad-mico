@@ -585,8 +585,7 @@ const SettingsHub = () => {
   const system = isStrictAdmin(user);
   const uiV2 = useUiV2("config");
   const groups = useMemo(() => {
-    // "Planos e uso" (T12): with the new frame the coordination opens it too and sees only the use
-    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system || (uiV2 && g.id === "plano")));
+    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));
     return uiV2 ? [PROFILE, ...allowed] : allowed;
   }, [admin, system, uiV2]);
   const asked = new URLSearchParams(search).get("secao");
@@ -656,7 +655,7 @@ const SettingsHub = () => {
                 {current.id === "limites" && <Operations part="limites" />}
                 {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
 
-                {current.id === "plano" && (uiV2 ? <PlanUsageV2 /> : system && <PlanUsage />)}
+                {current.id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}
                 {current.id === "empresa" && <CompanyForm />}
                 {current.id === "geral" && <Geral values={values} save={save} />}
                 {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}

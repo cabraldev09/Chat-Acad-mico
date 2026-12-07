@@ -47,12 +47,11 @@ describe("Planos e uso", () => {
     expect(screen.getByText("áreas do plano")).toBeTruthy();
   });
 
-  it("coordenação: só o uso, sem dinheiro e sem as áreas", async () => {
-    serve(VIEW({ ai: { used: 10, limit: null }, modules: undefined }));
+  it("a instalação do dono: Rede, sem limite", async () => {
+    serve(VIEW({ plan: { id: "completo", label: "Rede", unlimited: true, status: "ativo", trialEndsAt: null, provisional: false } }));
     render(<PlanUsageV2 />);
-    await screen.findByText("Plano Polo");
-    expect(screen.queryByText(/US\$/)).toBeNull();
-    expect(screen.queryByText("áreas do plano")).toBeNull();
+    await screen.findByText("Plano Rede");
+    expect(screen.getByText("Sem limite de plano.")).toBeTruthy();
   });
 
   it("falha ao carregar: dá para tentar de novo", async () => {
@@ -64,9 +63,9 @@ describe("Planos e uso", () => {
     await waitFor(() => expect(screen.getByText("Plano Polo")).toBeTruthy());
   });
 
-  it("nas Configurações: com a chave desligada, a página de sempre e só para o administrador", () => {
+  it("nas Configurações: só o administrador; com a chave desligada, a página de sempre", () => {
     const src = fs.readFileSync("src/pages/SettingsHub/index.js", "utf8");
-    expect(src).toContain('(!g.system || system || (uiV2 && g.id === "plano"))');
-    expect(src).toContain('{current.id === "plano" && (uiV2 ? <PlanUsageV2 /> : system && <PlanUsage />)}');
+    expect(src).toContain("const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));");
+    expect(src).toContain('{current.id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}');
   });
 });

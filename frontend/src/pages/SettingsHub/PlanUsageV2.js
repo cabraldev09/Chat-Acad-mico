@@ -7,11 +7,11 @@ import { SetCard } from "./ui";
 import InstallPlan from "./InstallPlan";
 
 // Planos e uso (ESP-022, T12; atrás da chave ui_v2_config): uma barra para cada coisa que o plano conta e o consumo de IA do mês. Só mostra:
-// nada aqui bloqueia. A administração vê também os valores e as áreas; a coordenação vê só o uso (o servidor nem manda o resto).
+// nada aqui bloqueia. Só o administrador: os números são da instalação inteira (todos os polos).
 const LABELS = {
   users: ["Usuários", "Contas da equipe, de todos os perfis."],
   polos: ["Polos", "Polos cadastrados."],
-  qr: ["Números por QR Code", "Cada número conectado por QR Code usa memória do servidor."],
+  qr: ["Números por QR Code", "Cada número conectado por QR Code usa memória do servidor; o teto é o do servidor."],
   official: ["Números oficiais da Meta", "A taxa da Meta por conversa é cobrada à parte."],
   ai: ["Respostas de IA no mês", "Respostas do agente e sugestões do copiloto desde o dia 1."],
 };
@@ -62,20 +62,18 @@ const PlanUsageV2 = () => {
   const provisional = plan.provisional ? " Os limites ainda são provisórios." : "";
   return (
     <div style={{ display: "grid", gap: "var(--sp-3)", minWidth: 0 }}>
-      <SetCard title={`Plano ${plan.label}`} sub={`Definido por quem fornece o sistema.${trial}${provisional}`}>
+      <SetCard title={`Plano ${plan.label}`} sub={plan.unlimited ? `Sem limite de plano.${trial}` : `Definido por quem fornece o sistema.${trial}${provisional}`}>
         <div style={grid}>
           {data.bars.map((b) => <Bar key={b.key} bar={b} />)}
           <Bar bar={{ key: "ai", used: ai.used, limit: ai.limit }} />
         </div>
         <Button size="small" onClick={load} style={{ marginTop: "var(--sp-3)", textTransform: "none", width: "fit-content" }}>Conferir de novo</Button>
       </SetCard>
-      {ai.monthUsd !== undefined && (
-        <SetCard title="Gasto de IA" sub="Estimativa pelo preço dos modelos, em dólar.">
-          <p style={{ margin: 0, fontSize: "var(--fs-xl)", fontWeight: "var(--fw-strong)" }}>{money(ai.monthUsd)} neste mês</p>
-          <p style={muted}>Hoje: {money(ai.todayUsd)}{ai.dailyCapUsd ? ` de um teto de ${money(ai.dailyCapUsd)} por dia` : " (sem teto diário)"}.</p>
-        </SetCard>
-      )}
-      {data.modules && <InstallPlan contracted={data.modules} />}
+      <SetCard title="Gasto de IA" sub="Estimativa pelo preço dos modelos, em dólar.">
+        <p style={{ margin: 0, fontSize: "var(--fs-xl)", fontWeight: "var(--fw-strong)" }}>{money(ai.monthUsd)} neste mês</p>
+        <p style={muted}>Hoje: {money(ai.todayUsd)}{ai.dailyCapUsd ? ` de um teto de ${money(ai.dailyCapUsd)} por dia` : " (sem teto diário)"}.</p>
+      </SetCard>
+      <InstallPlan contracted={data.modules} />
     </div>
   );
 };

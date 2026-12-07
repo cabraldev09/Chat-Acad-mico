@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "fs";
 
 const counts = { users: 4, polos: 2, qr: 1, answers: 900 };
 vi.mock("../../src/models/User", () => ({ default: { count: async () => counts.users } }));
@@ -28,8 +29,8 @@ describe("Planos e uso (T12): só mostra, nada bloqueia", () => {
   });
 
   it("a instalação sem plano definido: contagens reais, sem limite (menos o de números QR do servidor)", async () => {
-    const view = await planBars(true);
-    expect(view.plan).toMatchObject({ label: "Completo", provisional: false });
+    const view = await planBars();
+    expect(view.plan).toMatchObject({ label: "Rede", unlimited: true, provisional: false });
     expect(bar(view, "users")).toEqual({ key: "users", used: 4, limit: null });
     expect(bar(view, "polos")).toEqual({ key: "polos", used: 2, limit: null });
     expect(bar(view, "qr")).toEqual({ key: "qr", used: 1, limit: 3 });
@@ -39,28 +40,27 @@ describe("Planos e uso (T12): só mostra, nada bloqueia", () => {
 
   it("o limite do plano; PLAN_LIMITS troca sem versão nova; o contrato (ambiente) vale por cima", async () => {
     process.env.INSTALL_PLAN = "captacao";
-    let view = await planBars(true);
-    expect(view.plan).toMatchObject({ label: "Captação", provisional: true });
+    let view = await planBars();
+    expect(view.plan).toMatchObject({ label: "Captação", unlimited: false, provisional: true });
     expect(bar(view, "users")).toEqual({ key: "users", used: 4, limit: 3 });
     expect(bar(view, "official")).toEqual({ key: "official", used: 1, limit: 0 });
     expect(view.ai.limit).toBe(1500);
     process.env.PLAN_LIMITS = JSON.stringify({ captacao: { users: 7, aiCredits: 2000 }, polo: { users: 99 } });
-    view = await planBars(true);
+    view = await planBars();
     expect(bar(view, "users").limit).toBe(7);
     expect(view.ai.limit).toBe(2000);
     expect(bar(view, "polos").limit).toBe(1);
     process.env.MAX_USUARIOS = "5";
     process.env.WHATSAPP_MAX_QR = "2";
-    view = await planBars(true);
+    view = await planBars();
     expect(bar(view, "users").limit).toBe(5);
     expect(bar(view, "qr").limit).toBe(2);
     process.env.PLAN_LIMITS = "{quebrado";
-    expect((await planBars(true)).ai.limit).toBe(1500);
+    expect((await planBars()).ai.limit).toBe(1500);
   });
 
-  it("a coordenação vê só o uso: nenhum valor em dinheiro nem os módulos", async () => {
-    const view = await planBars(false);
-    expect(view.ai).toEqual({ used: 900, limit: null });
-    expect(JSON.stringify(view)).not.toMatch(/Usd|modules/);
+  it("a rota é só do administrador: os números são da instalação inteira, e a coordenação é de um polo", () => {
+    const routes = fs.readFileSync("src/routes/companyRoutes.ts", "utf8");
+    expect(routes).toContain('r.get("/company/plan-usage", isAuth, isSystemAdmin, Company.planBarsOf);');
   });
 });

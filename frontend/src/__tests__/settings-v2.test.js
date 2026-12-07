@@ -76,13 +76,11 @@ describe("moldura nova das configurações", () => {
     expect(history.location.search).toBe("?secao=etiquetas");
   });
 
-  it("a coordenação vê só o que vê hoje (sem as páginas do administrador), mais o próprio perfil e o uso do plano", async () => {
+  it("a coordenação vê só o que vê hoje (sem as páginas do administrador), mais o próprio perfil", async () => {
     mount({ user: COORD });
     await waitFor(() => expect(screen.getByTestId("settings-v2")).toBeTruthy());
     const names = itemNames();
-    for (const hidden of ["Pagamentos", "E-mail", "Telas novas", "API e webhooks"]) expect(names, hidden).not.toContain(hidden);
-    // T12: the coordination opens "Plano e uso" and sees only the use (the server sends it no value)
-    expect(names).toContain("Plano e uso");
+    for (const hidden of ["Pagamentos", "E-mail", "Telas novas", "Plano e uso", "API e webhooks"]) expect(names, hidden).not.toContain(hidden);
     expect(names).toContain("Usuários");
     expect(names).toContain("Meu perfil");
     expect(api.get).not.toHaveBeenCalledWith("/revenda/aviso-atraso");
