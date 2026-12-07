@@ -26,7 +26,7 @@ router.get("/:slug/captura", async (req: Request, res: Response) => {
 });
 
 router.post("/:slug/captura", perIp, express.json({ limit: "16kb" }), async (req: Request, res: Response) => {
-  const out = await submitCapture(req.params.slug, req.body || {});
+  const out = await submitCapture(req.params.slug, req.body || {}, { userAgent: req.get("user-agent") || null });
   return res.status(out.status).json(out.error ? { error: out.error } : { message: out.message });
 });
 

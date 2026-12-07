@@ -231,7 +231,7 @@ document.getElementById('f').addEventListener('submit',function(e){
   e.preventDefault();var f=e.target,b=document.getElementById('b'),er=document.getElementById('er');
   er.style.display='none';
   var d={};new FormData(f).forEach(function(v,k){d[k]=v});d.consent=f.consent.checked;
-  ['utm_source','utm_medium','utm_campaign'].forEach(function(k){if(q.get(k))d[k]=q.get(k)});
+  ['utm_source','utm_medium','utm_campaign','fbclid'].forEach(function(k){if(q.get(k))d[k]=q.get(k)});
   b.disabled=true;b.textContent='Enviando...';
   fetch(location.pathname.replace(/\\/$/,'')+'/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
   .then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})})
