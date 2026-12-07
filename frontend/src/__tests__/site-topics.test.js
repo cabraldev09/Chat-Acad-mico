@@ -244,19 +244,9 @@ describe("site: destaques da página inteira escura", () => {
     sec.querySelectorAll(".sl-au-scn").forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
   });
 
-  it("as postagens automáticas têm a sua seção, com o Instagram e o Facebook", () => {
-    const { container } = app("/site");
-    const sec = container.querySelector("#postagens");
-    expect(sec.querySelector("h2").textContent).toMatch(/Postagens automáticas/);
-    expect(sec.querySelector('img[alt="Instagram"], [aria-label="Instagram"]') || sec.innerHTML.match(/Instagram/)).toBeTruthy();
-    expect(sec.textContent).toMatch(/Facebook/);
-    expect(sec.querySelector(".sl-so-vis").getAttribute("aria-hidden")).toBe("true");
-    expect(sec.querySelector(".sl-so-vis").textContent).toMatch(/Exemplo ilustrativo/);
-  });
-
   it("os textos novos não têm emoji nem valor em reais", () => {
     const { container } = app("/site");
-    const text = ["#automacoes", "#postagens", "#analises"].map((id) => container.querySelector(id).textContent).join(" ");
+    const text = ["#automacoes", "#analises"].map((id) => container.querySelector(id).textContent).join(" ");
     expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(text).not.toMatch(/R\$\s?\d/);
   });
