@@ -976,6 +976,150 @@ let backend;
       psql(DB, `UPDATE "Polos" SET active = true WHERE id = ${poloB}`);
     });
 
+    console.log("\nESP-024 1b: baixa manual, pago informado, em análise, cancelar e o que o aluno diz");
+    await test("ações de pagamento: só o administrador, com motivo; coordenação só avisa; idempotente; desfazer; trilha (36 a 42, 93)", async () => {
+      const billetOf = sid => Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${sid} AND kind = 'mensal' ORDER BY id LIMIT 1`));
+      const b = billetOf(S1);
+      const url = (act = "payment", id = b) => `/billets/items/${id}/${act}`;
+      const adminId = Number(psql(DB, `SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`));
+      const row = () => psql(DB, `SELECT "payStatus" || '|' || COALESCE("paidAt"::text, '-') || '|' || COALESCE("paidSource", '-') || '|' || COALESCE("paidBy"::text, '-') || '|' || ("holdAt" IS NOT NULL)::text || '|' || ("canceledAt" IS NOT NULL)::text FROM "Billets" WHERE id = ${b}`);
+      const events = () => psql(DB, `SELECT COALESCE(string_agg(field || ':' || COALESCE("fromValue", '-') || '>' || COALESCE("toValue", '-') || ':' || origin, ';' ORDER BY id), '') FROM "BilletEvents" WHERE "billetId" = ${b}`);
+      const payments = () => psql(DB, `SELECT COUNT(*) || '|' || COUNT("undoneAt") FROM "BilletPayments" WHERE "billetId" = ${b}`);
+      psql(DB, `UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidAt" = NULL, "paidSource" = NULL, "paidBy" = NULL, "paidNote" = NULL, "paidInformedUntil" = NULL, "holdAt" = NULL, "canceledAt" = NULL WHERE id = ${b}`);
+      psql(DB, `DELETE FROM "BilletPayments" WHERE "billetId" = ${b}`); psql(DB, `DELETE FROM "BilletEvents" WHERE "billetId" = ${b}`);
+      // the key is off at first: nothing is allowed
+      assert((await http.get("/billet-settings", as(admin))).data.switches.billets_payment_check_enabled === false, "the key starts on");
+      // the relation tells the screen whether the actions on the payment work (so it does not offer them to answer a 409)
+      assert((await http.get(cycleA, as(admin))).data.paymentActionsEnabled === false && (await http.get(cycleA, as(coord.token))).data.paymentActionsEnabled === false, "the relation does not say the key is off");
+      for (const act of ["payment", "payment/undo", "paid-informed", "hold", "hold/release", "cancel"]) {
+        const x = await http.post(url(act), { reason: "Motivo de teste" }, as(admin));
+        assert(x.status === 409 && x.data.error === "ERR_BILLET_PAYMENT_OFF", `${act} with the key off: ${show(x)}`);
+      }
+      assert(row() === `nao_verificado|-|-|-|false|false`, `the key off changed a slip: ${row()}`);
+      assert((await http.put("/billet-settings", { switches: { billets_payment_check_enabled: true } }, as(admin))).status === 200, "turn the key on");
+      assert((await http.get(cycleA, as(admin))).data.paymentActionsEnabled === true, "the relation does not say the key is on");
+
+      // 36: no reason → 400 (nothing recorded); a CPF in the reason → 400; a reason → the payment, ONE line of the trail with author, date and reason
+      for (const body of [{}, { reason: "" }, { reason: "oi" }, { reason: "x".repeat(301) }, { reason: "Pago, CPF 123.456.789-09 confirmado" }, { reason: "cpf 12345678909 ok ok" }]) {
+        const x = await http.post(url(), body, as(admin));
+        assert(x.status === 400, `a bad reason was accepted: ${JSON.stringify(body).slice(0, 60)} ${x.status}`);
+      }
+      assert(row() === `nao_verificado|-|-|-|false|false` && payments() === "0|0" && events() === "", "a refused payment left a trace");
+      let x = await http.post(url(), { reason: "Pagamento conferido no extrato do banco", paidAt: "2999-01-01" }, as(admin));
+      assert(x.status === 400, `a payment date in the future: ${x.status}`);
+      x = await http.post(url(), { reason: "Pagamento conferido no extrato do banco", paidAt: "2027-02-30" }, as(admin));
+      assert(x.status === 400, `an impossible date: ${x.status}`);
+      x = await http.post(url(), { reason: "Pagamento conferido no extrato do banco", paidAt: "2026-02-03" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && x.data.billet.situation === "pago" && x.data.billet.payStatus === "pago" && x.data.billet.paidAt === "2026-02-03" && x.data.billet.paidSource === "manual", `payment: ${show(x)}`);
+      assert(row() === `pago|2026-02-03|manual|${adminId}|false|false` && payments() === "1|0" && events() === "payStatus:nao_verificado>pago:manual", `after the payment: ${row()} ${payments()} ${events()}`);
+      const ev = (await http.get(url("events"), as(admin))).data.events;
+      assert(ev.length === 1 && ev[0].field === "payStatus" && ev[0].from === "nao_verificado" && ev[0].to === "pago" && ev[0].actor.id === adminId && ev[0].origin === "manual" && ev[0].reason === "Pagamento conferido no extrato do banco" && ev[0].at, `the trail: ${JSON.stringify(ev)}`);
+      // 41: the same payment twice: one effect, no second line
+      x = await http.post(url(), { reason: "Segundo clique no mesmo pagamento" }, as(admin));
+      assert(x.status === 200 && x.data.changed === false && payments() === "1|0" && events() === "payStatus:nao_verificado>pago:manual", `the second payment: ${show(x)} ${payments()} ${events()}`);
+      const sametime = await Promise.all([1, 2, 3].map(() => http.post(url("payment/undo"), { reason: "Desfeito ao mesmo tempo" }, as(admin))));
+      assert(sametime.filter(r => r.data.changed === true).length === 1 && sametime.every(r => r.status === 200), `three undo clicks together: ${sametime.map(r => `${r.status}/${r.data.changed}`).join(",")}`);
+      assert(row() === `nao_verificado|-|-|-|false|false` && payments() === "1|1" && events() === "payStatus:nao_verificado>pago:manual;payStatus:pago>nao_verificado:manual", `after the undo: ${row()} ${payments()} ${events()}`);
+      // 40: the undo needs a reason, goes back to "nao_verificado", the approvers are told (no student data), and a new payment takes the same row again
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletPayments" WHERE "billetId" = ${b} AND "undoneBy" = ${adminId} AND "undoneReason" = 'Desfeito ao mesmo tempo' AND "undoneAt" IS NOT NULL`) === "1", "the undo is not recorded on the payment");
+      assert((await http.post(url("payment/undo"), { reason: "" }, as(admin))).status === 400, "an undo without a reason");
+      const told = psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE kind = 'billet_pay' AND title = 'Uma baixa de boleto foi desfeita' AND "userId" = (SELECT id FROM "Users" WHERE email = 'dono@x.com')`);
+      assert(Number(told) >= 1 && !/(Aluno|RGM|R\$)/.test(psql(DB, `SELECT body FROM "Notifications" WHERE kind = 'billet_pay' ORDER BY id DESC LIMIT 1`)), "the approver was not told, or the notice has student data");
+      x = await http.post(url(), { reason: "Pagamento de novo, agora conferido" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && payments() === "1|0", `a payment after the undo: ${show(x)} ${payments()}`);
+      // an undo of a slip that was never paid: nothing
+      psql(DB, `UPDATE "Billets" SET "payStatus" = 'nao_verificado', "paidAt" = NULL, "paidSource" = NULL, "paidBy" = NULL WHERE id = ${b}`); psql(DB, `UPDATE "BilletPayments" SET "undoneAt" = NOW() WHERE "billetId" = ${b}`);
+      assert((await http.post(url("payment/undo"), { reason: "Nunca foi pago" }, as(admin))).data.changed === false, "an undo with no payment");
+
+      // 37 / 93: nobody but the administrator (the coordination included) pays, informs, holds, cancels or undoes: 403, nothing recorded
+      const snapshot = `${row()}|${payments()}|${events()}`;
+      for (const [who, t] of [["coordination", coord.token], ["consultant", consultor.token], ["tutor", tutorQa.token]]) {
+        for (const act of ["payment", "payment/undo", "paid-informed", "hold", "hold/release", "cancel"]) {
+          // eslint-disable-next-line no-await-in-loop
+          const r = await http.post(url(act), { reason: "Tentativa sem poder" }, as(t));
+          assert(r.status === 403, `${who} ${act}: ${r.status}`);
+        }
+        assert((await http.get(url("events"), as(t))).status === 403, `${who} reads the trail`);
+      }
+      assert(`${row()}|${payments()}|${events()}` === snapshot, "a refused action left a trace");
+      // 38: "the student says they paid": the coordination of the polo (and the administrator): only a warning, nothing changes, nothing is blocked
+      const noticesBefore = Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`));
+      x = await http.post(url("claim"), { note: "Aluno mandou o comprovante pelo WhatsApp" }, as(coord.token));
+      assert(x.status === 200 && x.data.changed === true, `claim: ${show(x)}`);
+      assert(row().startsWith("nao_verificado|-|-|-|false|false") && x.data.billet.situation !== "pago" && x.data.billet.situation !== "pago_informado", `the claim changed the slip: ${row()}`);
+      assert(/claim:-\>aluno_diz_que_pagou:manual$/.test(events()), `the claim is not in the trail: ${events()}`);
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`)) > noticesBefore, "the administration was not told");
+      assert(!/(Aluno [A-Z]|RGM|R\$)/.test(psql(DB, `SELECT body FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto' ORDER BY id DESC LIMIT 1`)), "the warning has student data");
+      // one warning per slip and person a day: the second click of the same person the same day changes nothing and warns nobody again
+      const claimLines = () => Number(psql(DB, `SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${b} AND field = 'claim' AND "actorId" = ${coord.id}`));
+      assert(claimLines() === 1, `claim lines: ${claimLines()}`);
+      const noticesAfterFirst = Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`));
+      const again = await http.post(url("claim"), { note: "Aluno mandou o comprovante de novo" }, as(coord.token));
+      assert(again.status === 200 && again.data.changed === false && claimLines() === 1, `the second claim of the day: ${show(again)} ${claimLines()}`);
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Notifications" WHERE title = 'Aluno diz que pagou o boleto'`)) === noticesAfterFirst, "the second claim warned the administration again");
+      assert((await http.post(url("claim", billetOf(S4)), {}, as(coord.token))).status === 404, "the coordination of polo A claims on polo B");
+      for (const t of [consultor.token, tutorQa.token]) assert((await http.post(url("claim"), {}, as(t))).status === 403, "the claim by a consultant or a tutor");
+      assert((await http.post(url("claim"), {}, as(admin))).status === 200, "the administrator claim");
+      // a claim does not erase a payment and a payment does not erase the claim (the trail keeps both)
+      await http.post(url(), { reason: "Pagamento depois do aviso do aluno" }, as(admin));
+      assert(/claim:-\>aluno_diz_que_pagou/.test(events()) && /payStatus:nao_verificado>pago/.test(events()), `the trail lost a line: ${events()}`);
+      await http.post(url("payment/undo"), { reason: "Voltando para as outras ações" }, as(admin));
+
+      // 39: "pago informado": 14 days (the day counts as written), blocks the sending, and is NOT "pago"
+      x = await http.post(url("paid-informed"), { reason: "O polo disse que o aluno pagou no balcão" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && x.data.billet.situation === "pago_informado" && x.data.billet.payStatus === "pago_informado" && x.data.billet.paidAt === null, `pago informado: ${show(x)}`);
+      const days = Number(psql(DB, `SELECT ROUND(EXTRACT(EPOCH FROM ("paidInformedUntil" - NOW())) / 86400)::int FROM "Billets" WHERE id = ${b}`));
+      assert(days === 14, `valid for ${days} days`);
+      assert((await http.post(url("paid-informed"), { reason: "Mais um clique" }, as(admin))).data.changed === false, "pago informado twice");
+      assert((await http.post(url("payment"), { reason: "Agora a baixa de verdade" }, as(admin))).data.billet.payStatus === "pago", "the payment after pago informado");
+      x = await http.post(url("paid-informed"), { reason: "Já está pago de verdade" }, as(admin));
+      assert(x.status === 409 && x.data.error === "ERR_BILLET_ALREADY_PAID", `informed over a payment: ${show(x)}`);
+      await http.post(url("payment/undo"), { reason: "Voltando para as outras ações" }, as(admin));
+
+      // "em análise": blocks, reversible, idempotent; cancel: idempotent, blocks, not over a payment
+      x = await http.post(url("hold"), { reason: "O aluno contestou o valor com a secretaria" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && x.data.billet.onHold === true && x.data.billet.situation === "em_analise", `hold: ${show(x)}`);
+      assert((await http.post(url("hold"), { reason: "Segundo clique em análise" }, as(admin))).data.changed === false, "hold twice");
+      x = await http.post(url("hold/release"), { reason: "Valor conferido, segue o envio" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && x.data.billet.onHold === false, `release: ${show(x)}`);
+      assert((await http.post(url("hold/release"), { reason: "Já tinha saído de análise" }, as(admin))).data.changed === false, "release twice");
+      x = await http.post(url("cancel"), { reason: "Boleto emitido por engano no SIAA" }, as(admin));
+      assert(x.status === 200 && x.data.changed === true && x.data.billet.situation === "cancelado" && x.data.billet.canceledAt, `cancel: ${show(x)}`);
+      assert((await http.post(url("cancel"), { reason: "Segundo clique em cancelar" }, as(admin))).data.changed === false, "cancel twice");
+      x = await http.post(url("payment"), { reason: "Baixa de um boleto cancelado" }, as(admin));
+      assert(x.status === 409 && x.data.error === "ERR_BILLET_CANCELED", `payment of a canceled slip: ${show(x)}`);
+      psql(DB, `UPDATE "Billets" SET "canceledAt" = NULL, "canceledBy" = NULL, "canceledReason" = NULL WHERE id = ${b}`);
+      // 42: nothing was paid by the passing of time or by anything else: the slips that nobody acted on are still "nao_verificado"
+      assert(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "payStatus" <> 'nao_verificado' AND id <> ${b}`) === "0", "a slip became paid with no action");
+      // every change is ONE line, with the origin
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${b} AND origin = 'manual' AND "actorId" = ${adminId} AND reason IS NOT NULL AND at IS NOT NULL`)) >= 10, "the trail lacks lines");
+      // a slip that is no slip: "sem boleto" and a mark of a polo that is not the polo of the slip
+      const noBillet = Number(psql(DB, `SELECT id FROM "Billets" WHERE "checkStatus" = 'sem_boleto' LIMIT 1`) || 0);
+      if (noBillet) assert((await http.post(url("payment", noBillet), { reason: "Baixa de uma marca sem boleto" }, as(admin))).status === 409, "a payment of a 'sem boleto' mark");
+      assert((await http.post(url("payment", 999999), { reason: "Boleto que não existe" }, as(admin))).status === 404, "a slip that does not exist");
+    });
+
+    await test("o boleto baixado, informado, em análise ou cancelado sai do lote: o conteúdo muda e o lote precisa de nova aprovação (C.4)", async () => {
+      const bB = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S4} AND kind = 'mensal' ORDER BY id LIMIT 1`));
+      const made = await http.post(`${cycleB}/batches`, { kind: "mensal" }, as(admin));
+      if (made.status !== 201) { assert(made.data.error === "ERR_BILLET_BATCH_EMPTY", `batch: ${show(made)}`); return; }
+      const id = made.data.id;
+      const students = async () => (await http.get(`/billets/batches/${id}`, as(admin))).data.summary.students;
+      assert(await students() === 1, "the batch lacks the student");
+      const hash = () => psql(DB, `SELECT "contentHash" FROM "BilletBatches" WHERE id = ${id}`);
+      const first = hash();
+      assert((await http.post(`/billets/items/${bB}/hold`, { reason: "Em análise para o teste do lote" }, as(admin))).status === 200, "hold");
+      await waitFor(async () => (await students()) === 0, 8000, "the batch read again");
+      assert(hash() !== first, "the content of the batch did not change");
+      assert((await http.post(`/billets/items/${bB}/hold/release`, { reason: "Saiu de análise no teste" }, as(admin))).status === 200, "release");
+      await waitFor(async () => (await students()) === 1, 8000, "the slip coming back");
+      assert(hash() === first, "the content did not come back with the slip");
+      assert((await http.post(`/billets/items/${bB}/cancel`, { reason: "Cancelado no teste do lote" }, as(admin))).status === 200, "cancel");
+      await waitFor(async () => (await students()) === 0, 8000, "the canceled slip leaving");
+      psql(DB, `UPDATE "Billets" SET "canceledAt" = NULL, "canceledBy" = NULL, "canceledReason" = NULL WHERE id = ${bB}`);
+      assert((await http.post(`/billets/batches/${id}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
+    });
+
     await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
       assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
       assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");

@@ -18,7 +18,9 @@ import * as Selection from "../services/BilletServices/Selection";
 import * as Summary from "../services/BilletServices/Summary";
 import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/Parse";
 import * as Settings from "../services/BilletServices/Settings";
-import { logAccess } from "../services/BilletServices/Status";
+import { logAccess, stateContext, stateView } from "../services/BilletServices/Status";
+import * as Pay from "../services/BilletServices/Pay";
+import BilletEvent from "../models/BilletEvent";
 import BilletAccessLog from "../models/BilletAccessLog";
 import * as Templates from "../services/BilletServices/Templates";
 import * as QrPanel from "../services/BilletServices/QrPanel";
@@ -133,10 +135,12 @@ export const showCycle = async (req: Request, res: Response): Promise<Response> 
   await assertPolo(req, poloId);
   const found = await BilletCycle.findOne({ where: { month, poloId } });
   // reading never creates a cycle: a month with nothing yet answers empty (the administrator starts it by importing)
-  if (!found) return res.json({ cycle: null, month, poloId });
+  // ESP-024 1b: whether the actions on the payment are on (the key), so the screen offers them only when they work (not a 409)
+  const paymentActionsEnabled = await Settings.switchOn("billets_payment_check_enabled");
+  if (!found) return res.json({ cycle: null, month, poloId, paymentActionsEnabled });
   const view = await Cycle.cycleView(found);
   const batches = await BilletBatch.findAll({ where: { cycleId: found.id } as any, order: [["id", "DESC"]] });
-  return res.json({ ...view, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
+  return res.json({ ...view, paymentActionsEnabled, batches: batches.map(b => ({ id: b.id, kind: b.kind, status: b.status, students: b.summary?.students || 0, totalCents: b.summary?.totalCents || 0 })) });
 };
 
 // ---- 2B: the polos of the month and which of them enter the sending (only the administrator selects; nothing selected at first)
@@ -473,4 +477,30 @@ export const accessLog = async (req: Request, res: Response): Promise<Response> 
   const rows = await BilletAccessLog.findAll({ where, order: [["id", "DESC"]], limit });
   const users = new Map((rows.length ? await User.findAll({ where: { id: [...new Set(rows.map(r => r.userId).filter(Boolean))] } as any, attributes: ["id", "name"] }) : []).map(u => [u.id, u.name]));
   return res.json({ lines: rows.map(r => ({ id: r.id, billetId: r.billetId, user: r.userId ? { id: r.userId, name: users.get(r.userId) || null } : null, role: r.role, route: r.route, action: r.action, channel: r.channel, at: r.at })) });
+};
+
+// ---- ESP-024 Parte C (PR 1b): the manual actions on the payment of a slip. The answer is the new state of the slip (the same object as the
+// relation) and "changed": false when the action had already been done (nothing is written twice).
+const payAnswer = async (r: Pay.PayResult, res: Response): Promise<Response> => {
+  const ctx = await stateContext([r.billet]);
+  return res.json({ billet: stateView(r.billet, ctx), changed: r.changed });
+};
+export const payment = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.markPaid(idOf(req.params.id), uid(req), req.body || {}), res);
+export const paymentUndo = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.undoPaid(idOf(req.params.id), uid(req), req.body || {}), res);
+export const paidInformed = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.markPaidInformed(idOf(req.params.id), uid(req), req.body || {}), res);
+export const hold = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.setHold(idOf(req.params.id), uid(req), true, req.body || {}), res);
+export const holdRelease = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.setHold(idOf(req.params.id), uid(req), false, req.body || {}), res);
+export const cancelBillet = async (req: Request, res: Response): Promise<Response> => payAnswer(await Pay.cancelBillet(idOf(req.params.id), uid(req), req.body || {}), res);
+// "the student says they paid": the coordination of the polo and the administrator; only a warning to the administration, it changes nothing
+export const claim = async (req: Request, res: Response): Promise<Response> => {
+  if (!["admin", "coordenacao"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
+  const b = await billetFrom(req);
+  return payAnswer(await Pay.claimPaid(b, uid(req), req.body?.note), res);
+};
+// the trail of a slip (only the administrator): who changed what, when and why; ids and names of staff, never a student
+export const events = async (req: Request, res: Response): Promise<Response> => {
+  const b = await billetFrom(req);
+  const rows = await BilletEvent.findAll({ where: { billetId: b.id } as any, order: [["id", "ASC"]] });
+  const users = new Map((rows.length ? await User.findAll({ where: { id: [...new Set(rows.map(r => r.actorId).filter(Boolean))] } as any, attributes: ["id", "name"] }) : []).map(u => [u.id, u.name]));
+  return res.json({ events: rows.map(r => ({ field: r.field, from: r.fromValue, to: r.toValue, actor: r.actorId ? { id: r.actorId, name: users.get(r.actorId) || null } : null, origin: r.origin, reason: r.reason, at: r.at })) });
 };

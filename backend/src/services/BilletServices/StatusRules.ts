@@ -85,3 +85,16 @@ export const paymentCounts = (items: Counted[]): PaymentCounts => {
   }
   return c;
 };
+
+// what stops a slip from going out (the sending and the reminder, ESP-024 C.4): canceled, paid, "pago informado" still valid, or held "em análise".
+// Checked when the batch is made, when it is read again for the approval, and AGAIN at the moment of each send (a slip paid between the approval and
+// the queue does not go out). null = nothing stops it.
+export type BlockReason = "boleto_cancelado" | "baixa_registrada" | "pago_informado" | "em_analise";
+export const blockReason = (f: Pick<BilletFacts, "payStatus" | "paidInformedUntil" | "holdAt" | "canceledAt" | "supersededById">, now: Date): BlockReason | null => {
+  if (f.canceledAt || f.supersededById) return "boleto_cancelado";
+  const pay = effectivePayStatus(f, now);
+  if (pay === "pago") return "baixa_registrada";
+  if (pay === "pago_informado") return "pago_informado";
+  if (f.holdAt) return "em_analise";
+  return null;
+};

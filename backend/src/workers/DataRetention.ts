@@ -87,6 +87,10 @@ const tick = async (): Promise<void> => {
   await import("../services/BilletServices/Purge")
     .then(m => m.purgeExpiredBilletPdfs())
     .catch(err => logger.warn(`Retenção dos PDFs de boleto falhou: ${err}`));
+  // ESP-024 C.3: a "pago informado" that passed its days goes back to "pagamento não verificado" (and the administration is told)
+  await import("../services/BilletServices/Pay")
+    .then(m => m.expirePaidInformed())
+    .catch(err => logger.warn(`Pago informado vencido não tratado: ${err}`));
   try {
     // once a day, in the small hours of the company's time zone (not the server's clock); the date is saved only once it worked, so a
     // failure is tried again in the next half hour and a restart does not run it twice
