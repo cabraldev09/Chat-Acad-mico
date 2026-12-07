@@ -128,16 +128,60 @@ describe("chave ligada", () => {
     expect(names().length).toBe(5);
   });
 
-  it("dar baixa é a ação da linha; Mais opções guarda o resto (ajustar, opt-in, cobrar, desfazer)", async () => {
-    api.get.mockImplementation(routes(ADMIN));
+  const sheet = (name) => screen.getByRole("dialog", { name: `Boleto de ${name}` });
+  const events = { events: [{ field: "payStatus", from: "nao_verificado", to: "pago", actor: { id: 1, name: "Admin Exemplo" }, origin: "manual", reason: "comprovante conferido", at: "2027-02-08T15:00:00Z" }] };
+
+  it("dar baixa é a ação da linha; o painel do aluno guarda o resto (ajustar, opt-in, cobrar, desfazer), o envio e o histórico", async () => {
+    api.get.mockImplementation((url) => (/\/events$/.test(url) ? Promise.resolve({ data: events }) : routes(ADMIN)(url)));
     mount();
     await openPolo();
     expect(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" })).toBeTruthy();
     expect(within(row("Aluno Exemplo Um")).queryByRole("button", { name: /Dar baixa/ })).toBeNull();
     fireEvent.click(within(row("Aluno Exemplo Um")).getByRole("button", { name: "Mais opções de Aluno Exemplo Um" }));
-    for (const action of ["Ajustar", "Retirar opt-in", "Cobrar", "Desfazer a baixa"]) expect(within(row("Aluno Exemplo Um")).getByRole("button", { name: action }), action).toBeTruthy();
-    fireEvent.click(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa: Aluno Exemplo Dois" }));
+    const panel = sheet("Aluno Exemplo Um");
+    for (const action of ["Ajustar", "Retirar opt-in", "Cobrar", "Desfazer a baixa", "Abrir PDF"]) expect(within(panel).getByRole("button", { name: action }), action).toBeTruthy();
+    expect(within(panel).getByRole("region", { name: "Envio" }).textContent).toMatch(/Entregue em/);
+    await waitFor(() => expect(within(panel).getByText(/comprovante conferido/)).toBeTruthy());
+    expect(api.get).toHaveBeenCalledWith("/billets/items/11/events");
+  });
+
+  it("o painel abre pelo nome, fecha com Esc e pelo botão; vencido diz que não quer dizer que não pagou", async () => {
+    api.get.mockImplementation((url) => (/\/events$/.test(url) ? Promise.resolve({ data: { events: [] } }) : routes(ADMIN)(url)));
+    mount();
+    await openPolo();
+    fireEvent.click(within(row("Aluno Exemplo Três")).getByText("Aluno Exemplo Três"));
+    expect(sheet("Aluno Exemplo Três").textContent).toMatch(/não quer dizer que o aluno não pagou/);
+    await waitFor(() => expect(screen.getByText("Nenhuma mudança registrada neste boleto.")).toBeTruthy());
+    fireEvent.keyDown(sheet("Aluno Exemplo Três"), { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Boleto de/ })).toBeNull());
+    fireEvent.click(within(row("Aluno Exemplo Dois")).getByText("Aluno Exemplo Dois"));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar o painel do aluno" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Boleto de/ })).toBeNull());
+  });
+
+  it("dar baixa de dentro do painel abre a janela de sempre", async () => {
+    api.get.mockImplementation((url) => (/\/events$/.test(url) ? Promise.resolve({ data: { events: [] } }) : routes(ADMIN)(url)));
+    mount();
+    await openPolo();
+    fireEvent.click(within(row("Aluno Exemplo Dois")).getByText("Aluno Exemplo Dois"));
+    fireEvent.click(within(sheet("Aluno Exemplo Dois")).getByRole("button", { name: "Dar baixa" }));
     expect(screen.getByRole("dialog", { name: "Dar baixa no boleto" })).toBeTruthy();
+  });
+
+  it("coordenação e secretaria: painel sem baixa nem histórico; a secretaria sem valor e sem PDF", async () => {
+    for (const [who, desk] of [[COORD, false], [{ admin: false, approver: false, coordination: false, billetDesk: true }, true]]) {
+      api.get.mockImplementation(routes(who));
+      mount();
+      await openPolo();
+      fireEvent.click(within(row("Aluno Exemplo Dois")).getByText("Aluno Exemplo Dois"));
+      const panel = sheet("Aluno Exemplo Dois");
+      expect(within(panel).queryByRole("button", { name: "Dar baixa" })).toBeNull();
+      expect(within(panel).queryByRole("region", { name: "Histórico do boleto" })).toBeNull();
+      if (desk) { expect(within(panel).queryByRole("button", { name: "Abrir PDF" })).toBeNull(); expect(panel.textContent).not.toMatch(/R\$/); }
+      expect(api.get.mock.calls.some(([u]) => /\/events$/.test(u))).toBe(false);
+      cleanup();
+      api.get.mockClear();
+    }
   });
 
   it("todas as funções de sempre continuam nas abas", async () => {
