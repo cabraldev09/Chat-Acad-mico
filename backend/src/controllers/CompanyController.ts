@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import AppError from "../errors/AppError";
 import { contractedModules } from "../helpers/Plan";
 import { readUiFlags } from "../helpers/UiFlags";
-import { planUsage } from "../services/PlanServices/Usage";
+import { planBars, planUsage } from "../services/PlanServices/Usage";
 import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
 // GET /company/public: the brand and the contacts (no login: the login page and the public pages read it)
@@ -18,6 +18,10 @@ export const showPublic = async (_req: Request, res: Response): Promise<Response
 
 // GET /company/plan (administrator): the plan of this installation and what is in use (read only; the reseller changes it in the .env)
 export const plan = async (_req: Request, res: Response): Promise<Response> => res.json(await planUsage());
+
+// GET /company/plan-usage (administrator): the bars of "Planos e uso". The numbers are of the whole installation (every polo), so the
+// coordination, which is of one polo, never reads them
+export const planBarsOf = async (_req: Request, res: Response): Promise<Response> => res.json(await planBars());
 
 // GET /company (administrator): everything the screen edits
 export const show = async (_req: Request, res: Response): Promise<Response> => res.json({ ...(await readCompany()), mecRules: mecRulesOn() });

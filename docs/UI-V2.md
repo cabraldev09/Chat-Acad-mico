@@ -78,7 +78,6 @@ Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desli
 - **Paridade (07/12):** busca pelo nome na lista; no detalhe do canal oficial, número conectado, ID do número e ID da conta (só leitura); no cadastro por QR, as vagas livres (`WHATSAPP_MAX_QR`) antes de criar e, em "Opções avançadas", os intervalos fixos de envio (só leitura). Pausar um canal e link público do chat do site ainda não existem.
 - Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
 
-
 ## Caixa de atendimento: filtros (T04, C1, chave `ui_v2_caixa`)
 Só a **lista**; a conversa aberta é a de sempre (decisão do dono). Roteiro: `Shared/analise/especificacoes/telas/T04-atendimento.md` e `PARIDADE_atendimento.md`.
 Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o painel ganha:
@@ -117,6 +116,9 @@ ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatistica
   administrador, com números agregados (sem nome de contato) e registro no log.
 - **Testes:** `frontend/src/__tests__/painel.test.js`, `backend/tests/channels/painel-scope.test.ts` e o caso "painel (T03)" de `analytics-e2e.js`
   (números contra o banco, mapa de calor, polo, perfis e planilha).
+
+## Planos e uso (T12, chave `ui_v2_config`)
+Com a chave, a página **Plano e uso** das Configurações mostra uma barra para usuários, polos, números por QR Code, números oficiais e respostas de IA no mês, com o aviso de perto do limite (80%) e limite atingido, o gasto de IA em dólar e as áreas do plano. **Só o administrador**, como a página de sempre: os números são da instalação inteira e a coordenação é de um polo (`GET /company/plan-usage` responde 403 aos demais). A instalação sem `PLANO` nem limites (a do dono) aparece como **Rede, sem limite**. Os limites e como trocá-los: `docs/PLANOS.md`.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).

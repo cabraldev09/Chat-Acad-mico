@@ -1,8 +1,9 @@
 import { Op } from "sequelize";
 
-import { dayBounds } from "../../helpers/AppTime";
+import { dayBounds, getAppTz } from "../../helpers/AppTime";
 import { getSetting } from "../../helpers/AppSettings";
 import { cappedDailyUsd, contractedModules, planLimits, planName, PLAN_MODULES } from "../../helpers/Plan";
+import { currentPlan, PLANS } from "../../helpers/InstallPlan";
 import AiUsage from "../../models/AiUsage";
 import Polo from "../../models/Polo";
 import User from "../../models/User";
@@ -31,6 +32,45 @@ export const planUsage = async () => {
       qr: { used: qr, limit: maxQr() }
     },
     ai: { todayUsd: Math.round((Number(aiToday) || 0) * 100) / 100, dailyCapUsd: cappedDailyUsd(Number(adminUsd) || 0) || null, resellerCapUsd: limits.aiDailyUsd },
+    modules: PLAN_MODULES.map(key => ({ key, on: !modules || modules.includes(key) }))
+  };
+};
+
+const cents = (v: unknown): number => Math.round((Number(v) || 0) * 100) / 100;
+
+// "Planos e uso" (ESP-022, tela nova atrás de ui_v2_config): a bar for each thing a plan counts. The limit in force is the one of the
+// contract (the variables of the environment), else the one of the plan (helpers/InstallPlan). The administrator's alone. An installation with
+// no PLANO and no plan limits (the owner's) is shown as "Rede", with no limit.
+export const AI_CREDIT_KINDS = ["reply", "copilot"];
+
+export const planBars = async () => {
+  const plan = currentPlan();
+  const env = planLimits();
+  const month = new Date().toLocaleDateString("en-CA", { timeZone: getAppTz() }).slice(0, 7);
+  const thisMonth = { createdAt: { [Op.gte]: dayBounds(`${month}-01`).start } };
+  const [users, polos, qr, official, aiAnswers] = await Promise.all([
+    User.count(),
+    Polo.count(),
+    Whatsapp.count({ where: { channel: "whatsapp" } }),
+    Whatsapp.count({ where: { channel: "whatsapp_cloud" } }),
+    // an "AI credit" = one answer of the agent or one suggestion of the copilot in the month
+    AiUsage.count({ where: { ...thisMonth, kind: AI_CREDIT_KINDS } as any })
+  ]);
+  const bar = (key: string, used: number, contract: number | null) => ({ key, used, limit: contract ?? plan.limits[key] ?? null });
+  // the QR numbers always have the ceiling of the server (WHATSAPP_MAX_QR, 3 when nothing is said)
+  const qrContract = process.env.WHATSAPP_MAX_QR ? maxQr() : plan.limits.qr ?? maxQr();
+  const [monthUsd, todayUsd, adminUsd] = await Promise.all([
+    AiUsage.sum("estimatedUsd", { where: thisMonth }),
+    AiUsage.sum("estimatedUsd", { where: { createdAt: { [Op.gte]: dayBounds().start } } }),
+    getSetting("ai_daily_usd_cap", "0")
+  ]);
+  const ai = { used: aiAnswers, limit: plan.limits.aiCredits ?? null, monthUsd: cents(monthUsd), todayUsd: cents(todayUsd), dailyCapUsd: cappedDailyUsd(Number(adminUsd) || 0) || null };
+  const owner = plan.id === "completo" && !planName();
+  const modules = contractedModules();
+  return {
+    plan: { id: plan.id, label: planName() || (owner ? "Rede" : plan.label), unlimited: owner && !env.users && !env.polos && !env.official, status: plan.status, trialEndsAt: plan.trialEndsAt, provisional: !!PLANS[plan.id]?.provisional },
+    bars: [bar("users", users, env.users), bar("polos", polos, env.polos), bar("qr", qr, qrContract), bar("official", official, env.official)],
+    ai,
     modules: PLAN_MODULES.map(key => ({ key, on: !modules || modules.includes(key) }))
   };
 };

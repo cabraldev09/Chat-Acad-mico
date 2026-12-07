@@ -519,6 +519,19 @@ let backend;
       assert(r.data.modules.find(m => m.key === "boletos").on === false && r.data.modules.find(m => m.key === "campanhas").on === true, "modules of the plan");
       assert((await http.get("/company/plan", as(coord))).status === 403, "the coordination read the plan");
     });
+    await test("Planos e uso: the administrator reads the use of the installation; the coordination (of one polo) and the others never, with the switch on or off", async () => {
+      const mine = await http.get("/company/plan-usage", as(admin2));
+      const bar = key => mine.data.bars.find(b => b.key === key);
+      assert(mine.status === 200 && bar("users").used === users && bar("users").limit === users && bar("polos").used === polos && bar("official").limit === 1, `plan usage: ${JSON.stringify(mine.data)}`);
+      assert(typeof mine.data.ai.monthUsd === "number" && Array.isArray(mine.data.modules), "the administrator did not get the values");
+      for (const on of ["false", "true"]) {
+        assert((await http.put("/settings/ui_v2_config", { value: on }, as(admin2))).status === 200, `switch ${on}`);
+        assert((await http.get("/company/plan-usage", as(coord))).status === 403, `the coordination read it (switch ${on})`);
+        assert((await http.get("/company/plan-usage", as(consultor))).status === 403, "a consultant read it");
+      }
+      assert((await http.get("/company/plan-usage")).status === 401, "it answered without a login");
+      await http.put("/settings/ui_v2_config", { value: "false" }, as(admin2));
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);
