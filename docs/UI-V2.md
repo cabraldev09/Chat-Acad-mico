@@ -12,18 +12,19 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 |---|---|---|
 | `ui_v2` | liga todas as telas novas de uma vez | 1 |
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
+| `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, caixa }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
 - **Sem migração:** a primeira gravação cria a linha.
 
 **Pré-visualização do dono:** só o perfil `admin`, só neste navegador, sem afetar a equipe. No console do navegador:
-`localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,caixa"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
+`localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,boasvindas"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
 A pré-visualização vale por cima da chave da empresa. Os outros perfis a ignoram.
 
 **Voltar atrás = desligar a chave** (uma chamada `PUT /settings/ui_v2_caixa` com `"false"`, ou o `localStorage` acima para só o seu navegador).
@@ -39,6 +40,13 @@ O menu de sempre já tinha grupos; o novo arruma o que faltava (roteiro `Shared/
 - **Nada muda:** os itens de cada perfil, os nomes, as rotas e os contadores são os de sempre. Quem decide é `frontend/src/layout/menuModel.js` (dados); `MenuV2.js` e `MenuSearch.js` só desenham.
   `src/__tests__/menu-v2.test.js` compara, para 7 perfis, os itens do menu novo com os do menu de sempre. Com a chave desligada, o menu é o de sempre.
 - CRM, propostas e as análises curricular e acadêmica ficam intactos (só o item é o mesmo, no mesmo lugar).
+
+## Boas-vindas (T07, chave `ui_v2_boasvindas`)
+Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave desligada, `/comece-aqui` é a tela de sempre, idêntica.
+- **Gestão (administração e coordenação):** título "Boas-vindas à <empresa>", progresso "N de 5" e cinco passos recolhíveis (empresa, polos, equipe, canal e agente de IA), na ordem. O primeiro que falta abre sozinho, com o botão que leva direto à tela da ação; os feitos aparecem riscados com a contagem. Os outros passos (cursos, propostas, funil, fluxo, lead, campanha, matrícula) ficam em "Depois", recolhidos. Quando os cinco estão feitos, "Tudo pronto" com o atalho para as conversas. O progresso se atualiza sozinho quando a pessoa volta de resolver um passo (foco da janela), sem recarregar. Os passos e a contagem vêm de `GET /system/getting-started` (só conta); o da empresa só a administração abre.
+- **Os outros perfis:** um guia curto do próprio trabalho em `/boas-vindas` (sem chamar a rota dos passos de configuração), só com as telas que o menu mostra a eles (consultor, tutor e acadêmico, relacionamento). Com a chave ligada, o menu novo ganha o item "Comece aqui" para eles; com ela desligada, `/boas-vindas` volta ao início.
+- **Ajuda:** o contato do suporte da empresa (Configurações, aba Empresa) e três dicas nossas; sem vídeos nem textos de terceiros.
+- Carregando (esqueleto), erro (tentar de novo) e tudo feito tratados. Código: `frontend/src/pages/Welcome/` e `pages/GettingStarted/Entry.js`.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
