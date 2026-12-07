@@ -159,9 +159,16 @@ export const nextNodeId = (graph: Graph, nodeId: string, handle = "out"): string
 export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boolean; label: string }> => {
   const d = node.data || {};
   switch (node.type) {
-    case "start":
+    // A1: a message (or links) that the channel refused may go on by its own exit "se der erro"; without it, the flow goes on as before
     case "message":
     case "links":
+      return [
+        { handle: "out", required: true, label: "saída" },
+        { handle: "error", required: false, label: "saída se der erro" }
+      ];
+    case "ai":
+      return [{ handle: "error", required: false, label: "saída se der erro" }];
+    case "start":
     case "ask":
     case "crm":
     case "commercial":

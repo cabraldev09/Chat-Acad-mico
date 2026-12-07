@@ -296,8 +296,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     },
 
     async say(text, choices, links) {
-      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that
-      if (await humanHasTicket(ticket.id)) return;
+      // a person took the conversation while the flow was thinking: nothing from the robot goes out after that (A1: a warning of the block)
+      if (await humanHasTicket(ticket.id)) return "skipped";
       // what the AI wrote is polished (price as scholarship, no robotic confirmations) and a repeated "a consultant will continue" is dropped
       if (flowCtx.agentId) {
         text = await withoutRepeats(ticket.id, polishReply(text));
@@ -305,7 +305,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
       // the AI types like a person (the first answer of the conversation goes at once); menus of a plain chatbot flow are not delayed
       if (flowCtx.agentId) await paceBeforeSend(ticket, text);
-      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return;
+      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return "skipped";
       const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined, links: links && links.length ? links : undefined });
       try {
         await send();
@@ -319,6 +319,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           const meta = (err as any)?.response?.data?.error;
           noteAutomation(ticket.id, `a resposta não saiu pelo WhatsApp: ${meta ? `${meta.message || "erro"} (código ${meta.code}${meta.error_data?.details ? `, ${meta.error_data.details}` : ""})` : (err as any)?.message || err}`);
           await TicketEvent.create({ ticketId: ticket.id, type: "send_failed", actorId: null, note: `O agente de IA não conseguiu enviar uma mensagem: “${String(text).slice(0, 160)}”` } as any).catch(() => undefined);
+          // A1: the block counts an error with the HTTP status only (the counters never keep the message of the error)
+          return { failed: true, status: (err as any)?.response?.status ?? null };
         }
       }
     },
