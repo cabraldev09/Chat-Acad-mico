@@ -141,6 +141,21 @@ describe("moldura nova das configurações", () => {
     expect(screen.getByRole("status").textContent).toMatch(/Nada encontrado/);
   });
 
+  it("busca que só acharia a revenda escondida diz 'Nada encontrado' a quem não é o dono; o dono vê o atalho", async () => {
+    mount();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/revenda/aviso-atraso"));
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "revenda" } });
+    expect(screen.getByRole("status").textContent).toMatch(/Nada encontrado/);
+    cleanup();
+    owner = true;
+    mount();
+    await waitFor(() => expect(within(nav()).getByRole("button", { name: "Revenda" })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Buscar uma configuração"), { target: { value: "revenda" } });
+    expect(within(nav()).getByRole("button", { name: "Revenda" })).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("o atalho Revenda aparece só para o dono da revenda e abre o mesmo endereço de hoje", async () => {
     mount();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith("/revenda/aviso-atraso"));
