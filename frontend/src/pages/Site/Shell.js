@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useHistory, useLocation } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Moon, Sun } from "lucide-react";
 import IngressaLogo from "../../components/IngressaLogo";
 import MetaLogo from "../../components/MetaLogo";
 import { SocialLinks } from "./social";
@@ -76,6 +76,8 @@ min-height:100vh;background:#fff;color:var(--text);font-family:var(--body);-webk
 .st-nav .st-btn{font-size:15px;padding-top:10px;padding-bottom:10px}
 .st-btn.o{background:#fff;color:var(--navy);border:1.5px solid var(--border-2)}
 .st-btn.o:hover{border-color:var(--brand);color:var(--brand)}
+.st-theme{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.04);color:#fff;cursor:pointer;transition:background .2s,border-color .2s,transform .3s var(--ease)}
+.st-theme:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.35);transform:rotate(-15deg)}
 .st-btn.w{background:#fff;color:var(--navy)}
 .st-btn.w:hover{transform:translateY(-1px);box-shadow:0 8px 20px rgba(6,11,22,.25)}
 .st-btn.w:focus-visible{outline-color:#fff}
@@ -224,6 +226,24 @@ const Mega = ({ open, setOpen, onPick }) => {
   );
 };
 
+// night mode of the site: the whole page dark. It follows the system (prefers-color-scheme) until the person chooses with the button of the
+// header; the choice stays in this browser only (a convenience: without storage it just follows the system again)
+const NIGHT_KEY = "site-tema";
+const systemNight = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+const savedTheme = () => { try { return window.localStorage.getItem(NIGHT_KEY); } catch (e) { return null; } };
+export const useNight = () => {
+  const [night, setNight] = useState(() => { const v = savedTheme(); return v ? v === "noite" : systemNight(); });
+  useEffect(() => {
+    if (savedTheme() || typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = (e) => setNight(e.matches);
+    if (mq.addEventListener) mq.addEventListener("change", on); else if (mq.addListener) mq.addListener(on);
+    return () => { if (mq.removeEventListener) mq.removeEventListener("change", on); else if (mq.removeListener) mq.removeListener(on); };
+  }, []);
+  const toggle = () => setNight((v) => { const n = !v; try { window.localStorage.setItem(NIGHT_KEY, n ? "noite" : "dia"); } catch (e) { /* only this visit */ } return n; });
+  return [night, toggle];
+};
+
 const SiteShell = ({ children }) => {
   // who is behind the site: the company of the installation (pages/Site/config.js); nothing is shown before it is known, so a new
   // installation never shows, even for a moment, the data of another one
@@ -234,6 +254,7 @@ const SiteShell = ({ children }) => {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [mega, setMega] = useState(false);
+  const [night, toggleNight] = useNight();
   // the phone menu closes with Esc and when the screen grows past the phone size
   useEffect(() => {
     if (!open) return undefined;
@@ -262,7 +283,7 @@ const SiteShell = ({ children }) => {
     pageTransition(() => { history.push(href); if (!href.includes("#")) window.scrollTo(0, 0); });
   };
   return (
-    <div className="st-root" onClick={onClick}>
+    <div className={`st-root ${night ? "sl-night" : ""}`} onClick={onClick}>
       <style>{css}</style>
       <a className="st-skip" href="#conteudo">Pular para o conteúdo</a>
       <header className={`st-head ${scrolled ? "scrolled" : ""} ${open ? "open" : ""} ${mega ? "mega" : ""}`}>
@@ -275,6 +296,7 @@ const SiteShell = ({ children }) => {
               {LINKS.map(([href, label]) => <a key={href} href={href} onClick={close}>{label}</a>)}
             </nav>
             <div className="st-acts">
+              <button type="button" className="st-theme" aria-pressed={night} aria-label={night ? "Ativar o modo dia" : "Ativar o modo noite"} title={night ? "Modo dia" : "Modo noite"} onClick={toggleNight}>{night ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
               <AppLink to="/login" className="st-btn g" onClick={close}>Entrar</AppLink>
               <a href={contactHref()} className="st-btn p" onClick={close}>Solicitar demonstração</a>
             </div>

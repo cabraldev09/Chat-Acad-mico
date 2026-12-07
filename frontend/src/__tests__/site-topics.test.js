@@ -215,3 +215,77 @@ describe("site: faixas noturnas", () => {
     expect(container.querySelector(".sl-tp-hero.dk .sl-sky")).toBeTruthy();
   });
 });
+
+describe("site: destaques da página inteira escura", () => {
+  it("as análises falam da segunda graduação, da transferência, do Portal do Aluno e de como isso soma na retenção", () => {
+    const { container } = app("/site");
+    const text = container.querySelector("#analises").textContent;
+    expect(text).toMatch(/segunda graduação/i);
+    expect(text).toMatch(/transferência/i);
+    expect(text).toMatch(/Portal do Aluno/);
+    expect(text).toMatch(/soma na retenção/i);
+    expect(container.querySelectorAll("#analises .sl-keep-g li").length).toBe(4);
+  });
+
+  it("as automações mostram tudo e filtram por área", () => {
+    const { container } = app("/site");
+    const sec = container.querySelector("#automacoes");
+    const titles = () => [...sec.querySelectorAll(".sl-au-c h3")].map((h) => h.textContent);
+    expect(titles().length).toBe(9);
+    ["Página de captação que cai direto no CRM", "Proposta personalizada até o fim do curso", "Follow-up e recuperação de lead", "Avisos de provas, atividades e em massa", "Cobrança automatizada e mais renda para o polo e o consultor", "Metas que dão propósito ao time", "Gestão dos polos", "Cursos mais vendidos", "Origem dos leads"].forEach((t) => expect(titles()).toContain(t));
+    sec.querySelectorAll(".sl-au-c").forEach((c) => expect(c.querySelector(".sl-au-vis .sl-au-scn")).toBeTruthy());
+    const gestao = [...sec.querySelectorAll(".sl-au-tabs button")].find((b) => b.textContent === "Gestão");
+    fireEvent.click(gestao);
+    expect(gestao.getAttribute("aria-pressed")).toBe("true");
+    expect(titles()).toEqual(["Metas que dão propósito ao time", "Gestão dos polos", "Cursos mais vendidos", "Origem dos leads"]);
+    sec.querySelectorAll(".sl-au-scn").forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
+  });
+
+  it("as postagens automáticas têm a sua seção, com o Instagram e o Facebook", () => {
+    const { container } = app("/site");
+    const sec = container.querySelector("#postagens");
+    expect(sec.querySelector("h2").textContent).toMatch(/Postagens automáticas/);
+    expect(sec.querySelector('img[alt="Instagram"], [aria-label="Instagram"]') || sec.innerHTML.match(/Instagram/)).toBeTruthy();
+    expect(sec.textContent).toMatch(/Facebook/);
+    expect(sec.querySelector(".sl-so-vis").getAttribute("aria-hidden")).toBe("true");
+    expect(sec.querySelector(".sl-so-vis").textContent).toMatch(/Exemplo ilustrativo/);
+  });
+
+  it("os textos novos não têm emoji nem valor em reais", () => {
+    const { container } = app("/site");
+    const text = ["#automacoes", "#postagens", "#analises"].map((id) => container.querySelector(id).textContent).join(" ");
+    expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(text).not.toMatch(/R\$\s?\d/);
+  });
+
+  it("a página inteira fica escura só no modo noite, e os quadros desenhados continuam claros", () => {
+    const src = readFileSync(join(__dirname, "../pages/Site/site.css.js"), "utf8");
+    expect(src).toContain(".sl-night main.sl{--ink:#fff;");
+    expect(src).toContain(":is(.sl-dsc,.sl-tp-art");
+    expect(src).toContain(".sl-night .st-foot{--ink:#fff;");
+    expect(src).not.toMatch(/(^|\n)main\.sl\{--ink/);
+  });
+
+  it("de dia a página é clara; o botão do topo liga o modo noite e guarda a escolha", () => {
+    window.localStorage.removeItem("site-tema");
+    const { container } = app("/site");
+    const root = container.querySelector(".st-root");
+    expect(root.className).not.toContain("sl-night");
+    const btn = container.querySelector("header button.st-theme");
+    expect(btn.getAttribute("aria-label")).toBe("Ativar o modo noite");
+    fireEvent.click(btn);
+    expect(root.className).toContain("sl-night");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(window.localStorage.getItem("site-tema")).toBe("noite");
+    fireEvent.click(btn);
+    expect(root.className).not.toContain("sl-night");
+    window.localStorage.removeItem("site-tema");
+  });
+
+  it("segue o modo noite do aparelho quando a pessoa ainda não escolheu", () => {
+    window.localStorage.removeItem("site-tema");
+    window.matchMedia = (q) => ({ matches: /dark/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    const { container } = app("/site");
+    expect(container.querySelector(".st-root").className).toContain("sl-night");
+  });
+});
