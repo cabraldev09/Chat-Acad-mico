@@ -19,6 +19,29 @@ class ChatFlowStat extends Model<ChatFlowStat> {
   @Column
   entered: number;
 
+  // A1: what happened in the block (ok, a warning such as "a person was already attending", or an error), and the last error as a CODE of
+  // the closed list in helpers/FlowErrors.ts plus the HTTP status: never free text
+  @Default(0)
+  @Column
+  succeeded: number;
+
+  @Default(0)
+  @Column
+  warned: number;
+
+  @Default(0)
+  @Column
+  failed: number;
+
+  @Column
+  lastErrorCode: string;
+
+  @Column
+  lastErrorStatus: number;
+
+  @Column
+  lastErrorAt: Date;
+
   @CreatedAt
   createdAt: Date;
 

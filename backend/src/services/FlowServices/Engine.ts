@@ -1,4 +1,5 @@
 import { isEmail } from "../../helpers/Email";
+import { Outcome, codeOfBlock, httpStatus } from "../../helpers/FlowErrors";
 import { cleanLinkButtons } from "../../helpers/LinkButtons";
 import { FlowNode, Graph, handleOf, nextNodeId } from "./Graph";
 import { cleanStage } from "./StageSpec";
@@ -11,7 +12,8 @@ import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } f
 export interface Effects {
   // the text is what the history shows; `choices` lets channels with buttons send them natively
   // `links`: up to 3 buttons that open a page (Instagram and Messenger show them as a card; other channels get the links in the text)
-  say(text: string, choices?: { question: string; options: Array<{ id: string; label: string }> }, links?: Array<{ label: string; url: string }>): Promise<void>;
+  // returns nothing when it went out; "skipped" when it was not sent on purpose (a person was attending); { failed } when the channel refused it
+  say(text: string, choices?: { question: string; options: Array<{ id: string; label: string }> }, links?: Array<{ label: string; url: string }>): Promise<void | SayResult>;
   // what the AI wrote: sent as short bubbles, one after the other, like a person
   sayBlocks?(text: string, max?: number): Promise<void>;
   // the value a condition looks at ("lead.course", "tag", "hours", "channel", "message"...)
@@ -91,8 +93,16 @@ export interface RunState {
   tries: number;
 }
 
+export type SayResult = "skipped" | { failed: true; status?: number | null };
+
+// what a message block made of the send (A1): ok, a warning (not sent on purpose) or an error (the channel refused it)
+export const sayOutcome = (node: string, r: void | SayResult): Outcome =>
+  r === "skipped" ? { node, kind: "warn", code: "WARN_HUMAN_ATTENDING" } : r && typeof r === "object" && r.failed ? { node, kind: "error", code: "ERR_SEND_FAILED", status: httpStatus(r.status) } : { node, kind: "ok" };
+
 export interface StepResult {
   status: "waiting" | "delayed" | "done" | "handoff";
+  // A1: the blocks of this step that warned or failed (the others of `path` went fine)
+  outcomes?: Outcome[];
   state: RunState;
   resumeAt?: Date;
   // every block the person went through in this step (for the counters and the path on screen)
@@ -405,8 +415,17 @@ const stageStep = async (graph: Graph, node: FlowNode, state: RunState, fx: Effe
 export const advance = async (graph: Graph, startId: string | null, state: RunState, fx: Effects): Promise<StepResult> => {
   const byId = new Map(graph.nodes.map(n => [n.id, n]));
   const path: string[] = [];
+  const outcomes: Outcome[] = [];
   let current = startId;
-  const done = (status: StepResult["status"], resumeAt?: Date): StepResult => ({ status, state, path, resumeAt });
+  const done = (status: StepResult["status"], resumeAt?: Date): StepResult => ({ status, state, path, resumeAt, outcomes });
+  // a block that threw: counted as an error (by its type, never the message of the exception); the step goes on by "se der erro" when the
+  // block has that exit connected, else the error goes up as before (the run stops)
+  const failed = (node: FlowNode, err: unknown, alt: string | null): string | null => {
+    outcomes.push({ node: node.id, kind: "error", code: codeOfBlock(node.type) });
+    if (alt) return alt;
+    if (err && typeof err === "object") (err as any).flowStep = { path: [...path], outcomes: [...outcomes] };
+    throw err;
+  };
 
   for (let steps = 0; steps < MAX_STEPS; steps += 1) {
     if (!current) return done("done");
@@ -423,11 +442,13 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
       case "comment":
         current = go();
         break;
-      case "message":
+      case "message": {
         // eslint-disable-next-line no-await-in-loop
-        await fx.say(render(d.text, state.vars, who));
-        current = go();
+        const o = sayOutcome(node.id, await fx.say(render(d.text, state.vars, who)));
+        outcomes.push(o);
+        current = o.kind === "error" ? go("error") || go() : go();
         break;
+      }
       case "links": {
         // the variables of the person may go in the text and in the address; a button whose address became invalid is left out
         const buttons = (Array.isArray(d.buttons) ? d.buttons : [])
@@ -435,8 +456,9 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
           .filter((b: any) => b && b.length)
           .map((b: any) => b[0]);
         // eslint-disable-next-line no-await-in-loop
-        await fx.say(render(d.text, state.vars, who), undefined, buttons);
-        current = go();
+        const o = sayOutcome(node.id, await fx.say(render(d.text, state.vars, who), undefined, buttons));
+        outcomes.push(o);
+        current = o.kind === "error" ? go("error") || go() : go();
         break;
       }
       case "buttons": {
@@ -482,20 +504,29 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         break;
       }
       case "crm": {
-        // eslint-disable-next-line no-await-in-loop
-        const label = await fx.crm(node, state.vars);
-        if (d.action === "send_to_crm") state.vars.__crm = label || true;
-        current = go();
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const label = await fx.crm(node, state.vars);
+          if (d.action === "send_to_crm") state.vars.__crm = label || true;
+          current = go();
+        } catch (err) {
+          current = failed(node, err, null);
+        }
         break;
       }
       case "delay":
         state.nodeId = node.id;
         return done("delayed", new Date(Date.now() + Math.max(1, Number(d.minutes) || 1) * 60000));
       case "ai":
-        // eslint-disable-next-line no-await-in-loop
-        if (d.text) await fx.say(render(d.text, state.vars, who));
-        // eslint-disable-next-line no-await-in-loop
-        await fx.handToAi(node);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          if (d.text) await fx.say(render(d.text, state.vars, who));
+          // eslint-disable-next-line no-await-in-loop
+          await fx.handToAi(node);
+        } catch (err) {
+          current = failed(node, err, go("error"));
+          break;
+        }
         return done("handoff");
       case "stage": {
         // the message that started the run is answered by the stage (if a block before it did not consume it)
@@ -506,9 +537,13 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         return { ...step, path: [...path, ...step.path.filter(id => id !== node.id)] };
       }
       case "commercial":
-        // eslint-disable-next-line no-await-in-loop
-        await fx.commercial(node, state.vars);
-        current = go();
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await fx.commercial(node, state.vars);
+          current = go();
+        } catch (err) {
+          current = failed(node, err, null);
+        }
         break;
       case "flow": {
         // eslint-disable-next-line no-await-in-loop
@@ -519,10 +554,15 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         return done("done");
       }
       case "transfer":
-        // eslint-disable-next-line no-await-in-loop
-        if (d.text) await fx.say(render(d.text, state.vars, who));
-        // eslint-disable-next-line no-await-in-loop
-        await fx.transfer(node, state.vars);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          if (d.text) await fx.say(render(d.text, state.vars, who));
+          // eslint-disable-next-line no-await-in-loop
+          await fx.transfer(node, state.vars);
+        } catch (err) {
+          current = failed(node, err, null);
+          break;
+        }
         return done("handoff");
       case "webhook": {
         // eslint-disable-next-line no-await-in-loop
@@ -530,6 +570,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         // eslint-disable-next-line no-await-in-loop
         const res: ApiResponse = req ? await fx.webhook(req, state.vars) : { ok: false, status: 0 };
         state.vars.api_status = String(res.status || 0);
+        outcomes.push(res.ok ? { node: node.id, kind: "ok" } : { node: node.id, kind: "error", code: res.status ? "ERR_API_FAILED" : "ERR_API_UNREACHABLE", status: httpStatus(res.status) });
         if (res.ok) {
           for (const m of Array.isArray(d.map) ? d.map : []) {
             const key = fieldKey(m?.field);
