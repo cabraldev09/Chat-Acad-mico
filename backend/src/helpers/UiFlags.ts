@@ -3,20 +3,20 @@ import Setting from "../models/Setting";
 // As telas novas (ESP-025, docs/UI-V2.md) nascem atrás de uma chave por empresa, desligada por padrão. Cada chave de tela entra junto com o PR da tela (menu, boas-vindas e caixa de atendimento hoje). Cada chave é uma configuração com o
 // valor "true" ou "false" (qualquer outro valor é recusado) e só o administrador do sistema a altera (SettingController).
 // ui_v2 liga todas as telas novas de uma vez; as outras ligam uma tela cada.
-export const UI_FLAG_KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa"] as const;
+export const UI_FLAG_KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_config"] as const;
 
 export const isUiFlagKey = (key: string): boolean => (UI_FLAG_KEYS as readonly string[]).includes(key);
 
 // só o texto exato "true" ou "false" (um booleano do JSON, "1", "sim" ou vazio não valem)
 export const validUiFlagValue = (value: unknown): boolean => value === "true" || value === "false";
 
-export interface UiFlags { all: boolean; menu: boolean; boasvindas: boolean; caixa: boolean }
+export interface UiFlags { all: boolean; menu: boolean; boasvindas: boolean; caixa: boolean; config: boolean }
 
 // sem linha na tabela (ou com um valor estranho) a chave está DESLIGADA
 export const uiFlagsFrom = (rows: Array<{ key: string; value: string | null }>): UiFlags => {
   const on = (key: string): boolean => rows.some(r => r.key === key && r.value === "true");
-  return { all: on("ui_v2"), menu: on("ui_v2_menu"), boasvindas: on("ui_v2_boasvindas"), caixa: on("ui_v2_caixa") };
+  return { all: on("ui_v2"), menu: on("ui_v2_menu"), boasvindas: on("ui_v2_boasvindas"), caixa: on("ui_v2_caixa"), config: on("ui_v2_config") };
 };
 
-// o que GET /company/public devolve (sem login): só estes quatro booleanos, nada de outra configuração
+// o que GET /company/public devolve (sem login): só estes cinco booleanos, nada de outra configuração
 export const readUiFlags = async (): Promise<UiFlags> => uiFlagsFrom(await Setting.findAll({ where: { key: [...UI_FLAG_KEYS] } as any, attributes: ["key", "value"] }));

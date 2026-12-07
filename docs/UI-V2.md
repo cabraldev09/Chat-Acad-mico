@@ -16,11 +16,12 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2` | liga todas as telas novas de uma vez | 1 |
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
+| `ui_v2_config` | moldura das Configurações | T06b |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, config }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
@@ -61,6 +62,15 @@ Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave d
 A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
 **Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
 
+
+## Configurações: moldura nova (T06b, chave `ui_v2_config`)
+Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Muda só a moldura: o conteúdo de cada página, os nomes, a ordem dos grupos, os endereços (`?secao=`) e quem vê o quê são os de sempre.
+- Lista lateral fixa à esquerda, com o título, a busca (pelas palavras de cada página) e **Meu perfil** no topo; grupos que abrem e fecham, lembrados por pessoa (o grupo da página aberta não some); selo de pendências em Prontidão.
+- À direita, a página com título e descrição; as listas que já eram páginas próprias (Usuários, Polos, Filas, Etiquetas, listas do CRM, API e webhooks) mantêm o próprio título e os próprios botões.
+- **Meu perfil:** nome, e-mail, perfil de acesso, a janela de sempre para editar nome, telefone e senha, e o tema.
+- **Revenda:** "Clientes da revenda" sai da lista e vira o atalho **Revenda**, só para o dono da revenda (o endereço continua o mesmo; a área própria é a T16).
+- Celular: a lista é a primeira tela; a página abre inteira com Voltar.
+- Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).

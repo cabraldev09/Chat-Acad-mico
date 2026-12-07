@@ -15,7 +15,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store, LayoutTemplate,
+  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store, LayoutTemplate, UserCircle2,
 } from "lucide-react";
 
 import MainContainer, { EmbeddedContext } from "../../components/MainContainer";
@@ -42,6 +42,9 @@ import { appTz } from "../../utils/appTime";
 import PlanUsage from "./PlanUsage";
 import BrandLoader from "../../components/BrandLoader";
 import NewScreens from "./NewScreens";
+import FrameV2 from "./FrameV2";
+import MyProfile from "./MyProfile";
+import useUiV2 from "../../hooks/useUiV2";
 
 // the lists that used to be pages of their own open here, beside the menu (loaded only when opened)
 const UsersPage = lazy(() => import("../Users"));
@@ -94,6 +97,8 @@ const GROUPS = [
   { id: "telas", section: "Sistema", label: "Telas novas", icon: LayoutTemplate, hint: "Ligar as telas novas para a equipe ou ver antes", admin: true, system: true, keywords: "telas novas layout visual menu boas-vindas conexões painel caixa ligar desligar pré-visualização ui" },
   { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, system: true, keywords: "erro falha tela navegador" },
 ];
+// "Meu perfil": only in the new frame (ui_v2_config), first in its list
+const PROFILE = { id: "perfil", section: "", label: "Meu perfil", icon: UserCircle2, hint: "Seus dados, senha e aparência", keywords: "perfil conta nome senha telefone e-mail tema aparência escuro claro" };
 // old links (alerts, bookmarks) to groups that were renamed or merged
 const ALIASES = { meta: "limites", custos: "limites", operacao: "limites", cadastros: "usuarios", equipe: "usuarios", api: "integracoes", webhooks: "integracoes", funil: "etapas" };
 const plainText = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -577,7 +582,11 @@ const SettingsHub = () => {
   const admin = isManager(user); // administrator or coordination: the settings of the team and the CRM
   // the credentials (payment gateway, e-mail account, API tokens) are the administrator's alone
   const system = isStrictAdmin(user);
-  const groups = useMemo(() => GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system)), [admin, system]);
+  const uiV2 = useUiV2("config");
+  const groups = useMemo(() => {
+    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));
+    return uiV2 ? [PROFILE, ...allowed] : allowed;
+  }, [admin, system, uiV2]);
   const asked = new URLSearchParams(search).get("secao");
   const wanted = ALIASES[asked] || asked;
   const [group, setGroup] = useState(groups.some((g) => g.id === wanted) ? wanted : "prontidao");
@@ -609,7 +618,7 @@ const SettingsHub = () => {
   const found = q.trim() ? groups.filter((g) => plainText(`${g.label} ${g.hint} ${g.keywords || ""}`).includes(plainText(q.trim()))) : groups;
   const showList = !narrow || listOnPhone || !!q.trim();
   const showPanel = !narrow || (!listOnPhone && !q.trim());
-  const current = groups.find((g) => g.id === group) || groups[0];
+  const current = groups.find((g) => g.id === group) || groups.find((g) => g.id === "prontidao") || groups[0];
   // on the phone the groups are one sliding row: the open one slides into view (only the row moves, never the page)
   const railRef = React.useRef(null);
   useEffect(() => {
@@ -621,42 +630,8 @@ const SettingsHub = () => {
     nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
   }, [current.id]);
 
-  return (
-    <MainContainer>
-      <MainHeader>
-        <Title>Configurações</Title>
-        <TextField size="small" variant="outlined" placeholder="Buscar uma configuração" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }}
-          InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment> }} />
-      </MainHeader>
-      <div className={classes.body}>
-        <div className={classes.layout}>
-          {showList && <nav ref={railRef} className={`${classes.rail} ${classes.scrollArea}`} aria-label="Grupos de configurações">
-            {found.map((g, i) => {
-              const Icon = g.icon;
-              const sectionStart = i === 0 || found[i - 1].section !== g.section;
-              const on = current.id === g.id && !(narrow && listOnPhone);
-              return (
-                <React.Fragment key={g.id}>
-                  {sectionStart && <div className={classes.railSection}>{g.section}</div>}
-                  <button type="button" aria-current={on} className={`${classes.railBtn} ${on ? classes.railOn : ""}`} onClick={() => { setQ(""); open(g.id); }} title={g.hint}>
-                    <Icon size={18} />
-                    <span style={{ minWidth: 0, flex: 1 }}><span className={classes.railLabel} style={{ display: "block" }}>{g.label}</span><span className={classes.railHint}>{g.hint}</span></span>
-                    {g.id === "prontidao" && pendingCount > 0 && <span className={classes.pending} aria-label={`${pendingCount} pendência(s) obrigatória(s)`}>{pendingCount}</span>}
-                  </button>
-                </React.Fragment>
-              );
-            })}
-            {found.length === 0 && <div className={classes.hint} style={{ padding: 8 }}>Nada encontrado com “{q}”.</div>}
-          </nav>}
-          {showPanel && <div ref={panelRef} className={classes.scrollArea}><div className={`${classes.panel} ${current.embed ? classes.panelWide : ""}`}>
-            <Button className={classes.back} size="small" onClick={() => setListOnPhone(true)} style={{ justifySelf: "start", textTransform: "none" }}>← Todas as configurações</Button>
-            {!current.embed && (
-              <div className={classes.head}>
-                <div className={classes.h}>{current.label}</div>
-                <div className={classes.sub}>{current.hint}</div>
-              </div>
-            )}
-            {current.embed ? (
+  // the page of the open group: the same content in the frame of always and in the new one
+  const content = current.embed ? (
               <SectionBoundary name={current.id} resetKey={current.id}>
                 <EmbeddedContext.Provider value>
                   <Suspense fallback={<BrandLoader size={28} />}>
@@ -705,7 +680,56 @@ const SettingsHub = () => {
                 {current.id === "telas" && system && <NewScreens values={values} save={save} />}
                 {current.id === "erros" && system && <ErrosDeTela />}
               </SectionBoundary>
+            );
+  const profilePage = current.id === "perfil" ? <MyProfile /> : null;
+
+  if (uiV2) {
+    return (
+      <MainContainer>
+        <FrameV2 items={groups} found={found} query={q} setQuery={setQ} current={current} onOpen={open} narrow={narrow} listOnPhone={listOnPhone} onBackToList={() => setListOnPhone(true)}
+          pendingCount={pendingCount} system={system} userId={user && user.id} pageRef={panelRef}>
+          {profilePage || content}
+        </FrameV2>
+      </MainContainer>
+    );
+  }
+
+  return (
+    <MainContainer>
+      <MainHeader>
+        <Title>Configurações</Title>
+        <TextField size="small" variant="outlined" placeholder="Buscar uma configuração" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment> }} />
+      </MainHeader>
+      <div className={classes.body}>
+        <div className={classes.layout}>
+          {showList && <nav ref={railRef} className={`${classes.rail} ${classes.scrollArea}`} aria-label="Grupos de configurações">
+            {found.map((g, i) => {
+              const Icon = g.icon;
+              const sectionStart = i === 0 || found[i - 1].section !== g.section;
+              const on = current.id === g.id && !(narrow && listOnPhone);
+              return (
+                <React.Fragment key={g.id}>
+                  {sectionStart && <div className={classes.railSection}>{g.section}</div>}
+                  <button type="button" aria-current={on} className={`${classes.railBtn} ${on ? classes.railOn : ""}`} onClick={() => { setQ(""); open(g.id); }} title={g.hint}>
+                    <Icon size={18} />
+                    <span style={{ minWidth: 0, flex: 1 }}><span className={classes.railLabel} style={{ display: "block" }}>{g.label}</span><span className={classes.railHint}>{g.hint}</span></span>
+                    {g.id === "prontidao" && pendingCount > 0 && <span className={classes.pending} aria-label={`${pendingCount} pendência(s) obrigatória(s)`}>{pendingCount}</span>}
+                  </button>
+                </React.Fragment>
+              );
+            })}
+            {found.length === 0 && <div className={classes.hint} style={{ padding: 8 }}>Nada encontrado com “{q}”.</div>}
+          </nav>}
+          {showPanel && <div ref={panelRef} className={classes.scrollArea}><div className={`${classes.panel} ${current.embed ? classes.panelWide : ""}`}>
+            <Button className={classes.back} size="small" onClick={() => setListOnPhone(true)} style={{ justifySelf: "start", textTransform: "none" }}>← Todas as configurações</Button>
+            {!current.embed && (
+              <div className={classes.head}>
+                <div className={classes.h}>{current.label}</div>
+                <div className={classes.sub}>{current.hint}</div>
+              </div>
             )}
+            {content}
           </div></div>}
         </div>
       </div>
