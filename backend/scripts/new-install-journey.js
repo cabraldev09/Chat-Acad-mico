@@ -167,8 +167,12 @@ const createPassword = async (page, link, password) => {
     console.log("\nAdministrador: senha pelo convite, entrada e assistente");
     check(await createPassword(page, link, PASS.owner), "a dona cria a senha pelo link do convite");
     await login(page, "dona@rede-nova.test", PASS.owner);
-    check(page.url().endsWith("/implantacao"), "depois do login, a instalação sem empresa abre o assistente", page.url());
-    await look(page, "assistente (início)");
+    // the first access of the administrator of an installation with no polo opens the assistant on the step Polos ("Fazer depois" does not trap)
+    await page.waitForFunction(() => location.pathname === "/implantacao", { timeout: 15000 }); await sleep(1200);
+    const first = await look(page, "assistente (início)");
+    check(page.url().endsWith("/implantacao?passo=polos") && /Fazer depois/.test(first), "depois do login, a instalação sem polo abre o assistente no passo Polos, sem prender", page.url());
+    // the company still comes first in this journey: the step Empresa
+    await page.goto(`${WEB}/implantacao?passo=company`, { waitUntil: "networkidle0" }); await sleep(1500);
     // 1. the company and the institution it sells
     await fill(page, "Nome da empresa", "Rede Escola Nova");
     await fill(page, "CNPJ", "11.222.333/0001-81");
