@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import AppError from "../errors/AppError";
+import { isOwnerRequest } from "../middleware/isResellerOwner";
 
 import { assertMetricsToken, environmentMetrics, probe, readEntries, readRequests, writeRequest, RequestAction } from "../services/ResellerServices/Panel";
 
@@ -16,6 +17,13 @@ export const statement = async (req: Request, res: Response): Promise<Response> 
   const mes = String(req.query.mes || currentMonth());
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.status(400).json({ error: "ERR_INVALID_MONTH" });
   return res.json(await buildStatement(mes));
+};
+
+// GET /revenda/acesso (T16): only whether the person asking is the owner of the resale, so the menu shows the area to them alone. Nothing
+// about the list or the other owners; the routes of the panel check it again.
+export const access = async (req: Request, res: Response): Promise<Response> => {
+  res.set("Cache-Control", "no-store");
+  return res.json({ dono: await isOwnerRequest(req) });
 };
 
 // GET /revenda/clientes (only the administrator of the operation): the clients, their health and numbers, and the latest requests

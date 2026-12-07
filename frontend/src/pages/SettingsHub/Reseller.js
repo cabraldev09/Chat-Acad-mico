@@ -15,12 +15,44 @@ import ResellerBilling from "./ResellerBilling";
 const SLUG = /^[a-z][a-z0-9-]{2,29}$/;
 const n = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("pt-BR"));
 
+export const NewClientForm = ({ onCreated }) => {
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ cliente: "", email: "", nome: "", plano: "basico" });
+  const create = async () => {
+    setBusy(true);
+    try {
+      const { data: d } = await api.post("/revenda/clientes", form);
+      toast.success(d.aviso || "Pedido registrado.");
+      setForm({ cliente: "", email: "", nome: "", plano: "basico" });
+      if (onCreated) onCreated();
+    } catch (err) { toastError(err); }
+    setBusy(false);
+  };
+  const valid = SLUG.test(form.cliente) && /\S+@\S+\.\S+/.test(form.email);
+  return (
+    <SetCard title="Novo cliente" sub="O endereço será cliente.domínio; o administrador recebe um convite por e-mail para criar a senha.">
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
+        <TextField size="small" variant="outlined" label="Nome curto (endereço)" value={form.cliente} helperText="letras minúsculas, números e hífen"
+          onChange={(e) => { const v = e.target.value.toLowerCase(); setForm((f) => ({ ...f, cliente: v })); }} />
+        <TextField size="small" variant="outlined" label="E-mail do administrador" value={form.email} type="email"
+          onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, email: v })); }} />
+        <TextField size="small" variant="outlined" label="Nome do administrador" value={form.nome}
+          onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, nome: v })); }} />
+        <TextField select size="small" variant="outlined" label="Plano" value={form.plano} style={{ minWidth: 140 }}
+          onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, plano: v })); }}>
+          <MenuItem value="basico">Básico</MenuItem>
+          <MenuItem value="completo">Completo</MenuItem>
+        </TextField>
+        <Button variant="contained" color="primary" disabled={!valid || busy} onClick={create} style={{ height: 40 }}>{busy ? "Enviando…" : "Criar cliente"}</Button>
+      </div>
+    </SetCard>
+  );
+};
+
 const Reseller = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [notOwner, setNotOwner] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ cliente: "", email: "", nome: "", plano: "basico" });
   const load = useCallback(() => {
     setError(false);
     api.get("/revenda/clientes").then(({ data: d }) => setData(d)).catch((err) => {
@@ -30,16 +62,6 @@ const Reseller = () => {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const create = async () => {
-    setBusy(true);
-    try {
-      const { data: d } = await api.post("/revenda/clientes", form);
-      toast.success(d.aviso || "Pedido registrado.");
-      setForm({ cliente: "", email: "", nome: "", plano: "basico" });
-      load();
-    } catch (err) { toastError(err); }
-    setBusy(false);
-  };
   const act = async (cliente, acao) => {
     if (acao === "suspender") {
       const ok = await confirmDialog({ title: `Suspender ${cliente}?`, message: "O endereço do cliente passa a mostrar \"Ambiente suspenso\" e o sistema dele para. Nada é apagado: reativar volta como estava.", confirmText: "Suspender", tone: "danger" });
@@ -61,7 +83,6 @@ const Reseller = () => {
   }
   if (error) return <ErrorState onRetry={load} />;
   if (!data) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
-  const valid = SLUG.test(form.cliente) && /\S+@\S+\.\S+/.test(form.email);
   return (
     <>
       {!data.ativo && (
@@ -110,22 +131,7 @@ const Reseller = () => {
           </div>
         )}
       </SetCard>
-      <SetCard title="Novo cliente" sub="O endereço será cliente.domínio; o administrador recebe um convite por e-mail para criar a senha.">
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
-          <TextField size="small" variant="outlined" label="Nome curto (endereço)" value={form.cliente} helperText="letras minúsculas, números e hífen"
-            onChange={(e) => { const v = e.target.value.toLowerCase(); setForm((f) => ({ ...f, cliente: v })); }} />
-          <TextField size="small" variant="outlined" label="E-mail do administrador" value={form.email} type="email"
-            onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, email: v })); }} />
-          <TextField size="small" variant="outlined" label="Nome do administrador" value={form.nome}
-            onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, nome: v })); }} />
-          <TextField select size="small" variant="outlined" label="Plano" value={form.plano} style={{ minWidth: 140 }}
-            onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, plano: v })); }}>
-            <MenuItem value="basico">Básico</MenuItem>
-            <MenuItem value="completo">Completo</MenuItem>
-          </TextField>
-          <Button variant="contained" color="primary" disabled={!valid || busy} onClick={create} style={{ height: 40 }}>{busy ? "Enviando…" : "Criar cliente"}</Button>
-        </div>
-      </SetCard>
+      <NewClientForm onCreated={load} />
       <ResellerBilling />
       {data.pedidos.length > 0 && (
         <SetCard title="Pedidos recentes" sub="O servidor executa os pedidos em até um minuto.">

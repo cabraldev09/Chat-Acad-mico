@@ -14,6 +14,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
+| `ui_v2_revenda` | área própria do dono da revenda | T16 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
@@ -58,6 +59,11 @@ Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave d
 A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
 **Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
 
+
+## Área da revenda (T16, chave `ui_v2_revenda`)
+Roteiro: `Shared/analise/especificacoes/telas/T16-revenda.md`. Desligada: o grupo "Clientes da revenda" de Configurações, igual a hoje.
+- **Quem vê:** só o dono da revenda (`RESELLER_OWNER_EMAILS`). `GET /revenda/acesso` responde `{ dono }` só sobre quem pergunta; o item "Revenda" entra no menu com a chave ligada **e** `dono: true`, e o grupo sai de Configurações. As rotas `/revenda/*` conferem tudo de novo.
+- **PR 1:** área `/revenda` com navegação própria; **Clientes** (busca, filtros de situação e plano, mensalidade, fatura do último mês, pedido em andamento, suspender e reativar com confirmação) e o **detalhe** (Resumo, Cobrança, Ações). Novo cliente, Cobrança e Avisos ainda usam os blocos de hoje (redesenho nos PRs 2 e 3; visão geral no 4).
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).

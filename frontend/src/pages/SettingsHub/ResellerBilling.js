@@ -15,7 +15,7 @@ import { SetCard } from "./ui";
 const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const lastMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
 
-const BillingForm = ({ cliente, onSaved }) => {
+export const BillingForm = ({ cliente, onSaved }) => {
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -47,7 +47,7 @@ const BillingForm = ({ cliente, onSaved }) => {
 
 // the e-mail to a client 15 days late (decision of the owner): off unless RESELLER_LATE_MAIL_CLIENT=on; the owner edits the text and sees an
 // example before turning it on. The owner gets his own e-mail whenever the billing is on.
-const LateNotice = () => {
+export const LateNotice = () => {
   const [t, setT] = useState(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ const LateNotice = () => {
   );
 };
 
-const ResellerBilling = () => {
+const ResellerBilling = ({ hideNotice = false }) => {
   const [mes, setMes] = useState(lastMonth());
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
@@ -166,14 +166,14 @@ const ResellerBilling = () => {
         </div>
       )}
     </SetCard>
-    <LateNotice />
+    {!hideNotice && <LateNotice />}
     </>
   );
 };
 
 // Segurança S-C3: the Wallet ID the client's environment uses for the 5% (only its end) and whether Efí accepted it
 const WALLET_TEXT = { conferido: "aceito pela Efí", recusado: "recusado pela Efí", nao_conferido: "ainda não conferido na Efí", sem_wallet: "sem Wallet ID: os 5% vão para a fatura" };
-const WalletLine = ({ wallet }) => (
+export const WalletLine = ({ wallet }) => (
   <Typography variant="caption" display="block" style={{ color: wallet.situacao === "conferido" ? undefined : "#dc2626" }}>
     {wallet.final ? `Wallet …${wallet.final}: ` : ""}{WALLET_TEXT[wallet.situacao] || wallet.situacao}
   </Typography>

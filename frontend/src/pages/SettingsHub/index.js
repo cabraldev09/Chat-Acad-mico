@@ -5,6 +5,7 @@ import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
 import Reseller from "./Reseller";
+import useResellerOwner from "../../hooks/useResellerOwner";
 import Captacao from "./Captacao";
 import PoloPages from "./PoloPages";
 import BilletSettings from "./BilletSettings";
@@ -575,7 +576,10 @@ const SettingsHub = () => {
   const admin = isManager(user); // administrator or coordination: the settings of the team and the CRM
   // the credentials (payment gateway, e-mail account, API tokens) are the administrator's alone
   const system = isStrictAdmin(user);
-  const groups = useMemo(() => GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system)), [admin, system]);
+  // T16: com a área própria da revenda ligada (e sendo o dono), o grupo sai daqui para não haver dois caminhos
+  const reseller = useResellerOwner();
+  const resellerMoved = reseller.v2 && reseller.owner === true;
+  const groups = useMemo(() => GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system) && !(g.id === "revenda" && resellerMoved)), [admin, system, resellerMoved]);
   const asked = new URLSearchParams(search).get("secao");
   const wanted = ALIASES[asked] || asked;
   const [group, setGroup] = useState(groups.some((g) => g.id === wanted) ? wanted : "prontidao");
