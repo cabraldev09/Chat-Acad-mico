@@ -23,7 +23,7 @@ const PayDialog = ({ open, mode, name, busy, onClose, onConfirm }) => {
             : "Use só quando você tem certeza de que o aluno pagou. A baixa para o envio e o lembrete deste boleto e fica registrada com o seu nome e o motivo. Só o administrador desfaz."}
         </div>
         <TextField id="pay-note" variant="outlined" size="small" multiline minRows={2} fullWidth autoFocus label="Motivo" placeholder="Ex.: comprovante conferido com o banco"
-          value={note} onChange={(e) => { const v = e.target.value; setNote(v); }} helperText={`De ${PAY_NOTE_MIN} a ${PAY_NOTE_MAX} letras. Não escreva CPF nem outros dados pessoais.`} inputProps={{ maxLength: PAY_NOTE_MAX }} />
+          value={note} onChange={(e) => { const v = e.target.value; setNote(v); }} helperText={`De ${PAY_NOTE_MIN} a ${PAY_NOTE_MAX} letras. Não escreva nome, CPF, RGM, telefone ou outro dado do aluno: o motivo fica no histórico do boleto.`} inputProps={{ maxLength: PAY_NOTE_MAX }} />
         {!undo && <TextField id="pay-date" variant="outlined" size="small" type="date" fullWidth label="Data do pagamento (opcional)" InputLabelProps={{ shrink: true }} inputProps={{ max: today() }} value={paidAt} onChange={(e) => { const v = e.target.value; setPaidAt(v); }} helperText="Se ficar em branco, vale hoje." />}
       </DialogContent>
       <DialogActions>
