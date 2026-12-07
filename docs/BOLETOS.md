@@ -246,6 +246,15 @@ celular** de quem aprova. O CRM não aprova nada por ninguém, nunca pede nem mo
   afirmação que o CRM não verifica: só para os reenvios; nenhum boleto, lote ou envio muda.
 - **Worker:** `workers/BilletCollectAlerts.ts` (a cada minuto, só no processo líder, só com a área ligada); `SKIP_BILLET_COLLECT_ALERTS=1` o desliga (os testes dirigem o relógio).
 
+## RGMs ativos sem PDF (ESP-024, PR 10)
+Na aba **Pendências** do polo: os alunos **ativos** do polo **marcado no mês** que ainda não têm um boleto mensal conferido (`ok`) com o PDF no
+servidor, cada um com a situação (`sem PDF`, `PDF para conferir`, `marcado sem boleto`, `PDF apagado`). É a lista de onde a coleta dos PDFs parte.
+- **Leitura** (`GET /billets/cycles/:mes/:poloId/without-pdf`): o administrador, o aprovador e a coordenação do polo (os mesmos que já leem os alunos do
+  ciclo). Polo não marcado: 400 `ERR_BILLET_POLO_NOT_SELECTED`; polo de outro: 404.
+- **Planilha** (`GET /billets/cycles/:mes/:poloId/without-pdf.csv`): **só o administrador** (S-10); leva **só o RGM** (nunca nome, telefone, e-mail ou valor);
+  aluno sem RGM não entra. Cada exportação grava **1 linha** em `BilletExportLogs` (quem, quando, polo, mês e quantos; nunca os RGMs), guardada 12 meses.
+- Quem foi marcado "sem boleto" continua na lista (com essa situação), porque o critério é "sem boleto conferido com PDF".
+
 ## Para ligar no servidor (só com o dono)
 
 - `BILLET_APPROVER_EMAILS` no `.env` do servidor (`deploy/vps/docker-compose.yml` lê o `.env`): os e-mails de quem aprova, separados
@@ -258,6 +267,7 @@ celular** de quem aprova. O CRM não aprova nada por ninguém, nunca pede nem mo
 
 - Janelas de coleta e alerta do 2º fator (ESP-024 PR 3b): `npm run test:billets-alerts` (`backend/scripts/billets-alerts-e2e.js`; relógio e e-mail simulados,
   só destinos `@exemplo.test`), `backend/tests/billets/collect-windows.test.ts`, `frontend/src/__tests__/billets-collect-windows.test.js`.
+- RGMs ativos sem PDF: um teste no `billets-e2e.js` e `frontend/src/__tests__/billets-without-pdf.test.js`.
 - Unidade: `backend/tests/channels/billets.test.ts`, `backend/tests/channels/billets-qr.test.ts` (regras da fila com relógio simulado),
   `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`.
 - Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,

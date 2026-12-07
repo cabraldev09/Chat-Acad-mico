@@ -9,6 +9,7 @@ import { billetApprover, billetReader, billetTutor, billetsArea } from "../servi
 import { MAX_FILES_PER_IMPORT } from "../services/BilletServices/Parse";
 import * as Billets from "../controllers/BilletController";
 import * as Windows from "../controllers/BilletWindowController";
+import * as WithoutPdf from "../controllers/BilletWithoutPdfController";
 
 // Área "Boletos" (ESP-021). Every route of /billets answers 404 while the area is off (billets_enabled). Reading: the administrator, the
 // coordination (its polos) and the approver; consultant and tutor 403. Importing, checking, "cobrar" and the batches: only the administrator
@@ -36,6 +37,9 @@ r.get("/billets/months/:month/summary", isAuth, billetsArea, billetReader, Bille
 r.put("/billets/months/:month/selection", isAuth, billetsArea, isSystemAdmin, Billets.saveSelection);
 r.put("/billets/cycles/:month/:poloId/term", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleTerm);
 r.get("/billets/cycles/:month/:poloId", isAuth, billetsArea, billetReader, Billets.showCycle);
+// ESP-024 PR 10: the active students without a valid PDF (reading), and the spreadsheet of their RGMs (the administrator only, recorded: S-10)
+r.get("/billets/cycles/:month/:poloId/without-pdf", isAuth, billetsArea, billetReader, WithoutPdf.index);
+r.get("/billets/cycles/:month/:poloId/without-pdf.csv", isAuth, billetsArea, isSystemAdmin, WithoutPdf.exportCsv);
 // 2C: the channel of the cycle (qr_tutor | oficial, only with the official number of the polo connected)
 r.put("/billets/cycles/:month/:poloId/channel", isAuth, billetsArea, isSystemAdmin, Billets.saveCycleChannel);
 r.post("/billets/cycles/:month/:poloId/statuses", isAuth, billetsArea, isSystemAdmin, Billets.importStatuses);

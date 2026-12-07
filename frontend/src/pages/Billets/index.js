@@ -14,6 +14,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
 import MonthPolos from "./MonthPolos";
+import WithoutPdf from "./WithoutPdf";
 import PoloCards from "./PoloCards";
 import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
@@ -545,6 +546,7 @@ const Billets = () => {
                   </Paper>
                 )}
 
+                {tab === "pendencias" && <WithoutPdf month={month} poloId={poloId} admin={!!me.admin} refreshKey={view.counts ? view.counts.ok + view.counts.conferir : 0} />}
                 {tab === "pendencias" && (view.pending && view.pending.length > 0 ? (
                   <Paper variant="outlined" className={classes.card}>
                     <div className={classes.h}>Pendências ({view.pending.length})</div>
