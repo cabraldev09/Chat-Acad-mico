@@ -1906,9 +1906,33 @@ const postMeta = (id, payload, secret, badSig) => {
             const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
             assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} (owner) moved an enrolled lead out of "Matriculado": ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
           }
+          // N-1c: "Não é matrícula" (Tarefas) also takes the lead out of "Matriculado" (back to the funnel, zeroing the win and cancelling the bonus)
+          const notEnr = await http.post(`/leads/${leadId}/not-enrollment`, {}, asUser(token));
+          assert(notEnr.status === 403 && notEnr.data.error === "ERR_NO_PERMISSION", `${who} (owner) took the lead out of "Matriculado" by "não é matrícula": ${notEnr.status} ${JSON.stringify(notEnr.data).slice(0, 160)}`);
         }
         sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore} WHERE id=${leadId}`);
         assert(snapshot() === before, `the enrollment, the win, the tasks or the bonus changed: ${before} -> ${snapshot()}`);
+        // the same gate when the CURRENT column is a win and there is no enrollment (a win with skipEnroll, of the management): leaving it is for who enrolls
+        const wonStageN1 = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`);
+        const stageBefore = sql(`SELECT stageId FROM Leads WHERE id=${leadId}`);
+        const enrolledBefore = sql(`SELECT COALESCE(enrolledAt::text, '') FROM Leads WHERE id=${leadId}`);
+        sql(`UPDATE Leads SET enrolledAt=NULL, stageId=${wonStageN1} WHERE id=${leadId}`);
+        const beforeWin = snapshot();
+        // (the relationship role reaches only ENROLLED students of its polos: with no enrollment its scope already refuses the lead, so it cannot prove this gate)
+        for (const [who, email, uid] of [["tutor", "ficha-tutora@x.com", tutorF.id], ["academico", "n1-academico@x.com", academicN1.id]]) {
+          const token = await tokenOf(email);
+          sql(`UPDATE Leads SET ownerId=${uid} WHERE id=${leadId}`);
+          assert((await http.get(`/leads/${leadId}/activities`, asUser(token))).status === 200, `${who} does not reach the lead in the win column (the test would not prove the gate)`);
+          for (const body of [{ stageId: Number(openStageN1) }, { stageId: Number(lostStageN1), lostReason: "Desistiu de estudar" }]) {
+            const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
+            assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} moved a lead out of a win column (no enrollment): ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+          }
+          const r2 = await http.post(`/leads/${leadId}/not-enrollment`, {}, asUser(token));
+          assert(r2.status === 403, `${who} took a lead out of a win column by "não é matrícula": ${r2.status}`);
+        }
+        assert(snapshot() === beforeWin, `a lead in a win column changed: ${beforeWin} -> ${snapshot()}`);
+        sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore}, stageId=${stageBefore}, enrolledAt=${enrolledBefore === "" ? "NULL" : `'${enrolledBefore}'`} WHERE id=${leadId}`);
+        assert(snapshot() === before, `the lead was not put back: ${before} -> ${snapshot()}`);
         assert(/pending$/.test(snapshot()) && sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL AND title='Tarefa aberta do N1'`) === "1", "the bonus or the task did not stay as it was");
         // the API v1 never takes an enrolled student out of "Matriculado" either (open or lost)
         const apiToken = (await http.post("/api-tokens", { name: "n1", scopes: ["leads:write"] }, auth())).data.token;
