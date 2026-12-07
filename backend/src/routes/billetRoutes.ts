@@ -5,7 +5,7 @@ import multer from "multer";
 import isAuth from "../middleware/isAuth";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { uploadCapacity } from "../middleware/uploadCapacity";
-import { billetApprover, billetReader, billetsArea } from "../services/BilletServices/Access";
+import { billetApprover, billetReader, billetTutor, billetsArea } from "../services/BilletServices/Access";
 import { MAX_FILES_PER_IMPORT } from "../services/BilletServices/Parse";
 import * as Billets from "../controllers/BilletController";
 
@@ -59,5 +59,5 @@ r.get("/billets/batches/:id/panel", isAuth, billetsArea, billetReader, Billets.b
 r.get("/billets/senders", isAuth, billetsArea, isSystemAdmin, Billets.senders);
 r.post("/billets/senders/:whatsappId/resume", isAuth, billetsArea, isSystemAdmin, Billets.resumeSender);
 // 2C (C-07): the tutor's own students and their state (filtered by responsibleUserId on the server; no amount, due date, PDF or phone)
-r.get("/billets/mine", isAuth, billetsArea, Billets.mine);
+r.get("/billets/mine", isAuth, billetsArea, billetTutor, Billets.mine);
 export default r;

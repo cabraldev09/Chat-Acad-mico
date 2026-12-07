@@ -160,6 +160,34 @@ let backend;
       assert(r.data.financeTerm.version === "1" && r.data.financeTerm.draft === false, "the approved term is not the current one");
     });
 
+    await test("ESP-024 D.1 e D.2: o consultor tem 403 em toda rota de boleto; o tutor só lê o dele; nenhuma tabela de taxa, divisão, repasse ou comissão liga a boleto", async () => {
+      // the routes as the router file lists them (the area is on here)
+      const text = fs.readFileSync(path.join(ROOT, "src/routes/billetRoutes.ts"), "utf8");
+      const routes = [...text.matchAll(/^r\.(get|post|put|delete|patch)\(\s*"([^"]+)"/gm)].map(m => ({ method: m[1], url: m[2].replace(":month", MONTH).replace(/:\w+/g, "1") }));
+      assert(routes.length > 30, `only ${routes.length} routes found`);
+      assert((await http.get("/billets/area", as(admin))).status === 204, "the area is not on for the sweep");
+      const failures = [];
+      for (const r of routes) {
+        for (const [who, token] of [["consultor", consultor.token], ["tutor", tutorQa.token]]) {
+          if (who === "tutor" && r.url === "/billets/mine") continue;
+          const x = await http[r.method](r.url, ...(r.method === "get" || r.method === "delete" ? [as(token)] : [{}, as(token)])); // eslint-disable-line no-await-in-loop
+          if (x.status !== 403) failures.push(`${who} ${r.method.toUpperCase()} ${r.url}: ${x.status}`);
+        }
+      }
+      assert(failures.length === 0, `roles without 403: ${failures.join(" | ")}`);
+      assert((await http.get("/billets/mine", as(consultor.token))).status === 403, "mine: the consultant");
+      assert((await http.get("/billets/mine", as(tutorQa.token))).status === 200, "mine: the tutor lost it");
+      for (const t of [admin, coord.token]) assert((await http.get("/billets/mine", as(t))).status === 403, "mine answers to someone who is not a tutor");
+      // no table, column or key of fee, split, commission or repasse is tied to a slip
+      const words = "(commission|comiss|split|payout|repasse|fee|wallet|platform|royalt)";
+      assert(psql(DB, `SELECT COALESCE(to_regclass('"BilletSplits"')::text, 'none')`) === "none", "BilletSplits exists");
+      const tablesOfBillets = psql(DB, `SELECT string_agg(DISTINCT t.relname, ',') FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_class f ON f.oid = c.confrelid WHERE c.contype = 'f' AND f.relname = 'Billets'`);
+      assert(!new RegExp(words, "i").test(tablesOfBillets || ""), `a table of fee/split/commission points at Billets: ${tablesOfBillets}`);
+      const billetColumns = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'Billet%' AND column_name ~* '${words}'`);
+      assert(!billetColumns, `a slip table has a fee/split/commission column: ${billetColumns}`);
+      const outside = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name !~ '^Billet' AND table_name ~* '${words}|Payments?$' AND column_name ~* '^(finance)?billetId$'`);
+      assert(!outside, `a fee/payment table refers to a slip: ${outside}`);
+    });
     await test("ficha de matrícula: o aceite dos boletos é uma caixa própria, com a versão e o hash do termo", async () => {
       const lead = await http.post("/leads", { name: "Lead Ficha Exemplo", email: "lead.ficha@exemplo.com" }, as(admin));
       assert([200, 201].includes(lead.status) && lead.data.lead, `lead: ${show(lead)}`);
