@@ -49,7 +49,8 @@ describe("StartWhatsAppSession with SKIP_WHATSAPP_SESSIONS", () => {
 
     await StartWhatsAppSession(whatsapp);
 
-    expect(doubles.update).toHaveBeenCalledWith({ status: "OPENING" });
+    // cada tentativa reinicia a contagem do tempo que o aviso da tela mostra
+    expect(doubles.update).toHaveBeenCalledWith({ status: "OPENING", statusSince: expect.any(Date) });
     expect(doubles.startAdapter).toHaveBeenCalledWith(whatsapp);
     expect(doubles.init).not.toHaveBeenCalled();
   });

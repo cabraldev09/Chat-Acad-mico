@@ -378,6 +378,22 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/whatsapp", expect.objectContaining({ channel: "whatsapp", ownerId: 7 })));
   });
 
+  it("coordenação cria para outra pessoa: nada de QR nem \"Tentar de novo\"; quem é responsável lê em Conexões", async () => {
+    api.post.mockResolvedValue({ data: { id: 71, name: "WhatsApp", channel: "whatsapp", ownerId: 7 } });
+    mount(COORD, []);
+    const c = clicker();
+    await openModal(c);
+    c.click(provider(/WhatsApp por QR Code/));
+    const select = await dialog().findByLabelText("Responsável pelo número");
+    await within(select).findByRole("option", { name: "Ana Exemplo" });
+    type(select, "7");
+    c.click(dialog().getByRole("button", { name: "Conectar" }));
+    expect(await dialog().findByText(/lê o QR Code com o próprio celular, em Conexões/)).toBeTruthy();
+    expect(dialog().queryByTestId("cx-qr")).toBeNull();
+    expect(api.get).not.toHaveBeenCalledWith("/whatsapp/71");
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
   it("QR Code: só o administrador e o dono do número têm \"Ler QR Code\"", async () => {
     mount(COORD, [QR]);
     expect(screen.queryByRole("button", { name: "Ler QR Code de WhatsApp Ana" })).toBeNull();

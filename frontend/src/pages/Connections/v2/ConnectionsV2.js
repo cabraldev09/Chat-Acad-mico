@@ -222,6 +222,7 @@ const ConnectionsV2 = () => {
           whatsApps={all || []}
           canConfigureMeta={systemAdmin}
           coordination={coordination}
+          canReadQr={canReadQr}
           onSetupInstagram={() => { setConnectOpen(false); setIgDialog({ open: true, whatsApp: null }); }}
         />
       )}

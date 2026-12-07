@@ -742,7 +742,8 @@ const Connections = () => {
 	useEffect(() => {
 		if (!popup) return;
 		try { window.opener.postMessage({ source: "cx-instagram", result: igResult === "ok" ? "ok" : "erro", motivo: q.get("motivo") || "" }, window.location.origin); } catch (e) { /* a janela de origem sumiu */ }
-		window.close();
+		// a short wait: closing at once can make the message arrive with no source, and the screen would not accept it
+		setTimeout(() => window.close(), 300);
 	}, [popup]); // eslint-disable-line react-hooks/exhaustive-deps
 	if (popup) return <p style={{ padding: 24 }} role="status">Pronto. Você já pode fechar esta janela.</p>;
 	return v2 ? <ConnectionsV2 /> : <ConnectionsLegacy />;

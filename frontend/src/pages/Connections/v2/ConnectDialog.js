@@ -40,7 +40,7 @@ const CopyBlock = ({ label, text }) => (
   </div>
 );
 
-const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false }) => {
+const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false, canReadQr = () => true }) => {
   const small = useMediaQuery("(max-width: 700px)");
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("whatsapp");
@@ -307,7 +307,12 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const done = created && (
     <div className="cx-modal__body" style={{ maxWidth: 560 }}>
       <p role="status"><b>{created.name}</b>: {live ? statusOf(live).text : "criado"}.</p>
-      {provider && provider.qr && <QrInline whatsAppId={created.id} onConnected={() => undefined} />}
+      {provider && provider.qr && (
+        // o servidor só entrega o QR ao administrador e ao dono do número: para os outros, nem consulta nem "Tentar de novo"
+        canReadQr({ channel: "whatsapp", ownerId: created.ownerId || Number(draft.ownerId) || null })
+          ? <QrInline whatsAppId={created.id} onConnected={() => undefined} />
+          : <p className="cx-note" role="status">Quem é responsável pelo número lê o QR Code com o próprio celular, em Conexões.</p>
+      )}
       {provider && provider.channel === "telegram" && <p className="cx-note">O bot já está ouvindo. Mande uma mensagem para ele no Telegram para testar.</p>}
       {provider && provider.widget && info && info.snippet && (
         <>
