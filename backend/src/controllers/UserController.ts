@@ -127,7 +127,7 @@ export const update = async (
   // the owner of the resale (RESELLER_OWNER_EMAILS): their account is theirs to change, and their e-mail goes on no other account
   await assertMayChangeAccount(Number(req.user.id), target, userData?.email);
   const actor = await User.findByPk(req.user.id, { attributes: ["email"] });
-  const user = await UpdateUserService({ userData, userId, actorEmail: actor?.email || "" });
+  const user = await UpdateUserService({ userData, userId, actorEmail: actor?.email || "", actorId: Number(req.user.id) });
 
   const io = getIO();
   io.emit("user", {

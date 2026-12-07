@@ -198,6 +198,8 @@ const send = async (event: string, payload: any, rooms: string[]): Promise<void>
           const masked: any = { ...item, config: maskConfig(item.config) };
           // the QR Code is the login of the number: only the administration and the owner of the number get it (not the coordination)
           if (user.role !== "admin" && user.profile !== "admin" && Number(item.ownerId) !== Number(user.id)) { delete masked.qrcode; delete masked.qrCode; }
+          // who turned it off is for the management (the coordination gets only the events of its polos)
+          if (user.role !== "admin" && user.profile !== "admin" && user.role !== "coordenacao") delete masked.disconnectedByName;
           outgoing = { ...data, [key]: masked };
         }
       }

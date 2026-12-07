@@ -11,6 +11,8 @@ import EnrollmentForm from "../../models/EnrollmentForm";
 import Student from "../../models/Student";
 import Billet from "../../models/Billet";
 import BilletAccessLog from "../../models/BilletAccessLog";
+import BilletEvent from "../../models/BilletEvent";
+import BilletPayment from "../../models/BilletPayment";
 import AppError from "../../errors/AppError";
 import { logger } from "../../utils/logger";
 
@@ -130,6 +132,21 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
     const { addActivity } = await import("../CrmServices/LeadCore");
     // eslint-disable-next-line no-await-in-loop
     for (const id of leadIds) await addActivity(id, userId, "system", "Dados pessoais apagados a pedido do titular (LGPD).").catch(() => undefined);
+  }
+  // ESP-024 (1b): the free texts written about the slips of this person (the reason of a payment, of "em análise", of a cancel, of an undone
+  // payment, and the trail of each change) may carry something about them: they become "[apagado a pedido do titular]". Which change happened,
+  // by whom and when stays (financial record and audit).
+  const students = leadIds.length ? await Student.findAll({ where: { leadId: { [Op.in]: leadIds } } as any, attributes: ["id"] }) : [];
+  const billetIds = students.length ? (await Billet.findAll({ where: { studentId: { [Op.in]: students.map(s => s.id) } } as any, attributes: ["id"] })).map(b => b.id) : [];
+  if (billetIds.length) {
+    for (const column of ["paidNote", "holdReason", "canceledReason"]) {
+      // eslint-disable-next-line no-await-in-loop
+      await Billet.update({ [column]: ERASED_TEXT } as any, { where: { id: { [Op.in]: billetIds }, [column]: { [Op.ne]: null } } as any });
+    }
+    // the mark "sem boleto" with the reason "outro" keeps the text typed by the administrator in checkReason ("sem boleto: <texto>")
+    await Billet.update({ checkReason: `sem boleto: ${ERASED_TEXT}` } as any, { where: { id: { [Op.in]: billetIds }, noBilletReason: "outro" } as any });
+    await BilletEvent.update({ reason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: billetIds }, reason: { [Op.ne]: null } } as any });
+    await BilletPayment.update({ undoneReason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: billetIds }, undoneReason: { [Op.ne]: null } } as any });
   }
   // the contact stays (the conversations point to it) without anything that tells who the person is, and never receives a message again
   contact.set({ name: ERASED_NAME, email: "", number: `apagado-${contact.id}`, lid: null, profilePicUrl: null, optOut: true, noReply: true } as any);

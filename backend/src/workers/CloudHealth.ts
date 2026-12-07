@@ -103,6 +103,8 @@ const tick = async (): Promise<void> => {
   try {
     const numbers = await Whatsapp.findAll({ where: { channel: "whatsapp_cloud" } as any });
     for (const w of numbers) {
+      // turned off by a person: the check would turn it on again
+      if (w.disconnectedAt) continue;
       try {
         // a token close to its end is traded again before it stops (only when the App ID and the App Secret allow it)
         const { tokenExpiresAt } = getConfig(w);

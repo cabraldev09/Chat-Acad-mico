@@ -72,7 +72,8 @@ describe("chave das telas novas (ui_v2)", () => {
   });
   it("a pré-visualização vale só para o administrador e vence a chave da empresa", () => {
     expect(previewSays("menu, caixa", "caixa")).toBe(true);
-    expect(previewSays("menu", "caixa")).toBe(false);
+    // uma lista só acrescenta: o que não está nela segue a empresa
+    expect(previewSays("menu", "caixa")).toBeNull();
     expect(previewSays("all", "caixa")).toBe(true);
     expect(previewSays("off", "caixa")).toBe(false);
     expect(previewSays("", "caixa")).toBeNull();

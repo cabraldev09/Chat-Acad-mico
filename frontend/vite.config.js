@@ -138,7 +138,8 @@ export default defineConfig({
   },
   // the preview serves the same Content-Security-Policy as production (vercel.json), with the API of the test in place of the server's: the
   // sweep of the screens (scripts/smoke-pages.js, the "telas" check) then fails on anything the policy would block on the site
-  preview: { headers: previewHeaders() },
+  // `open: false`: without it the preview inherits server.open and every test that starts it opens a tab in the browser of the machine
+  preview: { open: false, headers: previewHeaders() },
   build: {
     outDir: "build",
     sourcemap: false,  // the maps would publish the source of the whole screen (about 17 MB)

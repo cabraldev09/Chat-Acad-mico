@@ -46,6 +46,7 @@ import * as Schedule from "../controllers/ScheduleController";
 import * as Campaign from "../controllers/CampaignController";
 import { campaignStaff, campaignVisible, listVisible, notTutor, ownCampaign, ownList } from "../services/CampaignServices/Access";
 import * as Stats from "../controllers/StatsController";
+import * as Painel from "../controllers/PainelController";
 import * as Dashboard from "../controllers/DashboardController";
 import * as Channel from "../controllers/ChannelController";
 import * as ChannelOAuth from "../controllers/ChannelOAuthController";
@@ -70,6 +71,7 @@ import * as AffMat from "../controllers/AffiliateMaterialController";
 import { affiliateUpload } from "../config/affiliateUpload";
 import { affiliateStaff, canAccessAffiliate } from "../helpers/Affiliates";
 import rateLimit from "../middleware/rateLimit";
+import channelVerifyLimits from "../middleware/channelVerifyLimits";
 import { uploadCapacity } from "../middleware/uploadCapacity";
 import { PUBLIC_UPLOAD_MAX_FILE_BYTES } from "../helpers/PublicUploadPolicy";
 import { isAllowedTrainingUpload } from "../services/AiServices/TrainZip";
@@ -350,9 +352,16 @@ r.delete("/contact-lists/:id/items/:itemId", isAuth, salesStaff, ownList, listVi
 
 // stats & live monitor
 r.get("/stats/overview", isAuth, Stats.overview);
+// T03, o painel de atendimento e de atividades (tela /painel): cada um lê o seu escopo (admin tudo, coordenação os seus polos, os demais o que é seu);
+// a planilha é só do administrador e fica registrada no log
+r.get("/painel/atendimento", isAuth, Painel.atendimento);
+r.get("/painel/atividades", isAuth, Painel.atividades);
+r.get("/painel/exportar.csv", isAuth, isSystemAdmin, Painel.exportar);
 
 // channels
 r.get("/channels", isAuth, Channel.index);
+// T02: tests a token before saving the connection (the management; a few per minute and per day, nothing is kept)
+r.post("/channels/verify", isAuth, isManager, ...channelVerifyLimits(), Channel.verify);
 // Instagram login: the app of Meta is set once (managers); anyone signed in connects their own account
 r.get("/channels/instagram/status", isAuth, ChannelOAuth.status);
 // only the management connects an Instagram account (Conexões)
@@ -587,17 +596,21 @@ r.get("/operations/costs-by-user/:userId/sends", isAuth, isManager, SendReleases
 r.get("/meta/costs", isAuth, isManager, MetaCosts.show);
 // the templates of the official WhatsApp account: list with status, create one (Utility only) and send the recommended pack
 r.get("/meta/templates", isAuth, isManager, MetaTemplates.index);
-r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
+r.get("/system/readiness", isAuth, isManager, async (req, res) => {
   const { readiness } = await import("../services/SystemServices/Readiness");
   const { serverMemory } = await import("../services/SystemServices/ServerMemory");
   const { memoryOfSessions } = await import("../internal/Health");
   // memory: the numbers behind the "Memória do servidor" items (null when they could not be read); with the containers apart, the one that runs the browsers
-  return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null) });
+  // "Falta o código SIAA de N polos": only the administrator (who can type them) and only with the area of the slips on
+  const { missingSiaaCodes } = await import("../services/PoloServices/SiaaCodes");
+  const siaaMissing = roleOf(req.user as any) === "admin" ? await missingSiaaCodes() : 0;
+  return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null), siaaMissing });
 });
 // "Comece aqui": the first steps of the managers, each one done when its data exist (only counts)
-r.get("/system/getting-started", isAuth, isManager, async (_req, res) => {
+r.get("/system/getting-started", isAuth, isManager, async (req, res) => {
   const { gettingStarted } = await import("../services/SystemServices/GettingStarted");
-  return res.json(await gettingStarted());
+  const { missingSiaaCodes } = await import("../services/PoloServices/SiaaCodes");
+  return res.json({ ...(await gettingStarted()), siaaMissing: roleOf(req.user as any) === "admin" ? await missingSiaaCodes() : 0 });
 });
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {

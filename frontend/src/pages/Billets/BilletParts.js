@@ -16,11 +16,11 @@ const ICON = { pago: CheckCircle2, pago_informado: BadgeCheck, pendente: Clock, 
 
 export const toneStyle = (tone) => ({ color: `color-mix(in srgb, var(--c-${tone}) 72%, var(--text-1))`, background: `color-mix(in srgb, var(--c-${tone}) 15%, transparent)` });
 
-export const StatusBadge = ({ state }) => {
+export const StatusBadge = ({ state, label }) => {
   const classes = useStyles();
   const info = STATE_INFO[state] || STATE_INFO.sem_confirmacao;
   const Icon = ICON[state] || HelpCircle;
-  return <span className={classes.badge} style={toneStyle(info.tone)} title={info.hint} data-state={state}><Icon size={14} aria-hidden="true" />{info.label}</span>;
+  return <span className={classes.badge} style={toneStyle(info.tone)} title={info.hint} data-state={state}><Icon size={14} aria-hidden="true" />{label || info.label}</span>;
 };
 
 // barra de progresso: `value` de 0 a 100; o texto fica para leitores de tela

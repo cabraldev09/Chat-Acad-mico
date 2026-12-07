@@ -10,6 +10,7 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
 import { ErrorState } from "../../components/ui";
 import BrandLoader from "../../components/BrandLoader";
+import SiaaCodesNotice from "../../components/SiaaCodesNotice";
 
 // Comece aqui: the path of a manager to put the enrollment operation to work, from the company to the first enrollment. Each step marks
 // itself when its data exist (the server only counts); the button goes straight to where it is done.
@@ -108,6 +109,7 @@ const GettingStarted = () => {
 
   return (
     <div className={c.page}>
+      <SiaaCodesNotice missing={data.siaaMissing} />
       <div className={c.card} style={{ display: "grid", gap: 12 }}>
         <div className={c.head}>
           <div style={{ flex: "1 1 260px", minWidth: 0 }}>
