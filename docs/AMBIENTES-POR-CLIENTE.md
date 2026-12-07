@@ -18,6 +18,39 @@ nela e na `chat-clientes-db`. Um cliente **não** entra na rede padrão da opera
 também está em `chat-clientes-proxy`, um contêiner de cliente alcança `api:8080` e `api:8081` da operação por essa rede (`expose` não é
 firewall). A 8081 exige `INTERNAL_API_SECRET`; o que sobra é alcance de rede (Segurança S-R4, ver "Limites conhecidos").
 
+## Ligar em produção (ingressa.site)
+Endereços: a API de cada cliente em `<cliente>.clientes.ingressa.site` e as telas em `<cliente>.app.ingressa.site`, as duas servidas pelo
+próprio servidor (a Vercel segue só com a operação: um domínio curinga lá exigiria trocar os servidores de nome do domínio).
+
+**Só o dono faz, uma vez:**
+1. No painel de DNS do Hostinger (zona `ingressa.site`), criar dois registros:
+
+   | Tipo | Nome | Valor |
+   |---|---|---|
+   | A | `*.clientes` | `187.53.126.152` (o IP do servidor) |
+   | A | `*.app` | `187.53.126.152` |
+
+   O `app.ingressa.site` que já existe não muda (o curinga vale só para o que vem antes dele).
+2. Depois de esta versão estar publicada: GitHub › Actions › **Configurar o Chat no servidor** › marcar `ligar_clientes` › Run. O registro
+   mostra a memória livre, o uso por contêiner e se o DNS já responde, cria o `config.env` e liga o cron. Os pedidos já feitos no painel
+   (por exemplo, um cliente "demo") são executados em até um minuto.
+3. Na Vercel: nada.
+
+**Convite do administrador:** o ambiente novo ainda não tem e-mail; o convite sai pelo e-mail configurado na operação, e o resultado do
+pedido diz se saiu. Só um cliente **novo** é convidado por este caminho (marca do root na pasta dele), sempre no `ADMIN_EMAIL` gravado nele e
+com o link das telas dele; pedir "criar" de novo para um cliente que já existe não gera link nenhum (Segurança A-1). **Para o dono saber (A-2):**
+quem administra o e-mail da operação alcança o convite de um cliente novo (uso único, 7 dias); a alternativa é um e-mail próprio da revenda.
+
+**Memória na publicação:** a imagem passa a montar também as telas (pico medido de cerca de 1,6 GB, antes da compilação do servidor, nunca
+junto). Se o servidor tiver de montar a imagem ele mesmo (a do GitHub não baixou), confira antes a memória livre com o "Diagnóstico da VPS".
+
+**Antes do primeiro cliente que paga** (não é preciso para a demonstração): criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES`
+(S-R6, `docs/RECUPERACAO.md`); S-R4 pede decisão do dono.
+
+**Meta por cliente:** cada ambiente guarda o próprio app da Meta (Configurações › Instagram: ID e segredo) e as próprias chaves de cada canal;
+o retorno do login (`https://<cliente>.clientes.ingressa.site/oauth/instagram/callback`) e o webhook
+(`.../webhooks/meta`) usam o endereço do cliente. Um cliente com app já aprovado conecta sem depender do app do dono.
+
 ## Comandos (no servidor, como root)
 Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (sem segredos) e crie o DNS
 curinga `*.BASE_DOMAIN` para o IP do servidor. **Esse arquivo é o interruptor da revenda:** sem ele, o `update.sh` só cria as pastas vazias que o
@@ -91,10 +124,10 @@ permissão de um caminho dentro de `painel/`:
 | Achado | O que falta | Quando |
 |---|---|---|
 | S-R4 | tirar a API da operação da rede `chat-clientes-proxy` | decisão do dono; antes de clientes que não sejam de confiança |
-| S-R5 | backup do banco de cada cliente **sempre** antes de atualizá-lo (hoje só quando a operação tem migração) | antes do 1º cliente pagante |
+| S-R5 | feito: backup do banco de cada cliente **sempre** antes de atualizá-lo | — |
 | S-R6 | feito na ESP-019 C (`docs/RECUPERACAO.md`); falta o dono criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES` | antes do 1º cliente pagante |
 | S-R7 | procedimento para trocar o token de métricas de um cliente | junto com a S-R5 |
-| `template1` | `REVOKE CONNECT ON DATABASE template1 FROM PUBLIC` (hoje um cliente lista os nomes dos outros bancos) | junto com a S-R5 |
+| `template1` | feito: `novo-cliente.sh` tira o `CONNECT` do `template1` | — |
 | `config.env` | é lido pelo bash como código: precisa ser do root, permissão 600 | documentado aqui; conferir na instalação |
 | Dono | verificação em duas etapas na conta do dono da revenda | outra frente |
 
@@ -109,7 +142,12 @@ salva não for o dono (`ERR_RESELLER_OWNER_ACCOUNT`, Segurança S-R3). Ponha na 
 - **Criar**, **Suspender** e **Reativar** viram pedidos (`painel/pedidos`) que o servidor executa em até um minuto: a API da operação nunca
   mexe no Docker do servidor.
 
-## Telas: uma build para todos
+## Telas dos clientes: no servidor de cada um
+A imagem leva a build das telas; com `SERVE_WEB_DIR` (posto pelo `novo-cliente.sh` quando `APP_URL_TEMPLATE` tem endereço próprio), o
+contêiner do cliente serve as telas no endereço do `FRONTEND_URL` e a API no do `PUBLIC_URL` (`helpers/TenantWeb`). Alternativa, para quem
+hospeda as telas fora:
+
+### Uma build externa para todos
 `VITE_TENANT_HOST_SUFFIX=.app.exemplo.com.br` e `VITE_BACKEND_URL_TEMPLATE=https://{cliente}.clientes.exemplo.com.br/`: as telas abertas em
 `escola.app.exemplo.com.br` falam com a API do cliente `escola`; qualquer outro endereço usa `VITE_BACKEND_URL` (a operação). O `FRONTEND_URL`
 de cada cliente vem de `APP_URL_TEMPLATE` (o mesmo padrão), para o CORS e os links dos e-mails.
@@ -126,7 +164,7 @@ Medida no CI (job "ambientes por cliente", `deploy/tenants/e2e.sh`, 03/12/2026; 
 
 Regra de bolso: cada cliente gasta ~150 MiB + ~370 MiB por número por QR conectado (mais o que as conversas ocupam com o uso; o limite de
 cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). Some isso à operação atual e deixe 20% do servidor livre:
-`capacidade.sh` mede de verdade e avisa acima de 80%; com a mesma medida, `novo-cliente.sh` **recusa criar** um cliente novo nessa faixa
+`capacidade.sh` mede de verdade e avisa acima de 80%; o `novo-cliente.sh` **recusa criar** um cliente novo quando a memória, já contando os ~650 MiB dele, chegaria a essa faixa
 (`--forcar` cria assim mesmo; completar um cliente que já existe nunca é recusado). Antes de vender, meça a VPS com `capacidade.sh` (o uso real da operação manda).
 
 ## Testes

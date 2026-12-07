@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts every active client on the image of the operation (ESP-017), ONE AT A TIME, after the operation itself was updated (deploy/vps/update.sh).
-# For each client: a database backup first when the version brings a migration (MIGRACAO=1), then its container is recreated with the new image
+# For each client: a database backup first (always), then its container is recreated with the new image
 # and must become healthy. If one does not, it goes back to what it was running and the round STOPS (the clients not reached yet keep
 # running their containers as they were); exit 1. The clients already updated stay updated.
 #   deploy/tenants/atualizar-clientes.sh [--dry-run]       (GIT_SHA: the version; NEW_IMAGE: the image, default chat-academico-api:vps)
@@ -19,9 +19,8 @@ COUNT=0
 for slug in $(all_tenants); do
   [ "$(tenant_state "$slug")" = "ativo" ] || { log "$slug: suspenso, fica como está"; continue; }
   dir=$(tenant_dir "$slug")
-  if [ "${MIGRACAO:-0}" = "1" ]; then
-    run "$slug: backup do banco antes da migração" bash "$HERE/backup-cliente.sh" "$slug" --so-banco || die "$slug: sem backup do banco; atualização dos clientes parada"
-  fi
+  # Segurança S-R5: always, not only when the operation has a migration (the client may be several versions behind)
+  run "$slug: backup do banco antes de atualizar" bash "$HERE/backup-cliente.sh" "$slug" --so-banco || die "$slug: sem backup do banco; atualização dos clientes parada"
   if [ "$DRY_RUN" = "1" ]; then echo "[simulação] $slug: contêiner recriado com $NEW_IMAGE (versão ${SHA:-?}) e conferido"; COUNT=$((COUNT + 1)); continue; fi
   cp "$dir/compose.env" "$dir/compose.env.anterior"
   setv "$dir/compose.env" TENANT_IMAGE "$NEW_IMAGE"; setv "$dir/compose.env" GIT_SHA "$SHA"

@@ -22,7 +22,12 @@ case "$1" in
       *.Image*) echo "sha256:abc" ;;
     esac
     exit 0 ;;
-  exec) if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"; else cat > "$FAKE_DIR/last-stdin"; fi; exit 0 ;;
+  exec)
+    if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"
+    elif [[ "$*" == *admin-invite-link* ]]; then echo "https://\${FAKE_LINK_HOST:-escola-sul.app.teste.local}/redefinir-senha/$(printf 'ab%.0s' {1..32})"
+    elif [[ "$*" == *enviar-convite-cliente* ]]; then cat > "$FAKE_DIR/invite-stdin"; [ -f "$FAKE_DIR/mail-down" ] && exit 1; echo "convite enviado por e-mail ao administrador do cliente"
+    else cat > "$FAKE_DIR/last-stdin"; fi
+    exit 0 ;;
   run) if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; fi; exit 0 ;;
   compose)
     # what the shell hands to compose (it would win over the client's compose.env)
@@ -132,13 +137,14 @@ test("com a memória do servidor em 80% ou mais, cliente novo é recusado (--for
   const before = t.dockerLog();
   const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]);
   assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /85%.*--forcar/);
+  // 85% em uso agora, 89% com o cliente novo
+  assert.match(r.stderr, /89%.*--forcar/);
   assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul")), "criou a pasta do cliente recusado");
   assert.strictEqual(t.dockerLog(), before, "mexeu no Docker antes de recusar");
   assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte"]).status, 0, "recusou completar um cliente que já existe");
   const forced = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com", "--forcar"]);
   assert.strictEqual(forced.status, 0, forced.stderr);
-  assert.match(forced.stdout + forced.stderr, /AVISO: memória do servidor em 85%/);
+  assert.match(forced.stdout + forced.stderr, /AVISO: memória do servidor ficaria em 89%/);
   assert.strictEqual(t.sh("capacidade.sh").status, 2, "capacidade.sh não alertou com a mesma medida");
 });
 
@@ -341,3 +347,109 @@ test("C3: cada cliente nasce com a própria senha de backup; o backup sai com el
   for (const k of [ka, kb]) assert.ok(!outs.join("\n").includes(k), "uma senha de backup apareceu na saída");
 });
 
+test("telas no próprio endereço: dois blocos no Caddy, o contêiner serve as telas, e suspender cala os dois", () => {
+  const t = setup();
+  const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const read = () => fs.readFileSync(path.join(t.tenants, "caddy/escola-sul.caddy"), "utf8");
+  assert.match(read(), /^escola-sul\.clientes\.teste\.local \{/m);
+  assert.match(read(), /^escola-sul\.app\.teste\.local \{/m);
+  assert.strictEqual((read().match(/reverse_proxy cliente-escola-sul-api:8080/g) || []).length, 2);
+  assert.match(fs.readFileSync(path.join(t.tenants, "escola-sul/.env"), "utf8"), /^SERVE_WEB_DIR=\/app\/web$/m);
+  assert.strictEqual(t.sh("suspender-cliente.sh", ["escola-sul"]).status, 0);
+  assert.strictEqual((read().match(/Ambiente suspenso/g) || []).length, 2);
+});
+
+test("pedido de criar: o convite sai pelo e-mail da operação, e o link não aparece em arquivo, resultado ou saída", () => {
+  const t = setup();
+  const q = path.join(t.tenants, "painel/pedidos");
+  fs.mkdirSync(q, { recursive: true });
+  fs.writeFileSync(path.join(q, "p9.json"), '{"acao":"criar","cliente":"escola-sul","email":"diretora@escola.com","nome":"Diretora","plano":"basico","pedidoEm":"2026-12-07T00:00:00Z"}\n');
+  const r = t.sh("processar-pedidos.sh");
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const result = JSON.parse(fs.readFileSync(path.join(q, "p9.resultado"), "utf8"));
+  assert.strictEqual(result.ok, true, result.mensagem);
+  assert.match(result.mensagem, /^convite enviado por e-mail/);
+  const sent = fs.readFileSync(path.join(t.fake, "invite-stdin"), "utf8").split("\n");
+  assert.deepStrictEqual(sent.slice(0, 2), ["diretora@escola.com", "escola-sul"]);
+  assert.match(sent[2], /redefinir-senha\/(ab){32}$/);
+  for (const text of [r.stdout, r.stderr, JSON.stringify(result), t.dockerLog()]) assert.ok(!text.includes("redefinir-senha/"), "o link do convite apareceu");
+  assert.match(t.dockerLog(), /exec -u node cliente-escola-sul-api node scripts\/admin-invite-link\.js diretora@escola\.com/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "a marca do convite ficou");
+});
+
+// um pedido em painel/pedidos (gravável pela API da operação)
+const ask = (t, name, body) => {
+  const q = path.join(t.tenants, "painel/pedidos");
+  fs.mkdirSync(q, { recursive: true });
+  fs.writeFileSync(path.join(q, `${name}.json`), `${JSON.stringify(body)}\n`);
+  const r = t.sh("processar-pedidos.sh", [], body.extra || {});
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  return JSON.parse(fs.readFileSync(path.join(q, `${name}.resultado`), "utf8"));
+};
+const invited = t => /admin-invite-link|enviar-convite-cliente/.test(t.dockerLog());
+
+test("A-1: pedir \"criar\" para um cliente que já existe não gera nem envia link de ninguém", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  fs.rmSync(path.join(t.tenants, "escola-sul/convite-pendente"), { force: true });
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "aluno@escola.com", nome: "x", plano: "basico" });
+  assert.strictEqual(result.ok, true);
+  assert.ok(!invited(t), "gerou link para um cliente que já existia");
+  assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
+});
+
+test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "cliente novo sem a marca do convite");
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
+  assert.match(result.mensagem, /^convite enviado/);
+  const sent = fs.readFileSync(path.join(t.fake, "invite-stdin"), "utf8").split("\n");
+  assert.strictEqual(sent[0], "diretora@escola.com");
+  assert.strictEqual(sent[3], "https://escola-sul.app.teste.local");
+  assert.ok(!t.dockerLog().includes("intruso@fora.com"), "o e-mail do pedido foi usado");
+});
+
+test("se o e-mail falhar: diz o caminho que existe, a marca sai e um novo pedido não gera link", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  fs.writeFileSync(path.join(t.fake, "mail-down"), "");
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico" });
+  assert.match(result.mensagem, /^Convite não enviado.*gere o link no servidor/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "a marca ficou presa");
+  fs.rmSync(path.join(t.fake, "mail-down"));
+  fs.rmSync(path.join(t.fake, "invite-stdin"), { force: true });
+  const before = t.dockerLog().length;
+  ask(t, "p2", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico" });
+  assert.ok(!/admin-invite-link|enviar-convite-cliente/.test(t.dockerLog().slice(before)), "gerou link de novo");
+});
+
+test("um link que não é do endereço das telas do cliente não é enviado", () => {
+  const t = setup();
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico", extra: { FAKE_LINK_HOST: "outro.exemplo.test" } });
+  assert.match(result.mensagem, /^Convite não enviado/);
+  assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
+});
+
+test("a memória conta o cliente que vai nascer: sem 20% de folga depois dele, a criação é recusada", () => {
+  const t = setup();
+  const mem = available => fs.writeFileSync(t.meminfo, `MemTotal:       16000000 kB\nMemFree:         100000 kB\nMemAvailable:    ${available} kB\n`);
+  mem(3500000); // 78% em uso agora; com o cliente, 82%
+  const refused = t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]);
+  assert.notStrictEqual(refused.status, 0);
+  assert.match(refused.stderr, /ficaria em 82%/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/.env")), "criou assim mesmo");
+  mem(4000000); // 75% agora; com o cliente, 79%
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+});
+
+test("S-R5: o banco de cada cliente é copiado antes de TODA atualização, e ninguém se conecta ao template1", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  assert.match(fs.readFileSync(path.join(t.fake, "last-stdin"), "utf8"), /REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;/);
+  const r = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v2" }); // sem migração
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /escola-sul: backup do banco antes de atualizar/);
+  assert.ok(fs.readdirSync(path.join(t.root, "clientes-backups", "escola-sul")).some(f => f.startsWith("banco-")), "sem a cópia do banco");
+});

@@ -92,6 +92,7 @@ T0=$(date +%s)
 for c in escola-a escola-b; do
   NOVO_CLIENTE_SENHA_TESTE=$CLI_PASS sh_ "$REPO/deploy/tenants/novo-cliente.sh" "$c" --email "admin@$c.test" --nome "Admin $c" --plano basico
   check "cliente $c criado e no ar pelo seu subdomínio" bash -c "curl -sk --max-time 10 --resolve $c.clientes.localhost:443:127.0.0.1 https://$c.clientes.localhost/health | grep -q '\"ok\":true'"
+  check "as telas do cliente $c saem do próprio servidor, apontando para a API dele" bash -c "curl -sk --max-time 10 --resolve $c.app.localhost:443:127.0.0.1 https://$c.app.localhost/ | grep -q '/env.js' && curl -sk --max-time 10 --resolve $c.app.localhost:443:127.0.0.1 https://$c.app.localhost/env.js | grep -q 'https://$c.clientes.localhost/'"
 done
 echo "  (dois clientes criados em $(( $(date +%s) - T0 )) s, com as migrações)"
 check "os segredos dos clientes têm permissão 600" bash -c "[ \"\$(stat -c %a '$TENANTS_ROOT/escola-a/.env')\" = 600 ] && [ \"\$(stat -c %a '$TENANTS_ROOT/.db.env')\" = 600 ]"

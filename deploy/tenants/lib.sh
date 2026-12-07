@@ -103,11 +103,18 @@ load_config() {
   PLATFORM_FEE_PCT=${PLATFORM_FEE_PCT:-7.82}
   PLATFORM_PAYEE_CODE=${PLATFORM_PAYEE_CODE:-}
   ALERTA_PCT=${ALERTA_PCT:-80}
+  # what a new client takes (measured, docs/AMBIENTES-POR-CLIENTE.md: API ~150 MiB, one QR Code number ~370 MiB, its share of the database ~100 MiB)
+  NEW_CLIENT_MIB=${NEW_CLIENT_MIB:-650}
 }
 
 # how much of the server's memory is in use, in % (MemTotal - MemAvailable); 0 when it cannot tell (not Linux). MEMINFO_FILE: for the tests
 server_mem_pct() {
   awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
+}
+
+# the same, with N MiB more in use (the client about to be created)
+server_mem_pct_after() {
+  awk -v extra="$1" '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a + extra * 1024) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
 }
 
 secret() { openssl rand -hex "${1:-32}"; }
@@ -241,8 +248,16 @@ all_tenants() {
 }
 
 # the subdomain of a client in the Caddy of the operation: "ativo" goes to its API; "suspenso" answers 503 (the data stay; nothing reaches the API)
+# the host of the screens of a client (APP_URL_TEMPLATE); empty when there is none or it is the same host of the API
+app_host_of() {
+  local slug=$1 url host
+  [ -n "$APP_URL_TEMPLATE" ] || return 0
+  url=${APP_URL_TEMPLATE//"{cliente}"/$slug}
+  host=${url#*://}; host=${host%%/*}
+  [ "$host" = "$slug.$BASE_DOMAIN" ] || echo "$host"
+}
 write_caddy() {
-  local slug=$1 mode=$2 f="$TENANTS_ROOT/caddy/$1.caddy" tls=""
+  local slug=$1 mode=$2 f="$TENANTS_ROOT/caddy/$1.caddy" tls="" app
   [ "$TENANT_TLS" = "internal" ] && tls=$'\ttls internal\n'
   if [ "$DRY_RUN" = "1" ]; then echo "[simulação] Caddy: $slug.$BASE_DOMAIN -> $mode"; return 0; fi
   if [ "$mode" = "suspenso" ]; then
@@ -250,6 +265,15 @@ write_caddy() {
   else
     printf '%s.%s {\n%s\tencode gzip\n\trequest_body {\n\t\tmax_size 100MB\n\t}\n\theader {\n\t\tStrict-Transport-Security "max-age=31536000; includeSubDomains"\n\t\tX-Content-Type-Options "nosniff"\n\t\t-Server\n\t}\n\treverse_proxy cliente-%s-api:8080\n}\n' \
       "$slug" "$BASE_DOMAIN" "$tls" "$slug" > "$f.tmp"
+  fi
+  # the screens: the same container answers them (with its own security headers); suspended, the same notice
+  app=$(app_host_of "$slug")
+  if [ -n "$app" ]; then
+    if [ "$mode" = "suspenso" ]; then
+      printf '%s {\n%s\trespond "Ambiente suspenso. Fale com o suporte." 503\n}\n' "$app" "$tls" >> "$f.tmp"
+    else
+      printf '%s {\n%s\tencode gzip\n\theader -Server\n\treverse_proxy cliente-%s-api:8080\n}\n' "$app" "$tls" "$slug" >> "$f.tmp"
+    fi
   fi
   mv "$f.tmp" "$f"
   chmod 644 "$f"

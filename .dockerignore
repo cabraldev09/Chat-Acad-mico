@@ -1,6 +1,7 @@
 **/node_modules
 **/dist
-frontend
+frontend/build
+frontend/.env*
 docs
 logs
 **/.env

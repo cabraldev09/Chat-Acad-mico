@@ -72,6 +72,6 @@ describe("server.ts usa a lista", () => {
 
   it("o servidor interno só existe nos papéis separados: no all não há porta interna", () => {
     expect(source).toMatch(/if \(role === "api"\) startInternalServer\(eventRoutes\)/);
-    expect(source).toMatch(/servesPublicApi\(role\) \? createServer\(app\) : \(startInternalServer\(sessionRoutes\)\)/);
+    expect(source).toMatch(/servesPublicApi\(role\) \? createServer\(withTenantWeb\(app\)\) : \(startInternalServer\(sessionRoutes\)\)/);
   });
 });
