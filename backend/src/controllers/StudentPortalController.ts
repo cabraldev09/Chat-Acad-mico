@@ -14,6 +14,7 @@ import { mailConfigured, sendMail } from "../services/MailServices/SendMail";
 import { studentActivatedMail, studentLinkMail } from "../services/MailServices/Templates";
 import { notify } from "../services/MailServices/Notify";
 import { logger } from "../utils/logger";
+import { portalBrandForLead } from "../helpers/PortalBrand";
 
 // The Portal do Aluno: its own login (RGM or e-mail + password the student chose), its own token, and access only to
 // the student's own analysis. A student has no permission anywhere else in the system.
@@ -113,6 +114,8 @@ export const me = async (req: Request, res: Response): Promise<Response> => {
   const current = await currentAcademicOf(s.id);
   return res.json({
     student: { id: s.id, name: s.name, rgm: s.rgm, email: s.email, courseName: s.courseName },
+    // the university of the student's lead, when it is not the default one and has a logo; null: the brand of the company
+    brand: await portalBrandForLead(s.leadId).catch(() => null),
     current: current ? academicView(current) : null,
     versions: await versionsOf(s.id)
   });

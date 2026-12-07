@@ -6,6 +6,7 @@ import { dayBounds, getAppTz } from "../../helpers/AppTime";
 import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
 import { portable } from "../../helpers/sqlDialect";
 import { CRM_OPTIONS } from "../CrmServices/crmOptions";
+import { AnalyticsInstitutionScope, analyticsInstitutionScope, inInstitutionSql, institutionReplacements } from "../AnalyticsServices/InstitutionScope";
 
 // COST PER ENROLLMENT by polo, channel and campaign (Estatísticas > Captação, admin and coordination).
 //  - Enrollments: the confirmed ones of the period, the rule of Estatísticas and Metas (#280): Leads.wonAt (the "Matriculado" column is only
@@ -15,6 +16,8 @@ import { CRM_OPTIONS } from "../CrmServices/crmOptions";
 //    that campaign (else of that channel) in that month; with no such lead it stays in "Sem polo".
 //  - System costs: the Meta messages (OutboundDeliveries) of the conversations of the leads and the AI (AiUsage) of the leads, in US$ times
 //    the rate of Configurações (outbound_usd_brl).
+//  - "Universidade" (?institutionId=, the middleware analyticsInstitution): only the leads of that university, the spend recorded for it and
+//    the official numbers of it; what has no university of its own counts for the university of the history, as in Estatísticas.
 // The math is in pure functions (tested in tests/channels/cost-per-enrollment.test.ts); the queries only read the rows.
 
 // Where the money goes. Leads that arrive by WhatsApp do not say which ad brought them unless it is a Click-to-WhatsApp ad, so the spending
@@ -188,7 +191,12 @@ export const periodOf = (q: { from?: any; to?: any }, today: string): CpePeriod 
 };
 
 const select = async (sql: string, replacements: Record<string, unknown>): Promise<any[]> =>
-  (await sequelize.query(portable(sql), { replacements, type: QueryTypes.SELECT })) as any[];
+  (await sequelize.query(portable(sql), { replacements: { ...institutionReplacements(), ...replacements }, type: QueryTypes.SELECT })) as any[];
+
+// a spend of the university of the screen (none chosen: every spend); a spend with no university is of the university of the history
+export const spendInInstitution = (spendInstitutionId: number | null | undefined, inst: AnalyticsInstitutionScope | null): boolean =>
+  !inst || (spendInstitutionId ? Number(spendInstitutionId) === inst.id : !!inst.isLegacy);
+const LEAD_IN = inInstitutionSql("l");
 
 const SOURCE = "COALESCE(NULLIF(l.source, ''), 'Outro')";
 const CAMPAIGN = "COALESCE(NULLIF(l.utmCampaign, ''), NULLIF(l.adHeadline, ''))";
@@ -201,18 +209,20 @@ export const costPerEnrollment = async (period: CpePeriod, onlyPolos: number[] |
   const leadRows = await select(
     `SELECT l.id, l.poloId, ${SOURCE} AS source, ${CAMPAIGN} AS campaign, to_char(${arrived} AT TIME ZONE :tz, 'YYYY-MM') AS month,
        CASE WHEN ${arrived} BETWEEN :start AND :end THEN 1 ELSE 0 END AS inPeriod
-     FROM Leads l WHERE l.isHistorical = false AND ${liveSql()} AND ${arrived} BETWEEN :mstart AND :mend`,
+     FROM Leads l WHERE l.isHistorical = false AND ${LEAD_IN} AND ${liveSql()} AND ${arrived} BETWEEN :mstart AND :mend`,
     rep
   );
   const enrollRows = await select(
     `SELECT l.id AS leadId, l.poloId, ${SOURCE} AS source, ${CAMPAIGN} AS campaign FROM Leads l
-       WHERE l.wonAt BETWEEN :start AND :end AND l.isHistorical = false
+       WHERE l.wonAt BETWEEN :start AND :end AND l.isHistorical = false AND ${LEAD_IN}
      UNION ALL
      SELECT l.id AS leadId, COALESCE(e.poloId, l.poloId) AS poloId, ${SOURCE} AS source, ${CAMPAIGN} AS campaign
-       FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId WHERE e.enrolledAt BETWEEN :start AND :end`,
+       FROM LeadEnrollments e JOIN Leads l ON l.id = e.leadId WHERE e.enrolledAt BETWEEN :start AND :end AND ${LEAD_IN}`,
     rep
   );
-  const spendRows = await select(`SELECT id, month, source, campaign, poloId, amount FROM MarketingSpends WHERE month BETWEEN :fm AND :tm`, rep);
+  const inst = analyticsInstitutionScope();
+  const spendRows = (await select(`SELECT id, month, source, campaign, poloId, institutionId, amount FROM MarketingSpends WHERE month BETWEEN :fm AND :tm`, rep))
+    .filter(s => spendInInstitution(s.institutionId, inst));
   // system costs of the period, of the leads of the period (new or enrolled in it)
   const leadIds = [...new Set([...leadRows.filter(l => Number(l.inPeriod) === 1).map(l => Number(l.id)), ...enrollRows.map(e => Number(e.leadId))])];
   const rate = Number(String(await getSetting("outbound_usd_brl", "5.40")).replace(",", ".")) || 5.4;
@@ -316,13 +326,13 @@ export const whatsappCost = async (period: CpePeriod, onlyPolos: number[] | null
     `SELECT x.whatsappId, x.poloId, COUNT(*) AS messages, SUM(x.usd) AS usd FROM (
        SELECT o.whatsappId, COALESCE(o.estimatedUsd, 0) AS usd,
          (SELECT l.poloId FROM Leads l WHERE l.contactId = COALESCE(o.contactId, t.contactId) ORDER BY l.id DESC LIMIT 1) AS poloId
-       FROM OutboundDeliveries o LEFT JOIN Tickets t ON t.id = o.ticketId
-       WHERE o.channel = 'whatsapp_cloud' AND o.status IN ('sending', 'sent', 'uncertain') AND o.createdAt BETWEEN :start AND :end
+       FROM OutboundDeliveries o LEFT JOIN Tickets t ON t.id = o.ticketId LEFT JOIN Whatsapps w ON w.id = o.whatsappId
+       WHERE o.channel = 'whatsapp_cloud' AND ${inInstitutionSql("w")} AND o.status IN ('sending', 'sent', 'uncertain') AND o.createdAt BETWEEN :start AND :end
      ) x GROUP BY x.whatsappId, x.poloId`,
     rep
   );
-  const ads = await select(`SELECT l.poloId, COUNT(*) AS n FROM Leads l WHERE l.adAt BETWEEN :start AND :end AND l.isHistorical = false GROUP BY l.poloId`, rep);
-  const numbers = await select(`SELECT id, name FROM Whatsapps WHERE channel = 'whatsapp_cloud' ORDER BY name`, {});
+  const ads = await select(`SELECT l.poloId, COUNT(*) AS n FROM Leads l WHERE l.adAt BETWEEN :start AND :end AND l.isHistorical = false AND ${LEAD_IN} GROUP BY l.poloId`, rep);
+  const numbers = await select(`SELECT w.id, w.name FROM Whatsapps w WHERE w.channel = 'whatsapp_cloud' AND ${inInstitutionSql("w")} ORDER BY w.name`, {});
   const polos = await select(`SELECT id, name FROM Polos`, {});
   const { monthBudget } = await import("../OutboundServices/MonthBudget");
   const { FREE_SERVICE_PER_NUMBER } = await import("../ChannelServices/MetaRates");

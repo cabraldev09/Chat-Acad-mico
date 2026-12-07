@@ -21,11 +21,13 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 | `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
 | `ui_v2_dashboard` | painel de atendimento e de atividades (`/painel`, T03) | T03 |
+| `ui_v2_automacoes` | automações: lista por grupo, resultados por bloco, gatilhos, condições e ações novas | T05 |
+| `ui_v2_agentes` | agentes de IA: duplicar, aviso ao ligar em todos os números, seção Análises | G1 a G3 |
 | `ui_v2_revenda` | área própria do dono da revenda | T16 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard, agentes, revenda }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
@@ -87,6 +89,15 @@ Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o pai
 - **Ao vivo:** com filtro ligado, uma mensagem nova não acrescenta sozinha uma conversa à lista (a tela não sabe se ela passa no filtro): atualiza as que já estão e pergunta de novo ao servidor, uma vez por rajada.
 - Chave desligada: painel e pedidos iguais aos de sempre.
 - **Atalhos e canais (C2):** "Com IA", "Com erro" (a última mensagem enviada falhou) e "Agendadas" (mensagem agendada ainda não enviada) filtram "Todas", com o número de cada um; a contagem por canal é um filtro de um toque. O servidor só calcula quando a caixa nova pede (`atalhos`), com o mesmo escopo de cada pessoa.
+
+## Automações (T05, chave `ui_v2_automacoes`)
+Paridade A1 a A5. Chave desligada: a lista de cartões, o quadro, os gatilhos e o inspetor de sempre (um fluxo que já usa uma ação ou condição nova continua mostrando-a).
+- **Lista por grupo (A5, `pages/Chatbot/FlowsV2.js`):** os fluxos por grupo (painel ao lado no computador, seletor no celular), busca, ligar e desligar na própria linha (publicar e despublicar, com as regras de sempre), duplicar, mover de grupo, excluir, **exportar** e **importar**. O arquivo exportado não leva senha nem chave: o bloco de API sai com os cabeçalhos vazios, sem corpo e só com o servidor do endereço; as ferramentas de uma etapa de IA, idem. Ao importar, o número de origem só fica se existir aqui. "Novo fluxo" cria dentro do grupo aberto.
+- **Resultados por bloco (A1, `FlowBuilder.js` e `nodes.js`):** cada bloco mostra acertos, avisos e erros, cada um com ícone e número (nunca só cor), e o último erro numa frase fixa do código (`GET /flows/:id/stats`, a cada 30 s com a aba visível). Mensagem, links e IA ganham a saída "se der erro".
+- **Gatilhos novos (A2, `Triggers.js`):** "Conversa mudou de fila", "Tarefa concluída por uma pessoa" e "Conexão caiu" (este avisa no sino o dono da conexão, com fluxo opcional). Sem a chave, um gatilho já salvo com esses eventos continua editável.
+- **Condições novas (A3, `Inspector.js`):** janela de 24 h (API oficial), se a conversa tem atendente, situação e fila da conversa e se o lead tem responsável, cada uma com as respostas fixas numa lista.
+- **Ações novas (A4):** avisar a equipe, pausar e retomar as automações da conversa, finalizar o atendimento e tirar o responsável do lead. Nenhuma cria lead.
+- Testes: `frontend/src/__tests__/automacoes-lista.test.js` e `automacoes-gatilhos-acoes.test.js`.
 
 ## Configurações: moldura nova (T06b, chave `ui_v2_config`)
 Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Muda só a moldura: o conteúdo de cada página, os nomes, a ordem dos grupos, os endereços (`?secao=`) e quem vê o quê são os de sempre.

@@ -96,12 +96,33 @@ em funcionamento.
 - Em Envio em massa → Campanhas, com duas ou mais universidades ativas, aparece o filtro "Universidade" ao lado da busca (`universityFilters`, `frontend/src/hooks/useUniversities.js`, o mesmo carregamento do seletor das Estatísticas).
 - `GET /campaigns` devolve `institutionId` em toda campanha. A que nasceu antes das universidades (sem ID gravado) vem com a universidade do histórico (`withInstitution`, `CampaignServices/InstitutionOf.ts`), a mesma regra de duplicar a campanha.
 
+## Logo da universidade nos portais
+
+- **Portal do aluno** (`/portal`): o cabeçalho mostra o logo da universidade do lead do aluno (a mesma que assina os e-mails dele), com o nome
+  curto no texto alternativo. `GET /portal/me` devolve `brand: { name, logo }` ou `null`.
+- **Portal do afiliado** (`/afiliado/<link>`): o logo da universidade do polo do afiliado, só quando o polo atende **uma** universidade
+  (`PoloInstitutions`). Sem vínculo, ou com mais de uma, fica a marca da empresa. `GET /affiliate-portal/:token` devolve `brand` do mesmo jeito.
+- A mesma regra dos e-mails (`helpers/PortalBrand.ts`): só outra universidade que não a padrão, ativa e com logo (o arquivo vira `data:` na
+  resposta). Universidade padrão, sem logo, arquivo apagado ou pessoa sem universidade: a marca da empresa (`BrandLogo`), como antes.
+  As telas de entrar e de ativar a senha não sabem quem é a pessoa e mostram a marca da empresa.
+
+## Custo por matrícula por universidade
+
+- Em CRM → Painel, bloco "Custo por matrícula", com duas ou mais universidades ativas aparece "Universidade" (Todas ou uma delas).
+- A escolha vai como `?institutionId=` em `GET /marketing/cost-per-enrollment` e `GET /marketing/spend`, pelo mesmo middleware
+  `analyticsInstitution` das Estatísticas. Só estreita: a coordenação continua vendo só os polos dela.
+- Conta só os leads e as matrículas da universidade, o gasto lançado para ela e, na aba WhatsApp, os envios e a lista dos números oficiais dela.
+  O que não tem universidade própria (lead, gasto ou número) conta para a universidade do histórico, como nas Estatísticas.
+- "Lançar gasto" ganha o campo "Universidade" (vazio: a do histórico). O servidor recusa uma universidade que não existe (`ERR_MARKETING_INSTITUTION`).
+
 ## Próximas etapas
 
 - Configurações próprias por universidade (`InstitutionSettings`), caindo na configuração geral: Efí, número da tutoria, formulário.
-- Polos que servem várias universidades (`PoloInstitutions`).
-- Logo da universidade no portal do aluno e do afiliado (nos e-mails já está).
-- Filtro "Universidade" em Metas e Custos (o de Campanhas já existe, veja abaixo).
+- Polos que servem várias universidades (`PoloInstitutions`): ainda sem tela para escolher. Enquanto isso, o portal do afiliado fica com a
+  marca da empresa.
+- Filtro "Universidade" em Metas: as metas são por polo (`GoalPolos`) e por pessoa (`GoalMembers`), não por universidade. Contar só as
+  matrículas de uma universidade contra a meta do polo inteiro daria um percentual errado; antes é preciso decidir se a meta passa a ter
+  universidade (coluna nova e editor de metas por universidade).
 
 ## Bot da SESTED (número oficial compartilhado com o comercial)
 

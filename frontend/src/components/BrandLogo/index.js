@@ -47,4 +47,22 @@ const BrandLogo = ({ height = 40, tone = "color", silhouette = true, style, clas
   );
 };
 
+// the student portal and the affiliate portal: the logo of the person's university when the server sends one (`brand` of /portal/me and
+// of the affiliate portal: another university of the group, with a logo); otherwise the brand of the company, as always
+export const PortalLogo = ({ brand, height = 40, style, className, ...rest }) => {
+  if (brand && brand.logo) {
+    return (
+      <img
+        className={className}
+        src={brand.logo}
+        alt={brand.name || "Logo"}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
+        style={{ ...mark, height, width: "auto", maxWidth: "100%", ...style }}
+      />
+    );
+  }
+  return <BrandLogo height={height} style={style} className={className} {...rest} />;
+};
+
 export default BrandLogo;

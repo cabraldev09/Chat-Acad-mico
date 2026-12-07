@@ -6,9 +6,11 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { EmptyNote, GlowPanel, GlowStat, SectionTitle, Switch } from "../../components/peak";
+import { useUniversities } from "../../hooks/useUniversities";
 
 // Estatísticas > Captação: the cost per enrollment of the period (administration and coordination). The ad spend is entered by hand per month;
 // a spend for every polo is split by the share of new leads of each polo (the server computes everything: MarketingServices/CostPerEnrollment).
+// With two or more universities, "Universidade" narrows everything to one of them (?institutionId=, on top of the polos of the coordination).
 
 const useStyles = makeStyles((theme) => ({
   scroll: { overflowX: "auto", maxWidth: "100%", WebkitOverflowScrolling: "touch" },
@@ -30,6 +32,7 @@ const useStyles = makeStyles((theme) => ({
   small: { minWidth: 420 },
   waNote: { color: theme.palette.text.secondary, fontSize: 12.5, margin: "4px 0 12px" },
   waTitle: { fontSize: 13, fontWeight: 700, margin: "16px 0 6px" },
+  university: { minWidth: 200, maxWidth: "100%", flex: "0 1 260px" },
 }));
 
 // "WhatsApp": what the official numbers cost in the period (Meta sends, in reais at the rate of Configurações), the free answers each number still
@@ -81,7 +84,7 @@ const pctText = (v) => (v === null || v === undefined ? "—" : `${Number(v).toL
 const monthText = (m) => { const [y, mm] = String(m || "").split("-"); return y && mm ? `${mm}/${y}` : m; };
 const TABS = [["polo", "Polos"], ["channel", "Canais"], ["campaign", "Campanhas"], ["whatsapp", "WhatsApp"]];
 const FIRST_COL = { polo: "Polo", channel: "Canal", campaign: "Campanha" };
-const emptyForm = (month) => ({ id: null, month, source: "", campaign: "", poloId: "", amount: "", repeat: 1 });
+const emptyForm = (month, institutionId = "") => ({ id: null, month, source: "", campaign: "", poloId: "", institutionId, amount: "", repeat: 1 });
 
 const CostPerEnrollment = ({ from, to }) => {
   const classes = useStyles();
@@ -93,23 +96,28 @@ const CostPerEnrollment = ({ from, to }) => {
   const [polos, setPolos] = useState([]);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const universities = useUniversities();
+  const many = universities.length > 1;
+  const [institutionId, setInstitutionId] = useState("");
 
   const load = useCallback(() => {
     setLoading(true);
     setFailed(false);
+    const params = { from, to, ...(institutionId ? { institutionId: Number(institutionId) } : {}) };
     Promise.all([
-      api.get("/marketing/cost-per-enrollment", { params: { from, to } }),
-      api.get("/marketing/spend", { params: { from, to } }),
+      api.get("/marketing/cost-per-enrollment", { params }),
+      api.get("/marketing/spend", { params }),
     ])
       .then(([cost, list]) => { setData(cost.data); setSpends(Array.isArray(list.data) ? list.data : []); })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  }, [from, to]);
+  }, [from, to, institutionId]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     api.get("/polos").then(({ data: list }) => setPolos((Array.isArray(list) ? list : []).filter((p) => p.active !== false))).catch(() => {});
   }, []);
 
+  const universityName = (id) => { const u = universities.find((x) => x.id === id); return u ? u.shortName || u.name : "Universidade do histórico"; };
   const poloName = (id) => (id ? (polos.find((p) => p.id === id) || {}).name || `Polo ${id}` : "Todos os polos");
   const field = (key) => (e) => { const value = e.target.value; setForm((f) => ({ ...f, [key]: value })); };
 
@@ -117,7 +125,7 @@ const CostPerEnrollment = ({ from, to }) => {
     if (!form) return;
     setSaving(true);
     try {
-      const body = { month: form.month, source: form.source, campaign: form.campaign, poloId: form.poloId || null, amount: form.amount };
+      const body = { month: form.month, source: form.source, campaign: form.campaign, poloId: form.poloId || null, amount: form.amount, ...(many ? { institutionId: form.institutionId || null } : {}) };
       if (form.id) await api.put(`/marketing/spend/${form.id}`, body);
       else await api.post("/marketing/spend", { ...body, repeat: form.repeat });
       setForm(null);
@@ -140,7 +148,7 @@ const CostPerEnrollment = ({ from, to }) => {
     }
   };
 
-  const edit = (s) => setForm({ id: s.id, month: s.month, source: s.source, campaign: s.campaign || "", poloId: s.poloId || "", amount: String(s.amount).replace(".", ","), repeat: 1 });
+  const edit = (s) => setForm({ id: s.id, month: s.month, source: s.source, campaign: s.campaign || "", poloId: s.poloId || "", institutionId: s.institutionId || "", amount: String(s.amount).replace(".", ","), repeat: 1 });
   const channels = (data && data.channels) || [];
   const rows = data ? (tab === "polo" ? data.byPolo : tab === "channel" ? data.byChannel : tab === "campaign" ? data.byCampaign : []) || [] : [];
   const total = data && data.total;
@@ -148,7 +156,17 @@ const CostPerEnrollment = ({ from, to }) => {
   return (
     <>
       <SectionTitle title="Custo por matrícula" hint="Gasto em anúncios e custos do sistema por matrícula confirmada no período." style={{ marginTop: 26 }}
-        action={<Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setForm(emptyForm(String(to).slice(0, 7)))}>Lançar gasto</Button>} />
+        action={<Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setForm(emptyForm(String(to).slice(0, 7), institutionId))}>Lançar gasto</Button>} />
+
+      {many && (
+        <div className={classes.head}>
+          <TextField id="cost-university" select label="Universidade" variant="outlined" size="small" value={institutionId} onChange={(e) => setInstitutionId(e.target.value)}
+            SelectProps={{ native: true }} InputLabelProps={{ shrink: true }} className={classes.university}>
+            <option value="">Todas as universidades</option>
+            {universities.map((u) => <option key={u.id} value={u.id}>{u.shortName || u.name}</option>)}
+          </TextField>
+        </div>
+      )}
 
       {failed ? (
         <GlowPanel id="cost-error" error onRetry={load} />
@@ -211,7 +229,7 @@ const CostPerEnrollment = ({ from, to }) => {
               <div key={s.id} className={classes.spendRow}>
                 <div className={classes.spendText}>
                   <div className={classes.strong}>{s.source} · {brl(s.amount)}</div>
-                  <div className={classes.spendSub}>{monthText(s.month)} · {poloName(s.poloId)}{s.campaign ? ` · ${s.campaign}` : ""}</div>
+                  <div className={classes.spendSub}>{monthText(s.month)} · {poloName(s.poloId)}{many ? ` · ${universityName(s.institutionId)}` : ""}{s.campaign ? ` · ${s.campaign}` : ""}</div>
                 </div>
                 <IconButton size="small" aria-label="Editar o gasto" onClick={() => edit(s)}><Pencil size={16} /></IconButton>
                 <IconButton size="small" aria-label="Apagar o gasto" onClick={() => remove(s)}><Trash2 size={16} /></IconButton>
@@ -237,6 +255,13 @@ const CostPerEnrollment = ({ from, to }) => {
                 <MenuItem value="">Todos os polos (divide pelos leads)</MenuItem>
                 {polos.map((p) => <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>)}
               </TextField>
+              {many && (
+                <TextField id="spend-university" select label="Universidade" variant="outlined" size="small" value={form.institutionId} onChange={field("institutionId")} SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
+                  helperText="Sem universidade, o gasto conta para a universidade do histórico." fullWidth>
+                  <MenuItem value="">Sem universidade</MenuItem>
+                  {universities.map((u) => <MenuItem key={u.id} value={u.id}>{u.shortName || u.name}</MenuItem>)}
+                </TextField>
+              )}
               <TextField label="Valor (R$)" variant="outlined" size="small" value={form.amount} onChange={field("amount")} inputProps={{ inputMode: "decimal" }} placeholder="0,00" fullWidth />
               {!form.id && (
                 <TextField select label="Repetir" variant="outlined" size="small" value={form.repeat} onChange={field("repeat")} fullWidth>
