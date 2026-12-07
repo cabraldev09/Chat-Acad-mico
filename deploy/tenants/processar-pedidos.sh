@@ -36,7 +36,8 @@ send_invite() {
     rm -f "$dir/convite-pendente"
     echo "$out" | tail -1
   else
-    echo "Convite não enviado: confira o e-mail da operação e peça a criação de novo"
+    # the panel refuses a new "criar" for a client that exists: the way left is the link made on the server
+    echo "Convite não enviado: confira o e-mail da operação e gere o link no servidor (scripts/admin-invite-link.js)"
   fi
 }
 names() { for n in *.json; do if [ -e "$n" ] || [ -L "$n" ]; then echo "$n"; fi; done; }

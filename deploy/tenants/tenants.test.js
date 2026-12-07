@@ -398,13 +398,14 @@ test("A-1: pedir \"criar\" para um cliente que já existe não gera nem envia li
   assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
 });
 
-test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido; se o e-mail falhar, diz e tenta depois", () => {
+test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido; se o e-mail falhar, diz como seguir", () => {
   const t = setup();
   assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
   assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "cliente novo sem a marca do convite");
   fs.writeFileSync(path.join(t.fake, "mail-down"), "");
   let result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
-  assert.match(result.mensagem, /^Convite não enviado/);
+  assert.match(result.mensagem, /^Convite não enviado.*gere o link no servidor/);
+  assert.ok(!/peça a criação de novo/.test(result.mensagem));
   assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")));
   fs.rmSync(path.join(t.fake, "mail-down"));
   result = ask(t, "p2", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
