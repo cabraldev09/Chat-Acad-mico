@@ -20,6 +20,7 @@ import { MAX_FILES_PER_IMPORT, MAX_PDF_BYTES } from "../services/BilletServices/
 import * as Settings from "../services/BilletServices/Settings";
 import { logAccess, stateContext, stateView } from "../services/BilletServices/Status";
 import * as Pay from "../services/BilletServices/Pay";
+import * as Validity from "../services/BilletServices/Validity";
 import BilletEvent from "../models/BilletEvent";
 import BilletAccessLog from "../models/BilletAccessLog";
 import * as Templates from "../services/BilletServices/Templates";
@@ -272,6 +273,14 @@ export const pdf = async (req: Request, res: Response): Promise<void> => {
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
   fs.createReadStream(full).pipe(res);
+};
+
+// ESP-024 B.4 (PR 4a): whether the slip may go to the student now, with every reason that stops it. A state only: no PDF, no link, no amount.
+// "válido" always comes with "pagamento não verificado" (paymentVerified = false). The same readers of the area (another polo = 404).
+export const validity = async (req: Request, res: Response): Promise<Response> => {
+  const b = await billetFrom(req);
+  const v = await Validity.billetValidity(b);
+  return res.json({ billetId: v.billetId, valid: v.valid, reasons: v.reasons, labels: v.labels, paymentVerified: v.paymentVerified, effectiveDueDate: v.effectiveDueDate });
 };
 
 // ---- Parte 2: the batches

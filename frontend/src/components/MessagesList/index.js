@@ -585,6 +585,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
   const anchorRef = useRef(null);
   // one older page at a time (several scroll events come before the page starts loading)
   const pageLoading = useRef(false);
+  // the conversation the page number belongs to: when the conversation changes, the old number (an older page of the other one) must not ask the server for anything
+  const pageOwner = useRef(null);
 
   const captureAnchor = useCallback(() => {
     const el = listRef.current;
@@ -636,37 +638,69 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     atBottomRef.current = true;
     anchorRef.current = null;
     pageLoading.current = false;
+    pageOwner.current = null;
     currentTicketId.current = ticketId;
   }, [ticketId]);
 
+  // Opening a conversation: the messages are drawn AT ONCE (a read that does not mark anything). Marking the conversation as read keeps its old rule:
+  // only after the person stays 300 ms on it (a click passing through a list of conversations does not mark each one as read), by the same read as
+  // always (the server marks only the first page, and only when the read is not "silent"). An older page (scrolling up) needs no wait.
   useEffect(() => {
+    let alive = true;
+    let applied = false;
     setLoading(true);
-    const timer = setTimeout(async () => {
-      try {
-        const { data } = await api.get("/messages/" + ticketId, { params: { pageNumber } });
-        if (currentTicketId.current === ticketId) {
-          dispatch({ type: "LOAD_MESSAGES", payload: data.messages });
-          setHasMore(data.hasMore);
-          setLoading(false);
-          pageLoading.current = false;
-          if (pageNumber === 1) {
-            const unread = data.messages.filter((m) => !m.fromMe && m.read === false);
-            if (unread.length) {
-              setFirstUnreadId(unread[0].id);
-              setUnreadTotal(unread.length);
-            }
-            // to the end once the first page is drawn, unless the person already scrolled away in the meantime
-            setTimeout(() => { if (atBottomRef.current) scrollToBottom(false); }, 30);
-          }
+    const url = "/messages/" + ticketId;
+    // the first answer that arrives draws the page (and finds the first unread one, and goes to the end); the later ones only refresh the same messages
+    const apply = (data) => {
+      if (!alive || currentTicketId.current !== ticketId) return;
+      dispatch({ type: "LOAD_MESSAGES", payload: data.messages });
+      if (applied) return;
+      applied = true;
+      setHasMore(data.hasMore);
+      setLoading(false);
+      pageLoading.current = false;
+      if (pageNumber === 1) {
+        const unread = data.messages.filter((m) => !m.fromMe && m.read === false);
+        if (unread.length) {
+          setFirstUnreadId(unread[0].id);
+          setUnreadTotal(unread.length);
         }
-      } catch (err) {
-        setLoading(false);
-        pageLoading.current = false;
-        toastError(err);
+        // to the end once the first page is drawn, unless the person already scrolled away in the meantime
+        setTimeout(() => { if (atBottomRef.current) scrollToBottom(false); }, 30);
       }
-    }, 300);
-    return () => clearTimeout(timer);
+    };
+    let told = false;
+    const failed = (err) => {
+      if (!alive || applied || told) return;
+      told = true;
+      setLoading(false);
+      pageLoading.current = false;
+      toastError(err);
+    };
+    if (pageNumber === 1) {
+      pageOwner.current = ticketId;
+      api.get(url, { params: { pageNumber, silent: 1 } }).then(({ data }) => apply(data)).catch(failed);
+    } else if (pageOwner.current === ticketId) {
+      api.get(url, { params: { pageNumber } }).then(({ data }) => apply(data)).catch(failed);
+    }
+    return () => { alive = false; };
   }, [pageNumber, ticketId, scrollToBottom]);
+
+  // Marking the conversation as read: only after the person stays 300 ms on it (a click passing through a list of conversations does not mark
+  // each one), by the same read as always (the server marks only the first page, and only when the read is not "silent"). It depends on the
+  // CONVERSATION only, never on the page: scrolling up to an older page before the 300 ms must not cancel it.
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.get("/messages/" + ticketId, { params: { pageNumber: 1 } }).then(({ data }) => {
+        if (!alive || currentTicketId.current !== ticketId) return;
+        dispatch({ type: "LOAD_MESSAGES", payload: data.messages });
+        // the first (silent) read failed and left the screen empty: this one draws the page
+        if (messagesListRef.current.length === 0) { setHasMore(data.hasMore); setLoading(false); pageLoading.current = false; }
+      }).catch(() => { /* the person was already told by the first read; the next round of the live read tries again */ });
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [ticketId]);
 
   useEffect(() => {
     const socket = openSocket(`chat:${ticketId}`);
