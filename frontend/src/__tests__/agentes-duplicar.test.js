@@ -1,0 +1,62 @@
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { ThemeProvider } from "@material-ui/core/styles";
+
+vi.mock("../services/api", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
+vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
+vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+const answers = [];
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(answers.length ? answers.shift() : true)), default: () => null }));
+
+import api from "../services/api";
+import { toast } from "react-toastify";
+import createAppTheme from "../theme";
+import { AuthContext } from "../context/Auth/AuthContext";
+import { CompanyContext } from "../context/Company/CompanyContext";
+import AiAgents from "../pages/AiAgents";
+
+// G1: duplicar agente (dados fictícios)
+const AGENTS = [{ id: 3, name: "Agente Fictício", provider: "anthropic", model: "modelo-teste", active: true, whatsappIds: [] }];
+const mount = (uiV2) => render(
+  <MemoryRouter>
+    <ThemeProvider theme={createAppTheme("light")}>
+      <AuthContext.Provider value={{ user: { id: 1, name: "Admin", profile: "admin", role: "admin" } }}>
+        <CompanyContext.Provider value={{ company: { uiV2 }, loaded: true, reload: () => Promise.resolve() }}>
+          <AiAgents />
+        </CompanyContext.Provider>
+      </AuthContext.Provider>
+    </ThemeProvider>
+  </MemoryRouter>
+);
+beforeEach(() => {
+  answers.length = 0;
+  api.get.mockReset(); api.post.mockReset();
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/ai-agents" ? AGENTS : url === "/ai-handoff" ? { polos: [] } : [] }));
+  api.post.mockResolvedValue({ data: { id: 9, name: "Agente Fictício (cópia)", active: false } });
+});
+afterEach(() => cleanup());
+
+describe("G1: duplicar agente atrás da chave ui_v2_agentes", () => {
+  it("sem a chave: nenhum botão de duplicar", async () => {
+    mount({ agentes: false });
+    await waitFor(() => expect(screen.getByText("Agente Fictício")).toBeTruthy());
+    expect(screen.queryByTitle("Duplicar Agente Fictício")).toBeNull();
+    expect(screen.queryByLabelText("Duplicar Agente Fictício")).toBeNull();
+  });
+
+  it("com a chave: pede confirmação, duplica e avisa que a cópia está desligada", async () => {
+    mount({ agentes: true });
+    await waitFor(() => expect(screen.getByText("Agente Fictício")).toBeTruthy());
+    const button = screen.getByLabelText("Duplicar Agente Fictício");
+    answers.push(false);
+    fireEvent.click(button);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.post).not.toHaveBeenCalled();
+    answers.push(true);
+    fireEvent.click(button);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/ai-agents/3/duplicate"));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cópia criada: Agente Fictício (cópia). Ela está desligada."));
+  });
+});

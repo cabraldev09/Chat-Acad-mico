@@ -4520,6 +4520,18 @@ const postMeta = (id, payload, secret, badSig) => {
       const plainAgent = await http.post("/ai-agents", { name: "Agente sem chave própria", provider: "anthropic", model: "claude-haiku-5-5", active: false }, auth());
       assert((await http.put(`/ai-agents/${plainAgent.data.id}`, { provider: "openai", model: "gpt-4o-mini" }, as)).status === 200, "the coordination cannot change the provider of an agent without its own key");
       assert(sql(`SELECT provider FROM AiAgents WHERE id=${Number(plainAgent.data.id)}`) === "openai", "the provider of the agent without key did not change");
+      // G1 (duplicar agente): the copy is born turned off, with no number of its own; an agent with the administrator's key only the
+      // administrator copies (the key stays sealed and equal); the coordination copies an agent without a key
+      denied(await http.post(`/ai-agents/${agent.data.id}/duplicate`, {}, as), "the coordination copied an agent with the administrator's key");
+      const dup = await http.post(`/ai-agents/${agent.data.id}/duplicate`, {}, auth());
+      assert(dup.status === 201 && dup.data.active === false && /\(cópia\)$/.test(dup.data.name), `duplicate ${dup.status} ${JSON.stringify(dup.data)}`);
+      const dupRow = sql(`SELECT CASE WHEN active THEN 1 ELSE 0 END || '|' || COALESCE(whatsappId::text, '') || '|' || COALESCE(whatsappIds::text, '') || '|' || COALESCE(reviewNumber, '') FROM AiAgents WHERE id=${Number(dup.data.id)}`);
+      assert(dupRow === "0|||", `the copy is on or has a number: ${dupRow}`);
+      assert(sql(`SELECT apiKey FROM AiAgents WHERE id=${Number(dup.data.id)}`) === sql(`SELECT apiKey FROM AiAgents WHERE id=${Number(agent.data.id)}`), "the copy's key is not the sealed key of the original");
+      assert(!JSON.stringify(dup.data).includes("sk-"), "the answer carries the key");
+      const plainDup = await http.post(`/ai-agents/${plainAgent.data.id}/duplicate`, {}, as);
+      assert(plainDup.status === 201 && plainDup.data.active === false, `the coordination cannot copy an agent without a key: ${plainDup.status}`);
+      for (const id of [dup.data.id, plainDup.data.id]) assert([200, 204].includes((await http.delete(`/ai-agents/${id}`, auth())).status), "copy not removed");
       assert([200, 204].includes((await http.delete(`/ai-agents/${plainAgent.data.id}`, auth())).status), "agent without key not removed");
       // the administrator changes the provider (with the key of the new provider)
       assert((await http.put(`/ai-agents/${agent.data.id}`, { provider: "openai", model: "gpt-4o-mini", apiKey: "sk-openai-do-admin" }, auth())).status === 200, "the administrator cannot change the provider");

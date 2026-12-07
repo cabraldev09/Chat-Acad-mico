@@ -202,6 +202,8 @@ r.get("/ai-agents/providers", isAuth, isManager, Ai.providers);
 r.post("/ai-agents", isAuth, isManager, Ai.store);
 r.put("/ai-agents/:id", isAuth, isManager, Ai.update);
 r.delete("/ai-agents/:id", isAuth, isManager, Ai.remove);
+// G1 (ui_v2_agentes): a copy of the agent, turned off and with no number of its own
+r.post("/ai-agents/:id/duplicate", isAuth, isManager, Ai.duplicate);
 r.get("/ai-agent-templates", isAuth, isManager, Ai.agentTemplates);
 // how the assistant introduces itself, with the institution of Configurações (one preview for every screen)
 r.get("/ai-agent-intro", isAuth, isManager, Ai.introPreview);
