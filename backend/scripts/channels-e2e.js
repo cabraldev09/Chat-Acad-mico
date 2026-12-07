@@ -11225,6 +11225,43 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(cfg.summary.byWho.openbot >= 1, `summary ${JSON.stringify(cfg.summary)}`);
       await http.put("/readings/settings", { provider: "sistema" }, auth());
     });
+    await test("Diagnóstico da carteira: what the reading found on each number, only for whom it belongs to, and corrections in batch (stage, Não é lead, back to the funnel)", async () => {
+      const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
+      const d = (await http.get("/crm/diagnostico", asUser(uTok))).data;
+      const num = d.numbers.find(n => n.name === "WhatsApp da Leitura");
+      assert(num && num.done >= 3 && num.total >= num.done, `the number ${JSON.stringify(d.numbers)}`);
+      assert(d.totals.perdido >= 1 && Object.keys(d.totals).length === 6, `totals ${JSON.stringify(d.totals)}`);
+      const ana = d.items.find(i => i.contato === "Ana Andamento Leitura");
+      assert(ana && ana.lead && ana.etapa && ana.situacao && ana.resumo, `Ana in the diagnosis ${JSON.stringify(d.items.slice(0, 3))}`);
+      // a filter by situation keeps only that one
+      const lost = (await http.get("/crm/diagnostico", { params: { situacao: "perdido" }, ...asUser(uTok) })).data;
+      assert(lost.items.length >= 1 && lost.items.every(i => i.situacao === "perdido"), "the filter by situation");
+      // another consultant sees none of it and cannot correct it
+      await http.post("/users", { name: "Outra Diagnostico", email: "outra-diag@x.com", password: "senha123", role: "consultor" }, auth());
+      const otherTok = (await http.post("/auth/login", { email: "outra-diag@x.com", password: "senha123" })).data.token;
+      assert(!(await http.get("/crm/diagnostico", asUser(otherTok))).data.items.some(i => i.id === ana.id), "another consultant sees the diagnosis");
+      const refused = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(otherTok));
+      assert(refused.status === 403 && refused.data.error === "ERR_DIAGNOSIS_SCOPE", `another consultant corrected ${refused.status}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "apagar" }, asUser(uTok))).status === 400, "an unknown action");
+      // change the stage
+      const original = ana.etapa.id;
+      const target = sql(`SELECT id FROM LeadStages WHERE type='open' AND id<>${original} ORDER BY position LIMIT 1`);
+      const moved = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "etapa", stageId: Number(target) }, asUser(uTok));
+      assert(moved.status === 200 && moved.data.changed === 1, `stage ${moved.status} ${JSON.stringify(moved.data)}`);
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${ana.lead.id}`) === String(target), "the stage did not change");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${ana.lead.id} AND body LIKE '%Diagnóstico da carteira%'`)) >= 1, "no activity of the correction");
+      // Não é lead: out of the funnel, the contact is personal; back to the funnel undoes it
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(uTok))).data.changed === 1, "Não é lead");
+      assert(sql(`SELECT CONCAT(CASE WHEN l.isHistorical THEN 1 ELSE 0 END, CASE WHEN c.isPersonal THEN 1 ELSE 0 END) FROM Leads l JOIN Contacts c ON c.id=l.contactId WHERE l.id=${ana.lead.id}`) === "11", "Não é lead did not take the lead out of the funnel");
+      const marked = (await http.get("/crm/diagnostico", asUser(uTok))).data.items.find(i => i.id === ana.id);
+      assert(marked.corrigido && marked.corrigido.acao === "nao_lead" && marked.lead.historico, `the correction is not shown ${JSON.stringify(marked)}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "voltar_funil" }, asUser(uTok))).data.changed === 1, "back to the funnel");
+      assert(sql(`SELECT CONCAT(CASE WHEN l.isHistorical THEN 1 ELSE 0 END, CASE WHEN c.isPersonal THEN 1 ELSE 0 END) FROM Leads l JOIN Contacts c ON c.id=l.contactId WHERE l.id=${ana.lead.id}`) === "00", "back to the funnel did not undo");
+      // Ana back where she was, for the tests after this one
+      await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "etapa", stageId: original }, asUser(uTok));
+      // the administration sees every number
+      assert((await http.get("/crm/diagnostico", auth())).data.numbers.some(n => n.name === "WhatsApp da Leitura"), "the administration does not see the number");
+    });
 
     await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
       const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;

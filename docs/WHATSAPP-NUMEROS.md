@@ -251,6 +251,35 @@ O que vira no CRM:
 A antiga tela **Recuperação** (abas Parados, Esquecidos, Qualificados e Matrículas a confirmar, "Ler de novo", campanha com oferta) saiu do
 sistema em 01/12. As matrículas a confirmar ficam na coluna do funil e em Tarefas; reler um número é pelo workflow acima.
 
+### Diagnóstico da carteira (`/crm/diagnostico`)
+A leitura continua colocando os leads no funil sozinha, como foi decidido em 01/12. O Diagnóstico mostra o que ela encontrou e deixa
+corrigir em lote (decisão do dono em 07/12).
+
+**A tela mostra:**
+- **Por número:** a data da cópia e o progresso da leitura (lidas, na fila, com erro).
+- **Seis situações**, tiradas do resultado de cada leitura (`services/ReadingServices/Diagnosis.ts`):
+  - Quentes;
+  - Para retomar;
+  - Esquecidos;
+  - Perdidos;
+  - Matrículas a confirmar;
+  - Não é lead.
+- **Lista:** filtrável por número e por situação, com o resumo, o próximo passo, a etapa atual e "Abrir conversa".
+
+**Correções em lote** (`POST /crm/diagnostico/lote`, até 200 por vez):
+- **Mudar etapa.**
+- **Não é lead:** o contato vira amigo ou família e sai do funil e das estatísticas, como o botão da conversa. Um lead já matriculado não muda.
+- **Voltar ao funil:** desfaz o "Não é lead".
+
+Cada correção fica na atividade do lead e na leitura, que passa a mostrar "corrigido".
+
+**Quem vê:**
+- a administração vê tudo;
+- a coordenação, os leads dos seus polos;
+- os demais, só as conversas em que foram o consultor ou que vieram pelo próprio número.
+
+Um id fora do escopo dá 403 e nada muda. A tela abre pela linha "carteira importada" do Painel do CRM.
+
 ### A avaliação do consultor (na mesma leitura)
 A mesma resposta da leitura traz `avaliacao`, uma avaliação de como o consultor atendeu. Não há uma segunda chamada à IA. Vale só para leads; colega, amigo e conversa curta não são avaliados.
 - **Notas de 0 a 10** (inteiras; `null` quando a conversa não mostra o ponto, e então ficam fora da média):
