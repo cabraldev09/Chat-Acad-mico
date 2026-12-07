@@ -1,11 +1,11 @@
 import { Request, Response } from "express";
-import { QueryTypes } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 
 import sequelize from "../database";
 import AppError from "../errors/AppError";
 import { portable } from "../helpers/sqlDialect";
 import { poloSql } from "../helpers/PoloScope";
-import { crmPolosOf, reqRole } from "../middleware/scope";
+import { assertEnrollRole, crmPolosOf, leadScopeWhere, reqRole } from "../middleware/scope";
 import Contact from "../models/Contact";
 import ConversationReading from "../models/ConversationReading";
 import Lead from "../models/Lead";
@@ -33,7 +33,7 @@ const BASE = `FROM ConversationReadings r
   JOIN Tickets t ON t.id = r.ticketId
   JOIN Whatsapps w ON w.id = t.whatsappId
   LEFT JOIN Contacts c ON c.id = t.contactId
-  LEFT JOIN Leads l ON l.id = COALESCE(r.leadId, (SELECT l2.id FROM Leads l2 WHERE l2.contactId = t.contactId LIMIT 1))
+  LEFT JOIN Leads l ON l.id = COALESCE(r.leadId, (SELECT l2.id FROM Leads l2 WHERE l2.contactId = t.contactId ORDER BY l2.isHistorical ASC, l2.id DESC LIMIT 1))
   LEFT JOIN LeadStages s ON s.id = l.stageId
   /*JOIN*/ WHERE r.kind = 'importacao'`;
 
@@ -95,26 +95,44 @@ const note = async (readingId: number, action: DiagnosisAction, userId: number):
   await reading.update({ result: JSON.stringify(result) } as any);
 };
 
-// Corrections in batch: change the stage, "Não é lead" (a friend or family: out of the funnel, the same as the button of the conversation),
-// or back to the funnel (undoes a "Não é lead"). Every reading must be in the scope of the person, or nothing changes.
+// Corrections in batch: change the stage (only to an open one), "Não é lead" (a friend or family: out of the funnel) or back to the funnel
+// (undoes a "Não é lead" on the lead read). Only the roles that work the funnel (assertEnrollRole: administration, coordination, consultant);
+// every reading must be in the scope of the person AND its lead in the scope of the lead (leadScopeWhere), or nothing changes (403). An
+// enrolled lead, or one in a won stage, is never touched: undoing an enrollment has its own way, with its rules (N-1).
+const SKIP = { semLead: "sem_lead", semContato: "sem_contato", matriculado: "matriculado", foraDoEscopo: "fora_do_escopo", erro: "erro" } as const;
+const isEnrolled = async (lead: Lead): Promise<boolean> => {
+  if (lead.enrolledAt || lead.wonAt) return true;
+  const stage = await LeadStage.findByPk(lead.stageId, { attributes: ["type"] });
+  return !!stage && stage.type === "won";
+};
+
 export const batch = async (req: Request, res: Response): Promise<Response> => {
-  const ids = [...new Set((Array.isArray(req.body?.readingIds) ? req.body.readingIds : []).map((n: any) => Math.trunc(Number(n))).filter((n: number) => n > 0))] as number[];
+  assertEnrollRole(req);
+  const raw = Array.isArray(req.body?.readingIds) ? req.body.readingIds : [];
+  if (raw.length > MAX_BATCH) throw new AppError("ERR_DIAGNOSIS_TOO_MANY", 400);
+  const ids = [...new Set(raw.map((n: any) => Number(n)).filter((n: number) => Number.isSafeInteger(n) && n > 0))] as number[];
   const action = String(req.body?.acao || "") as DiagnosisAction;
-  if (!DIAGNOSIS_ACTIONS.includes(action) || !ids.length) throw new AppError("ERR_DIAGNOSIS_ACTION", 400);
-  if (ids.length > MAX_BATCH) throw new AppError("ERR_DIAGNOSIS_TOO_MANY", 400);
-  const stageId = action === "etapa" ? Math.trunc(Number(req.body?.stageId)) || 0 : 0;
-  const stage = stageId ? await LeadStage.findByPk(stageId) : null;
-  if (action === "etapa" && !stage) throw new AppError("ERR_DIAGNOSIS_ACTION", 400);
+  if (!DIAGNOSIS_ACTIONS.includes(action) || !ids.length || ids.length !== raw.length) throw new AppError("ERR_DIAGNOSIS_ACTION", 400);
+  const stageId = action === "etapa" ? Number(req.body?.stageId) : 0;
+  const stage = action === "etapa" && Number.isSafeInteger(stageId) && stageId > 0 ? await LeadStage.findByPk(stageId) : null;
+  // only an open stage: a won stage would mark an enrollment that does not exist, and a lost one needs its reason (the card asks it)
+  if (action === "etapa" && (!stage || stage.type !== "open")) throw new AppError("ERR_DIAGNOSIS_STAGE", 400);
 
   const scope = await scopeOf(req);
   const found = await rows(`SELECT r.id, t.contactId, l.id AS leadId ${BASE} AND r.id IN (${ids.join(", ")}) ${scope}`, {});
   if (found.length !== ids.length) throw new AppError("ERR_DIAGNOSIS_SCOPE", 403);
+  const leadScope = await leadScopeWhere(req);
+  const inScope = async (leadId: number): Promise<boolean> =>
+    !leadScope || (await Lead.count({ where: { [Op.and]: [{ id: leadId }, leadScope] } as any })) > 0;
+  for (const f of found) {
+    // eslint-disable-next-line no-await-in-loop
+    if (f.leadId && !(await inScope(Number(f.leadId)))) throw new AppError("ERR_DIAGNOSIS_SCOPE", 403);
+  }
 
   const me = Number(req.user.id);
   const { addActivity, changeStage } = await import("../services/CrmServices/LeadCore");
   const { applyRelation } = await import("../services/CrmServices/Relation");
   const { undoReadingTraces } = await import("../services/ReadingServices/ImportedLeads");
-  const { openStagesOf } = await import("../services/CrmServices/Pipelines");
   let changed = 0;
   const skipped: Array<{ id: number; reason: string }> = [];
   for (const f of found) {
@@ -123,37 +141,42 @@ export const batch = async (req: Request, res: Response): Promise<Response> => {
       /* eslint-disable no-await-in-loop */
       const lead = f.leadId ? await Lead.findByPk(Number(f.leadId)) : null;
       if (action === "etapa") {
-        if (!lead) { skipped.push({ id, reason: "sem_lead" }); continue; }
+        if (!lead) { skipped.push({ id, reason: SKIP.semLead }); continue; }
+        if (await isEnrolled(lead)) { skipped.push({ id, reason: SKIP.matriculado }); continue; }
         if (lead.stageId !== stage!.id) await changeStage(lead.id, stage!.id, me);
         await addActivity(lead.id, me, "system", `Corrigido no Diagnóstico da carteira: etapa ${stage!.name}.`);
       } else if (action === "nao_lead") {
         const contact = await Contact.findByPk(Number(f.contactId));
-        if (!contact) { skipped.push({ id, reason: "sem_contato" }); continue; }
-        if (lead && lead.enrolledAt) { skipped.push({ id, reason: "matriculado" }); continue; }
+        if (!contact) { skipped.push({ id, reason: SKIP.semContato }); continue; }
+        // "Não é lead" is about the person: every lead of the contact leaves the funnel, so none may be enrolled nor out of reach
+        const all = await Lead.findAll({ where: { contactId: contact.id } });
+        let blocked: string | null = null;
+        for (const l of all) {
+          if (await isEnrolled(l)) { blocked = SKIP.matriculado; break; }
+          if (!(await inScope(l.id))) { blocked = SKIP.foraDoEscopo; break; }
+        }
+        if (blocked) { skipped.push({ id, reason: blocked }); continue; }
         await applyRelation(contact, "friend");
-        if (lead) {
-          await undoReadingTraces(lead);
-          await addActivity(lead.id, me, "system", "Marcado como \"Não é lead\" no Diagnóstico da carteira: saiu do funil.");
+        for (const l of all) {
+          await undoReadingTraces(l);
+          await addActivity(l.id, me, "system", "Marcado como \"Não é lead\" no Diagnóstico da carteira: saiu do funil.");
         }
       } else {
         const contact = await Contact.findByPk(Number(f.contactId));
-        if (!contact || !lead) { skipped.push({ id, reason: "sem_lead" }); continue; }
-        await applyRelation(contact, "customer", true);
-        await lead.reload();
+        if (!contact || !lead) { skipped.push({ id, reason: SKIP.semLead }); continue; }
+        if (await isEnrolled(lead)) { skipped.push({ id, reason: SKIP.matriculado }); continue; }
+        // only the lead read comes back (the other leads of the contact stay as they are), and the contact stops being "friend or family"
+        if (contact.isPersonal) await contact.update({ isPersonal: false });
         if (lead.isHistorical) await lead.update({ isHistorical: false } as any);
-        const current = await LeadStage.findByPk(lead.stageId);
-        if (!current || current.type !== "open") {
-          const first = (await openStagesOf(lead.pipelineId))[0];
-          if (first) await changeStage(lead.id, first.id, me);
-        }
         await addActivity(lead.id, me, "system", "Voltou ao funil pelo Diagnóstico da carteira.");
       }
       await note(id, action, me);
       changed += 1;
       /* eslint-enable no-await-in-loop */
     } catch (err) {
-      skipped.push({ id, reason: String((err as Error)?.message || "erro").slice(0, 60) });
+      skipped.push({ id, reason: SKIP.erro });
     }
   }
   return res.json({ changed, skipped });
 };
+

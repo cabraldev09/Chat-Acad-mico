@@ -11243,6 +11243,36 @@ const postMeta = (id, payload, secret, badSig) => {
       const refused = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(otherTok));
       assert(refused.status === 403 && refused.data.error === "ERR_DIAGNOSIS_SCOPE", `another consultant corrected ${refused.status}`);
       assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "apagar" }, asUser(uTok))).status === 400, "an unknown action");
+      // only the roles that work the funnel correct in batch; the coordination only its polos; never a lead of another owner
+      for (const role of ["tutor", "academico", "relacionamento"]) {
+        await http.post("/users", { name: `Diag ${role}`, email: `diag-${role}@x.com`, password: "senha123", role }, auth());
+        const t = (await http.post("/auth/login", { email: `diag-${role}@x.com`, password: "senha123" })).data.token;
+        const r = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(t));
+        assert(r.status === 403, `the ${role} corrected in batch ${r.status}`);
+      }
+      await http.post("/users", { name: "Diag Coordenação", email: "diag-coord@x.com", password: "senha123", role: "coordenacao" }, auth());
+      const coordTok = (await http.post("/auth/login", { email: "diag-coord@x.com", password: "senha123" })).data.token;
+      assert(!(await http.get("/crm/diagnostico", asUser(coordTok))).data.items.some(i => i.id === ana.id), "a coordination without the polo sees the diagnosis");
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(coordTok))).status === 403, "a coordination without the polo corrected");
+      const anaOwner = sql(`SELECT ownerId FROM Leads WHERE id=${ana.lead.id}`);
+      sql(`UPDATE Leads SET ownerId=1 WHERE id=${ana.lead.id}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(uTok))).status === 403, "a lead of another owner was corrected");
+      sql(`UPDATE Leads SET ownerId=${anaOwner} WHERE id=${ana.lead.id}`);
+      // never a won stage (it would mark an enrollment that does not exist), never more than 200 at once
+      const won = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`);
+      const wonTry = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "etapa", stageId: Number(won) }, asUser(uTok));
+      assert(wonTry.status === 400 && wonTry.data.error === "ERR_DIAGNOSIS_STAGE", `a won stage was accepted ${wonTry.status}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: Array.from({ length: 201 }, (_, i) => i + 1), acao: "nao_lead" }, asUser(uTok))).status === 400, "more than 200 at once");
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [1e999], acao: "nao_lead" }, asUser(uTok))).status === 400, "an id that is not a number");
+      // an enrolled lead is never touched by the batch (the stage, Não é lead, back to the funnel)
+      const anaStage = sql(`SELECT stageId FROM Leads WHERE id=${ana.lead.id}`);
+      sql(`UPDATE Leads SET enrolledAt=NOW() WHERE id=${ana.lead.id}`);
+      for (const acao of ["etapa", "nao_lead", "voltar_funil"]) {
+        const r = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao, stageId: acao === "etapa" ? Number(sql(`SELECT id FROM LeadStages WHERE type='open' AND id<>${anaStage} ORDER BY position LIMIT 1`)) : undefined }, asUser(uTok));
+        assert(r.status === 200 && r.data.changed === 0 && r.data.skipped[0] && r.data.skipped[0].reason === "matriculado", `the enrolled lead with ${acao}: ${JSON.stringify(r.data)}`);
+      }
+      assert(sql(`SELECT CONCAT(stageId, '|', CASE WHEN isHistorical THEN 1 ELSE 0 END) FROM Leads WHERE id=${ana.lead.id}`) === `${anaStage}|0`, "the enrolled lead changed");
+      sql(`UPDATE Leads SET enrolledAt=NULL WHERE id=${ana.lead.id}`);
       // change the stage
       const original = ana.etapa.id;
       const target = sql(`SELECT id FROM LeadStages WHERE type='open' AND id<>${original} ORDER BY position LIMIT 1`);

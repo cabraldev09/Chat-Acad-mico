@@ -855,6 +855,7 @@ const messages = {
         ERR_BILLET_WINDOW_SETTINGS: "Confira os valores dos avisos: antecedência de 5 a 60 min, espera de 5 a 30 min, no máximo 1 a 3 avisos e validade da aprovação de 10 a 120 min.",
         ERR_DIAGNOSIS_SCOPE: "Uma das conversas escolhidas não é sua. Nada foi alterado.",
         ERR_DIAGNOSIS_ACTION: "Escolha as conversas e a correção (etapa, Não é lead ou Voltar ao funil).",
+        ERR_DIAGNOSIS_STAGE: "Escolha uma etapa em andamento. Matrícula e perda têm o caminho próprio, no cartão do lead.",
         ERR_DIAGNOSIS_TOO_MANY: "Escolha no máximo 200 conversas por vez.",
         ERR_API_TOKEN_SCOPE: "Este token não tem permissão para esta ação.",
         ERR_MCP_NO_CONVERSATION: "Este lead ainda não tem conversa.",

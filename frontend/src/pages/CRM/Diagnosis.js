@@ -72,7 +72,7 @@ const Diagnosis = () => {
       .catch(() => setFailed(true));
   }, [whatsappId, situation, page]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { api.get("/lead-stages").then(({ data: d }) => setStages((Array.isArray(d) ? d : d.stages || []).filter((s) => s.type === "open" || s.type === "lost"))).catch(() => undefined); }, []);
+  useEffect(() => { api.get("/lead-stages").then(({ data: d }) => setStages((Array.isArray(d) ? d : d.stages || []).filter((s) => s.type === "open"))).catch(() => undefined); }, []);
 
   const items = (data && data.items) || [];
   const ids = Object.keys(picked).filter((k) => picked[k]).map(Number);
@@ -82,7 +82,9 @@ const Diagnosis = () => {
     setBusy(true);
     try {
       const { data: r } = await api.post("/crm/diagnostico/lote", { readingIds: ids, acao, stageId: acao === "etapa" ? Number(stageId) : undefined });
-      const left = r.skipped && r.skipped.length ? ` ${r.skipped.length} ${r.skipped.length === 1 ? "ficou" : "ficaram"} como estava${r.skipped.length === 1 ? "" : "m"}.` : "";
+      const why = { matriculado: "matriculado", fora_do_escopo: "lead de outra pessoa", sem_lead: "sem lead", sem_contato: "sem contato", erro: "erro ao salvar" };
+      const reasons = [...new Set((r.skipped || []).map((x) => why[x.reason] || x.reason))].join(", ");
+      const left = r.skipped && r.skipped.length ? ` ${r.skipped.length} ${r.skipped.length === 1 ? "ficou" : "ficaram"} como estava${r.skipped.length === 1 ? "" : "m"} (${reasons}).` : "";
       toast.success(`${r.changed} ${r.changed === 1 ? "conversa" : "conversas"}: ${ACTION_DONE[acao]}.${left}`);
       load();
     } catch (err) {
@@ -175,7 +177,7 @@ const Diagnosis = () => {
         onConfirm={() => run(confirm)}
       >
         {confirm === "nao_lead"
-          ? `${ids.length} ${ids.length === 1 ? "contato fica" : "contatos ficam"} como amigo ou família e ${ids.length === 1 ? "sai" : "saem"} do funil e das estatísticas. Dá para desfazer com "Voltar ao funil".`
+          ? `${ids.length} ${ids.length === 1 ? "contato fica" : "contatos ficam"} como amigo ou família e ${ids.length === 1 ? "sai" : "saem"} do funil e das estatísticas. Quem tem matrícula ou lead de outra pessoa fica como está. Dá para desfazer com "Voltar ao funil".`
           : `${ids.length} ${ids.length === 1 ? "lead volta" : "leads voltam"} para o funil, na primeira etapa aberta se estiverem fora dele.`}
       </ConfirmationModal>
     </MainContainer>
