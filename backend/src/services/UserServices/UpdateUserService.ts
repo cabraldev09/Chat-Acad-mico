@@ -25,6 +25,8 @@ interface UserData {
   whatsappId?: number;
   coordArea?: string;
   phone?: string;
+  // ESP-024 6a (S-5): the "secretaria" permission of the slips. Read ONLY here, ONLY when the author is the administrator
+  billetDesk?: boolean;
 }
 
 interface Request {
@@ -32,6 +34,8 @@ interface Request {
   userId: string | number;
   // ESP-021: the e-mail of who is changing the account (undefined = the system itself, never a request)
   actorEmail?: string | null;
+  // ESP-024 6a: who is changing it (the id of the logged person); undefined = the system itself, which never turns the desk on
+  actorId?: number;
 }
 
 interface Response {
@@ -44,7 +48,8 @@ interface Response {
 const UpdateUserService = async ({
   userData,
   userId,
-  actorEmail
+  actorEmail,
+  actorId
 }: Request): Promise<Response | undefined> => {
   const user = await ShowUserService(userId);
 
@@ -123,8 +128,22 @@ const UpdateUserService = async ({
     // the default number only changes when it came in the request ("" or null clears it)
     ...(whatsappId !== undefined ? { whatsappId: whatsappId ? whatsappId : null } : {})
   };
+  // S-5: "secretaria" is turned on or off ONLY by the administrator (the author is read from the database, not from the body): the
+  // coordination, the person editing their own profile, the invite and the import of the catalog never change it (the value is ignored, with no error)
+  let deskChange: boolean | null = null;
+  if (typeof userData.billetDesk === "boolean" && actorId) {
+    const actor = await User.findByPk(actorId, { attributes: ["id", "profile", "role"] });
+    if (actor && roleOf(actor) === "admin" && userData.billetDesk !== !!user.billetDesk) {
+      Object.assign(patch, { billetDesk: userData.billetDesk, billetDeskBy: actorId, billetDeskAt: new Date() });
+      deskChange = userData.billetDesk;
+    }
+  }
   user.set(patch as any);
   await user.save();
+  if (deskChange !== null) {
+    const { logDesk } = await import("../BilletServices/Desk");
+    await logDesk({ kind: "user", userId: user.id, actorId: actorId as number, value: deskChange ? "on" : "off" });
+  }
 
   // the sectors only change when they came in the request (an edit of the name alone keeps them)
   if (Array.isArray(queueIds)) await user.$set("queues", queueIds);

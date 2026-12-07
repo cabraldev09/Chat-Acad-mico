@@ -53,6 +53,16 @@ class User extends Model<User> {
   @Column
   tokenVersion: number;
 
+  // ESP-024 6a: "secretaria" of the slips (answers the student who asks for a slip, by the official number of the polo). A permission, not a
+  // role; ONLY the administrator turns it on or off (the service of the user), valid only in the polos the person is a member of
+  @Default(false)
+  @Column
+  billetDesk: boolean;
+  @Column
+  billetDeskBy: number;
+  @Column
+  billetDeskAt: Date;
+
   @Column(DataType.DATE)
   lastSeenAt: Date;
 
