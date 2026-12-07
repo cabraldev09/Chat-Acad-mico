@@ -111,8 +111,8 @@ export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{
   if (!stageId) throw new AppError("ERR_API_STAGE_REQUIRED", 422);
   const stage = await LeadStage.findByPk(stageId, { attributes: ["id", "type"] });
   // an enrollment is confirmed only in the system (polo, tutor, fee): the API never moves a lead to "Matriculado", nor takes a student
-  // back to an open column
-  if (!stage || stage.type === "won" || (lead.enrolledAt && stage.type === "open")) throw new AppError("ERR_API_STAGE_NOT_ALLOWED", 422);
+  // back to an open column, nor to a column of loss (it would zero the win, close the tasks and cancel the bonus of the affiliate: N-1b)
+  if (!stage || stage.type === "won" || (lead.enrolledAt && (stage.type === "open" || stage.type === "lost"))) throw new AppError("ERR_API_STAGE_NOT_ALLOWED", 422);
   if (stage.type === "lost" && !String(b.lostReason || "").trim()) throw new AppError("ERR_LOST_REASON_REQUIRED", 422);
   if (Number(lead.stageId) !== stageId) {
     // a field the management made required for this column is asked for, as on the screen

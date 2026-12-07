@@ -21,6 +21,7 @@
     "test:company": "npm run build && node scripts/company-e2e.js",
     "test:billets": "npm run build && node scripts/billets-e2e.js",
     "test:billets-qr": "npm run build && node scripts/billets-qr-e2e.js",
+    "test:billets-alerts": "npm run build && node scripts/billets-alerts-e2e.js",
     "test:billets-relation": "npm run build && node scripts/billets-relation-e2e.js",
     "test:journey": "npm run build && node scripts/new-install-journey.js",
     "test:analytics": "npm run build && node scripts/analytics-e2e.js",

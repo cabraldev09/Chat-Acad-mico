@@ -25,6 +25,19 @@ ficha) começam **desligadas**. Nada é enviado aos alunos sem um lote aprovado.
 As rotas estão em `backend/src/routes/billetRoutes.ts`. Toda rota que altera tem `isSystemAdmin`, menos a decisão do lote (`billetApprover`).
 Com a área desligada, toda rota `/billets` responde 404, inclusive o PDF.
 
+## A tela de Boletos (relação por polo e situação do pagamento)
+
+A tela abre no polo escolhido no alto (mês e polo lado a lado) e traz, de cima para baixo:
+
+- **Indicadores do polo:** alunos, enviados, pagos, pendentes, vencidos e aguardando boleto, com a barra de pagos e o valor pago do total. Embaixo, a soma de todos os polos.
+- **Cartões dos polos:** cada um mostra o progresso de pagos, o valor total e o valor pago, e a etapa do envio. Clicar abre a relação do polo. Polo sem dado de pagamento diz "Pagamento ainda não informado".
+- **Abas:** Alunos (a relação), Importar, Conferir PDFs (com as contagens da conferência), Lotes, Pendências e Polos e números. Nada do que existia saiu: o que era a aba Resumo virou os indicadores e o botão "Exportar CSV" (que agora leva também a situação do pagamento); as ações de cada aluno (Ajustar, Opt-in, Anexar PDF, Sem boleto, Cobrar, PDF do em aberto) ficam em "Detalhes" na linha do aluno.
+- **Relação de alunos:** aluno e curso, RGM, canal, envio, vencimento, valor e situação (Pago, Pendente, Vencido, Aguardando, Em análise, Cancelado, Sem boleto), com busca por nome ou RGM, filtro por situação e ordenação. No celular, e sempre que a área fica estreita (menos de 900 px), vira uma lista de cartões.
+- **Dar baixa:** só o administrador, com motivo de 5 a 300 letras e data do pagamento opcional; "Desfazer a baixa" também só dele. Quem não é administrador não vê esses botões.
+- **Perfis:** a coordenação vê só os próprios polos; o tutor vê só a lista dos próprios alunos (sem valor nem vencimento); a secretaria (`billetDesk`) vê só a situação, sem PDF, sem valor e sem vencimento; consultor, acadêmico e relacionamento não veem boletos. Nenhum CPF aparece na tela.
+
+**A tela nunca inventa "pago".** O arquivo `frontend/src/pages/Billets/billetStatus.js` é o único que conhece o formato da API de pagamento (contrato em `Shared/tecnologia/contrato_boletos_estados.md`): "Pago" só aparece quando a API devolve a situação `pago`; sem a situação, o boleto aparece como "Sem confirmação". "Vencido" e "sem confirmação de pagamento" são o mesmo estado, que o servidor calcula pelo calendário no fuso da empresa, e **não quer dizer que o aluno não pagou**. Enquanto não houver fonte de baixa, todo boleto não pago leva a legenda "Pagamento não verificado".
+
 ## Como funciona
 
 0. **Polos do envio do mês (2B):** o cliente pode ter 1 ou vários polos. No alto da tela, o administrador vê os polos ativos, o
@@ -156,8 +169,8 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
   - **Baixar o prazo** apaga de uma vez, na rodada seguinte, os PDFs que já passaram do novo prazo; a tela avisa e pede confirmação.
   - O PDF pela conversa (`/messages/:id/billet-pdf`) segue também o polo do boleto para a coordenação (B-4): boleto de outro polo → 404.
 - O eco do envio (`message_create`) **não grava a mídia**: a mensagem da conversa ganha `financeBilletId` e nenhum `mediaUrl` (nem link
-  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf` (quem lê a conversa; papel tutor
-  403). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
+  assinado, nem no socket, nem no webhook). O PDF abre só por `GET /messages/:messageId/billet-pdf`, e só para o administrador e a coordenação do polo do boleto
+  (ESP-024 D.2, S-4: consultor, acadêmico, relacionamento e tutor recebem 403, mesmo na conversa que eles têm; o texto da mensagem continua). Baixar a mídia do aparelho de novo e encaminhar a mensagem dão 403 para todos.
 - O eco **falha fechado**: se a conferência dá erro, ou se chega um arquivo que não é reconhecido enquanto um boleto sai pelo número, o
   arquivo não é guardado e nenhum webhook sai. Ao marcar a mensagem como boleto, um arquivo público que exista é apagado e o
   `mediaUrl` é zerado; o link assinado nunca é gerado para mensagem com `financeBilletId`.
@@ -218,6 +231,43 @@ Pontos de atenção:
 - o que falta para começar: endereço do SIAA, um usuário de teste só de leitura e capturas da tela de pagamento (com nomes e CPFs borrados).
 - depois de pronto, atualizar a seção "Cobrança" do site (`Site/sections/About.js`) com a conferência de pagamento.
 
+## Janelas de coleta no SIAA e aviso do 2º fator (ESP-024, parte E)
+O CRM **não acessa o SIAA**. Esta parte só combina com o dono uma **janela** (um polo, até 2 h) e **pede a aprovação do acesso no autenticador do
+celular** de quem aprova. O CRM não aprova nada por ninguém, nunca pede nem mostra o código, e o aviso não leva nome, RGM, CPF, valor nem telefone.
+- **Quem faz o quê:** o administrador cria, cancela e marca "sessão iniciada" (aba **Boletos > Janelas do SIAA**; `/billets/windows*`, `isSystemAdmin`).
+  O aprovador (`BILLET_APPROVER_EMAILS`), o administrador e a coordenação do polo leem. A janela mostra **quem a criou** (id e nome).
+- **Quem recebe:** os e-mails de `BILLET_APPROVER_EMAILS`. Quem tem conta no CRM recebe sino e e-mail; quem não tem, só o e-mail
+  (`sem_conta` no sino do registro). Nenhum usuário nem lista nova.
+- **Estados:** `agendada → aguardando_aprovacao → aprovada → concluida`; ou `adiada` (sem aprovação), `expirada` (passou do fim sem aprovação) ou `cancelada`.
+- **Gatilhos** (só com uma janela aberta; sem janela, nada sai): 15 min antes do começo (`billets_siaa_alert_lead_min`); o agente envia
+  `second_factor_needed` ou `session_lost`; `session_started` (ou o botão do administrador) aprova e para os reenvios; `session_alive` a cada
+  ≤10 min mantém a aprovação, que expira sozinha em 30 min sem sinal (`billets_siaa_session_ttl_min`) e volta a `aguardando_aprovacao` **sem aviso novo**.
+- **Limites:** no máximo **3 avisos por janela** (`billets_siaa_alert_max`, 1 a 3), 10 min entre eles (`billets_siaa_wait_min`, 5 a 30), **só das 7h às
+  21h** no fuso da empresa (`billets_siaa_alert_from_hour` e `..._to_hour`; **a confirmar com o dono**). Passou o prazo do 3º sem aprovação: `adiada: sem
+  aprovação`, nada é coletado, o administrador recebe um aviso no sino. Novo aviso só com nova janela.
+  - Um aviso devido fora do horário espera as 7h **se a janela ainda estiver aberta**. Como a janela dura no máximo 2 h, uma janela que começa às 22h
+    termina antes das 7h: expira sem avisar. Marque a janela para depois das 7h15.
+- **Chave:** `billets_siaa_alert_enabled` (padrão **desligada**; liga na aba Janelas do SIAA). Desligada, a janela e os eventos funcionam, mas nenhum aviso sai.
+- **Registro:** `BilletAlertLogs` (um por aviso e canal; `recipient` é `usuário <id>` ou `aprovador nº N`, nunca o e-mail; guardado 12 meses).
+  Falha de e-mail: `falhou`, o sino sai e o administrador recebe "Aviso por e-mail não saiu".
+- **Anti-golpe (S-9):** o texto traz "Se você não iniciou o acesso ao SIAA agora, não aprove e avise o administrador" e o nome de quem criou a janela;
+  o **único link do e-mail** é montado só com `FRONTEND_URL`, nunca com o host da requisição.
+- **Token do agente (S-8):** escopo **`billets:collect`** sozinho e **um único polo** (o da janela), criado pelo administrador em API e webhooks.
+  `POST /api/v1/billets/collect/windows/:id/events` com `{"event": "second_factor_needed|session_lost|session_started|session_alive"}`.
+  O token com `*` (os antigos e o do OpenBot), sem o escopo ou de outro polo recebe **403**. Qualquer campo além de `event` (um código, por exemplo)
+  é recusado **400** sem ser lido nem guardado. No máximo `BILLET_COLLECT_RATE_MAX` (30) avisos por minuto por token (`429`). `session_started` é uma
+  afirmação que o CRM não verifica: só para os reenvios; nenhum boleto, lote ou envio muda.
+- **Worker:** `workers/BilletCollectAlerts.ts` (a cada minuto, só no processo líder, só com a área ligada); `SKIP_BILLET_COLLECT_ALERTS=1` o desliga (os testes dirigem o relógio).
+
+## RGMs ativos sem PDF (ESP-024, PR 10)
+Na aba **Pendências** do polo: os alunos **ativos** do polo **marcado no mês** que ainda não têm um boleto mensal conferido (`ok`) com o PDF no
+servidor, cada um com a situação (`sem PDF`, `PDF para conferir`, `marcado sem boleto`, `PDF apagado`). É a lista de onde a coleta dos PDFs parte.
+- **Leitura** (`GET /billets/cycles/:mes/:poloId/without-pdf`): o administrador, o aprovador e a coordenação do polo (os mesmos que já leem os alunos do
+  ciclo). Polo não marcado: 400 `ERR_BILLET_POLO_NOT_SELECTED`; polo de outro: 404.
+- **Planilha** (`GET /billets/cycles/:mes/:poloId/without-pdf.csv`): **só o administrador** (S-10); leva **só o RGM** (nunca nome, telefone, e-mail ou valor);
+  aluno sem RGM não entra. Cada exportação grava **1 linha** em `BilletExportLogs` (quem, quando, polo, mês e quantos; nunca os RGMs), guardada 12 meses.
+- Quem foi marcado "sem boleto" continua na lista (com essa situação), porque o critério é "sem boleto conferido com PDF".
+
 ## Para ligar no servidor (só com o dono)
 
 - `BILLET_APPROVER_EMAILS` no `.env` do servidor (`deploy/vps/docker-compose.yml` lê o `.env`): os e-mails de quem aprova, separados
@@ -228,8 +278,18 @@ Pontos de atenção:
 
 ## Verificar
 
+- Janelas de coleta e alerta do 2º fator (ESP-024 PR 3b): `npm run test:billets-alerts` (`backend/scripts/billets-alerts-e2e.js`; relógio e e-mail simulados,
+  só destinos `@exemplo.test`), `backend/tests/billets/collect-windows.test.ts`, `frontend/src/__tests__/billets-collect-windows.test.js`.
+- RGMs ativos sem PDF: um teste no `billets-e2e.js` e `frontend/src/__tests__/billets-without-pdf.test.js`.
 - Unidade: `backend/tests/channels/billets.test.ts`, `backend/tests/channels/billets-qr.test.ts` (regras da fila com relógio simulado),
-  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`.
+  `frontend/src/__tests__/billets.test.js`, `frontend/src/__tests__/billets-qr.test.js`, `frontend/src/__tests__/billets-payment.test.js` (a relação e a situação do pagamento).
 - Ponta a ponta: `npm run test:billets` e `npm run test:billets-qr` (pasta `backend`; o segundo sobe dois processos da fila no mesmo banco,
   com o provedor de teste do WhatsApp e o relógio da fila acelerado por `BILLETS_QR_SECOND_MS`, só com `NODE_ENV=test`). Os dois rodam no
   CI, no job `api-ponta-a-ponta (boletos dos alunos)`.
+
+## Guardas de taxa e de consultor (ESP-024 D.1 e D.2)
+
+- **Taxa:** os 7,82% (`PLATFORM_FEE_PCT`) valem só sobre a taxa de matrícula paga pela Efí do CRM. O boleto do SIAA não tem taxa, divisão,
+  repasse nem comissão: nenhum campo, tabela ou rota. O teste `billets-guards.test.ts` e o `billets-e2e.js` conferem o código, as migrações e o banco.
+- **Consultor:** 403 em toda rota de boleto (`/billets/*`, `/billet-settings*`, inclusive `/billets/mine`, que é do tutor) e no PDF da conversa.
+  Toda rota da área tem um guarda de papel depois do login (o teste lê o roteador e falha se uma rota ficar só com o login).

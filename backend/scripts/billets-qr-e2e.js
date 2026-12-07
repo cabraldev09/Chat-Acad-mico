@@ -455,6 +455,13 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(consultor.token));
       assert(x.status === 403 || x.status === 404, `consultant without access: ${x.status}`);
       assert((await http.get(`/billets/items/${S.A1.billetId}/pdf`, as(tutors.A.token))).status === 403, "tutor by the area");
+      // ESP-024 D.2: not even the consultant who owns the conversation opens the slip of the SIAA
+      const ownerOfA1 = q1(`SELECT coalesce("userId"::text, 'NULL') FROM "Tickets" WHERE id = ${S.A1.ticket}`);
+      q1(`UPDATE "Tickets" SET "userId" = ${consultor.id} WHERE id = ${S.A1.ticket}`);
+      try {
+        x = await http.get(`/messages/${encodeURIComponent(msg)}/billet-pdf`, as(consultor.token));
+        assert(x.status === 403, `consultant owner of the conversation: ${x.status}`);
+      } finally { q1(`UPDATE "Tickets" SET "userId" = ${ownerOfA1 === "NULL" ? "NULL" : ownerOfA1} WHERE id = ${S.A1.ticket}`); }
       const list = await http.get(`/messages/${S.A1.ticket}`, as(admin));
       const m = (list.data.messages || []).find(z => z.id === msg);
       assert(m && m.mediaUrl === null && m.financeBilletId === S.A1.billetId, `message: ${JSON.stringify(m)}`);
