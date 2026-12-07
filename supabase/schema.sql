@@ -853,6 +853,46 @@ ALTER SEQUENCE public."AutomationTriggers_id_seq" OWNED BY public."AutomationTri
 
 
 --
+-- Name: BilletAlertLogs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletAlertLogs" (
+    id integer NOT NULL,
+    "windowId" integer NOT NULL,
+    kind character varying(16) NOT NULL,
+    channel character varying(8) NOT NULL,
+    recipient character varying(40) NOT NULL,
+    "sentAt" timestamp with time zone NOT NULL,
+    result character varying(12) NOT NULL,
+    outcome character varying(120),
+    "createdBy" integer,
+    "createdByName" character varying(120) DEFAULT ''::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletAlertLogs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletAlertLogs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletAlertLogs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletAlertLogs_id_seq" OWNED BY public."BilletAlertLogs".id;
+
+
+--
 -- Name: BilletBatchEvents; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -967,6 +1007,50 @@ ALTER SEQUENCE public."BilletBatches_id_seq" OWNED BY public."BilletBatches".id;
 
 
 --
+-- Name: BilletCollectWindows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletCollectWindows" (
+    id integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "startsAt" timestamp with time zone NOT NULL,
+    "endsAt" timestamp with time zone NOT NULL,
+    status character varying(24) DEFAULT 'agendada'::character varying NOT NULL,
+    "statusNote" character varying(80),
+    "createdBy" integer,
+    "createdByName" character varying(120) DEFAULT ''::character varying NOT NULL,
+    "alertCount" integer DEFAULT 0 NOT NULL,
+    "lastAlertAt" timestamp with time zone,
+    "pendingKind" character varying(16),
+    resend boolean DEFAULT false NOT NULL,
+    "lastSignalAt" timestamp with time zone,
+    "approvedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletCollectWindows_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletCollectWindows_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletCollectWindows_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletCollectWindows_id_seq" OWNED BY public."BilletCollectWindows".id;
+
+
+--
 -- Name: BilletCycles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1009,6 +1093,42 @@ CREATE SEQUENCE public."BilletCycles_id_seq"
 --
 
 ALTER SEQUENCE public."BilletCycles_id_seq" OWNED BY public."BilletCycles".id;
+
+
+--
+-- Name: BilletExportLogs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletExportLogs" (
+    id integer NOT NULL,
+    "userId" integer,
+    "poloId" integer NOT NULL,
+    month character varying(7) NOT NULL,
+    kind character varying(20) NOT NULL,
+    rows integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletExportLogs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletExportLogs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletExportLogs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletExportLogs_id_seq" OWNED BY public."BilletExportLogs".id;
 
 
 --
@@ -5493,6 +5613,13 @@ ALTER TABLE ONLY public."AutomationTriggers" ALTER COLUMN id SET DEFAULT nextval
 
 
 --
+-- Name: BilletAlertLogs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAlertLogs" ALTER COLUMN id SET DEFAULT nextval('public."BilletAlertLogs_id_seq"'::regclass);
+
+
+--
 -- Name: BilletBatchEvents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5514,10 +5641,24 @@ ALTER TABLE ONLY public."BilletBatches" ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: BilletCollectWindows id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCollectWindows" ALTER COLUMN id SET DEFAULT nextval('public."BilletCollectWindows_id_seq"'::regclass);
+
+
+--
 -- Name: BilletCycles id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."BilletCycles" ALTER COLUMN id SET DEFAULT nextval('public."BilletCycles_id_seq"'::regclass);
+
+
+--
+-- Name: BilletExportLogs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs" ALTER COLUMN id SET DEFAULT nextval('public."BilletExportLogs_id_seq"'::regclass);
 
 
 --
@@ -6393,6 +6534,14 @@ ALTER TABLE ONLY public."AutomationTriggers"
 
 
 --
+-- Name: BilletAlertLogs BilletAlertLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAlertLogs"
+    ADD CONSTRAINT "BilletAlertLogs_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: BilletBatchEvents BilletBatchEvents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6417,11 +6566,27 @@ ALTER TABLE ONLY public."BilletBatches"
 
 
 --
+-- Name: BilletCollectWindows BilletCollectWindows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCollectWindows"
+    ADD CONSTRAINT "BilletCollectWindows_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: BilletCycles BilletCycles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public."BilletCycles"
     ADD CONSTRAINT "BilletCycles_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7668,6 +7833,20 @@ CREATE INDEX automationtriggers_event_idx ON public."AutomationTriggers" USING b
 
 
 --
+-- Name: billet_alert_logs_sent_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_alert_logs_sent_idx ON public."BilletAlertLogs" USING btree ("sentAt");
+
+
+--
+-- Name: billet_alert_logs_window_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_alert_logs_window_idx ON public."BilletAlertLogs" USING btree ("windowId");
+
+
+--
 -- Name: billet_batch_items_unique; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7675,10 +7854,24 @@ CREATE UNIQUE INDEX billet_batch_items_unique ON public."BilletBatchItems" USING
 
 
 --
+-- Name: billet_collect_windows_polo_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_collect_windows_polo_status_idx ON public."BilletCollectWindows" USING btree ("poloId", status);
+
+
+--
 -- Name: billet_cycles_month_polo; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX billet_cycles_month_polo ON public."BilletCycles" USING btree (month, "poloId");
+
+
+--
+-- Name: billet_export_logs_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX billet_export_logs_created_idx ON public."BilletExportLogs" USING btree ("createdAt");
 
 
 --
@@ -9183,6 +9376,14 @@ ALTER TABLE ONLY public."AutomationTriggers"
 
 
 --
+-- Name: BilletAlertLogs BilletAlertLogs_windowId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletAlertLogs"
+    ADD CONSTRAINT "BilletAlertLogs_windowId_fkey" FOREIGN KEY ("windowId") REFERENCES public."BilletCollectWindows"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: BilletBatchEvents BilletBatchEvents_batchId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9247,6 +9448,22 @@ ALTER TABLE ONLY public."BilletBatches"
 
 
 --
+-- Name: BilletCollectWindows BilletCollectWindows_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCollectWindows"
+    ADD CONSTRAINT "BilletCollectWindows_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletCollectWindows BilletCollectWindows_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletCollectWindows"
+    ADD CONSTRAINT "BilletCollectWindows_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: BilletCycles BilletCycles_channelBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9284,6 +9501,22 @@ ALTER TABLE ONLY public."BilletCycles"
 
 ALTER TABLE ONLY public."BilletCycles"
     ADD CONSTRAINT "BilletCycles_termSetBy_fkey" FOREIGN KEY ("termSetBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletExportLogs BilletExportLogs_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletExportLogs"
+    ADD CONSTRAINT "BilletExportLogs_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -11052,6 +11285,8 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-act
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270302000001-polo-pages.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270310000001-billet-collect-windows.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

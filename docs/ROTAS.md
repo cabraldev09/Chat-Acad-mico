@@ -1,6 +1,6 @@
-# Rotas da API (790)
+# Rotas da API (809)
 
-Públicas: 47 · logado (qualquer perfil): 372 · gestão: 231 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 51 · logado (qualquer perfil): 375 · gestão: 237 · admin: 114 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -124,6 +124,10 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET /:slug/captura (poloPagePublicRoutes.ts)
+- POST /:slug/captura (poloPagePublicRoutes.ts)
+- GET /:slug/links (poloPagePublicRoutes.ts)
+- POST /:slug/links/:linkId/clique (poloPagePublicRoutes.ts)
 - GET /:token (proposalPublicRoutes.ts)
 - GET /:token/pdf (proposalPublicRoutes.ts)
 - GET /revenda/metricas (resellerRoutes.ts)
