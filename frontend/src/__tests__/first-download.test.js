@@ -1,6 +1,7 @@
 import React from "react";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -22,7 +23,7 @@ import { Bell, Pause } from "../icons/phosphor-shim";
 
 afterEach(() => { cleanup(); modalRenders.mockClear(); });
 
-const DEFS = join(__dirname, "../../node_modules/@phosphor-icons/react/dist/defs");
+const DEFS = join(dirname(fileURLToPath(import.meta.url)), "../../node_modules/@phosphor-icons/react/dist/defs");
 const weightsOf = (code) => [...code.matchAll(/^\s*"(bold|duotone|fill|light|regular|thin)",$/gm)].map((m) => m[1]);
 
 describe("ícones sem o traço fino no pacote", () => {
