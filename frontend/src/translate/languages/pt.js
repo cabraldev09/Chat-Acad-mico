@@ -854,6 +854,8 @@ const messages = {
         ERR_BILLET_WINDOW_OVERLAP: "Este polo já tem uma janela de coleta nesse horário.",
         ERR_BILLET_WINDOW_NOT_OPEN: "Esta janela de coleta não está aberta para esse aviso.",
         ERR_BILLET_WINDOW_SETTINGS: "Confira os valores dos avisos: antecedência de 5 a 60 min, espera de 5 a 30 min, no máximo 1 a 3 avisos e validade da aprovação de 10 a 120 min.",
+        ERR_REORG_RULES: "Escolha ao menos uma correção da prévia.",
+        ERR_REORG_CHANGED: "A carteira mudou desde a prévia. Veja a prévia de novo antes de aplicar.",
         ERR_DIAGNOSIS_SCOPE: "Uma das conversas escolhidas não é sua. Nada foi alterado.",
         ERR_DIAGNOSIS_ACTION: "Escolha as conversas e a correção (etapa, Não é lead ou Voltar ao funil).",
         ERR_DIAGNOSIS_STAGE: "Escolha uma etapa em andamento. Matrícula e perda têm o caminho próprio, no cartão do lead.",

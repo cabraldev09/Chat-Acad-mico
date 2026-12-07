@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Button, Checkbox, LinearProgress, MenuItem, Paper, TextField, makeStyles } from "@material-ui/core";
+import React, { useCallback, useContext, useEffect, useState } from "react";
+import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, LinearProgress, MenuItem, Paper, TextField, makeStyles } from "@material-ui/core";
 import { useHistory, useLocation } from "react-router-dom";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { format, parseISO } from "date-fns";
@@ -12,6 +12,8 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import { ErrorState } from "../../components/ui";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 
 // Diagnóstico da carteira: what the reading of the conversations copied from each WhatsApp found (the leads already went to the funnel by
 // themselves), in six situations, with corrections in batch: change the stage, "Não é lead", back to the funnel.
@@ -50,6 +52,65 @@ const useStyles = makeStyles((theme) => ({
   empty: { padding: 40, textAlign: "center", color: "var(--text-2)" },
 }));
 
+// "Reorganizar carteira" (only the administrator): the preview first (nothing changes), then the chosen corrections of that same preview
+const when = (v) => (v ? format(parseISO(v), "dd/MM/yy HH:mm") : "vazio");
+const Reorganize = ({ open, onClose, onDone }) => {
+  const [preview, setPreview] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [chosen, setChosen] = useState({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setPreview(null); setFailed(false); setChosen({});
+    api.get("/crm/reorganizar").then(({ data }) => { setPreview(data); setChosen(Object.fromEntries(data.rules.filter((r) => r.count > 0).map((r) => [r.rule, true]))); }).catch(() => setFailed(true));
+  }, [open]);
+  const rules = Object.keys(chosen).filter((k) => chosen[k]);
+  const apply = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/crm/reorganizar", { tokens: Object.fromEntries(preview.rules.filter((r) => rules.includes(r.rule)).map((r) => [r.rule, r.token])), regras: rules });
+      const left = data.remaining ? ` Restam ${data.remaining} leads: abra a prévia de novo para aplicar o resto.` : "";
+      const skipped = data.skipped && data.skipped.length ? ` ${data.skipped.length} ficaram como estavam, porque mudaram desde a prévia.` : "";
+      toast.success(`${data.changes} ${data.changes === 1 ? "correção aplicada" : "correções aplicadas"} em ${data.leads} ${data.leads === 1 ? "lead" : "leads"}. Cada uma ficou na atividade do lead.${skipped}${left}`, { autoClose: 9000 });
+      onDone();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const show = (r, c) => (r === "dono" ? (c.toLabel || `usuário ${c.to}`) : r === "nome" ? c.to : when(c.to));
+  return (
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby="reorg-title">
+      <DialogTitle id="reorg-title">Reorganizar a carteira</DialogTitle>
+      <DialogContent dividers>
+        {failed ? <ErrorState title="Não foi possível montar a prévia" text="Tente de novo." compact /> : !preview ? <div>Montando a prévia... nada é alterado agora.</div> : (
+          <div style={{ display: "grid", gap: 14 }}>
+            <div style={{ fontSize: 13.5 }}>Prévia: o que as conversas já mostram e o cadastro ainda não tem. Nada muda até você aplicar, e nada é apagado. Cada correção fica na atividade do lead, com o valor de antes. Cada vez, no máximo 500 leads.</div>
+            {preview.queueMode && <div style={{ fontSize: 13.5 }} role="note">A fila comum está ligada: a correção do dono não é feita, porque o dono é quem pega o lead na fila.</div>}
+            {preview.rules.map((r) => (
+              <div key={r.rule} style={{ display: "grid", gap: 4 }}>
+                <FormControlLabel control={<Checkbox color="primary" checked={!!chosen[r.rule]} disabled={!r.count} onChange={() => setChosen((c) => ({ ...c, [r.rule]: !c[r.rule] }))} />}
+                  label={<span><b>{r.count}</b> · {r.label}</span>} />
+                {r.sample.slice(0, 5).map((c) => (
+                  <div key={`${r.rule}-${c.leadId}`} style={{ fontSize: 12.5, color: "var(--text-2)", paddingLeft: 32, overflowWrap: "anywhere" }}>
+                    {c.name || `Lead ${c.leadId}`}: {r.rule === "nome" ? c.from || "sem nome" : r.rule === "dono" ? (c.from ? "outro dono" : "sem dono") : when(c.from)} → {show(r.rule, c)}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {preview.duplicates > 0 && <div style={{ fontSize: 13.5 }}><b>{preview.duplicates}</b> grupos de leads parecem a mesma pessoa. Junte pela tela <a href="/crm/duplicados">Duplicados</a>, um grupo por vez.</div>}
+          </div>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={busy}>Fechar</Button>
+        <Button variant="contained" color="primary" disableElevation disabled={busy || !preview || !rules.length} onClick={apply}>Aplicar as correções escolhidas</Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 const Diagnosis = () => {
   const classes = useStyles();
   const history = useHistory();
@@ -64,6 +125,8 @@ const Diagnosis = () => {
   const [stageId, setStageId] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [reorg, setReorg] = useState(false);
+  const { user } = useContext(AuthContext);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -102,7 +165,9 @@ const Diagnosis = () => {
       <MainHeader>
         <button type="button" onClick={() => (history.length > 1 ? history.goBack() : history.push("/crm/painel"))} aria-label="Voltar" style={{ display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", color: "inherit", cursor: "pointer", fontFamily: "inherit", fontSize: 14, padding: "6px 8px 6px 0" }}><ArrowLeft size={18} />Voltar</button>
         <Title>Diagnóstico da carteira</Title>
+        {isStrictAdmin(user) && <Button variant="outlined" style={{ marginLeft: "auto", height: 36 }} onClick={() => setReorg(true)}>Reorganizar carteira</Button>}
       </MainHeader>
+      <Reorganize open={reorg} onClose={() => setReorg(false)} onDone={() => { setReorg(false); load(); }} />
       {failed && !data ? <ErrorState title="Não foi possível carregar o diagnóstico" text="Confira a conexão e tente de novo." onRetry={load} /> : !data ? (
         <div className={classes.empty}>Carregando o diagnóstico...</div>
       ) : data.numbers.length === 0 ? (

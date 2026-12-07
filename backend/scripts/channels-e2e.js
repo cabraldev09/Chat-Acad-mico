@@ -11451,6 +11451,69 @@ const postMeta = (id, payload, secret, badSig) => {
       // the administration sees every number
       assert((await http.get("/crm/diagnostico", auth())).data.numbers.some(n => n.name === "WhatsApp da Leitura"), "the administration does not see the number");
     });
+    await test("Reorganizar a carteira: only the administrator; the preview changes nothing, applying needs the token of each rule, the owner goes only to someone who can receive it, and every change is in the activity", async () => {
+      const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;
+      assert((await http.get("/crm/reorganizar", asUser(uTok))).status === 403, "a consultant saw the reorganization");
+      const stage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+      // a lead still named by its number whose contact has a real name
+      const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Pessoa Reorganizada', '5569900007711', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const lead = sql(`INSERT INTO Leads (name, phone, stageId, contactId, source, isHistorical, createdAt, updatedAt) VALUES ('5569900007711', '5569900007711', ${stage}, ${c}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      // three numbers by QR Code with an owner: a consultant who receives leads (the right one), another who does not, and a tutor
+      const mk = async (email, role, name) => (await http.post("/users", { name, email, password: "senha123", role }, auth())).data;
+      const okOwner = await mk("reorg-ok@x.com", "consultor", "Dona Certa");
+      const noOwner = await mk("reorg-nao@x.com", "consultor", "Dona Sem Leads");
+      const tutor = await mk("reorg-tutor@x.com", "tutor", "Tutora Dona");
+      sql(`UPDATE Users SET acceptsNewTickets=false WHERE id=${noOwner.id}`);
+      const qrOf = async (owner, name) => (await http.post("/whatsapp", { name, channel: "whatsapp", ownerId: owner.id }, auth())).data;
+      const qrOk = await qrOf(okOwner, "QR Dona Certa");
+      const qrNo = await qrOf(noOwner, "QR Dona Sem Leads");
+      const qrTutor = await qrOf(tutor, "QR Tutora");
+      const talk = (name, number, qr) => {
+        const cc = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('${name}', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const ll = sql(`INSERT INTO Leads (name, phone, stageId, contactId, source, isHistorical, createdAt, updatedAt) VALUES ('${name}', '${number}', ${stage}, ${cc}, 'WhatsApp', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const tt = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, createdAt, updatedAt) VALUES ('open', ${cc}, ${qr.id}, 0, false, 'sales', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('reorg-${tt}-0', ${tt}, ${cc}, 'Oi', false, true, 'chat', 1, NOW(), NOW())`);
+        return ll;
+      };
+      const leadOk = talk("Lead Para Dona Certa", "5569900007721", qrOk);
+      const leadNo = talk("Lead Para Dona Sem Leads", "5569900007722", qrNo);
+      const leadTutor = talk("Lead Para Tutora", "5569900007723", qrTutor);
+      const nameBefore = sql(`SELECT name FROM Leads WHERE id=${lead}`);
+      const p = (await http.get("/crm/reorganizar", auth())).data;
+      const byRule = Object.fromEntries(p.rules.map(r => [r.rule, r]));
+      assert(p.rules.length === 4 && p.rules.every(r => typeof r.token === "string") && byRule.nome.sample.some(x => String(x.leadId) === lead && x.to === "Pessoa Reorganizada"), `preview ${JSON.stringify(p).slice(0, 400)}`);
+      assert(sql(`SELECT name FROM Leads WHERE id=${lead}`) === nameBefore, "the preview changed the lead");
+      // the owner: only the one who can receive; never the one who does not accept leads, nor the tutor
+      const toOwner = id => byRule.dono.sample.concat(p.rules.find(r => r.rule === "dono").sample).some(x => String(x.leadId) === id);
+      const ownerLeads = new Set(byRule.dono.sample.map(x => String(x.leadId)));
+      assert(ownerLeads.has(leadOk), `the right owner is not in the preview ${JSON.stringify(byRule.dono.sample.map(x => [x.leadId, x.toLabel]))}`);
+      assert(!ownerLeads.has(leadNo) && !ownerLeads.has(leadTutor) && !toOwner(leadNo) && !toOwner(leadTutor), "a lead was offered to someone who cannot receive it");
+      const tokens = rules => Object.fromEntries(p.rules.filter(r => rules.includes(r.rule)).map(r => [r.rule, r.token]));
+      assert((await http.post("/crm/reorganizar", { tokens: { nome: "outro" }, regras: ["nome"] }, auth())).status === 409, "a stale token was applied");
+      assert((await http.post("/crm/reorganizar", { tokens: {}, regras: ["nome"] }, auth())).status === 400, "applied without the token of the rule");
+      assert((await http.post("/crm/reorganizar", { tokens: {}, regras: [] }, auth())).status === 400, "applied with no rule");
+      assert((await http.post("/crm/reorganizar", { tokens: tokens(["nome"]), regras: ["nome"] }, asUser(uTok))).status === 403, "a consultant applied the reorganization");
+      // the token is of each rule: a change in the owners does not stop the names
+      sql(`UPDATE Leads SET ownerId=${okOwner.id} WHERE id=${leadOk}`);
+      const names = await http.post("/crm/reorganizar", { tokens: tokens(["nome"]), regras: ["nome"] }, auth());
+      assert(names.status === 200 && names.data.changes >= 1 && names.data.remaining === 0, `names ${names.status} ${JSON.stringify(names.data)}`);
+      assert(sql(`SELECT name FROM Leads WHERE id=${lead}`) === "Pessoa Reorganizada", "the name was not applied");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead} AND body LIKE 'Reorganização da carteira%'`)) === 1, "no activity of the reorganization");
+      // the owner by the normal path: the lead goes to who the number belongs to, with the history of the field (for /eventos)
+      const p2 = (await http.get("/crm/reorganizar", auth())).data;
+      const noOwnerRule = p2.rules.find(r => r.rule === "dono");
+      assert(!noOwnerRule.sample.some(x => String(x.leadId) === leadOk), "a lead that already has the right owner is still in the preview");
+      const owned = sql(`SELECT id FROM Leads WHERE id=${leadOk}`);
+      sql(`UPDATE Leads SET ownerId=NULL WHERE id=${leadOk}`);
+      const p3 = (await http.get("/crm/reorganizar", auth())).data;
+      const applyOwner = await http.post("/crm/reorganizar", { tokens: Object.fromEntries(p3.rules.filter(r => r.rule === "dono").map(r => [r.rule, r.token])), regras: ["dono"] }, auth());
+      assert(applyOwner.status === 200 && applyOwner.data.changes >= 1, `owner ${applyOwner.status} ${JSON.stringify(applyOwner.data)}`);
+      assert(sql(`SELECT ownerId FROM Leads WHERE id=${owned}`) === String(okOwner.id), "the lead did not go to the owner of the number");
+      assert(sql(`SELECT ownerId FROM Leads WHERE id=${leadNo}`) !== String(noOwner.id) && sql(`SELECT ownerId FROM Leads WHERE id=${leadTutor}`) !== String(tutor.id), "a lead went to someone who cannot receive it");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${owned} AND body LIKE 'Responsável:%'`)) >= 1, "the owner is not in the history of the lead (/eventos)");
+      const after = (await http.get("/crm/reorganizar", auth())).data;
+      assert(!after.rules.find(r => r.rule === "nome").sample.some(x => String(x.leadId) === lead), "the same lead is still to reorganize");
+    });
 
     await test("the reading does not take the model's word for what the conversation proves: a proposal sent as a PDF, a client waiting for an answer, a conversation nobody answered, a student of the register, a personal chat; a failed reading is tried again", async () => {
       const u = (await http.post("/users", { name: "Consultora Fatos", email: "fatos@x.com", password: "senha123", role: "consultor" }, auth())).data;
