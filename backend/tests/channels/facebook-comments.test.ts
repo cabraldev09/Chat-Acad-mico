@@ -21,7 +21,11 @@ vi.mock("../../src/helpers/AppSettings", () => ({
 vi.mock("../../src/channels/types", () => ({ getConfig: (w: any) => w.cfg }));
 vi.mock("../../src/utils/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("../../src/models/AutomationTrigger", () => ({
-  default: { findAll: vi.fn(async ({ where }: any) => triggers.filter(t => t.event === where.event && t.active === where.active)) }
+  default: {
+    findAll: vi.fn(async ({ where }: any) => triggers.filter(t => t.event === where.event && t.active === where.active)),
+    // the delivery step reads the config of the trigger that answered (links and follow rule)
+    findByPk: vi.fn(async (id: number) => triggers.find(t => t.id === id) || null)
+  }
 }));
 vi.mock("../../src/models/InstagramCommentAction", () => ({
   default: {
