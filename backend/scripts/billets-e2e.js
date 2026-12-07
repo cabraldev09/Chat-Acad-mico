@@ -1151,6 +1151,34 @@ let backend;
       assert((await http.post(`/billets/batches/${id}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
     });
 
+    await test("LGPD: apagar o titular troca os textos livres dos boletos dele (motivo da baixa, da análise, do cancelamento, do desfazer e da trilha); os de outro aluno ficam", async () => {
+      const ERASED = "[apagado a pedido do titular]";
+      const stage = psql(DB, `SELECT id FROM "LeadStages" ORDER BY id LIMIT 1`);
+      const contact = Number(psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', '5569900001234', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lead = Number(psql(DB, `INSERT INTO "Leads" (name, "stageId", "contactId", "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', ${stage}, ${contact}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const student = Number(psql(DB, `INSERT INTO "Students" (name, rgm, "poloId", "leadId", "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', '30090009', ${poloA}, ${lead}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cycle = psql(DB, `SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+      const mine = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "paidNote", "holdReason", "canceledReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'cobranca', 'ok', 'Pago pela Titular Boleto Exemplo', 'Titular contestou', 'Titular desistiu', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      psql(DB, `INSERT INTO "BilletEvents" ("billetId", field, "fromValue", "toValue", origin, reason, at, "createdAt", "updatedAt") VALUES (${mine}, 'payStatus', 'nao_verificado', 'pago', 'manual', 'Titular mandou o comprovante', NOW(), NOW(), NOW())`);
+      const mark = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "noBilletReason", "checkReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'mensal', 'sem_boleto', 'outro', 'sem boleto: Titular mudou para outra cidade', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      psql(DB, `INSERT INTO "BilletPayments" ("billetId", "paidAt", source, "importedAt", "undoneAt", "undoneReason", "createdAt", "updatedAt") VALUES (${mine}, '2027-03-01', 'manual', NOW(), NOW(), 'Baixa no aluno errado, era da Titular', NOW(), NOW())`);
+      // another student's slip with a reason: it stays
+      const other = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S4} ORDER BY id LIMIT 1`));
+      const otherWas = psql(DB, `SELECT COALESCE("holdReason", '') FROM "Billets" WHERE id = ${other}`);
+      psql(DB, `UPDATE "Billets" SET "holdReason" = 'Motivo de outro aluno' WHERE id = ${other}`);
+      try {
+        assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, as(admin))).status === 200, "erase");
+        const texts = psql(DB, `SELECT "paidNote" || '|' || "holdReason" || '|' || "canceledReason" FROM "Billets" WHERE id = ${mine}`);
+        assert(texts === `${ERASED}|${ERASED}|${ERASED}`, `the reasons of the slip: ${texts}`);
+        assert(psql(DB, `SELECT reason || '|' || field || '|' || "toValue" FROM "BilletEvents" WHERE "billetId" = ${mine}`) === `${ERASED}|payStatus|pago`, "the trail kept the text, or lost what changed");
+        assert(psql(DB, `SELECT "undoneReason" || '|' || ("undoneAt" IS NOT NULL)::text FROM "BilletPayments" WHERE "billetId" = ${mine}`) === `${ERASED}|true`, "the undone reason");
+        assert(psql(DB, `SELECT "holdReason" FROM "Billets" WHERE id = ${other}`) === "Motivo de outro aluno", "the reason of another student was erased");
+        assert(psql(DB, `SELECT "checkReason" FROM "Billets" WHERE id = ${mark}`) === `sem boleto: ${ERASED}`, "the typed reason of the \"sem boleto\" mark");
+      } finally {
+        psql(DB, `UPDATE "Billets" SET "holdReason" = ${otherWas ? `'${otherWas}'` : "NULL"} WHERE id = ${other}`);
+      }
+    });
+
     console.log("\nESP-024 6a: a secretaria (permissão billetDesk) e o painel Boleto do aluno");
     await test("secretaria: só o administrador liga a permissão (com registro); o painel é só leitura, sem PDF nem valor, do polo dela, pelo número oficial; revoga na próxima chamada (24, 25, 81, 86, 87, 95)", async () => {
       const mk = async (name, email, role) => { const u = await mkUser(name, email, role); return u; };
