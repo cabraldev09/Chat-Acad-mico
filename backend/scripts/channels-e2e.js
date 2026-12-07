@@ -7331,6 +7331,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT stageId FROM Leads WHERE id=${open3}`) === String(open2), `an open lead did not move: ${sql(`SELECT CONCAT(status, '|', note) FROM StageAutomationRuns WHERE leadId=${open3}`)}`);
       for (const id of [fromWon, fromOpen]) await http.delete(`/crm/stage-automations/${id}`, auth());
       for (const l of [enrolled, wonOnly, inOpen, openLead, open3]) sql(`DELETE FROM AffiliateBonuses WHERE leadId=${l}`);
+      // the affiliate of this test leaves: the ranking test below counts only its own
+      sql(`UPDATE Leads SET affiliateId=NULL WHERE affiliateId=${affiliate}`);
+      sql(`DELETE FROM Affiliates WHERE id=${affiliate}`);
     });
     await test("chatbot can ask a question, offer polos and call a webhook", async () => {
       sql("DELETE FROM ChatbotNodes");
