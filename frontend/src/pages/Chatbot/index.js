@@ -13,6 +13,8 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import Triggers from "./Triggers";
 import TemplateGallery from "./TemplateGallery";
+import FlowsV2 from "./FlowsV2";
+import useUiV2 from "../../hooks/useUiV2";
 
 const useStyles = makeStyles((theme) => ({
   body: { flex: 1, overflowY: "auto", overflowX: "hidden", ...theme.scrollbarStyles, paddingBottom: theme.spacing(3) },
@@ -37,7 +39,7 @@ const EXAMPLES = [
   "Quando a pessoa escrever “bolsa”, pergunte o curso, a modalidade (EAD, semipresencial ou presencial) e envie ao CRM.",
 ];
 
-const NewFlow = ({ open, onClose, onCreated }) => {
+const NewFlow = ({ open, onClose, onCreated, folder }) => {
   const classes = useStyles();
   const [mode, setMode] = useState("blank");
   const [name, setName] = useState("");
@@ -57,7 +59,9 @@ const NewFlow = ({ open, onClose, onCreated }) => {
     try {
       let data;
       if (mode === "ai") ({ data } = await api.post("/flows/generate", { description, name: name || undefined }));
-      else ({ data } = await api.post("/flows", { name: name || (mode === "template" ? ((templates || []).find((t) => t.key === template) || {}).name : "Novo fluxo"), template: mode === "template" ? template : undefined }));
+      else ({ data } = await api.post("/flows", { name: name || (mode === "template" ? ((templates || []).find((t) => t.key === template) || {}).name : "Novo fluxo"), template: mode === "template" ? template : undefined, ...(folder ? { folder } : {}) }));
+      // the new list (ui_v2_automacoes) creates inside the group that is open
+      if (folder && mode === "ai" && data && data.id) await api.put(`/flows/${data.id}`, { folder });
       onCreated(data);
     } catch (e) { toastError(e); }
     setBusy(false);
@@ -100,8 +104,12 @@ const Chatbot = () => {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(null);
   const [del, setDel] = useState(null);
+  // the new list by group (paridade A5): behind the key ui_v2_automacoes; off, the cards of always
+  const uiV2 = useUiV2("automacoes");
+  const [failed, setFailed] = useState(false);
+  const [folder, setFolder] = useState("");
 
-  const load = useCallback(() => api.get("/flows").then(({ data }) => setRows(data)).catch((e) => { toastError(e); setRows([]); }), []);
+  const load = useCallback(() => api.get("/flows").then(({ data }) => { setFailed(false); setRows(data); }).catch((e) => { toastError(e); setFailed(true); setRows([]); }), []);
   useEffect(() => { load(); }, [load]);
 
   const importLegacy = async () => {
@@ -120,7 +128,7 @@ const Chatbot = () => {
         <Title>Chatbot e fluxos</Title>
         <MainHeaderButtonsWrapper>
           <Button variant="outlined" startIcon={<FileInput size={16} />} onClick={importLegacy}>Importar o menu atual</Button>
-          <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setOpen(true)}>Novo fluxo</Button>
+          {!(uiV2 && tab === "fluxos") && <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setOpen(true)}>Novo fluxo</Button>}
         </MainHeaderButtonsWrapper>
       </MainHeader>
       <div className={classes.body}>
@@ -131,7 +139,11 @@ const Chatbot = () => {
 
         {tab === "gatilhos" && <Triggers flows={rows || []} />}
 
-        {tab === "fluxos" && (
+        {tab === "fluxos" && uiV2 && (
+          <FlowsV2 rows={failed ? null : rows} failed={failed} onRetry={() => { setRows(null); setFailed(false); load(); }} reload={load} onNew={(g) => { setFolder(g); setOpen(true); }} />
+        )}
+
+        {tab === "fluxos" && !uiV2 && (
           <>
             <div className={classes.intro}>Desenhe o atendimento arrastando blocos: mensagens, perguntas com botões, condições e o envio ao CRM. Veja e teste tudo no quadro antes de publicar. Um fluxo publicado atende primeiro; se nenhum valer, o menu antigo e o agente de IA seguem como antes.</div>
             {!rows && <CircularProgress size={24} />}
@@ -177,7 +189,7 @@ const Chatbot = () => {
       <ConfirmationModal open={!!del} onClose={() => setDel(null)} title={`Excluir “${del ? del.name : ""}”?`} onConfirm={remove}>
         As conversas que estão dentro dele passam para o menu antigo ou para o agente de IA. Isso não pode ser desfeito.
       </ConfirmationModal>
-      <NewFlow open={open} onClose={() => setOpen(false)} onCreated={(f) => { setOpen(false); history.push(`/chatbot/${f.id}`); }} />
+      <NewFlow open={open} folder={uiV2 ? folder : ""} onClose={() => setOpen(false)} onCreated={(f) => { setOpen(false); history.push(`/chatbot/${f.id}`); }} />
     </MainContainer>
   );
 };

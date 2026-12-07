@@ -33,7 +33,7 @@ const TILES = [
   ["waiting", "Aguardando boleto", HelpCircle, "muted", "sem boleto conferido"],
 ];
 
-const PaymentStrip = ({ title, totals, allPolos, paymentReady = true }) => {
+const PaymentStrip = ({ title, totals, allPolos, paymentReady = true, noMoney = false }) => {
   const classes = useStyles();
   if (!totals) {
     return (
@@ -72,7 +72,7 @@ const PaymentStrip = ({ title, totals, allPolos, paymentReady = true }) => {
       <div className={`ui-card ${classes.prog}`}>
         <div className={classes.progTop}>
           <strong>{title}: {totals.paid} de {totals.total} pagos ({percent}%)</strong>
-          <span className={classes.hint}>{brl(totals.paidCents)} pagos de {brl(totals.totalCents)}</span>
+          {!noMoney && <span className={classes.hint}>{brl(totals.paidCents)} pagos de {brl(totals.totalCents)}</span>}
         </div>
         <ProgressBar value={percent} label={`Pagos em ${title}`} />
         {totals.informed > 0 && <div className={classes.hint}>{totals.informed} pago(s) informado(s), ainda sem baixa, não entram na conta.</div>}

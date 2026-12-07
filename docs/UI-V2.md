@@ -17,11 +17,14 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
 | `ui_v2_config` | moldura das Configurações | T06b |
+| `ui_v2_boletos` | tela de Boletos limpa | T17 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
+| `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
+| `ui_v2_dashboard` | painel de atendimento e de atividades (`/painel`, T03) | T03 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, config }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
@@ -62,6 +65,26 @@ Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave d
 A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
 **Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
 
+## Conexões novas (T02, chave `ui_v2_conexoes`)
+Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desligada = a tela de Conexões de sempre (com a correção de "Outros canais", que vale em qualquer caso).
+- **Tela:** resumo de saúde (canais, conectados, com problema, conectando, com aviso de qualidade), lista com o **estado em texto** e o que fazer, botão **Conectar canal** (gestão). Carregando (esqueleto), vazio (texto e ação) e o cartão "Conectar meu WhatsApp" para quem não é da gestão.
+- **Conectar canal:** um modal com **categorias à esquerda** e **provedores à direita**, com **busca**. Só entra o que o sistema tem: WhatsApp oficial (API da Meta), WhatsApp por QR Code, Instagram (login), Messenger, Telegram e chat do site. Escolher o provedor abre o **formulário curto** (só o que o canal exige; o resto em "Opções avançadas", recolhido); **Voltar** mantém o que foi digitado.
+  - **Passos (clique contado):** WhatsApp por QR 3 cliques e 0 campos; Instagram 4 e sem sair da tela (janelinha que avisa a tela por mensagem e fecha sozinha); Telegram 4 e 1 campo (o nome vem do bot); chat do site 4 e 0 campos; WhatsApp oficial até 6 e 3 campos; Messenger até 5 e 2.
+  - **QR na mesma janela** (renova sozinho, "Gerar outro", código do telefone); **código do chat do site** na janela final; **URL de callback e token de verificação** (gerado no navegador, 24 bytes aleatórios, guardado cifrado) para colar na Meta.
+  - **"Verificar" na hora:** `POST /channels/verify` (só a gestão, 20 por minuto e 200 por dia por pessoa) confere o token no Telegram, na Meta (número do WhatsApp oficial) e no Messenger e diz em português o que está errado; ao tocar em Conectar sem ter verificado, a conferência roda antes e **um token inválido não salva**. Nada do token é guardado, devolvido ou escrito em log; só volta o nome do número, da página ou do bot.
+- **Detalhe do canal:** estado, QR, URL e token da Meta, código do site, reiniciar, gerar novo QR, desconectar e excluir (os dois com confirmação), histórico do celular, saúde e moderação do Instagram e "Opções avançadas" (o formulário de sempre).
+- **Permissões e polos:** as de sempre (a lista que o servidor entrega; coordenação só do polo; quem não é da gestão vê só o próprio número). O servidor confere tudo de novo.
+- **Fora desta versão:** login da Meta em um clique para o WhatsApp oficial (Cadastro Incorporado: depende de o app ser Provedor de Tecnologia aprovado pela Meta) e o Messenger por login do Facebook. Provedor que o sistema não tem não aparece.
+- **Paridade (07/12):** busca pelo nome na lista; no detalhe do canal oficial, número conectado, ID do número e ID da conta (só leitura); no cadastro por QR, as vagas livres (`WHATSAPP_MAX_QR`) antes de criar e, em "Opções avançadas", os intervalos fixos de envio (só leitura). Pausar um canal e link público do chat do site ainda não existem.
+- Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
+
+## Caixa de atendimento: filtros (T04, C1, chave `ui_v2_caixa`)
+Só a **lista**; a conversa aberta é a de sempre (decisão do dono). Roteiro: `Shared/analise/especificacoes/telas/T04-atendimento.md` e `PARIDADE_atendimento.md`.
+Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o painel ganha:
+- **Canal** (os que a empresa tem), **Janela de 24 h** (aberta ou fechada; só existe no WhatsApp oficial, Instagram e Messenger: a conversa de um número por QR Code não entra em nenhuma das duas), **Última mensagem** (hoje, 7 dias, 30 dias ou um período) e **Ordem** (mais recentes, mais antigas, esperando há mais tempo). Cada um aparece como etiqueta embaixo da busca e se remove; "Limpar" tira todos.
+- **No servidor** (`backend/src/helpers/TicketListFilters.ts`): `GET /tickets` e `GET /tickets/counts` aceitam `channel`, `window24` (`open`/`closed`), `lastFrom`, `lastTo` (AAAA-MM-DD, no fuso da empresa) e `order` (`oldest`/`waiting`). Os filtros são condições **a mais** por cima do que a pessoa já vê: só estreitam a lista, nunca alcançam conversa de fora do escopo. Valor fora das listas é ignorado. A janela usa a mesma regra do envio (última mensagem da pessoa, no mesmo número, há menos de 24 h). As contagens das abas seguem os mesmos filtros.
+- **Ao vivo:** com filtro ligado, uma mensagem nova não acrescenta sozinha uma conversa à lista (a tela não sabe se ela passa no filtro): atualiza as que já estão e pergunta de novo ao servidor, uma vez por rajada.
+- Chave desligada: painel e pedidos iguais aos de sempre.
 
 ## Configurações: moldura nova (T06b, chave `ui_v2_config`)
 Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Muda só a moldura: o conteúdo de cada página, os nomes, a ordem dos grupos, os endereços (`?secao=`) e quem vê o quê são os de sempre.
@@ -71,6 +94,28 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - **Revenda:** "Clientes da revenda" sai da lista e vira o atalho **Revenda**, só para o dono da revenda (o endereço continua o mesmo; a área própria é a T16).
 - Celular: a lista é a primeira tela; a página abre inteira com Voltar.
 - Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
+
+## Boletos limpos (T17, chave `ui_v2_boletos`, PR 1 de 4)
+Roteiro: `Shared/analise/especificacoes/telas/T17-boletos-clean.md`. Só tela; o servidor continua decidindo o que cada pessoa vê.
+- **Uma linha no alto:** mês, polo (com "Todos"), busca por nome ou RGM, filtros de situação com contagem (Pago, A vencer, Vencido, Fora do envio; "Pago (informado)" e "Em análise" aparecem quando há) e "?".
+- **Resumo curto** no lugar dos cartões; em "Todos", uma tabela por polo (nome inteiro, pagos, motivo de estar fora) e o aviso quando algum polo ainda não tem dado de pagamento. Com mais de um polo a tela abre em "Todos". O motivo (sem código SIAA, fora do envio) aparece na tela do polo.
+- **Lista:** uma linha por aluno com nome, RGM, curso, vencimento, valor, envio, canal, a situação em texto e **uma** ação (Dar baixa, Conferir PDF, Ver pendência ou Abrir PDF); "Mais opções" traz o resto. Ordena por nome, situação, vencimento ou valor. O CSV leva exatamente as linhas da tela, na mesma ordem.
+- As abas de sempre (Importar, Conferir PDFs, Lotes, Pendências, Polos e números, Janelas) continuam; o painel lateral, o "Preparar envio" e os estados vazios são os PRs 2 a 4.
+- Perfis como antes: tutor vê só a tela dele (sem situação, valor ou vencimento), consultor não vê boletos, secretaria só a situação (sem valor nem vencimento em "Todos", na lista, na ordenação e no CSV, e sem valores na faixa e nos cartões da tela de sempre), coordenação só os polos dela.
+
+## Painel (T03, chave `ui_v2_dashboard`)
+Roteiro `Shared/analise/especificacoes/telas/T03-dashboard.md`. Rota nova `/painel` e item **Painel** no alto de Análises (nos dois menus), só com a chave
+ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatisticas`, `/meu-desempenho` e o Painel do CRM ficam como estão).
+- **Abas:** Atendimento (iniciados, finalizados, em atendimento, aguardando; tempos de resposta, para iniciar e duração; por dia; mapa de calor
+  hora x dia da semana com o pico escrito; por fila, atendente, conexão e canal; tabelas por fila e atendente; conversas em andamento agora) e
+  Atividades (tarefas do CRM com data no período: total, em aberto, finalizadas, atrasadas, tempo para concluir; por dia, responsável e tipo).
+- **Quem vê o quê** (decide o servidor, `services/PainelServices/Painel.ts`): administrador tudo e filtra por polo; coordenação os seus polos e o
+  que é seu (outro polo = 403); consultor, tutor, acadêmico e relacionamento só o que é seu. Só conversas de clientes (sem grupo, histórico,
+  equipe ou contato pessoal). Os tempos são em segundos, em tempo corrido; o tempo de resposta é somado no banco sobre todas as mensagens do período (sem corte).
+- **API:** `GET /painel/atendimento` e `GET /painel/atividades` (`range`, `from`, `to`, `poloId`); `GET /painel/exportar.csv` (`aba`) só do
+  administrador, com números agregados (sem nome de contato) e registro no log.
+- **Testes:** `frontend/src/__tests__/painel.test.js`, `backend/tests/channels/painel-scope.test.ts` e o caso "painel (T03)" de `analytics-e2e.js`
+  (números contra o banco, mapa de calor, polo, perfis e planilha).
 
 ## Planos e uso (T12, chave `ui_v2_config`)
 Com a chave, a página **Plano e uso** das Configurações mostra uma barra para usuários, polos, números por QR Code, números oficiais e respostas de IA no mês, com o aviso de perto do limite (80%) e limite atingido, o gasto de IA em dólar e as áreas do plano. **Só o administrador**, como a página de sempre: os números são da instalação inteira e a coordenação é de um polo (`GET /company/plan-usage` responde 403 aos demais). A instalação sem `PLANO` nem limites (a do dono) aparece como **Rede, sem limite**. Os limites e como trocá-los: `docs/PLANOS.md`.

@@ -29,6 +29,8 @@ const useStyles = makeStyles((theme) => ({
   sub: { margin: "2px 0 0", fontSize: "var(--fs-sm)", color: "var(--text-2)" },
   actions: { display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" },
   action: { height: "var(--ctl-h)" },
+  // on the phone "Voltar" is a touch target of 44 px
+  back: { minHeight: "var(--touch-min)" },
   page: { flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "var(--sp-3) var(--sp-4) var(--sp-5)", [theme.breakpoints.down("sm")]: { overflow: "visible", padding: "var(--sp-2) var(--sp-1) var(--sp-5)" } },
   inner: { display: "grid", gap: "var(--sp-3)", maxWidth: 860, minWidth: 0 },
   wide: { maxWidth: "none" },
@@ -74,7 +76,11 @@ const FrameV2 = ({ items, found, query, setQuery, current, onOpen, narrow, listO
   const base = searching ? found : items;
   const profile = base.find((g) => g.id === "perfil");
   const listed = base.filter((g) => g.id !== "perfil" && g.id !== "revenda");
+  const resaleFound = found.some((g) => g.id === "revenda");
   const sections = listed.reduce((out, g) => { (out.find((s) => s.name === g.section) || out[out.push({ name: g.section, items: [] }) - 1]).items.push(g); return out; }, []);
+
+  // the shortcut of the resale: only for its owner, and in a search only when the words find it
+  const shortcut = owner && (!searching || resaleFound);
 
   const item = (g) => {
     const Icon = g.icon;
@@ -111,12 +117,13 @@ const FrameV2 = ({ items, found, query, setQuery, current, onOpen, narrow, listO
                 </div>
               );
             })}
-            {owner && (!searching || found.some((g) => g.id === "revenda")) && (
+            {shortcut && (
               <button type="button" className={`${classes.item} ${classes.shortcut} ${current.id === "revenda" ? classes.on : ""}`} aria-current={current.id === "revenda" ? "page" : undefined} onClick={() => { setQuery(""); onOpen("revenda"); }}>
                 <Store size={17} aria-hidden="true" /><span className={classes.itemName}>Revenda</span><ArrowRight size={15} aria-hidden="true" />
               </button>
             )}
-            {searching && sections.length === 0 && !profile && !found.some((g) => g.id === "revenda") && <div className={classes.empty} role="status">Nada encontrado com “{query}”.</div>}
+            {/* nothing on the screen for these words (also when only the hidden resale matched): say so */}
+            {searching && sections.length === 0 && !profile && !shortcut && <div className={classes.empty} role="status">Nada encontrado com “{query}”.</div>}
           </div>
         </nav>
       )}
@@ -126,7 +133,7 @@ const FrameV2 = ({ items, found, query, setQuery, current, onOpen, narrow, listO
           {(!current.embed || narrow) && (
             <header className={classes.head}>
               <div className={classes.headText}>
-                {narrow && <Button size="small" className={classes.action} startIcon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBackToList}>Voltar</Button>}
+                {narrow && <Button size="small" className={classes.back} startIcon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBackToList}>Voltar</Button>}
                 {!current.embed && <h2 className={classes.title}>{current.label}</h2>}
                 {!current.embed && <p className={classes.sub}>{current.hint}</p>}
               </div>

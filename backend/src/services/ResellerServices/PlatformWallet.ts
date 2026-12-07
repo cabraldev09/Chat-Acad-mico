@@ -4,7 +4,7 @@ import * as Efi from "../PaymentServices/EfiClient";
 import * as Billet from "../PaymentServices/EfiBilletClient";
 
 // Segurança S-C3 — the Wallet ID of the reseller (PLATFORM_PAYEE_CODE, set by the reseller in the environment of the client): a wrong but valid one
-// would send the 5% of every enrollment to someone else, and an invalid one would make every split fail, both without a word. Efí has no lookup of
+// would send the platform fee of every enrollment to someone else, and an invalid one would make every split fail, both without a word. Efí has no lookup of
 // a Wallet ID, so it is checked the way Efí itself checks it: a charge with the repass, created and cancelled at once (no boleto is issued).
 // It runs when the client saves or tests the payments (Configurações → Pagamentos). The reseller's panel sees, through the statement, only
 // the last 4 characters and the result; the full code never leaves the environment. The setting starts with "reseller_": the client's

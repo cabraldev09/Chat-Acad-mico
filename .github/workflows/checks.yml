@@ -121,6 +121,8 @@ jobs:
             script: company-e2e.js
           - nome: boletos dos alunos
             script: billets-e2e.js
+          - nome: jornada do cliente novo
+            script: new-install-journey.js
     services:
       postgres:
         image: postgres:16
@@ -164,6 +166,11 @@ jobs:
           chmod +x "$client_dir/psql" "$client_dir/pg_dump" "$client_dir/pg_restore"
           echo "PG_BIN=$client_dir" >> "$GITHUB_ENV"
           echo "PG_TEST_CONTAINER=$PG_TEST_CONTAINER" >> "$GITHUB_ENV"
+      # a jornada do cliente novo (ESP-015) abre as telas num Chrome de verdade (build de produção): precisa do frontend instalado para compilar
+      - name: Instala o frontend (só para a jornada do cliente novo)
+        if: matrix.script == 'new-install-journey.js'
+        working-directory: frontend
+        run: npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts
       - name: Testes de ponta a ponta (${{ matrix.nome }})
         working-directory: backend
         env:

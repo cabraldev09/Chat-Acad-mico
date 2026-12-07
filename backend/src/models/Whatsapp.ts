@@ -52,6 +52,17 @@ class Whatsapp extends Model<Whatsapp> {
   @Column(DataType.DATE)
   statusSince: Date;
 
+  // when it was last tried (only for the text of the warning: it does not restart statusSince)
+  @Column(DataType.DATE)
+  lastAttemptAt: Date;
+
+  // a person turned it off on purpose: who and when. While set, nothing turns it on again by itself
+  @Column(DataType.DATE)
+  disconnectedAt: Date | null;
+
+  @Column
+  disconnectedByName: string;
+
   // why the connection is in this state, in words for the screen of Conexões ("o WhatsApp do celular desconectou este aparelho", ...)
   @Column(DataType.TEXT)
   statusNote: string;
@@ -69,6 +80,7 @@ class Whatsapp extends Model<Whatsapp> {
   static trackState(instance: Whatsapp): void {
     if (instance.changed("status")) {
       instance.statusSince = new Date();
+      if (instance.status === "CONNECTED") instance.disconnectedAt = null;
       // a QR Code number that drops right after the server started: a hint to check the WhatsApp Web version (once a day per number)
       if (instance.status === "DISCONNECTED") {
         const previous = instance.previous("status") as string | undefined;

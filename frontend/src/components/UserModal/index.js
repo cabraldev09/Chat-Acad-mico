@@ -18,7 +18,9 @@ import {
 	FormControl,
 	TextField,
 	InputAdornment,
-	IconButton
+	IconButton,
+	FormControlLabel,
+	Switch
   } from '@material-ui/core';
 
 import { Visibility, VisibilityOff } from '@material-ui/icons';
@@ -117,7 +119,8 @@ const UserModal = ({ open, onClose, userId }) => {
 		profile: "user",
 		role: "consultor",
 		coordArea: "",
-		phone: ""
+		phone: "",
+		billetDesk: false
 	};
 
 	const { user: loggedInUser } = useContext(AuthContext);
@@ -190,6 +193,8 @@ const UserModal = ({ open, onClose, userId }) => {
 	const handleSaveUser = async values => {
 		const userData = { whatsappId, queueIds: selectedQueueIds };
 		FORM_FIELDS.forEach((f) => { if (values[f] !== undefined) userData[f] = values[f]; });
+		// the billet desk (secretaria) is granted by the administrator alone, to an existing person: the server ignores it from anyone else
+		if (isStrictAdmin(loggedInUser) && userId && values.billetDesk !== undefined) userData.billetDesk = Boolean(values.billetDesk);
 		// an empty password when editing means "keep the current one": it is not sent
 		if (!String(userData.password || "").trim()) delete userData.password;
 		if (!userData.password || !isSelf) delete userData.currentPassword;
@@ -390,6 +395,15 @@ const UserModal = ({ open, onClose, userId }) => {
 										</FormControl>
 									)}
 								/>
+								{isStrictAdmin(loggedInUser) && Boolean(userId) && !isSelf && (
+									<div style={{ marginTop: 8 }}>
+										<FormControlLabel
+											control={<Switch color="primary" checked={Boolean(values.billetDesk)} onChange={(e) => setFieldValue("billetDesk", e.target.checked)} inputProps={{ "aria-label": "Secretaria dos boletos" }} />}
+											label="Secretaria dos boletos"
+										/>
+										<div style={{ fontSize: 12, opacity: 0.7, margin: "-4px 2px 4px" }}>Só o administrador concede. Vê, no painel da conversa, a situação do boleto do aluno do polo (sem valor e sem PDF) e pode avisar o tutor.</div>
+									</div>
+								)}
 								{manager && WITH_HOURS.includes(values.role) && (
 									<div style={{ marginTop: 14 }}>
 										<div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>

@@ -54,6 +54,10 @@ class ChatFlow extends Model<ChatFlow> {
   @Column
   kind: string;
 
+  // the group of the flow in the list of automations (A5); empty = "Sem grupo"
+  @Column
+  folder: string;
+
   // for kind "agent": the AI agent that holds the persona, the model, the knowledge and the limits
   @Column
   agentId: number;

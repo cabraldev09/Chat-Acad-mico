@@ -40,8 +40,11 @@ const NewScreens = ({ values, save }) => {
   const change = async (screen, on) => {
     const { name } = infoOf(screen);
     if (on && !(await confirmDialog({ title: `Ligar para a equipe: ${name}?`, message: `Todo mundo passa a ver a tela nova. ${ARRIVES} Para voltar, é só desligar.`, confirmText: "Ligar para a equipe" }))) return;
-    await save(settingKeyOf(screen), on ? "true" : "false");
-    if (!on) toast.info(`${name}: a tela de sempre volta ao recarregar, em até 1 minuto.`);
+    const saved = await save(settingKeyOf(screen), on ? "true" : "false");
+    if (saved === false) return;
+    // "the screen of always comes back" only when it really is off now: "Todas" keeps a screen on, and turning "Todas" off leaves on the ones switched on alone
+    const stillOn = screen === "all" ? screens.some((other) => other !== "all" && teamOn(other)) : teamOn("all");
+    if (!on && !stillOn) toast.info(`${name}: a tela de sempre volta ao recarregar, em até 1 minuto.`);
     if (reload) reload();
   };
 

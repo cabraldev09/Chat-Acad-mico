@@ -63,7 +63,7 @@ export const billingSave = async (req: Request, res: Response): Promise<Response
   if (!validSlug(slug) || !(await readEntries()).some(e => e.slug === slug)) throw new AppError("ERR_RESELLER_NOT_FOUND", 404);
   return res.json(await (await B()).saveBilling(slug, req.body || {}));
 };
-// GET /revenda/apuracao?mes=YYYY-MM[&formato=csv]: by client, the fees charged and paid, the platform's 5% by split and "a faturar", refunds,
+// GET /revenda/apuracao?mes=YYYY-MM[&formato=csv]: by client, the fees charged and paid, the platform's fee (PLATFORM_FEE_PCT of each client) by split and "a faturar", refunds,
 // the monthly fee, the total and the situation. Only counts and values (never a student).
 export const statementReport = async (req: Request, res: Response): Promise<Response> => {
   const mes = monthOf(req.query.mes);
