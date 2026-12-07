@@ -5,9 +5,12 @@ import {
   Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, Slider, Switch, TextField, makeStyles,
 } from "@material-ui/core";
 import {
-  ArrowLeft, BarChart3, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, Plus, RotateCcw, Save, Search, Settings, Tag,
+  ArrowLeft, BarChart3, LineChart, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, Plus, RotateCcw, Save, Search, Settings, Tag,
   Trash2, User, Users, Workflow, Wrench,
 } from "lucide-react";
+import useUiV2 from "../../hooks/useUiV2";
+import AnalysesTab from "./AnalysesTab";
+import { i18n } from "../../translate/i18n";
 
 import MainContainer from "../../components/MainContainer";
 import IconAction from "../../components/IconAction";
@@ -98,6 +101,8 @@ export const SECTIONS = [
   { key: "instrucoes", label: "Instruções", icon: FileText },
   { key: "uso", label: "Uso", icon: BarChart3, saved: true },
 ];
+// G2 (ui_v2_agentes): one more section, "Análises", only with the key
+const SECTION_ANALISES = { key: "analises", label: "Análises", icon: LineChart, saved: true };
 const OLD_TAB = { 0: "agente", 1: "descobrir", 2: "ferramentas", 3: "comportamentos" };
 
 const useStyles = makeStyles((theme) => ({
@@ -217,12 +222,14 @@ const AgentStudio = () => {
   const { user } = useContext(AuthContext) || {};
   const canSetKey = isStrictAdmin(user);
 
+  const uiV2Agentes = useUiV2("agentes");
   const section = useMemo(() => {
     const q = new URLSearchParams(location.search);
     const aba = q.get("aba");
     if (OLD_TAB[aba]) return OLD_TAB[aba];
+    if (aba === "analises" && uiV2Agentes) return aba;
     return SECTIONS.some((s) => s.key === aba) ? aba : "agente";
-  }, [location.search]);
+  }, [location.search, uiV2Agentes]);
   const go = (key) => history.replace(`${location.pathname}?aba=${key}`);
 
   const [agent, setAgent] = useState(null); // the saved agent (null while new or loading)
@@ -380,7 +387,7 @@ const AgentStudio = () => {
               </div>
             </div>
             <nav className={classes.nav} aria-label="Seções do agente">
-              {SECTIONS.map((s) => {
+              {(uiV2Agentes ? [...SECTIONS, SECTION_ANALISES] : SECTIONS).map((s) => {
                 const Icon = s.icon;
                 const off = s.saved && isNew;
                 return (
@@ -739,6 +746,14 @@ const AgentStudio = () => {
                     </div>
                     <p className={classes.hint}>As regras fixas do sistema continuam valendo: uma pergunta por vez, sem emojis e nunca inventar valor, bolsa ou prazo.</p>
                   </div>
+                </>
+              )}
+
+              {uiV2Agentes && section === "analises" && agent && (
+                <>
+                  <h2 className={classes.h}>{i18n.t("agentes.analises.title")}</h2>
+                  <p className={classes.lead}>{i18n.t("agentes.analises.lead")}</p>
+                  <AnalysesTab agentId={agent.id} />
                 </>
               )}
 
