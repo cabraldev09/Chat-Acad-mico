@@ -1474,6 +1474,9 @@ let backend;
           const curBefore = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "pdfDueDate" = (SELECT "pdfDueDate" FROM "Billets" WHERE id = ${B}) AND "supersededById" IS NULL AND "canceledAt" IS NULL`));
           psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${curBefore}`);
           psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${curBefore}`);
+          // a draft batch of the OLD polo holding the slip (it follows the 2nd copy, which goes to the new polo)
+          const oldDraft = Number(psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'rascunho', NOW(), NOW() FROM "Billets" WHERE id = ${curBefore} RETURNING id`).split("\n")[0]);
+          psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "createdAt", "updatedAt") VALUES (${oldDraft}, ${curBefore}, NOW(), NOW())`);
           psql(DB, `UPDATE "Students" SET "poloId" = ${poloB} WHERE id = ${S1}`);
           psql(DB, `UPDATE "BilletCycles" SET status = 'aberto', selected = true WHERE id = ${cycleBId}`);
           try {
@@ -1481,6 +1484,13 @@ let backend;
             assert(r.status === 200 && r.data.accepted === 1, `2nd copy in the new polo: ${show(r)}`);
             const now = psql(DB, `SELECT id || ':' || "poloId" || ':' || "cycleId" || ':' || COALESCE("replacesBilletId"::text, '-') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "pdfDueDate" = (SELECT "pdfDueDate" FROM "Billets" WHERE id = ${B}) AND "supersededById" IS NULL AND "canceledAt" IS NULL`);
             assert(new RegExp(`^\\d+:${poloB}:${cycleBId}:${curBefore}$`).test(now), `the 2nd copy of the student of the new polo: ${now}`);
+            // Segurança S-2: the batch of the OLD polo does not show (nor send) the slip that went to the new polo: not to the old coordination,
+            // not to the administrator
+            for (const t of [coord.token, admin]) {
+              // eslint-disable-next-line no-await-in-loop
+              const view = await http.get(`/billets/batches/${oldDraft}`, as(t));
+              assert(view.status === 200 && !view.data.items.some(i => i.studentId === S1) && !JSON.stringify(view.data).includes("259"), `the old polo's batch shows the slip of the new polo: ${show(view)}`);
+            }
           } finally {
             psql(DB, `UPDATE "Students" SET "poloId" = ${poloWas} WHERE id = ${S1}`);
             const [st, sel] = cycleBWas.split("|");
