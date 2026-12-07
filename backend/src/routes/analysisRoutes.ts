@@ -9,7 +9,7 @@ import { batchLimit } from "../helpers/UploadLimit";
 import * as Analysis from "../controllers/AnalysisController";
 import * as Portal from "../controllers/StudentPortalController";
 import * as Grades from "../controllers/GradeController";
-import isAdmin from "../middleware/isAdmin";
+import isSystemAdmin from "../middleware/isSystemAdmin";
 import isAuth from "../middleware/isAuth";
 import rateLimit from "../middleware/rateLimit";
 
@@ -27,7 +27,7 @@ const r = Router();
 
 // ---- staff: rules, curricular analysis (entry forecast), academic analysis (graduation forecast), students
 r.get("/analysis/rules", isAuth, Analysis.rulesShow);
-r.put("/analysis/rules", isAuth, isAdmin, Analysis.rulesSave);
+r.put("/analysis/rules", isAuth, isSystemAdmin, Analysis.rulesSave);
 
 r.get("/analysis/curricular", isAuth, Analysis.curricularIndex);
 r.post("/analysis/curricular", isAuth, rateLimit({ windowMs: 60000, max: 20, key: req => `an:${(req as any).user?.id}` }), pdf.single("file"), Analysis.curricularStore);

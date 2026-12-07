@@ -1906,9 +1906,33 @@ const postMeta = (id, payload, secret, badSig) => {
             const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
             assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} (owner) moved an enrolled lead out of "Matriculado": ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
           }
+          // N-1c: "Não é matrícula" (Tarefas) also takes the lead out of "Matriculado" (back to the funnel, zeroing the win and cancelling the bonus)
+          const notEnr = await http.post(`/leads/${leadId}/not-enrollment`, {}, asUser(token));
+          assert(notEnr.status === 403 && notEnr.data.error === "ERR_NO_PERMISSION", `${who} (owner) took the lead out of "Matriculado" by "não é matrícula": ${notEnr.status} ${JSON.stringify(notEnr.data).slice(0, 160)}`);
         }
         sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore} WHERE id=${leadId}`);
         assert(snapshot() === before, `the enrollment, the win, the tasks or the bonus changed: ${before} -> ${snapshot()}`);
+        // the same gate when the CURRENT column is a win and there is no enrollment (a win with skipEnroll, of the management): leaving it is for who enrolls
+        const wonStageN1 = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`);
+        const stageBefore = sql(`SELECT stageId FROM Leads WHERE id=${leadId}`);
+        const enrolledBefore = sql(`SELECT COALESCE(enrolledAt::text, '') FROM Leads WHERE id=${leadId}`);
+        sql(`UPDATE Leads SET enrolledAt=NULL, stageId=${wonStageN1} WHERE id=${leadId}`);
+        const beforeWin = snapshot();
+        // (the relationship role reaches only ENROLLED students of its polos: with no enrollment its scope already refuses the lead, so it cannot prove this gate)
+        for (const [who, email, uid] of [["tutor", "ficha-tutora@x.com", tutorF.id], ["academico", "n1-academico@x.com", academicN1.id]]) {
+          const token = await tokenOf(email);
+          sql(`UPDATE Leads SET ownerId=${uid} WHERE id=${leadId}`);
+          assert((await http.get(`/leads/${leadId}/activities`, asUser(token))).status === 200, `${who} does not reach the lead in the win column (the test would not prove the gate)`);
+          for (const body of [{ stageId: Number(openStageN1) }, { stageId: Number(lostStageN1), lostReason: "Desistiu de estudar" }]) {
+            const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
+            assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} moved a lead out of a win column (no enrollment): ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+          }
+          const r2 = await http.post(`/leads/${leadId}/not-enrollment`, {}, asUser(token));
+          assert(r2.status === 403, `${who} took a lead out of a win column by "não é matrícula": ${r2.status}`);
+        }
+        assert(snapshot() === beforeWin, `a lead in a win column changed: ${beforeWin} -> ${snapshot()}`);
+        sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore}, stageId=${stageBefore}, enrolledAt=${enrolledBefore === "" ? "NULL" : `'${enrolledBefore}'`} WHERE id=${leadId}`);
+        assert(snapshot() === before, `the lead was not put back: ${before} -> ${snapshot()}`);
         assert(/pending$/.test(snapshot()) && sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL AND title='Tarefa aberta do N1'`) === "1", "the bonus or the task did not stay as it was");
         // the API v1 never takes an enrolled student out of "Matriculado" either (open or lost)
         const apiToken = (await http.post("/api-tokens", { name: "n1", scopes: ["leads:write"] }, auth())).data.token;
@@ -5679,6 +5703,131 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.put(`/lead-stages/${colA.id}`, { guide: "" }, auth());
       for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
       assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
+    });
+    await test("G-03: the coordination sets triggers only for its polos and they never reach a lead of another polo (applying to who is there, entering the column, passing to someone); the administration has no limit", async () => {
+      const poloA = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('G3A', 'Polo Gatilho A', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const poloB = Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('G3B', 'Polo Gatilho B', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const mkU = async (name, email, role, extra = {}) => (await http.post("/users", { name, email, password: "senha123", role, ...extra }, auth())).data;
+      const coord = await mkU("Coordenação Gatilho A", "coord-gatilho-a@x.com", "coordenacao", { coordArea: "comercial" });
+      const consA = await mkU("Consultor Gatilho A", "cons-gatilho-a@x.com", "consultor");
+      const consB = await mkU("Consultor Gatilho B", "cons-gatilho-b@x.com", "consultor");
+      sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${poloA}, ${coord.id}, 'coordenacao', NOW(), NOW()), (${poloA}, ${consA.id}, 'comercial', NOW(), NOW()), (${poloB}, ${consB.id}, 'comercial', NOW(), NOW())`);
+      const tok = (await http.post("/auth/login", { email: "coord-gatilho-a@x.com", password: "senha123" })).data.token;
+      const as = asUser(tok);
+      const grid = (await http.get("/crm/stage-automations", as)).data;
+      const open = grid.stages.filter(s => s.type === "open");
+      const [colA, colB, colC] = [open[1], open[2], open[0]];
+      const count0 = sql(`SELECT COUNT(*) FROM StageAutomations`);
+      // saving: the polo is required and is one of the coordination's; "passar para" only to the team of that polo
+      let r = await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "sem polo" } }, as);
+      assert(r.status === 400 && r.data.error === "ERR_AUTOMATION_POLO", `no polo: ${r.status} ${JSON.stringify(r.data)}`);
+      r = await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "outro polo" }, conditions: { poloId: poloB } }, as);
+      assert(r.status === 403, `polo B: ${r.status}`);
+      r = await http.post("/crm/stage-automations", { stageId: colA.id, action: "set_owner", params: { userId: consB.id }, conditions: { poloId: poloA } }, as);
+      assert(r.status === 403, `owner of polo B: ${r.status}`);
+      assert(sql(`SELECT COUNT(*) FROM StageAutomations`) === count0, "a refused trigger was saved");
+      const tA = await http.post("/crm/stage-automations", { stageId: colA.id, action: "set_owner", params: { userId: consA.id }, conditions: { poloId: poloA } }, as);
+      assert(tA.status === 201, `own polo: ${tA.status} ${JSON.stringify(tA.data)}`);
+      r = await http.put(`/crm/stage-automations/${tA.data.id}`, { conditions: { poloId: poloB } }, as);
+      assert(r.status === 403 && Number(sql(`SELECT conditions->>'poloId' FROM StageAutomations WHERE id=${tA.data.id}`)) === poloA, `moved to polo B: ${r.status}`);
+      // the administration's triggers (no polo): the coordination neither sees nor touches them; the administration has no limit
+      const tAdm = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Nota do admin" } }, auth())).data;
+      assert(tAdm.id, "the administration could not save a trigger with no polo");
+      const tAdmB = await http.post("/crm/stage-automations", { stageId: colB.id, action: "set_owner", params: { userId: consB.id }, conditions: { poloId: poloB } }, auth());
+      assert(tAdmB.status === 201, `the administration with a polo B owner: ${tAdmB.status}`);
+      const seen = (await http.get("/crm/stage-automations", as)).data.automations.map(a => a.id);
+      assert(seen.includes(tA.data.id) && !seen.includes(tAdm.id) && !seen.includes(tAdmB.data.id), `the coordination sees: ${seen}`);
+      for (const [m, u, b] of [["put", `/crm/stage-automations/${tAdm.id}`, { active: false }], ["delete", `/crm/stage-automations/${tAdm.id}`], ["post", `/crm/stage-automations/${tAdm.id}/apply`, { confirm: true }], ["get", `/crm/stage-automations/${tAdm.id}/runs`]]) {
+        // eslint-disable-next-line no-await-in-loop
+        const x = await (b ? http[m](u, b, as) : http[m](u, as));
+        assert(x.status === 403, `${m} ${u} by the coordination: ${x.status}`);
+      }
+      assert(sql(`SELECT active FROM StageAutomations WHERE id=${tAdm.id}`) === "1", "the coordination switched off the administration's trigger");
+      // an older trigger of the coordination with no polo (made before this rule): it runs only on leads of its polos
+      const legacy = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Nota antiga" } }, auth())).data;
+      const legacyOwner = (await http.post("/crm/stage-automations", { stageId: colB.id, action: "set_owner", params: { userId: consB.id }, conditions: { poloId: poloA } }, auth())).data;
+      sql(`UPDATE StageAutomations SET createdBy=${coord.id} WHERE id IN (${legacy.id}, ${legacyOwner.id})`);
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const mk = async (name, phone, polo) => {
+        const l = await mkLead(name, phone);
+        sql(`UPDATE Leads SET ownerId=${adminId}, stageId=${colC.id}, poloId=${polo} WHERE id=${l.id}`);
+        return l;
+      };
+      const lA = await mk("Lead Gatilho Polo A", "5511933360001", poloA);
+      const lB = await mk("Lead Gatilho Polo B", "5511933360002", poloB);
+      // entering the column
+      assert((await http.put(`/leads/${lA.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move A");
+      assert((await http.put(`/leads/${lB.id}/stage`, { stageId: colA.id }, auth())).status === 200, "move B");
+      await waitFor(async () => Number(sql(`SELECT ownerId FROM Leads WHERE id=${lA.id}`)) === consA.id, 12000, "the coordination's trigger on its lead");
+      const admRuns = () => sql(`SELECT COALESCE(string_agg(leadId || ':' || status || ':' || COALESCE(note, ''), ' | '), 'none') FROM StageAutomationRuns WHERE automationId=${tAdm.id}`);
+      try {
+        await waitFor(async () => sql(`SELECT COUNT(DISTINCT leadId) FROM StageAutomationRuns WHERE automationId=${tAdm.id} AND leadId IN (${lA.id},${lB.id}) AND status='done'`) === "2", 12000, "the administration's trigger on both polos");
+      } catch (e) { throw new Error(`${e.message}: runs ${admRuns()}; leads ${lA.id},${lB.id}; stages ${sql(`SELECT string_agg(id || ':' || stageId || ':' || COALESCE(poloId::text,''), ' ') FROM Leads WHERE id IN (${lA.id},${lB.id})`)}; colA ${colA.id}`); }
+      await sleep(600);
+      assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${lB.id}`)) === Number(adminId), "the lead of polo B changed owner");
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${legacy.id} AND leadId=${lB.id}`) === "0", "the old trigger of the coordination planned a lead of polo B");
+      assert(sql(`SELECT status FROM StageAutomationRuns WHERE automationId=${legacy.id} AND leadId=${lA.id}`) === "done", "the old trigger did not run on its own polo");
+      // applying to who is already in the column: only the leads of its polos
+      const inA = Number(sql(`SELECT COUNT(*) FROM Leads WHERE stageId=${colA.id} AND isHistorical=false AND poloId=${poloA}`));
+      const pre = (await http.post(`/crm/stage-automations/${legacy.id}/apply`, {}, auth())).data;
+      assert(pre.count === inA, `apply counts ${pre.count}, leads of polo A ${inA}`);
+      await http.post(`/crm/stage-automations/${legacy.id}/apply`, { confirm: true }, auth());
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${legacy.id} AND leadId=${lB.id}`) === "0", "applying reached a lead of polo B");
+      // a run of the old trigger for a lead of polo B (planned before this rule): skipped when its time comes
+      sql(`INSERT INTO StageAutomationRuns (automationId, leadId, status, dueAt, createdAt, updatedAt) VALUES (${legacy.id}, ${lB.id}, 'pending', NOW() - interval '1 minute', NOW(), NOW())`);
+      // "passar para" someone of another polo, by an old trigger of the coordination: skipped, the owner stays
+      assert((await http.put(`/leads/${lA.id}/stage`, { stageId: colB.id }, auth())).status === 200, "move A to B");
+      execFileSync("node", ["-e", `require("./dist/database"); require("./dist/services/CrmServices/StageAutomations").runDue(100).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } });
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${legacyOwner.id} AND leadId=${lA.id} AND status <> 'pending' AND status <> 'running'`) === "1", 12000, "the old set_owner run");
+      assert(/fora dos polos/.test(sql(`SELECT note FROM StageAutomationRuns WHERE automationId=${legacy.id} AND leadId=${lB.id}`)), "the run of polo B was not skipped");
+      assert(/fora da equipe/.test(sql(`SELECT note FROM StageAutomationRuns WHERE automationId=${legacyOwner.id} AND leadId=${lA.id}`)), "set_owner to polo B was not skipped");
+      assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${lA.id}`)) === consA.id, "the lead of polo A went to someone of polo B");
+      // the administration's trigger with a polo B owner still works (no limit)
+      assert((await http.put(`/leads/${lB.id}/stage`, { stageId: colB.id }, auth())).status === 200, "move B to B");
+      await waitFor(async () => Number(sql(`SELECT ownerId FROM Leads WHERE id=${lB.id}`)) === consB.id, 12000, "the administration's set_owner");
+      // fail safe: a trigger whose creator is gone (no id) runs only for the polo of its own condition, and with no polo condition it runs for nobody
+      const goneNoPolo = (await http.post("/crm/stage-automations", { stageId: colB.id, action: "add_note", params: { text: "Sem criador, sem polo" } }, auth())).data;
+      const gonePolo = (await http.post("/crm/stage-automations", { stageId: colB.id, action: "add_note", params: { text: "Sem criador, polo A" }, conditions: { poloId: poloA } }, auth())).data;
+      sql(`UPDATE StageAutomations SET createdBy=NULL WHERE id IN (${goneNoPolo.id}, ${gonePolo.id})`);
+      const lE = await mk("Lead Gatilho Sem Criador A", "5511933360003", poloA);
+      const lF = await mk("Lead Gatilho Sem Criador B", "5511933360004", poloB);
+      for (const l of [lE, lF]) assert((await http.put(`/leads/${l.id}/stage`, { stageId: colB.id }, auth())).status === 200, "move to the column of the orphan triggers");
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${gonePolo.id} AND leadId=${lE.id} AND status='done'`) === "1", 12000, "the orphan trigger with a polo, on its own polo");
+      await sleep(600);
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${goneNoPolo.id}`) === "0", "a trigger with no creator and no polo ran");
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${gonePolo.id} AND leadId=${lF.id}`) === "0", "the orphan trigger reached another polo");
+      // "Aplicar" of such a trigger reaches nobody either
+      const preGone = (await http.post(`/crm/stage-automations/${goneNoPolo.id}/apply`, {}, auth())).data;
+      assert(preGone.count === 0, `apply of a trigger with no creator and no polo counts ${preGone.count}`);
+      // F-2: the coordination changes a trigger of the administration that is of its polo: it becomes the coordination's (and is limited to its polos)
+      const adminOfA = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Nota do admin no polo A" }, conditions: { poloId: poloA } }, auth())).data;
+      assert(sql(`SELECT createdBy FROM StageAutomations WHERE id=${adminOfA.id}`) === adminId, "the administration's trigger is not its own");
+      const edited = await http.put(`/crm/stage-automations/${adminOfA.id}`, { params: { text: "Nota editada pela coordenação" } }, as);
+      assert(edited.status === 200, `edit: ${edited.status}`);
+      assert(Number(sql(`SELECT createdBy FROM StageAutomations WHERE id=${adminOfA.id}`)) === coord.id, "the edited trigger did not become the coordination's");
+      // clean up for the tests after this one
+      for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
+      assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
+      sql(`UPDATE Polos SET active=false WHERE id IN (${poloA}, ${poloB})`);
+    });
+    await test("G-08: the error log of the screens, the copilot's process and the academic rules are the administration's; the coordination still reads the process and the rules", async () => {
+      const tok = (await http.post("/auth/login", { email: "coord-gatilho-a@x.com", password: "senha123" })).data.token;
+      const as = asUser(tok);
+      for (const [m, u, b] of [["get", "/client-errors"], ["get", "/client-errors/summary"], ["put", "/client-errors/resolve", { route: "/x", message: "y", resolved: true }], ["delete", "/client-errors"]]) {
+        // eslint-disable-next-line no-await-in-loop
+        const x = await (b ? http[m](u, b, as) : http[m](u, as));
+        assert(x.status === 403, `${m} ${u} by the coordination: ${x.status}`);
+      }
+      assert((await http.get("/client-errors", auth())).status === 200, "the administration lost the error log");
+      const cop = await http.get("/copilot/settings", as);
+      assert(cop.status === 200, `the coordination no longer reads the copilot: ${cop.status}`);
+      const { watch, ...config } = cop.data;
+      assert((await http.put("/copilot/settings", config, as)).status === 403, "the coordination changed the copilot of every polo");
+      assert((await http.put("/copilot/settings", config, auth())).status === 200, "the administration cannot save the copilot");
+      const rules = await http.get("/analysis/rules", as);
+      assert(rules.status === 200, `the coordination no longer reads the rules: ${rules.status}`);
+      assert((await http.put("/analysis/rules", rules.data, as)).status === 403, "the coordination changed the academic rules");
+      assert((await http.put("/analysis/rules", rules.data, auth())).status === 200, "the administration cannot save the rules");
     });
     await test("funnel card and saved queues: a column cools down by its own days unless a next step is planned, the queues find exactly the leads they name, the card of the funnel is checked and chooses what comes, and the saved queues are cleaned and kept per person or shared by the management", async () => {
       const SRC = "regressao-k8";
@@ -9996,6 +10145,8 @@ const postMeta = (id, payload, secret, badSig) => {
       }
       const ticket = Number(sql(`INSERT INTO Tickets (status, contactId, isGroup, createdAt, updatedAt) VALUES ('closed', ${contactId}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
       sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('lgpd-msg-1', ${ticket}, ${contactId}, 'meu cpf é 52998224725', false, true, 'chat', 1, NOW(), NOW())`);
+      // O-4: the city, the state, the custom fields and the free texts of the funnel of the person
+      sql(`UPDATE Leads SET city='Cidade Titular', state='TT', customFields='{"turno_titular":"Noite Titular"}', motivation='motivo Titular', serviceTip='dica Titular', recoveryObjection='objeção Titular' WHERE id=${lead.id}`);
       // only the administrator
       assert((await http.get(`/contacts/${contactId}/data-export`, asUser(cons))).status === 403, "a consultant exported a person's data");
       assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, asUser(cons))).status === 403, "a consultant erased a person's data");
@@ -10005,6 +10156,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(out.data.leads.some(l => l.cpf === "52998224725" && l.email === "titular.lgpd@exemplo.com") && out.data.mensagens.some(m => /meu cpf/.test(m.texto)), `the export misses data: ${JSON.stringify(out.data).slice(0, 300)}`);
       // the erase asks for the typed confirmation
       assert((await http.post(`/contacts/${contactId}/erase`, { confirm: "sim" }, auth())).status === 400, "erased without the typed confirmation");
+      const beforeErase = new Date(Date.now() - 5000).toISOString();
       const erased = await http.post(`/contacts/${contactId}/erase`, { confirm: "APAGAR" }, auth());
       assert(erased.status === 200 && erased.data.leads >= 1 && erased.data.messages >= 1, `erase ${erased.status} ${JSON.stringify(erased.data)}`);
       const row = sql(`SELECT name || '|' || COALESCE(phone,'') || '|' || COALESCE(email,'') || '|' || COALESCE(cpf,'') || '|' || COALESCE(cpfHash,'') || '|' || COALESCE(notes,'') FROM Leads WHERE id=${lead.id}`);
@@ -10013,6 +10165,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const contact = sql(`SELECT name || '|' || number || '|' || CAST(optOut AS INTEGER) FROM Contacts WHERE id=${contactId}`);
       assert(contact === `Titular removido|apagado-${contactId}|1`, `the contact still tells who the person is: ${contact}`);
       assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${lead.id} AND body LIKE '%anotação pessoal%'`)) === 0, "the history kept the person's data");
+      // O-4: nothing of the person is left in the lead, and the API v1 and the screen return no value of it
+      assert(sql(`SELECT COALESCE(city,'') || '|' || COALESCE(state,'') || '|' || CAST(customFields AS TEXT) || '|' || COALESCE(motivation,'') || '|' || COALESCE(serviceTip,'') || '|' || COALESCE(recoveryObjection,'') FROM Leads WHERE id=${lead.id}`) === "||{}|||", "the lead kept the city, the state, a custom field or a free text");
+      const tk = (await http.post("/api-tokens", { name: "o4 leitura", scopes: ["leads:read"] }, auth())).data.token;
+      const viaApi = (await http.get(`/api/v1/leads?limite=200&atualizadoDesde=${encodeURIComponent(beforeErase)}`, { headers: { Authorization: `Bearer ${tk}` } })).data.find(l => l.id === lead.id);
+      assert(viaApi && viaApi.name === "Titular removido" && JSON.stringify(viaApi.customFields) === "{}" && !/Titular(?! removido)|Porto/.test(JSON.stringify(viaApi)), `the API v1 returns the person: ${JSON.stringify(viaApi)}`);
+      const viaScreen = (await http.get(`/leads/${lead.id}`, auth())).data;
+      assert(!viaScreen.city && !viaScreen.state && !/Titular(?! removido)/.test(JSON.stringify(viaScreen.customFields || {})), `the screen returns the person: ${JSON.stringify([viaScreen.city, viaScreen.state, viaScreen.customFields])}`);
     });
     await test("Painel do CRM: quem não é da gestão (tutora) vê só os próprios leads, nunca os da equipe", async () => {
       await http.post("/users", { name: "Tutora Sem Leads", email: "tutora-sem-leads@x.com", password: "senha123", role: "tutor" }, auth());
@@ -11243,6 +11402,36 @@ const postMeta = (id, payload, secret, badSig) => {
       const refused = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(otherTok));
       assert(refused.status === 403 && refused.data.error === "ERR_DIAGNOSIS_SCOPE", `another consultant corrected ${refused.status}`);
       assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "apagar" }, asUser(uTok))).status === 400, "an unknown action");
+      // only the roles that work the funnel correct in batch; the coordination only its polos; never a lead of another owner
+      for (const role of ["tutor", "academico", "relacionamento"]) {
+        await http.post("/users", { name: `Diag ${role}`, email: `diag-${role}@x.com`, password: "senha123", role }, auth());
+        const t = (await http.post("/auth/login", { email: `diag-${role}@x.com`, password: "senha123" })).data.token;
+        const r = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(t));
+        assert(r.status === 403, `the ${role} corrected in batch ${r.status}`);
+      }
+      await http.post("/users", { name: "Diag Coordenação", email: "diag-coord@x.com", password: "senha123", role: "coordenacao" }, auth());
+      const coordTok = (await http.post("/auth/login", { email: "diag-coord@x.com", password: "senha123" })).data.token;
+      assert(!(await http.get("/crm/diagnostico", asUser(coordTok))).data.items.some(i => i.id === ana.id), "a coordination without the polo sees the diagnosis");
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(coordTok))).status === 403, "a coordination without the polo corrected");
+      const anaOwner = sql(`SELECT ownerId FROM Leads WHERE id=${ana.lead.id}`);
+      sql(`UPDATE Leads SET ownerId=1 WHERE id=${ana.lead.id}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "nao_lead" }, asUser(uTok))).status === 403, "a lead of another owner was corrected");
+      sql(`UPDATE Leads SET ownerId=${anaOwner} WHERE id=${ana.lead.id}`);
+      // never a won stage (it would mark an enrollment that does not exist), never more than 200 at once
+      const won = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`);
+      const wonTry = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao: "etapa", stageId: Number(won) }, asUser(uTok));
+      assert(wonTry.status === 400 && wonTry.data.error === "ERR_DIAGNOSIS_STAGE", `a won stage was accepted ${wonTry.status}`);
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: Array.from({ length: 201 }, (_, i) => i + 1), acao: "nao_lead" }, asUser(uTok))).status === 400, "more than 200 at once");
+      assert((await http.post("/crm/diagnostico/lote", { readingIds: [1e999], acao: "nao_lead" }, asUser(uTok))).status === 400, "an id that is not a number");
+      // an enrolled lead is never touched by the batch (the stage, Não é lead, back to the funnel)
+      const anaStage = sql(`SELECT stageId FROM Leads WHERE id=${ana.lead.id}`);
+      sql(`UPDATE Leads SET enrolledAt=NOW() WHERE id=${ana.lead.id}`);
+      for (const acao of ["etapa", "nao_lead", "voltar_funil"]) {
+        const r = await http.post("/crm/diagnostico/lote", { readingIds: [ana.id], acao, stageId: acao === "etapa" ? Number(sql(`SELECT id FROM LeadStages WHERE type='open' AND id<>${anaStage} ORDER BY position LIMIT 1`)) : undefined }, asUser(uTok));
+        assert(r.status === 200 && r.data.changed === 0 && r.data.skipped[0] && r.data.skipped[0].reason === "matriculado", `the enrolled lead with ${acao}: ${JSON.stringify(r.data)}`);
+      }
+      assert(sql(`SELECT CONCAT(stageId, '|', CASE WHEN isHistorical THEN 1 ELSE 0 END) FROM Leads WHERE id=${ana.lead.id}`) === `${anaStage}|0`, "the enrolled lead changed");
+      sql(`UPDATE Leads SET enrolledAt=NULL WHERE id=${ana.lead.id}`);
       // change the stage
       const original = ana.etapa.id;
       const target = sql(`SELECT id FROM LeadStages WHERE type='open' AND id<>${original} ORDER BY position LIMIT 1`);

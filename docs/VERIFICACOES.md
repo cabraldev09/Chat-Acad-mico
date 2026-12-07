@@ -30,6 +30,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Menu lateral sem ícone repetido | `node scripts/check-menu-icons.js` | `frontend` |
 | Sem caixas do navegador (`confirm`, `alert`, `prompt`): use `components/ConfirmDialog` | `node scripts/check-native-dialogs.js` | `frontend` |
 | Avisos (toasts) somem sozinhos: a barra que conta o tempo não pode ser escondida com `display: none` nem parada | `node scripts/check-toast-timer.js` | `frontend` |
+| Nenhuma cor solta (`#hex`) NOVA fora do tema: cada arquivo de tela não pode ter mais `#hex` do que tinha no main (arquivo novo não pode ter nenhum); tirar cores sempre pode. Sem lista para manter | `node scripts/check-hex-colors.js [base]` (padrão `origin/main`; no CI, só em PR) | `frontend` |
 | Build do frontend | `npx vite build` | `frontend` |
 | Varredura de todas as rotas GET da API como administrador, consultor e tutor: falha em erro 500 ou rota da gestão aberta para quem não é da gestão | `API=http://localhost:8080 PGDATABASE=telas node scripts/route-sweep.js` (API em 8080) | `backend` |
 | Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites (também pela tela Usuários: convidar pela coordenação, reenviar o pendente), escolha do histórico, Prontidão e nenhuma menção à operação atual, também com as Regras do MEC ligadas; sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
@@ -120,6 +121,6 @@ Quando um trabalho falha, o relatório da varredura e o fim do registro da API a
 
 ## Erros de tela por versão
 
-Configurações → Erros de tela → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
+Configurações → Erros de tela (só o administrador) → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
 em quais versões do código. "Esconder o que só aconteceu em versões antigas" separa defeito vivo de aba que ficou aberta
 antes da atualização. "Marcar como corrigido" guarda a decisão da equipe.
