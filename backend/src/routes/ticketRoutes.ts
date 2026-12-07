@@ -12,7 +12,7 @@ import * as TicketController from "../controllers/TicketController";
 
 const ticketRoutes = express.Router();
 ticketRoutes.get("/copilot/settings", isAuth, isAdmin, CopilotController.settings);
-ticketRoutes.put("/copilot/settings", isAuth, isAdmin, CopilotController.updateSettings);
+ticketRoutes.put("/copilot/settings", isAuth, isSystemAdmin, CopilotController.updateSettings);
 ticketRoutes.get("/copilot/usage", isAuth, isAdmin, CopilotController.usage);
 
 const phoneLimiter = rateLimit({ windowMs: 60000, max: 20, key: req => `phone:${req.user.id}` });

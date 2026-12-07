@@ -1,0 +1,75 @@
+# Telas novas (ESP-025): base visual e chave por tela
+
+As telas remodeladas nascem **atrás de uma chave por empresa**, desligada por padrão. A tela de sempre continua no lugar e aparece idêntica com a
+chave desligada. **Voltar atrás = desligar a chave** (sem publicar nada; vale depois de recarregar a tela e em até cerca de 1 minuto, veja "Quando a mudança chega"). Identidade visual própria (Catalina, Cerulean, Gorse); nada é copiado
+de outro produto.
+
+## As chaves
+Escopo (decisão do dono, 06/12): ficam **intactos** o CRM (leads, funil, contatos), a proposta, a análise curricular e a análise acadêmica; o kanban do funil não entra. Entram o
+menu, o atendimento (caixa), o painel, as conexões, as automações e as configurações. Cada tela ganha a sua chave **no PR dela**.
+
+| Chave | Tela | PR |
+|---|---|---|
+| `ui_v2` | liga todas as telas novas de uma vez | 1 |
+| `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
+| `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
+| `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
+
+**Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
+- **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa }` em booleanos (nenhum outro dado de configuração).
+  Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
+- **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
+- **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
+- **Sem migração:** a primeira gravação cria a linha.
+
+**Pré-visualização do dono:** só o perfil `admin`, só neste navegador, sem afetar a equipe. No console do navegador:
+`localStorage.setItem("ui_v2_preview", "all")` (ou `"menu,boasvindas"`, ou `"off"`) e recarregue; para sair, `localStorage.removeItem("ui_v2_preview")`.
+A pré-visualização vale por cima da chave da empresa. Os outros perfis a ignoram.
+
+**Voltar atrás = desligar a chave** (uma chamada `PUT /settings/ui_v2_caixa` com `"false"`, ou o `localStorage` acima para só o seu navegador).
+
+**Quando a mudança chega.** Não é instantâneo para quem está com o sistema aberto: `GET /company/public` responde com `Cache-Control: public, max-age=60` e o navegador guarda a empresa no `localStorage` (para mostrar a marca na hora).
+Por isso ligar ou desligar uma chave vale **depois de recarregar a tela e em até cerca de 1 minuto**. Na dúvida (sem o campo, erro de rede) a tela de sempre aparece.
+
+## Menu lateral novo (T01, PR 2, chave `ui_v2_menu`)
+O menu de sempre já tinha grupos; o novo arruma o que faltava (roteiro `Shared/analise/especificacoes/telas/T01-menu-e-navegacao.md`):
+- **Busca rápida de tela:** botão no alto do menu e atalho Ctrl+K (Cmd+K no Mac). Digitar filtra (sem acento, por nome, grupo e palavras do item), setas escolhem, Enter abre, Esc fecha.
+  Só acha o que o menu mostra para a pessoa; o 403 da rota continua valendo. Com o menu recolhido vira um botão de ícone; no celular o alvo tem 44 px.
+- **Grupos:** Atendimento, CRM, Cursos e alunos, Tutoria, Automação e IA (agora com Agendamentos e Campanhas), **Análises** (Estatísticas, Meu desempenho ou Minha tutoria) e **Administração** (Configurações). Grupo sem item não aparece.
+- **Nada muda:** os itens de cada perfil, os nomes, as rotas e os contadores são os de sempre. Quem decide é `frontend/src/layout/menuModel.js` (dados); `MenuV2.js` e `MenuSearch.js` só desenham.
+  `src/__tests__/menu-v2.test.js` compara, para 7 perfis, os itens do menu novo com os do menu de sempre. Com a chave desligada, o menu é o de sempre.
+- CRM, propostas e as análises curricular e acadêmica ficam intactos (só o item é o mesmo, no mesmo lugar).
+
+## Menu lateral novo, segunda parte (T01, chave `ui_v2_menu`)
+- **Painel contextual:** o segundo nível ao lado do menu, só para a gestão e só **dentro de um item**: em Automações (`/chatbot/:id`) lista os fluxos, por situação (Publicados e Rascunhos, com "Alterações não publicadas", sem os fluxos de agente); em Agentes de IA (`/ai-agents/:id/...`) lista os agentes (Ligados e Desligados). Busca, item aberto destacado, carregando (esqueleto), erro com tentar de novo e vazio. Recolhe e abre e **lembra a escolha por módulo e por pessoa** (no navegador). No celular vira uma tela cheia aberta pelo botão "Lista: ...", com Voltar.
+  **Configurações não ganha painel:** a própria tela já tem a lista de grupos ao lado (um segundo caminho seria duplicar). Na lista de fluxos ou de agentes a própria página é a lista, então o painel também não aparece ali.
+- **Dica de ajuda por tela:** uma linha no alto da tela (texto nosso, `frontend/src/layout/helpTips.js`), com "Não mostrar de novo". O que a pessoa dispensou fica nas preferências dela (`PUT /me/preferences`, `helpDismissed`: só chaves curtas, sem repetir, no máximo 40; o servidor descarta o resto) e vai com ela para outro aparelho. CRM, propostas e análises não têm dica (ficam como estão).
+- **Botão Ajuda** no rodapé do menu: a dica da tela aberta (mesmo dispensada, com "Mostrar a dica desta tela de novo"), o contato do suporte da empresa (ou onde cadastrar) e a busca de telas.
+
+## Boas-vindas (T07, chave `ui_v2_boasvindas`)
+Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave desligada, `/comece-aqui` é a tela de sempre, idêntica.
+- **Gestão (administração e coordenação):** título "Boas-vindas à <empresa>", progresso "N de 5" e cinco passos recolhíveis (empresa, polos, equipe, canal e agente de IA), na ordem. O primeiro que falta abre sozinho, com o botão que leva direto à tela da ação; os feitos aparecem riscados com a contagem. Os outros passos (cursos, propostas, funil, fluxo, lead, campanha, matrícula) ficam em "Depois", recolhidos. Quando os cinco estão feitos, "Tudo pronto" com o atalho para as conversas. O progresso se atualiza sozinho quando a pessoa volta de resolver um passo (foco da janela), sem recarregar. Os passos e a contagem vêm de `GET /system/getting-started` (só conta); o da empresa só a administração abre.
+- **Os outros perfis:** um guia curto do próprio trabalho em `/boas-vindas` (sem chamar a rota dos passos de configuração), só com as telas que o menu mostra a eles (consultor, tutor e acadêmico, relacionamento). Com a chave ligada, o menu novo ganha o item "Comece aqui" para eles; com ela desligada, `/boas-vindas` volta ao início.
+- **Ajuda:** o contato do suporte da empresa (Configurações, aba Empresa) e três dicas nossas; sem vídeos nem textos de terceiros.
+- Carregando (esqueleto), erro (tentar de novo) e tudo feito tratados. Código: `frontend/src/pages/Welcome/` e `pages/GettingStarted/Entry.js`.
+
+## Sino de avisos novo (T15, chave `ui_v2_menu`)
+A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
+**Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
+
+
+## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
+- Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
+- Espaço em grade de 8 px (`--sp-1` 4, `--sp-2` 8, `--sp-3` 16, `--sp-4` 24, `--sp-5` 32); alvo de toque `--touch-min` 44 px; altura de campo e botão `--ctl-h` 40 px.
+- Tons de estado com **tinta própria** (`--ink-won`, `--ink-warn`, `--ink-lost`, `--ink-info`, `--ink-muted`), com contraste AA (4,5:1) sobre a superfície e sobre o fundo suave do tom, nos dois temas.
+  `src/__tests__/ui-tokens.test.js` confere isso. Estado nunca só pela cor: o chip `.v2-chip[data-tone]` leva texto ou ícone.
+- Foco visível (`--focus-ring`) nas telas com a classe `v2-screen`.
+
+## Regras para uma tela nova
+Sem emojis; ícones só do `phosphor-shim.js` e sem repetir os do menu; carregando (esqueleto), vazio (texto e ação) e erro (tentar de novo); nada passa de 390 px; campo e botão lado a lado com a mesma altura;
+perfis explícitos (403 no que não é permitido); textos em português.
+
+## Cores soltas
+`node scripts/check-hex-colors.js` (no CI, só em PR) compara com o main: um arquivo falha quando tem **mais** `#hex` do que tinha na base, ou quando é um arquivo novo com `#hex`. Tirar cores sempre pode.
+As cores moram em `src/theme/palette.js` e `src/styles/ui.css`. Não há lista para manter, então o main pode andar e os PRs em curso não quebram por causa de cores que já estavam lá.

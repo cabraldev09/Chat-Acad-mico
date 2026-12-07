@@ -381,8 +381,10 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
   // zeroes the win, closes the tasks and cancels the bonus of the affiliate) only by who enrolls: administration, coordination, consultant. The
   // role comes FIRST (before the required fields of the column, the "confirm" question and anything of the lead): a 403 before any 400 or 409
   if (target && target.type !== "won") {
-    const enrolled = await Lead.findByPk(req.params.id, { attributes: ["id", "enrolledAt"] });
-    if (enrolled && enrolled.enrolledAt) assertEnrollRole(req);
+    const enrolled = await Lead.findByPk(req.params.id, { attributes: ["id", "enrolledAt", "stageId"] });
+    // enrolled, OR now in a column of win (a win with no enrollment, skipEnroll of the management): leaving it is for who enrolls too
+    const inWin = enrolled && !enrolled.enrolledAt ? (await LeadStage.findByPk(enrolled.stageId, { attributes: ["id", "type"] }))?.type === "won" : false;
+    if (enrolled && (enrolled.enrolledAt || inWin)) assertEnrollRole(req);
   }
   if (target && target.type === "won") {
     const current = await Lead.findByPk(req.params.id, { attributes: ["id", "enrolledAt"] });
