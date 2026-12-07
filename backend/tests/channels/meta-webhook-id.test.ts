@@ -9,6 +9,7 @@ vi.mock("../../src/models/Whatsapp", () => ({ default: { findByPk } }));
 vi.mock("../../src/channels/WebhookLog", () => ({ describeCloudBody: vi.fn(() => ({ text: "", messages: 0 })), noteWebhook: vi.fn() }));
 vi.mock("../../src/services/ChannelServices/MetaWebhookQueue", () => ({ kickWebhook: vi.fn(), storeWebhook: vi.fn() }));
 vi.mock("../../src/helpers/MetaApp", () => ({ getMetaApp: vi.fn(async () => ({})) }));
+vi.mock("../../src/helpers/FacebookApp", () => ({ getFacebookApp: vi.fn(async () => ({})) }));
 vi.mock("../../src/channels/types", () => ({ getConfig: (w: any) => w.config || {} }));
 
 import metaWebhookRoutes from "../../src/routes/metaWebhookRoutes";

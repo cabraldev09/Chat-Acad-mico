@@ -4989,6 +4989,98 @@ ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
 
 
 --
+-- Name: SocialAccounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SocialAccounts" (
+    id integer NOT NULL,
+    network character varying(20) NOT NULL,
+    "externalId" character varying(128) NOT NULL,
+    name character varying(120),
+    "avatarUrl" character varying(600),
+    config text DEFAULT '{}'::text NOT NULL,
+    status character varying(20) DEFAULT 'CONNECTED'::character varying NOT NULL,
+    "ownerId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: SocialAccounts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SocialAccounts_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SocialAccounts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SocialAccounts_id_seq" OWNED BY public."SocialAccounts".id;
+
+
+--
+-- Name: SocialPosts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."SocialPosts" (
+    id integer NOT NULL,
+    network character varying(20) DEFAULT 'instagram'::character varying NOT NULL,
+    "whatsappId" integer,
+    kind character varying(20) DEFAULT 'image'::character varying NOT NULL,
+    caption text,
+    "firstComment" text,
+    media text DEFAULT '[]'::text NOT NULL,
+    options text DEFAULT '{}'::text NOT NULL,
+    status character varying(12) DEFAULT 'draft'::character varying NOT NULL,
+    "scheduledAt" timestamp with time zone,
+    "publishedAt" timestamp with time zone,
+    "externalId" character varying(64),
+    permalink character varying(300),
+    error character varying(500),
+    "firstCommentStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    "nextAttemptAt" timestamp with time zone,
+    "claimedAt" timestamp with time zone,
+    progress text DEFAULT '{}'::text NOT NULL,
+    "poloId" integer,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    automation text,
+    "triggerId" integer,
+    "accountId" integer
+);
+
+
+--
+-- Name: SocialPosts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."SocialPosts_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: SocialPosts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."SocialPosts_id_seq" OWNED BY public."SocialPosts".id;
+
+
+--
 -- Name: StageAutomationRuns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6584,6 +6676,20 @@ ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
+-- Name: SocialAccounts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialAccounts" ALTER COLUMN id SET DEFAULT nextval('public."SocialAccounts_id_seq"'::regclass);
+
+
+--
+-- Name: SocialPosts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts" ALTER COLUMN id SET DEFAULT nextval('public."SocialPosts_id_seq"'::regclass);
+
+
+--
 -- Name: StageAutomationRuns id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -7884,6 +7990,22 @@ ALTER TABLE ONLY public."Settings"
 
 ALTER TABLE ONLY public."SiteStats"
     ADD CONSTRAINT "SiteStats_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: SocialAccounts SocialAccounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialAccounts"
+    ADD CONSTRAINT "SocialAccounts_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: SocialPosts SocialPosts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_pkey" PRIMARY KEY (id);
 
 
 --
@@ -9491,6 +9613,27 @@ CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("use
 --
 
 CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btree (day, event, source);
+
+
+--
+-- Name: social_accounts_network_external_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX social_accounts_network_external_id ON public."SocialAccounts" USING btree (network, "externalId");
+
+
+--
+-- Name: social_posts_scheduled_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX social_posts_scheduled_at ON public."SocialPosts" USING btree ("scheduledAt");
+
+
+--
+-- Name: social_posts_status_next_attempt_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX social_posts_status_next_attempt_at ON public."SocialPosts" USING btree (status, "nextAttemptAt");
 
 
 --
@@ -11211,6 +11354,54 @@ ALTER TABLE ONLY public."SendReleases"
 
 
 --
+-- Name: SocialAccounts SocialAccounts_ownerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialAccounts"
+    ADD CONSTRAINT "SocialAccounts_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_accountId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES public."SocialAccounts"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_triggerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_triggerId_fkey" FOREIGN KEY ("triggerId") REFERENCES public."AutomationTriggers"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: SocialPosts SocialPosts_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."SocialPosts"
+    ADD CONSTRAINT "SocialPosts_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE SET NULL;
+
+
+--
 -- Name: StageAutomationRuns StageAutomationRuns_automationId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11963,6 +12154,9 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270302000001-polo-pages.js') ON CO
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000001-instagram-comments.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000002-instagram-comment-follow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000003-instagram-comment-replies.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000001-social-posts.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000002-social-post-automation.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270307000001-social-accounts.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270310000001-billet-collect-windows.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;

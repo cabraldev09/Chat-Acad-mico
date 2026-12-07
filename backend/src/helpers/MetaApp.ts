@@ -44,25 +44,30 @@ export const appWebhookUrl = (): string => `${getPublicUrl()}/webhooks/meta`;
 // Signed so nobody can complete a login on behalf of another person.
 const stateKey = (): Buffer => crypto.createHash("sha256").update(`oauth-state:${authConfig.secret}`).digest();
 
+// `purpose` says which login the state was made for ("instagram", "facebook" or "tiktok"): a state of one login does not complete another
+export type OAuthPurpose = "instagram" | "facebook" | "tiktok";
+
 export interface OAuthState {
   userId: number;
   whatsappId: number | null;
   exp: number;
+  purpose?: OAuthPurpose;
 }
 
-export const signState = (userId: number, whatsappId: number | null, ttlMs = 15 * 60000): string => {
-  const payload = Buffer.from(JSON.stringify({ userId, whatsappId, exp: Date.now() + ttlMs } as OAuthState)).toString("base64url");
+export const signState = (userId: number, whatsappId: number | null, ttlMs = 15 * 60000, purpose?: OAuthPurpose): string => {
+  const payload = Buffer.from(JSON.stringify({ userId, whatsappId, exp: Date.now() + ttlMs, purpose } as OAuthState)).toString("base64url");
   const sig = crypto.createHmac("sha256", stateKey()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 };
 
-export const readState = (state: string): OAuthState | null => {
+export const readState = (state: string, purpose?: OAuthPurpose): OAuthState | null => {
   const [payload, sig] = String(state || "").split(".");
   if (!payload || !sig) return null;
   const expected = crypto.createHmac("sha256", stateKey()).update(payload).digest("base64url");
   if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as OAuthState;
+    if (purpose && parsed.purpose !== purpose) return null;
     return parsed.exp > Date.now() ? parsed : null;
   } catch (e) {
     return null;

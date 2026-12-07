@@ -32,7 +32,7 @@ export interface EventDef {
 export interface FilterDef {
   key: string;
   label: string;
-  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea" | "links" | "queue";
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "page" | "post" | "pagepost" | "keywords" | "textarea" | "links" | "queue";
   // a help line under the field
   help?: string;
   // a "choice" lists its values
@@ -120,6 +120,17 @@ export const EVENTS: EventDef[] = [
     key: "instagram.story_mention", label: "Menção em story", group: "Instagram", available: true,
     filters: [{ key: "whatsappId", label: "Conta do Instagram", kind: "connection" }],
     note: "Roda quando alguém marca a conta num story. O story aparece na conversa e o fluxo responde no direct, no lugar do agente."
+  },
+  {
+    key: "facebook.comment", label: "Comentário na Página", group: "Facebook", available: true, flowOptional: true, flowLabel: "Fluxo quando a pessoa responder no Messenger",
+    filters: [
+      { key: "whatsappId", label: "Página do Facebook", kind: "page" },
+      { key: "mediaId", label: "Id do post", kind: "pagepost", help: "Vazio: vale para todos os posts da Página. O id fica no endereço do post ou na publicação agendada." },
+      { key: "keywords", label: "Palavras no comentário", kind: "keywords", help: "Uma por linha ou separadas por vírgula. Vazio: qualquer comentário. Maiúsculas e acentos não importam." },
+      { key: "publicReplies", label: "Resposta pública no comentário", kind: "textarea", help: "Uma variação por linha; uma delas é sorteada a cada comentário." },
+      { key: "dmText", label: "Mensagem privada (Messenger)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." }
+    ],
+    note: "Responde o comentário em público, manda uma mensagem privada pelo Messenger e, quando a pessoa responde, o fluxo escolhido começa na conversa. O Facebook permite uma mensagem privada por comentário, em até 7 dias. Só funciona com os comentários da Página ligados pela administração (Conexões > Conectar Página do Facebook) e com a Página conectada pelo login depois disso."
   },
   { key: "shopify", label: "Pedido na Shopify", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "woocommerce", label: "Pedido no WooCommerce", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },

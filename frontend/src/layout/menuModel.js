@@ -27,6 +27,7 @@ import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
 import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
+import ImageIcon from "lucide-react/dist/esm/icons/image";
 import ActivityIcon from "lucide-react/dist/esm/icons/activity";
 
 import { canOperateRetention, canSeeConnections, isManager } from "../utils/access";
@@ -103,6 +104,7 @@ export const buildMenu = (ctx) => {
       manager && connectionsItem,
       { id: "agendamentos", to: "/schedules", label: "Agendamentos", icon: CalendarClockIcon, keywords: "mensagens programadas" },
       ["admin", "coordenacao", "consultor", "tutor", "academico"].includes(roleKey) && { id: "campanhas", to: "/campaigns", label: "Campanhas", icon: MegaphoneIcon, keywords: "disparo envio em massa listas" },
+      manager && { id: "publicacoes", to: "/publicacoes", label: "Publicações", icon: ImageIcon, keywords: "posts instagram facebook tiktok redes sociais agendar" },
     ] },
     { id: "analises", label: "Análises", items: [
       dashboard && { id: "painel", to: "/painel", label: "Painel", icon: ActivityIcon, keywords: "dashboard atendimento atividades mapa de calor tempo de resposta" },

@@ -6,6 +6,7 @@ import { LEADER_TASKS, runLeaderTasks } from "../../src/bootTasks";
 
 // What server.ts started under the leader lock BEFORE the separation of the containers, in this order (copied from the old server.ts),
 // plus the monthly invoices of the reseller (ESP-018), which that server.ts also started right after the commercial follow-up.
+// Added after it, at the end: the publisher of the scheduled posts (Publicações, docs/PUBLICACOES.md).
 const TODAY = [
   "StartAllWhatsAppsSessions", "startScheduler", "startMetaWebhookQueue", "startWebhookQueue", "startCampaignRunner", "startCrmReminders",
   "startCommercialFollowUp", "startResellerBilling", "startBudgetAlerts", "startOperationAlerts", "startLeadSlaAlert", "startHandoffSla", "startStaleRuns", "startAiReactivation",
@@ -15,7 +16,8 @@ const TODAY = [
   "startMetaConversions", "startOnboardingSla", "startTaskSweep", "startChatbotReminder", "startFlowRunner", "startOutboundWorker", "startCadences",
   "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue", "startBilletCollectAlerts", "startDailyRoutine",
   // the weekly report of the results to the management (CRM-E)
-  "startWeeklyReport"
+  "startWeeklyReport",
+  "startPostPublisher"
 ];
 
 const recorder = () => {
