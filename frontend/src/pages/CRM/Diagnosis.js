@@ -16,12 +16,12 @@ import toastError from "../../errors/toastError";
 // Diagnóstico da carteira: what the reading of the conversations copied from each WhatsApp found (the leads already went to the funnel by
 // themselves), in six situations, with corrections in batch: change the stage, "Não é lead", back to the funnel.
 const SITUATIONS = [
-  ["quente", "Quentes", "#16a34a"],
-  ["retomar", "Para retomar", "#2563eb"],
-  ["esquecido", "Esquecidos", "#dc2626"],
-  ["perdido", "Perdidos", "#64748b"],
-  ["confirmar", "Matrículas a confirmar", "#0f766e"],
-  ["pessoal", "Não é lead", "#a16207"],
+  ["quente", "Quentes", "var(--c-won)"],
+  ["retomar", "Para retomar", "var(--c-leads)"],
+  ["esquecido", "Esquecidos", "var(--c-lost)"],
+  ["perdido", "Perdidos", "var(--c-muted)"],
+  ["confirmar", "Matrículas a confirmar", "var(--c-teal)"],
+  ["pessoal", "Não é lead", "var(--c-warn)"],
 ];
 const LABEL = Object.fromEntries(SITUATIONS.map(([k, l]) => [k, l]));
 const COLOR = Object.fromEntries(SITUATIONS.map(([k, , c]) => [k, c]));
@@ -30,24 +30,24 @@ const ACTION_DONE = { etapa: "etapa corrigida", nao_lead: "marcado como Não é 
 const useStyles = makeStyles((theme) => ({
   scroll: { flex: 1, overflowY: "auto", overflowX: "hidden", display: "grid", gap: 12, alignContent: "start", padding: theme.spacing(0.5, 0, 10), ...theme.scrollbarStyles },
   numbers: { display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", [theme.breakpoints.down("xs")]: { gridTemplateColumns: "minmax(0,1fr)" } },
-  number: { padding: 12, borderRadius: 12, display: "grid", gap: 6, cursor: "pointer", border: "1px solid var(--line, rgba(148,163,184,.35))", textAlign: "left", font: "inherit", color: "inherit", background: "var(--surface, #fff)" },
+  number: { padding: 12, borderRadius: 12, display: "grid", gap: 6, cursor: "pointer", border: "1px solid var(--line, rgba(148,163,184,.35))", textAlign: "left", font: "inherit", color: "inherit", background: "var(--surface)" },
   numberOn: { borderColor: theme.palette.primary.main, boxShadow: `0 0 0 1px ${theme.palette.primary.main}` },
   totals: { display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", [theme.breakpoints.down("xs")]: { gridTemplateColumns: "repeat(2, minmax(0,1fr))" } },
-  total: { padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line, rgba(148,163,184,.35))", background: "var(--surface, #fff)", cursor: "pointer", font: "inherit", color: "inherit", textAlign: "left", display: "grid", gap: 2, borderLeftWidth: 4, "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}` } },
+  total: { padding: "10px 12px", borderRadius: 12, border: "1px solid var(--line, rgba(148,163,184,.35))", background: "var(--surface)", cursor: "pointer", font: "inherit", color: "inherit", textAlign: "left", display: "grid", gap: 2, borderLeftWidth: 4, "&:focus-visible": { outline: `2px solid ${theme.palette.primary.main}` } },
   totalOn: { background: "var(--surface-2, rgba(11,66,121,.06))" },
   big: { fontSize: 22, fontWeight: 700, fontVariantNumeric: "tabular-nums" },
-  muted: { fontSize: 12.5, color: "var(--text-2, #64748b)", overflowWrap: "anywhere" },
+  muted: { fontSize: 12.5, color: "var(--text-2)", overflowWrap: "anywhere" },
   row: { display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", alignItems: "center", gap: 10, padding: "10px 12px", borderBottom: "1px solid var(--line, rgba(148,163,184,.25))", [theme.breakpoints.down("xs")]: { gridTemplateColumns: "auto minmax(0,1fr)" } },
   name: { fontWeight: 600, overflowWrap: "anywhere" },
-  pill: { display: "inline-flex", alignItems: "center", fontSize: 11.5, fontWeight: 700, padding: "1px 8px", borderRadius: 99, color: "#fff", whiteSpace: "nowrap" },
-  summary: { fontSize: 13, color: "var(--text-2, #475569)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  pill: { display: "inline-flex", alignItems: "center", fontSize: 11.5, fontWeight: 700, padding: "1px 8px", borderRadius: 99, color: theme.palette.common.white, whiteSpace: "nowrap" },
+  summary: { fontSize: 13, color: "var(--text-2)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   open: { [theme.breakpoints.down("xs")]: { gridColumn: "2" } },
   bar: {
     position: "sticky", bottom: 0, zIndex: 3, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 12px", borderRadius: 12,
-    background: "var(--surface, #fff)", border: "1px solid var(--line-strong, rgba(148,163,184,.5))", boxShadow: "0 8px 24px -12px rgba(15,23,42,.35)",
+    background: "var(--surface)", border: "1px solid var(--line-strong, rgba(148,163,184,.5))", boxShadow: "0 8px 24px -12px rgba(15,23,42,.35)",
   },
   control: { height: 36 },
-  empty: { padding: 40, textAlign: "center", color: "var(--text-2, #64748b)" },
+  empty: { padding: 40, textAlign: "center", color: "var(--text-2)" },
 }));
 
 const Diagnosis = () => {
