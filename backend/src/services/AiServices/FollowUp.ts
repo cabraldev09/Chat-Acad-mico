@@ -8,6 +8,7 @@ import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
 import { findAgentForTicket } from "./RunAiAgent";
 import { policyOf, reminderIsDue, wantsToStop } from "./Policy";
 import { handoffToHuman } from "./Handoff";
+import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 
 // The retakes of an unanswered exchange (up to three, each with its own wait): fixed texts, no model call, no paid template.
 export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, body: string) => Promise<void>): Promise<void> => {
@@ -20,8 +21,10 @@ export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, bod
   if (!config.enabled) return;
   if (ticket.chatbotNodeId !== null && ticket.chatbotNodeId !== undefined && ticket.chatbotNodeId >= 0) return;
   if (await ChatFlowRun.count({ where: { ticketId, status: { [Op.in]: ["waiting", "delayed"] } } })) return;
-  const lead = await Lead.findOne({ where: { contactId: ticket.contactId }, attributes: ["wonAt", "lostAt"] });
-  if (lead?.wonAt || lead?.lostAt) return;
+  // never a sales retake to a student nor to a won lead, whichever lead of the contact says so (an imported student has no wonAt)
+  const leads = await Lead.findAll({ where: { contactId: ticket.contactId }, attributes: ["id", "wonAt", "lostAt"] });
+  if (leads[0]?.lostAt) return;
+  for (const lead of leads) if (lead.wonAt || (await isWonOrEnrolled(lead.id))) return; // eslint-disable-line no-await-in-loop
   const [inbound, latest] = await Promise.all([
     Message.findOne({ where: { ticketId, fromMe: false, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] }),
     Message.findOne({ where: { ticketId, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] })
