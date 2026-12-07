@@ -160,6 +160,34 @@ let backend;
       assert(r.data.financeTerm.version === "1" && r.data.financeTerm.draft === false, "the approved term is not the current one");
     });
 
+    await test("ESP-024 D.1 e D.2: o consultor tem 403 em toda rota de boleto; o tutor só lê o dele; nenhuma tabela de taxa, divisão, repasse ou comissão liga a boleto", async () => {
+      // the routes as the router file lists them (the area is on here)
+      const text = fs.readFileSync(path.join(ROOT, "src/routes/billetRoutes.ts"), "utf8");
+      const routes = [...text.matchAll(/^r\.(get|post|put|delete|patch)\(\s*"([^"]+)"/gm)].map(m => ({ method: m[1], url: m[2].replace(":month", MONTH).replace(/:\w+/g, "1") }));
+      assert(routes.length > 30, `only ${routes.length} routes found`);
+      assert((await http.get("/billets/area", as(admin))).status === 204, "the area is not on for the sweep");
+      const failures = [];
+      for (const r of routes) {
+        for (const [who, token] of [["consultor", consultor.token], ["tutor", tutorQa.token]]) {
+          if (who === "tutor" && r.url === "/billets/mine") continue;
+          const x = await http[r.method](r.url, ...(r.method === "get" || r.method === "delete" ? [as(token)] : [{}, as(token)])); // eslint-disable-line no-await-in-loop
+          if (x.status !== 403) failures.push(`${who} ${r.method.toUpperCase()} ${r.url}: ${x.status}`);
+        }
+      }
+      assert(failures.length === 0, `roles without 403: ${failures.join(" | ")}`);
+      assert((await http.get("/billets/mine", as(consultor.token))).status === 403, "mine: the consultant");
+      assert((await http.get("/billets/mine", as(tutorQa.token))).status === 200, "mine: the tutor lost it");
+      for (const t of [admin, coord.token]) assert((await http.get("/billets/mine", as(t))).status === 403, "mine answers to someone who is not a tutor");
+      // no table, column or key of fee, split, commission or repasse is tied to a slip
+      const words = "(commission|comiss|split|payout|repasse|fee|wallet|platform|royalt)";
+      assert(psql(DB, `SELECT COALESCE(to_regclass('"BilletSplits"')::text, 'none')`) === "none", "BilletSplits exists");
+      const tablesOfBillets = psql(DB, `SELECT string_agg(DISTINCT t.relname, ',') FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_class f ON f.oid = c.confrelid WHERE c.contype = 'f' AND f.relname = 'Billets'`);
+      assert(!new RegExp(words, "i").test(tablesOfBillets || ""), `a table of fee/split/commission points at Billets: ${tablesOfBillets}`);
+      const billetColumns = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'Billet%' AND column_name ~* '${words}'`);
+      assert(!billetColumns, `a slip table has a fee/split/commission column: ${billetColumns}`);
+      const outside = psql(DB, `SELECT string_agg(table_name || '.' || column_name, ',') FROM information_schema.columns WHERE table_schema = 'public' AND table_name !~ '^Billet' AND table_name ~* '${words}|Payments?$' AND column_name ~* '^(finance)?billetId$'`);
+      assert(!outside, `a fee/payment table refers to a slip: ${outside}`);
+    });
     await test("ficha de matrícula: o aceite dos boletos é uma caixa própria, com a versão e o hash do termo", async () => {
       const lead = await http.post("/leads", { name: "Lead Ficha Exemplo", email: "lead.ficha@exemplo.com" }, as(admin));
       assert([200, 201].includes(lead.status) && lead.data.lead, `lead: ${show(lead)}`);
@@ -459,6 +487,52 @@ let backend;
       assert(r.status === 409 && r.data.error === "ERR_BILLET_HAS_PDF", `no billet over a PDF: ${show(r)}`);
       r = await upload(`${cycleA}/students/${S6}/pdf`, [["x.pdf", Buffer.from("não é PDF")]], admin);
       assert(r.status === 400 && r.data.error === "ERR_BILLET_FILE", `not a PDF: ${show(r)}`);
+    });
+
+    console.log("\nESP-024 PR 10: RGMs ativos sem PDF");
+    await test("6 e 92: a lista traz só os alunos ativos do polo marcado sem boleto conferido com PDF; a planilha leva só o RGM, é só do administrador e fica registrada", async () => {
+      const url = `${cycleA}/without-pdf`;
+      let r = await http.get(url, as(admin));
+      assert(r.status === 200, `list: ${show(r)}`);
+      // what the list must be, worked out from the view of the cycle: active students without a monthly slip "ok" that still has its file
+      const view = (await http.get(cycleA, as(admin))).data;
+      const hasPdf = sid => view.billets.some(b => b.studentId === sid && b.kind === "mensal" && b.check === "ok" && b.hasPdf);
+      const expected = view.students.filter(x => x.active === true && !hasPdf(x.id)).map(x => x.rgm).sort();
+      assert(expected.length >= 1 && JSON.stringify(r.data.students.map(x => x.rgm).sort()) === JSON.stringify(expected) && r.data.count === expected.length, `list: ${JSON.stringify(r.data.students)} expected ${JSON.stringify(expected)}`);
+      assert(!r.data.students.some(x => x.id === S1 || x.id === S2 || x.id === S5), "a student with the PDF ok, or one not active, is listed");
+      assert(r.data.students.every(x => ["sem_pdf", "conferir"].includes(x.state)) && r.data.withoutRgm === 0, `states: ${JSON.stringify(r.data.students)}`);
+      // another polo's student never appears; a polo not marked is refused
+      assert(!r.data.students.some(x => x.rgm === "20010001"), "a student of another polo is listed");
+      assert((await http.get(`/billets/cycles/${MONTH}/${poloC}/without-pdf`, as(admin))).data.error === "ERR_BILLET_POLO_NOT_SELECTED", "a polo not marked");
+      // who reads: the coordination of the polo (only its polo) and the approver; the consultant and the tutor do not
+      assert((await http.get(url, as(coord.token))).status === 200, "the coordination of the polo");
+      assert((await http.get(`${cycleB}/without-pdf`, as(coord.token))).status === 404, "the coordination read another polo");
+      assert((await http.get(url, as(consultor.token))).status === 403 && (await http.get(url, as(tutorQa.token))).status === 403, "a consultant or a tutor read the list");
+      // the spreadsheet: the administrator only (S-10), the RGM only, recorded
+      const logs = () => psql(DB, `SELECT COUNT(*) FROM "BilletExportLogs"`);
+      assert(logs() === "0", "an export is recorded before it happened");
+      // an approver who is not an administrator (an account made by the system, as the owner's: never by a request)
+      psql(DB, `INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") SELECT 'Aprovadora Dois', 'dono2@x.com', "passwordHash", 'user', 'consultor', NOW(), NOW() FROM "Users" WHERE email = 'admin@whaticket.com'`);
+      const approver2 = (await http.post("/auth/login", { email: "dono2@x.com", password: "admin" })).data.token;
+      assert(approver2, "the second approver cannot log in");
+      assert((await http.get(url, as(approver2))).status === 200, "the approver does not read the list");
+      for (const [label, t] of [["the coordination", coord.token], ["the approver", approver2], ["the consultant", consultor.token], ["the tutor", tutorQa.token]]) {
+        assert((await http.get(`${url}.csv`, as(t))).status === 403, `${label} exported`);
+      }
+      assert(logs() === "0", "a refused export was recorded");
+      r = await http.get(`${url}.csv`, { ...as(admin), responseType: "text" });
+      assert(r.status === 200 && /text\/csv/.test(r.headers["content-type"]) && /attachment/.test(r.headers["content-disposition"]), `export: ${r.status} ${r.headers["content-type"]}`);
+      const lines = String(r.data).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      assert(lines[0] === '"RGM"' && lines.length === expected.length + 1 && lines.slice(1).every(l => /^="\d+"$/.test(l)), `csv: ${JSON.stringify(lines)}`);
+      expected.forEach(rgm => assert(String(r.data).includes(rgm), "an RGM is missing"));
+      NAMES.forEach(n => assert(!String(r.data).includes(n), "the spreadsheet carries a name"));
+      assert(!/@|1190000|5569/.test(String(r.data)), "the spreadsheet carries a phone or an e-mail");
+      // one line recorded: who, polo, month, how many; never the RGMs
+      assert(logs() === "1", `export log: ${logs()}`);
+      assert(psql(DB, `SELECT "userId" = (SELECT id FROM "Users" WHERE email = 'admin@whaticket.com') AND "poloId" = ${poloA} AND month = '${MONTH}' AND kind = 'sem_pdf' AND rows = ${expected.length} FROM "BilletExportLogs"`) === "t", "the export log is wrong");
+      expected.forEach(rgm => assert(!psql(DB, `SELECT string_agg(l::text, ' ') FROM "BilletExportLogs" l`).includes(rgm), "an RGM in the export log"));
+      // the account of the second approver was made only for this test: the later tests start without it
+      psql(DB, `DELETE FROM "Users" WHERE email = 'dono2@x.com'`);
     });
 
     console.log("\nOpt-in");

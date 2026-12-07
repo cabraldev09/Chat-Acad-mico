@@ -1,10 +1,12 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Button, CircularProgress, Dialog, DialogContent, DialogTitle, IconButton, LinearProgress, makeStyles, useTheme } from "@material-ui/core";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Route, Sparkles, Send, Settings2, Workflow, X, FileText, GraduationCap, UserPlus } from "lucide-react";
 import { toast } from "react-toastify";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import EnrollDialog from "../../pages/CRM/EnrollDialog";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { canEnrollLead } from "../../utils/access";
 const ProposalStudio = lazy(() => import("../../pages/CRM/ProposalStudio"));
 import CopilotSettings from "./Settings";
 
@@ -83,6 +85,7 @@ export default function Copilot({ ticket }) {
   return <Panel key={ticket.id} ticket={ticket} />;
 }
 function Panel({ ticket }) {
+  const { user } = useContext(AuthContext) || {};
   const c = useStyles();
   const theme = useTheme();
   const accentOf = theme.palette.primary.main;
@@ -190,7 +193,8 @@ function Panel({ ticket }) {
   const shortcut = s => {
     if (!data.leadId || s.done) return null;
     if (s.key === "proposal") return <Button size="small" className={c.button} startIcon={<FileText size={14} />} disabled={busy} onClick={openProposal}>Abrir proposta</Button>;
-    if (s.key === "enroll") return <Button size="small" className={c.button} startIcon={<GraduationCap size={14} />} disabled={busy || !canSend} onClick={enrollment}>Registrar matrícula</Button>;
+    // the enrollment is confirmed by the commercial side and the management; the others would get 403 (N-1): no button
+    if (s.key === "enroll") return !canEnrollLead(user) ? null : <Button size="small" className={c.button} startIcon={<GraduationCap size={14} />} disabled={busy || !canSend} onClick={enrollment}>Registrar matrícula</Button>;
     if (s.key === "grade" && gradeId) return <Button size="small" className={c.button} startIcon={<Send size={13} />} disabled={busy || !canSend} onClick={sendGrade}>Enviar a grade</Button>;
     return null;
   };

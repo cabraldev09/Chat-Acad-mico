@@ -47,3 +47,10 @@ export const assertPolo = async (req: Request, poloId: number | null | undefined
   const polos = await readablePolos(req);
   if (polos !== null && !polos.includes(Number(poloId))) throw new AppError("ERR_NOT_FOUND", 404);
 };
+
+// ESP-024 D.2: the consultant does not receive, see or send the slips of the SIAA: 403 in every route of the area (also "mine", which only
+// the tutor uses: it answered 200 with an empty list to anyone logged in)
+export const billetTutor = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  if (roleOf(req.user as any) === "tutor") return next();
+  return next(new AppError("ERR_NO_PERMISSION", 403));
+};
