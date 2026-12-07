@@ -5209,6 +5209,65 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`DELETE FROM Messages WHERE id LIKE 'flt-%'`);
       sql(`DELETE FROM Tickets WHERE id IN (${mine.join(",")})`);
     });
+    await test("inbox shortcuts (ui_v2_caixa): with the AI, failed to send and scheduled, with the numbers of each and of each channel agreeing with the lists", async () => {
+      const wa = (name, channel) => sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('${name}', 'CONNECTED', '${channel}', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const ig = wa("Atalho Instagram", "instagram");
+      const qr = wa("Atalho QR", "whatsapp");
+      const ticket = (num, whatsapp, ai, ack) => {
+        const cid = sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('Omega Atalho ${num}', '${num}', '', false, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const id = String(sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, aiActive, lastMessageAt, lastMessageFromMe, createdAt, updatedAt) VALUES ('open', ${cid}, ${whatsapp}, 0, false, 'sales', false, ${ai}, NOW(), true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('atl-${id}', ${id}, 'atalho', true, true, 'chat', ${ack}, NOW(), NOW())`);
+        sql(`UPDATE Tickets SET lastMessageId = 'atl-${id}' WHERE id = ${id}`);
+        return { id, cid };
+      };
+      const ai = ticket("atl_1", ig, true, 1);
+      const failed = ticket("atl_2", ig, false, -1);
+      const later = ticket("atl_3", qr, false, 3);
+      const plain = ticket("atl_4", qr, false, 2);
+      sql(`INSERT INTO Schedules (body, sendAt, status, contactId, createdAt, updatedAt) VALUES ('atalho agendado', NOW() + INTERVAL '3 days', 'pending', ${later.cid}, NOW(), NOW())`);
+      sql(`INSERT INTO Schedules (body, sendAt, status, contactId, ticketId, createdAt, updatedAt) VALUES ('atalho ja foi', NOW() - INTERVAL '1 day', 'sent', ${plain.cid}, ${plain.id}, NOW(), NOW())`);
+      const mine = [ai.id, failed.id, later.id, plain.id];
+      const base = { allQueues: "true", showAll: "true", queueIds: "[]" };
+      const list = async extra => {
+        const r = await http.get("/tickets", { params: { ...base, historical: "all", searchParam: "omega atalho", ...extra }, ...auth() });
+        assert(r.status === 200, `list ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.tickets.map(t => String(t.id)).filter(id => mine.includes(id));
+      };
+      const same = (got, want, what) => assert(JSON.stringify([...got].sort()) === JSON.stringify([...want].sort()), `${what}: ${got} instead of ${want}`);
+      same(await list({ quick: "ia" }), [ai.id], "with the AI");
+      same(await list({ quick: "erro" }), [failed.id], "failed to send");
+      same(await list({ quick: "agendadas" }), [later.id], "scheduled (a sent one does not count)");
+      same(await list({ quick: "qualquer" }), mine, "an unknown shortcut is ignored");
+      // each number is the size of its own list (the count runs after the cache of a second and a half)
+      await new Promise(r => setTimeout(r, 1700));
+      const counts = (await http.get("/tickets/counts", { params: { ...base, atalhos: "everything" }, ...auth() })).data;
+      for (const quick of ["ia", "erro", "agendadas"]) {
+        const total = (await http.get("/tickets", { params: { ...base, historical: "all", quick }, ...auth() })).data.count;
+        assert(counts.shortcuts && counts.shortcuts[quick] === total && total >= 1, `shortcut ${quick}: ${JSON.stringify(counts.shortcuts)} x list ${total}`);
+      }
+      for (const channel of ["instagram", "whatsapp"]) {
+        const total = (await http.get("/tickets", { params: { ...base, historical: "all", channel }, ...auth() })).data.count;
+        assert(counts.channels && counts.channels[channel] === total && total >= 2, `channel ${channel}: ${JSON.stringify(counts.channels)} x list ${total}`);
+      }
+      // without asking, the answer is the one of always; the chosen shortcut does not move the other chips
+      const plainCounts = (await http.get("/tickets/counts", { params: base, ...auth() })).data;
+      assert(!plainCounts.shortcuts && !plainCounts.channels, `unasked: ${JSON.stringify(plainCounts)}`);
+      const picked = (await http.get("/tickets/counts", { params: { ...base, quick: "erro" }, ...auth() })).data;
+      assert(picked.open === plainCounts.open, `chips moved with the shortcut: ${picked.open} x ${plainCounts.open}`);
+      // a consultant's numbers are of the consultant's own lists
+      const mk = await http.post("/users", { name: "Atalho Consultor", email: "atalho-cons@x.com", password: "senha123", role: "consultor" }, auth());
+      assert(mk.status === 200, `consultant ${mk.status}`);
+      const token = (await http.post("/auth/login", { email: "atalho-cons@x.com", password: "senha123" })).data.token;
+      const theirs = (await http.get("/tickets/counts", { params: { queueIds: "[]", atalhos: "everything" }, ...asUser(token) })).data;
+      for (const quick of ["ia", "erro", "agendadas"]) {
+        const total = (await http.get("/tickets", { params: { queueIds: "[]", showAll: "true", historical: "all", quick }, ...asUser(token) })).data.count;
+        assert(theirs.shortcuts[quick] === total && total <= counts.shortcuts[quick], `consultant ${quick}: ${theirs.shortcuts[quick]} x ${total}`);
+      }
+      sql(`DELETE FROM Schedules WHERE body LIKE 'atalho%'`);
+      sql(`UPDATE Tickets SET lastMessageId = NULL WHERE id IN (${mine.join(",")})`);
+      sql(`DELETE FROM Messages WHERE id LIKE 'atl-%'`);
+      sql(`DELETE FROM Tickets WHERE id IN (${mine.join(",")})`);
+    });
     await test("home dashboard: per day (days do not mix), groups, history and team members stay out, staff flag works", async () => {
       const mkContact = (name, num, group = false) => sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${num}', '', ${group}, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
       const mkTicket = (cid, group = false) => sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, createdAt, updatedAt) VALUES ('open', ${cid}, ${tgId}, 0, ${group}, 'sales', false, NOW(), NOW()) RETURNING id`).split("\n")[0];

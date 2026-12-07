@@ -63,3 +63,13 @@ export const orderTickets = (list, order) => {
   const waiting = (a, b) => (a.lastMessageFromMe ? 1 : 0) - (b.lastMessageFromMe ? 1 : 0);
   return [...list].sort((a, b) => pinned(a, b) || (order === "waiting" ? waiting(a, b) : 0) || when(a) - when(b) || a.id - b.id);
 };
+
+// os atalhos por situação (C2): sempre sobre "Todas"; só aparecem quando há alguém (ou quando o atalho está escolhido)
+export const QUICK_NAMES = { ia: "Com IA", erro: "Com erro", agendadas: "Agendadas" };
+export const quickChips = (totals, chosen) => Object.entries(QUICK_NAMES)
+  .map(([key, label]) => ({ key, label, count: Number((totals || {})[key]) || 0 }))
+  .filter((c) => c.count > 0 || c.key === chosen);
+// quantas conversas da lista em tela há em cada canal; só os canais com conversa (ou o escolhido)
+export const channelCounters = (totals, channels, chosen) => channels
+  .map((key) => ({ key, label: CHANNEL_NAMES[key], count: Number((totals || {})[key]) || 0 }))
+  .filter((c) => c.count > 0 || c.key === chosen);
