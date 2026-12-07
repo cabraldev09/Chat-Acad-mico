@@ -100,7 +100,7 @@ permissão de um caminho dentro de `painel/`:
 
 ## Painel do revendedor
 Configurações → **Clientes da revenda** (só o **dono da revenda**: um administrador da operação cujo e-mail está em `RESELLER_OWNER_EMAILS`,
-no `.env` do servidor, e-mails separados por vírgula (para gravar ou trocar sem abrir o terminal: workflow "Configurar o Chat no servidor", campo `reseller_owner_emails`, veja `docs/VPS-HOSTINGER.md`); vazio, ninguém entra. Outro administrador recebe 403 na lista e nos botões, porque cada
+no `.env` do servidor, e-mails separados por vírgula (para gravar ou trocar sem abrir o terminal: workflow "Configurar o Chat no servidor", marque `aplicar_dono_revenda`, que lê o secret `RESELLER_OWNER_EMAILS` do repositório; veja `docs/VPS-HOSTINGER.md`); vazio, ninguém entra. Outro administrador recebe 403 na lista e nos botões, porque cada
 botão vira um pedido que o servidor executa como root). A conta do dono **só é alterada por ele** (ou por outro e-mail da lista): outro
 administrador recebe 403 ao trocar a senha, o e-mail ou o papel dela, ou ao apagá-la, e nenhuma conta recebe um e-mail da lista se quem
 salva não for o dono (`ERR_RESELLER_OWNER_ACCOUNT`, Segurança S-R3). Ponha na lista o e-mail de uma conta que já existe. O painel:
