@@ -838,6 +838,58 @@ const postMeta = (id, payload, secret, badSig) => {
       await http.get("/oauth/instagram/callback", { params: { code: "CODE-OK", state: a }, maxRedirects: 0 });
       assert(Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE channel='instagram' AND config LIKE '%escola_mock%'`)) === 1, "duplicated connection");
     });
+    await test("the Instagram login follows the reach of the coordination: another polo gets 403 at the start and at the way back (the administrator and the own polo go on)", async () => {
+      const polo = code => Number(sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('${code}', 'Polo ${code}', true, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const poloA = polo("IGA"), poloB = polo("IGB");
+      const person = async (name, role) => {
+        const email = `${name}@x.com`;
+        const r = await http.post("/users", { name, email, password: "segredo123", profile: "user", role, ...(role === "coordenacao" ? { coordArea: "comercial" } : {}) }, auth());
+        assert(r.status === 200, `create ${name}: ${r.status} ${JSON.stringify(r.data)}`);
+        const login = await http.post("/auth/login", { email, password: "segredo123" });
+        assert(login.data.token, `login ${name}`);
+        return { id: r.data.id, token: login.data.token };
+      };
+      const coordA = await person("ig-coord-a", "coordenacao"), coordB = await person("ig-coord-b", "coordenacao"), consA = await person("ig-cons-a", "consultor");
+      const member = (p, u, f) => sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${p}, ${u}, '${f}', NOW(), NOW())`);
+      member(poloA, coordA.id, "coordenacao"); member(poloB, coordB.id, "coordenacao"); member(poloA, consA.id, "comercial");
+      const config = () => sql(`SELECT config FROM Whatsapps WHERE id=${igConnId}`);
+      const total = () => sql(`SELECT COUNT(*) FROM Whatsapps WHERE channel='instagram'`);
+      const authorize = (t, id) => http.get("/channels/instagram/authorize", { ...asUser(t), params: id ? { whatsappId: id } : {} });
+      const stateOf = r => { assert(r.status === 200, `authorize -> ${r.status} ${JSON.stringify(r.data)}`); return new URL(r.data.url).searchParams.get("state"); };
+      const back = state => http.get("/oauth/instagram/callback", { params: { code: "CODE-OK", state }, maxRedirects: 0 });
+      const refused = (r, what) => {
+        assert(r.status === 403, `${what} -> ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+        assert(!/escola_mock|Instagram @/.test(JSON.stringify(r.data) + String(r.headers.location || "")), `${what} told about the connection`);
+      };
+      try {
+        // a connection of the institution (no owner): the administration's alone
+        refused(await authorize(coordA.token, igConnId), "coordination on a connection with no owner");
+        // from here, a connection of a person of polo A
+        sql(`UPDATE Whatsapps SET ownerId=${consA.id} WHERE id=${igConnId}`);
+        const before = config(), count = total(), hooks = graph.hooks.length;
+        refused(await authorize(coordB.token, igConnId), "coordination of another polo at the start");
+        refused(await authorize(coordB.token, 999999), "coordination asking for a connection that does not exist");
+        // without naming the connection: the same account would be matched on the way back
+        refused(await back(stateOf(await authorize(coordB.token))), "coordination of another polo, same account on the way back");
+        // a link made while the person still reached the connection: the way back checks again
+        const link = stateOf(await authorize(coordA.token, igConnId));
+        sql(`DELETE FROM PoloMembers WHERE userId=${coordA.id}`);
+        refused(await back(link), "reach lost between the start and the way back");
+        member(poloA, coordA.id, "coordenacao");
+        assert(config() === before && total() === count, "a refused login changed or created a connection");
+        assert(graph.hooks.length === hooks, "a refused login subscribed the account");
+
+        const own = await back(stateOf(await authorize(coordA.token, igConnId)));
+        assert(own.status === 302 && /instagram=ok/.test(own.headers.location), `own polo -> ${own.status} ${own.headers.location}`);
+        assert(config() !== before, "own polo did not reconnect");
+        const admin = await back(stateOf(await authorize(token, igConnId)));
+        assert(admin.status === 302 && /instagram=ok/.test(admin.headers.location), `admin -> ${admin.status} ${admin.headers.location}`);
+        assert(total() === count, "reconnecting duplicated the connection");
+      } finally {
+        sql(`UPDATE Whatsapps SET ownerId=NULL WHERE id=${igConnId}`);
+        sql(`DELETE FROM PoloMembers WHERE userId IN (${coordA.id}, ${coordB.id}, ${consA.id})`);
+      }
+    });
     await test("app webhook: verification handshake uses the generated token", async () => {
       const vt = (await http.get("/channels/instagram/app", auth())).data.verifyToken;
       const ok = await http.get("/webhooks/meta", { params: { "hub.mode": "subscribe", "hub.verify_token": vt, "hub.challenge": "777" } });
