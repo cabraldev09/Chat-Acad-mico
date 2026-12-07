@@ -7,6 +7,7 @@ import LeadTask from "../models/LeadTask";
 import { ensureTask } from "../services/CrmServices/Tasks";
 import { getSetting } from "../helpers/AppSettings";
 import { logger } from "../utils/logger";
+import { isWonOrEnrolled } from "../services/CrmServices/WonOrEnrolled";
 
 let running = false;
 let proposalCursor = 0;
@@ -30,7 +31,8 @@ export const tickCommercialFollowUp = async (): Promise<void> => {
       const lead = await Lead.findByPk(leadId);
       if (!lead) continue;
       const contact = lead.contactId ? await Contact.findByPk(lead.contactId) : null;
-      const stopped = !!(lead.wonAt || lead.lostAt || contact?.optOut);
+      // a student or a won lead gets no sales follow-up (an imported student has the enrollment and no wonAt)
+      const stopped = !!(lead.wonAt || lead.lostAt || contact?.optOut) || (await isWonOrEnrolled(lead.id));
       const leadProposals = proposals.filter(p => p.leadId === leadId);
       const leadPayments = payments.filter(p => p.leadId === leadId);
       for (const proposal of leadProposals) {
@@ -62,7 +64,9 @@ export const tickCommercialFollowUp = async (): Promise<void> => {
     for (const task of tasks) {
       const lead = await Lead.findByPk(task.leadId);
       const contact = lead?.contactId ? await Contact.findByPk(lead.contactId) : null;
-      let stop = !lead || !!(lead.wonAt || lead.lostAt || contact?.optOut);
+      let stop: boolean = !lead || !!(lead.wonAt || lead.lostAt || contact?.optOut);
+      // what was already planned for the sale of a student closes too (only the sales tasks: the other automations keep theirs)
+      if (!stop && lead && /^(proposal|payment):/.test(task.automationKey)) stop = await isWonOrEnrolled(lead.id);
       if (task.automationKey.startsWith("payment:")) {
         const payment = await Payment.findByPk(Number(task.automationKey.split(":")[1]));
         stop = stop || !payment || payment.status !== "pending" || !!(lead?.lastInboundAt && new Date(lead.lastInboundAt) > new Date(payment.createdAt));
