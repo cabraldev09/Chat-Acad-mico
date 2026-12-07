@@ -67,6 +67,7 @@ import { safeLogout, unlinkDevice } from "../SafeLogout";
 import { applyPuppeteerCompat } from "../PuppeteerCompat";
 import { forwardUnavailable } from "../ForwardFallback";
 import { webVersionOptions } from "../WebVersion";
+import { reopenIfWanted, stillWanted } from "../reopen";
 
 // before any browser opens: whatsapp-web.js needs browser.isConnected(), which puppeteer 25 no longer has (see PuppeteerCompat)
 applyPuppeteerCompat();
@@ -824,7 +825,8 @@ const retryLater = async (whatsappId: number, reason: string): Promise<void> => 
   retrying.add(whatsappId);
   try {
     const row = await Whatsapp.findByPk(whatsappId);
-    if (!row) return;
+    // turned off by a person: no new try
+    if (!stillWanted(row)) return;
     await closeClient(whatsappId);
     const attempt = (reconnectAttempts.get(whatsappId) || 0) + 1;
     reconnectAttempts.set(whatsappId, attempt);
@@ -845,8 +847,7 @@ const retryLater = async (whatsappId: number, reason: string): Promise<void> => 
   }
   // a session opened meanwhile (the QR Code button, the person reconnecting) is not replaced by this retry
   if (clients.has(whatsappId)) return;
-  const fresh = await Whatsapp.findByPk(whatsappId);
-  if (fresh) init(fresh);
+  await reopenIfWanted(() => Whatsapp.findByPk(whatsappId), fresh => init(fresh));
 };
 
 // state of the sessions for the watchdog worker

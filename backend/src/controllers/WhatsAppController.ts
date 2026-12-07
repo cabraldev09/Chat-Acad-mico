@@ -27,6 +27,8 @@ const me = (req: Request) => Number(req.user.id);
 const present = (req: Request, w: Whatsapp) => {
   const json: any = w.toJSON();
   if (roleOf(req.user) !== "admin" && w.ownerId !== me(req)) delete json.qrcode;
+  // who turned it off (a name of the team) is for the management; everyone else sees only when
+  if (!isAdminReq(req)) delete json.disconnectedByName;
   return json;
 };
 
@@ -280,8 +282,8 @@ export const update = async (
     }
   }
 
-  // API based channels pick up new credentials by restarting
-  if (whatsapp.channel !== "whatsapp" && whatsappData.config !== undefined) {
+  // API based channels pick up new credentials by restarting. One turned off by a person stays off: only "Conectar" turns it on
+  if (whatsapp.channel !== "whatsapp" && whatsappData.config !== undefined && !whatsapp.disconnectedAt) {
     StartWhatsAppSession(whatsapp);
   }
 
