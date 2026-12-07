@@ -11,6 +11,7 @@ import EnrollmentForm from "../../models/EnrollmentForm";
 import Student from "../../models/Student";
 import Billet from "../../models/Billet";
 import BilletAccessLog from "../../models/BilletAccessLog";
+import BilletRefreshRequest from "../../models/BilletRefreshRequest";
 import AppError from "../../errors/AppError";
 import { logger } from "../../utils/logger";
 
@@ -131,6 +132,10 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
     // eslint-disable-next-line no-await-in-loop
     for (const id of leadIds) await addActivity(id, userId, "system", "Dados pessoais apagados a pedido do titular (LGPD).").catch(() => undefined);
   }
+  // ESP-024 4b: the reason typed in a request of a new 2nd copy of a slip of this person
+  const studentsOfSubject = leadIds.length ? await Student.findAll({ where: { leadId: { [Op.in]: leadIds } } as any, attributes: ["id"] }) : [];
+  const slipsOfSubject = studentsOfSubject.length ? (await Billet.findAll({ where: { studentId: { [Op.in]: studentsOfSubject.map(x => x.id) } } as any, attributes: ["id"] })).map(b => b.id) : [];
+  if (slipsOfSubject.length) await BilletRefreshRequest.update({ reason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: slipsOfSubject }, reason: { [Op.ne]: null } } as any });
   // the contact stays (the conversations point to it) without anything that tells who the person is, and never receives a message again
   contact.set({ name: ERASED_NAME, email: "", number: `apagado-${contact.id}`, lid: null, profilePicUrl: null, optOut: true, noReply: true } as any);
   await contact.save();

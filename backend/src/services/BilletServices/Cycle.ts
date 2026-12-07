@@ -129,6 +129,7 @@ export const importPdfs = async (cycle: BilletCycle, files: ImportFile[], userId
       // G-02: a slip whose PDF was erased by the retention never gets a file again (it would stay on the disk with no end)
       if (placed.outcome === "purged") { out.refused.push({ file: label, reason: "o PDF deste boleto já foi apagado pelo prazo de guarda" }); continue; }
       if (placed.outcome === "repeated") { out.refused.push({ file: label, reason: "repetido: o mesmo PDF já está no boleto deste aluno" }); continue; }
+      if (placed.outcome === "has_state") { out.refused.push({ file: label, reason: "o boleto deste aluno tem baixa, pago informado, está em análise ou foi cancelado: confira antes de trocar o PDF" }); continue; }
       row = placed.billet;
       oldFile = placed.oldFilePath;
     } else {
@@ -250,6 +251,8 @@ export const attachChargePdf = async (billet: Billet, file: ImportFile, userId: 
   if (!billet.supersededById && billet.studentId && billet.filePath && !billet.purgedAt) {
     const placed = await placePdf({ cycle: cycle!, studentId: billet.studentId, kind: "cobranca", fields: { ...fields, pdfRgm: billet.pdfRgm, chargedBy: billet.chargedBy, chargedAt: billet.chargedAt, pdfAmountCents: (fields as any).pdfAmountCents ?? billet.pdfAmountCents, pdfDueDate: (fields as any).pdfDueDate ?? billet.pdfDueDate }, hash, userId, reopen: false });
     if (placed.outcome === "repeated") throw new AppError("ERR_BILLET_REPEATED", 409);
+    if (placed.outcome === "has_state") throw new AppError("ERR_BILLET_COPY_HAS_STATE", 409);
+    if (placed.outcome === "blocked_pdf") throw new AppError("ERR_BILLET_FILE", 400, { detail: reason || "PDF bloqueado" });
     row = placed.billet;
     if (placed.outcome === "replaced") removePdf(billet.filePath);
   } else {
@@ -311,6 +314,7 @@ export const attachStudentPdf = async (cycle: BilletCycle, student: Student, fil
     if (existing?.purgedAt) logger.info(`billet ${existing.id}: reaberto por novo PDF (usuário ${userId})`);
     const placed = await placePdf({ cycle, studentId, kind: "mensal", fields, hash, userId, reopen: true });
     if (placed.outcome === "repeated") throw new AppError("ERR_BILLET_REPEATED", 409);
+    if (placed.outcome === "has_state") throw new AppError("ERR_BILLET_COPY_HAS_STATE", 409);
     row = placed.billet;
     oldFile = placed.oldFilePath;
   } else {

@@ -12,6 +12,7 @@ import BilletSend from "../../models/BilletSend";
 import { logger } from "../../utils/logger";
 import { reasonOf } from "./Pay";
 import { recordEvent } from "./Status";
+import { blockReason } from "./StatusRules";
 
 // ESP-024 PR 4b (D.2, B.9, F4): THE 2ND COPY. A new PDF for a student whose slip the owner already approved (or that already went out) does not
 // overwrite it: it makes a NEW slip that replaces the old one (old.supersededById = new.id, new.replacesBilletId = old.id), and only the new one
@@ -30,7 +31,7 @@ export const isFixed = async (billetId: number, transaction?: any): Promise<bool
   return (await BilletSend.count({ where: { billetId } as any, transaction })) > 0;
 };
 
-export type PlaceOutcome = "created" | "replaced" | "superseded" | "repeated" | "purged";
+export type PlaceOutcome = "created" | "replaced" | "superseded" | "repeated" | "purged" | "has_state" | "blocked_pdf";
 export interface PlaceInput {
   cycle: BilletCycle;
   studentId: number;
@@ -49,22 +50,32 @@ const reopenFields = (b: Billet, userId: number): Record<string, unknown> => (b.
 const placeOnce = (input: PlaceInput): Promise<PlaceResult> => sequelize.transaction(async transaction => {
   const { cycle, studentId, kind, fields, hash, userId } = input;
   await sequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", { replacements: { key: `billet:${studentId}:${kind}` }, transaction });
-  const current = await Billet.findOne({ where: { cycleId: cycle.id, studentId, kind, supersededById: null } as any, order: [["id", "DESC"]], transaction, lock: transaction.LOCK.UPDATE });
+  // the current slip of the student and kind with the SAME due date, in ANY cycle (the unique index is for every cycle: the 2nd copy of a closed
+  // month arrives through the open cycle); otherwise the current slip of this cycle
+  const due = fields.pdfDueDate ? String(fields.pdfDueDate).slice(0, 10) : null;
+  const sameDue = due ? await Billet.findOne({ where: { studentId, kind, pdfDueDate: due, supersededById: null, canceledAt: null } as any, order: [["id", "DESC"]], transaction, lock: transaction.LOCK.UPDATE }) : null;
+  const current = sameDue || await Billet.findOne({ where: { cycleId: cycle.id, studentId, kind, supersededById: null } as any, order: [["id", "DESC"]], transaction, lock: transaction.LOCK.UPDATE });
   if (!current) {
     const billet = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind, createdBy: userId, ...fields } as any, { transaction });
     return { billet, outcome: "created", oldFilePath: null };
   }
   if (current.purgedAt && !input.reopen) return { billet: current, outcome: "purged", oldFilePath: null };
   if (!current.purgedAt && current.filePath && current.fileSha256 === hash) return { billet: current, outcome: "repeated", oldFilePath: null };
+  // a slip with a payment, "pago informado", "em análise" or canceled does not take another PDF: a new slip would be born "nao_verificado" and
+  // could be charged again (Auditor 429-2, Segurança P-1). The administrator looks at it first.
+  if (current.filePath && blockReason(current, new Date())) return { billet: current, outcome: "has_state", oldFilePath: null };
   // no PDF yet (a "sem boleto" mark, a charge waiting for its PDF), a reopening, or a draft nobody approved: the same slip takes the new PDF
   if (!current.filePath || current.purgedAt || !(await isFixed(current.id, transaction))) {
     const oldFilePath = current.filePath || null;
     await current.update({ ...fields, ...reopenFields(current, userId) } as any, { transaction });
     return { billet: current, outcome: "replaced", oldFilePath };
   }
-  // the 2nd copy. The old slip leaves the current ones first (a self reference for a moment: the unique index sees one current slip only)
+  // a blocked PDF (another student's RGM, a twin) never replaces a slip already approved or sent (Auditor 429-4)
+  if (fields.checkStatus === "bloqueado") return { billet: current, outcome: "blocked_pdf", oldFilePath: null };
+  // the 2nd copy, in the cycle of the slip it replaces. The old slip leaves the current ones first (a self reference for a moment: the unique
+  // indexes see one current slip only)
   await current.update({ supersededById: current.id } as any, { transaction });
-  const billet = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind, createdBy: userId, replacesBilletId: current.id, ...fields } as any, { transaction });
+  const billet = await Billet.create({ cycleId: current.cycleId, poloId: current.poloId, studentId, kind, createdBy: userId, replacesBilletId: current.id, ...fields } as any, { transaction });
   await current.update({ supersededById: billet.id } as any, { transaction });
   await recordEvent(current.id, "supersededById", null, billet.id, userId, "manual", "2ª via importada", new Date(), transaction);
   // the batches that did not start follow the new slip, and their approval is worth nothing now (the content changed)
