@@ -107,6 +107,59 @@ describe("abrir uma conversa", () => {
     expect(order.findIndex((t) => t.includes("texto 11"))).toBeLessThan(order.findIndex((t) => t.includes("texto 21")));
   });
 
+  it("rolar para uma página antiga antes dos 300 ms não cancela a marcação: continuando na conversa, marca uma vez", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    serve({ 1: { messages: [msg(21), msg(22)], hasMore: true }, 2: { messages: [msg(11), msg(12)], hasMore: true } });
+    render(ui(9));
+    await settle();
+    act(() => { vi.advanceTimersByTime(100); });
+    // before the 300 ms the person scrolls to the top: the older page comes (the page number changes)
+    fireEvent.scroll(document.getElementById("messagesList"), { target: { scrollTop: 0 } });
+    await settle();
+    expect(screen.getByText("texto 11")).toBeTruthy();
+    expect(calls().filter((c) => !c.silent && c.pageNumber === 1)).toEqual([]);
+    act(() => { vi.advanceTimersByTime(199); });
+    await settle();
+    expect(calls().filter((c) => !c.silent && c.pageNumber === 1)).toEqual([]);
+    act(() => { vi.advanceTimersByTime(1); });
+    await settle();
+    // 300 ms after opening, still on the conversation: marked, once
+    expect(calls().filter((c) => !c.silent && c.pageNumber === 1)).toEqual([{ url: "/messages/9", pageNumber: 1 }]);
+    act(() => { vi.advanceTimersByTime(5000); });
+    await settle();
+    expect(calls().filter((c) => !c.silent && c.pageNumber === 1).length).toBe(1);
+    // nothing was doubled or lost by the read that marks
+    expect(screen.getAllByText("texto 22")).toHaveLength(1);
+    expect(screen.getByText("texto 11")).toBeTruthy();
+  });
+
+  it("rolar para uma página antiga e sair antes dos 300 ms: não marca", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    serve({ 1: { messages: [msg(21), msg(22)], hasMore: true }, 2: { messages: [msg(11)], hasMore: false } });
+    const view = render(ui(9));
+    await settle();
+    act(() => { vi.advanceTimersByTime(100); });
+    fireEvent.scroll(document.getElementById("messagesList"), { target: { scrollTop: 0 } });
+    await settle();
+    view.unmount();
+    act(() => { vi.advanceTimersByTime(2000); });
+    await settle();
+    expect(calls().filter((c) => !c.silent && c.pageNumber === 1)).toEqual([]);
+  });
+
+  it("se a primeira leitura (que não marca) falhar, a que marca desenha a página", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    api.get.mockImplementation((url, opts) => (opts.params.silent ? Promise.reject(new Error("falhou")) : Promise.resolve({ data: { messages: [msg(1)], hasMore: false, count: 1 } })));
+    render(ui(9));
+    await settle();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("texto 1")).toBeNull();
+    act(() => { vi.advanceTimersByTime(300); });
+    await settle();
+    expect(screen.getByText("texto 1")).toBeTruthy();
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
   it("trocar de conversa estando numa página antiga não pede essa página da conversa nova", async () => {
     serve({ 1: { messages: [msg(21), msg(22)], hasMore: true }, 2: { messages: [msg(11)], hasMore: true } });
     const view = render(ui(9));

@@ -677,19 +677,30 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
       pageLoading.current = false;
       toastError(err);
     };
-    let markTimer = null;
     if (pageNumber === 1) {
       pageOwner.current = ticketId;
       api.get(url, { params: { pageNumber, silent: 1 } }).then(({ data }) => apply(data)).catch(failed);
-      markTimer = setTimeout(() => {
-        // still on this conversation after 300 ms: the same read as always, now with the mark as read
-        api.get(url, { params: { pageNumber } }).then(({ data }) => apply(data)).catch(failed);
-      }, 300);
     } else if (pageOwner.current === ticketId) {
       api.get(url, { params: { pageNumber } }).then(({ data }) => apply(data)).catch(failed);
     }
-    return () => { alive = false; clearTimeout(markTimer); };
+    return () => { alive = false; };
   }, [pageNumber, ticketId, scrollToBottom]);
+
+  // Marking the conversation as read: only after the person stays 300 ms on it (a click passing through a list of conversations does not mark
+  // each one), by the same read as always (the server marks only the first page, and only when the read is not "silent"). It depends on the
+  // CONVERSATION only, never on the page: scrolling up to an older page before the 300 ms must not cancel it.
+  useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      api.get("/messages/" + ticketId, { params: { pageNumber: 1 } }).then(({ data }) => {
+        if (!alive || currentTicketId.current !== ticketId) return;
+        dispatch({ type: "LOAD_MESSAGES", payload: data.messages });
+        // the first (silent) read failed and left the screen empty: this one draws the page
+        if (messagesListRef.current.length === 0) { setHasMore(data.hasMore); setLoading(false); pageLoading.current = false; }
+      }).catch(() => { /* the person was already told by the first read; the next round of the live read tries again */ });
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [ticketId]);
 
   useEffect(() => {
     const socket = openSocket(`chat:${ticketId}`);
