@@ -25,6 +25,32 @@ export const cloudErrorNote = (meta: { code?: number; message?: string } = {}, h
   return `A Meta recusou a consulta do número: ${msg || `HTTP ${http || "?"}`}`;
 };
 
+// what the screen says when the Meta (or the network) did not answer while the number was connecting, typically right after a restart
+const NO_ANSWER = "A Meta não respondeu agora. O sistema tenta de novo sozinho; se preferir, clique em Tentar novamente.";
+// the waits of those new tries (growing); after the last one the check of every 10 minutes carries on
+export const CLOUD_RETRY_MS = [15000, 30000, 60000, 120000, 300000];
+const retrying = new Map<number, NodeJS.Timeout>();
+const retrySoon = (id: number, attempt = 0): void => {
+  if (attempt >= CLOUD_RETRY_MS.length || retrying.has(id)) return;
+  const timer = setTimeout(async () => {
+    retrying.delete(id);
+    try {
+      const row = await Whatsapp.findByPk(id);
+      // deleted, or someone (or the check of every 10 minutes) already sorted it out
+      if (!row || row.status === "CONNECTED" || row.statusNote !== NO_ANSWER) return;
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      await checkCloudConnection(row);
+      // still no answer (the note did not change): wait longer and ask again
+      if (row.statusNote === NO_ANSWER) retrySoon(id, attempt + 1);
+    } catch (err) {
+      logger.warn(`New try of the official number ${id} failed: ${err}`);
+      retrySoon(id, attempt + 1);
+    }
+  }, CLOUD_RETRY_MS[attempt]);
+  timer.unref?.();
+  retrying.set(id, timer);
+};
+
 // The official numbers (Cloud API) do not "disconnect" like a QR code: the token expires, a permission is removed or the number is
 // blocked, and nothing tells the system until a message fails. Every few minutes each number is read on the Meta and the connection shows
 // what is wrong (status and note) and the quality of the number. A network failure or an error of the Meta itself changes nothing.
@@ -50,9 +76,10 @@ export const checkCloudConnection = async (whatsapp: Whatsapp, starting = false)
       if (!http || http >= 500) {
         // connecting now and the Meta did not answer: the connection is not up, and the screen says why ("Tentar novamente" asks again)
         status = "DISCONNECTED";
-        note = "A Meta não respondeu agora. Clique em Tentar novamente em alguns minutos.";
+        note = NO_ANSWER;
         await whatsapp.update({ status, statusNote: note, qrcode: "" } as any);
         getIO().emit("whatsappSession", { action: "update", session: whatsapp });
+        retrySoon(whatsapp.id);
         return status;
       }
       const meta = err?.response?.data?.error || {};

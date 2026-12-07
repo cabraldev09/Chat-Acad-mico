@@ -37,7 +37,8 @@
   - no `PUT`, o dono só muda os grupos (`groupsMode` e `allowedGroups`).
 
 ## Número QR que não volta (reaberturas e processos do navegador)
-- O vigia (`workers/WhatsappWatchdog.ts`) reabre sozinho um número QR caído com o login salvo, a cada 30 min no máximo.
+- O vigia (`workers/WhatsappWatchdog.ts`) reabre sozinho um número QR caído com o login salvo, com esperas crescentes: 2, 10 e 30 min; depois de 3 tentativas sem sucesso, uma a cada 6 h e um aviso aos administradores.
+- Número oficial que não obtém resposta da Meta ao conectar (em geral logo depois de um reinício) tenta de novo sozinho em 15 s, 30 s, 1, 2 e 5 min (`workers/CloudHealth.ts`); a conferência de 10 em 10 min continua depois disso.
   Depois de 3 reaberturas sem sucesso, avisa os administradores e passa a tentar só uma vez a cada 6 horas. Para voltar na hora,
   clique em QR CODE e leia o código no celular.
 - Ao fechar o navegador de um número (ou antes de abrir de novo), os processos do Chromium daquele número que ficaram abertos são

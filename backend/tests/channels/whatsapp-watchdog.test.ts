@@ -56,4 +56,19 @@ describe("o watchdog não reabre para sempre um número que não volta", () => {
     expect(started).toEqual([]);
     vi.useRealTimers();
   });
+
+  it("um número que caiu com o login salvo é reaberto com esperas crescentes: 2, 10 e 30 minutos", async () => {
+    const t0 = Date.now() + 48 * 3600000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t0);
+    rows.push({ id: 21, name: "Caiu", channel: "whatsapp", status: "DISCONNECTED", statusSince: new Date(t0 - 3 * 60000), update: async () => undefined });
+    const at = async (min: number) => { vi.setSystemTime(t0 + min * 60000); await runWhatsappWatchdogOnce(); return started.length; };
+    expect(await at(0)).toBe(1);          // 3 minutos caído: 1ª tentativa
+    expect(await at(6)).toBe(1);
+    expect(await at(11)).toBe(2);         // 10 minutos depois: 2ª
+    expect(await at(33)).toBe(2);
+    expect(await at(42)).toBe(3);         // 30 minutos depois: 3ª
+    expect(await at(42 + 60)).toBe(3);    // daí em diante, a cada 6 horas
+    vi.useRealTimers();
+  });
 });
