@@ -8,6 +8,7 @@ import { uploadCapacity } from "../middleware/uploadCapacity";
 import { billetApprover, billetReader, billetTutor, billetsArea } from "../services/BilletServices/Access";
 import { MAX_FILES_PER_IMPORT } from "../services/BilletServices/Parse";
 import * as Billets from "../controllers/BilletController";
+import { accessLogger } from "../services/BilletServices/Status";
 import * as Windows from "../controllers/BilletWindowController";
 import * as WithoutPdf from "../controllers/BilletWithoutPdfController";
 
@@ -50,7 +51,9 @@ r.put("/billets/cycles/:month/:poloId/students/:studentId/no-billet", isAuth, bi
 r.post("/billets/cycles/:month/:poloId/students/:studentId/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.studentPdf);
 r.put("/billets/students/:studentId/active", isAuth, billetsArea, isSystemAdmin, Billets.adjustStudent);
 r.put("/billets/students/:studentId/opt-in", isAuth, billetsArea, isSystemAdmin, Billets.optIn);
-r.get("/billets/items/:id/pdf", isAuth, billetsArea, billetReader, Billets.pdf);
+r.get("/billets/items/:id/pdf", isAuth, accessLogger("items/pdf"), billetsArea, billetReader, Billets.pdf);
+// S-3: who opened (or was refused) the PDF of the slips: only the administrator reads; no route edits or erases a line
+r.get("/billets/access-log", isAuth, billetsArea, isSystemAdmin, Billets.accessLog);
 r.put("/billets/items/:id/confirm", isAuth, billetsArea, isSystemAdmin, Billets.confirm);
 r.post("/billets/items/:id/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.chargePdf);
 r.delete("/billets/items/:id", isAuth, billetsArea, isSystemAdmin, Billets.remove);

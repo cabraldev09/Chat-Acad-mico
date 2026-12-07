@@ -214,7 +214,7 @@ Segurança do PDF (C-01, C-04, R-01 a R-03):
   - o texto é o de uma submissão feita pelo CRM com o texto aprovado.
 - O envio desses modelos só passa com a chave "Envio dos modelos dos boletos" ligada e só para os nomes salvos, mesmo com os outros
   modelos travados (`outbound_allow_templates`).
-- O nome do PDF no envio é `boleto-<mes>-<ano>.pdf`, sem nome, RGM ou CPF.
+- O nome do PDF no envio é `boleto-<mes>.pdf` (por exemplo `boleto-2027-03.pdf`), sem nome, RGM ou CPF (`QrQueue.ts`).
 
 ## Pendente: conferência de pagamento no SIAA
 Ainda não existe. Hoje o sistema não sabe se o aluno pagou o boleto (não há campo de pago nos boletos do mês) e não acessa o SIAA: só lê a planilha e os PDFs que o administrador sobe. O dono vai construir isso com o OpenBot.
@@ -295,3 +295,18 @@ servidor, cada um com a situação (`sem PDF`, `PDF para conferir`, `marcado sem
   repasse nem comissão: nenhum campo, tabela ou rota. O teste `billets-guards.test.ts` e o `billets-e2e.js` conferem o código, as migrações e o banco.
 - **Consultor:** 403 em toda rota de boleto (`/billets/*`, `/billet-settings*`, inclusive `/billets/mine`, que é do tutor) e no PDF da conversa.
   Toda rota da área tem um guarda de papel depois do login (o teste lê o roteador e falha se uma rota ficar só com o login).
+
+
+
+## Estado do boleto, pagamento e registro de acesso ao PDF (ESP-024, PR 1a)
+
+**Regra de ouro:** `pago` só existe com baixa registrada (hoje só a baixa manual do administrador, que chega no PR seguinte). "Vencido" **não é "não pagou"**: é o calendário.
+
+- **Campos novos em `Billets`** (migração aditiva `20270312000001`; os boletos de antes ficam todos `nao_verificado`): `payStatus` (`nao_verificado` | `pago_informado` | `pago`), `paidAt`, `paidSource`, `paidBy`, `paidNote`, `paidInformedUntil`, `canceledAt/By/Reason`, `holdAt/By/Reason` ("em análise"), `supersededById`, `replacesBilletId` (usados nos PRs seguintes).
+- **Tabelas novas:** `BilletEvents` (uma linha por mudança de campo de estado: campo, de, para, quem ou origem, motivo, quando), `BilletPayments` (uma linha por boleto: `billetId` único, data, fonte, `undone*`) e `BilletAccessLog` (quem abriu o PDF).
+- **Situação mostrada na tela** (`situation`, derivada no servidor; `services/BilletServices/StatusRules.ts`), por precedência: `cancelado` > `pago` > `pago_informado` (vale 14 dias) > `em_analise` > `vencido_sem_confirmacao` > `enviado` > `registrado` > `aguardando`.
+  - `vencido_sem_confirmacao`: boleto conferido cujo **vencimento efetivo** (a data do PDF; sábado, domingo e feriado passam para o próximo dia útil; feriados na chave `billets_holidays`, vazia por padrão) é anterior a hoje no fuso da empresa e que não tem baixa. Rótulo: "Vencido (sem confirmação de pagamento)". Nunca grava nem vira "pago".
+  - `pago_informado` vencido o prazo volta a `nao_verificado` (a tela já mostra assim, sem esperar rotina).
+- **`GET /billets/cycles/:mes/:polo`:** cada aluno ganha `course`, `situation` e `billet` (estado do boleto mensal, com `send`: o último envio); `counts.payment` traz as contagens do polo. **`GET /billets/months/:mes/summary`:** cada polo ganha `payment` (as mesmas chaves). Contrato com exemplos: `Shared/tecnologia/contrato_boletos_estados.md`.
+- **`GET /billets/mine` (tutor):** não muda (C-07): sem valor, vencimento, PDF, telefone **nem situação de pagamento**. O tutor só verá a situação de pagamento no detalhe do PR 8, que a Segurança revisa.
+- **Registro de acesso (S-3):** toda abertura de PDF (`GET /billets/items/:id/pdf` e `GET /messages/:id/billet-pdf`) grava uma linha em `BilletAccessLog` (boleto, usuário, papel, rota, hora); uma recusa grava `denied`. Um PDF que não pôde ser registrado não é servido. **Só o administrador lê** (`GET /billets/access-log`); nenhuma rota edita ou apaga linha. Só ids: sem nome, RGM, CPF ou valor. Retenção de **12 meses** (a rodada de retenção apaga as mais antigas). O relatório do titular (ESP-012) inclui as linhas dos boletos do aluno (`acessosAosBoletos`); como o registro só tem ids, o apagamento do titular não deixa dado pessoal nele.
