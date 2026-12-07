@@ -1704,6 +1704,31 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId IN (SELECT id FROM Contacts WHERE number='tg_5551')`) === "1", "duplicate lead");
       assert(!leadOf("tg_-900"), "group became a lead");
     });
+    await test("a student or a won lead from the history who writes never goes back to an open column (a plain old lead still comes back to the funnel)", async () => {
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      const lost = Number(sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`));
+      // how the import of students leaves them: won column, enrolled, in the history
+      const make = (n, stage, enrolled) => {
+        const contact = sql(`INSERT INTO Contacts (name, number, isGroup, createdAt, updatedAt) VALUES ('Aluno Importado ${n}', '551190002000${n}', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const lead = sql(`INSERT INTO Leads (name, phone, source, stageId, contactId, enrolledAt, wonAt, isHistorical, createdAt, updatedAt) VALUES ('Aluno Importado ${n}', '551190002000${n}', 'Tutoria (importação)', ${stage}, ${contact}, ${enrolled ? "NOW() - INTERVAL '90 days'" : "NULL"}, NULL, true, NOW() - INTERVAL '90 days', NOW()) RETURNING id`).split("\n")[0];
+        return { contact, lead };
+      };
+      const student = make(1, won, true), enrolledElsewhere = make(2, lost, true), wonOnly = make(3, won, false), old = make(4, lost, false);
+      const snapshot = x => sql(`SELECT CONCAT(stageId, '|', CASE WHEN isHistorical THEN 1 ELSE 0 END, '|', createdAt::text, '|', COALESCE(ownerId::text, '-')) FROM Leads WHERE id=${x.lead}`);
+      const before = [student, enrolledElsewhere, wonOnly].map(snapshot);
+      execFileSync("node", ["-e", `require("./dist/database"); require("./dist/libs/socket").initIO(require("http").createServer()); const { hookInbound } = require("./dist/services/CrmServices/LeadCore"); (async () => { for (const c of [${[student, enrolledElsewhere, wonOnly, old].map(x => x.contact).join(",")}]) await hookInbound(c, "whatsapp"); await new Promise(r => setTimeout(r, 1500)); })().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 40000 });
+      [student, enrolledElsewhere, wonOnly].forEach((x, i) => {
+        assert(snapshot(x) === before[i], `writing changed the student ${x.lead}: ${before[i]} -> ${snapshot(x)}`);
+        assert(sql(`SELECT lastInboundAt IS NOT NULL FROM Leads WHERE id=${x.lead}`) === "1", "the message of the student was not noted");
+      });
+      assert(sql(`SELECT CONCAT(s.type, '|', CASE WHEN l.isHistorical THEN 1 ELSE 0 END) FROM Leads l JOIN LeadStages s ON s.id=l.stageId WHERE l.id=${old.lead}`) === "open|0", "an old lead no longer comes back to the funnel");
+      // the people of this test leave: the numbers of the tests that follow count only their own
+      for (const x of [student, enrolledElsewhere, wonOnly, old]) {
+        sql(`DELETE FROM LeadActivities WHERE leadId=${x.lead}`);
+        sql(`DELETE FROM Leads WHERE id=${x.lead}`);
+        sql(`DELETE FROM Contacts WHERE id=${x.contact}`);
+      }
+    });
     await test("first human reply stamps first contact and advances the stage", async () => {
       const id = leadOf("tg_5551");
       assert(sql(`SELECT firstContactAt IS NOT NULL FROM Leads WHERE id=${id}`) === "1", "firstContactAt");

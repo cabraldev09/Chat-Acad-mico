@@ -532,7 +532,10 @@ export const hookInbound = async (contactId: number, channel?: string, sentPdf =
       const { findAffiliateByPhone } = await import("../AffiliateServices/AffiliateLane");
       if (contactRow?.number && (await findAffiliateByPhone(contactRow.number))) return;
     }
-    if (lead.isHistorical) {
+    // a student (or a won lead) kept in the history, as the import of students creates them, stays exactly as they are: writing never
+    // takes them back to an open column, nor makes them a new lead of the period
+    const staysAsStudent = lead.isHistorical && (!!lead.enrolledAt || (await LeadStage.findByPk(lead.stageId, { attributes: ["id", "type"] }))?.type === "won");
+    if (lead.isHistorical && !staysAsStudent) {
       // someone from the history wrote again: from now on this is a real lead, counted from this moment
       const first = (await openStages(lead.pipelineId))[0];
       await lead.update({
@@ -546,7 +549,7 @@ export const hookInbound = async (contactId: number, channel?: string, sentPdf =
       await addActivity(lead.id, null, "reopened", "Voltou a escrever: lead reativado a partir do histórico.");
       // the person had written before: an old client of the portfolio, not a new lead of the period
       await stampArrival(lead, { again: true }).catch(() => undefined);
-    } else if (!lead.firstMessageAt) {
+    } else if (!lead.isHistorical && !lead.firstMessageAt) {
       await stampArrival(lead).catch(() => undefined);
     }
     await lead.update({ lastInboundAt: new Date(), lastContactAt: new Date() });
