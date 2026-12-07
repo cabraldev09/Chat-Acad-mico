@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useReducer, useContext } from "react";
+import React, { useState, useEffect, useReducer, useContext, useRef } from "react";
 import openSocket from "../../services/socket-io";
 import { setTyping } from "../../utils/typingStore";
 
@@ -10,6 +10,7 @@ import TicketListItem from "../TicketListItem";
 import TicketsListSkeleton from "../TicketsListSkeleton";
 
 import useTickets from "../../hooks/useTickets";
+import { orderTickets } from "../TicketsManager/inboxFilters";
 import { i18n } from "../../translate/i18n";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
@@ -201,14 +202,14 @@ const keepList = (key, list) => {
 };
 
 	const TicketsList = (props) => {
-		const { status, searchParam, showAll, selectedQueueIds, updateCount, style, withUnreadMessages, groups, communities, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila } =
+		const { status, searchParam, showAll, selectedQueueIds, updateCount, style, withUnreadMessages, groups, communities, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila, extra } =
 			props;
 	const classes = useStyles();
 	const [pageNumber, setPageNumber] = useState(1);
 	// bumped when the live connection came back after a gap: the list is read again from the start
 	const [reloadKey, setReloadKey] = useState(0);
 	const { user } = useContext(AuthContext);
-	const listKey = searchParam ? null : JSON.stringify([user && user.id, status, showAll, selectedQueueIds, withUnreadMessages, groups, communities, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila]);
+	const listKey = searchParam ? null : JSON.stringify([user && user.id, status, showAll, selectedQueueIds, withUnreadMessages, groups, communities, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila, extra]);
 	const [ticketsList, dispatch] = useReducer(reducer, null, () => (listKey && lastLists.get(listKey)) ? [...lastLists.get(listKey)] : []);
 	// the links to Conexões only for whoever can open it (the management, or the owner of a QR Code number)
 	const { whatsApps } = useContext(WhatsAppsContext);
@@ -218,7 +219,14 @@ const keepList = (key, list) => {
 		const saved = listKey && lastLists.get(listKey);
 		dispatch(saved ? { type: "REPLACE", payload: saved } : { type: "RESET" });
 		setPageNumber(1);
-	}, [status, searchParam, dispatch, showAll, selectedQueueIds, withUnreadMessages, groups, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila]);
+	}, [status, searchParam, dispatch, showAll, selectedQueueIds, withUnreadMessages, groups, archived, historical, everything, tagId, allQueues, attendantId, connectionId, fila, extra]);
+
+	// With the filters of the new inbox only the server knows who belongs to the list: a live event never ADDS a conversation by itself; it
+	// updates the ones already shown and asks for the first page again (quietly, a burst of events makes one request).
+	const live = useRef({});
+	live.current = { filtered: !!extra, list: ticketsList, page: pageNumber };
+	const askAgain = useRef(null);
+	useEffect(() => () => clearTimeout(askAgain.current), []);
 
 	const { tickets, hasMore, loading, error, retry } = useTickets({
 		pageNumber,
@@ -238,6 +246,7 @@ const keepList = (key, list) => {
 		// the common queue: the conversations nobody attends yet of the people nobody assumed (any number, any sector)
 		fila: fila ? "true" : undefined,
 		reloadKey,
+		extra,
 	});
 
 	useEffect(() => {
@@ -276,6 +285,17 @@ const keepList = (key, list) => {
 		const notBelongsToUserQueues = ticket =>
 			!fila && !allQueues && ticket.queueId && selectedQueueIds.indexOf(ticket.queueId) === -1;
 
+		const reread = () => {
+			clearTimeout(askAgain.current);
+			askAgain.current = setTimeout(() => { if (live.current.page === 1) setReloadKey(k => k + 1); }, 1500);
+		};
+		// false: with filters, a conversation that is not on the screen is not added here (the server is asked instead)
+		const mayShow = ticketId => {
+			if (!live.current.filtered) return true;
+			reread();
+			return live.current.list.some(t => t.id === ticketId);
+		};
+
 		socket.on("connect", () => {
 			if (status) {
 				socket.emit("joinTickets", status);
@@ -301,7 +321,7 @@ const keepList = (key, list) => {
                 dispatch({ type: withUnreadMessages === "true" ? "DELETE_TICKET" : "RESET_UNREAD", payload: data.ticketId });
 			}
 
-			if (data.action === "update" && shouldUpdateTicket(data.ticket)) {
+			if (data.action === "update" && shouldUpdateTicket(data.ticket) && mayShow(data.ticket.id)) {
 				dispatch({
 					type: "UPDATE_TICKET",
 					payload: data.ticket,
@@ -333,7 +353,7 @@ const keepList = (key, list) => {
 		});
 
 		socket.on("appMessage", data => {
-			if (data.action === "create" && shouldUpdateTicket(data.ticket)) {
+			if (data.action === "create" && shouldUpdateTicket(data.ticket) && mayShow(data.ticket.id)) {
 				dispatch({
 					type: "UPDATE_TICKET_UNREAD_MESSAGES",
 					payload: data.ticket,
@@ -353,7 +373,7 @@ const keepList = (key, list) => {
 		return () => {
 			socket.disconnect();
 		};
-	}, [status, searchParam, showAll, user, selectedQueueIds, groups, communities, archived, fila]);
+	}, [status, searchParam, showAll, user, selectedQueueIds, groups, communities, archived, fila, extra]);
 
 	useEffect(() => {
 		// the connection came back: the list reads what it missed, quietly (the rows stay on screen) and at most
@@ -438,7 +458,7 @@ const keepList = (key, list) => {
 						</div>
 					) : (
 						<>
-							{ticketsList.map(ticket => (
+							{orderTickets(ticketsList, extra && extra.order).map(ticket => (
 								<TicketListItem ticket={ticket} key={ticket.id} />
 							))}
 						</>

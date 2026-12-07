@@ -16,6 +16,7 @@ import { connectionScopeOf, ticketScopeWhere } from "../../helpers/ConnectionSco
 import { remember } from "../../helpers/TtlCache";
 import { ticketPoloSql, ticketPolosOf } from "../../helpers/TicketPoloScope";
 import { isQueueMode, queueTicketSql } from "../../helpers/LeadQueue";
+import { ListFilters, filterConditions, orderOf } from "../../helpers/TicketListFilters";
 
 // who sees which numbers and sectors changes rarely: the lists of one person read it from memory for a few seconds
 // (each new message makes every open screen count its chips again)
@@ -46,6 +47,8 @@ interface Request {
   // "true": the common queue's own list (consultants and the administration; helpers/LeadQueue): the conversations nobody attends yet of the
   // people who are in the queue, whichever sector or number they came to
   fila?: string;
+  // the extra filters and order of the new inbox (helpers/TicketListFilters): they only narrow what the person already sees
+  filters?: ListFilters;
 }
 
 interface Response {
@@ -73,7 +76,8 @@ const ListTicketsService = async ({
   communities,
   attendantId,
   connectionId,
-  fila
+  fila,
+  filters = {}
 }: Request): Promise<Response> => {
   let whereCondition: Filterable["where"] =
     historical === "true"
@@ -132,6 +136,7 @@ const ListTicketsService = async ({
         literal(`NOT EXISTS (SELECT 1 FROM "Contacts" kc WHERE kc."id" = "Ticket"."contactId" AND kc."kind" = 'channel')`)
       ]
     };
+    queueWhere[Op.and].push(...filterConditions(filters));
     if (countOnly) return { tickets: [], count: await Ticket.count({ where: queueWhere }), hasMore: false };
     const qLimit = 40;
     const qOffset = qLimit * (+pageNumber - 1);
@@ -141,8 +146,8 @@ const ListTicketsService = async ({
       distinct: true,
       limit: qLimit,
       offset: qOffset,
-      // the oldest first: who waited longest is answered first
-      order: [["createdAt", "ASC"], ["id", "ASC"]]
+      // the oldest first: who waited longest is answered first (or the order asked for)
+      order: [...(orderOf(filters) || [["createdAt", "ASC"]]), ["id", "ASC"]] as any
     });
     return { tickets: qTickets, count: qCount, hasMore: qCount > qOffset + qTickets.length };
   }
@@ -311,6 +316,10 @@ const ListTicketsService = async ({
         : { [Op.or]: [{ [Op.and]: [whereCondition || {}, { isHistorical: false }] }, historyView] };
   }
 
+  // the extra filters of the inbox come last, over the live list AND the history: they can only narrow
+  const extra = filterConditions(filters);
+  if (extra.length) finalWhere = { [Op.and]: [finalWhere, ...extra] };
+
   if (countOnly) {
     // a counter only joins what it filters on (the contact for a search, the tags for a tag): the other joins are only for showing
     // rows, and with them every chip of the screen cost a five-table COUNT DISTINCT on each new message
@@ -327,7 +336,7 @@ const ListTicketsService = async ({
     offset,
     attributes: { include: [[pinnedSql, "pinned"]] },
     // the order of the phone: the chat time WhatsApp gives (or our last message, when it is newer or the channel has none); the id settles a tie so pages never repeat a chat
-    order: [[pinnedSql, "DESC"], [literal('GREATEST(COALESCE("Ticket"."waChatTimestamp", to_timestamp(0)), COALESCE("Ticket"."lastMessageAt", "Ticket"."updatedAt"))'), "DESC"], ["id", "DESC"]]
+    order: orderOf(filters) ? [[pinnedSql, "DESC"], ...(orderOf(filters) as any[]), ["id", "ASC"]] : [[pinnedSql, "DESC"], [literal('GREATEST(COALESCE("Ticket"."waChatTimestamp", to_timestamp(0)), COALESCE("Ticket"."lastMessageAt", "Ticket"."updatedAt"))'), "DESC"], ["id", "DESC"]]
   });
 
   const hasMore = count > offset + tickets.length;

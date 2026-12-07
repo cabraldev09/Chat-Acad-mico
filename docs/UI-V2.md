@@ -73,6 +73,14 @@ Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desli
 - Testes: `src/__tests__/connections-v2.test.js` (passos medidos, estados, permissões, sem segredo no console), `connections-wrapper.test.js`, `backend/tests/channels/verify-credentials.test.ts`, `verify-limits.test.ts`.
 
 
+## Caixa de atendimento: filtros (T04, C1, chave `ui_v2_caixa`)
+Só a **lista**; a conversa aberta é a de sempre (decisão do dono). Roteiro: `Shared/analise/especificacoes/telas/T04-atendimento.md` e `PARIDADE_atendimento.md`.
+Somados aos filtros que já existem (fila, atendente, conexão, etiqueta), o painel ganha:
+- **Canal** (os que a empresa tem), **Janela de 24 h** (aberta ou fechada; só existe no WhatsApp oficial, Instagram e Messenger: a conversa de um número por QR Code não entra em nenhuma das duas), **Última mensagem** (hoje, 7 dias, 30 dias ou um período) e **Ordem** (mais recentes, mais antigas, esperando há mais tempo). Cada um aparece como etiqueta embaixo da busca e se remove; "Limpar" tira todos.
+- **No servidor** (`backend/src/helpers/TicketListFilters.ts`): `GET /tickets` e `GET /tickets/counts` aceitam `channel`, `window24` (`open`/`closed`), `lastFrom`, `lastTo` (AAAA-MM-DD, no fuso da empresa) e `order` (`oldest`/`waiting`). Os filtros são condições **a mais** por cima do que a pessoa já vê: só estreitam a lista, nunca alcançam conversa de fora do escopo. Valor fora das listas é ignorado. A janela usa a mesma regra do envio (última mensagem da pessoa, no mesmo número, há menos de 24 h). As contagens das abas seguem os mesmos filtros.
+- **Ao vivo:** com filtro ligado, uma mensagem nova não acrescenta sozinha uma conversa à lista (a tela não sabe se ela passa no filtro): atualiza as que já estão e pergunta de novo ao servidor, uma vez por rajada.
+- Chave desligada: painel e pedidos iguais aos de sempre.
+
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
 - Espaço em grade de 8 px (`--sp-1` 4, `--sp-2` 8, `--sp-3` 16, `--sp-4` 24, `--sp-5` 32); alvo de toque `--touch-min` 44 px; altura de campo e botão `--ctl-h` 40 px.

@@ -5081,6 +5081,60 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!(await found("xy")).includes(Number(t)), "two letters must not search message bodies");
       assert((await found("xyzzycode")).length === new Set(await found("xyzzycode")).size, "duplicated rows in search");
     });
+    await test("inbox filters (ui_v2_caixa): channel, 24 h window, last message date and order only narrow the list, and the chips agree", async () => {
+      const wa = (name, channel) => sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('${name}', 'CONNECTED', '${channel}', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const ig = wa("Filtro Instagram", "instagram");
+      const qr = wa("Filtro QR", "whatsapp");
+      const contact = (name, num) => sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${num}', '', false, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      // the last message of each conversation, with its age in hours; fromMe says who wrote it
+      const ticket = (name, num, whatsapp, hours, fromMe) => {
+        const cid = contact(name, num);
+        const id = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessageAt, lastMessageFromMe, createdAt, updatedAt) VALUES ('open', ${cid}, ${whatsapp}, 0, false, 'sales', false, NOW() - INTERVAL '${hours} hours', ${fromMe}, NOW() - INTERVAL '${hours} hours', NOW() - INTERVAL '${hours} hours') RETURNING id`).split("\n")[0];
+        sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('flt-${id}', ${id}, 'filtro ${name}', ${fromMe}, true, 'chat', 0, NOW() - INTERVAL '${hours} hours', NOW() - INTERVAL '${hours} hours')`);
+        return String(id);
+      };
+      const igOpen = ticket("Zeta Filtro Aberta", "flt_ig_1", ig, 2, false);
+      const igClosed = ticket("Zeta Filtro Fechada", "flt_ig_2", ig, 72, false);
+      const igOurs = ticket("Zeta Filtro Nossa", "flt_ig_3", ig, 100, true);
+      const qrOld = ticket("Zeta Filtro QR", "flt_qr_1", qr, 240, false);
+      const mine = [igOpen, igClosed, igOurs, qrOld];
+      const list = async extra => {
+        const r = await http.get("/tickets", { params: { showAll: "true", allQueues: "true", queueIds: "[]", searchParam: "zeta filtro", ...extra }, ...auth() });
+        assert(r.status === 200, `list ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.tickets.map(t => String(t.id)).filter(id => mine.includes(id));
+      };
+      const same = (got, want, what) => assert(JSON.stringify([...got].sort()) === JSON.stringify([...want].sort()), `${what}: ${got} instead of ${want}`);
+      same(await list({}), mine, "without filters");
+      same(await list({ channel: "instagram" }), [igOpen, igClosed, igOurs], "channel instagram");
+      same(await list({ channel: "whatsapp" }), [qrOld], "channel whatsapp");
+      // the window exists only on the official number, Instagram and Messenger: the QR conversation is in neither list
+      same(await list({ window24: "open" }), [igOpen], "window open (the last message of the person under 24 h)");
+      same(await list({ window24: "closed" }), [igClosed, igOurs], "window closed (no message of the person in 24 h)");
+      const day = h => new Date(Date.now() - h * 3600000).toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+      same(await list({ lastFrom: day(30) }), [igOpen], "from yesterday on");
+      same(await list({ lastTo: day(48) }), [igClosed, igOurs, qrOld], "up to two days ago");
+      // order: oldest first, and "waiting" puts the person's last messages first (the oldest first), ours last
+      assert(JSON.stringify(await list({ order: "oldest" })) === JSON.stringify([qrOld, igOurs, igClosed, igOpen]), `oldest: ${await list({ order: "oldest" })}`);
+      assert(JSON.stringify(await list({ order: "waiting" })) === JSON.stringify([qrOld, igClosed, igOpen, igOurs]), `waiting: ${await list({ order: "waiting" })}`);
+      // a value that is not one of the lists is ignored (never an error, never more than the list without it)
+      same(await list({ channel: "x'; DROP TABLE x; --", window24: "talvez", lastFrom: "ontem", order: "por nome" }), mine, "invalid values");
+      // the chips follow the same filters
+      const counts = await http.get("/tickets/counts", { params: { allQueues: "true", showAll: "true", queueIds: "[]", channel: "instagram" }, ...auth() });
+      const open = await http.get("/tickets", { params: { status: "open", showAll: "true", allQueues: "true", queueIds: "[]", groups: "exclude", channel: "instagram" }, ...auth() });
+      assert(counts.status === 200 && counts.data.open === open.data.count, `chip ${counts.data.open} x list ${open.data.count}`);
+      // a filter never widens what a person sees: a consultant gets a subset of their own list
+      const mk = await http.post("/users", { name: "Filtro Consultor", email: "filtro-cons@x.com", password: "senha123", role: "consultor" }, auth());
+      assert(mk.status === 200, `consultant ${mk.status}`);
+      const token = (await http.post("/auth/login", { email: "filtro-cons@x.com", password: "senha123" })).data.token;
+      const seen = async extra => (await http.get("/tickets", { params: { showAll: "true", queueIds: "[]", searchParam: "zeta filtro", ...extra }, ...asUser(token) })).data.tickets.map(t => String(t.id));
+      const all = await seen({});
+      for (const extra of [{ channel: "instagram" }, { window24: "closed" }, { order: "waiting" }, { lastTo: day(48) }]) {
+        const got = await seen(extra);
+        assert(got.every(id => all.includes(id)), `a filter showed more to a consultant: ${JSON.stringify(extra)} ${got} not in ${all}`);
+      }
+      sql(`DELETE FROM Messages WHERE id LIKE 'flt-%'`);
+      sql(`DELETE FROM Tickets WHERE id IN (${mine.join(",")})`);
+    });
     await test("home dashboard: per day (days do not mix), groups, history and team members stay out, staff flag works", async () => {
       const mkContact = (name, num, group = false) => sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${num}', '', ${group}, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
       const mkTicket = (cid, group = false) => sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, createdAt, updatedAt) VALUES ('open', ${cid}, ${tgId}, 0, ${group}, 'sales', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
