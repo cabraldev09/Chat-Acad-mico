@@ -6,6 +6,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
+import { AreaHint } from "./AreaHint";
 
 // ESP-024 part E: the windows of collection in the SIAA and the alert of the second factor. The administrator creates the window (agreed with the
 // owner) and turns the alerts on; the approver and the administrator see who created it and every alert sent. The CRM approves nothing: the
@@ -50,7 +51,7 @@ const Detail = ({ id, onClose }) => {
   );
 };
 
-const CollectWindows = ({ admin = false, polos = [], focusId = null }) => {
+const CollectWindows = ({ admin = false, polos = [], focusId = null, clean = false }) => {
   const classes = useStyles();
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -73,10 +74,10 @@ const CollectWindows = ({ admin = false, polos = [], focusId = null }) => {
   return (
     <Paper variant="outlined" className={classes.card} data-testid="collect-windows">
       <div className={classes.h}>Janelas de coleta no SIAA e aviso do 2º fator</div>
-      <div className={classes.hint}>
+      <AreaHint clean={clean} area="Janelas do SIAA" line="O CRM não aprova o acesso ao SIAA." className={classes.hint}>
         Perto do começo da janela, ou quando o agente avisa que a sessão caiu, os aprovadores recebem um aviso no sino e por e-mail pedindo para aprovar o acesso ao SIAA no autenticador do celular.
         O CRM não aprova nada por ninguém e nunca pede nem mostra o código. No máximo {s.max} avisos por janela, das 7h às 21h.
-      </div>
+      </AreaHint>
       {admin && (
         <div className={classes.row}>
           <FormControlLabel control={<Switch color="primary" checked={!!s.enabled} disabled={busy} onChange={(e) => { const on = e.target.checked; act(() => api.put("/billets/windows/settings", { enabled: on }), on ? "Avisos ligados." : "Avisos desligados."); }} />} label={s.enabled ? "Avisos ligados" : "Avisos desligados"} />

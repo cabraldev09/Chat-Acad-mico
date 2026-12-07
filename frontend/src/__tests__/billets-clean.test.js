@@ -32,8 +32,8 @@ const routes = (me, view = SAMPLE_VIEW) => (url) => {
   if (/\/summary$/.test(url)) return Promise.resolve({ data: SUMMARY });
   return Promise.resolve({ data: {} });
 };
-const mount = (uiV2 = { boletos: true }) => render(
-  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}>
+const mount = (uiV2 = { boletos: true }, user = { id: 1, profile: "admin", queues: [] }) => render(
+  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user }}>
     <CompanyContext.Provider value={{ company: { uiV2 }, loaded: true, reload: () => Promise.resolve() }}><MemoryRouter initialEntries={["/boletos"]}><Billets /></MemoryRouter></CompanyContext.Provider>
   </AuthContext.Provider></ThemeProvider>
 );
@@ -99,7 +99,7 @@ describe("chave ligada", () => {
     api.get.mockImplementation(routes(ADMIN));
     mount();
     await openPolo("Polo Exemplo Sem Codigo com um nome bem comprido");
-    expect(screen.getByTestId("polo-reason").textContent).toBe("Falta o código SIAA deste polo");
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
     expect(screen.getByTestId("board-summary").textContent).toMatch(/1 de 4 pagos/);
     expect(names().length).toBe(5);
   });
@@ -184,19 +184,12 @@ describe("chave ligada", () => {
     }
   });
 
-  it("todas as funções de sempre continuam nas abas", async () => {
-    api.get.mockImplementation(routes(ADMIN));
-    mount();
-    await openPolo();
-    for (const tab of ["Alunos", "Importar", "Conferir PDFs", "Lotes", "Pendências", "Polos e números"]) expect(screen.getByRole("tab", { name: new RegExp(tab) }), tab).toBeTruthy();
-  });
-
   it("coordenação: sem baixa nem importação; a ajuda explica que vencido não quer dizer que não pagou", async () => {
     api.get.mockImplementation(routes(COORD));
     mount();
     await openPolo();
     expect(screen.queryByRole("button", { name: /^Dar baixa/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Importar/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ajuda sobre os boletos" }));
     expect(screen.getByText(/Não quer dizer que o aluno não pagou/)).toBeTruthy();
   });
@@ -347,7 +340,8 @@ describe("aba Lotes", () => {
     });
     mount();
     await openPolo();
-    fireEvent.click(screen.getByRole("tab", { name: "Lotes" }));
+    fireEvent.click(screen.getByRole("button", { name: me.admin ? "Preparar envio" : "Envio do mês" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Passos do envio" })).getByRole("button", { name: /Lotes/ }));
     const line = screen.getByRole("button", { name: "Lote 7" }).parentElement.textContent;
     fireEvent.click(screen.getByRole("button", { name: "Lote 7" }));
     const dialog = await screen.findByRole("dialog");
@@ -370,5 +364,205 @@ describe("aba Lotes", () => {
     const { line, dialog } = await open(ADMIN);
     expect(line).toMatch(/R\$\s199,00/);
     for (const part of ["Total", "Valor", "Vencimento", "Como a mensagem fica", "(10/02/2027)"]) expect(dialog.textContent, part).toContain(part);
+  });
+});
+
+describe("PR 3: Preparar envio, pendências e Ajustes", () => {
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const PENDING = [{ studentId: 2, reason: "sem contato (WhatsApp e e-mail)" }, { studentId: 2, reason: "sem opt-in e sem e-mail" }, { studentId: 5, reason: "sem boleto" }];
+  const VIEW = { ...SAMPLE_VIEW, pending: PENDING, counts: { ...SAMPLE_VIEW.counts, semBoleto: 1 }, batches: [{ id: 7, kind: "mensal", status: "rascunho", students: 1, totalCents: 19900 }, { id: 8, kind: "mensal", status: "aguardando", students: 1, totalCents: 19900 }] };
+  const WITHOUT = { count: 1, withoutRgm: 0, students: [{ id: 5, rgm: "100005", name: "Aluno Exemplo Cinco", state: "sem_pdf" }] };
+  const serve = (me, view = VIEW) => api.get.mockImplementation((url) => {
+    if (url.endsWith("/without-pdf")) return Promise.resolve({ data: WITHOUT });
+    if (url === "/billets/windows") return Promise.resolve({ data: { windows: [] } });
+    if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
+    if (/^\/billets\/months\/.*\/polos$/.test(url)) return Promise.resolve({ data: { month: "2027-02", polos: [] } });
+    return routes(me, view)(url);
+  });
+  const steps = () => within(screen.getByRole("navigation", { name: "Passos do envio" })).getAllByRole("listitem").map((i) => i.textContent);
+  const menu = () => { fireEvent.click(screen.getByRole("button", { name: "Ajustes" })); return screen.getAllByRole("menuitem").map((i) => i.textContent); };
+
+  it("não há mais abas; Preparar envio traz os três passos com o que falta e volta aos alunos", async () => {
+    serve(ADMIN);
+    mount();
+    await openPolo();
+    expect(screen.queryByRole("tab")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Preparar envio" }));
+    expect(steps()).toEqual(["1. Importar1 ativo(s) sem boleto", "2. Conferir PDFsnada a conferir", "3. Lotes1 em rascunho, 1 aguardando aprovação"]);
+    expect(screen.getByRole("button", { name: "Relação do SIAA" })).toBeTruthy();
+    expect(screen.queryByTestId("students-panel")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Situação" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Conferir PDFs/ }));
+    expect(screen.getByText("Nenhum PDF para conferir.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Lotes/ }));
+    expect(screen.getByRole("button", { name: "Lote 7" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar aos alunos" }));
+    expect(screen.getByTestId("students-panel")).toBeTruthy();
+  });
+
+  it("cada perfil vê só os passos e os ajustes que já via nas abas", async () => {
+    for (const [me, expected, items] of [[COORD, ["1. Conferir PDFs", "2. Lotes"], ["Janelas do SIAA"]], [DESK, ["1. Lotes"], ["Janelas do SIAA"]]]) {
+      serve(me);
+      mount();
+      await openPolo();
+      expect(menu()).toEqual(items);
+      cleanup();
+      mount();
+      await openPolo();
+      fireEvent.click(screen.getByRole("button", { name: "Envio do mês" }));
+      expect(steps().map((t, i) => t.startsWith(expected[i]))).toEqual(expected.map(() => true));
+      cleanup();
+    }
+  });
+
+  it("pendências: o aviso filtra a lista, mostra o motivo de cada aluno e os RGMs sem PDF; o CSV segue a lista", async () => {
+    serve(ADMIN);
+    mount();
+    await openPolo();
+    expect(screen.getByTestId("polo-pending").textContent).toContain("3 pendência(s) em 2 aluno(s).");
+    fireEvent.click(screen.getByRole("button", { name: "Ver pendências" }));
+    expect(names().sort()).toEqual(["Aluno Exemplo Cinco", "Aluno Exemplo Dois"]);
+    expect(row("Aluno Exemplo Dois").textContent).toContain("Pendência: sem contato (WhatsApp e e-mail); sem opt-in e sem e-mail");
+    await waitFor(() => expect(screen.getByTestId("sem-pdf").textContent).toContain("RGMs ativos sem PDF (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "Mostrar todos os alunos" }));
+    expect(names().length).toBe(5);
+    expect(screen.queryByTestId("sem-pdf")).toBeNull();
+  });
+
+  it("sem pendências, os RGMs sem PDF continuam alcançáveis", async () => {
+    serve(ADMIN, SAMPLE_VIEW);
+    mount();
+    await openPolo();
+    fireEvent.click(screen.getByRole("button", { name: "RGMs sem PDF" }));
+    expect(screen.getByText("Nenhuma pendência.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("sem-pdf")).toBeTruthy());
+  });
+
+  it("Ajustes abre Polos e números e as Janelas, também a partir de Todos os polos", async () => {
+    serve(ADMIN);
+    mount();
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
+    expect(menu()).toEqual(["Polos e números", "Janelas do SIAA"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByTestId("collect-windows")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Voltar aos polos" }));
+    expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy();
+  });
+
+  it("chave desligada: as abas de sempre", async () => {
+    serve(ADMIN);
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Janelas do SIAA" })).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ajustes" })).toBeNull();
+  });
+});
+
+describe("PR 4: estados vazios com ação e os textos no ?", () => {
+  const EMPTY = { ...SAMPLE_VIEW, cycle: null, students: [], billets: [], pending: [], batches: [] };
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const serve = (me, view = EMPTY) => api.get.mockImplementation((url) => {
+    if (url === "/billets/windows") return Promise.resolve({ data: { windows: [], settings: { max: 3 } } });
+    if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
+    if (/^\/billets\/months\/.*\/polos$/.test(url)) return Promise.resolve({ data: { month: "2027-02", term: "2027/1", polos: [] } });
+    return routes(me, view)(url);
+  });
+  const open = async (name) => {
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(screen.getByText("Nada importado para este mês.")).toBeTruthy());
+  };
+  const NO_CODE = "Polo Exemplo Sem Codigo com um nome bem comprido";
+
+  it("polo sem código SIAA mostra o motivo na tela principal, mesmo sem nada importado, com o caminho para quem pode", async () => {
+    serve(ADMIN);
+    mount();
+    await open(NO_CODE);
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
+    expect(screen.getByRole("button", { name: "Preencher o código" })).toBeTruthy();
+    cleanup();
+    serve(COORD);
+    mount(undefined, { id: 2, profile: "user", queues: [] });
+    await open(NO_CODE);
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
+    expect(screen.queryByRole("button", { name: "Preencher o código" })).toBeNull();
+  });
+
+  it("polo fora do envio leva o administrador a Polos e números", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Norte");
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Este polo está fora do envio deste mês");
+    fireEvent.click(within(screen.getByTestId("polo-reason")).getByRole("button", { name: "Polos e números" }));
+    expect(screen.getByRole("navigation", { name: "Ajustes dos boletos" })).toBeTruthy();
+  });
+
+  it("nada importado: o administrador tem Importar; os demais pedem à administração", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Centro");
+    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
+    expect(screen.getByRole("navigation", { name: "Passos do envio" })).toBeTruthy();
+    for (const me of [COORD, DESK]) {
+      cleanup();
+      serve(me);
+      mount();
+      await open("Polo Exemplo Centro");
+      expect(screen.getByText("Peça à administração para importar os boletos deste polo.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Importar" })).toBeNull();
+    }
+  });
+
+  it("os parágrafos vão para o ?; na tela fica a linha que evita erro", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Centro");
+    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajuda: Relações do SIAA" })).toBeTruthy());
+    expect(screen.getByText("O arquivo e o CPF não vão ao servidor.")).toBeTruthy();
+    expect(screen.getByText("Polo não marcado não recebe nada.")).toBeTruthy();
+    expect(screen.queryByText(/O sistema lê o RGM, o valor e o vencimento/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ajuda: Importar" }));
+    expect(within(screen.getByRole("dialog", { name: "Ajuda: Importar" })).getByText(/O sistema lê o RGM, o valor e o vencimento/)).toBeTruthy();
+    cleanup();
+    serve(ADMIN);
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajustes" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByText("O CRM não aprova o acesso ao SIAA.")).toBeTruthy());
+    expect(screen.queryByText(/Perto do começo da janela/)).toBeNull();
+  });
+
+  it("chave desligada: os parágrafos de sempre, sem ? por área", async () => {
+    serve(ADMIN);
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Janelas do SIAA" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByText(/Perto do começo da janela/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Ajuda:/ })).toBeNull();
+  });
+});
+
+describe("histórico do painel depois da baixa", () => {
+  it("com o painel aberto, dar a baixa relê o histórico", async () => {
+    const paid = { ...SAMPLE_VIEW, students: SAMPLE_VIEW.students.map((st) => (st.id === 2 ? { ...st, billet: { ...st.billet, situation: "pago", payStatus: "pago", paidAt: "2027-02-12", paidSource: "manual" } } : st)) };
+    let done = false;
+    api.get.mockImplementation((url) => {
+      if (/\/events$/.test(url)) return Promise.resolve({ data: { events: done ? [{ at: "2027-02-12T14:00:00Z", field: "payStatus", to: "pago", reason: "comprovante novo" }] : [] } });
+      return routes(ADMIN, done ? paid : SAMPLE_VIEW)(url);
+    });
+    api.post.mockImplementation(() => { done = true; return Promise.resolve({ data: {} }); });
+    mount();
+    await openPolo();
+    fireEvent.click(within(row("Aluno Exemplo Dois")).getByRole("button", { name: "Mais opções de Aluno Exemplo Dois" }));
+    const panel = screen.getByRole("dialog", { name: "Boleto de Aluno Exemplo Dois" });
+    await waitFor(() => expect(panel.textContent).toContain("Nenhuma mudança registrada neste boleto."));
+    fireEvent.click(within(panel).getByRole("button", { name: "Dar baixa" }));
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "comprovante novo" } });
+    const ask = screen.getByLabelText(/Motivo/).closest("[role=dialog]");
+    fireEvent.click(within(ask).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(panel.textContent).toContain("comprovante novo"));
   });
 });
