@@ -3,7 +3,8 @@ import { Request, Response } from "express";
 import AppError from "../errors/AppError";
 import { contractedModules } from "../helpers/Plan";
 import { readUiFlags } from "../helpers/UiFlags";
-import { planUsage } from "../services/PlanServices/Usage";
+import { planBars, planUsage } from "../services/PlanServices/Usage";
+import { roleOf } from "../helpers/Roles";
 import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
 // GET /company/public: the brand and the contacts (no login: the login page and the public pages read it)
@@ -18,6 +19,17 @@ export const showPublic = async (_req: Request, res: Response): Promise<Response
 
 // GET /company/plan (administrator): the plan of this installation and what is in use (read only; the reseller changes it in the .env)
 export const plan = async (_req: Request, res: Response): Promise<Response> => res.json(await planUsage());
+
+// GET /company/plan-usage (administration and coordination): the bars of "Planos e uso". The coordination sees only the use (no money) and
+// only while the new screen is on for the company; the administrator may also preview it with the switch off
+export const planBarsOf = async (req: Request, res: Response): Promise<Response> => {
+  const admin = roleOf(req.user as any) === "admin";
+  if (!admin) {
+    const flags = await readUiFlags();
+    if (!(flags.config || flags.all)) throw new AppError("ERR_NOT_FOUND", 404);
+  }
+  return res.json(await planBars(admin));
+};
 
 // GET /company (administrator): everything the screen edits
 export const show = async (_req: Request, res: Response): Promise<Response> => res.json({ ...(await readCompany()), mecRules: mecRulesOn() });

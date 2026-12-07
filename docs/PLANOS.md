@@ -94,6 +94,14 @@ módulo voltar ao plano.
 - `frontend/src/utils/planModules.js`: esconde do menu as telas de módulos fora do plano.
 - Testes: `backend/tests/channels/plan-limits.test.ts` e os casos de plano em `backend/scripts/company-e2e.js`.
 
+## Limites de cada plano (`INSTALL_PLAN` = `captacao`, `polo` ou `rede`)
+
+Os números ficam **num lugar só**: `backend/src/helpers/InstallPlan.ts`, com os valores da tabela do site (provisórios até o dono
+confirmar): usuários, polos, números por QR Code, números oficiais e respostas de IA por mês (resposta do agente ou sugestão do copiloto).
+Quem fornece o sistema troca um número **sem versão nova** com `PLAN_LIMITS` no `.env` da instalação (JSON), por exemplo
+`PLAN_LIMITS={"polo":{"users":8}}`. As variáveis `MAX_*` acima continuam valendo por cima. `null` = sem limite; `0` = o plano não inclui.
+Sem `INSTALL_PLAN` a instalação é `completo`, sem limite (a do dono).
+
 ## Padrão das áreas pelo plano da instalação (`INSTALL_PLAN`)
 
 Duas coisas diferentes, que convivem:

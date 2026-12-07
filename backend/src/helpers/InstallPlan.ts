@@ -15,11 +15,17 @@ export const MODULES: InstallModule[] = [
 
 // Os planos (ESP-022, em escrita: planos vendidos, sem áreas avulsas). Cada plano diz:
 // - modules: quais módulos vêm ligados ("all" = todos os do catálogo, inclusive os que entrarem depois);
-// - limits: os limites de uso, chave → número (null ou ausente = sem limite). SÓ O FORMATO: nada conta nem bloqueia ainda.
-// Os níveis da revenda entram aqui quando o dono os definir (exemplo em docs/PLANOS.md).
-export interface InstallPlanDef { label: string; modules: "all" | string[]; limits?: Record<string, number | null> }
+// - limits: os limites de uso (null ou ausente = sem limite; 0 = o plano não inclui). Chaves: users, polos, qr, official (números oficiais
+//   da Meta) e aiCredits (respostas de IA por mês). OS NÚMEROS DOS PLANOS FICAM AQUI E SÓ AQUI: são os da tabela do site (provisórios até o
+//   dono confirmar). Quem fornece o sistema troca sem versão nova com PLAN_LIMITS no .env (JSON, ex.: {"polo":{"users":8}}); as variáveis
+//   MAX_* de uma instalação (helpers/Plan) valem por cima.
+// A instalação sem INSTALL_PLAN continua "completo", sem limite (é a do dono: docs/PLANOS.md).
+export interface InstallPlanDef { label: string; modules: "all" | string[]; limits?: Record<string, number | null>; provisional?: boolean }
 export const PLANS: Record<string, InstallPlanDef> = {
-  completo: { label: "Completo", modules: "all", limits: {} }
+  completo: { label: "Completo", modules: "all", limits: {} },
+  captacao: { label: "Captação", modules: ["boletos"], limits: { users: 3, polos: 1, qr: 1, official: 0, aiCredits: 1500 }, provisional: true },
+  polo: { label: "Polo", modules: ["boletos"], limits: { users: 6, polos: 3, qr: 1, official: 1, aiCredits: 5000 }, provisional: true },
+  rede: { label: "Rede", modules: "all", limits: { users: 12, polos: 10, qr: 2, official: 2, aiCredits: 15000 }, provisional: true }
 };
 export const DEFAULT_PLAN = "completo";
 
@@ -35,6 +41,21 @@ const trialEndOf = (raw: string | undefined): string | null => {
 const cleanLimits = (limits: Record<string, number | null> | undefined): Record<string, number | null> =>
   Object.fromEntries(Object.entries(limits || {}).map(([k, v]) => [k, typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null]));
 
+let warnedLimits = "";
+// PLAN_LIMITS: the numbers of a plan changed by the reseller without a new version; a broken JSON changes nothing (and says so)
+const overriddenLimits = (id: string): Record<string, number | null> => {
+  const raw = String(process.env.PLAN_LIMITS || "").trim();
+  if (!raw) return {};
+  try {
+    const all = JSON.parse(raw);
+    return all && typeof all[id] === "object" && all[id] ? all[id] : {};
+  } catch (e) {
+    if (warnedLimits !== raw) logger.warn("PLAN_LIMITS não é um JSON válido: valem os limites do plano");
+    warnedLimits = raw;
+    return {};
+  }
+};
+
 let warned = "";
 // the plan of this installation; a name that is not in PLANS (a typo) turns no module on by default, and says so (never "everything")
 export const currentPlan = (raw: string | undefined = process.env.INSTALL_PLAN, trialRaw: string | undefined = process.env.INSTALL_TRIAL_ENDS): CurrentPlan => {
@@ -48,7 +69,7 @@ export const currentPlan = (raw: string | undefined = process.env.INSTALL_PLAN, 
     return { id, label: id, known: false, modules: [], limits: {}, status, trialEndsAt };
   }
   const ids = MODULES.map(m => m.id);
-  return { id, label: def.label, known: true, modules: def.modules === "all" ? ids : def.modules.filter(m => ids.includes(m)), limits: cleanLimits(def.limits), status, trialEndsAt };
+  return { id, label: def.label, known: true, modules: def.modules === "all" ? ids : def.modules.filter(m => ids.includes(m)), limits: cleanLimits({ ...def.limits, ...overriddenLimits(id) }), status, trialEndsAt };
 };
 
 export const moduleOfSetting = (setting: string): InstallModule | undefined => MODULES.find(m => m.setting === setting);

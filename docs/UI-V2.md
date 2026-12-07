@@ -72,6 +72,9 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - Celular: a lista é a primeira tela; a página abre inteira com Voltar.
 - Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
 
+## Planos e uso (T12, chave `ui_v2_config`)
+Com a chave, a página **Plano e uso** das Configurações mostra uma barra para usuários, polos, números por QR Code, números oficiais e respostas de IA no mês, com o aviso de perto do limite (80%) e limite atingido. A administração vê também o gasto de IA em dólar e as áreas do plano; a **coordenação** passa a abrir a página e vê só o uso (o servidor, `GET /company/plan-usage`, nem manda valores para ela, e responde 404 com a chave desligada). Os limites e como trocá-los: `docs/PLANOS.md`.
+
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
 - Espaço em grade de 8 px (`--sp-1` 4, `--sp-2` 8, `--sp-3` 16, `--sp-4` 24, `--sp-5` 32); alvo de toque `--touch-min` 44 px; altura de campo e botão `--ctl-h` 40 px.
