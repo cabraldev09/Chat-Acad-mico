@@ -438,6 +438,7 @@ const AgentStudio = () => {
                     <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Descrição (só a equipe vê)" value={p.description || ""} onChange={(e) => setPersona("description", e.target.value)} inputProps={{ maxLength: 300 }} placeholder="Ex.: atende os leads de graduação EAD do Instagram e do site." />
                     {intro && <p className={classes.hint}>Primeira mensagem de cada conversa: “{intro}”</p>}
                   </div>
+                  {uiV2Agentes && v.active && !v.queueId && !(v.whatsappIds || []).length && <p className={classes.hint} role="note">{i18n.t("agentes.onAllHint")}</p>}
                   {opt({ title: "Agente ligado", text: !v.active ? "Desligado: as conversas ficam com a equipe." : watching ? "Acompanha as conversas das conexões e filas escolhidas em Configurações, sem responder." : "Responde as pessoas nas conexões e filas escolhidas em Configurações.", checked: !!v.active, onChange: (on) => set("active", on) })}
                   {opt({
                     icon: watching ? Eye : MessageSquare, title: "Como o agente trabalha", text: (MODES.find(([key]) => key === (watching ? "acompanha" : "responde")) || [])[2], open: true,
