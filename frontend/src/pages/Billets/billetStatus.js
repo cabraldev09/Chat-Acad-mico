@@ -77,6 +77,14 @@ export const paymentState = (billet) => {
   return STATE.semConfirmacao;
 };
 
+// A API de pagamento (PRs 1a e 1b do backend) pode ainda não estar no servidor: sem `situation` em NENHUM boleto, a tela não mostra situação,
+// filtro, baixa nem contagem de pagamento (nada seria verdade) e diz que a situação chega na próxima atualização.
+export const NO_PAYMENT_TEXT = "A situação de pagamento chega na próxima atualização.";
+// a linha deste aluno traz a situação do servidor (só então "Dar baixa" e "Desfazer a baixa" existem para ele)
+export const hasSituation = (row) => !!(row && row.billet && row.billet.situation);
+// o polo traz a situação de pagamento do servidor em pelo menos um boleto
+export const paymentReady = (rows) => (rows || []).some(hasSituation);
+
 // "pago depois do vencimento": a data do pagamento comparada com o vencimento do PDF (as duas vêm da API)
 export const paidLate = (billet) => !!(billet && billet.paidAt && billet.dueDate && String(billet.paidAt).slice(0, 10) > String(billet.dueDate).slice(0, 10));
 

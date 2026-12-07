@@ -23,7 +23,7 @@ import { Skeleton } from "../../components/ui";
 import BrandLoader from "../../components/BrandLoader";
 import { appTz } from "../../utils/appTime";
 import { brDate, brl, when } from "./format";
-import { STATE_INFO, buildRows, cycleTotals, markPaid, pct, poloPayment, sumPolos, undoPaid } from "./billetStatus";
+import { STATE_INFO, buildRows, cycleTotals, markPaid, paymentReady as hasPaymentData, pct, poloPayment, sumPolos, undoPaid } from "./billetStatus";
 import PaymentStrip from "./PaymentStrip";
 import PayDialog from "./PayDialog";
 import StudentsPanel from "./StudentsPanel";
@@ -266,6 +266,8 @@ const Billets = () => {
   useEffect(() => { setSummary(null); loadSummary(); }, [loadSummary]);
 
   const rows = useMemo(() => buildRows(view), [view]);
+  // the server brought the payment situation (PRs 1a/1b of the backend)? Without it the screen shows no situation, filter or baixa
+  const paymentReady = view && view.cycle ? hasPaymentData(rows) : true;
   const refresh = () => { loadCycle(); loadOverview(); loadSummary(); };
   const run = async (fn, ok) => {
     setBusy(true);
@@ -310,7 +312,7 @@ const Billets = () => {
       const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
       const pay = rows.find((r) => r.id === st.id);
       rows.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
-        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : "", pay ? STATE_INFO[pay.state].label : ""]);
+        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : "", pay && paymentReady ? STATE_INFO[pay.state].label : ""]);
     });
     const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
@@ -420,7 +422,7 @@ const Billets = () => {
       <div className={classes.body}>
         {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
           <>
-            {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} />}
+            {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} />}
             {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
             <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
               <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto" indicatorColor="primary" textColor="primary">
@@ -498,7 +500,7 @@ const Billets = () => {
 
             {tab === "relacao" && (viewFailed || !view || view.cycle ? (
               <StudentsPanel rows={rows} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
-                onExport={exportCsv} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} />
+                onExport={exportCsv} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} />
             ) : (
               <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
             ))}
