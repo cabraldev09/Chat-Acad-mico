@@ -67,6 +67,11 @@ const useStyles = makeStyles((theme) => ({
         paddingTop: theme.spacing(1),
         borderTop: theme.border.divider,
       },
+      // the buttons of a card are tapped with a finger: at least 44 px (more specific than the 40 px touch rule of styles/ui.css)
+      "& .MuiTableCell-root .MuiIconButton-root:not(.MuiSwitch-switchBase):not(.MuiCheckbox-root):not(.MuiRadio-root), & .MuiTableCell-root .MuiButton-root": {
+        minWidth: 44,
+        minHeight: 44,
+      },
     },
   },
 }));
