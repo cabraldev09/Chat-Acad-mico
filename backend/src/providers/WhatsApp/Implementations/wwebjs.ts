@@ -837,7 +837,7 @@ const retryLater = async (whatsappId: number, reason: string): Promise<void> => 
     }
     const delay = Math.min(2000 * 2 ** (attempt - 1), 60000);
     logger.warn(`Session ${row.name}: ${reason}. Opening again in ${delay / 1000}s (attempt ${attempt})`);
-    await row.update({ status: "OPENING", statusSince: new Date(), statusNote: `${reason[0].toUpperCase()}${reason.slice(1)}; abrindo de novo (tentativa ${attempt}).` });
+    await row.update({ status: "OPENING", lastAttemptAt: new Date(), statusNote: `${reason[0].toUpperCase()}${reason.slice(1)}; abrindo de novo (tentativa ${attempt}).` });
     getIO().emit("whatsappSession", { action: "update", session: row });
     await new Promise(r => setTimeout(r, delay));
   } finally {
@@ -1838,7 +1838,7 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       logger.info(`Session: ${sessionName} AUTHENTICATED (QR Code lido, carregando o WhatsApp Web; ${memoryNote()})`);
       try {
         clearQrWatcher(whatsapp.id);
-        await whatsapp.update({ status: "OPENING", statusSince: new Date(), qrcode: "", statusNote: "QR Code lido; carregando as conversas do WhatsApp Web (pode levar alguns minutos)." });
+        await whatsapp.update({ status: "OPENING", lastAttemptAt: new Date(), qrcode: "", statusNote: "QR Code lido; carregando as conversas do WhatsApp Web (pode levar alguns minutos)." });
         io.emit("whatsappSession", { action: "update", session: whatsapp });
       } catch (err) {
         logger.error(err, "Error on whatsapp authenticated event");

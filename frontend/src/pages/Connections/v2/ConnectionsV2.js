@@ -223,6 +223,7 @@ const ConnectionsV2 = () => {
           canConfigureMeta={systemAdmin}
           coordination={coordination}
           canReadQr={canReadQr}
+          userId={user && user.id}
           onSetupInstagram={() => { setConnectOpen(false); setIgDialog({ open: true, whatsApp: null }); }}
         />
       )}

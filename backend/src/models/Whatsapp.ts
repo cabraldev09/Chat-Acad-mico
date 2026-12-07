@@ -52,6 +52,10 @@ class Whatsapp extends Model<Whatsapp> {
   @Column(DataType.DATE)
   statusSince: Date;
 
+  // when it was last tried (only for the text of the warning: it does not restart statusSince)
+  @Column(DataType.DATE)
+  lastAttemptAt: Date;
+
   // why the connection is in this state, in words for the screen of Conexões ("o WhatsApp do celular desconectou este aparelho", ...)
   @Column(DataType.TEXT)
   statusNote: string;

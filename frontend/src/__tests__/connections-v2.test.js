@@ -30,8 +30,9 @@ import { resolveUiV2 } from "../hooks/useUiV2";
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : {} }));
-  fetchAllUsersPage.mockResolvedValue({ data: { users: [{ id: 7, name: "Ana Exemplo", role: "consultor" }, { id: 1, name: "Dona", profile: "admin" }] } });
+  // /polos: a coordenação (id 3) e Ana estão no polo 1; Beto, no polo 2
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : url === "/polos" ? [{ id: 1, members: [{ userId: 3 }, { userId: 7 }] }, { id: 2, members: [{ userId: 8 }] }] : {} }));
+  fetchAllUsersPage.mockResolvedValue({ data: { users: [{ id: 7, name: "Ana Exemplo", role: "consultor" }, { id: 8, name: "Beto Outro Polo", role: "consultor" }, { id: 1, name: "Dona", profile: "admin" }] } });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -370,6 +371,8 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     const select = await dialog().findByLabelText("Responsável pelo número");
     await within(select).findByRole("option", { name: "Ana Exemplo" });
     expect(within(select).queryByRole("option", { name: "Dona" })).toBeNull();
+    expect(within(select).queryByRole("option", { name: "Beto Outro Polo" })).toBeNull();   // de outro polo: o servidor recusaria
+    expect(screen.getByRole("dialog").textContent).toContain("lido só por ela ou pelo administrador");
     c.click(dialog().getByRole("button", { name: "Conectar" }));
     expect((await dialog().findByRole("alert")).textContent).toContain("Escolha o responsável");
     expect(api.post).not.toHaveBeenCalled();

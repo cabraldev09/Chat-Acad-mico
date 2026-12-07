@@ -33,11 +33,21 @@ const ConnectionAlert = () => {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
 
   // reconnecting is done on the Conexões screen, which only the management and the owner of the number can use
+  // WHETHER to warn counts from since when the number is like this; WHAT the text says counts from the last attempt, when it came later
+  // (a number still being tried must not be warned later because of it)
+  const minutesFrom = (date) => Math.max(0, Math.floor((now - new Date(date).getTime()) / 60000));
+  const tried = (w) => !!w.lastAttemptAt && new Date(w.lastAttemptAt).getTime() - new Date(w.statusSince).getTime() > 60000;
   const down = (whatsApps || [])
     .filter((w) => isManager(user) || (user && w.ownerId === user.id))
     .filter((w) => DOWN[w.status] !== undefined && w.statusSince)
-    .map((w) => ({ w, minutes: Math.floor((now - new Date(w.statusSince).getTime()) / 60000), key: `${w.id}:${w.status}:${w.statusSince}` }))
-    .filter((d) => d.minutes >= limitOf(d.w) && !hidden.includes(d.key));
+    .map((w) => ({
+      w,
+      // loading after the QR was read counts from the reading; everything else from since it is like this
+      waited: minutesFrom(loading(w) && tried(w) ? w.lastAttemptAt : w.statusSince),
+      minutes: minutesFrom(tried(w) ? w.lastAttemptAt : w.statusSince),
+      key: `${w.id}:${w.status}:${w.statusSince}`
+    }))
+    .filter((d) => d.waited >= limitOf(d.w) && !hidden.includes(d.key));
   if (!down.length) return null;
   const first = down[0];
   const hide = () => {
@@ -51,14 +61,18 @@ const ConnectionAlert = () => {
     : loading(first.w)
       ? "O QR Code já foi lido; se não terminar, toque em Reconectar."
       : "O sistema tenta reabrir sozinho; se continuar, toque em Reconectar.";
+  // "há 27 min" (since it is like this) or "(última tentativa há 2 min)"; loading after the QR was read always says since when it loads
+  const lastOne = (d) => tried(d.w) && !loading(d.w);
+  const howLong = (d) => (lastOne(d) ? `(última tentativa há ${since(d.minutes)})` : `há ${since(d.minutes)}`);
+  const each = down.map((d) => `${d.w.name} (${lastOne(d) ? "última tentativa há " : ""}${since(d.minutes)})`).join(", ");
   const title = down.length === 1
-    ? `A conexão ${first.w.name} ${whatOf(first.w)} há ${since(first.minutes)}. ${single} Enquanto estiver assim, as mensagens desse número não chegam.`
-    : `${down.length} conexões com problema: ${down.map((d) => `${d.w.name} (${since(d.minutes)})`).join(", ")}. Enquanto estiverem assim, as mensagens desses números não chegam.`;
+    ? `A conexão ${first.w.name} ${whatOf(first.w)} ${howLong(first)}. ${single} Enquanto estiver assim, as mensagens desse número não chegam.`
+    : `${down.length} conexões com problema: ${each}. Enquanto estiverem assim, as mensagens desses números não chegam.`;
   return (
     <Notice tone="warn" icon={PlugZap} title={title} action="Reconectar" onAction={() => history.push("/connections")} onClose={hide}>
       {down.length === 1
-        ? <><b>{first.w.name}</b> {whatOf(first.w)} há {since(first.minutes)}. {single} As mensagens desse número não chegam enquanto isso.</>
-        : <><b>{down.length} conexões</b> com problema: {down.map((d) => `${d.w.name} (${since(d.minutes)})`).join(", ")}. As mensagens desses números não chegam.</>}
+        ? <><b>{first.w.name}</b> {whatOf(first.w)} {howLong(first)}. {single} As mensagens desse número não chegam enquanto isso.</>
+        : <><b>{down.length} conexões</b> com problema: {each}. As mensagens desses números não chegam.</>}
     </Notice>
   );
 };
