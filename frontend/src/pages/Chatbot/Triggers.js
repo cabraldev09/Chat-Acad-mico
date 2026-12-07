@@ -228,7 +228,7 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             </TextField>
           );
         })}
-        {event && event.noFlow ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>{event.note}</div> : <>
+        {event && event.noFlow ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>Este gatilho só avisa a equipe no sino: nenhum fluxo roda.</div> : <>
         <TextField select fullWidth size="small" variant="outlined" margin="dense" label={event && event.flowOptional ? `${event.flowLabel || "Executar o fluxo"} (opcional)` : "Executar o fluxo"} value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
           {event && event.flowOptional && <MenuItem value="">Nenhum: a conversa segue com o agente ou a equipe</MenuItem>}
           {flows.map((fl) => <MenuItem key={fl.id} value={fl.id}>{fl.name}{fl.status !== "published" ? " (rascunho: publique para valer)" : ""}</MenuItem>)}
