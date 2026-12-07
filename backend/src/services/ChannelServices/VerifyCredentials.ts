@@ -12,6 +12,11 @@ export interface VerifyResult { ok: boolean; name?: string; reason?: string }
 const GRAPH = process.env.GRAPH_API_URL || `https://graph.facebook.com${process.env.META_GRAPH_VERSION ? `/${process.env.META_GRAPH_VERSION}` : ""}`;
 const TELEGRAM_API = process.env.TELEGRAM_API_URL || "https://api.telegram.org";
 const TIMEOUT = 10000;
+// no redirect is followed: the token goes only to the address of the provider
+const CALL = { timeout: TIMEOUT, maxRedirects: 0 };
+// a Meta access token has no space, no line break and no quote: anything else is refused before it goes into a header
+const META_TOKEN = /^[A-Za-z0-9|._-]{10,1000}$/;
+const BAD_META_TOKEN = "Isso não parece um token da Meta. Copie o token inteiro, sem espaços, direto da Meta.";
 
 const text = (v: unknown, max: number): string => String(v ?? "").trim().slice(0, max);
 
@@ -33,7 +38,7 @@ export const verifyChannel = async (type: string, config: Record<string, unknown
     const token = text(config.botToken, 200);
     if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token)) return { ok: false, reason: "O token do bot tem o formato 123456:ABC... Copie inteiro da conversa com o @BotFather." };
     try {
-      const { data } = await http.post(`${TELEGRAM_API}/bot${token}/getMe`, {}, { timeout: TIMEOUT });
+      const { data } = await http.post(`${TELEGRAM_API}/bot${token}/getMe`, {}, CALL);
       const r = data?.result;
       if (!r) return { ok: false, reason: "O Telegram não reconheceu este token." };
       return { ok: true, name: text(r.first_name || r.username, 80) };
@@ -45,21 +50,23 @@ export const verifyChannel = async (type: string, config: Record<string, unknown
   }
   if (type === "whatsapp_cloud") {
     const id = text(config.phoneNumberId, 40);
-    const token = text(config.accessToken, 1000);
+    const token = text(config.accessToken, 1001);
     if (!/^\d{6,25}$/.test(id)) return { ok: false, reason: "O Phone Number ID tem só números (de 6 a 25). Copie da tela Configuração da API, na Meta." };
     if (!token) return { ok: false, reason: "Cole o token de acesso." };
+    if (!META_TOKEN.test(token)) return { ok: false, reason: BAD_META_TOKEN };
     try {
-      const { data } = await http.get(`${GRAPH}/${id}`, { params: { fields: "display_phone_number,verified_name" }, headers: { Authorization: `Bearer ${token}` }, timeout: TIMEOUT });
+      const { data } = await http.get(`${GRAPH}/${id}`, { params: { fields: "display_phone_number,verified_name" }, headers: { Authorization: `Bearer ${token}` }, ...CALL });
       return { ok: true, name: text(data?.verified_name || data?.display_phone_number, 80) };
     } catch (err) {
       return { ok: false, reason: graphReason(err) };
     }
   }
   if (type === "messenger") {
-    const token = text(config.accessToken, 1000);
+    const token = text(config.accessToken, 1001);
     if (!token) return { ok: false, reason: "Cole o token de acesso da página." };
+    if (!META_TOKEN.test(token)) return { ok: false, reason: BAD_META_TOKEN };
     try {
-      const { data } = await http.get(`${GRAPH}/me`, { params: { fields: "name" }, headers: { Authorization: `Bearer ${token}` }, timeout: TIMEOUT });
+      const { data } = await http.get(`${GRAPH}/me`, { params: { fields: "name" }, headers: { Authorization: `Bearer ${token}` }, ...CALL });
       return { ok: true, name: text(data?.name, 80) };
     } catch (err) {
       return { ok: false, reason: graphReason(err) };

@@ -17,7 +17,7 @@ import api from "../../../services/api";
 import openSocket from "../../../services/socket-io";
 import toastError from "../../../errors/toastError";
 import { i18n } from "../../../translate/i18n";
-import { isManager, isOwnQrNumber, isStrictAdmin } from "../../../utils/access";
+import { accessLevel, canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../../utils/access";
 import InstagramDialog from "../InstagramDialog";
 import MyNumberDialog from "../MyNumberDialog";
 import ConnectDialog from "./ConnectDialog";
@@ -29,12 +29,15 @@ import { healthOf, nextAction, statusOf } from "./catalog";
 // entrega); quem não é da gestão vê só o próprio número por QR Code e o cartão "Conectar meu WhatsApp". O servidor confere tudo de novo.
 
 const ConnectionsV2 = () => {
-  const { whatsApps: all, loading } = useContext(WhatsAppsContext);
+  const { whatsApps: all, loading, error, reload } = useContext(WhatsAppsContext);
   const { user } = useContext(AuthContext);
   const manager = isManager(user);
   const systemAdmin = isStrictAdmin(user);
   const list = useMemo(() => (manager ? all || [] : (all || []).filter((w) => isOwnQrNumber(user, w))), [all, manager, user]);
   const canManage = useCallback((w) => manager || isOwnQrNumber(user, w), [manager, user]);
+  // o QR Code só vai para o administrador e para o dono do número (o servidor não o entrega a outros)
+  const canReadQr = useCallback((w) => systemAdmin || isOwnQrNumber(user, w), [systemAdmin, user]);
+  const coordination = accessLevel(user) === "coordenacao";
   const health = healthOf(list);
 
   const [connectOpen, setConnectOpen] = useState(false);
@@ -48,6 +51,24 @@ const ConnectionsV2 = () => {
   const [copying, setCopying] = useState({});
   const [connecting, setConnecting] = useState(false);
   const detail = list.find((w) => w.id === detailId) || null;
+  // o número do setor de relacionamento (escolhido em Retenção › Configurar) e a chave da cópia das conversas do celular
+  const [relationshipId, setRelationshipId] = useState(0);
+  const [copyOn, setCopyOn] = useState(null);
+  useEffect(() => {
+    if (!canOperateRetention(user)) return;
+    api.get("/retention/config").then(({ data }) => setRelationshipId((data.relationship && data.relationship.whatsappId) || 0)).catch(() => undefined);
+  }, [user]);
+  useEffect(() => {
+    if (!manager) return;
+    api.get("/settings").then(({ data }) => { const row = (data || []).find((x) => x.key === "whatsapp_copy_enabled"); setCopyOn(!row || row.value !== "false"); }).catch(() => setCopyOn(null));
+  }, [manager]);
+  const toggleCopy = async (on) => {
+    try {
+      await api.put("/settings/whatsapp_copy_enabled", { value: on ? "true" : "false" });
+      setCopyOn(on);
+      toast.success(on ? "A cópia das conversas do celular está ligada." : "A cópia das conversas do celular está desligada.");
+    } catch (err) { toastError(err); }
+  };
 
   // a volta do login do Instagram feita na mesma página (janelinha bloqueada): o resultado vem no endereço
   useEffect(() => {
@@ -123,8 +144,21 @@ const ConnectionsV2 = () => {
           </div>
         )}
 
+        {manager && copyOn !== null && (
+          <label className="cx-switch">
+            <input type="checkbox" role="switch" checked={copyOn} onChange={(e) => toggleCopy(e.target.checked)} />
+            <span>Copiar as conversas do celular ao conectar um número por QR Code (e as anteriores ao rolar a conversa)</span>
+          </label>
+        )}
+
         {loading ? (
           <ul className="cx-list" aria-busy="true" aria-label="Carregando os canais"><li className="cx-skel" /><li className="cx-skel" /><li className="cx-skel" /></ul>
+        ) : error && list.length === 0 ? (
+          <div className="cx-empty" role="alert" data-testid="cx-error">
+            <b>Não foi possível carregar os canais</b>
+            <span>Confira a conexão com a internet e tente de novo.</span>
+            <button type="button" className="cx-btn cx-btn--primary" onClick={() => reload && reload()}>Tentar de novo</button>
+          </div>
         ) : list.length === 0 ? (
           <div className="cx-empty" data-testid="cx-empty">
             <b>Nenhum canal conectado</b>
@@ -151,12 +185,16 @@ const ConnectionsV2 = () => {
                   <div className="cx-row__main">
                     <span className="cx-row__name">{w.name}</span>
                     <span className="cx-row__sub">{(CHANNELS[w.channel || "whatsapp"] || CHANNELS.whatsapp).label}{w.owner && manager ? ` · número de ${w.owner.name}` : ""}{w.updatedAt ? ` · atualizado em ${format(parseISO(w.updatedAt), "dd/MM/yy HH:mm")}` : ""}</span>
-                    <span><span className="v2-chip" data-tone={st.tone}>{st.text}</span></span>
+                    <span>
+                      <span className="v2-chip" data-tone={st.tone}>{st.text}</span>
+                      {w.isDefault && <span className="v2-chip" data-tone="info" style={{ marginLeft: "var(--sp-1)" }} title="Número padrão do sistema">Número padrão</span>}
+                      {relationshipId > 0 && w.id === relationshipId && <span className="v2-chip" data-tone="muted" style={{ marginLeft: "var(--sp-1)" }} title="Número do setor de relacionamento">Relacionamento</span>}
+                    </span>
                     {(w.statusNote || hint) && st.tone !== "won" && <span className="cx-row__sub">{w.statusNote || hint}</span>}
                     {w.statusNote && st.tone === "won" && <span className="cx-row__sub">{w.statusNote}</span>}
                   </div>
                   <div className="cx-row__actions">
-                    <button type="button" className="cx-btn" onClick={() => setDetailId(w.id)} aria-label={`${w.status === "qrcode" && canManage(w) ? "Ler QR Code" : "Detalhes"} de ${w.name}`}>{w.status === "qrcode" && canManage(w) ? "Ler QR Code" : "Detalhes"}</button>
+                    <button type="button" className="cx-btn" onClick={() => setDetailId(w.id)} aria-label={`${w.status === "qrcode" && canReadQr(w) ? "Ler QR Code" : "Detalhes"} de ${w.name}`}>{w.status === "qrcode" && canReadQr(w) ? "Ler QR Code" : "Detalhes"}</button>
                   </div>
                 </li>
               );
@@ -172,6 +210,7 @@ const ConnectionsV2 = () => {
           onClose={() => setConnectOpen(false)}
           whatsApps={all || []}
           canConfigureMeta={systemAdmin}
+          coordination={coordination}
           onSetupInstagram={() => { setConnectOpen(false); setIgDialog({ open: true, whatsApp: null }); }}
         />
       )}
@@ -179,6 +218,7 @@ const ConnectionsV2 = () => {
         whatsApp={detail}
         onClose={() => setDetailId(null)}
         canManage={detail ? canManage(detail) : false}
+        canReadQr={detail ? canReadQr(detail) : false}
         isManager={manager}
         isSystemAdmin={systemAdmin}
         onEdit={onEdit}

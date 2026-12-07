@@ -11668,6 +11668,40 @@ const postMeta = (id, payload, secret, badSig) => {
       const big = await http.post("/tickets", { contactId: 1, junk: "x".repeat(3 * 1024 * 1024) }, auth());
       assert(big.status === 413 && big.data.error === "ERR_PAYLOAD_TOO_LARGE", `payload ${big.status} ${JSON.stringify(big.data)}`);
     });
+    // T02 "Verificar": the token is tested with the provider (the mocks) before saving. Last in the suite: it uses up the ceiling of the minute.
+    await test("verify a channel token: only the management; no token in the answer or in the log; nothing saved; the 21st of the minute is refused", async () => {
+      const secret = "EAAB-verify-secret-token";
+      const telegram = "123456789:VERIFYSECRETVERIFYSECRETVERIFY";
+      const verify = (type, config, opts = auth()) => http.post("/channels/verify", { type, config }, opts);
+      for (const role of ["consultor", "tutor"]) {
+        const email = `verify-${role}@polo.test`;
+        const made = await http.post("/users", { name: `Verifica ${role}`, email, password: "senha123", role }, auth());
+        assert(made.status === 200, `create ${role}: ${made.status}`);
+        const own = (await http.post("/auth/login", { email, password: "senha123" })).data.token;
+        const r = await verify("messenger", { accessToken: secret }, asUser(own));
+        assert(r.status === 403, `${role} -> ${r.status}`);
+      }
+      const rows = () => `${sql("SELECT COUNT(*) FROM Whatsapps")}|${sql("SELECT COUNT(*) FROM Settings")}`;
+      const before = rows();
+      const answers = [];
+      answers.push(await verify("telegram", { botToken: telegram }));
+      answers.push(await verify("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: secret }));
+      answers.push(await verify("messenger", { accessToken: secret }));
+      answers.push(await verify("messenger", { accessToken: `${secret} with spaces` }));
+      assert(answers.every(r => r.status === 200), `status ${answers.map(r => r.status)}`);
+      assert(answers[0].data.ok === true && answers[0].data.name === "mockbot", `telegram ${JSON.stringify(answers[0].data)}`);
+      assert(answers[1].data.ok === false && /Não achei/.test(answers[1].data.reason), `unknown number ${JSON.stringify(answers[1].data)}`);
+      assert(answers[2].data.ok === true && answers[2].data.name === "Mock Page", `page ${JSON.stringify(answers[2].data)}`);
+      assert(answers[3].data.ok === false && /não parece um token/.test(answers[3].data.reason), `format ${JSON.stringify(answers[3].data)}`);
+      const said = JSON.stringify(answers.map(r => r.data));
+      assert(!said.includes(secret) && !said.includes(telegram), "the answer carries the token");
+      const logged = global.__backendLog();
+      assert(!logged.includes(secret) && !logged.includes(telegram), "the log carries the token");
+      assert(rows() === before, `something was saved: ${before} -> ${rows()}`);
+      for (let i = answers.length; i < 20; i += 1) assert((await verify("messenger", { accessToken: "short" })).status === 200, `call ${i + 1} refused`);
+      const over = await verify("messenger", { accessToken: "short" });
+      assert(over.status === 429, `21st -> ${over.status}`);
+    });
   } catch (e) {
     results.push([false, `harness: ${e.stack || e.message}`]);
     console.log("harness error:", e.stack || e.message);

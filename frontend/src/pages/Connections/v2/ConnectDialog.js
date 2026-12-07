@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle, useMediaQuery } from "@material-ui/core";
 import { toast } from "react-toastify";
 
 import api from "../../../services/api";
 import toastError from "../../../errors/toastError";
 import ChannelIcon from "../../../components/ChannelIcon";
+import { fetchAllUsersPage } from "../../../utils/fetchAllUsers";
 import QrInline from "./QrInline";
 import { CATEGORIES, PROVIDERS, buildCreatePayload, makeVerifyToken, missingFields, providersOf, searchProviders, statusOf, suggestName } from "./catalog";
 
@@ -37,7 +38,7 @@ const CopyBlock = ({ label, text }) => (
   </div>
 );
 
-const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished }) => {
+const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false }) => {
   const small = useMediaQuery("(max-width: 700px)");
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("whatsapp");
@@ -49,18 +50,28 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const [info, setInfo] = useState(null);
   const [verifyToken, setVerifyToken] = useState("");
   const [ig, setIg] = useState({ loaded: false, configured: false, state: "idle", reason: "" });
+  // as pessoas que podem ser responsáveis por um número por QR Code (o servidor entrega só as dos polos de quem pergunta)
+  const [owners, setOwners] = useState(null);
+  const popupRef = useRef(null);
 
   const provider = providerId ? PROVIDERS[providerId] : null;
   // o nome já vem sugerido (único); no Telegram começa vazio e, vazio, usa o nome do bot
-  const draft = (provider && drafts[provider.id]) || { values: {}, name: provider && !provider.nameFromVerify ? suggestName(provider.nameDefault, whatsApps) : "", pairingPhone: "" };
+  const draft = (provider && drafts[provider.id]) || { values: {}, name: provider && !provider.nameFromVerify ? suggestName(provider.nameDefault, whatsApps) : "", pairingPhone: "", ownerId: "" };
   const setDraft = (patch) => setDrafts((d) => ({ ...d, [provider.id]: { ...draft, ...patch } }));
 
-  // cada vez que o modal abre, volta ao começo (os rascunhos de uma abertura anterior não vazam)
+  // o modal começa do zero ao abrir E é esvaziado ao fechar: rascunhos, tokens digitados, o token de verificação e o resultado não ficam na memória
   useEffect(() => {
-    if (!open) return;
     setQuery(""); setCategoryId("whatsapp"); setProviderId(null); setDrafts({}); setResult(null); setBusy(false); setCreated(null); setInfo(null); setVerifyToken("");
     setIg({ loaded: false, configured: false, state: "idle", reason: "" });
+    setOwners(null);
+    popupRef.current = null;
   }, [open]);
+
+  // o responsável pelo número por QR Code: pessoas da equipe (as do polo da coordenação, como o servidor entrega)
+  useEffect(() => {
+    if (!open || providerId !== "whatsapp" || owners !== null) return;
+    fetchAllUsersPage().then(({ data }) => setOwners((data.users || []).filter((u) => u.profile !== "admin" && u.role !== "admin"))).catch(() => setOwners([]));
+  }, [open, providerId, owners]);
 
   // o Instagram: o aplicativo da Meta já está cadastrado? (a conferência só acontece ao escolher o Instagram)
   useEffect(() => {
@@ -72,14 +83,18 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   useEffect(() => {
     if (!open) return undefined;
     const onMessage = (e) => {
-      if (e.origin !== window.location.origin || !e.data || e.data.source !== "cx-instagram") return;
+      // só a janelinha que esta tela abriu, da mesma origem, vale
+      if (e.origin !== window.location.origin || !e.data || e.data.source !== "cx-instagram" || !popupRef.current || e.source !== popupRef.current) return;
       if (e.data.result === "ok") { setIg((s) => ({ ...s, state: "ok" })); if (onFinished) onFinished(); } else setIg((s) => ({ ...s, state: "error", reason: e.data.motivo || "Não foi possível conectar o Instagram." }));
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [open, onFinished]);
 
-  const results = useMemo(() => (query.trim() ? searchProviders(query) : providersOf(categoryId)), [query, categoryId]);
+  // a coordenação só cria número por QR Code de alguém dos seus polos: o resto não aparece para ela
+  const allowed = (p) => !coordination || p.channel === "whatsapp";
+  const categories = useMemo(() => (coordination ? CATEGORIES.filter((c) => c.id === "whatsapp") : CATEGORIES), [coordination]);
+  const results = useMemo(() => (query.trim() ? searchProviders(query) : providersOf(categoryId)).filter(allowed), [query, categoryId, coordination]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = (p) => { setProviderId(p.id); setResult(null); };
   const back = () => { setProviderId(null); setResult(null); };
@@ -99,6 +114,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const connect = async () => {
     const lacking = missingFields(provider, draft.values);
     if (lacking.length) { setResult({ ok: false, reason: `Falta preencher: ${lacking.join(", ")}.` }); return; }
+    if (coordination && provider.qr && !draft.ownerId) { setResult({ ok: false, reason: "Escolha o responsável pelo número." }); return; }
     setBusy(true);
     try {
       let verified = result && result.ok ? result : null;
@@ -109,7 +125,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
       const name = String(draft.name || "").trim() || (provider.nameFromVerify && verified && verified.name) || suggestName(provider.nameDefault, whatsApps);
       const token = provider.tokenIsClientMade ? makeVerifyToken() : "";
       setVerifyToken(token);
-      const { data } = await api.post("/whatsapp", buildCreatePayload(provider, draft.values, { name, pairingPhone: draft.pairingPhone, verifyToken: token }));
+      const { data } = await api.post("/whatsapp", buildCreatePayload(provider, draft.values, { name, pairingPhone: draft.pairingPhone, verifyToken: token, ownerId: draft.ownerId ? Number(draft.ownerId) : null }));
       setCreated(data);
       if (provider.webhook || provider.widget) {
         // o chat do site gera o seu código quando o canal liga (um instante depois de criar): pergunta de novo até ele vir
@@ -134,6 +150,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     try {
       const { data } = await api.get("/channels/instagram/authorize");
       const win = window.open(data.url, "cx-instagram-login", "width=560,height=760");
+      popupRef.current = win;
       // janelinha bloqueada: entra na mesma página, como sempre foi
       if (!win) { window.location.href = data.url; return; }
       const timer = setInterval(() => {
@@ -148,7 +165,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const catalog = (
     <div className="cx-modal">
       <div className="cx-modal__cats" role="group" aria-label="Categorias">
-        {CATEGORIES.map((c) => (
+        {categories.map((c) => (
           <button key={c.id} type="button" className="cx-cat" aria-pressed={!query.trim() && categoryId === c.id} onClick={() => { setQuery(""); setCategoryId(c.id); }}>
             <ChannelIcon channel={c.id === "whatsapp" ? "whatsapp" : c.id} size={20} />
             <span>{c.label}</span>
@@ -216,14 +233,36 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
               {provider.advanced.map((f) => <Field key={f.key} id={`cx-f-${f.key}`} field={f} value={draft.values[f.key]} onChange={(v) => { setResult(null); setDraft({ values: { ...draft.values, [f.key]: v } }); }} />)}
             </details>
           )}
+          {provider.qr && (coordination || (owners && owners.length > 0)) && (
+            coordination ? (
+              <div className="cx-field">
+                <label htmlFor="cx-owner">Responsável pelo número</label>
+                <select id="cx-owner" value={draft.ownerId} onChange={(e) => { const v = e.target.value; setResult(null); setDraft({ ownerId: v }); }}>
+                  <option value="">Escolha uma pessoa do seu polo</option>
+                  {(owners || []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+                <small>O número é dessa pessoa: as conversas chegam para ela e só ela e a gestão leem o QR Code.</small>
+              </div>
+            ) : null
+          )}
           {provider.qr && (
             <details className="cx-adv">
               <summary>Opções avançadas</summary>
               <div className="cx-field">
                 <label htmlFor="cx-phone">Conectar com código do telefone (em vez do QR)</label>
                 <input id="cx-phone" inputMode="tel" placeholder="Número com DDD, só se não puder ler o QR" value={draft.pairingPhone} onChange={(e) => { const v = e.target.value; setDraft({ pairingPhone: v }); }} />
-                <small>Responsável pelo número, função e mensagens: depois de criar, em Detalhes › Opções avançadas.</small>
+                <small>Função e mensagens: depois de criar, em Detalhes › Opções avançadas.</small>
               </div>
+              {!coordination && owners && owners.length > 0 && (
+                <div className="cx-field">
+                  <label htmlFor="cx-owner-adv">Responsável pelo número (opcional)</label>
+                  <select id="cx-owner-adv" value={draft.ownerId} onChange={(e) => { const v = e.target.value; setDraft({ ownerId: v }); }}>
+                    <option value="">Nenhum (número da empresa)</option>
+                    {owners.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                  <small>Com um responsável, o número é dele: as conversas chegam para ele.</small>
+                </div>
+              )}
             </details>
           )}
           {result && <div className="cx-result" data-ok={result.ok ? "true" : "false"} role={result.ok ? "status" : "alert"}>{result.ok ? `Conferido: ${result.name || "tudo certo"}.` : result.reason}</div>}

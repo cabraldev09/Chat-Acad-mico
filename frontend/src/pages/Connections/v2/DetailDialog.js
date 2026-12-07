@@ -21,7 +21,7 @@ const Row = ({ label, children }) => (
   <div className="cx-field"><label>{label}</label><div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{children}</div></div>
 );
 
-const DetailDialog = ({ whatsApp, onClose, canManage, isManager, isSystemAdmin, onEdit, onHistory, onEraseCopy, onInstagramHealth, onInstagramModeration, onInstagramLogin, copying, historyText }) => {
+const DetailDialog = ({ whatsApp, onClose, canManage, canReadQr, isManager, isSystemAdmin, onEdit, onHistory, onEraseCopy, onInstagramHealth, onInstagramModeration, onInstagramLogin, copying, historyText }) => {
   const small = useMediaQuery("(max-width: 700px)");
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -64,7 +64,8 @@ const DetailDialog = ({ whatsApp, onClose, canManage, isManager, isSystemAdmin, 
             {w.statusNote && <p className="cx-note" style={{ marginTop: "var(--sp-1)" }}>{w.statusNote}</p>}
             {action && <p className="cx-note" style={{ marginTop: "var(--sp-1)" }}>{action}</p>}
           </div>
-          {w.status === "qrcode" && isQr && canManage && <QrInline whatsAppId={w.id} onConnected={() => undefined} />}
+          {w.status === "qrcode" && isQr && canReadQr && <QrInline whatsAppId={w.id} onConnected={() => undefined} />}
+          {w.status === "qrcode" && isQr && !canReadQr && <p className="cx-note">Este número ainda não foi conectado. O QR Code só é lido pelo responsável pelo número ou pelo administrador.</p>}
           <Row label="Canal">{(CHANNELS[w.channel || "whatsapp"] || CHANNELS.whatsapp).label}</Row>
           {w.owner && isManager && <Row label="Número de">{w.owner.name}</Row>}
           <Row label="Última atualização">{w.updatedAt ? format(parseISO(w.updatedAt), "dd/MM/yy HH:mm") : "—"}</Row>

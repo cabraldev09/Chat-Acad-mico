@@ -357,3 +357,9 @@ details > :not(summary) { box-sizing: border-box; }
   .cx-row .cx-row__actions { grid-column: 1 / -1; }
   .cx-btn { min-height: var(--touch-min); }
 }
+
+.cx-switch { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-1); min-height: var(--touch-min); }
+.cx-switch input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+@media (max-width: 700px) {
+  .cx-field input, .cx-field select { min-height: var(--touch-min); }
+}

@@ -17,8 +17,10 @@ vi.mock("../components/InstagramHealth", () => ({ default: () => null }));
 vi.mock("../components/InstagramModeration", () => ({ default: () => null }));
 vi.mock("../pages/Connections/InstagramDialog", () => ({ default: () => null }));
 vi.mock("../pages/Connections/MyNumberDialog", () => ({ default: () => null }));
+vi.mock("../utils/fetchAllUsers", () => ({ fetchAllUsersPage: vi.fn() }));
 
 import api from "../services/api";
+import { fetchAllUsersPage } from "../utils/fetchAllUsers";
 import { confirmDialog } from "../components/ConfirmDialog";
 import { AuthContext } from "../context/Auth/AuthContext";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
@@ -26,7 +28,11 @@ import ConnectionsV2 from "../pages/Connections/v2/ConnectionsV2";
 import { CATEGORIES, PROVIDERS, buildCreatePayload, healthOf, makeVerifyToken, providersOf, searchProviders, statusOf, suggestName } from "../pages/Connections/v2/catalog";
 import { resolveUiV2 } from "../hooks/useUiV2";
 
-beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : {} }));
+  fetchAllUsersPage.mockResolvedValue({ data: { users: [{ id: 7, name: "Ana Exemplo", role: "consultor" }, { id: 1, name: "Dona", profile: "admin" }] } });
+});
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 // dados fictícios
@@ -37,8 +43,8 @@ const WA = { id: 11, name: "WhatsApp oficial Centro", channel: "whatsapp_cloud",
 const QR = { id: 12, name: "WhatsApp Ana", channel: "whatsapp", status: "qrcode", updatedAt: "2027-03-10T12:00:00.000Z", owner: { id: 7, name: "Ana Exemplo" }, ownerId: 7 };
 const TG = { id: 13, name: "Telegram Escola", channel: "telegram", status: "DISCONNECTED", updatedAt: "2027-03-10T12:00:00.000Z" };
 
-const mount = (user, whatsApps, loading = false) => render(
-  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user }}><WhatsAppsContext.Provider value={{ whatsApps, loading }}><MemoryRouter><ConnectionsV2 /></MemoryRouter></WhatsAppsContext.Provider></AuthContext.Provider></ThemeProvider>
+const mount = (user, whatsApps, loading = false, extra = {}) => render(
+  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user }}><WhatsAppsContext.Provider value={{ whatsApps, loading, ...extra }}><MemoryRouter><ConnectionsV2 /></MemoryRouter></WhatsAppsContext.Provider></AuthContext.Provider></ThemeProvider>
 );
 
 // o clique contado: cada toque numa tela nossa conta 1 (digitar não conta; sites de terceiros ficam de fora)
@@ -189,7 +195,9 @@ describe("o modal: passos medidos (clique contado)", () => {
 
   it("Instagram: 4 cliques e sem trocar de página (janelinha); a volta chega por mensagem", async () => {
     api.get.mockImplementation((url) => Promise.resolve({ data: url === "/channels/instagram/status" ? { configured: true } : { url: "https://instagram.exemplo.test/login" } }));
-    const popup = { closed: false };
+    // uma janela de verdade (a de um quadro) faz o papel da janelinha: a mensagem precisa vir dela
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const popup = frame.contentWindow;
     const openSpy = vi.spyOn(window, "open").mockReturnValue(popup);
     const before = window.location.href;
     mount(ADMIN, []);
@@ -201,9 +209,13 @@ describe("o modal: passos medidos (clique contado)", () => {
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith("https://instagram.exemplo.test/login", "cx-instagram-login", expect.any(String)));
     expect(window.location.href).toBe(before);
     expect(c.n).toBe(4);
-    window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin, data: { source: "cx-instagram", result: "ok" } }));
+    const reply = (source, origin = window.location.origin) => window.dispatchEvent(new MessageEvent("message", { origin, source, data: { source: "cx-instagram", result: "ok" } }));
+    reply(null); reply(window); reply(popup, "https://outro.exemplo.test");           // outra janela ou outra origem não valem
+    expect(dialog().queryByText(/Instagram conectado/)).toBeNull();
+    reply(popup);
     await dialog().findByText(/Instagram conectado/);
     openSpy.mockRestore();
+    frame.remove();
   });
 
   it("Instagram sem o aplicativo da Meta: o administrador vê o passo de cadastro; o resto, o pedido ao administrador", async () => {
@@ -329,5 +341,110 @@ describe("o detalhe do canal", () => {
     const logged = spies.flatMap((s) => s.mock.calls).map((a) => a.map(String).join(" ")).join("\n");
     expect(logged).not.toMatch(/EAASEGREDOFICTICIO|SEGREDOAPPFICTICIO/);
     spies.forEach((s) => s.mockRestore());
+  });
+});
+
+describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela de sempre mostra)", () => {
+  const COORD = { id: 3, profile: "user", role: "coordenacao" };
+
+  it("falha ao carregar não vira \"nenhum canal\": mostra o erro e tenta de novo", () => {
+    const reload = vi.fn();
+    mount(ADMIN, [], false, { error: true, reload });
+    expect(screen.queryByTestId("cx-empty")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain("Não foi possível carregar os canais");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("coordenação: só o QR Code aparece, o responsável é obrigatório e vai no pedido", async () => {
+    api.post.mockResolvedValue({ data: { id: 70, name: "WhatsApp", channel: "whatsapp" } });
+    mount(COORD, []);
+    const c = clicker();
+    await openModal(c);
+    expect(within(dialog().getByRole("group", { name: "Categorias" })).getAllByRole("button")).toHaveLength(1);
+    expect(within(dialog().getByRole("list", { name: "Canais" })).getAllByRole("listitem")).toHaveLength(1);
+    type(dialog().getByLabelText("Buscar canal"), "telegram");
+    expect(dialog().getByRole("status").textContent).toContain("Nenhum canal");
+    type(dialog().getByLabelText("Buscar canal"), "");
+    c.click(provider(/WhatsApp por QR Code/));
+    const select = await dialog().findByLabelText("Responsável pelo número");
+    await within(select).findByRole("option", { name: "Ana Exemplo" });
+    expect(within(select).queryByRole("option", { name: "Dona" })).toBeNull();
+    c.click(dialog().getByRole("button", { name: "Conectar" }));
+    expect((await dialog().findByRole("alert")).textContent).toContain("Escolha o responsável");
+    expect(api.post).not.toHaveBeenCalled();
+    type(select, "7");
+    c.click(dialog().getByRole("button", { name: "Conectar" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/whatsapp", expect.objectContaining({ channel: "whatsapp", ownerId: 7 })));
+  });
+
+  it("QR Code: só o administrador e o dono do número têm \"Ler QR Code\"", async () => {
+    mount(COORD, [QR]);
+    expect(screen.queryByRole("button", { name: "Ler QR Code de WhatsApp Ana" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de WhatsApp Ana" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain("só é lido pelo responsável");
+    expect(screen.queryByTestId("cx-qr")).toBeNull();
+    expect(api.get).not.toHaveBeenCalledWith("/whatsapp/12");
+    cleanup();
+    mount(CONSULTOR, [QR]);                                  // o dono (id 7)
+    expect(screen.getByRole("button", { name: "Ler QR Code de WhatsApp Ana" })).toBeTruthy();
+  });
+
+  it("fechar o diálogo apaga o que foi digitado, inclusive o token", async () => {
+    mount(ADMIN, []);
+    const c = clicker();
+    await openModal(c);
+    c.click(provider(/WhatsApp oficial/));
+    type(dialog().getByLabelText("Token de acesso"), "EAAFICTICIO");
+    c.click(dialog().getByRole("button", { name: "Fechar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.innerHTML).not.toContain("EAAFICTICIO");
+    await openModal(c);
+    c.click(provider(/WhatsApp oficial/));
+    expect(dialog().getByLabelText("Token de acesso").value).toBe("");
+  });
+
+  it("janelinha do Instagram bloqueada: o login segue na mesma página", async () => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/channels/instagram/status" ? { configured: true } : url === "/settings" ? [] : { url: "https://instagram.exemplo.test/login" } }));
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const real = window.location;
+    delete window.location;
+    window.location = { href: real.href, origin: real.origin, search: "", pathname: "/connections" };
+    try {
+      mount(ADMIN, []);
+      const c = clicker();
+      await openModal(c);
+      c.click(dialog().getByRole("button", { name: /^Instagram/ }));
+      c.click(provider(/Instagram/));
+      c.click(await dialog().findByRole("button", { name: "Entrar com o Instagram" }));
+      await waitFor(() => expect(window.location.href).toBe("https://instagram.exemplo.test/login"));
+    } finally {
+      window.location = real;
+      openSpy.mockRestore();
+    }
+  });
+
+  it("Messenger: o detalhe mostra a URL e o token de verificação, como o oficial", async () => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/channels/14/info" ? { webhookUrl: "https://exemplo.test/webhooks/meta/14", verifyToken: "verificacao-ficticia" } : url === "/settings" ? [] : {} }));
+    mount(ADMIN, [{ id: 14, name: "Messenger Escola", channel: "messenger", status: "CONNECTED" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Messenger Escola" }));
+    expect(await within(await screen.findByRole("dialog")).findByText("verificacao-ficticia")).toBeTruthy();
+  });
+
+  it("como na tela de sempre: número padrão, número do relacionamento e a chave da cópia do celular", async () => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/settings" ? [] : url === "/retention/config" ? { relationship: { whatsappId: 13 } } : {} }));
+    api.put.mockResolvedValue({ data: {} });
+    mount(ADMIN, [{ ...WA, isDefault: true }, TG]);
+    expect(within(screen.getByTestId("cx-row-11")).getByText("Número padrão")).toBeTruthy();
+    expect(await within(screen.getByTestId("cx-row-13")).findByText("Relacionamento")).toBeTruthy();
+    expect(within(screen.getByTestId("cx-row-11")).queryByText("Relacionamento")).toBeNull();
+    const sw = await screen.findByRole("switch", { name: /Copiar as conversas do celular/ });
+    expect(sw.checked).toBe(true);
+    fireEvent.click(sw);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/settings/whatsapp_copy_enabled", { value: "false" }));
+    await waitFor(() => expect(sw.checked).toBe(false));
+    cleanup();
+    mount(CONSULTOR, [QR]);
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });

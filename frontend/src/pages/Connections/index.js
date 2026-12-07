@@ -736,7 +736,9 @@ const Connections = () => {
 	const v2 = useUiV2("conexoes");
 	const q = new URLSearchParams(window.location.search);
 	const igResult = q.get("instagram");
-	const popup = !!(igResult && window.opener && window.opener !== window);
+	// só a janelinha que o próprio diálogo abre (nome fixo) devolve o resultado e se fecha;
+	// uma aba aberta por outro lugar com ?instagram= mostra a tela normal
+	const popup = !!(igResult && window.opener && window.opener !== window && window.name === "cx-instagram-login");
 	useEffect(() => {
 		if (!popup) return;
 		try { window.opener.postMessage({ source: "cx-instagram", result: igResult === "ok" ? "ok" : "erro", motivo: q.get("motivo") || "" }, window.location.origin); } catch (e) { /* a janela de origem sumiu */ }

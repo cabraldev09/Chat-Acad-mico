@@ -29,18 +29,43 @@ describe("verificar o token antes de salvar", () => {
     expect(JSON.stringify(options.params)).not.toContain("EAAFICTICIO");
     expect(options.headers.Authorization).toBe("Bearer EAAFICTICIO");
     const err = (code: number, status = 400) => fakeHttp({ get: vi.fn().mockRejectedValue({ response: { status, data: { error: { code } } } }) });
-    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "x" }, err(190, 401))).reason).toMatch(/venceu/);
-    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "x" }, err(200, 403))).reason).toMatch(/permissão/);
-    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "x" }, err(100))).reason).toMatch(/Não achei/);
-    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "12ab", accessToken: "x" }, fakeHttp({}))).reason).toMatch(/só números/);
+    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "EAAFICTICIO" }, err(190, 401))).reason).toMatch(/venceu/);
+    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "EAAFICTICIO" }, err(200, 403))).reason).toMatch(/permissão/);
+    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "EAAFICTICIO" }, err(100))).reason).toMatch(/Não achei/);
+    expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "12ab", accessToken: "EAAFICTICIO" }, fakeHttp({}))).reason).toMatch(/só números/);
     expect((await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "" }, fakeHttp({}))).reason).toMatch(/token/);
   });
 
   it("Messenger: o nome da página; sem rede, texto de tentar de novo", async () => {
     const ok = fakeHttp({ get: vi.fn().mockResolvedValue({ data: { name: "Página Exemplo" } }) });
     expect(await verifyChannel("messenger", { accessToken: "EAAFICTICIO" }, ok)).toEqual({ ok: true, name: "Página Exemplo" });
-    expect((await verifyChannel("messenger", { accessToken: "x" }, fakeHttp({ get: vi.fn().mockRejectedValue(new Error("rede")) }))).reason).toBe(graphReason({}));
+    expect((await verifyChannel("messenger", { accessToken: "EAAFICTICIO" }, fakeHttp({ get: vi.fn().mockRejectedValue(new Error("rede")) }))).reason).toBe(graphReason({}));
     expect(graphReason({})).toMatch(/Tente de novo/);
+  });
+
+  it("token da Meta fora do formato é recusado sem chamar a Meta (espaço, quebra de linha, curto, longo demais)", async () => {
+    for (const accessToken of ["curto", "EAA com espaço 12345", "EAAFICTICIO\r\nX-Outro: 1", `E${"A".repeat(1000)}`]) {
+      for (const type of ["whatsapp_cloud", "messenger"]) {
+        const never = fakeHttp({});
+        const r = await verifyChannel(type, { phoneNumberId: "123456789", accessToken }, never);
+        expect(r.ok).toBe(false);
+        expect(r.reason).toMatch(/não parece um token/);
+        expect(never.get).not.toHaveBeenCalled();
+      }
+    }
+    const ok = fakeHttp({ get: vi.fn().mockResolvedValue({ data: { name: "Página" } }) });
+    expect((await verifyChannel("messenger", { accessToken: "123456|abc-DEF_9.z" }, ok)).ok).toBe(true);
+  });
+
+  it("nenhuma das três chamadas segue redirecionamento", async () => {
+    const get = vi.fn().mockResolvedValue({ data: { name: "x" } });
+    const post = vi.fn().mockResolvedValue({ data: { result: { first_name: "x" } } });
+    const http = fakeHttp({ get, post });
+    await verifyChannel("telegram", { botToken: TG }, http);
+    await verifyChannel("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: "EAAFICTICIO" }, http);
+    await verifyChannel("messenger", { accessToken: "EAAFICTICIO" }, http);
+    expect(post.mock.calls[0][2].maxRedirects).toBe(0);
+    expect(get.mock.calls.map(c => c[1].maxRedirects)).toEqual([0, 0]);
   });
 
   it("canal sem conferência automática é erro de pedido", async () => {
