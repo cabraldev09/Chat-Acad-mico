@@ -63,6 +63,7 @@ import {
   WhatsappContextPayload
 } from "../../../handlers/handleWhatsappEvents";
 import { killLeftoverBrowsers } from "./browserProcesses";
+import { closeBrowserOnDisconnect, destroyOnce } from "./closeBrowser";
 import { safeLogout, unlinkDevice } from "../SafeLogout";
 import { applyPuppeteerCompat } from "../PuppeteerCompat";
 import { forwardUnavailable } from "../ForwardFallback";
@@ -1743,7 +1744,6 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       // a number typed by the person: WhatsApp gives a code to type on the phone instead of the QR Code to read
       ...(whatsapp.pairingPhone ? { pairWithPhoneNumber: { phoneNumber: whatsapp.pairingPhone, showNotification: true, intervalMs: 150000 } } : {}),
       puppeteer: {
-        // headless: false, // TODO make sure chromium closes on session disconnection / delete
         executablePath: process.env.CHROME_BIN || undefined,
         browserWSEndpoint: process.env.CHROME_WS || undefined,
         // a number with hundreds of chats answers the list of chats slowly while the phone is still sending them: the default 3 minutes
@@ -1772,6 +1772,8 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       }
     });
 
+    // every destroy() of this browser (the library's own, the disconnection, closeClient, removeSession) closes it once
+    destroyOnce(wbot);
     clients.set(whatsapp.id, wbot);
     created = wbot;
     // the page must show the QR Code or become ready: a browser that does neither in a few minutes is stuck
@@ -2042,6 +2044,9 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
       clearHeartbeat(whatsapp.id);
       logger.info(`Disconnected session: ${sessionName}, reason: ${reason}`);
       if (isLogoutReason(String(reason))) loggedOut.add(whatsapp.id);
+      // the browser of a disconnected session is closed now: after a LOGOUT the library leaves it open, and when the retries run out no
+      // new start would ever close it (see closeBrowser); it never fails and the status below does not wait for it
+      closeBrowserOnDisconnect(wbot);
       try {
         await whatsapp.update({ status: "OPENING", session: "", statusNote: disconnectNote(String(reason)) });
 
