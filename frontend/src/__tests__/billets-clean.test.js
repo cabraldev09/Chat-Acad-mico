@@ -32,8 +32,8 @@ const routes = (me, view = SAMPLE_VIEW) => (url) => {
   if (/\/summary$/.test(url)) return Promise.resolve({ data: SUMMARY });
   return Promise.resolve({ data: {} });
 };
-const mount = (uiV2 = { boletos: true }) => render(
-  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}>
+const mount = (uiV2 = { boletos: true }, user = { id: 1, profile: "admin", queues: [] }) => render(
+  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user }}>
     <CompanyContext.Provider value={{ company: { uiV2 }, loaded: true, reload: () => Promise.resolve() }}><MemoryRouter initialEntries={["/boletos"]}><Billets /></MemoryRouter></CompanyContext.Provider>
   </AuthContext.Provider></ThemeProvider>
 );
@@ -99,7 +99,7 @@ describe("chave ligada", () => {
     api.get.mockImplementation(routes(ADMIN));
     mount();
     await openPolo("Polo Exemplo Sem Codigo com um nome bem comprido");
-    expect(screen.getByTestId("polo-reason").textContent).toBe("Falta o código SIAA deste polo");
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
     expect(screen.getByTestId("board-summary").textContent).toMatch(/1 de 4 pagos/);
     expect(names().length).toBe(5);
   });
@@ -456,5 +456,91 @@ describe("PR 3: Preparar envio, pendências e Ajustes", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Janelas do SIAA" })).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Preparar envio" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Ajustes" })).toBeNull();
+  });
+});
+
+describe("PR 4: estados vazios com ação e os textos no ?", () => {
+  const EMPTY = { ...SAMPLE_VIEW, cycle: null, students: [], billets: [], pending: [], batches: [] };
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const serve = (me, view = EMPTY) => api.get.mockImplementation((url) => {
+    if (url === "/billets/windows") return Promise.resolve({ data: { windows: [], settings: { max: 3 } } });
+    if (url === "/billets/senders") return Promise.resolve({ data: { senders: [] } });
+    if (/^\/billets\/months\/.*\/polos$/.test(url)) return Promise.resolve({ data: { month: "2027-02", term: "2027/1", polos: [] } });
+    return routes(me, view)(url);
+  });
+  const open = async (name) => {
+    await waitFor(() => expect(screen.getByRole("table", { name: "Polos do mês" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name }));
+    await waitFor(() => expect(screen.getByText("Nada importado para este mês.")).toBeTruthy());
+  };
+  const NO_CODE = "Polo Exemplo Sem Codigo com um nome bem comprido";
+
+  it("polo sem código SIAA mostra o motivo na tela principal, mesmo sem nada importado, com o caminho para quem pode", async () => {
+    serve(ADMIN);
+    mount();
+    await open(NO_CODE);
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
+    expect(screen.getByRole("button", { name: "Preencher o código" })).toBeTruthy();
+    cleanup();
+    serve(COORD);
+    mount(undefined, { id: 2, profile: "user", queues: [] });
+    await open(NO_CODE);
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Falta o código SIAA deste polo");
+    expect(screen.queryByRole("button", { name: "Preencher o código" })).toBeNull();
+  });
+
+  it("polo fora do envio leva o administrador a Polos e números", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Norte");
+    expect(screen.getByTestId("polo-reason").textContent).toContain("Este polo está fora do envio deste mês");
+    fireEvent.click(within(screen.getByTestId("polo-reason")).getByRole("button", { name: "Polos e números" }));
+    expect(screen.getByRole("navigation", { name: "Ajustes dos boletos" })).toBeTruthy();
+  });
+
+  it("nada importado: o administrador tem Importar; os demais pedem à administração", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Centro");
+    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
+    expect(screen.getByRole("navigation", { name: "Passos do envio" })).toBeTruthy();
+    for (const me of [COORD, DESK]) {
+      cleanup();
+      serve(me);
+      mount();
+      await open("Polo Exemplo Centro");
+      expect(screen.getByText("Peça à administração para importar os boletos deste polo.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Importar" })).toBeNull();
+    }
+  });
+
+  it("os parágrafos vão para o ?; na tela fica a linha que evita erro", async () => {
+    serve(ADMIN);
+    mount();
+    await open("Polo Exemplo Centro");
+    fireEvent.click(screen.getByRole("button", { name: "Importar" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajuda: Relações do SIAA" })).toBeTruthy());
+    expect(screen.getByText("O arquivo e o CPF não vão ao servidor.")).toBeTruthy();
+    expect(screen.getByText("Polo não marcado não recebe nada.")).toBeTruthy();
+    expect(screen.queryByText(/O sistema lê o RGM, o valor e o vencimento/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ajuda: Importar" }));
+    expect(within(screen.getByRole("dialog", { name: "Ajuda: Importar" })).getByText(/O sistema lê o RGM, o valor e o vencimento/)).toBeTruthy();
+    cleanup();
+    serve(ADMIN);
+    mount();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajustes" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByText("O CRM não aprova o acesso ao SIAA.")).toBeTruthy());
+    expect(screen.queryByText(/Perto do começo da janela/)).toBeNull();
+  });
+
+  it("chave desligada: os parágrafos de sempre, sem ? por área", async () => {
+    serve(ADMIN);
+    mount({ boletos: false });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Janelas do SIAA" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("tab", { name: "Janelas do SIAA" }));
+    await waitFor(() => expect(screen.getByText(/Perto do começo da janela/)).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /^Ajuda:/ })).toBeNull();
   });
 });

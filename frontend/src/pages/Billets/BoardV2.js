@@ -120,13 +120,26 @@ export const PolosBoard = ({ summary, failed, onRetry, onPolo, noMoney = false }
   );
 };
 
-// o resumo curto do polo escolhido, com o motivo quando ele está fora e o aviso das pendências
-export const PoloSummary = ({ polo, totals, paymentReady, noMoney, pending, pendingStudents, onlyPending, showPending, onPending }) => {
+// por que o polo está fora, com o que fazer: o código SIAA só para quem abre Configurações > Boletos; o envio do mês, para o administrador.
+// Aparece mesmo sem nada importado (o polo sem código nunca tem).
+export const PoloReason = ({ polo, onCode, onMonth }) => {
   const classes = useStyles();
   const reason = poloReason(polo);
+  if (!reason) return null;
+  const action = !polo.siaaCode ? onCode && ["Preencher o código", onCode] : onMonth && ["Polos e números", onMonth];
+  return (
+    <div className={`ui-card ${classes.notice}`} role="status" data-testid="polo-reason">
+      <span>{reason}</span>
+      {action && <Button size="small" variant="outlined" className={classes.action} onClick={action[1]}>{action[0]}</Button>}
+    </div>
+  );
+};
+
+// o resumo curto do polo escolhido e o aviso das pendências
+export const PoloSummary = ({ totals, paymentReady, noMoney, pending, pendingStudents, onlyPending, showPending, onPending }) => {
+  const classes = useStyles();
   return (
     <>
-      {reason && <div className={`ui-card ${classes.notice}`} role="status" data-testid="polo-reason"><span>{reason}</span></div>}
       {!paymentReady ? (
         <div className={`ui-card ${classes.notice}`} role="status">{NO_PAYMENT_TEXT}</div>
       ) : totals ? (
