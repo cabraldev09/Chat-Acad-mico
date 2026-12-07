@@ -170,7 +170,7 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
 };
 
 // summary, template and hash read again; an approval that no longer matches the content goes back to "rascunho" (with the reason)
-export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean }> => {
+export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean; plan: PlanItem[] }> => {
   const { plan, template, mailOn, channel, variants } = await readPlan(batch);
   const official = !!(await officialNumberOf(batch.poloId));
   const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan, { channel, variants: variants ? variantsHash(variants) : null });
@@ -178,8 +178,12 @@ export const recompute = async (batch: BilletBatch, userId: number | null = null
   const scheduledFor = batch.kind === "mensal" ? await scheduleOf(plan.map(p => p.dueDate)) : null;
   const changed = !!batch.contentHash && batch.contentHash !== hash && ["aguardando", "aprovado"].includes(batch.status);
   await batch.update({ contentHash: hash, summary, templateName: template?.name || null, templateVersion: template?.version || null, scheduledFor, ...(changed ? { status: "rascunho", submittedBy: null, submittedAt: null, decidedBy: null, decidedAt: null } : {}) } as any);
-  if (changed) await event(batch.id, userId, "voltou_para_rascunho", `${why}: precisa de nova aprovação`);
-  return { changed };
+  if (changed) {
+    // S-2: the PDFs the old approval saw are worth nothing now
+    await BilletBatchItem.update({ approvedSha256: null } as any, { where: { batchId: batch.id } });
+    await event(batch.id, userId, "voltou_para_rascunho", `${why}: precisa de nova aprovação`);
+  }
+  return { changed, plan };
 };
 
 // a slip changed (new PDF, corrected by hand, removed): every open batch that holds it is read again
@@ -256,8 +260,17 @@ export const decideBatch = async (batch: BilletBatch, approver: { id: number; em
   if (batch.status !== "aguardando") throw new AppError("ERR_BILLET_BATCH_NOT_WAITING", 409);
   const clean = String(note || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!approve && clean.length < 5) throw new AppError("ERR_BILLET_REJECT_REASON", 400);
-  const { changed } = await recompute(batch, approver.id, "o conteúdo mudou antes da decisão");
+  const { changed, plan } = await recompute(batch, approver.id, "o conteúdo mudou antes da decisão");
   if (changed) throw new AppError("ERR_BILLET_BATCH_CHANGED", 409);
+  // S-2 (ESP-024 4a): each item keeps the SHA-256 of the PDF the approval covered (the same one in the hash just checked); an item left out of
+  // the plan (paid, held, canceled) keeps none. Written before the status, so a reading in between sees no approval (fail closed).
+  if (approve) {
+    await BilletBatchItem.update({ approvedSha256: null } as any, { where: { batchId: batch.id } });
+    for (const p of plan.filter(i => i.sha)) {
+      // eslint-disable-next-line no-await-in-loop
+      await BilletBatchItem.update({ approvedSha256: p.sha } as any, { where: { batchId: batch.id, billetId: p.billetId } });
+    }
+  }
   await batch.update({ status: approve ? "aprovado" : "recusado", decidedBy: approver.id, decidedAt: new Date(), decisionNote: clean || null } as any);
   await event(batch.id, approver.id, approve ? "aprovado" : "recusado", clean || null);
   return batch;
