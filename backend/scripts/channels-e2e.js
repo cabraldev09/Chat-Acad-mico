@@ -7789,6 +7789,95 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!sentTexts(before).some(t => t.includes("alguma não valeu")), "the else exit also ran");
       assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).data.status === "draft", "unpublish");
     });
+    // A4 (Segurança N-1, F-1, P-1, R-1): tell the team (only the fixed text and the name of the flow, with the link; no variable, no name of the
+    // contact), pause the automations of the conversation, take the responsible person off the lead (history written) and finish the
+    // conversation (no attendant); nothing creates a lead
+    await test("automações: ações avisar a equipe, pausar, tirar o responsável e finalizar (sem dado pessoal no aviso)", async () => {
+      const adminId = Number(sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`));
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`).split("\n")[0];
+      const number = "5511910000094";
+      const contactId = Number(sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Contato Ações A4', '${number}', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const leadId = Number(sql(`INSERT INTO Leads (name, phone, source, stageId, contactId, ownerId, isHistorical, createdAt, updatedAt) VALUES ('Contato Ações A4', '${number}', 'Teste', ${open}, ${contactId}, ${adminId}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const leadsBefore = Number(sql(`SELECT COUNT(*) FROM Leads`));
+      const g = { nodes: [
+        { id: "s", type: "start", data: {} },
+        { id: "av", type: "crm", data: { action: "notify_team", audience: "user", userId: adminId, text: "Retorno pendente de {{nome}} {{primeiro_nome}}" } },
+        { id: "pa", type: "crm", data: { action: "pause_automations" } },
+        { id: "ro", type: "crm", data: { action: "remove_owner" } },
+        { id: "fi", type: "crm", data: { action: "close_ticket" } },
+        { id: "e", type: "end", data: {} }],
+      edges: [{ id: "1", source: "s", target: "av" }, { id: "2", source: "av", target: "pa" }, { id: "3", source: "pa", target: "ro" }, { id: "4", source: "ro", target: "fi" }, { id: "5", source: "fi", target: "e" }] };
+      const flow = (await http.post("/flows", { name: "Ações A4", entry: { type: "keyword", keywords: ["acoesa4"] }, graph: g }, auth())).data;
+      const pub = await http.post(`/flows/${flow.id}/publish`, {}, auth());
+      assert(pub.status === 200, `publish ${pub.status} ${JSON.stringify(pub.data.issues || pub.data)}`);
+      await inboundCloud(number, "wamid.acoes-a4-1", "acoesa4");
+      const ticketId = await waitFor(() => Number(sql(`SELECT id FROM Tickets WHERE contactId=${contactId} AND status='closed' ORDER BY id DESC LIMIT 1`)) || null, 15000, "the conversation finished by the flow");
+      const note = sql(`SELECT title || '|' || COALESCE(body, '') || '|' || COALESCE(link, '') FROM Notifications WHERE userId=${adminId} AND kind='flow_notice' ORDER BY id DESC LIMIT 1`);
+      assert(note === `Automação “Ações A4”|Retorno pendente de|/tickets/${ticketId}`, `the notice: ${note}`);
+      assert(!/Contato Ações|\{\{/.test(note), "the notice carries the name of the contact or a variable");
+      assert(sql(`SELECT CASE WHEN aiActive THEN 1 ELSE 0 END FROM Tickets WHERE id=${ticketId}`) === "0", "the automations of the conversation were not paused");
+      assert(sql(`SELECT COALESCE(ownerId::text, '') FROM Leads WHERE id=${leadId}`) === "", "the responsible person stayed on the lead");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Responsável retirado%'`)) === 1, "the history does not say who took the responsible person off");
+      assert(Number(sql(`SELECT COUNT(*) FROM Leads`)) === leadsBefore, "an action created a lead");
+      const st = (await http.get(`/flows/${flow.id}/stats`, auth())).data.blocks;
+      assert(["av", "pa", "ro", "fi"].every(id => st[id] && st[id].ok >= 1 && st[id].error === 0), `counters ${JSON.stringify(st)}`);
+      assert((await http.post(`/flows/${flow.id}/unpublish`, {}, auth())).data.status === "draft", "unpublish");
+    });
+
+    // A2: "Conversa mudou de fila" and "Tarefa concluída por uma pessoa" start their flow on the conversation; "Conexão caiu" only tells the
+    // team, once per fall, with no number in the notice, and refuses a flow
+    await test("automações: gatilhos fila alterada, tarefa concluída por uma pessoa e conexão caiu", async () => {
+      const adminId = Number(sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`));
+      const mkFlow = async (name, text) => {
+        const f = (await http.post("/flows", { name, entry: { type: "manual" }, graph: { nodes: [{ id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text } }, { id: "e", type: "end", data: {} }], edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+        assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, `publish ${name}`);
+        return f.id;
+      };
+      const queueId = Number(sql(`SELECT id FROM Queues ORDER BY id LIMIT 1`));
+      const qFlow = await mkFlow("Gatilho fila A2", "Mensagem do gatilho fila A2.");
+      const tFlow = await mkFlow("Gatilho tarefa A2", "Mensagem do gatilho tarefa A2.");
+      const qt = await http.post("/automation-triggers", { name: "Fila A2", event: "ticket.queue_changed", flowId: qFlow, config: { queueId } }, auth());
+      assert(qt.status === 201, `queue trigger ${qt.status} ${JSON.stringify(qt.data)}`);
+      const tt = await http.post("/automation-triggers", { name: "Tarefa A2", event: "task.done", flowId: tFlow, config: { type: "ligar" } }, auth());
+      assert(tt.status === 201, `task trigger ${tt.status} ${JSON.stringify(tt.data)}`);
+
+      const number = "5511910000095";
+      let before = graph.sent.length;
+      await inboundCloud(number, "wamid.gatilho-a2-1", "olá, gatilhos A2");
+      const ticketId = await waitFor(() => Number(sql(`SELECT t.id FROM Tickets t JOIN Contacts c ON c.id = t.contactId WHERE c.number='${number}' ORDER BY t.id DESC LIMIT 1`)) || null, 12000, "the conversation");
+      const contactId = Number(sql(`SELECT contactId FROM Tickets WHERE id=${ticketId}`));
+      sql(`UPDATE Tickets SET queueId=NULL WHERE id=${ticketId}`);
+      assert((await http.put(`/tickets/${ticketId}`, { queueId }, auth())).status === 200, "move the conversation to the queue");
+      await waitFor(() => sentTexts(before).some(t => t.includes("Mensagem do gatilho fila A2.")), 15000, "the queue trigger");
+
+      // a task done by a person starts its flow; one closed by the system does not
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`).split("\n")[0];
+      const leadId = Number(sql(`SELECT id FROM Leads WHERE contactId=${contactId} ORDER BY id DESC LIMIT 1`)) || Number(sql(`INSERT INTO Leads (name, phone, source, stageId, contactId, isHistorical, createdAt, updatedAt) VALUES ('Lead Gatilho A2', '${number}', 'Teste', ${open}, ${contactId}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const mkTask = type => Number(sql(`INSERT INTO LeadTasks (title, type, dueAt, leadId, userId, kind, priority, createdAt, updatedAt) VALUES ('Tarefa A2', '${type}', NOW(), ${leadId}, ${adminId}, 'manual', 'normal', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const other = mkTask("email");
+      const call = mkTask("ligar");
+      before = graph.sent.length;
+      assert((await http.put(`/leads/${leadId}/tasks/${other}/done`, { done: true }, auth())).status === 200, "done (e-mail)");
+      await new Promise(r => setTimeout(r, 3000));
+      assert(!sentTexts(before).some(t => t.includes("Mensagem do gatilho tarefa A2.")), "a task of another type started the flow");
+      assert((await http.put(`/leads/${leadId}/tasks/${call}/done`, { done: true }, auth())).status === 200, "done (ligar)");
+      await waitFor(() => sentTexts(before).some(t => t.includes("Mensagem do gatilho tarefa A2.")), 15000, "the task trigger");
+
+      // "Conexão caiu": no flow; 2 to 120 minutes; one notice per fall, with the name of the connection and never its number
+      const down = Number(sql(`INSERT INTO Whatsapps (name, status, statusSince, channel, createdAt, updatedAt) VALUES ('Número de teste caído', 'DISCONNECTED', NOW() - INTERVAL '10 minutes', 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      assert((await http.post("/automation-triggers", { name: "Caiu com fluxo", event: "connection.down", flowId: qFlow, config: { minutes: "5" } }, auth())).status === 400, "a connection trigger accepted a flow");
+      assert((await http.post("/automation-triggers", { name: "Caiu em 1 min", event: "connection.down", config: { minutes: "1" } }, auth())).status === 400, "1 minute was accepted");
+      const dt = await http.post("/automation-triggers", { name: "Caiu A2", event: "connection.down", config: { whatsappId: down, minutes: "5" } }, auth());
+      assert(dt.status === 201, `down trigger ${dt.status} ${JSON.stringify(dt.data)}`);
+      const notices = () => sql(`SELECT title || '|' || COALESCE(body, '') || '|' || COALESCE(link, '') FROM Notifications WHERE userId=${adminId} AND kind='connection_down' AND dedupeKey LIKE 'connection_down:${dt.data.id}:${down}:%'`).split("\n").filter(Boolean);
+      await waitFor(() => notices().length === 1, 80000, "the notice of the fall");
+      assert(notices()[0].startsWith("A conexão “Número de teste caído” caiu|") && notices()[0].endsWith("|/connections") && !/\d{8,}/.test(notices()[0]), `the notice: ${notices()[0]}`);
+      await new Promise(r => setTimeout(r, 65000));
+      assert(notices().length === 1, "the same fall was told twice");
+      for (const t of [qt.data.id, tt.data.id, dt.data.id]) await http.delete(`/automation-triggers/${t}`, auth());
+      sql(`DELETE FROM Whatsapps WHERE id=${down}`);
+    });
+
     await test("visual flows: the person chooses the polo (number, name, city, typo), the lead and the conversation go to that polo, the whole path", async () => {
       const vil = (await http.post("/polos", { name: "Polo Vilhena", code: "VIL", city: "Vilhena", state: "RO" }, auth())).data;
       const g = {

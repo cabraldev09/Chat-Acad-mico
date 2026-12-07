@@ -1,4 +1,5 @@
 import { runDatetimeTriggers } from "../services/FlowServices/ScheduledTriggers";
+import { runConnectionDownTriggers } from "../services/FlowServices/ConnectionDown";
 import { logger } from "../utils/logger";
 
 // The triggers "Data e hora": every minute, the ones whose time came start their flow. A slow round (many leads on QR Code numbers,
@@ -10,6 +11,8 @@ export const startFlowSchedules = (): void => {
     busy = true;
     try {
       await runDatetimeTriggers();
+      // A2 "Conexão caiu": once per fall, after the minutes of the trigger
+      await runConnectionDownTriggers();
     } catch (err) {
       logger.warn(`Flow schedules: ${err}`);
     } finally {

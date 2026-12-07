@@ -540,6 +540,8 @@ export const setTaskDone = async (req: Request, res: Response): Promise<Response
   if (want && !task.doneAt) {
     await task.update({ doneAt: new Date(), doneById: uid(req), closedReason: "done" } as any);
     await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
+    // A2: "Tarefa concluída por uma pessoa" (only here and in the bulk "Concluir": never the tasks the system closes)
+    fire("task.done", { leadId: task.leadId, type: task.type, taskId: task.id });
   } else if (!want && task.doneAt) {
     await task.update({ doneAt: null, doneById: null, closedReason: null, notifiedAt: null } as any);
   }
@@ -658,6 +660,7 @@ export const tasksBulk = async (req: Request, res: Response): Promise<Response> 
     const was = task.userId;
     if (action === "done") {
       await task.update({ doneAt: now, doneById: uid(req), closedReason: "done" } as any);
+      fire("task.done", { leadId: task.leadId, type: task.type, taskId: task.id });
       if (task.leadId) await addActivity(task.leadId, uid(req), "task", `Tarefa concluída: ${task.title}`);
       touchAnalytics(task.userId);
     } else if (action === "postpone") {

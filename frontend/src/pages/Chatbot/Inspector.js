@@ -4,7 +4,7 @@ import { Button, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typo
 import { Plus, Trash2 } from "lucide-react";
 
 import NumberField from "../../components/NumberField";
-import { ACTION_LABEL, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
+import { ACTION_LABEL, ACTIONS_V2, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
 import { stageOptions } from "./stageOptions";
 import { LinkButtonsFields, linkButtonsProblem } from "../../components/LinkButtonsEditor";
@@ -269,8 +269,28 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       {node.type === "crm" && (
         <Section>
           <T select label="O que fazer" value={d.action || ""} onChange={(e) => set({ action: e.target.value })}>
-            {Object.entries(ACTION_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+            {Object.entries(uiV2 || ACTIONS_V2[d.action] ? { ...ACTION_LABEL, ...ACTIONS_V2 } : ACTION_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </T>
+          {d.action === "notify_team" && (
+            <>
+              <T select label="Quem recebe" value={d.audience || "managers"} onChange={(e) => set({ audience: e.target.value })}>
+                <MenuItem value="managers">A gestão do polo da conversa</MenuItem>
+                <MenuItem value="owner">O responsável pelo lead</MenuItem>
+                <MenuItem value="user">Uma pessoa</MenuItem>
+              </T>
+              {d.audience === "user" && (
+                <T select label="Pessoa" value={d.userId || ""} onChange={(e) => set({ userId: e.target.value })}>
+                  {lists.users.map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
+                </T>
+              )}
+              {text("Texto do aviso", 2)}
+              <Typography variant="caption" color="textSecondary">Vai no sino com o nome do fluxo e o link da conversa. Sem dados da pessoa: variáveis entre chaves são tiradas. No máximo um aviso por conversa a cada 10 minutos.</Typography>
+            </>
+          )}
+          {d.action === "pause_automations" && <Typography variant="caption" color="textSecondary">O agente de IA e o menu do chatbot param nesta conversa. Fica registrado na conversa.</Typography>}
+          {d.action === "resume_automations" && <Typography variant="caption" color="textSecondary">Não retoma se uma pessoa estiver atendendo, se o contato pediu para não receber mensagens ou se a conversa já foi finalizada.</Typography>}
+          {d.action === "close_ticket" && <Typography variant="caption" color="textSecondary">Finaliza como o botão Finalizar. Uma conversa com atendente não é finalizada pela automação.</Typography>}
+          {d.action === "remove_owner" && <Typography variant="caption" color="textSecondary">Não vale para aluno matriculado nem lead ganho. Fica no histórico do lead.</Typography>}
           {d.action === "send_to_crm" && (
             <>
               <Typography variant="caption" color="textSecondary">Cria o lead (ou atualiza o que já existe) com tudo o que a pessoa respondeu e deixa o resumo no histórico.</Typography>
