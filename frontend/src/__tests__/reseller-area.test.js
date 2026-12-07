@@ -131,10 +131,59 @@ describe("clientes", () => {
     expect(await screen.findByText("Cliente não encontrado")).toBeTruthy();
   });
 
-  it("as seções ainda não redesenhadas continuam com o que existe hoje", async () => {
+  it("novo cliente em passos: nome repetido ou inválido barra no 1º; voltar mantém; só cria na revisão; clique duplo não cria dois", async () => {
+    api.post.mockResolvedValue({ data: { pedido: "p-novo" } });
     mount("/revenda/novo");
-    expect((await screen.findAllByText(/Nome curto/)).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Criar cliente" })).toBeTruthy();
+    const name = await screen.findByLabelText(/Nome curto/);
+    const go = () => fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    fireEvent.change(name, { target: { value: "escola-norte" } });
+    go();
+    expect(screen.getByRole("alert").textContent).toContain("Já existe um cliente");
+    fireEvent.change(name, { target: { value: "Api" } });
+    go();
+    expect(screen.getByRole("alert").textContent).toContain("do próprio sistema");
+    fireEvent.change(name, { target: { value: "Escola-Nova" } });
+    expect(screen.getByText("Endereço: escola-nova.exemplo.test")).toBeTruthy();
+    go();
+    fireEvent.click(screen.getByRole("radio", { name: /Completo/ }));
+    go();
+    go();
+    expect(screen.getByRole("alert").textContent).toContain("e-mail");
+    fireEvent.change(screen.getByLabelText("E-mail do administrador"), { target: { value: "diretora@escola.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(screen.getByRole("radio", { name: /Completo/ }).checked).toBe(true);
+    go();
+    expect(screen.getByLabelText("E-mail do administrador").value).toBe("diretora@escola.test");
+    go();
+    expect(api.post).not.toHaveBeenCalled();
+    const create = screen.getByRole("button", { name: "Criar cliente" });
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await screen.findByText("Criando escola-nova");
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledWith("/revenda/clientes", { cliente: "escola-nova", plano: "completo", nome: "", email: "diretora@escola.test" });
+  });
+
+  it("o pedido é acompanhado até ficar no ar ou dizer por que falhou", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.post.mockResolvedValue({ data: { pedido: "p-novo" } });
+      mount("/revenda/novo");
+      fireEvent.change(await screen.findByLabelText(/Nome curto/), { target: { value: "escola-nova" } });
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      fireEvent.change(screen.getByLabelText("E-mail do administrador"), { target: { value: "a@escola.test" } });
+      fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Criar cliente" }));
+      await screen.findByText("Criando escola-nova");
+      await vi.advanceTimersByTimeAsync(4 * 60000);
+      expect(screen.getByText(/Está demorando mais que o normal/)).toBeTruthy();
+      answers["/revenda/clientes"] = { ativo: true, clientes: clients, pedidos: [{ id: "p-novo", acao: "criar", cliente: "escola-nova", resultado: { ok: false, mensagem: "a memória do servidor está em 85%" } }] };
+      await vi.advanceTimersByTimeAsync(6000);
+      expect((await screen.findByRole("alert")).textContent).toContain("memória do servidor");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("modelo: situação, pedido pendente e filtro sem acento", () => {

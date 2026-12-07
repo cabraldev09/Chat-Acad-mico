@@ -360,3 +360,12 @@ details > :not(summary) { box-sizing: border-box; }
   .rv-actions { flex-wrap: wrap; justify-content: flex-start; }
   .rv-row { grid-template-columns: minmax(0, 1fr); }
 }
+.rv-steps { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--text-2); }
+.rv-steps li[aria-current="step"] { color: var(--text-1); font-weight: var(--fw-strong); }
+.rv-steps li.is-done { color: var(--ink-won); }
+.rv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-2); }
+.rv-plan { display: flex; flex-direction: column; gap: var(--sp-1); border: 1px solid var(--line-strong); border-radius: var(--radius-card); padding: var(--sp-3); cursor: pointer; color: var(--text-1); font-size: var(--fs-sm); }
+.rv-plan input { width: 20px; height: 20px; margin: 0; }
+.rv-plan span { color: var(--text-2); }
+.rv-wizard-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rv-card .rv-field input { max-width: 420px; }

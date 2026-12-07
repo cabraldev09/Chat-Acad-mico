@@ -1,22 +1,17 @@
 import React from "react";
-import { NavLink, Redirect, Route, Switch, useHistory } from "react-router-dom";
+import { NavLink, Redirect, Route, Switch } from "react-router-dom";
 
 import MainContainer from "../../components/MainContainer";
 import { useCompany } from "../../context/Company/CompanyContext";
 import useResellerOwner from "../../hooks/useResellerOwner";
 import ResellerBilling, { LateNotice } from "../SettingsHub/ResellerBilling";
-import { NewClientForm } from "../SettingsHub/Reseller";
 import ClientDetail from "./ClientDetail";
 import Clients from "./Clients";
+import NewClient from "./NewClient";
 
 // T16 (chave ui_v2_revenda): a área própria do dono da revenda. Desligada, o endereço volta ao grupo de sempre em Configurações. As seções que
-// ainda não ganharam tela nova (Novo cliente, Cobrança, Avisos) usam os blocos de hoje, para nada faltar com a chave ligada.
+// ainda não ganharam tela nova (Cobrança, Avisos) usam os blocos de hoje, para nada faltar com a chave ligada.
 const SECTIONS = [["/revenda/clientes", "Clientes"], ["/revenda/novo", "Novo cliente"], ["/revenda/cobranca", "Cobrança"], ["/revenda/avisos", "Avisos"]];
-
-const NewClient = () => {
-  const history = useHistory();
-  return <NewClientForm onCreated={() => history.push("/revenda/clientes")} />;
-};
 
 const Revenda = () => {
   const { v2, owner } = useResellerOwner();
