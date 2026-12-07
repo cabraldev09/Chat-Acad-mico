@@ -30,5 +30,6 @@ describe("configuração do servidor MCP", () => {
     await waitFor(() => expect(screen.getAllByText("Ler leads").length).toBe(2));
     fireEvent.click(screen.getAllByText("Copiar")[1]);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(mcpCommand("https://api.exemplo.com.br")));
-  });
+    // the first import of the page of Webhooks (a heavy module) can take more than the 10 s of default when the whole suite runs in parallel
+  }, 30000);
 });

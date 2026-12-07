@@ -12,10 +12,11 @@ export const logoBytes = (): Buffer | null => companyLogoBytes()?.bytes || null;
 const logoType = (): string => companyLogoBytes()?.type || "image/png";
 
 // the attachment to send along when the message uses the logo (nothing when the file is missing: the alt text stays)
-export const logoAttachments = (html: string) => {
+// `own`: the logo of the university the e-mail is about, in place of the company's (MailServices/Brand)
+export const logoAttachments = (html: string, own?: { bytes: Buffer; type: string } | null) => {
   if (!html.includes(`cid:${LOGO_CID}`)) return [];
-  const content = logoBytes();
-  const type = logoType();
+  const content = own ? own.bytes : logoBytes();
+  const type = own ? own.type : logoType();
   return content ? [{ filename: type === "image/jpeg" ? "logo.jpg" : "logo.png", content, cid: LOGO_CID, contentType: type, contentDisposition: "inline" as const }] : [];
 };
 

@@ -62,9 +62,22 @@ export const prefetchPages = () => {
   idle(next);
 };
 
+// A file that has its own failure screen (the profile form, components/SidebarUserMenu/LazyProfile.js) is loaded through this: while it
+// is on its way, a failed preload is NOT a reason to reload the tab; the error goes to the caller, which shows "try again".
+let quiet = 0;
+export const withoutReload = async (factory) => {
+  quiet += 1;
+  try {
+    return await factory();
+  } finally {
+    quiet -= 1;
+  }
+};
+
 // vite also reports failed preloads of lazy files with this event
 export const installChunkRecovery = () => {
   window.addEventListener("vite:preloadError", (event) => {
+    if (quiet > 0) return; // the caller shows its own failure (withoutReload)
     if (reloadForNewVersion()) event.preventDefault();
   });
 };

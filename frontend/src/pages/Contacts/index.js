@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useReducer, useContext, useRef } from "react";
+import React, { memo, useState, useEffect, useMemo, useReducer, useContext, useRef } from "react";
 import { accessLevel, isStrictAdmin } from "../../utils/access";
 import { promptDialog } from "../../components/ConfirmDialog";
 import openSocket from "../../services/socket-io";
@@ -95,6 +95,104 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
+// The search box keeps what is typed to itself, so a key does not redraw the list; the list gets the text 400 ms after the
+// last key (the same wait as before: each key starts it again) and asks the server at once. Clearing the search from outside clears the box.
+const SearchBox = ({ value, onSearch }) => {
+  const [text, setText] = useState(value);
+  const sent = useRef(value);
+  useEffect(() => {
+    if (value !== sent.current) { sent.current = value; setText(value); }
+  }, [value]);
+  useEffect(() => {
+    if (text === sent.current) return undefined;
+    const t = setTimeout(() => { sent.current = text; onSearch(text); }, 400);
+    return () => clearTimeout(t);
+  }, [text, onSearch]);
+  return (
+    <TextField
+      placeholder={i18n.t("contacts.searchPlaceholder")}
+      type="search"
+      value={text}
+      onChange={(event) => setText(event.target.value.toLowerCase())}
+      InputProps={{
+        startAdornment: (
+          <InputAdornment position="start">
+            <SearchIcon style={{ color: "gray" }} />
+          </InputAdornment>
+        ),
+      }}
+    />
+  );
+};
+
+// The rows only redraw when the list changes: opening the form, typing or the loading line leave them as they are.
+const ContactRows = memo(({ contacts, user, lgpd, act }) => (
+  <>
+    {contacts.map((contact) => (
+      <TableRow key={contact.id}>
+        <TableCell style={{ paddingRight: 0 }}>
+          {<Avatar src={contact.profilePicUrl} />}
+        </TableCell>
+        <TableCell>
+          {contact.name}
+          {contact.isStaff && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(22,163,74,.16)", color: "#15803d", fontWeight: 700 }} title="Da equipe: não conta nas estatísticas nem no funil">Equipe</span>}
+          {contact.isPersonal && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(190,24,93,.12)", color: "#be185d", fontWeight: 700 }} title="Amigo ou família: não conta nas estatísticas nem no funil">Amigo</span>}
+          {contact.isGroup && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(6,147,227,.14)", color: "#0b4279", fontWeight: 700 }}>Grupo</span>}
+        </TableCell>
+        <TableCell
+          align="center"
+          data-label={i18n.t("contacts.table.whatsapp")}
+        >
+          {contact.isGroup ? <span style={{ opacity: 0.6 }}>sem telefone (grupo)</span> : contact.number || <span style={{ opacity: 0.6 }} title="O WhatsApp esconde o telefone de algumas pessoas até elas escreverem para você">telefone oculto</span>}
+        </TableCell>
+        <TableCell
+          align="center"
+          data-label={i18n.t("contacts.table.email")}
+        >
+          {contact.email}
+        </TableCell>
+        <TableCell align="center">
+          {!contact.isGroup && <RelationMenu contact={contact} />}
+          <IconButton aria-label="Abrir no WhatsApp"
+            size="small"
+            onClick={() => act.ticket(contact.id)}
+          >
+            <WhatsAppIcon />
+          </IconButton>
+          <IconButton aria-label="Editar"
+            size="small"
+            onClick={() => act.edit(contact.id)}
+          >
+            <EditIcon />
+          </IconButton>
+          {lgpd && (
+            <>
+              <Tooltip title="Exportar os dados da pessoa (LGPD)">
+                <IconButton aria-label="Exportar os dados da pessoa" size="small" onClick={() => act.exportPerson(contact)}><FileInput size={18} /></IconButton>
+              </Tooltip>
+              <Tooltip title="Apagar os dados da pessoa (LGPD)">
+                <IconButton aria-label="Apagar os dados da pessoa" size="small" onClick={() => act.erasePerson(contact)}><UserX size={18} /></IconButton>
+              </Tooltip>
+            </>
+          )}
+          <Can
+            role={accessLevel(user)}
+            perform="contacts-page:deleteContact"
+            yes={() => (
+              <IconButton aria-label="Excluir"
+                size="small"
+                onClick={() => act.askDelete(contact)}
+              >
+                <DeleteOutlineIcon />
+              </IconButton>
+            )}
+          />
+        </TableCell>
+      </TableRow>
+    ))}
+  </>
+));
+
 const Contacts = () => {
   const classes = useStyles();
   const history = useHistory();
@@ -120,18 +218,17 @@ const Contacts = () => {
     setPageNumber(1);
   }, [searchParam]);
 
-  // only the typed search waits for the person to stop typing; the first load, the next page and a reload ask at once
-  const lastSearch = useRef(searchParam);
+  // the typed search already waited in the box (SearchBox): every change asks at once, and a newer one cancels the request still on its way
   useEffect(() => {
     setLoading(true);
-    const typing = lastSearch.current !== searchParam;
-    lastSearch.current = searchParam;
     let current = true;
+    const ask = new AbortController();
     const delayDebounceFn = setTimeout(() => {
       const fetchContacts = async () => {
         try {
           const { data } = await api.get("/contacts/", {
             params: { searchParam, pageNumber },
+            signal: ask.signal,
           });
           if (!current) return;
           dispatch({ type: "LOAD_CONTACTS", payload: data.contacts });
@@ -139,14 +236,14 @@ const Contacts = () => {
           setTotal(data.count);
           setLoading(false);
         } catch (err) {
-          if (!current) return;
+          if (!current) return; // cancelled or replaced by a newer search: nothing to show
           toastError(err);
           setLoading(false);
         }
       };
       fetchContacts();
-    }, typing ? 400 : 0);
-    return () => { current = false; clearTimeout(delayDebounceFn); };
+    }, 0);
+    return () => { current = false; clearTimeout(delayDebounceFn); ask.abort(); };
   }, [searchParam, pageNumber, reloadKey]);
 
   useEffect(() => {
@@ -190,10 +287,6 @@ const Contacts = () => {
       socket.disconnect();
     };
   }, [user.id]);
-
-  const handleSearch = (event) => {
-    setSearchParam(event.target.value.toLowerCase());
-  };
 
   // the whole list (or what the search found) as a spreadsheet; management and consultants only
   // the spreadsheet of the contacts is the management's (the server refuses the others)
@@ -266,6 +359,23 @@ const Contacts = () => {
     setPageNumber(1);
   };
 
+  // the row buttons call the newest handlers through a stable object, so the rows need not redraw when the page does
+  const handlers = useRef({});
+  handlers.current = {
+    ticket: handleSaveTicket,
+    edit: hadleEditContact,
+    exportPerson,
+    erasePerson,
+    askDelete: (contact) => { setConfirmOpen(true); setDeletingContact(contact); },
+  };
+  const act = useMemo(() => ({
+    ticket: (id) => handlers.current.ticket(id),
+    edit: (id) => handlers.current.edit(id),
+    exportPerson: (contact) => handlers.current.exportPerson(contact),
+    erasePerson: (contact) => handlers.current.erasePerson(contact),
+    askDelete: (contact) => handlers.current.askDelete(contact),
+  }), []);
+
   const { whatsApps: connections } = useContext(WhatsAppsContext) || {};
   const hasQr = (connections || []).some((w) => (w.channel || "whatsapp") === "whatsapp" && w.status === "CONNECTED");
 
@@ -323,19 +433,7 @@ const Contacts = () => {
       <MainHeader>
         <Title>{i18n.t("contacts.title")}{total !== null ? ` (${Number(total).toLocaleString("pt-BR")})` : ""}</Title>
         <MainHeaderButtonsWrapper>
-          <TextField
-            placeholder={i18n.t("contacts.searchPlaceholder")}
-            type="search"
-            value={searchParam}
-            onChange={handleSearch}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon style={{ color: "gray" }} />
-                </InputAdornment>
-              ),
-            }}
-          />
+          <SearchBox value={searchParam} onSearch={setSearchParam} />
           {/* only a WhatsApp by QR Code has an address book to import; the official API has none */}
           {hasQr && (
             <Button
@@ -388,71 +486,7 @@ const Contacts = () => {
           </TableHead>
           <TableBody>
             <>
-              {contacts.map((contact) => (
-                <TableRow key={contact.id}>
-                  <TableCell style={{ paddingRight: 0 }}>
-                    {<Avatar src={contact.profilePicUrl} />}
-                  </TableCell>
-                  <TableCell>
-                    {contact.name}
-                    {contact.isStaff && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(22,163,74,.16)", color: "#15803d", fontWeight: 700 }} title="Da equipe: não conta nas estatísticas nem no funil">Equipe</span>}
-                    {contact.isPersonal && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(190,24,93,.12)", color: "#be185d", fontWeight: 700 }} title="Amigo ou família: não conta nas estatísticas nem no funil">Amigo</span>}
-                    {contact.isGroup && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(6,147,227,.14)", color: "#0b4279", fontWeight: 700 }}>Grupo</span>}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    data-label={i18n.t("contacts.table.whatsapp")}
-                  >
-                    {contact.isGroup ? <span style={{ opacity: 0.6 }}>sem telefone (grupo)</span> : contact.number || <span style={{ opacity: 0.6 }} title="O WhatsApp esconde o telefone de algumas pessoas até elas escreverem para você">telefone oculto</span>}
-                  </TableCell>
-                  <TableCell
-                    align="center"
-                    data-label={i18n.t("contacts.table.email")}
-                  >
-                    {contact.email}
-                  </TableCell>
-                  <TableCell align="center">
-                    {!contact.isGroup && <RelationMenu contact={contact} />}
-                    <IconButton aria-label="Abrir no WhatsApp"
-                      size="small"
-                      onClick={() => handleSaveTicket(contact.id)}
-                    >
-                      <WhatsAppIcon />
-                    </IconButton>
-                    <IconButton aria-label="Editar"
-                      size="small"
-                      onClick={() => hadleEditContact(contact.id)}
-                    >
-                      <EditIcon />
-                    </IconButton>
-                    {lgpd && (
-                      <>
-                        <Tooltip title="Exportar os dados da pessoa (LGPD)">
-                          <IconButton aria-label="Exportar os dados da pessoa" size="small" onClick={() => exportPerson(contact)}><FileInput size={18} /></IconButton>
-                        </Tooltip>
-                        <Tooltip title="Apagar os dados da pessoa (LGPD)">
-                          <IconButton aria-label="Apagar os dados da pessoa" size="small" onClick={() => erasePerson(contact)}><UserX size={18} /></IconButton>
-                        </Tooltip>
-                      </>
-                    )}
-                    <Can
-                      role={accessLevel(user)}
-                      perform="contacts-page:deleteContact"
-                      yes={() => (
-                        <IconButton aria-label="Excluir"
-                          size="small"
-                          onClick={(e) => {
-                            setConfirmOpen(true);
-                            setDeletingContact(contact);
-                          }}
-                        >
-                          <DeleteOutlineIcon />
-                        </IconButton>
-                      )}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
+              <ContactRows contacts={contacts} user={user} lgpd={lgpd} act={act} />
               {loading && <TableRowSkeleton avatar columns={3} />}
             </>
           </TableBody>
