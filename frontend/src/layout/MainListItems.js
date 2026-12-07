@@ -263,6 +263,7 @@ const MainListItems = (props) => {
   const classes = useStyles();
   // the new menu (ESP-025, T01): behind the key ui_v2_menu, off by default; off, nothing below changes
   const uiV2Menu = useUiV2("menu");
+  const uiV2Welcome = useUiV2("boasvindas");
   // the new dashboard (T03, /painel): behind the key ui_v2_dashboard; off, no item and no route change
   const uiV2Dashboard = useUiV2("dashboard");
   const { company } = useCompany();
@@ -355,7 +356,7 @@ const MainListItems = (props) => {
   );
 
   if (uiV2Menu) {
-    const ctx = { user, whatsApps, company, gettingStarted, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
+    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
     return (
       <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
         <span ref={dock.label} className="dock-label" aria-hidden="true" />

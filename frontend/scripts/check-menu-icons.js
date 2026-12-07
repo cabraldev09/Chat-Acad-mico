@@ -35,7 +35,9 @@ if (fs.existsSync(modelFile)) {
   for (const m of model.matchAll(/icon: (\w+)/g)) {
     if (!modelNames[m[1]]) { console.error(`menuModel.js: icon "${m[1]}" is not imported`); bad = true; }
   }
-  for (const [icon, labels] of Object.entries(modelUsed)) {
+  for (const [icon, all] of Object.entries(modelUsed)) {
+    // the same entry written twice for two situations (e.g. "Comece aqui" for the management and for the others) is one entry
+    const labels = [...new Set(all)];
     if (labels.length > 1) { bad = true; console.error(`menuModel.js: icon "${icon}" repeated in: ${labels.join(", ")}`); }
   }
   console.log(`New menu model: ${Object.keys(modelUsed).length} icons, none repeated.`);

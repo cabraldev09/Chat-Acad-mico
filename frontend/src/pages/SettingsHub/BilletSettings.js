@@ -130,6 +130,11 @@ export default function BilletSettings() {
         <div style={hint}>Aprovadores configurados no servidor: {data.approvers}{data.approvers ? "" : " (sem aprovador, nenhum lote pode ser enviado para aprovação)"}. {data.iAmApprover ? "Você é um dos aprovadores." : ""}</div>
       </SetCard>
 
+      <SetCard title="Pagamento dos boletos" sub="Liga as ações do administrador sobre o pagamento de cada boleto: dar baixa (com a data e um motivo), marcar “pago informado” (vale 14 dias), pôr em análise, cancelar e desfazer a baixa. Tudo fica registrado no histórico do boleto. Um boleto pago, informado, em análise ou cancelado não sai no lote. A coordenação só avisa que o aluno diz ter pago. Sem uma fonte de baixa, nenhum boleto vira “pago” sozinho.">
+        <Toggle label={sw.billets_payment_check_enabled ? "Ações de pagamento ligadas" : "Ações de pagamento desligadas"} checked={sw.billets_payment_check_enabled} disabled={busy}
+          onChange={(on) => setSwitch("billets_payment_check_enabled", on, { title: "Ligar as ações de pagamento?", message: "O administrador passa a poder dar baixa, informar pagamento, pôr em análise e cancelar boletos, sempre com um motivo registrado. Um boleto pago ou em análise não sai no lote.", confirmText: "Ligar" })} />
+      </SetCard>
+
       <SetCard title="Código de cada polo no SIAA" sub="O número que aparece no título da relação de alunos do SIAA (WACDREL19), por exemplo “Polo: 1893 - ...”. A importação confere a planilha contra este código: a de outro polo é recusada inteira.">
         {(data.polos || []).length === 0 ? <div style={hint}>Nenhum polo ativo.</div> : (
           <Fields>
