@@ -5761,6 +5761,26 @@ const postMeta = (id, payload, secret, badSig) => {
       // the administration's trigger with a polo B owner still works (no limit)
       assert((await http.put(`/leads/${lB.id}/stage`, { stageId: colB.id }, auth())).status === 200, "move B to B");
       await waitFor(async () => Number(sql(`SELECT ownerId FROM Leads WHERE id=${lB.id}`)) === consB.id, 12000, "the administration's set_owner");
+      // fail safe: a trigger whose creator is gone (no id) runs only for the polo of its own condition, and with no polo condition it runs for nobody
+      const goneNoPolo = (await http.post("/crm/stage-automations", { stageId: colB.id, action: "add_note", params: { text: "Sem criador, sem polo" } }, auth())).data;
+      const gonePolo = (await http.post("/crm/stage-automations", { stageId: colB.id, action: "add_note", params: { text: "Sem criador, polo A" }, conditions: { poloId: poloA } }, auth())).data;
+      sql(`UPDATE StageAutomations SET createdBy=NULL WHERE id IN (${goneNoPolo.id}, ${gonePolo.id})`);
+      const lE = await mk("Lead Gatilho Sem Criador A", "5511933360003", poloA);
+      const lF = await mk("Lead Gatilho Sem Criador B", "5511933360004", poloB);
+      for (const l of [lE, lF]) assert((await http.put(`/leads/${l.id}/stage`, { stageId: colB.id }, auth())).status === 200, "move to the column of the orphan triggers");
+      await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${gonePolo.id} AND leadId=${lE.id} AND status='done'`) === "1", 12000, "the orphan trigger with a polo, on its own polo");
+      await sleep(600);
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${goneNoPolo.id}`) === "0", "a trigger with no creator and no polo ran");
+      assert(sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${gonePolo.id} AND leadId=${lF.id}`) === "0", "the orphan trigger reached another polo");
+      // "Aplicar" of such a trigger reaches nobody either
+      const preGone = (await http.post(`/crm/stage-automations/${goneNoPolo.id}/apply`, {}, auth())).data;
+      assert(preGone.count === 0, `apply of a trigger with no creator and no polo counts ${preGone.count}`);
+      // F-2: the coordination changes a trigger of the administration that is of its polo: it becomes the coordination's (and is limited to its polos)
+      const adminOfA = (await http.post("/crm/stage-automations", { stageId: colA.id, action: "add_note", params: { text: "Nota do admin no polo A" }, conditions: { poloId: poloA } }, auth())).data;
+      assert(sql(`SELECT createdBy FROM StageAutomations WHERE id=${adminOfA.id}`) === adminId, "the administration's trigger is not its own");
+      const edited = await http.put(`/crm/stage-automations/${adminOfA.id}`, { params: { text: "Nota editada pela coordenação" } }, as);
+      assert(edited.status === 200, `edit: ${edited.status}`);
+      assert(Number(sql(`SELECT createdBy FROM StageAutomations WHERE id=${adminOfA.id}`)) === coord.id, "the edited trigger did not become the coordination's");
       // clean up for the tests after this one
       for (const a of (await http.get("/crm/stage-automations", auth())).data.automations) await http.delete(`/crm/stage-automations/${a.id}`, auth());
       assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");

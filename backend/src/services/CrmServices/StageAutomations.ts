@@ -43,12 +43,16 @@ const num = (v: any): number | null => (Number.isInteger(Number(v)) && Number(v)
 export const teamOfPolo = async (poloId: number): Promise<number[]> =>
   (await PoloMember.findAll({ where: { poloId }, attributes: ["userId"] })).map(m => m.userId);
 
-// the polos that limit a trigger when it runs: the ones of who created it, when that person is the coordination
+// the polos that limit a trigger when it runs. null = no limit, ONLY when the trigger was made by an administrator. A trigger of the coordination is
+// limited to its polos. Fail safe: if the creator is gone (no id, an account deleted) or is no longer the coordination or an administrator, the trigger
+// reaches only the polo of its own condition, and with no polo condition it reaches nobody (it does not run).
 export const polosOfAutomation = async (a: StageAutomation): Promise<number[] | null> => {
-  if (!a.createdBy) return null;
-  const u = await User.findByPk(a.createdBy, { attributes: ["id", "profile", "role"] });
-  if (!u || roleOf(u) !== "coordenacao") return null;
-  return (await PoloMember.findAll({ where: { userId: u.id }, attributes: ["poloId"] })).map(m => m.poloId);
+  const u = a.createdBy ? await User.findByPk(a.createdBy, { attributes: ["id", "profile", "role"] }) : null;
+  const role = u ? roleOf(u) : null;
+  if (role === "admin") return null;
+  if (role === "coordenacao") return (await PoloMember.findAll({ where: { userId: u!.id }, attributes: ["poloId"] })).map(m => m.poloId);
+  const own = Number((a.conditions || {}).poloId);
+  return Number.isInteger(own) && own > 0 ? [own] : [];
 };
 
 export const insidePolos = (polos: number[] | null, lead: Pick<Lead, "poloId">): boolean => polos === null || (!!lead.poloId && polos.includes(Number(lead.poloId)));

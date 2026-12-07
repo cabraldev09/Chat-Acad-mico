@@ -60,8 +60,11 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   } else {
     const stage = await LeadStage.findByPk(a.stageId);
     if (!stage) throw new AppError("ERR_STAGE_NOT_FOUND", 404);
-    const data = await cleanAutomation({ ...view(a), ...b }, stage, await crmPolosOf(req));
-    await a.update({ ...data, ...(b.active !== undefined ? { active: !!b.active } : {}) });
+    const polos = await crmPolosOf(req);
+    const data = await cleanAutomation({ ...view(a), ...b }, stage, polos);
+    // F-2: when the coordination changes what a trigger does, the trigger is its own from then on (limited to its polos), even if the
+    // administration made it
+    await a.update({ ...data, ...(b.active !== undefined ? { active: !!b.active } : {}), ...(polos ? { createdBy: Number(req.user.id) } : {}) });
   }
   // switched off: the runs still waiting do not happen
   if (!a.active) await StageAutomationRun.update({ status: "skipped", note: "automação desligada" }, { where: { automationId: a.id, status: "pending" } });
