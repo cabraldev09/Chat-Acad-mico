@@ -65,6 +65,14 @@ const CHANNELS = [
 export const index = async (_req: Request, res: Response): Promise<Response> =>
   res.json(CHANNELS);
 
+// "Verificar" (T02): tests the credentials the person pasted, without saving anything (the answer carries only the name of the number, page or bot)
+export const verify = async (req: Request, res: Response): Promise<Response> => {
+  const { verifyChannel } = await import("../services/ChannelServices/VerifyCredentials");
+  const type = String(req.body?.type || "");
+  const config = req.body?.config && typeof req.body.config === "object" ? req.body.config : {};
+  return res.json(await verifyChannel(type, config));
+};
+
 export const info = async (req: Request, res: Response): Promise<Response> => {
   const whatsapp = await Whatsapp.findByPk(req.params.whatsappId);
   if (!whatsapp) throw new AppError("ERR_NO_WAPP_FOUND", 404);

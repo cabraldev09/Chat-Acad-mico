@@ -352,6 +352,8 @@ r.get("/stats/overview", isAuth, Stats.overview);
 
 // channels
 r.get("/channels", isAuth, Channel.index);
+// T02: tests a token before saving the connection (the management; a few per minute, nothing is kept)
+r.post("/channels/verify", isAuth, isManager, rateLimit({ windowMs: 60000, max: 20, key: req => `chverify:${(req as any).user?.id || req.ip}` }), Channel.verify);
 // Instagram login: the app of Meta is set once (managers); anyone signed in connects their own account
 r.get("/channels/instagram/status", isAuth, ChannelOAuth.status);
 // only the management connects an Instagram account (Conexões)

@@ -51,6 +51,8 @@ import toastError from "../../errors/toastError";
 import InstagramHealth from "../../components/InstagramHealth";
 import InstagramModeration from "../../components/InstagramModeration";
 import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
+import useUiV2 from "../../hooks/useUiV2";
+import ConnectionsV2 from "./v2/ConnectionsV2";
 
 const useStyles = makeStyles(theme => ({
 	tiles: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", padding: theme.spacing(0, 2, 1.5) },
@@ -136,7 +138,7 @@ export const copyReportOf = (whatsApp) => {
 	};
 };
 
-const Connections = () => {
+const ConnectionsLegacy = () => {
 	const classes = useStyles();
 
 	const { whatsApps: allWhatsApps, loading } = useContext(WhatsAppsContext);
@@ -253,6 +255,7 @@ const Connections = () => {
 	};
 	// no question on connecting: a number with no choice copies the last 30 days by itself (decision of the owner, 04/12)
 	const [whatsAppModalOpen, setWhatsAppModalOpen] = useState(false);
+	const [modalChannel, setModalChannel] = useState(undefined);
 	const [qrModalOpen, setQrModalOpen] = useState(false);
 	const [selectedWhatsApp, setSelectedWhatsApp] = useState(null);
 	const [confirmModalOpen, setConfirmModalOpen] = useState(false);
@@ -283,12 +286,15 @@ const Connections = () => {
 		}
 	};
 
-	const handleOpenWhatsAppModal = () => {
+	// "Adicionar WhatsApp" opens the form with the WhatsApp channel; "Outros canais" with another one (it used to open the QR Code form too)
+	const handleOpenWhatsAppModal = (channel) => {
 		setSelectedWhatsApp(null);
+		setModalChannel(typeof channel === "string" ? channel : undefined);
 		setWhatsAppModalOpen(true);
 	};
 
 	const handleCloseWhatsAppModal = useCallback(() => {
+		setModalChannel(undefined);
 		setWhatsAppModalOpen(false);
 		setSelectedWhatsApp(null);
 	}, [setSelectedWhatsApp, setWhatsAppModalOpen]);
@@ -573,6 +579,7 @@ const Connections = () => {
 				onClose={handleCloseWhatsAppModal}
 				whatsAppId={!qrModalOpen && selectedWhatsApp?.id}
 				onCreated={w => handleOpenQrModal(w)}
+				initialChannel={modalChannel}
 			/>
 			<MainHeader>
 				<Title>{i18n.t("connections.title")}</Title>
@@ -594,7 +601,7 @@ const Connections = () => {
 						</button>
 					)}
 					{isAdmin && (
-						<button type="button" className={classes.tile} onClick={handleOpenWhatsAppModal}>
+						<button type="button" className={classes.tile} onClick={() => handleOpenWhatsAppModal("whatsapp_cloud")}>
 							<ChannelIcon channel="webchat" size={30} />
 							<span className={classes.tileText}><b>Outros canais</b><small>Messenger, Telegram, WhatsApp Cloud API e chat do site</small></span>
 						</button>
@@ -721,6 +728,22 @@ const Connections = () => {
 			</Paper>
 		</MainContainer>
 	);
+};
+
+// T02 (ESP-025): a tela nova de conexões atrás da chave ui_v2_conexoes. Chave desligada = esta tela, idêntica. O endereço de volta do login do
+// Instagram, quando aberto na janelinha do cadastro novo, só avisa a janela de origem e fecha.
+const Connections = () => {
+	const v2 = useUiV2("conexoes");
+	const q = new URLSearchParams(window.location.search);
+	const igResult = q.get("instagram");
+	const popup = !!(igResult && window.opener && window.opener !== window);
+	useEffect(() => {
+		if (!popup) return;
+		try { window.opener.postMessage({ source: "cx-instagram", result: igResult === "ok" ? "ok" : "erro", motivo: q.get("motivo") || "" }, window.location.origin); } catch (e) { /* a janela de origem sumiu */ }
+		window.close();
+	}, [popup]); // eslint-disable-line react-hooks/exhaustive-deps
+	if (popup) return <p style={{ padding: 24 }} role="status">Pronto. Você já pode fechar esta janela.</p>;
+	return v2 ? <ConnectionsV2 /> : <ConnectionsLegacy />;
 };
 
 export default Connections;

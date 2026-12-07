@@ -854,6 +854,7 @@ const messages = {
         ERR_BILLET_WINDOW_OVERLAP: "Este polo já tem uma janela de coleta nesse horário.",
         ERR_BILLET_WINDOW_NOT_OPEN: "Esta janela de coleta não está aberta para esse aviso.",
         ERR_BILLET_WINDOW_SETTINGS: "Confira os valores dos avisos: antecedência de 5 a 60 min, espera de 5 a 30 min, no máximo 1 a 3 avisos e validade da aprovação de 10 a 120 min.",
+        ERR_CHANNEL_NOT_VERIFIABLE: "Este canal não tem conferência automática: salve e veja o estado na lista.",
         ERR_API_TOKEN_SCOPE: "Este token não tem permissão para esta ação.",
         ERR_MCP_NO_CONVERSATION: "Este lead ainda não tem conversa.",
         ERR_MCP_PIPELINE_NOT_FOUND: "Funil não encontrado.",
