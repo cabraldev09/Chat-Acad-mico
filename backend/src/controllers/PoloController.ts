@@ -22,8 +22,9 @@ import Course from "../models/Course";
 import PoloCourseOffer from "../models/PoloCourseOffer";
 import { OFFER_MODALITIES } from "../services/PoloServices/Offers";
 
-// the Wallet ID of the polo's Efí account stays out of every polo screen (Configurações → Pagamentos shows it masked)
-const HIDDEN = { exclude: ["efiPayeeCode"] };
+// the Wallet ID of the polo's Efí account stays out of every polo screen (Configurações → Pagamentos shows it masked); the code of the SIAA
+// goes only to the administrator (the others who need it read it in Boletos, only for their own polos)
+const hiddenFrom = (req: Request) => ({ exclude: roleOf(req.user as any) === "admin" ? ["efiPayeeCode"] : ["efiPayeeCode", "siaaCode"] });
 
 const withDetails = [
   {
@@ -49,7 +50,7 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
   const polos = await Polo.findAll({
     order: [["name", "ASC"]],
     ...(admin
-      ? { include: withDetails, attributes: HIDDEN }
+      ? { include: withDetails, attributes: hiddenFrom(req) }
       : { attributes: ["id", "code", "name", "city", "state", "active"] })
   });
   if (!admin) return res.json(polos);
@@ -75,7 +76,7 @@ const clean = (b: any) => {
   };
 };
 
-const reload = (id: number) => Polo.findByPk(id, { include: withDetails, attributes: HIDDEN });
+const reload = (req: Request, id: number) => Polo.findByPk(id, { include: withDetails, attributes: hiddenFrom(req) });
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const data = clean(req.body);
@@ -95,7 +96,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     throw err;
   });
   await syncPoloQueues(polo);
-  return res.status(201).json(await reload(polo.id));
+  return res.status(201).json(await reload(req, polo.id));
 };
 
 export const update = async (req: Request, res: Response): Promise<Response> => {
@@ -111,7 +112,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   forgetPolos();
   await syncPoloQueues(polo);
   forgetPolos();
-  return res.json(await reload(polo.id));
+  return res.json(await reload(req, polo.id));
 };
 
 // the cities the polo serves (the ones the agent matches a lead's city to)
@@ -258,7 +259,7 @@ export const setMembers = async (req: Request, res: Response): Promise<Response>
   await PoloMember.destroy({ where: { poloId: polo.id } });
   if (rows.length) await PoloMember.bulkCreate(rows as any);
   await syncPoloQueues(polo);
-  return res.json(await reload(polo.id));
+  return res.json(await reload(req, polo.id));
 };
 
 // POST /polos/:id/members/:userId  { role }  — puts ONE person in the team of the polo (keeps the rest)

@@ -254,6 +254,14 @@ let backend;
       r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893", [poloB]: "1959" } }, as(admin));
       const code = id => (r.data.polos.find(p => p.id === id) || {}).siaaCode;
       assert(r.status === 200 && code(poloA) === "1893" && code(poloB) === "1959", `swap: ${show(r)}`);
+      // the polos screens: the code of the SIAA goes to the administrator alone (not to the coordination, not in the answer of an edit)
+      const mine = x => x.find(p => p.id === poloA) || {};
+      assert(mine((await http.get("/polos", as(admin))).data).siaaCode === "1893", "the administrator lost the code");
+      const seen = (await http.get("/polos", as(coord.token))).data;
+      assert(seen.length > 0 && seen.every(p => !("siaaCode" in p) && !("efiPayeeCode" in p)), `the coordination reads a code: ${JSON.stringify(seen).slice(0, 200)}`);
+      const edited = await http.put(`/polos/${poloA}`, { name: mine(seen).name }, as(coord.token));
+      assert(edited.status === 200 && !("siaaCode" in edited.data), `the answer of the coordination's edit: ${show(edited)}`);
+      assert(psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${poloA}`) === "1893", "the edit changed the code");
     });
 
     const monthUrl = `/billets/months/${MONTH}`;
