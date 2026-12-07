@@ -1157,6 +1157,9 @@ let backend;
       const current = () => psql(DB, `SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "cycleId" = (SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}) AND "supersededById" IS NULL`);
       const all = () => Number(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal'`));
       const A = Number(current());
+      // S1 on the list of active students of March during this test (an earlier test imported the relation of another month)
+      const monthWas = psql(DB, `SELECT COALESCE("siaaStatusMonth", '') FROM "Students" WHERE id = ${S1}`);
+      psql(DB, `UPDATE "Students" SET "siaaStatusMonth" = '${MONTH}' WHERE id = ${S1}`);
       assert(A > 0 && !current().includes(","), `the slip of S1: ${current()}`);
       const sentBefore = psql(DB, `SELECT (SELECT COUNT(*) FROM "Messages") || '|' || (SELECT COUNT(*) FROM "BilletSends")`);
       // the slip of S1 was approved and sent: a batch "concluido" saw its PDF
@@ -1204,12 +1207,21 @@ let backend;
       try {
         r = await http.post(`${cycleA}/batches`, { kind: "segunda_via" }, as(admin));
         assert(r.status === 409 && r.data.error === "ERR_BILLET_SECOND_COPY_CYCLE", `closed cycle: ${show(r)}`);
-        psql(DB, `INSERT INTO "BilletCycles" (month, "poloId", status, selected, "selectedAt", term, "createdAt", "updatedAt") VALUES ('2027-04', ${poloA}, 'aberto', true, NOW(), '2027/1', NOW(), NOW())`);
+        // the cycle of April of the polo (it may exist already, from the tests of the selection): open and selected
+        const april = psql(DB, `SELECT COALESCE(MAX(id)::text, '') FROM "BilletCycles" WHERE month = '2027-04' AND "poloId" = ${poloA}`);
+        const aprilWas = april ? psql(DB, `SELECT status || '|' || selected::text FROM "BilletCycles" WHERE id = ${april}`) : "";
+        if (april) psql(DB, `UPDATE "BilletCycles" SET status = 'aberto', selected = true WHERE id = ${april}`);
+        else psql(DB, `INSERT INTO "BilletCycles" (month, "poloId", status, selected, "selectedAt", term, "createdAt", "updatedAt") VALUES ('2027-04', ${poloA}, 'aberto', true, NOW(), '2027/1', NOW(), NOW())`);
+        // the 2nd copy followed the draft monthly batch of the old slip; taken out of it here, it goes in the batch of the 2nd copies
+        for (const held of psql(DB, `SELECT COALESCE(string_agg(i."batchId"::text, ','), '') FROM "BilletBatchItems" i JOIN "BilletBatches" b ON b.id = i."batchId" WHERE i."billetId" = ${B} AND b.status = 'rascunho'`).split(",").filter(Boolean)) {
+          // eslint-disable-next-line no-await-in-loop
+          assert((await http.delete(`/billets/batches/${held}/items/${B}`, as(admin))).status === 200, "take the 2nd copy out of the draft");
+        }
         r = await http.post(`/billets/cycles/2027-04/${poloA}/batches`, { kind: "segunda_via" }, as(admin));
         assert(r.status === 201, `batch of the 2nd copies: ${show(r)}`);
         const sv = r.data.id;
         const items = psql(DB, `SELECT string_agg("billetId"::text, ',') FROM "BilletBatchItems" WHERE "batchId" = ${sv}`).split(",").map(Number);
-        assert(items.includes(B) && !items.includes(A), `items: ${items}`);
+        assert(items.includes(B) && !items.includes(A), `items: ${items}; B: ${psql(DB, `SELECT concat_ws('|', "checkStatus", "checkReason", ("filePath" IS NOT NULL)::text, ("purgedAt" IS NULL)::text, "payStatus", ("canceledAt" IS NULL)::text, ("holdAt" IS NULL)::text, "replacesBilletId", "cycleId", "poloId") FROM "Billets" WHERE id = ${B}`)}; S1: ${psql(DB, `SELECT concat_ws('|', "siaaStatusCode", "siaaStatusMonth", "financeActiveOverride") FROM "Students" WHERE id = ${S1}`)}; batches of B: ${psql(DB, `SELECT COALESCE(string_agg(b.status, ','), '-') FROM "BilletBatchItems" i JOIN "BilletBatches" b ON b.id = i."batchId" WHERE i."billetId" = ${B}`)}`);
         // 31: without the approval the 2nd copy is not valid; the approver approves the N with one decision; who made the batch does not
         assert((await http.get(`/billets/items/${B}/validity`, as(admin))).data.reasons.includes("fora_de_lote_aprovado"), "valid before the approval");
         assert((await http.post(`/billets/batches/${sv}/submit`, {}, as(admin))).status === 200, "submit");
@@ -1231,8 +1243,10 @@ let backend;
         assert(psql(DB, `SELECT COUNT(*) FROM "BilletBatchItems" WHERE "batchId" = ${sv} AND "approvedSha256" IS NOT NULL`) === "0", "the approved SHA stayed");
         psql(DB, `DELETE FROM "Settings" WHERE key = 'billet_single_text'`);
         assert((await http.post(`/billets/batches/${sv}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
+        if (april) { const [st, sel] = aprilWas.split("|"); psql(DB, `UPDATE "BilletCycles" SET status = '${st}', selected = ${sel} WHERE id = ${april}`); }
       } finally {
         psql(DB, `UPDATE "BilletCycles" SET status = 'aberto' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+        psql(DB, `UPDATE "Students" SET "siaaStatusMonth" = ${monthWas ? `'${monthWas}'` : "NULL"} WHERE id = ${S1}`);
       }
     });
 

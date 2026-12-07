@@ -22,6 +22,9 @@ module.exports = {
     await q.sequelize.query(`DROP INDEX IF EXISTS "billets_cycle_student_kind"`);
     await q.sequelize.query(`CREATE UNIQUE INDEX "billets_cycle_student_kind" ON "Billets" ("cycleId", "studentId", "kind") WHERE "studentId" IS NOT NULL AND "supersededById" IS NULL`);
 
+    // the kind "segunda_via" (11 letters) did not fit the column (10)
+    await q.changeColumn("BilletBatches", "kind", { type: DataTypes.STRING(16), allowNull: false });
+
     await q.createTable("BilletRefreshRequests", {
       id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true, allowNull: false },
       billetId: { type: DataTypes.INTEGER, allowNull: false, references: { model: "Billets", key: "id" }, onUpdate: "CASCADE", onDelete: "CASCADE" },
@@ -38,6 +41,8 @@ module.exports = {
   },
   down: async (q: QueryInterface) => {
     await q.dropTable("BilletRefreshRequests");
+    // (fails while a batch "segunda_via" exists: it is history to keep)
+    await q.changeColumn("BilletBatches", "kind", { type: DataTypes.STRING(10), allowNull: false });
     await q.sequelize.query(`DROP INDEX IF EXISTS billets_current_unique`);
     // back to one row per student, kind and month: it fails (and nothing is lost) while there are replaced slips; they are history to keep
     await q.sequelize.query(`DROP INDEX IF EXISTS "billets_cycle_student_kind"`);
