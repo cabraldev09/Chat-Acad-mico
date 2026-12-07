@@ -1930,6 +1930,12 @@ const postMeta = (id, payload, secret, badSig) => {
           const r2 = await http.post(`/leads/${leadId}/not-enrollment`, {}, asUser(token));
           assert(r2.status === 403, `${who} took a lead out of a win column by "não é matrícula": ${r2.status}`);
         }
+        // the API v1 (and the MCP, the same function) refuses it too: a token with leads:write does not take a lead won without enrollment out of the win
+        const apiWin = (await http.post("/api-tokens", { name: "n1-ganho", scopes: ["leads:write"] }, auth())).data.token;
+        for (const body of [{ stageId: Number(lostStageN1), lostReason: "Desistiu" }, { stageId: Number(openStageN1) }]) {
+          const r = await http.post(`/api/v1/leads/${leadId}/etapa`, body, asUser(apiWin));
+          assert(r.status === 422 && r.data.error === "ERR_API_STAGE_NOT_ALLOWED", `the API took a lead won without enrollment out of the win: ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data)}`);
+        }
         assert(snapshot() === beforeWin, `a lead in a win column changed: ${beforeWin} -> ${snapshot()}`);
         sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore}, stageId=${stageBefore}, enrolledAt=${enrolledBefore === "" ? "NULL" : `'${enrolledBefore}'`} WHERE id=${leadId}`);
         assert(snapshot() === before, `the lead was not put back: ${before} -> ${snapshot()}`);
