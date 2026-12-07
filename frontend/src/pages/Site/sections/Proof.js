@@ -12,7 +12,6 @@ const Proof = ({ testimonials = TESTIMONIALS, logos = LOGOS }) => {
     <section id="prova" className="sl-proof">
       <div className="st-wrap">
         <div className="sl-rv sl-head">
-          <span className="sl-eb">Quem usa</span>
           <h2 className="sl-h2">Quem já atende e matricula com a Plataforma Ingressa</h2>
         </div>
         {marks.length > 0 && (

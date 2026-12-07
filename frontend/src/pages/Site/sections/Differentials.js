@@ -176,7 +176,6 @@ const Differentials = () => {
     <div className="st-wrap">
       <div className="sl-dif-head sl-rv">
         <div>
-          <span className="sl-eb">Diferenciais</span>
           <h2 className="sl-h2">Proposta <span className="sl-strike" aria-hidden="true">na planilha<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M2 14 C 50 4, 120 18, 198 6" /></svg></span> pronta no WhatsApp, e a matrícula paga na conta certa</h2>
           <p className="sl-sub">Feito para quem vende cursos: a proposta de bolsa com a previsão até o fim do curso, a taxa de matrícula cobrada e dividida sozinha e a grade enviada ao aluno, tudo dentro do atendimento.</p>
         </div>

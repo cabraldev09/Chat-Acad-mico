@@ -61,7 +61,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "analises", "recursos", "funil", "produto", "na-pratica", "como-funciona", "contratacao", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "plataforma", "assistente", "integracoes", "diferenciais", "analises", "recursos", "funil", "produto", "na-pratica", "como-funciona", "precos", "demonstracao", "seguranca", "comecar", "perguntas"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -175,11 +175,11 @@ describe("página pública de vendas (/site)", () => {
     expect([...container.querySelectorAll('a[href="/login"]')].some((a) => /Já tenho acesso/.test(a.textContent))).toBe(true);
   });
 
-  it("não tem emoji, preço nem contagem regressiva", () => {
+  it("não tem emoji nem contagem regressiva, e preço só na seção de planos e nas perguntas", () => {
     const { container } = page();
-    // what the person reads (the CSS in <style> is not text of the page)
+    // what the person reads (the CSS in <style> is not text of the page); the prices of docs/PLANOS.md live only in the plans and the FAQ
     const copy = container.cloneNode(true);
-    copy.querySelectorAll("style").forEach((s) => s.remove());
+    copy.querySelectorAll("style, #precos, #perguntas").forEach((s) => s.remove());
     const text = copy.textContent;
     // © ® ™ are typography, not emoji
     expect(/(?![©®™])\p{Extended_Pictographic}/u.test(text)).toBe(false);

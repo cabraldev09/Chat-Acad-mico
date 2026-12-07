@@ -29,7 +29,6 @@ const Practice = () => {
   return (
     <section id="na-pratica" className={`sl-tst sl-loop ${on ? "on" : ""}`} ref={ref}>
       <div className="st-wrap sl-rv sl-head">
-        <span className="sl-eb">Na prática</span>
         <h2 className="sl-h2">Como a assistente conversa</h2>
         <p className="sl-sub">Exemplos ilustrativos. Cada instituição ajusta o tom, as regras e o que a assistente pode dizer.</p>
       </div>

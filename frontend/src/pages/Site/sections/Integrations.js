@@ -33,7 +33,6 @@ const Integrations = () => {
           {CHANNELS.map(([I, size], k) => <span key={k} className="sl-orbit-chan"><I size={size} /></span>)}
         </div>
         <div className="sl-orbit-head sl-rv">
-          <span className="sl-pill">Como você ganha matrículas</span>
           <h2>Mais que atendimento. Você ganha <em>visão, ritmo e controle</em> sobre toda a matrícula.</h2>
           <p>Canais, cobrança com Pix e inteligência artificial no mesmo sistema, funcionando juntos, no ritmo do seu polo.</p>
           <a href="#recursos" className="st-btn p sm">Ver todos os recursos</a>

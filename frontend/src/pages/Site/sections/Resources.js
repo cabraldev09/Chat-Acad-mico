@@ -68,7 +68,6 @@ const Resources = () => (
   <section id="recursos" className="sl-res">
     <div className="st-wrap">
       <div className="sl-rv sl-head">
-        <span className="sl-pill dark">Feito para a sua operação</span>
         <h2 className="sl-h2">Todos os canais e todo o caminho até a matrícula</h2>
         <p className="sl-sub">Conecte os canais que os seus futuros alunos já usam e acompanhe cada conversa, do primeiro contato ao aluno matriculado e acompanhado pela tutoria.</p>
       </div>

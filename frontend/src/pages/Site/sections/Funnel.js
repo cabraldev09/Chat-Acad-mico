@@ -23,7 +23,6 @@ const Funnel = () => {
       <img className="sl-fun-bg" src={symbol} alt="" aria-hidden="true" />
       <div className="st-wrap sl-fun-in">
         <div className="sl-fun-txt">
-          <span className="sl-pill sl-rv">Estatísticas e CRM</span>
           <h2 className="sl-h2 sl-rv">Todo o funil, <em className="sl-serif">em um único lugar</em></h2>
           <p className="sl-sub sl-rv">Do primeiro contato à matrícula, o gestor acompanha o desempenho do polo e do time sem montar planilha.</p>
           <ul className="sl-fun-list">

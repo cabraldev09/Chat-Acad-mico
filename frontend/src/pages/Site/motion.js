@@ -124,3 +124,16 @@ export const Marquee = ({ items, className = "", render }) => (
     <div className="sl-track">{[...items, ...items].map((it, i) => <span className="sl-chip" key={i}>{render ? render(it) : it}</span>)}</div>
   </div>
 );
+
+// the change from one page of the site to another (/site, /site/captacao, /site/planos). Where the browser has view transitions, the old page
+// fades and lifts while the new one rises, and the picture of the subject grows from the "Recursos" panel into the new page (CSS in
+// Shell.js). Without them, or with reduced motion, the page just changes. `go` must change the page synchronously (history.push).
+export const pageTransition = (go) => {
+  const d = typeof document !== "undefined" ? document : null;
+  if (!d || reduced() || typeof d.startViewTransition !== "function") { go(); return; }
+  const root = d.documentElement;
+  root.classList.add("sl-vt");
+  const t = d.startViewTransition(() => { go(); });
+  const done = () => root.classList.remove("sl-vt");
+  if (t && t.finished && typeof t.finished.then === "function") t.finished.then(done, done); else done();
+};

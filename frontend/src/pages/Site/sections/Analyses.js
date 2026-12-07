@@ -56,7 +56,6 @@ const Analyses = () => {
     <section id="analises" className={`sl-dif sl-an-sec sl-loop ${on ? "on" : ""}`} ref={ref}>
       <div className="st-wrap">
         <div className="sl-an-head sl-rv">
-          <span className="sl-eb">Análises</span>
           <h2 className="sl-h2">Do histórico escolar à previsão de quando o aluno se forma</h2>
           <p className="sl-sub">O sistema lê o histórico, compara com a grade do curso e mostra ao aluno, de forma honesta, o que tende a ser aproveitado e quando ele conclui.</p>
         </div>

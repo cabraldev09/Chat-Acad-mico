@@ -22,7 +22,6 @@ const How = () => {
     <section id="como-funciona" className={`sl-how sl-loop ${inView ? "on" : ""}`} ref={ref}>
       <div className="st-wrap">
         <div className="sl-rv sl-head">
-          <span className="sl-eb">Como funciona</span>
           <h2 className="sl-h2">Comece em quatro passos</h2>
           <p className="sl-sub">Os passos avançam sozinhos. Passe o mouse ou toque em um para ver com calma.</p>
         </div>

@@ -103,11 +103,12 @@ const PoloCaptureRoute = inPage(lazy(() => import("../pages/PoloPages/Capture"))
 const PoloLinksRoute = inPage(lazy(() => import("../pages/PoloPages/Links")));
 // the public site of the product (landing, privacy, terms, data deletion): no login, its own look
 import { isSiteHost } from "../pages/Site/config";
-const SiteLandingLazy = lazy(() => import("../pages/Site/Landing"));
 const SitePrivacyLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Privacy })));
 const SiteTermsLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.Terms })));
 const SiteDeletionLazy = lazy(() => import("../pages/Site/Legal").then((m) => ({ default: m.DataDeletion })));
-const SiteLanding = inPage(SiteLandingLazy);
+// /site, /site/planos and /site/<subject> are one component (pages/Site/Landing.js SitePages): going from one page of the site to another
+// keeps it mounted, so the page changes at once, inside the transition, never through the loading screen
+const SitePages = inPage(lazy(() => import("../pages/Site/Landing").then((m) => ({ default: m.SitePages }))));
 const onSiteHost = () => typeof window !== "undefined" && isSiteHost(window.location.hostname);
 const SitePrivacy = inPage(SitePrivacyLazy);
 const SiteTerms = inPage(SiteTermsLazy);
@@ -154,7 +155,7 @@ const Routes = () => {
         <ThemeProvider>
           <Switch>
             {/* on the public address (ingressa.site) the home is the public site; the system lives on app.ingressa.site */}
-            {isPublicHost() ? <Route exact path="/" component={SiteLanding} publicPage /> : null}
+            {isPublicHost() ? <Route exact path="/" component={SitePages} publicPage /> : null}
             <Route exact path="/login" component={Login} />
             <Route exact path="/esqueci-a-senha" component={ForgotPassword} publicPage />
             <Route exact path="/redefinir-senha/:token" component={ResetPassword} publicPage />
@@ -163,8 +164,8 @@ const Routes = () => {
             <Route exact path="/aproveitamento" component={AproveitamentoRoute} publicPage />
             <Route exact path="/p/:slug" component={PoloCaptureRoute} publicPage />
             <Route exact path="/l/:slug" component={PoloLinksRoute} publicPage />
-            {onSiteHost() && <Route exact path="/" component={SiteLanding} publicPage />}
-            <Route exact path="/site" component={SiteLanding} publicPage />
+            {onSiteHost() && <Route exact path="/" component={SitePages} publicPage />}
+            <Route exact path={["/site", "/site/:tema"]} component={SitePages} publicPage />
             <Route exact path="/privacidade" component={SitePrivacy} publicPage />
             <Route exact path="/termos" component={SiteTerms} publicPage />
             <Route exact path="/exclusao-de-dados" component={SiteDeletion} publicPage />
