@@ -5,6 +5,7 @@ import { startCommercialFollowUp } from "./workers/CommercialFollowUp";
 // ESP-018: the monthly invoices of the reseller's clients (off unless RESELLER_BILLING=on)
 import { startResellerBilling } from "./services/ResellerServices/Billing";
 import { createServer, Server } from "http";
+import { withTenantWeb } from "./helpers/TenantWeb";
 import { startWebhookQueue } from "./services/WebhookServices/DispatchWebhook";
 import { startUnreadReconciler } from "./workers/UnreadReconciler";
 import gracefulShutdown from "http-graceful-shutdown";
@@ -79,7 +80,8 @@ if (role !== "all" && process.env.SINGLE_INSTANCE_LOCK === "false") logger.warn(
 // the whatsapp container has no socket.io: what it would tell the screens goes to the api container
 if (role === "whatsapp") useRemoteEmitter(createEventSender({ baseUrl: apiUrl(), secret: internalSecret }));
 
-const server: Server = servesPublicApi(role) ? createServer(app) : (startInternalServer(sessionRoutes));
+// a client's environment also serves its screens (helpers/TenantWeb); the operation does not (its screens are on Vercel)
+const server: Server = servesPublicApi(role) ? createServer(withTenantWeb(app)) : (startInternalServer(sessionRoutes));
 if (servesPublicApi(role)) initIO(server);
 // the api container also listens on the internal port (events of the whatsapp container); in the "all" role there is no internal server at all
 if (role === "api") startInternalServer(eventRoutes);

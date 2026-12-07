@@ -7,6 +7,8 @@ name: Configurar o Chat no servidor
 #  - aplicar_dono_revenda: grava (ou atualiza) RESELLER_OWNER_EMAILS no deploy/vps/.env do servidor com o valor do SECRET do repositório de mesmo nome
 #    (os e-mails do dono da revenda, os únicos que usam o painel "Clientes da revenda"). O e-mail NUNCA vem de um input (o input aparece em claro na
 #    página da execução e o repositório é público): fica só no secret. O log mostra só quantos e-mails foram aplicados.
+#  - ligar_clientes: cria (se não existir) /opt/chat-academico-clientes/config.env (root, 600, sem segredos), mostra a memória livre do servidor e
+#    liga o cron dos clientes da revenda, que passa a executar os pedidos do painel (docs/AMBIENTES-POR-CLIENTE.md).
 # Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
 # o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
 on:
@@ -34,6 +36,11 @@ on:
         default: ""
       aplicar_dono_revenda:
         description: "Aplicar no servidor os e-mails do dono da revenda guardados no secret RESELLER_OWNER_EMAILS (desmarcado = não mexe)"
+        type: boolean
+        required: false
+        default: false
+      ligar_clientes:
+        description: "Ligar os ambientes de clientes da revenda (cria o config.env se não existir, mede a memória e ativa o cron dos pedidos)"
         type: boolean
         required: false
         default: false
@@ -166,6 +173,31 @@ jobs:
           for o in https://app.ingressa.site https://ingressa.site https://www.ingressa.site; do
             echo "CORS $o -> $(curl -sS -o /dev/null -D - -X OPTIONS "$API/auth/login" -H "Origin: $o" -H 'Access-Control-Request-Method: POST' | grep -i '^access-control-allow-origin' | tr -d '\r')"
           done
+      - name: Ambientes de clientes da revenda (medir a memória e ligar)
+        if: ${{ inputs.ligar_clientes }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "bash -s" <<'REMOTE'
+          set -euo pipefail
+          root=/opt/chat-academico-clientes
+          echo "--- memória do servidor (MB)"; free -m
+          echo "--- uso por contêiner"; /opt/chat-academico/deploy/tenants/capacidade.sh --json || echo "capacidade.sh não rodou"
+          mkdir -p "$root"
+          if [ -f "$root/config.env" ]; then
+            echo "config.env já existe: não foi alterado"
+          else
+            ( umask 077; printf '%s\n' \
+              'BASE_DOMAIN=clientes.ingressa.site' \
+              'APP_URL_TEMPLATE=https://{cliente}.app.ingressa.site' \
+              'TENANT_MEM=1536m' 'TENANT_CPUS=1.0' \
+              'PLATFORM_FEE_PCT=7.82' 'PLATFORM_PAYEE_CODE=' > "$root/config.env" )
+            echo "config.env criado"
+          fi
+          chown root:root "$root/config.env"; chmod 600 "$root/config.env"
+          for h in teste.clientes.ingressa.site teste.app.ingressa.site; do
+            echo "DNS $h -> $(getent hosts "$h" | awk '{print $1}' | head -1 | grep . || echo 'AINDA NÃO RESPONDE (criar o registro curinga)')"
+          done
+          /opt/chat-academico/deploy/vps/update.sh --so-clientes
+          REMOTE
       - name: Confere os endereços do site (CORS)
         if: ${{ inputs.admin_password == '' }}
         run: |

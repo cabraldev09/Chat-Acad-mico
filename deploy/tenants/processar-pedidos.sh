@@ -17,6 +17,13 @@ WORK=$(mktemp -d "$PANEL_STAGE/pedidos.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT
 field() { sed -nE "s/.*\"$2\":\"([^\"]*)\".*/\1/p" "$1" | head -1; }
 regular() { [ -f "$1" ] && [ ! -L "$1" ]; }
+OPERATION_API=${OPERATION_API:-chat-academico-api-1}
+send_invite() {
+  local slug=$1 email=$2 link
+  link=$(docker exec "cliente-$slug-api" node scripts/admin-invite-link.js "$email" 2>/dev/null | grep -E '^https://[a-z0-9.-]+/redefinir-senha/[a-f0-9]{64}$' | tail -1)
+  [ -n "$link" ] || { echo "Convite não enviado: gere o link no servidor (scripts/admin-invite-link.js)"; return 0; }
+  printf '%s\n%s\n%s\n' "$email" "$slug" "$link" | docker exec -i "$OPERATION_API" node scripts/enviar-convite-cliente.js 2>/dev/null | tail -1
+}
 names() { for n in *.json; do if [ -e "$n" ] || [ -L "$n" ]; then echo "$n"; fi; done; }
 for name in $(in_panel pedidos names); do
   case "$name" in *[!A-Za-z0-9._-]*) continue ;; esac
@@ -36,8 +43,15 @@ for name in $(in_panel pedidos names); do
     *) echo "ERRO: ação desconhecida" >"$out"; false ;;
   esac
   rc=$?
+  # a new client has no e-mail yet: the invite of its administrator leaves by the e-mail of the operation. The link goes from one container
+  # to the other by pipe, never to a file or a log
+  invite=""
+  if [ "$acao" = "criar" ] && [ $rc -eq 0 ]; then
+    invite=$(send_invite "$slug" "$email")
+  fi
   # the result keeps the last lines only, without anything that looks like a secret
-  msg=$(grep -viE 'password|secret|token|senha|key=' "$out" | tail -3 | tr '\n' ' ' | tr -d '"\\' | cut -c1-400)
+  msg=$(grep -viE 'password|secret|token|senha|key=' "$out" | tail -3 | tr '\n' ' ' | tr -d '"\\' | cut -c1-300)
+  [ -n "$invite" ] && msg="$invite. $msg"
   res=$(panel_tmp) && printf '{"ok":%s,"terminadoEm":"%s","mensagem":"%s"}\n' "$([ $rc -eq 0 ] && echo true || echo false)" "$(date -u +%FT%TZ)" "$msg" > "$res" && panel_put "$res" pedidos "$base.resultado"
   rm -f "$out"
   log "pedido $name: $acao $slug -> $([ $rc -eq 0 ] && echo ok || echo erro)"

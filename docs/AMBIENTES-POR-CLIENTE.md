@@ -18,6 +18,34 @@ nela e na `chat-clientes-db`. Um cliente **não** entra na rede padrão da opera
 também está em `chat-clientes-proxy`, um contêiner de cliente alcança `api:8080` e `api:8081` da operação por essa rede (`expose` não é
 firewall). A 8081 exige `INTERNAL_API_SECRET`; o que sobra é alcance de rede (Segurança S-R4, ver "Limites conhecidos").
 
+## Ligar em produção (ingressa.site)
+Endereços: a API de cada cliente em `<cliente>.clientes.ingressa.site` e as telas em `<cliente>.app.ingressa.site`, as duas servidas pelo
+próprio servidor (a Vercel segue só com a operação: um domínio curinga lá exigiria trocar os servidores de nome do domínio).
+
+**Só o dono faz, uma vez:**
+1. No painel de DNS do Hostinger (zona `ingressa.site`), criar dois registros:
+
+   | Tipo | Nome | Valor |
+   |---|---|---|
+   | A | `*.clientes` | `187.53.126.152` (o IP do servidor) |
+   | A | `*.app` | `187.53.126.152` |
+
+   O `app.ingressa.site` que já existe não muda (o curinga vale só para o que vem antes dele).
+2. Depois de esta versão estar publicada: GitHub › Actions › **Configurar o Chat no servidor** › marcar `ligar_clientes` › Run. O registro
+   mostra a memória livre, o uso por contêiner e se o DNS já responde, cria o `config.env` e liga o cron. Os pedidos já feitos no painel
+   (por exemplo, um cliente "demo") são executados em até um minuto.
+3. Na Vercel: nada.
+
+**Convite do administrador:** o ambiente novo ainda não tem e-mail; o convite sai pelo e-mail configurado na operação, e o resultado do
+pedido diz se saiu.
+
+**Antes do primeiro cliente que paga** (não é preciso para a demonstração): criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES`
+(S-R6, `docs/RECUPERACAO.md`); as pendências S-R5 e `template1` (abaixo) são de código; S-R4 pede decisão do dono.
+
+**Meta por cliente:** cada ambiente guarda o próprio app da Meta (Configurações › Instagram: ID e segredo) e as próprias chaves de cada canal;
+o retorno do login (`https://<cliente>.clientes.ingressa.site/oauth/instagram/callback`) e o webhook
+(`.../webhooks/meta`) usam o endereço do cliente. Um cliente com app já aprovado conecta sem depender do app do dono.
+
 ## Comandos (no servidor, como root)
 Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (sem segredos) e crie o DNS
 curinga `*.BASE_DOMAIN` para o IP do servidor. **Esse arquivo é o interruptor da revenda:** sem ele, o `update.sh` só cria as pastas vazias que o
@@ -109,7 +137,12 @@ salva não for o dono (`ERR_RESELLER_OWNER_ACCOUNT`, Segurança S-R3). Ponha na 
 - **Criar**, **Suspender** e **Reativar** viram pedidos (`painel/pedidos`) que o servidor executa em até um minuto: a API da operação nunca
   mexe no Docker do servidor.
 
-## Telas: uma build para todos
+## Telas dos clientes: no servidor de cada um
+A imagem leva a build das telas; com `SERVE_WEB_DIR` (posto pelo `novo-cliente.sh` quando `APP_URL_TEMPLATE` tem endereço próprio), o
+contêiner do cliente serve as telas no endereço do `FRONTEND_URL` e a API no do `PUBLIC_URL` (`helpers/TenantWeb`). Alternativa, para quem
+hospeda as telas fora:
+
+### Uma build externa para todos
 `VITE_TENANT_HOST_SUFFIX=.app.exemplo.com.br` e `VITE_BACKEND_URL_TEMPLATE=https://{cliente}.clientes.exemplo.com.br/`: as telas abertas em
 `escola.app.exemplo.com.br` falam com a API do cliente `escola`; qualquer outro endereço usa `VITE_BACKEND_URL` (a operação). O `FRONTEND_URL`
 de cada cliente vem de `APP_URL_TEMPLATE` (o mesmo padrão), para o CORS e os links dos e-mails.

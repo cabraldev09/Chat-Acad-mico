@@ -84,6 +84,8 @@ if [ "$EXISTS" = "0" ]; then
       echo "BACKEND_URL=https://$HOST"
       echo "PUBLIC_URL=https://$HOST"
       echo "FRONTEND_URL=$APP_URL"
+      # screens on their own host: the container serves the build that comes in the image
+      if [ -n "$(app_host_of "$SLUG")" ]; then echo "SERVE_WEB_DIR=/app/web"; fi
       echo "TRUST_PROXY=1"
       echo "APP_TIMEZONE=$TENANT_TIMEZONE"
       echo "ADMIN_EMAIL=$EMAIL"

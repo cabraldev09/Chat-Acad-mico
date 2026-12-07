@@ -241,8 +241,16 @@ all_tenants() {
 }
 
 # the subdomain of a client in the Caddy of the operation: "ativo" goes to its API; "suspenso" answers 503 (the data stay; nothing reaches the API)
+# the host of the screens of a client (APP_URL_TEMPLATE); empty when there is none or it is the same host of the API
+app_host_of() {
+  local slug=$1 url host
+  [ -n "$APP_URL_TEMPLATE" ] || return 0
+  url=${APP_URL_TEMPLATE//"{cliente}"/$slug}
+  host=${url#*://}; host=${host%%/*}
+  [ "$host" = "$slug.$BASE_DOMAIN" ] || echo "$host"
+}
 write_caddy() {
-  local slug=$1 mode=$2 f="$TENANTS_ROOT/caddy/$1.caddy" tls=""
+  local slug=$1 mode=$2 f="$TENANTS_ROOT/caddy/$1.caddy" tls="" app
   [ "$TENANT_TLS" = "internal" ] && tls=$'\ttls internal\n'
   if [ "$DRY_RUN" = "1" ]; then echo "[simulação] Caddy: $slug.$BASE_DOMAIN -> $mode"; return 0; fi
   if [ "$mode" = "suspenso" ]; then
@@ -250,6 +258,15 @@ write_caddy() {
   else
     printf '%s.%s {\n%s\tencode gzip\n\trequest_body {\n\t\tmax_size 100MB\n\t}\n\theader {\n\t\tStrict-Transport-Security "max-age=31536000; includeSubDomains"\n\t\tX-Content-Type-Options "nosniff"\n\t\t-Server\n\t}\n\treverse_proxy cliente-%s-api:8080\n}\n' \
       "$slug" "$BASE_DOMAIN" "$tls" "$slug" > "$f.tmp"
+  fi
+  # the screens: the same container answers them (with its own security headers); suspended, the same notice
+  app=$(app_host_of "$slug")
+  if [ -n "$app" ]; then
+    if [ "$mode" = "suspenso" ]; then
+      printf '%s {\n%s\trespond "Ambiente suspenso. Fale com o suporte." 503\n}\n' "$app" "$tls" >> "$f.tmp"
+    else
+      printf '%s {\n%s\tencode gzip\n\theader -Server\n\treverse_proxy cliente-%s-api:8080\n}\n' "$app" "$tls" "$slug" >> "$f.tmp"
+    fi
   fi
   mv "$f.tmp" "$f"
   chmod 644 "$f"

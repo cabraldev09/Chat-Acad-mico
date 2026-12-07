@@ -1,5 +1,13 @@
 # Backend (API + WhatsApp sessions + workers) for Railway/Docker.
-# The frontend is deployed separately (Vercel, root directory "frontend").
+# The screens of the operation are deployed separately (Vercel, root directory "frontend"). The same build also comes in this image, for the
+# environments of the clients, each serving its own (backend/src/helpers/TenantWeb.ts; only where SERVE_WEB_DIR is set).
+FROM node:22-bookworm-slim AS web
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --legacy-peer-deps --no-audit --no-fund --ignore-scripts
+COPY frontend/ ./
+RUN NODE_OPTIONS=--max-old-space-size=3072 npx vite build && cp vercel.json build/headers.json
+
 FROM node:22-bookworm-slim
 
 # git: whatsapp-web.js is installed from GitHub; chromium: WhatsApp Web + PDF; poppler: draws the pages of a PDF with no text so the AI can read them
@@ -22,6 +30,7 @@ RUN npm ci --include=dev --no-audit --no-fund
 COPY backend/ ./
 # the small heap above is for running the API next to Chromium; compiling needs more
 RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build && mkdir -p /data
+COPY --from=web /web/build /app/web
 
 # Mount the Railway volume at /data and set:
 #   UPLOAD_DIR=/data/public  WWEBJS_AUTH_PATH=/data/wwebjs  ZAPO_AUTH_PATH=/data/zapo/state.sqlite

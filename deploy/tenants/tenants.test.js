@@ -22,7 +22,12 @@ case "$1" in
       *.Image*) echo "sha256:abc" ;;
     esac
     exit 0 ;;
-  exec) if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"; else cat > "$FAKE_DIR/last-stdin"; fi; exit 0 ;;
+  exec)
+    if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"
+    elif [[ "$*" == *admin-invite-link* ]]; then echo "https://escola-sul.app.teste.local/redefinir-senha/$(printf 'ab%.0s' {1..32})"
+    elif [[ "$*" == *enviar-convite-cliente* ]]; then cat > "$FAKE_DIR/invite-stdin"; echo "convite enviado por e-mail ao administrador do cliente"
+    else cat > "$FAKE_DIR/last-stdin"; fi
+    exit 0 ;;
   run) if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; fi; exit 0 ;;
   compose)
     # what the shell hands to compose (it would win over the client's compose.env)
@@ -341,3 +346,31 @@ test("C3: cada cliente nasce com a própria senha de backup; o backup sai com el
   for (const k of [ka, kb]) assert.ok(!outs.join("\n").includes(k), "uma senha de backup apareceu na saída");
 });
 
+test("telas no próprio endereço: dois blocos no Caddy, o contêiner serve as telas, e suspender cala os dois", () => {
+  const t = setup();
+  const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const read = () => fs.readFileSync(path.join(t.tenants, "caddy/escola-sul.caddy"), "utf8");
+  assert.match(read(), /^escola-sul\.clientes\.teste\.local \{/m);
+  assert.match(read(), /^escola-sul\.app\.teste\.local \{/m);
+  assert.strictEqual((read().match(/reverse_proxy cliente-escola-sul-api:8080/g) || []).length, 2);
+  assert.match(fs.readFileSync(path.join(t.tenants, "escola-sul/.env"), "utf8"), /^SERVE_WEB_DIR=\/app\/web$/m);
+  assert.strictEqual(t.sh("suspender-cliente.sh", ["escola-sul"]).status, 0);
+  assert.strictEqual((read().match(/Ambiente suspenso/g) || []).length, 2);
+});
+
+test("pedido de criar: o convite sai pelo e-mail da operação, e o link não aparece em arquivo, resultado ou saída", () => {
+  const t = setup();
+  const q = path.join(t.tenants, "painel/pedidos");
+  fs.mkdirSync(q, { recursive: true });
+  fs.writeFileSync(path.join(q, "p9.json"), '{"acao":"criar","cliente":"escola-sul","email":"diretora@escola.com","nome":"Diretora","plano":"basico","pedidoEm":"2026-12-07T00:00:00Z"}\n');
+  const r = t.sh("processar-pedidos.sh");
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const result = JSON.parse(fs.readFileSync(path.join(q, "p9.resultado"), "utf8"));
+  assert.strictEqual(result.ok, true, result.mensagem);
+  assert.match(result.mensagem, /^convite enviado por e-mail/);
+  const sent = fs.readFileSync(path.join(t.fake, "invite-stdin"), "utf8").split("\n");
+  assert.deepStrictEqual(sent.slice(0, 2), ["diretora@escola.com", "escola-sul"]);
+  assert.match(sent[2], /redefinir-senha\/(ab){32}$/);
+  for (const text of [r.stdout, r.stderr, JSON.stringify(result), t.dockerLog()]) assert.ok(!text.includes("redefinir-senha/"), "o link do convite apareceu");
+});
