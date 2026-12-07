@@ -11,19 +11,8 @@ import { logger } from "../../utils/logger";
 // PER FALL. No flow runs. The notice has the name of the connection and the link of Conexões, never its number. The mark of each fall is
 // kept in the database: the key of the notice carries the moment the connection went down (statusSince), so a restart does not repeat it
 // and a new fall is a new notice.
-export const DOWN_STATUSES = ["DISCONNECTED", "TIMEOUT"];
-
-const minutesOf = (raw: unknown): number => {
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 2 && n <= 120 ? n : 5;
-};
-
-// the triggers that should speak now about this connection (pure, tested without the database)
-export const dueFor = <T extends { id: number; config: Record<string, any> }>(w: { id: number; status: string; statusSince: Date | string | null }, triggers: T[], now = Date.now()): T[] => {
-  if (!DOWN_STATUSES.includes(String(w.status)) || !w.statusSince) return [];
-  const down = (now - new Date(w.statusSince).getTime()) / 60000;
-  return triggers.filter(t => (!t.config.whatsappId || Number(t.config.whatsappId) === Number(w.id)) && down >= minutesOf(t.config.minutes));
-};
+export { DOWN_STATUSES, dueFor } from "../../helpers/ConnectionDownRules";
+import { DOWN_STATUSES, dueFor } from "../../helpers/ConnectionDownRules";
 
 const parse = (raw: string): Record<string, any> => {
   try { return JSON.parse(raw || "{}"); } catch (e) { return {}; }
