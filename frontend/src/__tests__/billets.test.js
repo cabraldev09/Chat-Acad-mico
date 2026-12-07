@@ -250,6 +250,17 @@ describe("Configurações > Boletos dos alunos", () => {
     polos: [{ id: 1, name: "Polo Exemplo", siaaCode: "" }],
   };
 
+  it("ESP-024 1b: liga as ações de pagamento dos boletos com confirmação (desligadas por padrão)", async () => {
+    const { confirmDialog } = await import("../components/ConfirmDialog");
+    api.get.mockResolvedValue({ data: { ...settings, pdfRetentionDays: 7 } });
+    api.put.mockResolvedValue({ data: { ...settings, pdfRetentionDays: 7, switches: { ...settings.switches, billets_payment_check_enabled: true } } });
+    render(<BilletSettings />);
+    fireEvent.click(await screen.findByLabelText("Ações de pagamento desligadas"));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/billet-settings", { switches: { billets_payment_check_enabled: true } }));
+    expect(confirmDialog).toHaveBeenCalled();
+    await screen.findByLabelText("Ações de pagamento ligadas");
+  });
+
   it("G-02: baixar a guarda do PDF avisa na tela e pede confirmação antes de salvar; subir não pede", async () => {
     const { confirmDialog } = await import("../components/ConfirmDialog");
     api.get.mockResolvedValue({ data: { ...settings, pdfRetentionDays: 14 } });

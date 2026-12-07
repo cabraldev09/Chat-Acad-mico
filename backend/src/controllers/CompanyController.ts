@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 
 import AppError from "../errors/AppError";
 import { contractedModules } from "../helpers/Plan";
+import { readUiFlags } from "../helpers/UiFlags";
 import { planUsage } from "../services/PlanServices/Usage";
 import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
@@ -11,7 +12,8 @@ export const showPublic = async (_req: Request, res: Response): Promise<Response
   // mecRules: whether the educational content of the current operation is on (the screens hide what depends on it)
   // legacy: the installation that existed before (its slogan and its public pages keep what they always showed)
   // modules: the modules of the plan of this installation (null = all; helpers/Plan): the menu hides the others
-  return res.json({ ...publicCompany(await readCompany()), mecRules: mecRulesOn(), legacy: companyIsCurrentOperation(), modules: contractedModules() });
+  // uiV2: only the four switches of the new screens, as booleans (ESP-025); off when never saved (the screen of always)
+  return res.json({ ...publicCompany(await readCompany()), mecRules: mecRulesOn(), legacy: companyIsCurrentOperation(), modules: contractedModules(), uiV2: await readUiFlags() });
 };
 
 // GET /company/plan (administrator): the plan of this installation and what is in use (read only; the reseller changes it in the .env)

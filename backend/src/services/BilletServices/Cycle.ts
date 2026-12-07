@@ -16,6 +16,8 @@ import { MAX_FILES_PER_IMPORT, checkBillet, normRgm, pdfProblem, readBillet, rgm
 import { activeStatuses, parseRules, statusMatches } from "./Settings";
 import { fullPathOf, relPathOf, removePdf, sha256, writePdf } from "./Storage";
 import { logger } from "../../utils/logger";
+import { countable, countedOf, stateContext, stateView } from "./Status";
+import { paymentCounts } from "./StatusRules";
 
 // ESP-021, Parte 1: the list of the month of a polo, the status of the students (SIAA, D1), the PDFs and their check, the "cobrar" marks.
 // Every function here receives the polo already checked by the caller (Access.ts): the coordination never reaches another polo's cycle.
@@ -305,13 +307,16 @@ export const cycleView = async (cycle: BilletCycle) => {
   const statuses = await activeStatuses();
   const students = await Student.findAll({
     where: { poloId: cycle.poloId } as any,
-    attributes: ["id", "name", "rgm", "phone", "email", "leadId", ...STATUS_ATTRS, "siaaTerm", "financeOverrideNote", "whatsappOptInAt", "whatsappOptInSource", "whatsappOptInRevokedAt"],
+    attributes: ["id", "name", "rgm", "phone", "email", "leadId", "courseName", ...STATUS_ATTRS, "siaaTerm", "financeOverrideNote", "whatsappOptInAt", "whatsappOptInSource", "whatsappOptInRevokedAt"],
     order: [["name", "ASC"]]
   });
   const billets = await Billet.findAll({ where: { cycleId: cycle.id } as any, order: [["id", "ASC"]] });
   const contacts = await contactsOf(students);
   const byStudent = new Map<string, Billet>();
-  billets.forEach(b => { if (b.studentId) byStudent.set(`${b.studentId}:${b.kind}`, b); });
+  // the current slip of each student and kind (a slip replaced by another, ESP-024 4b, is not the one on the list)
+  billets.forEach(b => { if (b.studentId && !b.supersededById) byStudent.set(`${b.studentId}:${b.kind}`, b); });
+  // ESP-024 (1a): the state of payment of each slip, derived (never "pago" by inference) and the numbers of the polo
+  const stateCtx = await stateContext(billets);
   const pending: Array<{ studentId: number; reason: string }> = [];
   const list = students.map(s => {
     const active = financeActiveOf(s, cycle.month, statuses);
@@ -327,12 +332,21 @@ export const cycleView = async (cycle: BilletCycle) => {
       if (!monthly) pending.push({ studentId: s.id, reason: "sem boleto" });
       else if (monthly.checkStatus === "sem_boleto") pending.push({ studentId: s.id, reason: `sem boleto: ${NO_BILLET_LABEL[monthly.noBilletReason] || "outro"}` });
     }
+    const monthlyState = monthly && !monthly.supersededById ? stateView(monthly, stateCtx) : null;
     return {
+      course: s.courseName || null,
+      billet: monthlyState && monthly!.checkStatus !== "sem_boleto" ? monthlyState : null,
+      // what the relation shows for the student: the situation of the slip, "aguardando" for an active student with none yet
+      situation: monthly && monthly.checkStatus !== "sem_boleto" ? monthlyState!.situation : active ? "aguardando" : null,
       id: s.id, name: s.name, rgm: s.rgm, active, siaaStatus: s.siaaStatusMonth === cycle.month ? [s.siaaStatusCode, s.siaaStatusText].filter(Boolean).join(" - ") || null : null, siaaTerm: s.siaaStatusMonth === cycle.month ? s.siaaTerm : null, adjusted: s.financeActiveOverride !== null && s.financeActiveOverride !== undefined, adjustNote: s.financeOverrideNote || null,
       hasWhatsapp: !!c.phone, hasEmail: !!c.email, talkedBefore: c.talkedBefore, optOut: c.optOut, optIn, optInSource: optIn ? s.whatsappOptInSource : null
     };
   });
-  const rowOf = (b: Billet) => ({ id: b.id, studentId: b.studentId, kind: b.kind, check: b.checkStatus, reason: b.checkReason, rgm: b.pdfRgm, amountCents: b.pdfAmountCents, dueDate: b.pdfDueDate, hasPdf: !!b.filePath && !b.purgedAt, purgedAt: b.purgedAt, noBilletReason: b.noBilletReason || null, confirmed: !!b.confirmedAt, charged: !!b.chargedAt });
+  const rowOf = (b: Billet) => {
+    const state = stateView(b, stateCtx);
+    return { id: b.id, studentId: b.studentId, kind: b.kind, check: b.checkStatus, reason: b.checkReason, rgm: b.pdfRgm, amountCents: b.pdfAmountCents, dueDate: b.pdfDueDate, hasPdf: !!b.filePath && !b.purgedAt, purgedAt: b.purgedAt, noBilletReason: b.noBilletReason || null, confirmed: !!b.confirmedAt, charged: !!b.chargedAt,
+      situation: state.situation, payStatus: state.payStatus, paidAt: state.paidAt, paidSource: state.paidSource, onHold: state.onHold, canceledAt: state.canceledAt, effectiveDueDate: state.effectiveDueDate };
+  };
   const count = (st: string) => billets.filter(b => b.kind === "mensal" && b.checkStatus === st).length;
   const activeList = list.filter(s => s.active);
   const total = billets.filter(b => b.checkStatus === "ok").reduce((n, b) => n + (b.pdfAmountCents || 0), 0);
@@ -345,7 +359,8 @@ export const cycleView = async (cycle: BilletCycle) => {
       semContato: activeList.filter(s => !s.hasWhatsapp && !s.hasEmail).length,
       semSituacao: list.filter(s => s.active === null).length,
       cobrancas: billets.filter(b => b.kind === "cobranca").length,
-      totalCents: total
+      totalCents: total,
+      payment: paymentCounts(billets.filter(countable).map(b => countedOf(b, stateCtx)))
     },
     students: list,
     billets: billets.map(rowOf),

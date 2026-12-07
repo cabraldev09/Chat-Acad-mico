@@ -31,6 +31,7 @@ import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays
 import { billetsOn } from "./Settings";
 import { fullPathOf } from "./Storage";
 import { SETTLE_TUTOR_COPY_SQL } from "./TutorCopySql";
+import { blockReason } from "./StatusRules";
 
 // ESP-021 2C, item 4: the spaced queue of the slips, per QR number of a tutor. Everything is in the database (BilletSends, BilletSenders):
 // a restart sends nothing extra and keeps the gap from the last send registered. One send at a time per number, also between processes
@@ -222,6 +223,12 @@ const sendOne = async (row: BilletSend, conn: Whatsapp, pace: QrPace): Promise<O
   const source = billet && !billet.purgedAt ? fullPathOf(billet.filePath) : null;
   if (!billet || !student || !source || !fs.existsSync(source)) {
     await finish(row, "falhou", "sem_pdf");
+    return { kind: "skipped" };
+  }
+  // ESP-024 C.4: a slip paid, "pago informado", held or canceled after the approval does not go out (checked at the moment of the send)
+  const stopped = blockReason(billet, new Date());
+  if (stopped) {
+    await finish(row, "cancelado", stopped);
     return { kind: "skipped" };
   }
   // everything checked again at the moment of the send (C-02): never another number

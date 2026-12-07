@@ -23,5 +23,24 @@ let bad = false;
 for (const [icon, labels] of Object.entries(used)) {
   if (labels.length > 1) { bad = true; console.error(`Icon "${icon}" repeated in: ${labels.join(", ")}`); }
 }
+
+// the new menu (ESP-025, T01) is data: src/layout/menuModel.js, one `icon: XIcon` per item. Same rule: none repeated, and every icon imported
+const modelFile = path.resolve(__dirname, "../src/layout/menuModel.js");
+if (fs.existsSync(modelFile)) {
+  const model = fs.readFileSync(modelFile, "utf8");
+  const modelNames = {};
+  for (const m of model.matchAll(/import (\w+) from "lucide-react\/dist\/esm\/icons\/([\w-]+)";/g)) modelNames[m[1]] = m[2];
+  const modelUsed = {};
+  for (const m of model.matchAll(/label: ([^,]+?),\s*icon: (\w+)/g)) (modelUsed[modelNames[m[2]] || m[2]] = modelUsed[modelNames[m[2]] || m[2]] || []).push(m[1].trim());
+  for (const m of model.matchAll(/icon: (\w+)/g)) {
+    if (!modelNames[m[1]]) { console.error(`menuModel.js: icon "${m[1]}" is not imported`); bad = true; }
+  }
+  for (const [icon, all] of Object.entries(modelUsed)) {
+    // the same entry written twice for two situations (e.g. "Comece aqui" for the management and for the others) is one entry
+    const labels = [...new Set(all)];
+    if (labels.length > 1) { bad = true; console.error(`menuModel.js: icon "${icon}" repeated in: ${labels.join(", ")}`); }
+  }
+  console.log(`New menu model: ${Object.keys(modelUsed).length} icons, none repeated.`);
+}
 if (bad) process.exit(1);
 console.log(`Menu icons ok: ${Object.keys(used).length} entries, none repeated.`);

@@ -46,7 +46,7 @@ describe("prazo do PDF do boleto (G-02)", () => {
   it("as rotas do PDF dão 404 quando o boleto foi apagado; a da conversa confere o polo da coordenação (B-4)", () => {
     expect(read("src/services/BilletServices/Cycle.ts")).toMatch(/export const pdfOf = \(b: Billet\): string \| null => \(b\.purgedAt \? null :/);
     const c = read("src/controllers/BilletController.ts");
-    expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \(!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
+    expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \((?:!b \|\| )?!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
     expect(c).toMatch(/if \(b && roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\);\n\s+const full = b \? Cycle\.pdfOf\(b\) : null;/);
   });
   it("boleto apagado: a importação recusa; o anexo do administrador reabre com registro (quem e quando)", () => {
