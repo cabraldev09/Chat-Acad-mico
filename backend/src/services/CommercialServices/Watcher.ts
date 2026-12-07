@@ -10,6 +10,7 @@ import { effectiveMap, keyOfStage, OFFICIAL_ONLY, StageKey, STAGE_SPECS } from "
 import { readConversation } from "./Process";
 import { canAutoMove, nextActionOf, targetStageKey, temperatureOf } from "./Rules";
 import { hydrate, loadState, saveState } from "./Slots";
+import { isWonOrEnrolled } from "../FlowServices/FlowStage";
 
 // While a person (not the AI agent) talks to a lead, the conversation is followed for them:
 //  1) for free, by rules: what the conversation already shows (entry type, course, city, transcript, analysis...) moves the lead forward
@@ -83,6 +84,7 @@ const moveIfForward = async (lead: Lead, target: StageKey | null, why: string): 
   if (!canAutoMove(current, target)) return null;
   const id = map[target];
   if (!id) return null;
+  if (await isWonOrEnrolled(lead.id)) return null;
   await changeStage(lead.id, id, null, {});
   await addActivity(lead.id, null, "system", `Acompanhamento automático moveu o lead para “${STAGE_SPECS[target].name}”: ${why}`);
   return target;

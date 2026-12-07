@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state: any = { ticket: null, lead: null, stageKey: "in_service", settings: {} as Record<string, string>, activities: [] as string[], moves: [] as string[] };
 vi.mock("../../../../src/models/Ticket", () => ({ default: { findByPk: async () => state.ticket } }));
 vi.mock("../../../../src/models/Lead", () => ({ default: { findOne: async () => state.lead, findByPk: async () => state.lead } }));
+vi.mock("../../../../src/models/LeadStage", () => ({ default: { findByPk: async () => ({ id: 3, type: state.columnType || "open" }) } }));
 vi.mock("../../../../src/models/AiAgent", () => ({ default: { findByPk: async () => ({ id: 1 }), findOne: async () => ({ id: 1 }) } }));
 vi.mock("../../../../src/models/Message", () => ({ default: { count: async () => 1, findAll: async () => [{ body: "Quero valores", fromMe: false }] } }));
 vi.mock("../../../../src/helpers/AppSettings", () => ({ getSetting: async (k: string, f = "") => state.settings[k] ?? f, setSetting: async (k: string, v: string) => { state.settings[k] = v; } }));
@@ -35,7 +36,7 @@ const ticket = (extra: any = {}) => ({ id: 7, contactId: 3, userId: 2, aiActive:
 
 describe("acompanhamento automático do CRM", () => {
   beforeEach(() => {
-    Object.assign(state, { ticket: ticket(), lead: { id: 5, stageId: 3, cpf: null, enrolledAt: null, lostAt: null }, stageKey: "in_service", settings: {}, activities: [], moves: [], saved: null });
+    Object.assign(state, { ticket: ticket(), lead: { id: 5, stageId: 3, cpf: null, enrolledAt: null, lostAt: null }, stageKey: "in_service", settings: {}, activities: [], moves: [], saved: null, columnType: "open" });
     target.mockReset(); ask.mockReset();
   });
 
@@ -53,6 +54,13 @@ describe("acompanhamento automático do CRM", () => {
     target.mockReturnValue("qualified");
     expect((await watchTicket(7)).moved).toBeNull();
     target.mockReturnValue("enrolled");
+    expect((await watchTicket(7)).moved).toBeNull();
+    expect(state.moves).toEqual([]);
+  });
+
+  it("não tira um lead de uma coluna de ganho (X-1)", async () => {
+    state.columnType = "won";
+    target.mockReturnValue("qualified");
     expect((await watchTicket(7)).moved).toBeNull();
     expect(state.moves).toEqual([]);
   });

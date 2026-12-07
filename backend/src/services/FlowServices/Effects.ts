@@ -21,7 +21,7 @@ import { fire } from "../../helpers/Fire";
 import { applyToLead } from "../AiServices/Tools";
 import AutoAssignTicket from "../AutomationServices/AutoAssignTicket";
 import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
-import { addActivity, changeStage, ensureLead as ensureContactLead, pickOwner, upsertLead } from "../CrmServices/LeadCore";
+import { addActivity, ensureLead as ensureContactLead, pickOwner, upsertLead } from "../CrmServices/LeadCore";
 import ShowTicketService from "../TicketServices/ShowTicketService";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
@@ -54,6 +54,7 @@ import { transcribeMessage, isVoiceNote } from "../AiServices/Transcribe";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { syncHandoffTasks } from "../CrmServices/HandoffTasks";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
+import { moveStageByFlow } from "./FlowStage";
 import { paceBeforeSend } from "../../helpers/ReplyPace";
 import { ownNumberOf, pickQueueOwner, readableNumber } from "./QueueOwner";
 import { notify, notifyManagers } from "../NotificationServices/Notify";
@@ -358,7 +359,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       switch (d.action) {
         case "send_to_crm": {
           await applyToLead(ticket, collectedOf(vars));
-          if (d.stageId) await changeStage(lead.id, Number(d.stageId), null).catch(err => logger.warn(`flow stage: ${err}`));
+          if (d.stageId) await moveStageByFlow(lead.id, Number(d.stageId), flowName, ticket.id).catch(err => logger.warn(`flow stage: ${err}`));
           if (d.tagId) await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
           // the university of the bot (a SESTED bot on the shared official number): the lead, its proposal and its courses are of it
           if (Number(d.institutionId) > 0 && Number(lead.institutionId) !== Number(d.institutionId)) await lead.update({ institutionId: Number(d.institutionId) });
@@ -396,7 +397,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           return String(lead.id);
         }
         case "move_stage":
-          await changeStage(lead.id, Number(d.stageId), null).catch(err => logger.warn(`flow stage: ${err}`));
+          await moveStageByFlow(lead.id, Number(d.stageId), flowName, ticket.id).catch(err => logger.warn(`flow stage: ${err}`));
           return "";
         case "add_tag": {
           const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });

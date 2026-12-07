@@ -17,6 +17,7 @@ import { roleOf } from "../../helpers/Roles";
 import { logger } from "../../utils/logger";
 import { addActivity, changeStage, pickOwner } from "./LeadCore";
 import { cleanTaskNote, cleanTaskPriority } from "./TaskRules";
+import { isWonOrEnrolled } from "../FlowServices/FlowStage";
 
 // Automations by column of the funnel ("funil digital"). Each trigger belongs to one column: when a lead enters it (or is created in
 // it), right away or after some time still in it, the trigger does one thing. Every run is kept (StageAutomationRuns): the ones that
@@ -181,6 +182,8 @@ const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun, 
       if (p.onlyIfNoReply && lead.lastInboundAt && new Date(lead.lastInboundAt) > new Date(run.createdAt)) throw new Error("o lead respondeu");
       const to = await LeadStage.findByPk(Number(p.stageId), { attributes: ["id", "name", "type"] });
       if (!to) throw new Error("etapa de destino não existe mais");
+      // the skip goes to the history of the automation (X-1)
+      if (await isWonOrEnrolled(lead.id)) throw new Error("pulado por “matriculado”");
       await changeStage(lead.id, to.id, null, to.type === "lost" ? { lostReason: p.lostReason || "Sem resposta", lostNote: "Movido pela automação da etapa." } : {});
       return `moveu para “${to.name}”`;
     }

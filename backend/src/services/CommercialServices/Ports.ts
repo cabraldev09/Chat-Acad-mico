@@ -9,6 +9,7 @@ import { addActivity, changeStage } from "../CrmServices/LeadCore";
 import { OFFICIAL_ONLY, StageKey, STAGE_SPECS, effectiveMap, keyOfStage } from "./Pipeline";
 import { CommercialState, mirror, saveState } from "./Slots";
 import { CommercialConfig } from "./Config";
+import { isWonOrEnrolled } from "../FlowServices/FlowStage";
 
 // What the commercial rules need from the outside world. The real ports write to the CRM; the ports of the simulator only write
 // down what would be done (the lead of the simulator does not exist), so a test shows the funnel moving without touching data.
@@ -74,6 +75,11 @@ export const dbPorts = (lead: Lead, state: CommercialState, ctx: { agentId?: num
       const id = ((await effectiveMap(await funnel()))[key] ?? null) as number | null;
       if (!id) {
         audit.push({ kind: "crm", text: `Sem coluna mapeada para “${STAGE_SPECS[key].name}”: o lead fica onde está.` });
+        return false;
+      }
+      // "sem interesse" would lose a student (and cancel the bonus of the affiliate): the contact's own words never do that (X-1)
+      if (await isWonOrEnrolled(lead.id)) {
+        audit.push({ kind: "crm", text: `Não moveu para “${STAGE_SPECS[key].name}”: pulado por “matriculado”.` });
         return false;
       }
       try {

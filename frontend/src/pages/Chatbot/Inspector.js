@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import NumberField from "../../components/NumberField";
 import { ACTION_LABEL, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
+import { stageOptions } from "./stageOptions";
 import { LinkButtonsFields, linkButtonsProblem } from "../../components/LinkButtonsEditor";
 
 const FIELDS = [
@@ -256,7 +257,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
               <Typography variant="caption" color="textSecondary">Cria o lead (ou atualiza o que já existe) com tudo o que a pessoa respondeu e deixa o resumo no histórico.</Typography>
               <T select label="Etapa do funil (opcional)" value={d.stageId || ""} onChange={(e) => set({ stageId: e.target.value || null })}>
                 <MenuItem value="">Manter a etapa atual</MenuItem>
-                {lists.stages.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+                {stageOptions(lists.stages, d.stageId).map((s) => <MenuItem key={s.id} value={s.id} disabled={s.disabled}>{s.label}</MenuItem>)}
               </T>
               <T select label="Etiqueta (opcional)" value={d.tagId || ""} onChange={(e) => set({ tagId: e.target.value || null })}>
                 <MenuItem value="">Nenhuma</MenuItem>
@@ -289,7 +290,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
           )}
           {d.action === "move_stage" && (
             <T select label="Etapa" value={d.stageId || ""} onChange={(e) => set({ stageId: e.target.value })}>
-              {lists.stages.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+              {stageOptions(lists.stages, d.stageId).map((s) => <MenuItem key={s.id} value={s.id} disabled={s.disabled}>{s.label}</MenuItem>)}
             </T>
           )}
           {(d.action === "add_tag" || d.action === "remove_tag") && (
