@@ -400,10 +400,12 @@ const VARIANT_HEADS = ["Olá, ", "Oi, ", "Bom dia, "];
       // nothing of it waits on an active number: it depends on how fast the earlier sends went), and then the rows would wait 30 min more and
       // never go. The test sets the state it needs and puts back the one it found.
       const batchWas = q1(`SELECT status FROM "BilletBatches" WHERE id = ${batchOfA}`);
-      q1(`UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchOfA}`);
       for (const k of keys) {
         q1(`INSERT INTO "BilletSends" ("batchId", "billetId", "studentId", "poloId", channel, "tutorId", "whatsappId", "contactId", status, "nextAttemptAt", "dueDate", kind, "createdAt", "updatedAt") VALUES (${batchOfA}, ${S[k].billetId}, ${S[k].id}, ${poloA}, 'whatsapp', ${tutors.A.id}, ${tutors.A.w}, ${S[k].contactId}, 'na_fila', NOW() + interval '2 hours', '${DUE}', 'mensal', NOW(), NOW())`);
       }
+      // only after the rows exist: the sweep (every tick) closes a batch "enviando" with nothing waiting, so setting it before the INSERTs
+      // could be undone in between
+      q1(`UPDATE "BilletBatches" SET status = 'enviando' WHERE id = ${batchOfA}`);
       const act = async (k, what, body) => { const x = await http.post(`/billets/items/${S[k].billetId}/${what}`, body, as(admin)); assert(x.status === 200 && x.data.changed === true, `${k} ${what}: ${show(x)}`); };
       await act("Z1", "payment", { reason: "Pagamento conferido no extrato" });
       await act("Z3", "hold", { reason: "O aluno contestou o valor" });
