@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Button, IconButton, InputAdornment, MenuItem, Popover, TextField, makeStyles } from "@material-ui/core";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, HelpCircle, MoreHorizontal, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Download, HelpCircle, MoreHorizontal, Search } from "lucide-react";
 
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import { ProgressBar, StatusBadge } from "./BilletParts";
-import { Details, useNarrow, useStudentStyles } from "./StudentsPanel";
+import { useNarrow } from "./StudentsPanel";
+import StudentSheet from "./StudentSheet";
 import { CHANNEL_SHORT, NO_PAYMENT_TEXT, SEND_INFO, SORTS, pct, sortRows, sumPolos } from "./billetStatus";
 import { FILTERS, countsOf, mainAction, poloReason, poloRows, shownRows, stateText } from "./boardModel";
 import { brDate, brl, when } from "./format";
@@ -32,6 +33,7 @@ const useStyles = makeStyles((theme) => ({
   link: { border: 0, background: "transparent", padding: 0, minHeight: 32, font: "inherit", fontWeight: 600, color: "var(--text-1)", textAlign: "left", cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 },
   row: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto auto", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderTop: "1px solid var(--line)", "&:first-child": { borderTop: 0 } },
   rowNarrow: { gridTemplateColumns: "minmax(0, 1fr) auto" },
+  who: { display: "grid", minWidth: 0, minHeight: "var(--ctl-h)", alignContent: "center", border: 0, background: "transparent", padding: 0, color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" },
   name: { minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" },
   action: { height: "var(--ctl-h)", whiteSpace: "nowrap" },
   sub: { fontSize: "var(--fs-xs)", fontWeight: 400, color: "var(--text-2)", overflowWrap: "anywhere" },
@@ -144,11 +146,12 @@ const ACTION_TEXT = { conferir: "Conferir PDF", baixa: "Dar baixa", pendencia: "
 // a lista: uma linha por aluno (no celular, um cartão), com a situação em texto e uma ação; "Mais opções" abre o resto na própria linha
 export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy, importedAt, onExport, onClear, actions, noPdf, noMoney, paymentReady, onTab }) => {
   const classes = useStyles();
-  const details = useStudentStyles();
   const root = useRef(null);
   const narrow = useNarrow(root);
   const [open, setOpen] = useState(null);
   const [shown, setShown] = useState(PAGE);
+  // the row of the open student comes from the list of now: after a baixa or an adjustment the panel shows the new state
+  const openRow = rows.find((r) => r.id === open) || null;
   const [sort, setSort] = useState("nome");
   const [dir, setDir] = useState("asc");
   // sem situação do servidor não se ordena por ela; a secretaria não ordena por valor nem por vencimento (a ordem contaria o que ela não vê)
@@ -187,36 +190,30 @@ export const StudentList = ({ rows, filtered, loading, failed, onRetry, me, busy
       ) : (
         <div className={`ui-card ${classes.list}`} role="list" aria-label="Alunos do polo">
           {visible.map((r) => {
-            const expanded = open === r.id;
             const kind = mainAction(r, { admin: me.admin, paymentReady, paymentOn: actions.paymentOn !== false, noPdf });
             return (
               <div key={r.id} role="listitem">
                 <div className={`${classes.row} ${narrow ? classes.rowNarrow : ""}`}>
-                  <div style={{ minWidth: 0 }}>
-                    <div className={classes.name} title={r.name}>{r.name}</div>
-                    <div className={classes.sub}>{[`RGM ${r.rgm || "-"}`, r.course].filter(Boolean).join(" · ")}</div>
-                    <div className={classes.sub}>{[
+                  <button type="button" className={classes.who} title={r.name} aria-haspopup="dialog" onClick={() => setOpen(r.id)}>
+                    <span className={classes.name}>{r.name}</span>
+                    <span className={classes.sub}>{[`RGM ${r.rgm || "-"}`, r.course].filter(Boolean).join(" · ")}</span>
+                    <span className={classes.sub}>{[
                       !noMoney && r.dueDate ? `Vence ${brDate(r.dueDate)}` : null,
                       !noMoney && r.amountCents ? brl(r.amountCents) : null,
                       `Envio: ${r.send ? SEND_INFO[r.send] || r.send : "-"}`,
                       `Canal: ${r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "-"}`,
-                    ].filter(Boolean).join(" · ")}</div>
-                  </div>
+                    ].filter(Boolean).join(" · ")}</span>
+                  </button>
                   {paymentReady ? <span style={narrow ? { gridColumn: "1" } : undefined}><StatusBadge state={r.state} label={stateText(r.state)} /></span> : <span />}
                   {kind ? <Button size="small" variant={kind === "baixa" ? "outlined" : "text"} color={kind === "baixa" ? "primary" : "default"} className={classes.action} disabled={busy && kind === "baixa"} aria-label={`${ACTION_TEXT[kind]}: ${r.name}`} onClick={() => run(kind, r)}>{ACTION_TEXT[kind]}</Button> : <span />}
-                  <IconButton aria-label={`Mais opções de ${r.name}`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>{expanded ? <ChevronDown size={18} aria-hidden="true" /> : narrow ? <ChevronRight size={18} aria-hidden="true" /> : <MoreHorizontal size={18} aria-hidden="true" />}</IconButton>
+                  <IconButton aria-label={`Mais opções de ${r.name}`} aria-haspopup="dialog" onClick={() => setOpen(r.id)}>{narrow ? <ChevronRight size={18} aria-hidden="true" /> : <MoreHorizontal size={18} aria-hidden="true" />}</IconButton>
                 </div>
-                {expanded && (
-                  <div style={{ borderTop: "1px solid var(--line)", background: "var(--surface-2)" }}>
-                    {!noPdf && r.billet && r.billet.hasPdf && kind !== "pdf" && <div style={{ padding: "8px 16px 0" }}><Button size="small" variant="outlined" onClick={() => actions.openPdf(r.billet.id)} aria-label={`PDF de ${r.name}`}>Abrir PDF</Button></div>}
-                    <Details row={r} me={me} busy={busy} actions={actions} classes={details} noMoney={noMoney} showAll />
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
       )}
+      <StudentSheet row={openRow} onClose={() => setOpen(null)} me={me} busy={busy} actions={actions} noPdf={noPdf} noMoney={noMoney} paymentReady={paymentReady} />
       {filtered.length > shown && <div style={{ display: "flex", justifyContent: "center" }}><Button variant="outlined" className={classes.action} onClick={() => setShown((n) => n + PAGE)}>Mostrar mais ({filtered.length - shown})</Button></div>}
     </div>
   );
