@@ -8,6 +8,9 @@ import Proposal from "../../models/Proposal";
 import Payment from "../../models/Payment";
 import LeadActivity from "../../models/LeadActivity";
 import EnrollmentForm from "../../models/EnrollmentForm";
+import Student from "../../models/Student";
+import Billet from "../../models/Billet";
+import BilletAccessLog from "../../models/BilletAccessLog";
 import AppError from "../../errors/AppError";
 import { logger } from "../../utils/logger";
 
@@ -66,6 +69,10 @@ export const exportSubject = async (contactId: number) => {
     leadIds.length ? LeadActivity.findAll({ where: { leadId: { [Op.in]: leadIds } }, order: [["id", "ASC"]] }) : [],
     ticketIds.length ? Message.findAll({ where: { ticketId: { [Op.in]: ticketIds } } as any, attributes: ["id", "body", "fromMe", "mediaType", "createdAt"], order: [["createdAt", "ASC"]], limit: 50000 }) : []
   ]);
+  // ESP-024 S-3: who opened the PDF of the slips of this person (date, role, route: ids only, no name of who opened)
+  const students = leadIds.length ? await Student.findAll({ where: { leadId: { [Op.in]: leadIds } } as any, attributes: ["id"] }) : [];
+  const billets = students.length ? await Billet.findAll({ where: { studentId: { [Op.in]: students.map(s => s.id) } } as any, attributes: ["id"] }) : [];
+  const accesses = billets.length ? await BilletAccessLog.findAll({ where: { billetId: { [Op.in]: billets.map(b => b.id) } } as any, order: [["id", "ASC"]] }) : [];
   return {
     geradoEm: new Date().toISOString(),
     contato: { nome: contact.name, numero: contact.number, email: contact.email || null, criadoEm: contact.createdAt },
@@ -76,10 +83,13 @@ export const exportSubject = async (contactId: number) => {
     propostas: proposals.map(p => ({ id: p.id, criadaEm: p.createdAt, nome: (p as any).recipientName || null, cpf: (p as any).recipientCpf || null, telefone: (p as any).recipientPhone || null })),
     cobrancas: payments.map(p => ({ id: p.id, valor: Number(p.amount), situacao: p.status, criadaEm: p.createdAt, pagaEm: p.paidAt || null, descricao: p.description })),
     historico: activities.map(a => ({ em: a.createdAt, texto: a.body })),
+    acessosAosBoletos: accesses.map(a => ({ em: a.at, acao: a.action, papel: a.role, rota: a.route, canal: a.channel })),
     mensagens: messages.map(m => ({ em: m.createdAt, deQuem: m.fromMe ? "instituição" : "pessoa", tipo: m.mediaType, texto: m.body }))
   };
 };
 
+// the log of who opened the PDF of a slip (BilletAccessLog) has IDS only (no name, RGM, CPF or amount), so erasing the person leaves nothing about
+// them in it; its lines stay as the audit of the system for the 12 months (ESP-024 S-3)
 export const eraseSubject = async (contactId: number, userId: number): Promise<{ leads: number; messages: number; files: number }> => {
   const { contact, leads, leadIds, ticketIds } = await subjectOf(contactId);
   // the files of the conversations (pictures, audios, documents) are deleted from the disk

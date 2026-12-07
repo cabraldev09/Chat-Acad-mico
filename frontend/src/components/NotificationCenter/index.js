@@ -6,6 +6,8 @@ import api from "../../services/api";
 import openSocket from "../../services/socket-io";
 import { noticeToast } from "../../utils/modernToast";
 import { alreadyHere, batchToast } from "../../utils/toastBatch";
+import useUiV2 from "../../hooks/useUiV2";
+import { ErrorState, Skeleton } from "../ui";
 
 // The bell's "Avisos": what the system told this person (a task given to them, a lead the AI handed over, a proposal opened, a fee paid, a
 // number down...). They stay until read, so nothing is lost while the person is away from the screen. The server sends only the person's own.
@@ -112,7 +114,7 @@ const pill = (on) => ({ border: 0, borderRadius: 999, padding: "4px 11px", fontF
 
 // The list of the bell: grouped by day (Hoje, Ontem, Antes), the unread first in weight and with a dot, an icon of what it is about,
 // "há X min", a filter for the unread only and "Marcar todos como lidos". A click marks it read and opens where it is solved.
-export const NoticeList = ({ notices, onNavigate }) => {
+const NoticeListLegacy = ({ notices, onNavigate }) => {
   const history = useHistory();
   const [onlyUnread, setOnlyUnread] = useState(false);
   const { list, unread, failed, markRead, markAll, reload } = notices;
@@ -171,3 +173,91 @@ export const NoticeList = ({ notices, onNavigate }) => {
     </div>
   );
 };
+
+// ---- the list of the new bell (ESP-025, T15, behind the key ui_v2_menu; off, the list above is shown as it always was) -------------------------
+// Two tabs (Todas and Não lidas, with the count), "Marcar todas como lidas", a skeleton while it loads, an error with retry and a text for each
+// empty case. The data and the actions are the same (useNotices): only the look and the semantics change. An unread notice is bold, has a dot AND
+// is read as "Não lida" (never only the color).
+const TONE = { urgent: "lost", warning: "warn", info: "info" };
+const TAB_IDS = ["todas", "naolidas"];
+
+const NoticeListV2 = ({ notices, onNavigate }) => {
+  const history = useHistory();
+  const [tab, setTab] = useState("todas");
+  const { list, unread, failed, markRead, markAll, reload } = notices;
+  const onKeys = (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const at = TAB_IDS.indexOf(tab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? TAB_IDS.length - 1 : (at + (e.key === "ArrowRight" ? 1 : TAB_IDS.length - 1)) % TAB_IDS.length;
+    setTab(TAB_IDS[next]);
+    const el = document.getElementById(`notice-tab-${TAB_IDS[next]}`);
+    if (el) el.focus();
+  };
+
+  if (list === null) {
+    return <div aria-busy="true" data-testid="notices-loading" style={{ display: "grid", gap: 8, padding: 12 }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={56} style={{ borderRadius: 10 }} />)}</div>;
+  }
+  if (failed && !list.length) return <ErrorState compact title="Não foi possível carregar os avisos." onRetry={reload} />;
+
+  const shown = tab === "naolidas" ? list.filter((n) => !n.readAt) : list;
+  const groups = ["Hoje", "Ontem", "Antes"].map((label) => ({ label, items: shown.filter((n) => dayOf(n.createdAt) === label) })).filter((g) => g.items.length);
+  const tabBtn = (id, label, count) => (
+    <button key={id} type="button" role="tab" id={`notice-tab-${id}`} aria-selected={tab === id} aria-controls="notice-panel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
+      style={{ minHeight: "var(--touch-min, 44px)", padding: "0 14px", border: 0, borderBottom: `2px solid ${tab === id ? "var(--accent)" : "transparent"}`, background: "transparent", color: tab === id ? "var(--text-1)" : "var(--text-2)", font: "inherit", fontSize: "var(--fs-sm, 14px)", fontWeight: 600, cursor: "pointer" }}>
+      {label}{count > 0 ? <span className="v2-chip" data-tone={id === "naolidas" ? "info" : "muted"} style={{ marginLeft: 6 }}>{count}</span> : null}
+    </button>
+  );
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "0 8px", borderBottom: "1px solid var(--line)" }}>
+        <div role="tablist" aria-label="Avisos" onKeyDown={onKeys} style={{ display: "flex" }}>
+          {tabBtn("todas", "Todas", list.length)}
+          {tabBtn("naolidas", "Não lidas", unread)}
+        </div>
+        <button type="button" onClick={markAll} disabled={unread === 0}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: "var(--ctl-h, 40px)", padding: "0 10px", border: 0, background: "transparent", color: unread ? "var(--text-1)" : "var(--text-3)", font: "inherit", fontSize: "var(--fs-sm, 14px)", fontWeight: 600, cursor: unread ? "pointer" : "default" }}>
+          <CheckCheck size={14} aria-hidden="true" />Marcar todas como lidas
+        </button>
+      </div>
+      <div role="tabpanel" id="notice-panel" aria-labelledby={`notice-tab-${tab}`}>
+        {list.length === 0 ? (
+          <div role="status" style={{ padding: 16, fontSize: "var(--fs-sm, 14px)", color: "var(--text-2)" }}>Nenhum aviso por enquanto. Tarefas novas, leads encaminhados, propostas abertas e alertas da equipe aparecem aqui.</div>
+        ) : groups.length === 0 ? (
+          <div role="status" style={{ padding: 16, display: "grid", gap: 8, justifyItems: "start", fontSize: "var(--fs-sm, 14px)", color: "var(--text-2)" }}>
+            <span>Nenhum aviso não lido. Tudo em dia.</span>
+            <button type="button" onClick={() => setTab("todas")} style={{ minHeight: "var(--ctl-h, 40px)", padding: "0 12px", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-ctl, 8px)", background: "var(--surface)", color: "inherit", font: "inherit", fontWeight: 600, cursor: "pointer" }}>Ver todas</button>
+          </div>
+        ) : groups.map((g) => (
+          <section key={g.label} aria-label={g.label}>
+            <h3 style={{ margin: 0, padding: "10px 14px 2px", fontSize: "var(--fs-xs, 12px)", fontWeight: 600, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--text-2)" }}>{g.label}</h3>
+            {g.items.map((n) => {
+              const tone = TONE[n.level] || "info";
+              const Icon = KIND_ICON[n.kind] || (LEVEL[n.level] || LEVEL.info).Icon;
+              const unreadOne = !n.readAt;
+              return (
+                <button key={n.id} type="button" data-unread={unreadOne ? "true" : "false"} onClick={() => { markRead(n); if (n.link) { history.push(n.link); if (onNavigate) onNavigate(); } }}
+                  style={{ display: "flex", alignItems: "flex-start", gap: 12, width: "100%", minHeight: "var(--touch-min, 44px)", padding: "10px 14px", border: 0, borderBottom: "1px solid var(--line)", background: unreadOne ? "var(--accent-soft)" : "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer" }}>
+                  <span aria-hidden="true" style={{ display: "inline-grid", placeItems: "center", width: 32, height: 32, borderRadius: 10, flex: "none", color: `var(--ink-${tone})`, background: `color-mix(in srgb, var(--c-${tone === "info" ? "leads" : tone}) var(--tint, 15%), transparent)` }}><Icon size={16} /></span>
+                  <span style={{ display: "grid", gap: 2, minWidth: 0, flex: 1 }}>
+                    <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-sm, 14px)", fontWeight: unreadOne ? 600 : 400, overflowWrap: "anywhere" }}>
+                        {unreadOne ? <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Não lida: </span> : null}{n.title}
+                      </span>
+                      <span style={{ flex: "none", fontSize: "var(--fs-xs, 12px)", color: "var(--text-2)" }}>{when(n.createdAt)}</span>
+                      {unreadOne ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 99, background: `var(--ink-${tone})`, flex: "none", alignSelf: "center" }} /> : null}
+                    </span>
+                    {n.body ? <span style={{ fontSize: "var(--fs-xs, 12px)", color: "var(--text-2)", overflowWrap: "anywhere" }}>{n.body}</span> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// the list of the bell: the new one with the key ui_v2_menu on, the one of always otherwise
+export const NoticeList = (props) => (useUiV2("menu") ? <NoticeListV2 {...props} /> : <NoticeListLegacy {...props} />);
