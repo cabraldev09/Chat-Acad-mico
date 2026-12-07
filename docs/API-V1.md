@@ -39,6 +39,7 @@ Rotas em `/api/v1` (`backend/src/routes/apiV1Routes.ts`), autenticadas por token
 | `POST /messages/send` | `messages:send` | só para número de lead desses polos (`403 ERR_API_TOKEN_POLO`); a rota antiga `/api/messages/send` segue a mesma regra e ainda exige conexão de um desses polos (veja abaixo) |
 | `GET /indicadores?de=&ate=&polo=` | `indicators:read` | só esses polos; `polo` fora deles: `403 ERR_API_TOKEN_POLO` |
 | `GET /leituras?limite=` e `POST /leituras/:id` | `readings:work` | só leituras de leads desses polos (as sem polo ficam para tokens de todos os polos) |
+| `POST /billets/collect/windows/:id/events` | `billets:collect` | **só** o agente de coleta dos boletos (ESP-024): o escopo sozinho e **um único polo**, o da janela; o acesso total (`*`) **não vale** aqui; só o campo `event`; nada é lido (veja `docs/BOLETOS.md`) |
 | `POST /insights` | `insights:write` | grava para a gestão geral; **não é filtrada por polo** (veja "Recomendações do OpenBot") |
 | `POST /mcp` (servidor MCP) | qualquer token válido conecta; cada ferramenta pede o escopo da rota equivalente | as mesmas regras de polo das rotas (veja "Servidor MCP") |
 
