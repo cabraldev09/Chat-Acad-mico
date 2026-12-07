@@ -6,7 +6,7 @@
 export const PLANS = [
   {
     id: "essencial",
-    name: "Essencial",
+    name: "Captação",
     for: "Para o polo que está começando a organizar o atendimento.",
     price: "497",
     setup: "997",
@@ -29,13 +29,12 @@ export const PLANS = [
   },
   {
     id: "profissional",
-    name: "Profissional",
+    name: "Polo",
     for: "Para o polo com equipe de consultores e campanhas.",
     price: "997",
     setup: "1.997",
-    featured: true,
     limits: ["6 usuários (extra R$ 49)", "Até 3 polos", "1 número por QR Code e 1 oficial da Meta", "Cerca de 5.000 respostas de IA por mês"],
-    intro: "Tudo do Essencial, mais:",
+    intro: "Tudo do Captação, mais:",
     features: [
       "Número oficial da Meta, com resposta noutro número do polo",
       "Campanhas em massa só para quem aceitou",
@@ -50,12 +49,12 @@ export const PLANS = [
   },
   {
     id: "avancado",
-    name: "Avançado",
+    name: "Rede",
     for: "Para o grupo com vários polos, tutoria e indicação.",
     price: "1.897",
     setup: "3.497",
     limits: ["12 usuários (extra R$ 39)", "Até 10 polos", "2 números por QR Code e 2 oficiais", "Cerca de 15.000 respostas de IA por mês"],
-    intro: "Tudo do Profissional, mais:",
+    intro: "Tudo do Polo, mais:",
     features: [
       "Tutoria: ambientação, retenção e rematrícula",
       "Avisos de atividade e de prova no número da tutoria",
@@ -79,10 +78,9 @@ export const FULL = {
 
 export const NOTES = [
   "A taxa da Meta por conversa da API oficial é repassada à parte.",
-  "Na taxa de matrícula paga, a Plataforma Ingressa cobra 7,82%.",
 ];
 
-// the table of /site/planos: one value per plan, in the order Essencial, Profissional, Avançado, Gestão Completa (true: included,
+// the table of /site/planos: one value per plan, in the order Captação, Polo, Rede, Gestão Completa (true: included,
 // false: not included, text: the limit)
 export const COMPARE = [
   { group: "Equipe e números", rows: [

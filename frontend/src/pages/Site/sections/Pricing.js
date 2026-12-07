@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Minus, Star } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 
 import { Arrow } from "../Shell";
 import { contactHref } from "../config";
@@ -12,7 +12,6 @@ import { COMPARE, FULL, NOTES, PLANS } from "../pricing";
 const Plan = ({ p }) => (
   <article className={`sl-pr ${p.featured ? "hot" : ""}`} onMouseMove={spot} aria-labelledby={`pr-${p.id}`}>
     <div className="sl-pr-in">
-      {p.featured && <span className="sl-pr-badge"><Star size={13} aria-hidden="true" />Mais escolhido</span>}
       <h3 id={`pr-${p.id}`}>{p.name}</h3>
       <p className="sl-pr-for">{p.for}</p>
       <p className="sl-pr-price"><small>R$</small><b>{p.price}</b><span>/mês</span></p>

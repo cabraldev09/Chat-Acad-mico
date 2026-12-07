@@ -92,13 +92,13 @@ describe("página pública de vendas (/site)", () => {
     expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
   });
 
-  it("a taxa de matrícula mostra só a conta do consultor e a do polo, com os 7,82% da plataforma", () => {
+  it("a taxa de matrícula mostra só a conta do consultor e a do polo, sem citar a taxa da plataforma", () => {
     const { container } = page();
     const fee = container.querySelector(".sl-fee").textContent;
     expect(fee).toContain("Conta do consultor");
     expect(fee).toContain("Conta do polo");
     expect(fee).not.toMatch(/Conta da instituição/);
-    expect(fee).toMatch(/7,82%/);
+    expect(fee).not.toMatch(/7,82/);
     expect(container.querySelector("#diferenciais").textContent).toMatch(/polo decide se repassa um valor ao consultor/);
   });
 

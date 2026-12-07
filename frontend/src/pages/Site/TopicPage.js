@@ -137,7 +137,7 @@ const PLAN_FAQ = [
   ["A taxa da Meta está no valor do plano?", "Não. A taxa por conversa da API oficial do WhatsApp é cobrada pela Meta e repassada à parte."],
   ["O que a implantação inclui?", "A configuração do sistema com os seus cursos, polos, equipe e canais, paga uma vez."],
   ["Posso mudar de plano depois?", "Pode. O plano muda quando a sua operação cresce, sem perder conversas, leads ou configurações."],
-  ["Quanto a plataforma cobra na taxa de matrícula?", "A Plataforma Ingressa cobra 7,82% por taxa de matrícula paga. Taxa que o aluno não pagou não gera cobrança."],
+  ["Como é cobrada a taxa de matrícula?", "As condições da taxa de matrícula são combinadas em contrato. Taxa que o aluno não pagou não gera cobrança."],
 ];
 
 export const PlansPage = () => (

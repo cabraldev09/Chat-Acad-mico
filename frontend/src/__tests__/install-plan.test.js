@@ -130,13 +130,13 @@ describe("Configurações", () => {
   });
   it("Plano e uso: as áreas que já vêm ligadas aparecem na mesma tela, e uma área fora de MODULOS nunca aparece como ligada", async () => {
     const install = { plan: { id: "completo", label: "Completo", known: true }, plans: [], modules: [{ id: "boletos", label: "Boletos dos alunos", description: "", setting: "billets_enabled", inPlan: true, on: true, source: "plano" }] };
-    const company = (on) => ({ plan: "Profissional", usage: { users: { used: 1, limit: null }, polos: { used: 1, limit: null }, qr: { used: 0, limit: null }, official: { used: 0, limit: null } }, ai: { todayUsd: 0, dailyCapUsd: 0, resellerCapUsd: 0 }, modules: [{ key: "boletos", on }] });
+    const company = (on) => ({ plan: "Polo", usage: { users: { used: 1, limit: null }, polos: { used: 1, limit: null }, qr: { used: 0, limit: null }, official: { used: 0, limit: null } }, ai: { todayUsd: 0, dailyCapUsd: 0, resellerCapUsd: 0 }, modules: [{ key: "boletos", on }] });
     for (const [on, expected] of [[true, "Ligada (padrão do plano)"], [false, "Fora do plano contratado (não aparece no menu)"]]) {
       api.get.mockImplementation((url) => Promise.resolve({ data: url === "/install-plan" ? install : company(on) }));
       render(<ThemeProvider theme={theme}><PlanUsage /></ThemeProvider>);
       expect((await screen.findByTestId("module-boletos")).textContent).toBe(expected);
       expect(screen.getByText("Áreas que já vêm ligadas")).toBeTruthy();
-      expect(screen.getByText("Plano Profissional")).toBeTruthy();
+      expect(screen.getByText("Plano Polo")).toBeTruthy();
       cleanup();
     }
   });
