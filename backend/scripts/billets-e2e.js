@@ -1129,6 +1129,7 @@ let backend;
       const cycle = psql(DB, `SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
       const mine = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "paidNote", "holdReason", "canceledReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'cobranca', 'ok', 'Pago pela Titular Boleto Exemplo', 'Titular contestou', 'Titular desistiu', NOW(), NOW()) RETURNING id`).split("\n")[0]);
       psql(DB, `INSERT INTO "BilletEvents" ("billetId", field, "fromValue", "toValue", origin, reason, at, "createdAt", "updatedAt") VALUES (${mine}, 'payStatus', 'nao_verificado', 'pago', 'manual', 'Titular mandou o comprovante', NOW(), NOW(), NOW())`);
+      const mark = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "noBilletReason", "checkReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'mensal', 'sem_boleto', 'outro', 'sem boleto: Titular mudou para outra cidade', NOW(), NOW()) RETURNING id`).split("\n")[0]);
       psql(DB, `INSERT INTO "BilletPayments" ("billetId", "paidAt", source, "importedAt", "undoneAt", "undoneReason", "createdAt", "updatedAt") VALUES (${mine}, '2027-03-01', 'manual', NOW(), NOW(), 'Baixa no aluno errado, era da Titular', NOW(), NOW())`);
       // another student's slip with a reason: it stays
       const other = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S4} ORDER BY id LIMIT 1`));
@@ -1141,6 +1142,7 @@ let backend;
         assert(psql(DB, `SELECT reason || '|' || field || '|' || "toValue" FROM "BilletEvents" WHERE "billetId" = ${mine}`) === `${ERASED}|payStatus|pago`, "the trail kept the text, or lost what changed");
         assert(psql(DB, `SELECT "undoneReason" || '|' || ("undoneAt" IS NOT NULL)::text FROM "BilletPayments" WHERE "billetId" = ${mine}`) === `${ERASED}|true`, "the undone reason");
         assert(psql(DB, `SELECT "holdReason" FROM "Billets" WHERE id = ${other}`) === "Motivo de outro aluno", "the reason of another student was erased");
+        assert(psql(DB, `SELECT "checkReason" FROM "Billets" WHERE id = ${mark}`) === `sem boleto: ${ERASED}`, "the typed reason of the \"sem boleto\" mark");
       } finally {
         psql(DB, `UPDATE "Billets" SET "holdReason" = ${otherWas ? `'${otherWas}'` : "NULL"} WHERE id = ${other}`);
       }

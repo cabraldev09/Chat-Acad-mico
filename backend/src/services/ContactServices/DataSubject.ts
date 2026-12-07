@@ -143,6 +143,8 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
       // eslint-disable-next-line no-await-in-loop
       await Billet.update({ [column]: ERASED_TEXT } as any, { where: { id: { [Op.in]: billetIds }, [column]: { [Op.ne]: null } } as any });
     }
+    // the mark "sem boleto" with the reason "outro" keeps the text typed by the administrator in checkReason ("sem boleto: <texto>")
+    await Billet.update({ checkReason: `sem boleto: ${ERASED_TEXT}` } as any, { where: { id: { [Op.in]: billetIds }, noBilletReason: "outro" } as any });
     await BilletEvent.update({ reason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: billetIds }, reason: { [Op.ne]: null } } as any });
     await BilletPayment.update({ undoneReason: ERASED_TEXT } as any, { where: { billetId: { [Op.in]: billetIds }, undoneReason: { [Op.ne]: null } } as any });
   }
