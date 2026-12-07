@@ -5182,6 +5182,9 @@ const postMeta = (id, payload, secret, badSig) => {
         sql(`DELETE FROM AffiliateBonuses WHERE leadId=${x.lead}`);
         sql(`UPDATE Tickets SET status='closed' WHERE id=${x.ticket}`);
       }
+      // the affiliate of this test leaves: the ranking test below counts only its own
+      sql(`UPDATE Leads SET affiliateId=NULL WHERE affiliateId=${affiliate}`);
+      sql(`DELETE FROM Affiliates WHERE id=${affiliate}`);
     });
     await test("the copy of a phone is silent: no 'Novo contato' trigger runs on a copied contact or conversation (a real trigger, a real fire), the switch stops the copy, and the administrator erases what was copied", async () => {
       const owner = (await http.post("/users", { name: "Dona Silenciosa", email: "silenciosa@x.com", password: "senha123", role: "consultor" }, auth())).data;
