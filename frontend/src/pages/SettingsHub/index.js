@@ -15,7 +15,7 @@ import { toast } from "react-toastify";
 import { Button, FormControlLabel, InputAdornment, MenuItem, Switch, TextField, Typography, makeStyles, useMediaQuery } from "@material-ui/core";
 import {
   BellRing, Building2, CalendarDays, Clock, CreditCard, FileInput, GraduationCap, Search, Shuffle,
-  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store,
+  Settings2, Tags, Users, Workflow, FileText, MapPin, Inbox, KanbanSquare, Filter, BookOpen, Briefcase, TextCursorInput, Plug, ListChecks, ListTodo, SlidersHorizontal, Bug, Trash2, Mail, Calculator, Gauge, Archive, DatabaseBackup, Wallet, Layers, Store, LayoutTemplate, UserCircle2,
 } from "lucide-react";
 
 import MainContainer, { EmbeddedContext } from "../../components/MainContainer";
@@ -40,7 +40,13 @@ import { BUILD } from "../../utils/versionWatch";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { appTz } from "../../utils/appTime";
 import PlanUsage from "./PlanUsage";
+import PlanUsageV2 from "./PlanUsageV2";
+import PlanPricing from "./PlanPricing";
 import BrandLoader from "../../components/BrandLoader";
+import NewScreens from "./NewScreens";
+import FrameV2 from "./FrameV2";
+import MyProfile from "./MyProfile";
+import useUiV2 from "../../hooks/useUiV2";
 
 // the lists that used to be pages of their own open here, beside the menu (loaded only when opened)
 const UsersPage = lazy(() => import("../Users"));
@@ -90,8 +96,11 @@ const GROUPS = [
   { id: "backup", section: "Sistema", label: "Backup do catálogo", icon: DatabaseBackup, hint: "Exportar e importar cursos, grades e cadastros", admin: true, system: true, keywords: "backup cópia exportar importar catálogo cursos grades migrar trocar servidor banco hospedagem" },
   { id: "revenda", section: "Sistema", label: "Clientes da revenda", icon: Store, hint: "Ambientes dos clientes: criar, suspender e acompanhar", admin: true, system: true, keywords: "revenda cliente ambiente subdomínio suspender reativar plano painel revendedor" },
   { id: "integracoes", section: "Sistema", label: "API e webhooks", icon: Plug, hint: "Tokens das integrações e avisos para outros sistemas", admin: true, system: true, embed: true, keywords: "api chaves de api token integrações webhook aviso sistema externo openbot escopos" },
-  { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, keywords: "erro falha tela navegador" },
+  { id: "telas", section: "Sistema", label: "Telas novas", icon: LayoutTemplate, hint: "Ligar as telas novas para a equipe ou ver antes", admin: true, system: true, keywords: "telas novas layout visual menu boas-vindas conexões painel caixa ligar desligar pré-visualização ui" },
+  { id: "erros", section: "Sistema", label: "Erros de tela", icon: Bug, hint: "Telas que falharam no navegador de alguém", admin: true, system: true, keywords: "erro falha tela navegador" },
 ];
+// "Meu perfil": only in the new frame (ui_v2_config), first in its list
+const PROFILE = { id: "perfil", section: "", label: "Meu perfil", icon: UserCircle2, hint: "Seus dados, senha e aparência", keywords: "perfil conta nome senha telefone e-mail tema aparência escuro claro" };
 // old links (alerts, bookmarks) to groups that were renamed or merged
 const ALIASES = { meta: "limites", custos: "limites", operacao: "limites", cadastros: "usuarios", equipe: "usuarios", api: "integracoes", webhooks: "integracoes", funil: "etapas" };
 const plainText = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -149,7 +158,8 @@ const useSettings = () => {
   const save = useCallback(async (key, value) => {
     let previous;
     setValues((cur) => { previous = cur && cur[key]; return { ...cur, [key]: value }; });
-    try { await api.put(`/settings/${key}`, { value: String(value) }); toast.success("Configuração salva."); } catch (err) { setValues((cur) => ({ ...cur, [key]: previous })); toastError(err); }
+    // true: saved. false: refused or failed (the value goes back and the error is shown): who asked may say something else only after a true
+    try { await api.put(`/settings/${key}`, { value: String(value) }); toast.success("Configuração salva."); return true; } catch (err) { setValues((cur) => ({ ...cur, [key]: previous })); toastError(err); return false; }
   }, []);
   return [values, save, failed, () => setAttempt((n) => n + 1)];
 };
@@ -276,7 +286,8 @@ const Pagamentos = () => {
 };
 
 // the rules of the academic engine (curricular and academic analysis): how many extra disciplines a semester takes
-const RegrasAcademicas = () => {
+// the same rules for every polo: only the administrator changes them; the coordination reads them
+const RegrasAcademicas = ({ canSave = false }) => {
   const classes = useStyles();
   const [r, setR] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -305,7 +316,8 @@ const RegrasAcademicas = () => {
         {add.type === "FIXED_VALUE" && <TextField size="small" variant="outlined" type="number" label="Disciplinas por semestre" value={add.value || ""} onChange={(e) => setR({ ...r, additionalSemesterCapacityRule: { type: "FIXED_VALUE", value: e.target.value } })} style={{ width: 200 }} InputLabelProps={{ shrink: true }} />}
         <FormControlLabel control={<Switch color="primary" checked={!!r.reviewCountsAsPending} onChange={(e) => setR({ ...r, reviewCountsAsPending: e.target.checked })} />} label="Disciplina “a revisar” conta como pendente" />
       </div>
-      <SaveBar dirty={JSON.stringify(r) !== JSON.stringify(saved)} busy={busy} onSave={save} onDiscard={() => setR(saved)} />
+      {canSave ? <SaveBar dirty={JSON.stringify(r) !== JSON.stringify(saved)} busy={busy} onSave={save} onDiscard={() => setR(saved)} />
+        : <Typography className={classes.hint} data-testid="rules-readonly">Valem para todos os polos: só o administrador altera.</Typography>}
     </SetCard>
   );
 };
@@ -573,7 +585,11 @@ const SettingsHub = () => {
   const admin = isManager(user); // administrator or coordination: the settings of the team and the CRM
   // the credentials (payment gateway, e-mail account, API tokens) are the administrator's alone
   const system = isStrictAdmin(user);
-  const groups = useMemo(() => GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system)), [admin, system]);
+  const uiV2 = useUiV2("config");
+  const groups = useMemo(() => {
+    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));
+    return uiV2 ? [PROFILE, ...allowed] : allowed;
+  }, [admin, system, uiV2]);
   const asked = new URLSearchParams(search).get("secao");
   const wanted = ALIASES[asked] || asked;
   const [group, setGroup] = useState(groups.some((g) => g.id === wanted) ? wanted : "prontidao");
@@ -605,7 +621,7 @@ const SettingsHub = () => {
   const found = q.trim() ? groups.filter((g) => plainText(`${g.label} ${g.hint} ${g.keywords || ""}`).includes(plainText(q.trim()))) : groups;
   const showList = !narrow || listOnPhone || !!q.trim();
   const showPanel = !narrow || (!listOnPhone && !q.trim());
-  const current = groups.find((g) => g.id === group) || groups[0];
+  const current = groups.find((g) => g.id === group) || groups.find((g) => g.id === "prontidao") || groups[0];
   // on the phone the groups are one sliding row: the open one slides into view (only the row moves, never the page)
   const railRef = React.useRef(null);
   useEffect(() => {
@@ -616,6 +632,71 @@ const SettingsHub = () => {
     const b = on.getBoundingClientRect();
     nav.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
   }, [current.id]);
+
+  // the page of the open group: the same content in the frame of always and in the new one
+  const content = current.embed ? (
+              <SectionBoundary name={current.id} resetKey={current.id}>
+                <EmbeddedContext.Provider value>
+                  <Suspense fallback={<BrandLoader size={28} />}>
+                    <div className={classes.embed}>
+                      {current.id === "usuarios" && <UsersPage />}
+                      {current.id === "polos" && <PolosPage />}
+                      {current.id === "filas" && <QueuesPage />}
+                      {current.id === "etiquetas" && <TagsPage />}
+                      {current.id in CRM_PART && <CrmLists only={CRM_PART[current.id]} />}
+                      {current.id === "integracoes" && system && <WebhooksPage />}
+                    </div>
+                  </Suspense>
+                </EmbeddedContext.Provider>
+              </SectionBoundary>
+            ) : !values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <BrandLoader size={28} /> : (
+              <SectionBoundary name={current.id} resetKey={current.id}>
+                {current.id === "prontidao" && <Readiness />}
+                {current.id === "copiloto" && <CopilotSettings />}
+                {current.id === "entregas" && <Operations part="entregas" />}
+                {current.id === "limites" && <Operations part="limites" />}
+                {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
+
+                {current.id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}
+                {current.id === "empresa" && <CompanyForm />}
+                {current.id === "geral" && <Geral values={values} save={save} />}
+                {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}
+                {current.id === "atendimento" && <Atendimento values={values} save={save} crm={crm} />}
+                {current.id === "calendario" && <EnrollmentRules s={crm.s} setS={crm.setS} save={crm.save} />}
+                {current.id === "tutoria" && <Tutoria values={values} save={save} />}
+                {current.id === "rotina" && admin && <Routine />}
+                {current.id === "captacao" && (
+                  <>
+                    {system && <Captacao />}
+                    <PoloPages />
+                    <Capture s={crm.s} setS={crm.setS} save={crm.save} />
+                    <CoursePages />
+                  </>
+                )}
+                {current.id === "pagamentos" && system && <Pagamentos />}
+                {current.id === "boletos" && system && <BilletSettings />}
+                {current.id === "regras" && admin && <RegrasAcademicas canSave={system} />}
+                {current.id === "email" && system && <><Email /><EmailModels /></>}
+                {current.id === "retencao" && system && <DataRetention />}
+                {current.id === "backup" && system && <CatalogBackup />}
+                {current.id === "revenda" && system && <Reseller />}
+                {current.id === "revenda" && system && uiV2 && <PlanPricing />}
+                {current.id === "telas" && system && <NewScreens values={values} save={save} />}
+                {current.id === "erros" && system && <ErrosDeTela />}
+              </SectionBoundary>
+            );
+  const profilePage = current.id === "perfil" ? <MyProfile /> : null;
+
+  if (uiV2) {
+    return (
+      <MainContainer>
+        <FrameV2 items={groups} found={found} query={q} setQuery={setQ} current={current} onOpen={open} narrow={narrow} listOnPhone={listOnPhone} onBackToList={() => setListOnPhone(true)}
+          pendingCount={pendingCount} system={system} userId={user && user.id} pageRef={panelRef}>
+          {profilePage || content}
+        </FrameV2>
+      </MainContainer>
+    );
+  }
 
   return (
     <MainContainer>
@@ -652,55 +733,7 @@ const SettingsHub = () => {
                 <div className={classes.sub}>{current.hint}</div>
               </div>
             )}
-            {current.embed ? (
-              <SectionBoundary name={current.id} resetKey={current.id}>
-                <EmbeddedContext.Provider value>
-                  <Suspense fallback={<BrandLoader size={28} />}>
-                    <div className={classes.embed}>
-                      {current.id === "usuarios" && <UsersPage />}
-                      {current.id === "polos" && <PolosPage />}
-                      {current.id === "filas" && <QueuesPage />}
-                      {current.id === "etiquetas" && <TagsPage />}
-                      {current.id in CRM_PART && <CrmLists only={CRM_PART[current.id]} />}
-                      {current.id === "integracoes" && system && <WebhooksPage />}
-                    </div>
-                  </Suspense>
-                </EmbeddedContext.Provider>
-              </SectionBoundary>
-            ) : !values && valuesFailed ? <ErrorState title="Não foi possível carregar as configurações." text="Nada foi alterado. Tente de novo para editar." onRetry={retryValues} /> : crm.failed && ["horario", "atendimento", "calendario", "captacao"].includes(current.id) ? <ErrorState title="Não foi possível carregar as regras do atendimento." text="Nada foi alterado. Tente de novo para editar." onRetry={crm.retry} /> : !values ? <BrandLoader size={28} /> : (
-              <SectionBoundary name={current.id} resetKey={current.id}>
-                {current.id === "prontidao" && <Readiness />}
-                {current.id === "copiloto" && <CopilotSettings />}
-                {current.id === "entregas" && <Operations part="entregas" />}
-                {current.id === "limites" && <Operations part="limites" />}
-                {current.id === "modelos" && <><Operations part="modelos" /><MetaTemplates values={values} save={save} /></>}
-
-                {current.id === "plano" && system && <PlanUsage />}
-                {current.id === "empresa" && <CompanyForm />}
-                {current.id === "geral" && <Geral values={values} save={save} />}
-                {current.id === "horario" && <Horario values={values} save={save} crm={crm} />}
-                {current.id === "atendimento" && <Atendimento values={values} save={save} crm={crm} />}
-                {current.id === "calendario" && <EnrollmentRules s={crm.s} setS={crm.setS} save={crm.save} />}
-                {current.id === "tutoria" && <Tutoria values={values} save={save} />}
-                {current.id === "rotina" && admin && <Routine />}
-                {current.id === "captacao" && (
-                  <>
-                    {system && <Captacao />}
-                    <PoloPages />
-                    <Capture s={crm.s} setS={crm.setS} save={crm.save} />
-                    <CoursePages />
-                  </>
-                )}
-                {current.id === "pagamentos" && system && <Pagamentos />}
-                {current.id === "boletos" && system && <BilletSettings />}
-                {current.id === "regras" && admin && <RegrasAcademicas />}
-                {current.id === "email" && system && <><Email /><EmailModels /></>}
-                {current.id === "retencao" && system && <DataRetention />}
-                {current.id === "backup" && system && <CatalogBackup />}
-                {current.id === "revenda" && system && <Reseller />}
-                {current.id === "erros" && admin && <ErrosDeTela />}
-              </SectionBoundary>
-            )}
+            {content}
           </div></div>}
         </div>
       </div>

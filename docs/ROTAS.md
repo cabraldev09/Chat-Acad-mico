@@ -1,6 +1,6 @@
-# Rotas da API (790)
+# Rotas da API (843)
 
-Públicas: 47 · logado (qualquer perfil): 372 · gestão: 231 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 52 · logado (qualquer perfil): 388 · gestão: 240 · admin: 131 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -124,6 +124,11 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET / (plansPublicRoutes.ts)
+- GET /:slug/captura (poloPagePublicRoutes.ts)
+- POST /:slug/captura (poloPagePublicRoutes.ts)
+- GET /:slug/links (poloPagePublicRoutes.ts)
+- POST /:slug/links/:linkId/clique (poloPagePublicRoutes.ts)
 - GET /:token (proposalPublicRoutes.ts)
 - GET /:token/pdf (proposalPublicRoutes.ts)
 - GET /revenda/metricas (resellerRoutes.ts)
@@ -180,6 +185,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /schedules/:id (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato, e o destino passa por assertOutboundTarget (ScheduleController.authorize)
 - POST /schedules/:id/cancel (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato (ScheduleController.authorize)
 - DELETE /schedules/:id (extraRoutes.ts): só quem criou, a gestão ou a coordenação do contato (ScheduleController.authorize)
+- POST /crm/diagnostico/lote (extraRoutes.ts): cada leitura passa pelo mesmo escopo do GET (administração tudo, coordenação os seus polos, os demais só as próprias conversas e números); um id fora do escopo dá 403 e nada muda (DiagnosisController.batch, scopeOf)
 - PUT /me/preferences (extraRoutes.ts): ação da própria pessoa: preferências e disponibilidade do próprio usuário (PreferencesController.update)
 - POST /course-materials/:id/send (extraRoutes.ts): material do curso sem dado pessoal; o envio confere a conversa com assertTicketAccess (CourseMaterialController.send)
 - POST /leads (extraRoutes.ts): quem não é gestão só cria no próprio nome e o lead repetido de outra carteira é recusado (LeadController.store, twinOutOfScope)
@@ -207,7 +213,10 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 ## Alteram dados com checagem de escopo
 
 - POST /grades → gradeBatchLimit
+- POST /billets/items/:id/claim → billetsArea, billetReader
+- POST /billets/items/:id/refresh-request → billetsArea, billetReader
 - POST /billets/batches/:id/decision → billetsArea, billetApprover
+- POST /billets/desk/tickets/:ticketId/ask-tutor → billetsArea, billetDesk, canReadTicket
 - PUT /contacts/:contactId → canAccessContact
 - PUT /contacts/:contactId/no-reply → canAccessContact
 - PUT /contacts/:contactId/staff → canAccessContact
@@ -248,6 +257,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
+- POST /channels/:whatsappId/instagram/comments/:commentId/reply → canUseInstagramConnection
 - POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
@@ -302,6 +312,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /payments/:id/send → canAccessPayment
 - POST /messages/:ticketId/contact → canSendTicket
 - POST /messages/:ticketId/poll → canSendTicket
+- POST /messages/:ticketId/links → canSendTicket
 - POST /messages/:ticketId/sticker → canSendTicket
 - POST /messages/:ticketId → canSendTicket
 - DELETE /messages/:messageId → canWriteMessage

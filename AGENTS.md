@@ -26,7 +26,7 @@ Perfis de usuário: `admin`, `coordenacao`, `consultor`, `tutor`, `academico`, `
 Documentos por assunto: `COPILOTO.md` (copiloto do consultor), `AGENTE-COMERCIAL.md` e `IA-E-CONVERSAS.md` (agentes de IA e
 conversas), `WHATSAPP-NUMEROS.md` (números e canais), `ANALYTICS.md` (estatísticas), `ROTAS.md` (rotas e permissões),
 `BANCO-DE-DADOS.md`, `UNIVERSIDADES.md` (as universidades do grupo), `PROPOSTA.md` (proposta de bolsa e calendário de entradas), `FICHA-DE-MATRICULA.md` (ficha que o lead preenche pelo link),
-`VERIFICACOES.md` (tudo que roda antes de publicar), `EMPRESA.md` (empresa da instalação, marca, fuso e revenda), `API-V1.md` (API das integrações: tokens, escopos e polos), `BOLETOS.md` (boletos dos alunos), `PLANOS.md` (planos de revenda e limites por cliente).
+`VERIFICACOES.md` (tudo que roda antes de publicar), `EMPRESA.md` (empresa da instalação, marca, fuso e revenda), `API-V1.md` (API das integrações: tokens, escopos e polos), `BOLETOS.md` (boletos dos alunos), `PLANOS.md` (planos de revenda e limites por cliente), `UI-V2.md` (telas novas atrás da chave `ui_v2_<tela>` e tokens visuais).
 
 ## Como verificar uma mudança
 
@@ -68,9 +68,18 @@ Para um erro: reproduza antes de corrigir e mostre o mesmo teste passando depois
    `git merge -s ours FETCH_HEAD` antes do push.
 3. O CI precisa ficar verde: `verificar`, `telas` e os três `api-ponta-a-ponta`. Nunca pule, desligue ou apague um teste para
    passar. Um teste que falha de vez em quando tem uma causa: ache-a.
-4. **Quem mescla:** só a coordenação (Maestro), depois do CI verde e da conferência do Auditor, um PR por vez; o agente que
-   escreve o código não mescla nem publica (issue #201). O merge é por **squash**, passando o `expectedHeadSha` completo
-   (`git rev-parse HEAD`).
+4. **Quem mescla:** só a coordenação (Maestro), depois do CI verde e da conferência do Auditor e da Segurança. O agente
+   que escreve o código não mescla nem publica (issue #201). O merge é por **squash**, passando o `expectedHeadSha`
+   completo (`git rev-parse HEAD`).
+   **Trem de publicação.** Os PRs aprovados e verdes vão juntos, num trem:
+   - **Montar:** um construtor cria `integra/trem-AAAAMMDD-N` a partir do `main` e faz `git merge` de cada branch aprovada,
+     sem rebase e sem force. Os arquivos gerados (`docs/ROTAS.md`, `supabase/schema.sql`) saem dos geradores.
+   - **Testar:** um PR "Trem N: #A #B #C", com o CI rodando uma vez só. A revisão olha só as resoluções de conflito.
+   - **Janela do trem:** do push até o deploy, ninguém mescla no `main`. Quem chegar depois avisa o número do PR na #201 e
+     entra no próximo trem.
+   - **Publicar:** com o CI verde, vêm o rótulo `publicar` e o squash do trem. Os PRs do trem são fechados com "publicado no
+     trem #N".
+   - **Cadência:** um trem por vez. Ele sai com 2 ou mais PRs aprovados, ou a cada cerca de 2 h.
 5. Depois do merge, o workflow "Atualizar a VPS" roda sozinho. Se o commit do `main` é o squash de um PR verde com exatamente
    o mesmo código (branch em dia com o `main`), ele publica logo após o merge; senão, quando as Verificações do `main` passam
    (`deploy/vps/check-ci.js`). Confira que terminou com sucesso e avise o usuário.

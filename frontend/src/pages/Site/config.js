@@ -8,7 +8,7 @@ const LEGACY = {
   company: "65.694.680 João Vitor Cardoso Cabral", // razão social (certificado MEI)
   cnpj: "65.694.680/0001-36",
   email: "atendimento@ingressa.site",
-  whatsapp: "5569992283812",
+  whatsapp: "5569981003497",
 };
 
 const build = (company) => {

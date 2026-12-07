@@ -9,12 +9,15 @@ import LeadTask from "../../models/LeadTask";
 import StageAutomation from "../../models/StageAutomation";
 import StageAutomationRun from "../../models/StageAutomationRun";
 import Tag from "../../models/Tag";
+import PoloMember from "../../models/PoloMember";
 import Ticket from "../../models/Ticket";
 import User from "../../models/User";
 import { fire } from "../../helpers/Fire";
+import { roleOf } from "../../helpers/Roles";
 import { logger } from "../../utils/logger";
 import { addActivity, changeStage, pickOwner } from "./LeadCore";
 import { cleanTaskNote, cleanTaskPriority } from "./TaskRules";
+import { isWonOrEnrolled } from "../FlowServices/FlowStage";
 
 // Automations by column of the funnel ("funil digital"). Each trigger belongs to one column: when a lead enters it (or is created in
 // it), right away or after some time still in it, the trigger does one thing. Every run is kept (StageAutomationRuns): the ones that
@@ -33,8 +36,30 @@ const MAX_PER_LEAD_MINUTE = 6;
 
 const num = (v: any): number | null => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 
+// Polo isolation (G-03): the coordination works only inside its polos. polos = the polos of whoever saves or created the trigger;
+// null = the administration (no limit, the behaviour of the triggers is unchanged).
+// - saving: the condition "polo" is required and is one of those polos; "passar para" only to someone of the team of that polo;
+// - running: a trigger created by the coordination never touches a lead outside the polos of who created it, and its round of
+//   owners is the team of the lead's polo.
+export const teamOfPolo = async (poloId: number): Promise<number[]> =>
+  (await PoloMember.findAll({ where: { poloId }, attributes: ["userId"] })).map(m => m.userId);
+
+// the polos that limit a trigger when it runs. null = no limit, ONLY when the trigger was made by an administrator. A trigger of the coordination is
+// limited to its polos. Fail safe: if the creator is gone (no id, an account deleted) or is no longer the coordination or an administrator, the trigger
+// reaches only the polo of its own condition, and with no polo condition it reaches nobody (it does not run).
+export const polosOfAutomation = async (a: StageAutomation): Promise<number[] | null> => {
+  const u = a.createdBy ? await User.findByPk(a.createdBy, { attributes: ["id", "profile", "role"] }) : null;
+  const role = u ? roleOf(u) : null;
+  if (role === "admin") return null;
+  if (role === "coordenacao") return (await PoloMember.findAll({ where: { userId: u!.id }, attributes: ["poloId"] })).map(m => m.poloId);
+  const own = Number((a.conditions || {}).poloId);
+  return Number.isInteger(own) && own > 0 ? [own] : [];
+};
+
+export const insidePolos = (polos: number[] | null, lead: Pick<Lead, "poloId">): boolean => polos === null || (!!lead.poloId && polos.includes(Number(lead.poloId)));
+
 // what the person sent, cleaned; throws when something required is missing
-export const cleanAutomation = async (body: any, stage: LeadStage): Promise<Partial<StageAutomation>> => {
+export const cleanAutomation = async (body: any, stage: LeadStage, polos: number[] | null = null): Promise<Partial<StageAutomation>> => {
   const action = String(body?.action || "") as StageAction;
   if (!ACTIONS.includes(action)) throw new AppError("ERR_AUTOMATION_ACTION");
   const when = WHEN.includes(body?.when) ? body.when : "enter";
@@ -44,6 +69,10 @@ export const cleanAutomation = async (body: any, stage: LeadStage): Promise<Part
   if (num(c.courseId)) conditions.courseId = num(c.courseId);
   if (num(c.poloId)) conditions.poloId = num(c.poloId);
   if (c.source && String(c.source).trim()) conditions.source = String(c.source).trim().slice(0, 60);
+  if (polos) {
+    if (!conditions.poloId) throw new AppError("ERR_AUTOMATION_POLO");
+    if (!polos.includes(conditions.poloId)) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
   const p = body?.params || {};
   const params: Record<string, any> = {};
   if (action === "create_task") {
@@ -59,6 +88,7 @@ export const cleanAutomation = async (body: any, stage: LeadStage): Promise<Part
     // none = the round of the consultants
     if (num(p.userId)) {
       if (!(await User.findByPk(num(p.userId) as number, { attributes: ["id"] }))) throw new AppError("ERR_AUTOMATION_PARAMS");
+      if (polos && !(await teamOfPolo(conditions.poloId)).includes(num(p.userId) as number)) throw new AppError("ERR_NO_PERMISSION", 403);
       params.userId = num(p.userId);
     }
   } else if (action === "add_tag" || action === "remove_tag") {
@@ -109,7 +139,7 @@ const tooMany = (leadId: number): boolean => {
 };
 
 // does the thing; returns what to write in the history, or throws a short reason to skip
-const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun): Promise<string> => {
+const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun, polos: number[] | null): Promise<string> => {
   const p = a.params || {};
   switch (a.action as StageAction) {
     case "create_task": {
@@ -122,7 +152,10 @@ const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun):
       return `criou a tarefa “${p.title}”`;
     }
     case "set_owner": {
-      const ownerId = p.userId ? Number(p.userId) : await pickOwner();
+      // the coordination's trigger: the owner is of the team of the lead's polo (the round too)
+      const team = polos ? await teamOfPolo(Number(lead.poloId)) : null;
+      if (team && p.userId && !team.includes(Number(p.userId))) throw new Error("responsável fora da equipe do polo do lead");
+      const ownerId = p.userId ? Number(p.userId) : await pickOwner(team || undefined);
       if (!ownerId) throw new Error("ninguém disponível no rodízio");
       if (ownerId === lead.ownerId) return "manteve o responsável";
       const before = lead.ownerId;
@@ -149,6 +182,8 @@ const perform = async (a: StageAutomation, lead: Lead, run: StageAutomationRun):
       if (p.onlyIfNoReply && lead.lastInboundAt && new Date(lead.lastInboundAt) > new Date(run.createdAt)) throw new Error("o lead respondeu");
       const to = await LeadStage.findByPk(Number(p.stageId), { attributes: ["id", "name", "type"] });
       if (!to) throw new Error("etapa de destino não existe mais");
+      // the skip goes to the history of the automation (X-1)
+      if (await isWonOrEnrolled(lead.id)) throw new Error("pulado por “matriculado”");
       await changeStage(lead.id, to.id, null, to.type === "lost" ? { lostReason: p.lostReason || "Sem resposta", lostNote: "Movido pela automação da etapa." } : {});
       return `moveu para “${to.name}”`;
     }
@@ -182,10 +217,12 @@ export const processRun = async (run: StageAutomationRun): Promise<string> => {
     if (Number(lead.stageId) !== Number(a.stageId)) { await finish("skipped", "o lead saiu da etapa"); return "skipped"; }
     if (lead.isHistorical) { await finish("skipped", "lead do histórico"); return "skipped"; }
     if (!conditionsMatch(a.conditions, lead)) { await finish("skipped", "fora das condições"); return "skipped"; }
+    const polos = await polosOfAutomation(a);
+    if (!insidePolos(polos, lead)) { await finish("skipped", "lead fora dos polos de quem criou a automação"); return "skipped"; }
     if (tooMany(lead.id)) { await finish("skipped", "muitas automações seguidas neste lead"); return "skipped"; }
     let did: string;
     try {
-      did = await perform(a, lead, run);
+      did = await perform(a, lead, run, polos);
     } catch (err) {
       await finish("skipped", String((err as Error)?.message || err));
       return "skipped";
@@ -225,6 +262,8 @@ export const onStageEntered = (leadId: number, stageId: number, created = false)
     for (const a of list) {
       if (!conditionsMatch(a.conditions, lead)) continue;
       // eslint-disable-next-line no-await-in-loop
+      if (!insidePolos(await polosOfAutomation(a), lead)) continue;
+      // eslint-disable-next-line no-await-in-loop
       const run = await plan(a, leadId, new Date(Date.now() + a.delayMinutes * 60000));
       // eslint-disable-next-line no-await-in-loop
       if (run && !a.delayMinutes) await processRun(run);
@@ -234,7 +273,8 @@ export const onStageEntered = (leadId: number, stageId: number, created = false)
 
 // the leads now in the column that the trigger would take (for "Aplicar também aos que já estão nesta etapa")
 const leadsIn = async (a: StageAutomation): Promise<Lead[]> => {
-  const leads = await Lead.findAll({ where: { stageId: a.stageId, isHistorical: false } as any, attributes: ["id", "courseId", "poloId", "source"], order: [["id", "ASC"]], limit: MAX_APPLY + 1 });
+  const polos = await polosOfAutomation(a);
+  const leads = await Lead.findAll({ where: { stageId: a.stageId, isHistorical: false, ...(polos ? { poloId: { [Op.in]: polos.length ? polos : [0] } } : {}) } as any, attributes: ["id", "courseId", "poloId", "source"], order: [["id", "ASC"]], limit: MAX_APPLY + 1 });
   return leads.filter(l => conditionsMatch(a.conditions, l));
 };
 

@@ -81,6 +81,14 @@ jobs:
       - name: Avisos somem sozinhos
         working-directory: frontend
         run: node scripts/check-toast-timer.js
+      - name: Sem cor solta nova fora do tema (#hex), em relação ao main
+        if: github.event_name == 'pull_request'
+        working-directory: frontend
+        # the commit tested is the merge of the PR into the main of that moment: its first parent is the base the PR is compared with
+        # (the tip of the main today may already be newer than that merge)
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ github.sha }}"
+          HEX_BASE=HEAD^1 node scripts/check-hex-colors.js
       - name: Frontend sem variáveis inexistentes (evita tela branca)
         working-directory: frontend
         run: >
@@ -113,6 +121,8 @@ jobs:
             script: company-e2e.js
           - nome: boletos dos alunos
             script: billets-e2e.js
+          - nome: jornada do cliente novo
+            script: new-install-journey.js
     services:
       postgres:
         image: postgres:16
@@ -156,6 +166,11 @@ jobs:
           chmod +x "$client_dir/psql" "$client_dir/pg_dump" "$client_dir/pg_restore"
           echo "PG_BIN=$client_dir" >> "$GITHUB_ENV"
           echo "PG_TEST_CONTAINER=$PG_TEST_CONTAINER" >> "$GITHUB_ENV"
+      # a jornada do cliente novo (ESP-015) abre as telas num Chrome de verdade (build de produção): precisa do frontend instalado para compilar
+      - name: Instala o frontend (só para a jornada do cliente novo)
+        if: matrix.script == 'new-install-journey.js'
+        working-directory: frontend
+        run: npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts
       - name: Testes de ponta a ponta (${{ matrix.nome }})
         working-directory: backend
         env:
@@ -182,6 +197,11 @@ jobs:
         if: matrix.script == 'billets-e2e.js'
         working-directory: backend
         run: node scripts/billets-qr-e2e.js
+      # ESP-024 PR 3b: as janelas de coleta e o alerta do 2º fator (relógio e e-mail simulados; só destinos @exemplo.test); roda no job dos boletos
+      - name: Janelas de coleta e alerta do 2º fator (relógio simulado)
+        if: matrix.script == 'billets-e2e.js'
+        working-directory: backend
+        run: node scripts/billets-alerts-e2e.js
       - name: Guarda o log da API quando falha
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

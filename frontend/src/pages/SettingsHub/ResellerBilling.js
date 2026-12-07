@@ -10,7 +10,7 @@ import { downloadFile } from "../../utils/saveBlob";
 import { SetCard } from "./ui";
 
 // Configurações > Clientes da revenda > Cobrança (ESP-018, só o dono da revenda): mensalidade de cada cliente (valor por polo, mínimo de polos,
-// vencimento, pagador), a apuração do mês (taxas, 5% por split e a faturar, estornos, mensalidade, total, situação; CSV) e as faturas
+// vencimento, pagador), a apuração do mês (taxas, a taxa da plataforma por repasse e a faturar, estornos, mensalidade, total, situação; CSV) e as faturas
 // cobradas na conta Efí do dono. Com 30 dias de atraso a suspensão só acontece depois da confirmação aqui.
 const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const lastMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
@@ -120,7 +120,7 @@ const ResellerBilling = () => {
   if (error) return <ErrorState onRetry={load} />;
   return (
     <>
-    <SetCard title="Cobrança dos clientes" sub="Mensalidade por polo + 5% das taxas de matrícula que não vieram pelo repasse da Efí − estornos. Só contagens e valores, nenhum aluno.">
+    <SetCard title="Cobrança dos clientes" sub="Mensalidade por polo + a taxa da plataforma que não veio pelo repasse da Efí − estornos. Só contagens e valores, nenhum aluno.">
       {data && !data.cobrancaLigada && (
         <Typography variant="body2" style={{ marginBottom: 8, color: "#b45309" }}>A geração de faturas está desligada neste servidor (RESELLER_BILLING). A apuração aparece mesmo assim.</Typography>
       )}
@@ -136,7 +136,7 @@ const ResellerBilling = () => {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
             <thead>
               <tr style={{ textAlign: "left" }}>
-                {["Cliente", "Polos", "Taxas pagas", "5% por split", "5% a faturar", "Estornos", "Mensalidade", "Total", "Situação", ""].map((h) => <th key={h} style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{h}</th>)}
+                {["Cliente", "Polos", "Taxas pagas", "Taxa por repasse", "Taxa a faturar", "Estornos", "Mensalidade", "Total", "Situação", ""].map((h) => <th key={h} style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -171,8 +171,8 @@ const ResellerBilling = () => {
   );
 };
 
-// Segurança S-C3: the Wallet ID the client's environment uses for the 5% (only its end) and whether Efí accepted it
-const WALLET_TEXT = { conferido: "aceito pela Efí", recusado: "recusado pela Efí", nao_conferido: "ainda não conferido na Efí", sem_wallet: "sem Wallet ID: os 5% vão para a fatura" };
+// Segurança S-C3: the Wallet ID the client's environment uses for the platform fee (only its end) and whether Efí accepted it
+const WALLET_TEXT = { conferido: "aceito pela Efí", recusado: "recusado pela Efí", nao_conferido: "ainda não conferido na Efí", sem_wallet: "sem Wallet ID: a taxa da plataforma vai para a fatura" };
 const WalletLine = ({ wallet }) => (
   <Typography variant="caption" display="block" style={{ color: wallet.situacao === "conferido" ? undefined : "#dc2626" }}>
     {wallet.final ? `Wallet …${wallet.final}: ` : ""}{WALLET_TEXT[wallet.situacao] || wallet.situacao}

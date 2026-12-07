@@ -30,6 +30,10 @@ import { i18n } from "../translate/i18n";
 import { useThemeContext } from "../context/DarkMode";
 import BrandLogo from "../components/BrandLogo";
 import IngressaLogo from "../components/IngressaLogo";
+import useUiV2 from "../hooks/useUiV2";
+import ContextPanel from "./ContextPanel";
+import HelpButton from "./HelpButton";
+import HelpTip from "./HelpTip";
 
 const drawerWidth = 264;
 const drawerCollapsedWidth = 72;
@@ -193,6 +197,8 @@ const LoggedInLayout = ({ children }) => {
   const { user } = useContext(AuthContext);
   const { darkMode, mode, toggleTheme } = useThemeContext();
   const location = useLocation();
+  // the new menu (ESP-025, T01): behind the key ui_v2_menu; off, nothing below changes
+  const uiV2Menu = useUiV2("menu");
 
   useEffect(() => {
     setDrawerOpen(!isCompact);
@@ -234,11 +240,13 @@ const LoggedInLayout = ({ children }) => {
             <div className={classes.platformSign} title="Plataforma Ingressa">
               <IngressaLogo tone="white" height={shown ? 22 : 26} text={shown} />
             </div>
+            {uiV2Menu && <HelpButton collapsed={!shown} />}
             <SidebarUserMenu collapsed={!shown} />
           </div>
         </div>
       </Drawer>
       </div>
+      {uiV2Menu && !isMobile && <ContextPanel narrow={false} />}
       <AppBar position="absolute" className={classes.appBar}>
         <Toolbar variant="dense" className={classes.toolbar}>
           <IconButton
@@ -275,8 +283,10 @@ const LoggedInLayout = ({ children }) => {
               <ConnectionAlert />
               <TaskAlert />
             </Notices>
+            {uiV2Menu && <HelpTip />}
           </div>
           {children ? children : null}
+          {uiV2Menu && isMobile && <ContextPanel narrow />}
         </div>
       </main>
     </div>

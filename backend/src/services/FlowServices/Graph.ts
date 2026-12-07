@@ -1,3 +1,4 @@
+import { isLinkUrl } from "../../helpers/LinkButtons";
 import { isMasked, maskSecret, unmaskPasted } from "../../helpers/Secrets";
 // The shape of a flow and the rules a flow must obey before it can talk to people.
 import { FIXED_EXITS, cleanStage } from "./StageSpec";
@@ -29,13 +30,14 @@ export interface Issue {
 export const WAITING = ["buttons", "ask", "delay", "polo", "stage"];
 // blocks that end the conversation inside the flow
 export const TERMINAL = ["end", "ai", "transfer", "flow"];
-export const NODE_TYPES = ["start", "message", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "setfield", "random", "goto", "end", "comment"];
+export const NODE_TYPES = ["start", "message", "links", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "setfield", "random", "goto", "end", "comment"];
 // what the block "Estado comercial" can do (see CommercialServices)
 export const COMMERCIAL_OPS = ["ensure_lead", "sync_stage", "task", "note", "handoff_brief", "start_analysis"] as const;
 
 export const TITLE: Record<string, string> = {
   start: "Início",
   message: "Mensagem",
+  links: "Mensagem com botões de link",
   buttons: "Pergunta com botões",
   ask: "Pergunta aberta",
   polo: "Escolher polo",
@@ -157,8 +159,16 @@ export const nextNodeId = (graph: Graph, nodeId: string, handle = "out"): string
 export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boolean; label: string }> => {
   const d = node.data || {};
   switch (node.type) {
-    case "start":
+    // A1: a message (or links) that the channel refused may go on by its own exit "se der erro"; without it, the flow goes on as before
     case "message":
+    case "links":
+      return [
+        { handle: "out", required: true, label: "saída" },
+        { handle: "error", required: false, label: "saída se der erro" }
+      ];
+    case "ai":
+      return [{ handle: "error", required: false, label: "saída se der erro" }];
+    case "start":
     case "ask":
     case "crm":
     case "commercial":
@@ -260,6 +270,15 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
     const d = n.data || {};
     const title = TITLE[n.type] || n.type;
     if (["message", "buttons", "ask", "polo"].includes(n.type) && !String(d.text || "").trim()) err(`${title}: escreva o texto da mensagem.`, n.id);
+    if (n.type === "links") {
+      if (!String(d.text || "").trim()) err(`${title}: escreva o texto da mensagem.`, n.id);
+      const buttons = (Array.isArray(d.buttons) ? d.buttons : []).filter((b: any) => b && (String(b.label || "").trim() || String(b.url || "").trim()));
+      if (!buttons.length) err(`${title}: crie pelo menos um botão.`, n.id);
+      if (buttons.length > 3) err(`${title}: no máximo 3 botões.`, n.id);
+      // an address with a variable ({{...}}) is checked when it is sent
+      if (buttons.some((b: any) => !String(b.label || "").trim() || String(b.label).trim().length > 20)) err(`${title}: todo botão precisa de um nome de até 20 letras.`, n.id);
+      if (buttons.some((b: any) => !/\{\{/.test(String(b.url || "")) && !isLinkUrl(b.url))) err(`${title}: o endereço de cada botão precisa começar com http:// ou https://.`, n.id);
+    }
     if (n.type === "buttons") {
       const options = d.options || [];
       if (options.length < 2) err(`${title}: precisa de pelo menos 2 opções.`, n.id);
@@ -280,6 +299,7 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
       if (d.action === "create_task" && !String(d.title || "").trim()) err(`${title}: escreva o título da tarefa.`, n.id);
       if (d.action === "add_note" && !String(d.text || "").trim()) err(`${title}: escreva a nota.`, n.id);
       if (d.action === "set_institution" && !(Number(d.institutionId) > 0)) err(`${title}: escolha a universidade.`, n.id);
+      if (d.action === "notify_team" && d.audience === "user" && !(Number(d.userId) > 0)) err(`${title}: escolha quem recebe o aviso.`, n.id);
       if (d.action === "send_to_crm" && d.ownerMode === "queue" && !(Number(d.queueId) > 0)) err(`${title}: escolha a fila do rodízio.`, n.id);
     }
     if (n.type === "transfer") {

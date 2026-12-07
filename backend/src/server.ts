@@ -38,6 +38,7 @@ import { startChannelTokenRefresh } from "./workers/ChannelTokenRefresh";
 import { startCloudHealth } from "./workers/CloudHealth";
 import { startPendingDigest } from "./workers/PendingDigest";
 import { startWeeklyCoaching } from "./workers/WeeklyCoaching";
+import { startWeeklyReport } from "./workers/WeeklyReport";
 import { startDataRetention } from "./workers/DataRetention";
 import { startHumanTranscription } from "./workers/HumanTranscription";
 import { startFollowUpAlert } from "./workers/FollowUpAlert";
@@ -56,6 +57,7 @@ import { startFlowSchedules } from "./workers/FlowSchedules";
 import { startKbEmbeddings } from "./workers/KbEmbeddings";
 import { startStageAutomations } from "./workers/StageAutomations";
 import { startBilletQrQueue } from "./services/BilletServices/QrQueue";
+import { startBilletCollectAlerts } from "./workers/BilletCollectAlerts";
 import { startDailyRoutine } from "./workers/DailyRoutine";
 import { loadAppTz } from "./helpers/AppTime";
 import { loadInstitution } from "./helpers/Institution";
@@ -89,7 +91,7 @@ const leaderTable: Record<LeaderTask, () => unknown> = {
   startChannelTokenRefresh, startCloudHealth, startPendingDigest, startWeeklyCoaching, startConsultantReview, startTutoringAudit, startRiskTasks,
   startConversationReading, startDataRetention, startHumanTranscription, startFollowUpAlert, startProfilePicSync, startPhoneNamesSync, startAckReconciler,
   startUnreadReconciler, startPaymentPoller, startMetaConversions, startOnboardingSla, startTaskSweep, startChatbotReminder, startFlowRunner,
-  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startDailyRoutine
+  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startBilletCollectAlerts, startDailyRoutine, startWeeklyReport
 };
 const boot = async () => {
   if (role !== "whatsapp") await ensureRls();

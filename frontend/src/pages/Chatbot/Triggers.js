@@ -7,6 +7,8 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import useUiV2 from "../../hooks/useUiV2";
+import { LinkButtonsFields } from "../../components/LinkButtonsEditor";
 
 const useStyles = makeStyles((theme) => ({
   intro: { color: theme.palette.text.secondary, fontSize: 14, maxWidth: 760, marginBottom: theme.spacing(2) },
@@ -106,7 +108,8 @@ const CommentRuns = ({ trigger, onClose }) => {
               <div className={classes.steps}>
                 <Chip size="small" label={`Resposta pública: ${STATUS[r.publicStatus] || r.publicStatus}`} color={r.publicStatus === "failed" ? "secondary" : "default"} />
                 <Chip size="small" label={`Mensagem privada: ${STATUS[r.dmStatus] || r.dmStatus}`} color={r.dmStatus === "failed" ? "secondary" : "default"} />
-                {r.flowStarted && <Chip size="small" label="Respondeu e o fluxo começou" color="primary" />}
+                {r.followAsked && !r.flowStarted && <Chip size="small" label="Pedimos para seguir o perfil" />}
+                {r.flowStarted && <Chip size="small" label="Respondeu e recebeu o que o gatilho entrega" color="primary" />}
               </div>
               {r.error && <div className={classes.hint} style={{ marginTop: 6 }}>{r.error}</div>}
             </div>
@@ -180,6 +183,17 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
           if (flt.kind === "keywords" || flt.kind === "textarea") {
             return <TextField key={flt.key} fullWidth multiline minRows={flt.kind === "textarea" ? 3 : 2} size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} helperText={flt.help} />;
           }
+          if (flt.kind === "links") {
+            const v = f.config[flt.key] || { text: "", buttons: [] };
+            return (
+              <div key={flt.key}>
+                <div className={classes.fieldLabel}>{label}</div>
+                <TextField fullWidth multiline minRows={2} size="small" variant="outlined" margin="dense" label="Texto com os botões" value={v.text || ""} onChange={(e) => set({ ...v, text: e.target.value })} InputLabelProps={{ shrink: true }} />
+                <LinkButtonsFields idPrefix={`tr-${flt.key}`} buttons={v.buttons || []} onChange={(buttons) => set({ ...v, buttons })} />
+                {flt.help && <div className={classes.hint} style={{ marginTop: 4 }}>{flt.help}</div>}
+              </div>
+            );
+          }
           if (flt.kind === "post") {
             const conn = f.config.whatsappId || (lists.instagram.length === 1 ? lists.instagram[0].id : "");
             return <PostPicker key={flt.key} connectionId={conn} value={f.config[flt.key] || ""} onChange={set} label={label} help={flt.help} />;
@@ -205,7 +219,8 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
               </div>
             );
           }
-          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: lists.instagram }[flt.kind] || [];
+          // A2: "Conexão caiu" chooses any connection; "Conversa mudou de fila" a queue
+          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: event && event.key === "connection.down" ? lists.connections || [] : lists.instagram, queue: lists.queues || [] }[flt.kind] || [];
           return (
             <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
               <MenuItem value="">Qualquer</MenuItem>
@@ -213,11 +228,13 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             </TextField>
           );
         })}
+        {event && event.noFlow ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>Este gatilho só avisa a equipe no sino: nenhum fluxo roda.</div> : <>
         <TextField select fullWidth size="small" variant="outlined" margin="dense" label={event && event.flowOptional ? `${event.flowLabel || "Executar o fluxo"} (opcional)` : "Executar o fluxo"} value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
           {event && event.flowOptional && <MenuItem value="">Nenhum: a conversa segue com o agente ou a equipe</MenuItem>}
           {flows.map((fl) => <MenuItem key={fl.id} value={fl.id}>{fl.name}{fl.status !== "published" ? " (rascunho: publique para valer)" : ""}</MenuItem>)}
         </TextField>
         {event && event.flowOptional ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo começa quando a pessoa responder a mensagem privada, em até 7 dias.</div> : <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo roda na conversa aberta da pessoa. Se ela não tiver uma conversa aberta, nada é enviado. O mesmo gatilho não repete na mesma conversa em menos de 10 minutos.</div>}
+        </>}
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
@@ -231,7 +248,9 @@ const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
   const [events, setEvents] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], connections: [], queues: [] });
+  // A2 (ui_v2_automacoes): the new events show only with the key; off, the list of always
+  const uiV2 = useUiV2("automacoes");
   const [runsOf, setRunsOf] = useState(null);
   const [edit, setEdit] = useState(null); // null | {} (new) | trigger
   const [del, setDel] = useState(null);
@@ -244,7 +263,8 @@ const Triggers = ({ flows }) => {
     api.get("/tags").then(({ data }) => setLists((l) => ({ ...l, tags: Array.isArray(data) ? data : data.tags || [] }))).catch(() => undefined);
     fetchAllUsersPage().then(({ data }) => setLists((l) => ({ ...l, users: data.users || [] }))).catch(() => undefined);
     api.get("/courses").then(({ data }) => setLists((l) => ({ ...l, courses: (Array.isArray(data) ? data : []).filter((c) => c.active !== false) }))).catch(() => undefined);
-    api.get("/whatsapp").then(({ data }) => setLists((l) => ({ ...l, instagram: (Array.isArray(data) ? data : []).filter((w) => w.channel === "instagram") }))).catch(() => undefined);
+    api.get("/whatsapp").then(({ data }) => setLists((l) => ({ ...l, instagram: (Array.isArray(data) ? data : []).filter((w) => w.channel === "instagram"), connections: Array.isArray(data) ? data : [] }))).catch(() => undefined);
+    api.get("/queue").then(({ data }) => setLists((l) => ({ ...l, queues: Array.isArray(data) ? data : [] }))).catch(() => undefined);
     api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: (Array.isArray(data) ? data : (data && data.polos) || []).filter((p) => p.active !== false) }))).catch(() => undefined);
   }, [load]);
 
@@ -274,7 +294,7 @@ const Triggers = ({ flows }) => {
           </div>
         ))}
       </Paper>
-      <TriggerDialog open={!!edit} onClose={() => setEdit(null)} trigger={edit && edit.id ? edit : null} events={events} flows={flows} lists={lists} onSaved={() => { setEdit(null); load(); }} />
+      <TriggerDialog open={!!edit} onClose={() => setEdit(null)} trigger={edit && edit.id ? edit : null} events={events.filter((e) => uiV2 || !e.v2 || (edit && edit.event === e.key))} flows={flows} lists={lists} onSaved={() => { setEdit(null); load(); }} />
       <CommentRuns trigger={runsOf} onClose={() => setRunsOf(null)} />
       <ConfirmationModal open={!!del} onClose={() => setDel(null)} title={`Excluir o gatilho “${del ? del.name : ""}”?`} onConfirm={remove}>O fluxo não é apagado; só deixa de rodar por este acontecimento.</ConfirmationModal>
     </>

@@ -2,7 +2,7 @@
 // under the fixed bar, and the title of the section gets a short light as it arrives. With "reduce motion" the page goes straight there.
 export const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-const HEADER = 76; // the height of the fixed bar (st-nav)
+const HEADER = 92; // the height of the floating bar (st-nav, 68px, 12px from the top) and a little air
 const reduced = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let frame = 0;

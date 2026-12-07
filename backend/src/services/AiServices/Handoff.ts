@@ -6,6 +6,7 @@ import Ticket from "../../models/Ticket";
 import TicketEvent from "../../models/TicketEvent";
 import AiAgent from "../../models/AiAgent";
 import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 import { logger } from "../../utils/logger";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
 import { slotsOf, missingSlots } from "./Tools";
@@ -66,8 +67,8 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
     await addActivity(lead.id, null, "system", `Atendimento com IA passou para a equipe (${REASON[reason]}).${summary ? `\n${summary}` : ""}`);
     // the commercial agent keeps the column and the tasks by its own rules (never back to "Qualificado"): here only the brief goes
     const commercial = await briefIfCommercial(ticketId, lead).catch(() => false);
-    if (complete && !commercial && !lead.wonAt && !lead.lostAt) {
-
+    // never a student nor a won lead back to "Qualificado" (an imported student has the enrollment and no wonAt)
+    if (complete && !commercial && !lead.wonAt && !lead.lostAt && !(await isWonOrEnrolled(lead.id))) {
       // the "Qualificado" column of the lead's funnel
       const { stagesOf } = await import("../CrmServices/Pipelines");
       const stage = await LeadStage.findOne({ where: { [Op.and]: [await stagesOf(lead.pipelineId), { name: "Qualificado" }] } as any });
@@ -77,4 +78,22 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
 
   // The shared router already creates the task and assigns it to the polo's team.
   return routeToCommercial(ticket, { why: because, lead, city: (ticket.aiSlots as any)?.cidade || null, agentId: agent.id });
+};
+
+// The agent ended the attendance by itself because the subject was solved (tool encerrar_atendimento, turned on by the administrator): the AI
+// stops, the conversation history and the lead say why, and the conversation closes the same way as the "Encerrar" block of the flows. A
+// person who took the conversation in the meantime keeps it open. The next message of the person opens a new attendance as usual.
+export const endByAgent = async (ticketId: number, agent: AiAgent, why?: string | null): Promise<void> => {
+  const ticket = await Ticket.findByPk(ticketId);
+  if (!ticket) return;
+  await ticket.update({ aiActive: false });
+  const reason = String(why || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const text = `Atendimento com IA encerrado pelo agente "${agent.name}": assunto resolvido.${reason ? ` Motivo: ${reason}` : ""}`;
+  await TicketEvent.create({ ticketId, type: "note", actorId: null, note: text } as any).catch(err => logger.warn(`AI end note not saved: ${err}`));
+  const lead = await Lead.findOne({ where: { contactId: ticket.contactId } });
+  if (lead) await addActivity(lead.id, null, "system", text).catch(() => undefined);
+  const fresh = await Ticket.findByPk(ticketId, { attributes: ["id", "userId", "status"] });
+  if (!fresh || fresh.userId || fresh.status === "closed") return;
+  const { default: UpdateTicketService } = await import("../TicketServices/UpdateTicketService");
+  await UpdateTicketService({ ticketData: { status: "closed" }, ticketId });
 };

@@ -7,6 +7,7 @@ import { EVENTS, FilterDef } from "../services/FlowServices/Events";
 import { datetimeProblem, isDate, isTime } from "../services/FlowServices/TriggerSchedule";
 import { COMMENT_EVENT, commentActionsOf, commentTriggerProblem } from "../services/ChannelServices/InstagramComments";
 import Whatsapp from "../models/Whatsapp";
+import { cleanLinkButtons } from "../helpers/LinkButtons";
 
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
 
@@ -49,6 +50,12 @@ const configFor = (eventKey: string, raw: any): Record<string, any> => {
     if (f.kind === "text") out[f.key] = clip(v, 20);
     else if (f.kind === "keywords") out[f.key] = clip(v, 300);
     else if (f.kind === "textarea") out[f.key] = String(v).replace(/\r/g, "").trim().slice(0, 1000);
+    else if (f.kind === "links") {
+      const buttons = cleanLinkButtons(v && v.buttons);
+      const text = String((v && v.text) || "").replace(/\r/g, "").trim().slice(0, 1000);
+      if (buttons === null || (buttons.length && !text)) throw new AppError("ERR_LINK_BUTTONS_INVALID", 400);
+      if (buttons.length) out[f.key] = { text, buttons };
+    }
     else if (f.kind === "post") { if (/^[0-9_]{1,40}$/.test(String(v))) out[f.key] = String(v); }
     else if (f.kind === "choice") { if ((f.options || []).some(o => o.value === String(v))) out[f.key] = String(v); }
     else if (f.kind === "date") { if (isDate(v)) out[f.key] = String(v); }
@@ -72,7 +79,13 @@ const DATETIME_ERRORS: Record<string, string> = {
   audience: "ERR_TRIGGER_DATETIME_AUDIENCE"
 };
 const checkConfig = async (eventKey: string, config: Record<string, any>): Promise<void> => {
-  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, channel: "instagram" } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  // the Instagram triggers choose an Instagram account; "Conexão caiu" (A2) any connection
+  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, ...(eventKey === "connection.down" ? {} : { channel: "instagram" }) } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  if (eventKey === "connection.down") {
+    const minutes = Number(config.minutes);
+    if (!Number.isInteger(minutes) || minutes < 2 || minutes > 120) throw new AppError("ERR_TRIGGER_DOWN_MINUTES", 400);
+    return;
+  }
   if (eventKey === COMMENT_EVENT) {
     const problem = commentTriggerProblem(config);
     if (problem) throw new AppError(problem, 400);
@@ -96,7 +109,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   if (!event || !event.available) throw new AppError("ERR_TRIGGER_EVENT_UNAVAILABLE", 400);
   const name = clip(b.name, 80);
   if (!name) throw new AppError("ERR_FIELD_REQUIRED_name", 400);
-  // the flow is required, except where the trigger acts by itself (an Instagram comment is answered even without a flow)
+  // the flow is required, except where the trigger acts by itself (an Instagram comment is answered even without a flow); "Conexão caiu"
+  // never runs a flow (Segurança C-1)
+  if (event.noFlow && b.flowId) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
   if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !event.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   const config = configFor(event.key, b.config);
   await checkConfig(event.key, config);
@@ -120,6 +135,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.event = event.key;
   }
   if (b.flowId !== undefined) {
+    if (b.flowId && EVENTS.find(e => e.key === (patch.event || t.event))?.noFlow) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
     const optional = !!EVENTS.find(e => e.key === (patch.event || t.event))?.flowOptional;
     if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !optional) throw new AppError("ERR_NOT_FOUND", 404);
     patch.flowId = b.flowId ? Number(b.flowId) : null;
@@ -130,6 +146,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.config = JSON.stringify(config);
   }
   const finalEvent = EVENTS.find(e => e.key === (patch.event || t.event));
+  if (finalEvent?.noFlow && (patch.flowId !== undefined ? patch.flowId : t.flowId)) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
   if (!(patch.flowId !== undefined ? patch.flowId : t.flowId) && !finalEvent?.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   await t.update(patch);
   return res.json(await present(t));

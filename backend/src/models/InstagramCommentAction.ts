@@ -18,6 +18,8 @@ export default class InstagramCommentAction extends Model<InstagramCommentAction
   @Column error: string;
   @Column flowId: number;
   @Column flowStartedAt: Date;
+  // when the trigger asked the person to follow the account (the trigger requires it)
+  @Column followAskedAt: Date;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

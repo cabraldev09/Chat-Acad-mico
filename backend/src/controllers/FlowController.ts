@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 
 import { aiError } from "../services/AiServices/Provider";
+import { cleanFolder } from "../helpers/FlowFolder";
 import AppError from "../errors/AppError";
 import { roleOf } from "../helpers/Roles";
 import { outboundTargets } from "../services/FlowServices/Graph";
@@ -25,6 +26,7 @@ import { hasSested } from "../services/CampaignServices/Templates";
 // the ready flows; the bot of the SESTED only where that university exists (a new installation never sees it)
 const visibleTemplates = async () => ((await hasSested()) ? TEMPLATES : TEMPLATES.filter(t => t.key !== "sested-qualificacao"));
 import { sameAgentInstitution, stageAgentIds } from "../services/FlowServices/AgentInstitution";
+import { wonStageIssues } from "../services/FlowServices/FlowStage";
 
 const uid = (req: Request): number => Number(req.user.id);
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
@@ -92,6 +94,7 @@ const present = async (flow: ChatFlow, withGraph = false) => {
     agent: agent ? { id: agent.id, name: agent.name, active: agent.active, provider: agent.provider, model: agent.model } : null,
     name: flow.name,
     description: flow.description,
+    folder: flow.folder || null,
     whatsappId: flow.whatsappId,
     status: flow.status,
     entry: parseEntry(flow.entry),
@@ -147,6 +150,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     kind,
     agentId,
     description: clip(b.description, 200) || template?.description || null,
+    folder: cleanFolder(b.folder),
     whatsappId: b.whatsappId ? Number(b.whatsappId) : null,
     entry: kind === "agent" ? JSON.stringify({ type: "agent", keywords: [] }) : entryOf(b.entry || template?.entry || { type: "first_message" }),
     draft: JSON.stringify(graph),
@@ -164,6 +168,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.name = clip(b.name, 80);
   }
   if (b.description !== undefined) patch.description = clip(b.description, 200) || null;
+  if (b.folder !== undefined) patch.folder = cleanFolder(b.folder);
   if (b.whatsappId !== undefined) patch.whatsappId = b.whatsappId ? Number(b.whatsappId) : null;
   if (b.entry !== undefined) patch.entry = entryOf(b.entry);
   if (b.graph !== undefined) {
@@ -181,7 +186,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
 export const validate = async (req: Request, res: Response): Promise<Response> => {
   const flow = await load(req.params.id);
   const graph = req.body?.graph ? cleanGraph(req.body.graph) : cleanGraph(flow.draft);
-  return res.json({ issues: validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }) });
+  return res.json({ issues: [...validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }), ...(await wonStageIssues(graph))] });
 };
 
 // the draft becomes what people talk to; a flow with errors never goes live
@@ -190,7 +195,7 @@ export const publish = async (req: Request, res: Response): Promise<Response> =>
   const graph = restoreGraphSecrets(cleanGraph(req.body?.graph || flow.draft), parseGraph(flow.draft));
   assertOutboundAllowed(req, graph, flow.draft, flow.published);
   await assertStageAgentInstitutions(flow.agentId || null, flow.whatsappId || null, graph);
-  const issues = validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind });
+  const issues = [...validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }), ...(await wonStageIssues(graph))];
   if (issues.some(i => i.level === "error")) return res.status(422).json({ error: "ERR_FLOW_HAS_ERRORS", issues });
   await flow.update({ draft: JSON.stringify(graph), published: JSON.stringify(graph), status: "published", version: flow.version + 1, publishedAt: new Date() });
   // every publication is kept: it can be read and restored later
@@ -239,7 +244,7 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
   const flow = await load(req.params.id);
   // a copy is a new flow (it may go to another number): its addresses outside the CRM are the administrator's to approve again
   assertOutboundAllowed(req, parseGraph(flow.draft));
-  const copy = await ChatFlow.create({ name: clip(`${flow.name} (cópia)`, 80), kind: flow.kind || "flow", agentId: flow.agentId, description: flow.description, whatsappId: flow.whatsappId, entry: flow.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(flow.draft))), createdBy: uid(req) } as any);
+  const copy = await ChatFlow.create({ name: clip(`${flow.name} (cópia)`, 80), kind: flow.kind || "flow", agentId: flow.agentId, description: flow.description, folder: flow.folder || null, whatsappId: flow.whatsappId, entry: flow.entry, draft: JSON.stringify(stripGraphSecrets(parseGraph(flow.draft))), createdBy: uid(req) } as any);
   return res.status(201).json(await present(copy, true));
 };
 

@@ -23,7 +23,25 @@ export const myLeads = async (userId: number) => {
     won: stages.filter(s => s.type === "won").reduce((t, s) => t + Number(s.n), 0),
     lost: stages.filter(s => s.type === "lost").reduce((t, s) => t + Number(s.n), 0),
     open: Number(r?.open || 0), waiting: Number(r?.waiting || 0), stale: Number(r?.stale || 0),
+    health: await portfolioHealth([userId]),
   };
+};
+
+// SAÚDE DA CARTEIRA: the open leads (the imported portfolio not reviewed yet stays out, the same rule of "Esfriando") by the days since the
+// last contact: up to 3 days in day, 3 to 14 cooling down, more than 14 stopped. The forgotten conversations (the client wrote last and nobody
+// answered for 7 days or more) come from the metrics (forgottenReply), the same rule of the other screens.
+export const portfolioHealth = async (userIds: number[]): Promise<{ total: number; emDia: number; esfriando: number; parados: number }> => {
+  if (!userIds.length) return { total: 0, emDia: 0, esfriando: 0, parados: 0 };
+  const now = Date.now();
+  const [r] = await rows(
+    `SELECT COUNT(*) AS total,
+       SUM(CASE WHEN COALESCE(l.lastContactAt, l.createdAt) >= :d3 THEN 1 ELSE 0 END) AS emDia,
+       SUM(CASE WHEN COALESCE(l.lastContactAt, l.createdAt) < :d3 AND COALESCE(l.lastContactAt, l.createdAt) >= :d14 THEN 1 ELSE 0 END) AS esfriando,
+       SUM(CASE WHEN COALESCE(l.lastContactAt, l.createdAt) < :d14 THEN 1 ELSE 0 END) AS parados
+     FROM Leads l JOIN LeadStages s ON s.id = l.stageId
+     WHERE s.type = 'open' AND l.ownerId IN (:ids) AND l.isHistorical = false AND ${liveSql()} AND ${LEAD_IN_INSTITUTION}`,
+    { ids: userIds, d3: new Date(now - 3 * 86400000), d14: new Date(now - 14 * 86400000) });
+  return { total: Number(r?.total || 0), emDia: Number(r?.emDia || r?.emdia || 0), esfriando: Number(r?.esfriando || 0), parados: Number(r?.parados || 0) };
 };
 
 export const allConsultantIds = async (): Promise<number[]> =>

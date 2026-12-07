@@ -4,8 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { siteHtml } from "./src/pages/Site/meta.js";
+import { TOPIC_META, siteHtml } from "./src/pages/Site/meta.js";
 import iconMap from "./src/icons/map.js";
+import dropThinWeight from "./src/icons/dropThinWeight.js";
 
 // Every `lucide-react` import (named, or one icon file) is served by the Phosphor duotone shim (src/icons/phosphor-shim.js): one place changes all the icons.
 const phosphorForLucide = () => {
@@ -28,6 +29,15 @@ const phosphorForLucide = () => {
     },
   };
 };
+
+// Each Phosphor icon carries its drawing in 6 weights; no screen draws "thin", so the build leaves it out (src/icons/dropThinWeight.js).
+const phosphorWithoutThin = () => ({
+  name: "phosphor-without-thin",
+  transform(code, id) {
+    if (!/@phosphor-icons[\\/]react[\\/]dist[\\/]defs[\\/][A-Za-z0-9]+\.mjs$/.test(id)) return null;
+    return { code: dropThinWeight(code), map: null };
+  },
+});
 
 // Serve every `@material-ui/icons/<Name>` import (and the barrel) from Lucide.
 const lucideForMaterialIcons = () => {
@@ -89,7 +99,10 @@ const sitePage = () => ({
   apply: "build",
   writeBundle(opts) {
     const dir = opts.dir || "build";
-    writeFileSync(join(dir, "site.html"), siteHtml(readFileSync(join(dir, "index.html"), "utf8"), siteBase()));
+    const index = readFileSync(join(dir, "index.html"), "utf8");
+    writeFileSync(join(dir, "site.html"), siteHtml(index, siteBase()));
+    // one copy for each page of the site (/site/captacao, /site/planos...), with its own title and description (vercel.json serves it)
+    Object.entries(TOPIC_META).forEach(([slug, meta]) => writeFileSync(join(dir, `site-${slug}.html`), siteHtml(index, siteBase(), meta, `/site/${slug}`)));
   },
 });
 
@@ -112,6 +125,7 @@ const previewHeaders = () => {
 export default defineConfig({
   plugins: [
     phosphorForLucide(),
+    phosphorWithoutThin(),
     versionFile(),
     sitePage(),
     // the screens ported from the original analysis system use its Tailwind classes (see src/styles/orig.css)
@@ -127,7 +141,8 @@ export default defineConfig({
   },
   // the preview serves the same Content-Security-Policy as production (vercel.json), with the API of the test in place of the server's: the
   // sweep of the screens (scripts/smoke-pages.js, the "telas" check) then fails on anything the policy would block on the site
-  preview: { headers: previewHeaders() },
+  // `open: false`: without it the preview inherits server.open and every test that starts it opens a tab in the browser of the machine
+  preview: { open: false, headers: previewHeaders() },
   build: {
     outDir: "build",
     sourcemap: false,  // the maps would publish the source of the whole screen (about 17 MB)

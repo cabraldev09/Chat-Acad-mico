@@ -9,6 +9,7 @@ import ListItemText from "@material-ui/core/ListItemText";
 import ListSubheader from "@material-ui/core/ListSubheader";
 import Divider from "@material-ui/core/Divider";
 import MessagesSquareIcon from "lucide-react/dist/esm/icons/messages-square";
+import AtSignIcon from "lucide-react/dist/esm/icons/at-sign";
 // one icon per entry, never repeated (src/layout/menuIcons.test.js checks it)
 import PlugIcon from "lucide-react/dist/esm/icons/plug-2";
 import ContactIcon from "lucide-react/dist/esm/icons/contact";
@@ -49,6 +50,9 @@ import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import { AuthContext } from "../context/Auth/AuthContext";
 import { screenInPlan } from "../utils/planModules";
 import { useCompany } from "../context/Company/CompanyContext";
+import ActivityIcon from "lucide-react/dist/esm/icons/activity";
+import useUiV2 from "../hooks/useUiV2";
+import MenuV2 from "./MenuV2";
 
 const useStyles = makeStyles((theme) => ({
   navItem: {
@@ -257,6 +261,12 @@ const MainListItems = (props) => {
   const { drawerClose, collapsed } = props;
   const dock = useDock(collapsed);
   const classes = useStyles();
+  // the new menu (ESP-025, T01): behind the key ui_v2_menu, off by default; off, nothing below changes
+  const uiV2Menu = useUiV2("menu");
+  const uiV2Welcome = useUiV2("boasvindas");
+  // the new dashboard (T03, /painel): behind the key ui_v2_dashboard; off, no item and no route change
+  const uiV2Dashboard = useUiV2("dashboard");
+  const { company } = useCompany();
   const { whatsApps } = useContext(WhatsAppsContext);
   const { user } = useContext(AuthContext);
   const [connectionWarning, setConnectionWarning] = useState(false);
@@ -345,6 +355,16 @@ const MainListItems = (props) => {
     <span className={classes.countBadge} style={myTasks.overdue > 0 ? { background: "#dc2626", color: "#fff" } : undefined} title={`${myTasks.overdue} atrasada(s) · ${myTasks.today} para hoje`}>{myTasks.overdue > 0 ? myTasks.overdue : myTasks.today}</span>
   );
 
+  if (uiV2Menu) {
+    const ctx = { user, whatsApps, company, gettingStarted, welcomeGuide: uiV2Welcome, billetsArea, tasks: myTasks, followUps, aiReview, connectionWarning, dashboard: uiV2Dashboard, t: (k) => i18n.t(k) };
+    return (
+      <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
+        <span ref={dock.label} className="dock-label" aria-hidden="true" />
+        <MenuV2 ctx={ctx} Link={ListItemLink} legacyClasses={classes} collapsed={collapsed} />
+      </div>
+    );
+  }
+
   return (
     <div onClick={drawerClose} ref={dock.box} onMouseMove={dock.move} onMouseLeave={dock.leave}>
       <span ref={dock.label} className="dock-label" aria-hidden="true" />
@@ -364,6 +384,10 @@ const MainListItems = (props) => {
         icon={<MessagesSquareIcon className="ico" />}
         collapsed={collapsed}
       />
+      {/* the comments of the Instagram posts (answer in public or in private), for whoever works with an Instagram connection */}
+      {user.role !== "relacionamento" && (whatsApps || []).some((w) => w.channel === "instagram") && (
+        <ListItemLink to="/instagram/comentarios" primary="Comentários" icon={<AtSignIcon className="ico" />} collapsed={collapsed} />
+      )}
       {/* the team works from the conversations and the CRM; the full list of contacts is for the management */}
       {isManager(user) && (
         <ListItemLink
@@ -475,6 +499,9 @@ const MainListItems = (props) => {
       )}
       {/* two separate places: the management sees the whole team (Estatísticas); a consultant sees only their own (Meu desempenho);
           the tutor keeps the numbers of the tutoring */}
+      {uiV2Dashboard && (
+        <ListItemLink to="/painel" primary="Painel" icon={<ActivityIcon className="ico" />} collapsed={collapsed} />
+      )}
       {isManager(user) && (
         <ListItemLink
           to="/estatisticas"

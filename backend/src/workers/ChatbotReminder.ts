@@ -5,6 +5,7 @@ import { getSetting } from "../helpers/AppSettings";
 import { remindWaiting, remindAiWaiting } from "../services/AutomationServices/RunInboundAutomation";
 import AiAgent from "../models/AiAgent";
 import { policyOf } from "../services/AiServices/Policy";
+import { observesOnly } from "../services/AiServices/AgentOptions";
 import { logger } from "../utils/logger";
 
 // One gentle nudge for people who stopped answering the bot's menu or question.
@@ -16,7 +17,8 @@ export const tick = async (): Promise<void> => {
   running = true;
   try {
     const agents = await AiAgent.findAll({ where: { active: true } });
-    for (const agent of agents.filter(a => policyOf(a.persona).followUp.enabled)) {
+    // an agent in "só acompanha" sends nothing, retakes included
+    for (const agent of agents.filter(a => policyOf(a.persona).followUp.enabled && !observesOnly(a.persona))) {
       const cadence = policyOf(agent.persona).followUp;
       // the shortest wait of the cadence: the exact wait of the next retake is checked for each conversation
       const minutes = Math.min(...cadence.steps.map(st => st.minutes));

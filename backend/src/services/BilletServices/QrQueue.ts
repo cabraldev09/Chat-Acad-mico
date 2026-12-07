@@ -9,6 +9,7 @@ import { chatIdOf } from "../../helpers/ChatId";
 import Billet from "../../models/Billet";
 import BilletBatch from "../../models/BilletBatch";
 import BilletBatchEvent from "../../models/BilletBatchEvent";
+import BilletBatchItem from "../../models/BilletBatchItem";
 import BilletCycle from "../../models/BilletCycle";
 import BilletSend from "../../models/BilletSend";
 import BilletSender from "../../models/BilletSender";
@@ -31,6 +32,7 @@ import { gapMs, gateOf, localDay, noAckPause, optOutPause, pastDeadline, addDays
 import { billetsOn } from "./Settings";
 import { fullPathOf } from "./Storage";
 import { SETTLE_TUTOR_COPY_SQL } from "./TutorCopySql";
+import { blockReason } from "./StatusRules";
 
 // ESP-021 2C, item 4: the spaced queue of the slips, per QR number of a tutor. Everything is in the database (BilletSends, BilletSenders):
 // a restart sends nothing extra and keeps the gap from the last send registered. One send at a time per number, also between processes
@@ -128,7 +130,8 @@ export const resumeSender = async (whatsappId: number, userId: number, note: str
 // ---- the start of an approved batch: the sends of the QR enter the queue (and the "sem canal" are registered for the panel)
 const startBatches = async (): Promise<void> => {
   const now = new Date();
-  const ready = await BilletBatch.findAll({ where: { status: "aprovado", [Op.or]: [{ scheduledFor: null }, { scheduledFor: { [Op.lte]: now } }] } as any });
+  // ESP-024 4b: the batch of the 2nd copies never starts a queue (it is the approved origin of the single sends)
+  const ready = await BilletBatch.findAll({ where: { status: "aprovado", kind: { [Op.ne]: "segundavia" }, [Op.or]: [{ scheduledFor: null }, { scheduledFor: { [Op.lte]: now } }] } as any });
   for (const batch of ready) {
     // eslint-disable-next-line no-await-in-loop
     await startBatch(batch).catch(err => logger.warn(`billet batch ${batch.id} not started: ${(err as Error).message}`));
@@ -222,6 +225,18 @@ const sendOne = async (row: BilletSend, conn: Whatsapp, pace: QrPace): Promise<O
   const source = billet && !billet.purgedAt ? fullPathOf(billet.filePath) : null;
   if (!billet || !student || !source || !fs.existsSync(source)) {
     await finish(row, "falhou", "sem_pdf");
+    return { kind: "skipped" };
+  }
+  // ESP-024 C.4: a slip paid, "pago informado", held or canceled after the approval does not go out (checked at the moment of the send)
+  const stopped = blockReason(billet, new Date());
+  if (stopped) {
+    await finish(row, "cancelado", stopped);
+    return { kind: "skipped" };
+  }
+  // ESP-024 S-2: only the PDF the approver saw goes out (a new PDF attached after the approval waits for a new one)
+  const item = await BilletBatchItem.findOne({ where: { batchId: row.batchId, billetId: billet.id } as any, attributes: ["approvedSha256"] });
+  if (!item?.approvedSha256 || item.approvedSha256 !== billet.fileSha256) {
+    await finish(row, "cancelado", "pdf_diferente_do_aprovado");
     return { kind: "skipped" };
   }
   // everything checked again at the moment of the send (C-02): never another number

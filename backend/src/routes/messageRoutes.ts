@@ -7,6 +7,7 @@ import { uploadCapacity } from "../middleware/uploadCapacity";
 
 import * as MessageController from "../controllers/MessageController";
 import { messagePdf } from "../controllers/BilletController";
+import { accessLogger } from "../services/BilletServices/Status";
 
 const messageRoutes = Router();
 
@@ -22,6 +23,8 @@ messageRoutes.get("/messages/:ticketId", isAuth, canReadTicket, MessageControlle
 
 messageRoutes.post("/messages/:ticketId/contact", isAuth, canSendTicket, MessageController.sendContact);
 messageRoutes.post("/messages/:ticketId/poll", isAuth, canSendTicket, MessageController.sendPoll);
+// a text with up to 3 buttons that open a page (Instagram and Messenger: a card; the other channels: the links in the text)
+messageRoutes.post("/messages/:ticketId/links", isAuth, canSendTicket, MessageController.sendLinks);
 messageRoutes.get("/messages/:ticketId/list", isAuth, canReadTicket, MessageController.listByKind);
 // the stickers of the number of the conversation (already received or sent), and sending one of them as a sticker
 messageRoutes.get("/messages/:ticketId/stickers", isAuth, canReadTicket, MessageController.stickers);
@@ -46,7 +49,7 @@ messageRoutes.post("/messages/:messageId/forward", isAuth, canWriteMessage, Mess
 // who received, read and listened to a message sent from a number by QR Code (the phone keeps this only for what was sent)
 messageRoutes.get("/messages/:messageId/info", isAuth, canReadMessage, MessageController.info);
 // ESP-021 2C: the PDF of a slip sent by the system, only by this authenticated route (never a signed link); the role tutor gets 403
-messageRoutes.get("/messages/:messageId/billet-pdf", isAuth, canReadMessage, messagePdf);
+messageRoutes.get("/messages/:messageId/billet-pdf", isAuth, accessLogger("messages/billet-pdf"), canReadMessage, messagePdf);
 messageRoutes.get("/messages/:messageId/reactions", isAuth, canReadMessage, MessageController.reactions);
 // the card of the first link of a message the person may read (never any address: only what is in the message)
 messageRoutes.get("/messages/:messageId/link-preview", isAuth, canReadMessage, MessageController.linkCard);

@@ -22,7 +22,8 @@ import { runFlowForTicket } from "../FlowServices/Runner";
 import { runCampaignFlow } from "../FlowServices/CampaignFlow";
 import { moveCampaignReply } from "../CampaignServices/ReplyNumber";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
-import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { addActivity } from "../CrmServices/LeadCore";
+import { moveStageByFlow } from "../FlowServices/FlowStage";
 import { applyToLead } from "../AiServices/Tools";
 import Lead from "../../models/Lead";
 import Polo from "../../models/Polo";
@@ -176,7 +177,7 @@ const runNodeAction = async (ticket: Ticket, node: ChatbotNode): Promise<void> =
     }
     case "stage": {
       const lead = await Lead.findOne({ where: { contactId: ticket.contactId } });
-      if (lead && node.targetId) await changeStage(lead.id, node.targetId, null).catch(err => logger.warn(`chatbot stage: ${err}`));
+      if (lead && node.targetId) await moveStageByFlow(lead.id, Number(node.targetId), "Chatbot", ticket.id).catch(err => logger.warn(`chatbot stage: ${err}`));
       if (node.message) await say(ticket, node.message);
       await goNext(ticket, node);
       return;
@@ -476,6 +477,9 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       );
       return;
     }
+    // an agent in "só acompanha" reads the conversation after the person stops writing and leaves a note for the team, also when a person
+    // of the team is the one answering; it never sends anything (AiServices/Observe.ts)
+    if (ticket.status !== "closed") import("../AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));
     if (ticket.status === "closed" || ticket.userId) {
       trace(ticket, ticket.userId ? `ninguém do automático responde: a conversa está com o atendente ${ticket.userId}` : "conversa fechada");
       return;
@@ -505,8 +509,8 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
     // answered by that trigger's flow (services/ChannelServices/InstagramComments.ts)
     {
       const ig = await import("../ChannelServices/InstagramComments");
-      if (await ig.runCommentFlow(ticket).catch(err => { logger.warn(`instagram comment flow: ${err}`); return false; })) {
-        trace(ticket, "a pessoa respondeu a mensagem privada de um comentário no Instagram: o fluxo do gatilho começou");
+      if (await ig.runCommentFlow(ticket, body).catch(err => { logger.warn(`instagram comment flow: ${err}`); return false; })) {
+        trace(ticket, "a pessoa respondeu a mensagem privada de um comentário no Instagram: o gatilho seguiu (pedido para seguir, botões ou fluxo)");
         return;
       }
       if (await ig.storyTriggerAnswers(ticket, body).catch(() => false)) {

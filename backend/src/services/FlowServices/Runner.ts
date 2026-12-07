@@ -1,4 +1,5 @@
 import { withInstitutionOf } from "../../helpers/Institution";
+import { Outcome, flowCode, httpStatus, outcomesOf } from "../../helpers/FlowErrors";
 import { robotMayTalk } from "../../helpers/AgentScope";
 import { Op } from "sequelize";
 
@@ -38,13 +39,30 @@ export const parseEntry = (raw: any): FlowEntry => {
 
 export const hasActiveAiAgent = async (): Promise<boolean> => (await AiAgent.count({ where: { active: true } as any })) > 0;
 
-// counters shown over the blocks of the flow
-const bump = async (flowId: number, nodeId: string): Promise<void> => {
+// counters shown over the blocks of the flow: who passed, and (A1) how it went there: ok, a warning or an error with its code
+const bump = async (flowId: number, nodeId: string, outcome?: Outcome): Promise<void> => {
   try {
     const [row] = await ChatFlowStat.findOrCreate({ where: { flowId, nodeId }, defaults: { flowId, nodeId, entered: 0 } as any });
-    await row.increment("entered");
+    if (!outcome) {
+      await row.increment("entered");
+      return;
+    }
+    if (outcome.kind === "ok") await row.increment("succeeded");
+    else if (outcome.kind === "warn") await row.increment("warned");
+    else {
+      await row.increment("failed");
+      // only the code of the closed list and the HTTP status (never the message of the error)
+      await row.update({ lastErrorCode: flowCode(outcome.code), lastErrorStatus: httpStatus(outcome.status), lastErrorAt: new Date() } as any);
+    }
   } catch (err) {
     logger.warn(`flow stats: ${err}`);
+  }
+};
+
+const recordOutcomes = async (flowId: number, path: string[], outcomes?: Outcome[]): Promise<void> => {
+  for (const o of outcomesOf(path, outcomes)) {
+    // eslint-disable-next-line no-await-in-loop
+    await bump(flowId, o.node, o);
   }
 };
 
@@ -54,6 +72,7 @@ const record = async (flow: ChatFlow, step: StepResult, started: boolean, crmBef
     // eslint-disable-next-line no-await-in-loop
     await bump(flow.id, id);
   }
+  await recordOutcomes(flow.id, step.path, step.outcomes);
   if (step.status === "done") await bump(flow.id, "__done");
   if (step.status === "handoff") await bump(flow.id, "__handoff");
   if (step.state.vars.__crm && !crmBefore) await bump(flow.id, "__crm");
@@ -112,7 +131,7 @@ const waitOf = async (flow: ChatFlow, nodeId: string | null): Promise<number> =>
 
 const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: string | null): Promise<void> => {
   if (flow.agentId && !(await agentForTicketInstitution(ticket, flow.agentId))) {
-    noteAutomation(ticket.id, "o roteiro com IA não começou: o agente pertence a outra universidade da conversa");
+    noteAutomation(ticket.id, "o roteiro com IA não começou: o agente pertence a outra universidade da conversa ou está em \"Só acompanha\"");
     return;
   }
   const graph = parseGraph(flow.published);
@@ -144,6 +163,15 @@ const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: 
 // conversation to the team instead of leaving the person without an answer and without a destination.
 const failRun = async (run: ChatFlowRun, ticket: Ticket, flow: ChatFlow, effects: Effects, err: unknown): Promise<void> => {
   logger.error(`Flow ${flow.id} failed on ticket ${ticket.id}: ${err}`);
+  // A1: the block that threw counts its error (and the blocks before it, their passage)
+  const failedStep = (err as any)?.flowStep;
+  if (failedStep && Array.isArray(failedStep.path)) {
+    for (const id of failedStep.path) {
+      // eslint-disable-next-line no-await-in-loop
+      await bump(flow.id, id);
+    }
+    await recordOutcomes(flow.id, failedStep.path, failedStep.outcomes);
+  }
   noteAutomation(ticket.id, `o roteiro "${flow.name}" parou por um erro: ${(err as any)?.response?.data?.error?.message || (err as any)?.message || err}`);
   await run.update({ status: "done", resumeAt: null } as any).catch(() => undefined);
   if (flow.kind !== "agent" || !flow.agentId) return;
@@ -367,10 +395,23 @@ export const resumeDelayedRuns = async (): Promise<void> => {
 export const flowStats = async (flowId: number) => {
   const rows = await ChatFlowStat.findAll({ where: { flowId } });
   const nodes: Record<string, number> = {};
-  rows.forEach(r => { nodes[r.nodeId] = r.entered; });
+  // A1: per block, ok / warnings / errors and the last error (code of the closed list, HTTP status, when)
+  const blocks: Record<string, { ok: number; warn: number; error: number; lastError: { code: string; status: number | null; at: Date } | null }> = {};
+  rows.forEach(r => {
+    nodes[r.nodeId] = r.entered;
+    if (!r.nodeId.startsWith("__")) {
+      blocks[r.nodeId] = {
+        ok: r.succeeded || 0,
+        warn: r.warned || 0,
+        error: r.failed || 0,
+        lastError: r.lastErrorCode ? { code: flowCode(r.lastErrorCode), status: r.lastErrorStatus ?? null, at: r.lastErrorAt } : null
+      };
+    }
+  });
   const waiting = await ChatFlowRun.count({ where: { flowId, status: { [Op.in]: ["waiting", "delayed"] } } });
   return {
     nodes,
+    blocks,
     started: nodes.__start || 0,
     done: nodes.__done || 0,
     handoff: nodes.__handoff || 0,

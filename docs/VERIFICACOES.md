@@ -20,6 +20,7 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Separação dos contêineres (APP_ROLE): lista de operações do provedor, reemissor de avisos de tela (rode depois do build) | `npm run test:separation` | `backend` |
 | Separação com dois processos de verdade (`api` + `whatsapp`, mais um segundo `whatsapp` e um `all`) no mesmo banco, com o provedor de teste: envio, arquivo, QR Code, mensagem recebida, trava de líder, queda e volta, segredo errado (banco descartável, cerca de 2 minutos) | `PGUSER=postgres PGHOST=localhost NODE_ENV=test node scripts/separate-e2e.js` (depois de `npm run build`) | `backend` |
 | Boletos dos alunos (ESP-021): área desligada, situação do SIAA, PDFs sintéticos (lidos, para conferir, bloqueados, recusados, .zip), PDF só com login e do polo, conferir à mão, opt-in dos alunos atuais pelo contrato de matrícula, aceite na ficha, lote e aprovação (só o aprovador, nunca quem enviou, aprovação que perde a validade quando o conteúdo muda), aviso sem nomes, modelos só do administrador (banco descartável e servidor de e-mail local) | `npm run test:billets` | `backend` |
+| Janelas de coleta e alerta do 2º fator (ESP-024 PR 3b): o texto do aviso, só os aprovadores fictícios, 3 avisos por janela, adiada, expirada, 7h às 21h, token `billets:collect` preso ao polo, código recusado, `FRONTEND_URL` com o Host forjado, transporte simulado só para `@exemplo.test` | `npm run test:billets-alerts` | `backend` |
 | Relação do SIAA pelo leitor da tela (ESP-021 2A/2B): as planilhas fictícias do QA lidas por `frontend/src/pages/Billets/siaaRelacao.js` e enviadas ao servidor; 8 polos com 3 marcados (só os 3 importam), polo sem código, polo de outro cliente, a mesma planilha duas vezes, outro semestre, já importada, nenhum CPF no servidor (precisa do frontend instalado) | `npm run test:billets-relation` | `backend` |
 | Textos em português e códigos de erro traduzidos | `node scripts/i18n-check.js` | `backend` |
 | Esquema do banco (depois de criar uma migração) | `node scripts/build-schema.js` | `backend` |
@@ -29,9 +30,10 @@ Rode tudo isto antes de enviar ao GitHub e de atualizar a VPS. Qualquer falha im
 | Menu lateral sem ícone repetido | `node scripts/check-menu-icons.js` | `frontend` |
 | Sem caixas do navegador (`confirm`, `alert`, `prompt`): use `components/ConfirmDialog` | `node scripts/check-native-dialogs.js` | `frontend` |
 | Avisos (toasts) somem sozinhos: a barra que conta o tempo não pode ser escondida com `display: none` nem parada | `node scripts/check-toast-timer.js` | `frontend` |
+| Nenhuma cor solta (`#hex`) NOVA fora do tema: cada arquivo de tela não pode ter mais `#hex` do que tinha no main (arquivo novo não pode ter nenhum); tirar cores sempre pode. Sem lista para manter | `node scripts/check-hex-colors.js [base]` (padrão `origin/main`; no CI, só em PR) | `frontend` |
 | Build do frontend | `npx vite build` | `frontend` |
 | Varredura de todas as rotas GET da API como administrador, consultor e tutor: falha em erro 500 ou rota da gestão aberta para quem não é da gestão | `API=http://localhost:8080 PGDATABASE=telas node scripts/route-sweep.js` (API em 8080) | `backend` |
-| Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites (também pela tela Usuários: convidar pela coordenação, reenviar o pendente), escolha do histórico, Prontidão e nenhuma menção à operação atual, também com as Regras do MEC ligadas; sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
+| Jornada de um cliente novo pelas telas (ESP-015): banco vazio, administrador por convite, assistente nos 5 passos, convites (também pela tela Usuários: convidar pela coordenação, reenviar o pendente), escolha do histórico, Prontidão e nenhuma menção à operação atual, também com as Regras do MEC ligadas, e a tela de Conexões com a chave `ui_v2_conexoes` desligada e ligada (QR e chat do site); roda no CI como o job "jornada do cliente novo" (Chrome de verdade); sobe e derruba sozinho o banco, a API e as telas | `npm run build && node scripts/new-install-journey.js` (Postgres local; pacotes do `frontend` instalados) | `backend` |
 | Varredura de todas as telas, 4 perfis + a Central do Afiliado pública (abas, QR Code e arte em Story e Feed), digitando nos formulários | `node scripts/smoke-pages.js portal admin coordenacao consultor tutor` (API em 8080 e `vite preview` em 3000) | `frontend` |
 
 ## Como subir a pilha local do zero (pré-requisitos)
@@ -119,6 +121,6 @@ Quando um trabalho falha, o relatório da varredura e o fim do registro da API a
 
 ## Erros de tela por versão
 
-Configurações → Erros de tela → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
+Configurações → Erros de tela (só o administrador) → Resumo agrupa a mesma falha (tela + mensagem), mostra quantas vezes, quantas pessoas e
 em quais versões do código. "Esconder o que só aconteceu em versões antigas" separa defeito vivo de aba que ficou aberta
 antes da atualização. "Marcar como corrigido" guarda a decisão da equipe.

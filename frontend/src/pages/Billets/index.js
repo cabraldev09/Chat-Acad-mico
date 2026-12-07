@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
@@ -14,11 +14,26 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { readRelation, relationSummary, sendRelation, toCsv } from "./relation";
 import MonthPolos from "./MonthPolos";
+import WithoutPdf from "./WithoutPdf";
 import PoloCards from "./PoloCards";
 import { BatchPanel, CHANNEL_LABEL, MyBillets, Senders } from "./Qr";
 import RelacaoSiaaImport from "./RelacaoSiaaImport";
-import { appTz } from "../../utils/appTime";
+import CollectWindows from "./CollectWindows";
+import { Skeleton } from "../../components/ui";
 import BrandLoader from "../../components/BrandLoader";
+import { appTz } from "../../utils/appTime";
+import { brDate, brl, when } from "./format";
+import { STATE_INFO, buildRows, cycleTotals, markPaid, paymentReady as hasPaymentData, pct, poloPayment, sumPolos, undoPaid } from "./billetStatus";
+import PaymentStrip from "./PaymentStrip";
+import PayDialog from "./PayDialog";
+import StudentsPanel from "./StudentsPanel";
+import { BoardTop, PolosBoard, PoloReason, PoloSummary, StudentList } from "./BoardV2";
+import { BoardActions, BoardSubHeader, SEND_TABS, SETTINGS_TABS, sendSteps } from "./BoardNav";
+import { countsOf, shownRows } from "./boardModel";
+import useUiV2 from "../../hooks/useUiV2";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
+import { AreaHint } from "./AreaHint";
 
 // Boletos (ESP-021, Partes 1 e 2): os boletos de mensalidade que a instituição emite no SIAA, importados por polo e mês. O administrador
 // importa a situação dos alunos e os PDFs, confere, monta o lote e o envia para a aprovação; o aprovador aprova ou recusa. A coordenação
@@ -40,9 +55,6 @@ const useStyles = makeStyles((theme) => ({
   field: { minWidth: 160 },
 }));
 
-const brl = (c) => `R$ ${(Number(c || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const brDate = (iso) => (/^\d{4}-\d{2}-\d{2}/.test(String(iso || "")) ? String(iso).slice(0, 10).split("-").reverse().join("/") : "-");
-const when = (v) => (v ? new Date(v).toLocaleString("pt-BR", { timeZone: appTz(), dateStyle: "short", timeStyle: "short" }) : "-");
 const thisMonth = () => new Date().toLocaleDateString("sv-SE", { timeZone: appTz() }).slice(0, 7);
 const CHECK = { ok: "Conferido", conferir: "Conferir", bloqueado: "Bloqueado", sem_boleto: "Sem boleto" };
 const NO_BILLET = { nao_existem_boletos: "Não existem boletos no SIAA", acordo_sem_2a_via: "Acordo sem 2ª via", outro: "Outro" };
@@ -89,8 +101,12 @@ const FieldsDialog = ({ open, title, initial, withRgm, onClose, onSave }) => {
   );
 };
 
+// a secretaria vê só a situação: nem valor nem vencimento em tela ou arquivo (o servidor continua sendo quem decide o que ela recebe)
+const isDesk = (me) => !!(me && me.billetDesk && !me.admin && !me.coordination);
+
 const BatchDialog = ({ id, me, onClose, onChanged }) => {
   const classes = useStyles();
+  const desk = isDesk(me);
   const [b, setB] = useState(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -104,6 +120,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
     try { await fn(); if (ok) toast.success(ok); load(); onChanged(); } catch (e) { toastError(e); load(); } finally { setBusy(false); }
   };
   const s = (b && b.summary) || {};
+  const askText = `${s.students || 0} aluno(s)${desk ? "" : `, total de ${brl(s.totalCents)}`}.`;
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
@@ -117,7 +134,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             </div>
             <div className={classes.stats}>
               <Stat classes={classes} label="Alunos no envio" value={s.students || 0} />
-              <Stat classes={classes} label="Total" value={brl(s.totalCents)} />
+              {!desk && <Stat classes={classes} label="Total" value={brl(s.totalCents)} />}
               {s.channel === "qr_tutor" ? (
                 <>
                   <Stat classes={classes} label="Pelo número do tutor" value={s.qr || 0} />
@@ -139,8 +156,9 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             {me.admin && b.status === "rascunho" && b.items.length > 0 && !s.students && (
               <div className={classes.hint} data-testid="batch-no-channel">Nenhum aluno deste lote tem canal de envio (WhatsApp ou e-mail): o lote não pode ir para aprovação. Confira o opt-in, o número do tutor e o e-mail dos alunos.</div>
             )}
-            {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
-            {b.sample && b.sample.length > 0 && (
+            {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={!desk && b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
+            {/* a amostra é a mensagem do aluno, com valor e vencimento */}
+            {!desk && b.sample && b.sample.length > 0 && (
               <div style={{ display: "grid", gap: 6 }}>
                 <div className={classes.h}>Como a mensagem fica (amostra)</div>
                 {b.sample.map((x, i) => <Paper key={i} variant="outlined" style={{ padding: 10, fontSize: 13.5, whiteSpace: "pre-wrap" }}>{x.text || "(modelo sem texto)"}<div className={classes.hint}>{x.channels.join(" e ")}</div></Paper>)}
@@ -148,20 +166,20 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             )}
             <div className={classes.tableWrap}>
               <table className={classes.table}>
-                <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.num}>Valor</th><th className={classes.cell}>Vencimento</th><th className={classes.cell}>Por onde</th>{me.admin && b.status === "rascunho" && <th className={classes.cell} />}</tr></thead>
+                <thead><tr><th className={classes.cell}>Aluno</th>{!desk && <th className={classes.num}>Valor</th>}{!desk && <th className={classes.cell}>Vencimento</th>}<th className={classes.cell}>Por onde</th>{me.admin && b.status === "rascunho" && <th className={classes.cell} />}</tr></thead>
                 <tbody>
                   {b.items.map((it) => (
                     <tr key={it.billetId}>
                       <td className={classes.cell}>{it.name || "-"}</td>
-                      <td className={classes.num}>{brl(it.amountCents)}</td>
-                      <td className={classes.cell}>{brDate(it.dueDate)}</td>
+                      {!desk && <td className={classes.num}>{brl(it.amountCents)}</td>}
+                      {!desk && <td className={classes.cell}>{brDate(it.dueDate)}</td>}
                       <td className={classes.cell}>{[it.whatsapp === "qr" ? "WhatsApp do tutor" : it.whatsapp === "whatsapp" ? "WhatsApp" : it.whatsapp === "confirmacao" ? "WhatsApp (confirmar o número)" : null, it.email ? "E-mail" : null].filter(Boolean).join(" e ") || <span className={classes.hint}>De fora: {it.reason || "sem canal"}</span>}</td>
                       {me.admin && b.status === "rascunho" && (
                         <td className={classes.cell}><Button size="small" disabled={busy} onClick={() => act(() => api.delete(`/billets/batches/${b.id}/items/${it.billetId}`), "Aluno retirado do lote.")}>Retirar</Button></td>
                       )}
                     </tr>
                   ))}
-                  {b.items.length === 0 && <tr><td className={classes.cell} colSpan={5}>Nenhum boleto no lote.</td></tr>}
+                  {b.items.length === 0 && <tr><td className={classes.cell} colSpan={desk ? 3 : 5}>Nenhum boleto no lote.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -175,13 +193,13 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
       <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
         {b && me.admin && b.status === "rascunho" && (
           <Button color="primary" variant="contained" disabled={busy || !b.items.length || !s.students} onClick={async () => {
-            if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}. Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
+            if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${askText} Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
           }}>Enviar para aprovação</Button>
         )}
         {b && me.approver && b.status === "aguardando" && (
           <>
             <Button color="primary" variant="contained" disabled={busy} onClick={async () => {
-              if (await confirmDialog({ title: "Aprovar o lote?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}.`, confirmText: "Aprovar" })) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: true }), "Lote aprovado.");
+              if (await confirmDialog({ title: "Aprovar o lote?", message: askText, confirmText: "Aprovar" })) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: true }), "Lote aprovado.");
             }}>Aprovar</Button>
             <Button disabled={busy} onClick={async () => {
               const note = await promptDialog({ title: "Recusar o lote?", label: "Motivo (sem dados de alunos)", required: true, multiline: true, confirmText: "Recusar" });
@@ -205,11 +223,17 @@ const Billets = () => {
   const classes = useStyles();
   const history = useHistory();
   const { search } = useLocation();
+  // the clean screen (ESP-025, T17), off by default: off, nothing below changes
+  const uiV2 = useUiV2("boletos");
+  const { user } = useContext(AuthContext);
+  const [q, setQ] = useState("");
+  const [stateFilter, setStateFilter] = useState("todos");
+  const [onlyPending, setOnlyPending] = useState(false);
   const [ov, setOv] = useState(null);
   const [ovFailed, setOvFailed] = useState(false);
   const [month, setMonth] = useState(thisMonth());
   const [poloId, setPoloId] = useState("");
-  const [tab, setTab] = useState("resumo");
+  const [tab, setTab] = useState(() => (Number(new URLSearchParams(search).get("janela")) ? "janelas" : "relacao"));
   const [summary, setSummary] = useState(null);
   const [sumFailed, setSumFailed] = useState(false);
   const [batchFilter, setBatchFilter] = useState("mes");
@@ -219,6 +243,8 @@ const Billets = () => {
   const [progress, setProgress] = useState("");
   const [fields, setFields] = useState(null);
   const [noBillet, setNoBillet] = useState(null);
+  // dar baixa (ou desfazer) num boleto: { row, mode: "pay" | "undo" }
+  const [payFor, setPayFor] = useState(null);
   // changes when the marks of the polos of the month are saved: the import of the relations reads them again
   const [marks, setMarks] = useState(0);
   const [batchId, setBatchId] = useState(() => Number(new URLSearchParams(search).get("lote")) || null);
@@ -233,7 +259,8 @@ const Billets = () => {
     setOvFailed(false);
     api.get("/billets").then(({ data }) => {
       setOv(data);
-      setPoloId((cur) => cur || (data.polos[0] ? String(data.polos[0].id) : ""));
+      // the clean screen opens on "Todos" when there is more than one polo (the table takes the place of the cards)
+      setPoloId((cur) => cur || (uiV2 && data.polos.length > 1 ? "all" : data.polos[0] ? String(data.polos[0].id) : ""));
     }).catch((e) => {
       const st = e.response && e.response.status;
       // off (404) or not for this person (403): a notice on the page, not an error
@@ -241,11 +268,11 @@ const Billets = () => {
       else if (st === 403) setOvFailed("denied");
       else { toastError(e); setOvFailed(true); }
     });
-  }, []);
+  }, [uiV2]);
   useEffect(() => { loadOverview(); }, [loadOverview]);
 
   const loadCycle = useCallback(() => {
-    if (!poloId || !/^\d{4}-\d{2}$/.test(month)) return;
+    if (!poloId || poloId === "all" || !/^\d{4}-\d{2}$/.test(month)) return;
     setViewFailed(false);
     api.get(`/billets/cycles/${month}/${poloId}`).then(({ data }) => setView(data)).catch((e) => { toastError(e); setViewFailed(true); });
   }, [month, poloId]);
@@ -258,6 +285,9 @@ const Billets = () => {
   }, [month]);
   useEffect(() => { setSummary(null); loadSummary(); }, [loadSummary]);
 
+  const rows = useMemo(() => buildRows(view), [view]);
+  // the server brought the payment situation (PRs 1a/1b of the backend)? Without it the screen shows no situation, filter or baixa
+  const paymentReady = view && view.cycle ? hasPaymentData(rows, view) : true;
   const refresh = () => { loadCycle(); loadOverview(); loadSummary(); };
   const run = async (fn, ok) => {
     setBusy(true);
@@ -296,14 +326,21 @@ const Billets = () => {
       toast.info(`PDF anexado: ${CHECK[data.check] || data.check}${data.reason ? ` (${data.reason})` : ""}.`);
     });
   };
-  const exportCsv = () => {
-    const rows = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento"]];
-    view.students.forEach((st) => {
+  // `only`: the ids on the screen (the clean list exports what it shows); without it, every student, as always
+  const exportCsv = (only) => {
+    const wanted = Array.isArray(only) ? only : null;
+    // o arquivo da secretaria não leva valor nem vencimento
+    const money = (cells) => (isDesk(ov.me) ? [] : cells);
+    // the column "Pagamento" exists only when the server brought the situation (header and cells together)
+    const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", ...money(["Valor", "Vencimento"]), ...(paymentReady ? ["Pagamento"] : [])]];
+    // com a lista da tela: as mesmas linhas, na mesma ordem
+    (wanted ? wanted.map((id) => view.students.find((st) => st.id === id)).filter(Boolean) : view.students).forEach((st) => {
       const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
-      rows.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
-        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : ""]);
+      const pay = rows.find((r) => r.id === st.id);
+      lines.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
+        bl ? CHECK[bl.check] || bl.check : "sem boleto", ...money([bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : ""]), ...(paymentReady ? [pay ? STATE_INFO[pay.state].label : ""] : [])]);
     });
-    const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([toCsv(lines)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url; a.download = `boletos-${month}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -353,6 +390,12 @@ const Billets = () => {
     setBusy(true);
     try { const { data } = await api.post(`${base}/batches`, { kind }); setBatchId(data.id); refresh(); } catch (e) { toastError(e); } finally { setBusy(false); }
   };
+  const confirmPay = (note, paidAt) => {
+    const f = payFor;
+    setPayFor(null);
+    if (!f || !f.row.billet) return;
+    run(() => (f.mode === "undo" ? undoPaid(f.row.billet.id, note) : markPaid(f.row.billet.id, note, paidAt)), f.mode === "undo" ? "Baixa desfeita." : "Baixa registrada.");
+  };
   const closeBatch = () => { setBatchId(null); if (new URLSearchParams(search).get("lote")) history.replace("/boletos"); };
 
   if (ovFailed === "off") return <MainContainer><MainHeader><Title>Boletos</Title></MainHeader><div className={classes.body}><EmptyState title="A área de boletos está desligada." text="O administrador liga em Configurações > Boletos dos alunos." /></div></MainContainer>;
@@ -367,45 +410,106 @@ const Billets = () => {
   const chargeOf = (sid) => (view && view.billets.find((x) => x.studentId === sid && x.kind === "cobranca")) || null;
   const loose = view && view.billets ? view.billets.filter((x) => x.kind === "mensal" && (x.check !== "ok" || !x.studentId)) : [];
   const nameOf = (sid) => (view && view.students.find((x) => x.id === sid) || {}).name || "-";
+  const studentActions = {
+    // the actions on the payment work only while the key is on (the server answers 409 otherwise): the screen does not offer them then
+    paymentOn: !(view && view.paymentActionsEnabled === false),
+    openPdf,
+    pay: (r) => setPayFor({ row: r, mode: "pay" }),
+    undo: (r) => setPayFor({ row: r, mode: "undo" }),
+    adjust,
+    optIn,
+    attachPdf: (st) => { studentTarget.current = st.id; if (studentPdfRef.current) studentPdfRef.current.click(); },
+    noBillet: (st) => setNoBillet({ id: st.id, name: st.name, reason: "", note: "" }),
+    charge: (st) => setFields({ charge: st.id, initial: { amount: "", dueDate: "" } }),
+    chargePdf: (ch) => { chargeTarget.current = ch.id; if (chargePdfRef.current) chargePdfRef.current.click(); },
+  };
+  const poloName = ((ov.polos.find((p) => String(p.id) === String(poloId)) || {}).name) || "Polo";
+  const selectedSummary = summary && summary.polos.find((p) => String(p.id) === String(poloId));
+  const stripTotals = view && view.cycle ? cycleTotals(view, rows) : (selectedSummary && poloPayment(selectedSummary)) || null;
+  const everyone = summary && summary.polos.length > 1 ? sumPolos(summary.polos) : null;
+  const allPolosLine = everyone && everyone.known > 0
+    ? `Todos os polos: ${everyone.totals.paid} de ${everyone.totals.total} pagos (${pct(everyone.totals.paid, everyone.totals.total)}%)${everyone.partial ? ". Alguns polos ainda não têm dados de pagamento." : "."}`
+    : "";
+  // a secretaria (billetDesk) vê só a situação: sem PDF, sem valor e sem vencimento
+  const deskOnly = isDesk(me);
+  // nada importado: na tela nova com a ação (Importar para o administrador; os demais pedem à administração)
+  const nothingImported = uiV2 ? (
+    <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "Peça à administração para importar os boletos deste polo."}
+      action={me.admin ? <Button variant="contained" color="primary" onClick={() => setTab("importar")}>Importar</Button> : null} />
+  ) : <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />;
   const otherBatches = (ov.batches || []).filter((x) => !(x.month === month && String(x.poloId) === String(poloId)));
+  // Boletos limpos: os passos do envio (com o que falta) e os motivos de pendência por aluno que está na lista
+  const steps = sendSteps({ admin: !!me.admin, desk: deskOnly, cycle: !!(view && view.cycle), counts: c, loose: loose.length, batches: (view && view.batches) || [] });
+  const reasons = {};
+  ((view && view.pending) || []).forEach((p) => { if (rows.some((r) => r.id === p.studentId)) reasons[p.studentId] = reasons[p.studentId] ? `${reasons[p.studentId]}; ${p.reason}` : p.reason; });
 
   return (
     <MainContainer>
       <MainHeader>
         <Title>Boletos</Title>
-        <div className={classes.row}>
+        {!uiV2 && <div className={classes.row}>
           <TextField variant="outlined" size="small" type="month" label="Mês" InputLabelProps={{ shrink: true }} value={month} onChange={(e) => setMonth(e.target.value)} className={classes.field} />
-        </div>
+          {ov.polos.length > 0 && (
+            <TextField select variant="outlined" size="small" label="Polo" value={poloId} onChange={(e) => { const v = e.target.value; setPoloId(v); }} className={classes.field} style={{ minWidth: 200 }} data-testid="polo-select">
+              {ov.polos.map((p) => <MenuItem key={p.id} value={String(p.id)}>{p.name}</MenuItem>)}
+            </TextField>
+          )}
+        </div>}
       </MainHeader>
-      <div className={classes.body}>
-        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : (
+      <div className={classes.body} style={uiV2 ? { alignContent: "start" } : undefined}>
+        {uiV2 && ov.polos.length > 0 && (
+          <BoardTop month={month} onMonth={setMonth} polos={ov.polos} poloId={poloId} onPolo={(v) => { setPoloId(v); setQ(""); setStateFilter("todos"); setOnlyPending(false); setTab("relacao"); }}
+            q={q} onQ={setQ} filter={stateFilter} onFilter={(f) => { setStateFilter(f); setTab("relacao"); }} counts={countsOf(rows)} showSituation={paymentReady && !!(view && view.cycle)} showFilters={tab === "relacao"}
+            extra={tab === "relacao" ? <BoardActions admin={!!me.admin} showSend={poloId !== "all"} firstStep={steps[0].tab} onOpen={setTab} /> : null} />
+        )}
+        {uiV2 && ov.polos.length > 0 && tab !== "relacao" && (
+          <BoardSubHeader tab={tab} steps={steps} admin={!!me.admin} backText={poloId === "all" ? "Voltar aos polos" : "Voltar aos alunos"} onBack={() => setTab("relacao")} onStep={setTab} />
+        )}
+        {!ov.polos.length ? <EmptyState title="Nenhum polo para você." text="A coordenação vê só os boletos dos próprios polos." /> : uiV2 && poloId === "all" && !SETTINGS_TABS.includes(tab) ? (
+          <PolosBoard summary={summary} failed={sumFailed} onRetry={loadSummary} noMoney={deskOnly} onPolo={(v) => { setPoloId(v); setTab("relacao"); }} />
+        ) : (
           <>
-            {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <BrandLoader size={24} /> : <PoloCards polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
-            <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
+            {uiV2 && tab === "relacao" && (
+              <PoloReason polo={selectedSummary} onCode={isStrictAdmin(user) ? () => history.push("/configuracoes?secao=boletos") : null} onMonth={me.admin ? () => setTab("config") : null} />
+            )}
+            {uiV2 ? (
+              tab === "relacao" && !viewFailed && !(view && !view.cycle) && (
+                <PoloSummary totals={view ? stripTotals : null} paymentReady={paymentReady} noMoney={deskOnly} pending={view && view.pending ? view.pending.length : 0}
+                  pendingStudents={Object.keys(reasons).length} onlyPending={onlyPending} showPending={!!(view && view.cycle)} onPending={() => setOnlyPending((v) => !v)} />
+              )
+            ) : (
+              <>
+                {!viewFailed && !(view && !view.cycle) && <PaymentStrip title={poloName} totals={stripTotals} allPolos={allPolosLine} paymentReady={paymentReady} noMoney={deskOnly} />}
+                {sumFailed ? <ErrorState title="Não foi possível carregar o resumo dos polos." onRetry={loadSummary} compact /> : !summary ? <Skeleton height={120} style={{ borderRadius: 14 }} /> : <PoloCards noMoney={deskOnly} polos={summary.polos} poloId={poloId} onPick={setPoloId} />}
+              </>
+            )}
+            {!uiV2 && <Paper variant="outlined" className={classes.card} style={{ padding: 0 }}>
               <Tabs value={tab} onChange={(e, v) => setTab(v)} variant="scrollable" scrollButtons="auto" indicatorColor="primary" textColor="primary">
-                <Tab value="resumo" label="Resumo" />
+                <Tab value="relacao" label={`Alunos${view && view.cycle ? ` (${view.students.length})` : ""}`} />
                 {me.admin && <Tab value="importar" label="Importar" />}
-                <Tab value="conferir" label={`Conferir PDFs${view && view.cycle ? ` (${loose.length})` : ""}`} />
-                <Tab value="alunos" label={`Alunos${view && view.cycle ? ` (${view.students.length})` : ""}`} />
+                {!deskOnly && <Tab value="conferir" label={`Conferir PDFs${view && view.cycle ? ` (${loose.length})` : ""}`} />}
                 <Tab value="lotes" label="Lotes" />
                 <Tab value="pendencias" label={`Pendências${view && view.pending ? ` (${view.pending.length})` : ""}`} />
                 {me.admin && <Tab value="config" label="Polos e números" />}
+                <Tab value="janelas" label="Janelas do SIAA" />
               </Tabs>
-            </Paper>
+            </Paper>}
+
+            {tab === "janelas" && <CollectWindows clean={uiV2} admin={!!me.admin} polos={ov.polos} focusId={Number(new URLSearchParams(search).get("janela")) || null} />}
 
             {tab === "config" && me.admin && (
               <>
-                <MonthPolos month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />
-                <Senders />
+                <MonthPolos clean={uiV2} month={month} onSaved={() => { setMarks((v) => v + 1); refresh(); }} />
+                <Senders clean={uiV2} />
               </>
             )}
 
             {tab === "importar" && me.admin && (
               <>
-                <RelacaoSiaaImport month={month} canEdit reloadKey={marks} onDone={refresh} />
+                <RelacaoSiaaImport clean={uiV2} month={month} canEdit reloadKey={marks} onDone={refresh} />
                 <Paper variant="outlined" className={classes.card}>
                   <div className={classes.h}>Importar</div>
-                  <div className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</div>
+                  <AreaHint clean={uiV2} area="Importar" line="O arquivo e o CPF não vão ao servidor." className={classes.hint}>1. A relação de alunos do polo no SIAA (WACDREL19), lida aqui no navegador: só os dados vão ao servidor, nunca o arquivo nem o CPF. 2. Os PDFs dos boletos (vários PDFs ou um .zip). O sistema lê o RGM, o valor e o vencimento de cada um e confere.</AreaHint>
                   <div className={classes.row}>
                     <Button variant="outlined" disabled={busy || !readRelation} onClick={() => relationRef.current && relationRef.current.click()}>Relação do SIAA</Button>
                     <Button variant="outlined" disabled={busy} onClick={() => pdfRef.current && pdfRef.current.click()}>PDFs dos boletos</Button>
@@ -438,7 +542,7 @@ const Billets = () => {
                   view && view.batches && view.batches.length > 0 ? view.batches.map((x) => (
                     <div key={x.id} className={classes.row}>
                       <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
-                      <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                      <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s){deskOnly ? "" : ` · ${brl(x.totalCents)}`}</span>
                       {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
                     </div>
                   )) : <EmptyState title="Nenhum lote neste polo e mês." text={me.admin ? "Importe a relação e os PDFs e monte o lote." : ""} />
@@ -453,27 +557,35 @@ const Billets = () => {
               </Paper>
             )}
 
-            {tab !== "config" && tab !== "lotes" && !(tab === "importar") && (viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <BrandLoader size={28} /> : !view.cycle ? (
-              <EmptyState title="Nada importado para este mês." text={me.admin ? "Comece pela situação do SIAA e depois os PDFs." : "O administrador ainda não importou os boletos deste polo."} />
+            {tab === "relacao" && (viewFailed || !view || view.cycle ? (
+              uiV2 ? (
+                <>
+                {onlyPending && view && view.cycle && !Object.keys(reasons).length ? <EmptyState title="Nenhuma pendência." text="" /> :
+                <StudentList key={poloId} reasons={onlyPending ? reasons : null} rows={rows} filtered={shownRows(rows, { q, filter: paymentReady ? stateFilter : "todos" }).filter((r) => !onlyPending || reasons[r.id])} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
+                  onExport={exportCsv} onClear={() => { setQ(""); setStateFilter("todos"); setOnlyPending(false); }} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} onTab={(t) => { if (t === "pendencias") setOnlyPending(true); else setTab(t); }} />}
+                {onlyPending && view && view.cycle && <WithoutPdf month={month} poloId={poloId} admin={!!me.admin} refreshKey={view.counts ? view.counts.ok + view.counts.conferir : 0} />}
+                </>
+              ) : <StudentsPanel rows={rows} loading={!view && !viewFailed} failed={viewFailed} onRetry={loadCycle} me={me} busy={busy} importedAt={view && view.cycle ? view.cycle.statusImportedAt : null}
+                onExport={exportCsv} noPdf={deskOnly} noMoney={deskOnly} actions={studentActions} paymentReady={paymentReady} />
+            ) : (
+              nothingImported
+            ))}
+
+            {(tab === "conferir" || tab === "pendencias") && (viewFailed ? <ErrorState title="Não foi possível carregar o mês." onRetry={loadCycle} /> : !view ? <BrandLoader size={28} /> : !view.cycle ? (
+              nothingImported
             ) : (
               <>
-                {tab === "resumo" && (
-                  <>
-                    <div className={classes.stats}>
-                      <Stat classes={classes} label="Alunos ativos" value={`${c.active} de ${c.students}`} />
-                      <Stat classes={classes} label="Boletos conferidos" value={c.ok} />
-                      <Stat classes={classes} label="Para conferir" value={c.conferir} />
-                      <Stat classes={classes} label="Bloqueados" value={c.bloqueado} />
-                      <Stat classes={classes} label="Ativos sem boleto" value={c.semBoleto} />
-                      <Stat classes={classes} label="Sem contato" value={c.semContato} />
-                      <Stat classes={classes} label="Sem situação no mês" value={c.semSituacao} />
-                      <Stat classes={classes} label="Total conferido" value={brl(c.totalCents)} />
-                    </div>
-                    <div className={classes.row}>
-                      <span className={classes.hint}>Relação do SIAA importada em {when(view.cycle.statusImportedAt)}.</span>
-                      {view.students.length > 0 && <Button size="small" onClick={exportCsv}>Exportar CSV</Button>}
-                    </div>
-                  </>
+                {tab === "conferir" && (
+                  <div className={classes.stats}>
+                    <Stat classes={classes} label="Alunos ativos" value={`${c.active} de ${c.students}`} />
+                    <Stat classes={classes} label="Boletos conferidos" value={c.ok} />
+                    <Stat classes={classes} label="Para conferir" value={c.conferir} />
+                    <Stat classes={classes} label="Bloqueados" value={c.bloqueado} />
+                    <Stat classes={classes} label="Ativos sem boleto" value={c.semBoleto} />
+                    <Stat classes={classes} label="Sem contato" value={c.semContato} />
+                    <Stat classes={classes} label="Sem situação no mês" value={c.semSituacao} />
+                    <Stat classes={classes} label="Total conferido" value={brl(c.totalCents)} />
+                  </div>
                 )}
 
                 {tab === "conferir" && (loose.length === 0 ? <EmptyState title="Nenhum PDF para conferir." text="" /> : (
@@ -502,45 +614,7 @@ const Billets = () => {
                   </Paper>
                 ))}
 
-                {tab === "alunos" && (
-                  <Paper variant="outlined" className={classes.card}>
-                    <div className={classes.h}>Alunos do polo ({view.students.length})</div>
-                    {view.students.length === 0 ? <div className={classes.hint}>Nenhum aluno cadastrado neste polo.</div> : (
-                      <div className={classes.tableWrap}>
-                        <table className={classes.table}>
-                          <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>Situação (SIAA)</th><th className={classes.cell}>Ativo</th><th className={classes.cell}>Contato</th><th className={classes.cell}>Opt-in</th><th className={classes.cell}>Boleto</th><th className={classes.cell} /></tr></thead>
-                          <tbody>{view.students.map((st) => {
-                            const bl = billetOf(st.id);
-                            const ch = chargeOf(st.id);
-                            return (
-                              <tr key={st.id}>
-                                <td className={classes.cell}>{st.name}<div className={classes.hint}>RGM {st.rgm || "-"}</div></td>
-                                <td className={classes.cell}>{st.siaaStatus || <span className={classes.hint}>sem situação no mês</span>}</td>
-                                <td className={classes.cell}>{st.active === null ? "-" : st.active ? "Sim" : "Não"}{st.adjusted && <div className={classes.hint} title={st.adjustNote || ""}>ajustado à mão</div>}</td>
-                                <td className={classes.cell}>{[st.hasWhatsapp ? "WhatsApp" : null, st.hasEmail ? "E-mail" : null].filter(Boolean).join(", ") || "Sem contato"}{st.optOut && <div className={classes.hint}>pediu para não receber</div>}{st.hasWhatsapp && !st.talkedBefore && <div className={classes.hint}>nunca conversou</div>}</td>
-                                <td className={classes.cell}>{st.optIn ? (st.optInSource === "admin" ? "Sim (registrado à mão)" : "Sim (matrícula)") : "Não"}</td>
-                                <td className={classes.cell}>
-                                  {bl && bl.check === "sem_boleto" ? <span className={classes.hint}>Sem boleto: {NO_BILLET[bl.noBilletReason] || "outro"}</span> : bl ? <>{CHECK[bl.check] || bl.check} · {bl.amountCents ? brl(bl.amountCents) : "-"} · {brDate(bl.dueDate)}</> : <span className={classes.hint}>sem boleto</span>}
-                                  {ch && <div className={classes.hint}>Em aberto: {brl(ch.amountCents)} · {brDate(ch.dueDate)}{ch.hasPdf ? "" : " · sem PDF"}</div>}
-                                </td>
-                                <td className={classes.cell} style={{ whiteSpace: "nowrap" }}>
-                                  {bl && bl.hasPdf && <Button size="small" onClick={() => openPdf(bl.id)}>PDF</Button>}
-                                  {me.admin && st.active !== null && <Button size="small" disabled={busy} onClick={() => adjust(st)}>Ajustar</Button>}
-                                  {me.admin && <Button size="small" disabled={busy} onClick={() => optIn(st)}>{st.optIn ? "Retirar opt-in" : "Opt-in"}</Button>}
-                                  {me.admin && st.active && (!bl || bl.check === "sem_boleto") && <Button size="small" disabled={busy} onClick={() => { studentTarget.current = st.id; if (studentPdfRef.current) studentPdfRef.current.click(); }}>Anexar PDF</Button>}
-                                  {me.admin && st.active && !bl && <Button size="small" disabled={busy} onClick={() => setNoBillet({ id: st.id, name: st.name, reason: "", note: "" })}>Sem boleto</Button>}
-                                  {me.admin && st.active && !ch && <Button size="small" disabled={busy} onClick={() => setFields({ charge: st.id, initial: { amount: "", dueDate: "" } })}>Cobrar</Button>}
-                                  {me.admin && ch && !ch.hasPdf && <Button size="small" disabled={busy} onClick={() => { chargeTarget.current = ch.id; if (chargePdfRef.current) chargePdfRef.current.click(); }}>PDF do em aberto</Button>}
-                                </td>
-                              </tr>
-                            );
-                          })}</tbody>
-                        </table>
-                      </div>
-                    )}
-                  </Paper>
-                )}
-
+                {tab === "pendencias" && <WithoutPdf month={month} poloId={poloId} admin={!!me.admin} refreshKey={view.counts ? view.counts.ok + view.counts.conferir : 0} />}
                 {tab === "pendencias" && (view.pending && view.pending.length > 0 ? (
                   <Paper variant="outlined" className={classes.card}>
                     <div className={classes.h}>Pendências ({view.pending.length})</div>
@@ -573,6 +647,7 @@ const Billets = () => {
           </DialogActions>
         </Dialog>
       )}
+      <PayDialog open={!!payFor} mode={payFor && payFor.mode} name={payFor ? payFor.row.name : ""} busy={busy} onClose={() => setPayFor(null)} onConfirm={confirmPay} />
       {batchId && <BatchDialog id={batchId} me={me} onClose={closeBatch} onChanged={refresh} />}
     </MainContainer>
   );

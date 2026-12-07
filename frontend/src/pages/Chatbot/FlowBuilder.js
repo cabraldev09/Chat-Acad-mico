@@ -19,6 +19,7 @@ import { BLOCKS, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import BrandLoader from "../../components/BrandLoader";
+import useUiV2 from "../../hooks/useUiV2";
 
 const useStyles = makeStyles((theme) => ({
   // fills what is left of the screen under the top bar (the layout makes the page a column, see .page-fill)
@@ -176,6 +177,8 @@ const Builder = () => {
   const [busy, setBusy] = useState(false);
   const [stats, setStats] = useState(null);
   const [showStats, setShowStats] = useState(false);
+  // A1 (ui_v2_automacoes): every block shows its successes, warnings and errors, and message, links and AI get the exit "se der erro"
+  const uiV2 = useUiV2("automacoes");
   const [statsFailed, setStatsFailed] = useState(false);
   const [entryOpen, setEntryOpen] = useState(false);
   const [path, setPath] = useState([]);
@@ -221,7 +224,7 @@ const Builder = () => {
   }, [nodes, edges, dirty, flow, id, graphNow]);
 
   useEffect(() => {
-    if (!showStats) return undefined;
+    if (!showStats && !uiV2) return undefined;
     // "Resultados": loaded when turned on and again every 30 s while on (not while the tab is hidden)
     let alive = true;
     const load = () => {
@@ -231,7 +234,7 @@ const Builder = () => {
     load();
     const timer = setInterval(load, 30000);
     return () => { alive = false; clearInterval(timer); };
-  }, [showStats, id]);
+  }, [showStats, uiV2, id]);
 
   const issueOf = useMemo(() => {
     const m = {};
@@ -240,8 +243,12 @@ const Builder = () => {
   }, [issues]);
   const shownNodes = useMemo(() => nodes.map((n) => ({
     ...n,
-    data: { ...n.data, __issue: issueOf[n.id], __active: path.includes(n.id), __stat: showStats && stats ? (stats.nodes[n.id] || 0) : undefined },
-  })), [nodes, issueOf, path, showStats, stats]);
+    data: {
+      ...n.data, __issue: issueOf[n.id], __active: path.includes(n.id), __stat: showStats && stats ? (stats.nodes[n.id] || 0) : undefined,
+      __outcome: uiV2 && stats && stats.blocks ? (stats.blocks[n.id] || { ok: 0, warn: 0, error: 0, lastError: null }) : undefined,
+      __errorExit: uiV2 || edges.some((e) => e.source === n.id && e.sourceHandle === "error"),
+    },
+  })), [nodes, edges, issueOf, path, showStats, stats, uiV2]);
 
   const change = (fn) => { fn(); setDirty(true); };
   const onNodesChange = useCallback((changes) => {

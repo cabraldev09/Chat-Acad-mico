@@ -9,6 +9,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { i18n } from "../../translate/i18n";
 import { fileBytes, planImport, readRelacao } from "./siaaRelacao";
+import { AreaHint } from "./AreaHint";
 
 // The polos of the month and the import of the SIAA relations (WACDREL19) of all of them at once (ESP-021 2A/2B; owner, 03/12: "deve ler quantos
 // polos tem e selecionar quais irao enviar"). Contract: Shared/tecnologia/contrato_importacao_boletos.md.
@@ -49,7 +50,7 @@ const refusalText = (code) => (code && i18n.exists(`backendErrors.${code}`) ? i1
 
 const linesText = (list) => list.slice(0, 20).map((x) => x.line).join(", ") + (list.length > 20 ? "..." : "");
 
-const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) => {
+const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone, clean = false }) => {
   const classes = useStyles();
   const inputRef = useRef(null);
   const [data, setData] = useState(null);
@@ -121,9 +122,10 @@ const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) =>
   return (
     <Paper variant="outlined" className={classes.card} data-testid="siaa-polos">
       <div className={classes.h}>Relações do SIAA dos polos marcados</div>
-      <div className={classes.hint}>
+      <AreaHint clean={clean} area="Relações do SIAA" line={canEdit ? "Polo não marcado não recebe nada." : ""} className={classes.hint}>
         Semestre do ciclo: {data.term}. {canEdit ? "Só os polos marcados acima são importados: polo não marcado não recebe nenhuma mensagem nem link." : "O administrador marca os polos do envio e importa as relações."}
-      </div>
+        {clean && canEdit ? " Uma planilha por polo (WACDREL19: .xlsx, .xlsm ou .xls), várias de uma vez. Elas são lidas aqui, no navegador: o arquivo e o CPF não vão ao servidor." : ""}
+      </AreaHint>
       {canEdit && (
         <div className={classes.bar}>
           <Button variant="outlined" disabled={busy || reading} onClick={() => inputRef.current && inputRef.current.click()}>Escolher as relações do SIAA</Button>
@@ -134,7 +136,7 @@ const RelacaoSiaaImport = ({ month, canEdit = false, reloadKey = 0, onDone }) =>
           <input ref={inputRef} data-testid="siaa-files" type="file" multiple accept=".xlsx,.xlsm,.xls" hidden onChange={onFiles} />
         </div>
       )}
-      {canEdit && <div className={classes.hint}>Uma planilha por polo (WACDREL19: .xlsx, .xlsm ou .xls), várias de uma vez. Elas são lidas aqui, no navegador: o arquivo e o CPF não vão ao servidor.</div>}
+      {canEdit && !clean && <div className={classes.hint}>Uma planilha por polo (WACDREL19: .xlsx, .xlsm ou .xls), várias de uma vez. Elas são lidas aqui, no navegador: o arquivo e o CPF não vão ao servidor.</div>}
 
       <div className={classes.wrap}>
         <table className={classes.table}>

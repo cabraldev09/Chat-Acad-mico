@@ -200,3 +200,34 @@ origem e a lista de pedidos, com a situação (novo, em contato, concluído) e o
 `GET /site/stats`, `GET /site/demo-requests` e `PUT /site/demo-requests/:id` (todas `isSystemAdmin`). Código:
 `helpers/SiteForm.ts`, `controllers/SiteController.ts`, `frontend/src/pages/Site/track.js` e `sections/Demo.js`. Testes:
 `tests/channels/site-demo.test.ts`, `site-landing.test.js` e o caso "the sales page" do `channels-e2e.js`.
+
+## Métricas de valor (CRM-E, 07/12/2026)
+
+### Tempo e taxa de resposta (`replyMinutes`, `answeredRate`)
+Contam cada vez que o cliente escreveu no período, e não só a primeira mensagem do lead. Cada "vez" é o começo de uma fala do cliente: uma mensagem dele sem outra mensagem dele desde a última da equipe.
+
+As contas são feitas nas conversas da pessoa (`t.userId`):
+- **Tempo de resposta:** a média, em horário comercial, até a primeira mensagem escrita por uma pessoa da equipe. Vale a mensagem pelo sistema ou pelo celular do número QR. A IA, o robô e as automáticas (autor 0) não contam.
+- **Taxa de resposta:** a parte das vezes respondidas em até 24 horas.
+
+Na equipe, o tempo é a média ponderada pelas respostas de cada um, e a taxa é calculada sobre todas as vezes. As duas métricas aparecem no detalhe do consultor e no Meu desempenho. A Visão geral de Estatísticas continua com os seis números (#385).
+
+### Saúde da carteira
+Os leads abertos da pessoa (`Performance.portfolioHealth`), fora a carteira importada, divididos pelos dias desde o último contato:
+- **em dia:** até 3 dias;
+- **esfriando:** de 3 a 14 dias;
+- **parados:** mais de 14 dias.
+
+As conversas esquecidas (`forgottenReply`) aparecem junto. Tudo isso fica em "Meus leads agora", no Meu desempenho.
+
+### Relatório semanal para a gestão (`workers/WeeklyReport.ts`)
+Toda segunda, a partir das 9h no fuso da empresa, cada pessoa da gestão recebe um relatório no sino e por e-mail. Ele cobre os últimos 7 dias dos consultores que ela pode ver, ao lado da semana anterior:
+- leads novos;
+- matrículas;
+- conversão;
+- tempo de resposta;
+- taxa de resposta;
+- taxa de matrícula paga;
+- saúde da carteira.
+
+O relatório traz só os números da equipe, sem dado de lead. Um reinício do servidor não manda o relatório duas vezes (`weekly_report_last`, `dedupeKey`, `idempotencyKey`). Para desligar, use `weekly_report_enabled = "false"`.

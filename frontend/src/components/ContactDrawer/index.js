@@ -17,6 +17,7 @@ import LeadCard from "../LeadCard";
 import ContactDrawerSkeleton from "../ContactDrawerSkeleton";
 import MarkdownWrapper from "../MarkdownWrapper";
 import SharedMedia from "../SharedMedia";
+import BilletDeskPanel from "../BilletDeskPanel";
 import GroupInfo from "../GroupInfo";
 import Switch from "@material-ui/core/Switch";
 import TextField from "@material-ui/core/TextField";
@@ -29,7 +30,7 @@ import toastError from "../../errors/toastError";
 import { wa } from "../chat/chatTheme";
 import { colorOf, initialsOf } from "../../utils/avatar";
 
-// "+55 69 99228-3812", as the WhatsApp shows a Brazilian number
+// "+55 69 98100-3497", as the WhatsApp shows a Brazilian number
 export const prettyNumber = (raw) => {
 	const n = String(raw || "").replace(/\D/g, "");
 	if (/^55\d{10,11}$/.test(n)) {
@@ -94,7 +95,7 @@ const useStyles = makeStyles(theme => {
 	};
 });
 
-const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading, attendantId }) => {
+const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading, attendantId, ticketId }) => {
 	const contact = contactProp || {};
 	const classes = useStyles();
 
@@ -266,6 +267,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 					<div style={{ marginBottom: 8 }}>
 						<LeadCard contactId={contact.id} attendantId={attendantId} />
 					</div>
+					{!contact.isGroup && ticketId ? <BilletDeskPanel ticketId={ticketId} className={classes.card} labelClassName={classes.label} /> : null}
 					<SharedMedia />
 					<ContactModal open={modalOpen} onClose={() => setModalOpen(false)} contactId={contact.id} />
 					{contact?.extraInfo?.length > 0 && (

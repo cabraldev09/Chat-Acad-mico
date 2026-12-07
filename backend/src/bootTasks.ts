@@ -48,8 +48,11 @@ export const LEADER_TASKS = [
   "startStageAutomations",
   // ESP-021 2C: the spaced queue of the slips on the QR numbers of the tutors
   "startBilletQrQueue",
+  // ESP-024 part E: the alert of the second factor for the windows of collection in the SIAA
+  "startBilletCollectAlerts",
   // the daily routine of the team (Configurações > Rotina e tarefas padrão)
-  "startDailyRoutine"
+  "startDailyRoutine",
+  "startWeeklyReport"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

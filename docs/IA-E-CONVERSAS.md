@@ -7,12 +7,12 @@ no alto) leva às seções, e cada opção aparece num cartão com a explicaçã
 
 | Seção | O que tem | Onde fica salvo |
 |---|---|---|
-| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, cor do avatar | colunas e `persona.description`, `persona.avatarColor` |
+| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, **como trabalha** (responde as pessoas ou só acompanha), cor do avatar | colunas e `persona.description`, `persona.mode`, `persona.avatarColor` |
 | Configurações | fila e conexões, espera antes de responder, mensagens consideradas, limite de respostas e de tokens, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos | `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics` |
 | Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, mensagem ao passar para a equipe, dividir mensagens, assinar, FAQ sem IA e a **cadência de retomadas** | `persona.register`, `persona.followUp` |
 | O que descobrir | os campos que qualificam o lead | `slots` |
 | Modelo | provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios**, chave própria | `persona.temperature`, `persona.understandAudio` |
-| Ferramentas | consultas internas que podem ser desligadas (buscar cursos, listar polos), estimar bolsa, **colocar etiqueta** (só nas etiquetas escolhidas) e os fluxos que o agente pode iniciar | `persona.tools`, `persona.toolTags`, `functions` |
+| Ferramentas e permissões | cada ação com a sua chave, em três grupos: consultar (buscar cursos, listar polos, estimar bolsa), agir no CRM (salvar os dados, **colocar etiqueta** só nas etiquetas escolhidas, **marcar ligação ou visita**) e conversa (passar para a equipe, **encerrar o atendimento sozinho**, fluxos que pode iniciar). No alto, a lista do que o agente pode fazer | `persona.tools`, `persona.toolTags`, `functions` |
 | Conhecimento, Uso | a base de conhecimento e o consumo do agente salvo | — |
 | Instruções | o texto do agente (até **15.000 caracteres**, `ERR_AI_INSTRUCTIONS_TOO_LONG`) com atalhos Persona, Objetivo, Tom, Restrições e Exemplos, e as regras e proibições | `systemPrompt`, `persona.rules`, `persona.forbidden` |
 
@@ -20,6 +20,25 @@ As opções novas são lidas só por `backend/src/services/AiServices/AgentOptio
 A temperatura só vai ao provedor quando foi escolhida; se o modelo a recusa (modelos de raciocínio), a chamada é refeita sem ela.
 Etiquetas: o modelo escolhe pelo nome entre as que o administrador marcou (no máximo 20). O servidor confere que existem e, no teste, não coloca nada.
 Emojis com leads continuam proibidos e a tela não oferece essa opção.
+
+### Só acompanha, marcar horário e encerrar sozinho
+* **Só acompanha** (`persona.mode = "acompanha"`, em O agente): o agente nunca envia nada ao lead. Depois que a pessoa para de escrever
+  (20 s), ele lê a conversa, também a que alguém da equipe está atendendo, e deixa uma **nota interna** (a mesma das notas da conversa,
+  `TicketNotes`, sem autor, assinada "Agente de IA") com a resposta que daria, os dados que percebeu e se uma pessoa deve assumir
+  (`AiServices/Observe.ts`). Uma nota por mensagem nova; nenhuma quando outro agente já responde a conversa. A leitura roda como teste
+  (nenhuma ferramenta grava, nenhum fluxo começa) e conta como sugestão do copiloto, dentro do limite diário do agente.
+  Nesse modo o agente fica fora de toda escolha de quem responde: conexão, fila, roteiro em blocos, campanha (`ERR_CAMPAIGN_AI_AGENT`) e retomadas.
+* **Marcar ligação ou visita** (`agendar_horario`, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
+  O servidor lê a hora no fuso da empresa, aceita só horários dentro do horário de atendimento (Configurações → Horário e atendimento;
+  sem ele ligado, vale a semana padrão: segunda a quinta das 8 h às 18 h, sexta até 17 h), de 30 minutos a 30 dias à frente
+  (`AiServices/Booking.ts`). Cria a tarefa "Ligação (ou Visita ao polo) marcada pelo agente de IA" com data, para o consultor dono
+  do lead (`LeadTasks.kind = callback`), e só então devolve `agendado=true`: o agente só confirma o que ficou gravado. Um novo horário
+  substitui o anterior marcado pelo agente (a tarefa antiga fecha como `remarcado`); sem lead no CRM, nada é marcado nem confirmado.
+* **Encerrar o atendimento sozinho** (`encerrar_atendimento`, desligada por padrão): antes, o agente só passava para a equipe quando a pessoa
+  pedia, quando não sabia a resposta ou ao terminar de qualificar. Agora, com a chave ligada, ele mesmo escolhe:
+  - *resolvido*: manda uma despedida curta, sem pergunta, e a conversa é encerrada como no bloco "Encerrar" dos fluxos, com o motivo no
+    histórico da conversa e no lead (`Handoff.endByAgent`). Se alguém da equipe assumiu nesse meio-tempo, a conversa fica aberta;
+  - *equipe*: a passagem de sempre (`handoffToHuman`, motivo `pedido`), com a mensagem de transferência.
 
 ### Como o gasto fica baixo
 | O que o sistema faz | Efeito |
@@ -228,14 +247,49 @@ da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
 * **Comentário em post:** filtros de conta, post (escolhido entre os últimos 24, ou todos) e palavras (uma por linha ou vírgula;
   maiúsculas e acentos não importam; a palavra precisa aparecer inteira). Quando vários gatilhos servem, vale o mais específico
   (post escolhido, depois palavras, depois o mais antigo).
+  - **Como a palavra aparece** (`matchMode`): palavra inteira em qualquer parte (padrão, como antes), contém (também dentro de outra
+    palavra), começa com (o começo do comentário) ou frase exata (o comentário inteiro; pontuação e espaços repetidos não contam).
+  - **Exigir seguir o perfil** (`requireFollow`, **desligado por padrão**): a Meta só informa se a pessoa segue
+    (`is_user_follow_business` do perfil do usuário na API de mensagens) depois que ela escreve, então a conferência acontece quando a
+    pessoa responde a mensagem privada. Se não segue, o sistema pede **uma vez** com os botões "Abrir o perfil" e "Já sigo" (postback;
+    o toque chega como a mensagem "Já sigo") e guarda quando pediu (`InstagramCommentActions.followAskedAt`, migração
+    `20270304000002`). Tocou "Já sigo": confere de novo; segue, entrega os botões e o fluxo; ainda não segue, avisa que não encontrou.
+    Se a pessoa escreve outra coisa depois do pedido, a conversa segue com o agente ou a equipe. Se a Meta não responder a consulta,
+    a entrega acontece mesmo assim (o lead não fica preso).
   - **Resposta pública:** uma das variações (uma por linha) é sorteada e publicada como resposta ao comentário.
   - **Mensagem privada:** a resposta privada que o Instagram permite uma vez por comentário, em até 7 dias.
   - **Fluxo (opcional):** começa quando a pessoa responde a mensagem privada (uma vez, em até 7 dias). Sem fluxo, a resposta segue
     para o agente ou a equipe como qualquer mensagem.
+  - **Botões de link (opcional):** até 3 botões que abrem uma página. **Decisão:** a doc da Meta de respostas privadas só mostra
+    texto (`message.text`), então a resposta privada sai como texto e os botões vão na mensagem seguinte, uma vez, assim que a pessoa
+    responde (antes do fluxo, se houver). Sem a mensagem privada os botões não são aceitos (`ERR_TRIGGER_IG_LINKS_NEED_DM`).
   - Cada comentário vira uma linha em `InstagramCommentActions` (chave única `commentId`): um webhook repetido é atendido uma vez.
     Os comentários da própria conta são ignorados. O botão **Execuções** do gatilho mostra quem comentou e como foi cada passo.
 * **Menção em story:** o story aparece na conversa como "Mencionou você em um story" e o fluxo do gatilho responde no direct. Com
   esse gatilho ativo, o agente e os outros fluxos não respondem a menção.
+* **Botões de link** (`helpers/LinkButtons.ts`): no Instagram e no Messenger saem como o modelo genérico da Meta (um cartão com até
+  3 botões `web_url`, nome do botão até 20 letras; texto de até 80 letras vira o título do cartão, texto maior vai antes numa
+  mensagem própria). No WhatsApp e nos outros canais os links vão escritos embaixo do texto ("Nome: endereço"), e é isso que a
+  conversa guarda em todos os canais. Três lugares usam: o bloco de fluxo **Mensagem com botões de link** (variáveis no texto e no
+  endereço; um endereço que ficar inválido é deixado de fora), o gatilho de comentário e o item **Botões de link** do "+" da conversa
+  (`POST /messages/:ticketId/links`, mesma permissão de enviar mensagem). Nenhuma permissão nova da Meta.
+* **Moderação dos comentários** (Conexões, botão **Moderação** da conexão Instagram; só a gestão, `GET/PUT
+  /channels/:whatsappId/instagram/moderation`): **desligada por padrão**, uma regra por conexão. Ligada, oculta no post
+  (`POST /{comment-id}?hide=true`) o comentário com telefone, CPF (com dígito conferido), e-mail ou palavra da lista (palavra inteira,
+  sem diferença de acento). Quem comentou ainda vê o próprio comentário. A gestão que alcança a conexão recebe um aviso no sino com o
+  motivo ("um telefone", "um CPF"...), **sem copiar o comentário nem o dado**; se a Meta recusar, o aviso pede para conferir a
+  permissão. Todo comentário que o webhook traz fica em `InstagramComments` (chave única `commentId`): um webhook repetido não é
+  ocultado nem avisado de novo, e o gatilho de comentário continua respondendo normalmente. `services/ChannelServices/InstagramModeration.ts`.
+* **Comentários** (menu lateral, `/instagram/comentarios`; `services/ChannelServices/InstagramCommentInbox.ts`): os últimos comentários
+  que o webhook trouxe (`InstagramComments`), com o post, o que já foi feito (oculto, respondido no post, mensagem privada enviada) e
+  dois botões: **Responder no post** (`POST /{comment-id}/replies`, quantas vezes quiser) e **Mensagem privada** (a resposta privada
+  da Meta: **uma por comentário, em até 7 dias**). A trava é `InstagramComments.privateReplyAt` (migração `20270304000003`), tomada
+  antes de chamar a Meta e devolvida se a Meta recusar; um gatilho que já mandou a mensagem privada também conta. A conversa aparece
+  em Conversas quando a pessoa responde. Comentários anteriores a esta versão não aparecem (a lista vem do webhook).
+  - **Quem usa:** a gestão que alcança a conexão (a coordenação só as conexões dos seus polos, como em Conexões) e a equipe que
+    atende a conta: consultor numa conexão de atendimento (ou sem equipe), tutor numa de tutoria; nunca a conexão de outra pessoa;
+    relacionamento não usa (`canUseInstagramConnection` em `middleware/canManageWhatsapp.ts`). Ocultar ou mostrar de novo um
+    comentário é só da gestão (`POST .../visibility`).
 * **Saúde da conexão** (Conexões, botão Saúde): conta, validade do acesso, permissão de comentários, aviso de comentários no webhook
   e última atividade, com o que fazer em cada item.
 * Precisa da permissão `instagram_business_manage_comments` e do campo `comments` no webhook (pedidos no login do Instagram).
@@ -295,7 +349,7 @@ As regras da operação ficam no grupo de cada assunto em Configurações:
 
 ### Autorizações de envio
 
-Inbox, IA, campanhas, agendamentos e cobranças passam pela mesma validação. Um contato que pediu para parar não recebe novos envios, exceto a confirmação de saída. Mensagens automáticas respeitam o horário da conexão; a confirmação de saída e o aviso de fora do horário são exceções de serviço. A janela de Meta é verificada por contato e conexão. Fora da janela, o WhatsApp Cloud exige um template aprovado; templates ficam bloqueados até autorização administrativa. Instagram e Messenger não recebem essa exceção de WhatsApp.
+Inbox, IA, campanhas, agendamentos e cobranças passam pela mesma validação. Um contato que pediu para parar não recebe novos envios, exceto a confirmação de saída. Mensagens automáticas respeitam o horário da conexão; a confirmação de saída e o aviso de fora do horário são exceções de serviço. A janela de Meta é verificada por contato e conexão. Fora da janela, o WhatsApp Cloud exige um template aprovado; templates ficam bloqueados até autorização administrativa. Instagram e Messenger não recebem essa exceção de WhatsApp. Exceção própria deles, **desligada por padrão**: com `outbound_meta_human_agent` ligado (Configurações, Modelos; só a administração), uma mensagem **digitada por uma pessoa da equipe** (`byHuman`: não automática e com autor) depois das 24 horas e até 7 dias da última mensagem da pessoa sai com `messaging_type: MESSAGE_TAG` e `tag: HUMAN_AGENT` (`helpers/HumanAgentTag.ts`). IA, fluxos, campanhas, cadências e lembretes nunca usam a etiqueta. Só ligue depois que a Meta aprovar o recurso "Human Agent" do app; sem a aprovação, a Meta recusa o envio.
 
 Cada tentativa autorizada tem um registro persistido. Campanhas e agendamentos usam identificadores estáveis. Mensagens que ficaram em envio durante uma interrupção passam para conferência; não voltam automaticamente à fila. Em **Conferir entregas**, o gestor verifica a conversa e registra entrega ou falha. Para reenviar, cria um novo envio deliberadamente. A revisão não apaga a reserva de custo de uma tentativa ambígua, pois não comprova a cobrança do provedor.
 

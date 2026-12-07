@@ -13,6 +13,8 @@ interface SerializedUser {
   role: string;
   coordArea: string | null;
   phone: string | null;
+  // ESP-024 6a: the "secretaria" permission of the slips (only the administrator changes it)
+  billetDesk: boolean;
   queues: Queue[];
   whatsapp: Whatsapp;
 }
@@ -28,6 +30,7 @@ export const SerializeUser = (user: User): SerializedUser => {
     role: roleOf(user),
     coordArea: user.coordArea || null,
     phone: user.phone || null,
+    billetDesk: !!user.billetDesk,
     queues: user.queues,
     whatsapp: user.whatsapp
   };

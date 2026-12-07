@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link as RouterLink, useHistory } from "react-router-dom";
+import { Link as RouterLink, useHistory, useLocation } from "react-router-dom";
 import { Button, MenuItem, Paper, Step, StepButton, Stepper, TextField, makeStyles, useMediaQuery } from "@material-ui/core";
 import { toast } from "react-toastify";
 
@@ -80,26 +80,41 @@ const Institutions = ({ status, reload }) => {
 };
 
 // ------------------------------------------------------------------ step 2: polos
-const Polos = ({ polos, reload }) => {
+// each polo with its name, city/UF and the code of the SIAA (optional, only digits, one per polo). With no polo yet, the person may leave it
+// for later: "Comece aqui" keeps asking
+const Polos = ({ polos, siaa, reload, onLater }) => {
   const c = useStyles();
-  const [f, setF] = useState({ name: "", city: "", state: "" });
+  const [f, setF] = useState({ name: "", city: "", state: "", siaaCode: "" });
   const add = async () => {
-    try { await api.post("/polos", { name: f.name.trim(), city: f.city.trim() || null, state: f.state.trim() || null }); setF({ name: "", city: "", state: "" }); await reload(); toast.success("Polo cadastrado."); } catch (err) { toastError(err); }
+    try { await api.post("/polos", { name: f.name.trim(), city: f.city.trim() || null, state: f.state.trim() || null, ...(f.siaaCode ? { siaaCode: f.siaaCode } : {}) }); setF({ name: "", city: "", state: "", siaaCode: "" }); await reload(); toast.success("Polo cadastrado."); } catch (err) { toastError(err); }
   };
+  const codes = (siaa && siaa.codes) || {};
+  const pending = (p) => !!(siaa && siaa.on && p.active !== false && !codes[p.id]);
   return (
-    <SetCard title="Polos" sub="Cada polo recebe os leads da sua região e tem a sua meta. Cadastre pelo menos um.">
+    <SetCard title="Polos" sub="Cada polo recebe os leads da sua região e tem a sua meta, com os dados separados dos outros polos. Cadastre pelo menos um.">
       {polos.length > 0 && (
         <ul className={c.list}>
-          {polos.map((p) => <li key={p.id} className={c.item}><span>{p.name}</span><span className={c.muted}>{[p.city, p.state].filter(Boolean).join(" - ")}</span></li>)}
+          {polos.map((p) => (
+            <li key={p.id} className={c.item}>
+              <span>{p.name}</span>
+              <span className={c.muted}>
+                {[[p.city, p.state].filter(Boolean).join(" - "), codes[p.id] ? `SIAA ${codes[p.id]}` : ""].filter(Boolean).join(" · ")}
+                {pending(p) ? <span style={{ color: "var(--ink-warn)", fontWeight: 600 }}> · falta o código SIAA</span> : null}
+              </span>
+            </li>
+          ))}
         </ul>
       )}
+      {polos.some(pending) && <div className={c.muted}>Informe os que faltam em <RouterLink to="/configuracoes?secao=boletos">Configurações › Boletos dos alunos</RouterLink>.</div>}
       <Fields>
         <TextField id="polo-nome" size="small" variant="outlined" label="Nome do polo" value={f.name} onChange={(e) => { const v = e.target.value; setF((x) => ({ ...x, name: v })); }} inputProps={{ maxLength: 80 }} />
         <TextField id="polo-cidade" size="small" variant="outlined" label="Cidade" value={f.city} onChange={(e) => { const v = e.target.value; setF((x) => ({ ...x, city: v })); }} inputProps={{ maxLength: 80 }} />
         <TextField id="polo-uf" size="small" variant="outlined" label="UF" value={f.state} onChange={(e) => { const v = e.target.value.toUpperCase(); setF((x) => ({ ...x, state: v })); }} inputProps={{ maxLength: 2 }} placeholder="SP" />
+        <TextField id="polo-siaa" size="small" variant="outlined" label="Código no SIAA (opcional)" value={f.siaaCode} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 10); setF((x) => ({ ...x, siaaCode: v })); }} inputProps={{ maxLength: 10, inputMode: "numeric" }} />
       </Fields>
       <div className={c.row}>
         <Button variant="contained" color="primary" onClick={add} disabled={f.name.trim().length < 2}>Cadastrar polo</Button>
+        {onLater && <Button onClick={onLater}>Fazer depois</Button>}
         <Button component={RouterLink} to="/crm/metas-polos">Definir as metas dos polos</Button>
       </div>
     </SetCard>
@@ -250,6 +265,7 @@ const Ai = ({ status, reload }) => {
 const Setup = () => {
   const c = useStyles();
   const history = useHistory();
+  const asked = new URLSearchParams(useLocation().search).get("passo");
   const { reload: reloadCompany } = useCompany();
   const phone = useMediaQuery("(max-width:600px)");
   const [status, setStatus] = useState(null);
@@ -266,7 +282,11 @@ const Setup = () => {
       return data;
     } catch (err) { toastError(err); setFailed(true); return null; }
   }, []);
-  useEffect(() => { reload().then((d) => { if (d) setActive(Math.max(0, STEPS.findIndex((s) => !d.steps[s.key]))); }); }, [reload]);
+  // the step of the address (the first access of the administrator asks for Polos), else the first one still missing
+  useEffect(() => { reload().then((d) => { if (d) setActive(STEPS.some((s) => s.key === asked) ? STEPS.findIndex((s) => s.key === asked) : Math.max(0, STEPS.findIndex((s) => !d.steps[s.key]))); }); }, [reload, asked]);
+  const later = async () => {
+    try { await api.put("/me/preferences", { polosSetupLater: true }); history.push("/tickets"); } catch (err) { toastError(err); }
+  };
 
   if (failed && !status) return <div className={c.page}><SetCard title="Assistente de implantação" sub="Não foi possível carregar."><Button variant="outlined" onClick={reload}>Tentar de novo</Button></SetCard></div>;
   if (!status) return <div className={c.page}><SetCard title="Assistente de implantação" sub="Carregando..." /></div>;
@@ -289,7 +309,7 @@ const Setup = () => {
       </Paper>
 
       {step === "company" && (<><CompanyForm compact onSaved={async () => { await reloadCompany(); await reload(); }} /><Institutions status={status} reload={reload} /></>)}
-      {step === "polos" && <Polos polos={polos} reload={reload} />}
+      {step === "polos" && <Polos polos={polos} siaa={status.siaa} reload={reload} onLater={status.steps.polos ? null : later} />}
       {step === "team" && <Team polos={polos} status={status} reload={reload} />}
       {step === "whatsapp" && <Whatsapp status={status} />}
       {step === "ai" && <Ai status={status} reload={reload} />}

@@ -48,6 +48,12 @@ export const loadLead = (id: number | string) => Lead.findByPk(id, { include: le
 export const emitLead = (action: string, lead: Lead) =>
   getIO().emit("lead", { action, lead });
 
+// a "common" note of the lead: written by a person on the screen ({ author: "person" }) or by an integration ({ via: "api" })
+export const isCommonNote = (meta: unknown): boolean => {
+  const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, unknown>;
+  return m.author === "person" || m.via === "api";
+};
+
 export const addActivity = async (
   leadId: number,
   userId: number | null | undefined,
@@ -64,8 +70,10 @@ export const addActivity = async (
   });
   // a person's work on a lead (or an enrollment) changes their numbers on every open screen
   touchAnalytics(userId);
-  // an annotation on the lead goes to the integrations that listen to it (never the internal notes of a conversation)
-  if (type === "note") await dispatchWebhook("note.created", { id: activity.id, leadId, text: body, userId: userId || null, createdAt: activity.createdAt }).catch(err => logger.warn(`Webhook note.created: ${err.message}`));
+  // an annotation written by a person (screen) or by the API goes to the integrations that listen to it. The notes the system writes
+  // (the summary of a handoff between teams, the AI's summary with name and phone, the tutoring's protocols, the internal notes of a
+  // conversation, the AI agent's note) never leave the CRM (X-1)
+  if (type === "note" && isCommonNote(meta)) await dispatchWebhook("note.created", { id: activity.id, leadId, text: body, userId: userId || null, createdAt: activity.createdAt }).catch(err => logger.warn(`Webhook note.created: ${err.message}`));
   return activity;
 };
 
@@ -524,7 +532,10 @@ export const hookInbound = async (contactId: number, channel?: string, sentPdf =
       const { findAffiliateByPhone } = await import("../AffiliateServices/AffiliateLane");
       if (contactRow?.number && (await findAffiliateByPhone(contactRow.number))) return;
     }
-    if (lead.isHistorical) {
+    // a student (or a won lead) kept in the history, as the import of students creates them, stays exactly as they are: writing never
+    // takes them back to an open column, nor makes them a new lead of the period
+    const staysAsStudent = lead.isHistorical && (!!lead.enrolledAt || (await LeadStage.findByPk(lead.stageId, { attributes: ["id", "type"] }))?.type === "won");
+    if (lead.isHistorical && !staysAsStudent) {
       // someone from the history wrote again: from now on this is a real lead, counted from this moment
       const first = (await openStages(lead.pipelineId))[0];
       await lead.update({
@@ -538,7 +549,7 @@ export const hookInbound = async (contactId: number, channel?: string, sentPdf =
       await addActivity(lead.id, null, "reopened", "Voltou a escrever: lead reativado a partir do histórico.");
       // the person had written before: an old client of the portfolio, not a new lead of the period
       await stampArrival(lead, { again: true }).catch(() => undefined);
-    } else if (!lead.firstMessageAt) {
+    } else if (!lead.isHistorical && !lead.firstMessageAt) {
       await stampArrival(lead).catch(() => undefined);
     }
     await lead.update({ lastInboundAt: new Date(), lastContactAt: new Date() });

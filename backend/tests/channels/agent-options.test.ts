@@ -41,8 +41,8 @@ describe("ferramentas do agente", () => {
   });
   it("ao salvar, guarda todas as opções normalizadas", () => {
     expect(normalizeOptions({ temperature: 2, tools: { buscar_curso: false } })).toEqual({
-      temperature: 1, understandAudio: true, toolTags: [],
-      tools: { buscar_curso: false, listar_polos: true, colocar_etiqueta: false }
+      temperature: 1, understandAudio: true, toolTags: [], mode: "responde",
+      tools: { buscar_curso: false, listar_polos: true, colocar_etiqueta: false, agendar_horario: false, encerrar_atendimento: false }
     });
   });
 });

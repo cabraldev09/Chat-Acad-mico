@@ -61,7 +61,7 @@ export const KPI_COLOR = {
 export const KPI_ICON = {
   messagesSent: Send, attendances: MessageSquare, peopleContacted: Users, reactivated: Zap, leadsWorked: Users, pendingReply: Inbox, inProgress: Clock,
   tasksOpen: ListTodo, tasksOverdue: AlertTriangle, tasksDone: CheckCheck, followUpsDue: CalendarClock, proposalsSent: FileText,
-  proposalsViewed: Eye, enrollments: UserCheck, conversion: TrendingUp, firstContactMinutes: Clock,
+  proposalsViewed: Eye, enrollments: UserCheck, conversion: TrendingUp, firstContactMinutes: Clock, replyMinutes: Clock, answeredRate: TrendingUp,
 };
 
 export const SHORT = {
@@ -81,6 +81,8 @@ export const SHORT = {
   enrollments: "Matrículas confirmadas no período. É a mesma regra das Metas.",
   conversion: "Matrículas divididas pelos leads trabalhados no período.",
   firstContactMinutes: "Média, só em horário comercial, entre o cadastro do lead e o primeiro contato. Ideal: até 15 minutos.",
+  replyMinutes: "Média, só em horário comercial, entre cada vez que o cliente escreveu e a primeira resposta de uma pessoa da equipe (sistema ou celular).",
+  answeredRate: "Das vezes em que o cliente escreveu no período, quantas tiveram resposta de alguém da equipe em até 24 horas.",
 };
 
 export const num = (v) => Number(v || 0).toLocaleString("pt-BR");

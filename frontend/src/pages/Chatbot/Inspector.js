@@ -1,10 +1,13 @@
 import React, { useState } from "react";
+import useUiV2 from "../../hooks/useUiV2";
 import { Button, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
 import { Plus, Trash2 } from "lucide-react";
 
 import NumberField from "../../components/NumberField";
-import { ACTION_LABEL, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
+import { ACTION_LABEL, ACTIONS_V2, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
+import { stageOptions } from "./stageOptions";
+import { LinkButtonsFields, linkButtonsProblem } from "../../components/LinkButtonsEditor";
 
 const FIELDS = [
   ["nome", "Nome (vai para o cadastro do lead)"], ["email", "E-mail (vai para o cadastro)"], ["cidade", "Cidade (vai para o cadastro)"],
@@ -17,6 +20,17 @@ const CONDITION_FIELDS = [
   ["hours", "Horário de atendimento"], ["tag", "Etiquetas do lead"], ["lead.course", "Curso do lead"], ["lead.polo", "Polo do lead"], ["lead.stage", "Etapa do funil"],
   ["var:polo", "Polo escolhido neste fluxo"], ["lead.city", "Cidade do lead"], ["lead.source", "Origem do lead"], ["channel", "Canal da conversa"], ["message", "Última mensagem da pessoa"],
 ];
+// A3 (ui_v2_automacoes): conditions on the conversation and its lead, each with its fixed answers
+const CONDITION_FIELDS_V2 = [
+  ["ticket.window", "Janela de 24 h da conversa (API oficial)"], ["ticket.attendant", "A conversa tem atendente"], ["ticket.status", "Situação da conversa"],
+  ["ticket.queue", "Fila da conversa"], ["lead.owner", "O lead tem responsável"],
+];
+const CONDITION_CHOICES = {
+  "ticket.window": [["open", "Aberta"], ["closed", "Fechada"]],
+  "ticket.attendant": [["yes", "Sim"], ["no", "Não"]],
+  "ticket.status": [["open", "Em atendimento"], ["pending", "Aguardando"], ["closed", "Finalizada"]],
+  "lead.owner": [["yes", "Sim"], ["no", "Não"]],
+};
 const OPS = [
   ["eq", "é igual a"], ["neq", "é diferente de"], ["contains", "contém"], ["notcontains", "não contém"], ["starts", "começa com"], ["in", "é um de (separe por vírgula)"],
   ["gt", "é maior que (número)"], ["lt", "é menor que (número)"], ["empty", "está vazio"], ["notempty", "não está vazio"],
@@ -124,6 +138,8 @@ export const FieldOpsInspector = ({ d, set }) => {
 };
 
 const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
+  const uiV2 = useUiV2("automacoes");
+  const conditionFields = uiV2 ? [...CONDITION_FIELDS, ...CONDITION_FIELDS_V2] : CONDITION_FIELDS;
   if (!node) {
     return (
       <div style={{ padding: 16, opacity: 0.75, fontSize: 14, lineHeight: 1.5 }}>
@@ -145,6 +161,15 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       <Typography variant="caption" color="textSecondary">{b.hint}</Typography>
 
       {node.type === "message" && <Section>{text("Mensagem")}<VarsHint /></Section>}
+      {node.type === "links" && (
+        <Section>
+          {text("Mensagem")}
+          <Typography variant="caption" color="textSecondary">Botões (até 3). No Instagram e no Messenger aparecem como botões; no WhatsApp os links vão escritos embaixo do texto.</Typography>
+          <LinkButtonsFields idPrefix={`lb-${node.id}`} buttons={d.buttons || []} onChange={(buttons) => set({ buttons })} />
+          {linkButtonsProblem(d.text, d.buttons, { allowVars: true }) && <Typography variant="caption" color="error">{linkButtonsProblem(d.text, d.buttons, { allowVars: true })}</Typography>}
+          <VarsHint />
+        </Section>
+      )}
 
       {node.type === "buttons" && (
         <Section>
@@ -209,8 +234,8 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
               )}
               {(r.all || []).map((c, ci) => (
                 <div key={ci} style={{ display: "grid", gap: 2, marginTop: 4 }}>
-                  <T select label={ci === 0 ? "Quando" : r.match === "any" ? "Ou então" : "E também"} value={CONDITION_FIELDS.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: e.target.value === "__var" ? "var:" : e.target.value } : y)) } : x)) })}>
-                    {CONDITION_FIELDS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                  <T select label={ci === 0 ? "Quando" : r.match === "any" ? "Ou então" : "E também"} value={conditionFields.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => { const v = e.target.value; set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: v === "__var" ? "var:" : v, ...(CONDITION_CHOICES[v] ? { op: "eq", value: CONDITION_CHOICES[v][0][0] } : v === "ticket.queue" ? { op: "eq", value: lists.queues[0] ? String(lists.queues[0].id) : "" } : {}) } : y)) } : x)) }); }}>
+                    {conditionFields.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                     <MenuItem value="__var">Uma resposta do fluxo</MenuItem>
                   </T>
                   {String(c.field).startsWith("var:") && <T label="Nome da variável" value={c.field.slice(4)} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: `var:${e.target.value.replace(/[^\w]/g, "")}` } : y)) } : x)) })} />}
@@ -218,7 +243,12 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
                     <T select label="Condição" value={c.op} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, op: e.target.value } : y)) } : x)) })}>
                       {OPS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                     </T>
-                    {!["empty", "notempty"].includes(c.op) && (
+                    {uiV2 && (CONDITION_CHOICES[c.field] || c.field === "ticket.queue") && !["empty", "notempty"].includes(c.op) && (
+                      <T select label="Valor" value={c.value ?? ""} onChange={(e) => { const v = e.target.value; set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, value: v } : y)) } : x)) }); }}>
+                        {(CONDITION_CHOICES[c.field] || lists.queues.map((q) => [String(q.id), q.name])).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                      </T>
+                    )}
+                    {!["empty", "notempty"].includes(c.op) && !(uiV2 && (CONDITION_CHOICES[c.field] || c.field === "ticket.queue")) && (
                       <T label="Valor" value={c.value ?? ""} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, value: e.target.value } : y)) } : x)) })}
                         helperText={c.field === "hours" ? "open ou closed" : undefined} />
                     )}
@@ -239,14 +269,34 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       {node.type === "crm" && (
         <Section>
           <T select label="O que fazer" value={d.action || ""} onChange={(e) => set({ action: e.target.value })}>
-            {Object.entries(ACTION_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+            {Object.entries(uiV2 || ACTIONS_V2[d.action] ? { ...ACTION_LABEL, ...ACTIONS_V2 } : ACTION_LABEL).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </T>
+          {d.action === "notify_team" && (
+            <>
+              <T select label="Quem recebe" value={d.audience || "managers"} onChange={(e) => set({ audience: e.target.value })}>
+                <MenuItem value="managers">A gestão do polo da conversa</MenuItem>
+                <MenuItem value="owner">O responsável pelo lead</MenuItem>
+                <MenuItem value="user">Uma pessoa</MenuItem>
+              </T>
+              {d.audience === "user" && (
+                <T select label="Pessoa" value={d.userId || ""} onChange={(e) => set({ userId: e.target.value })}>
+                  {lists.users.map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
+                </T>
+              )}
+              {text("Texto do aviso", 2)}
+              <Typography variant="caption" color="textSecondary">Vai no sino com o nome do fluxo e o link da conversa. Sem dados da pessoa: variáveis entre chaves são tiradas. No máximo um aviso por conversa a cada 10 minutos.</Typography>
+            </>
+          )}
+          {d.action === "pause_automations" && <Typography variant="caption" color="textSecondary">O agente de IA e o menu do chatbot param nesta conversa. Fica registrado na conversa.</Typography>}
+          {d.action === "resume_automations" && <Typography variant="caption" color="textSecondary">Não retoma se uma pessoa estiver atendendo, se o contato pediu para não receber mensagens ou se a conversa já foi finalizada.</Typography>}
+          {d.action === "close_ticket" && <Typography variant="caption" color="textSecondary">Finaliza como o botão Finalizar. Uma conversa com atendente não é finalizada pela automação.</Typography>}
+          {d.action === "remove_owner" && <Typography variant="caption" color="textSecondary">Não vale para aluno matriculado nem lead ganho. Fica no histórico do lead.</Typography>}
           {d.action === "send_to_crm" && (
             <>
               <Typography variant="caption" color="textSecondary">Cria o lead (ou atualiza o que já existe) com tudo o que a pessoa respondeu e deixa o resumo no histórico.</Typography>
               <T select label="Etapa do funil (opcional)" value={d.stageId || ""} onChange={(e) => set({ stageId: e.target.value || null })}>
                 <MenuItem value="">Manter a etapa atual</MenuItem>
-                {lists.stages.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+                {stageOptions(lists.stages, d.stageId).map((s) => <MenuItem key={s.id} value={s.id} disabled={s.disabled}>{s.label}</MenuItem>)}
               </T>
               <T select label="Etiqueta (opcional)" value={d.tagId || ""} onChange={(e) => set({ tagId: e.target.value || null })}>
                 <MenuItem value="">Nenhuma</MenuItem>
@@ -279,7 +329,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
           )}
           {d.action === "move_stage" && (
             <T select label="Etapa" value={d.stageId || ""} onChange={(e) => set({ stageId: e.target.value })}>
-              {lists.stages.map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
+              {stageOptions(lists.stages, d.stageId).map((s) => <MenuItem key={s.id} value={s.id} disabled={s.disabled}>{s.label}</MenuItem>)}
             </T>
           )}
           {(d.action === "add_tag" || d.action === "remove_tag") && (

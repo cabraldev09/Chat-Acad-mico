@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { GraduationCap, Inbox, Plug, Plus, Workflow } from "lucide-react";
 
 import { contactHref } from "../config";
-import { spot, useTilt } from "../motion";
+import { Sky, spot, useTilt } from "../motion";
 import { InstagramBrand, MessengerBrand, TelegramBrand, WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
 import symbol from "../../../assets/ingressa-symbol-white.svg";
@@ -65,10 +65,10 @@ const Card = ({ c }) => {
 };
 
 const Resources = () => (
-  <section id="recursos" className="sl-res">
+  <section id="recursos" className="sl-res dk" onMouseMove={spot}>
+    <Sky beams={false} />
     <div className="st-wrap">
       <div className="sl-rv sl-head">
-        <span className="sl-pill dark">Feito para a sua operação</span>
         <h2 className="sl-h2">Todos os canais e todo o caminho até a matrícula</h2>
         <p className="sl-sub">Conecte os canais que os seus futuros alunos já usam e acompanhe cada conversa, do primeiro contato ao aluno matriculado e acompanhado pela tutoria.</p>
       </div>

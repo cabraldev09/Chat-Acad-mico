@@ -46,16 +46,23 @@ describe("prazo do PDF do boleto (G-02)", () => {
   it("as rotas do PDF dão 404 quando o boleto foi apagado; a da conversa confere o polo da coordenação (B-4)", () => {
     expect(read("src/services/BilletServices/Cycle.ts")).toMatch(/export const pdfOf = \(b: Billet\): string \| null => \(b\.purgedAt \? null :/);
     const c = read("src/controllers/BilletController.ts");
-    expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \(!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
+    expect(c.match(/const full = (?:b \? )?Cycle\.pdfOf\(b\)(?: : null)?;\n\s+if \((?:!b \|\| )?!full \|\| !fs\.existsSync\(full\)\) throw new AppError\("ERR_BILLET_PDF_GONE", 404\)/g)?.length).toBe(2);
     expect(c).toMatch(/if \(b && roleOf\(req\.user as any\) === "coordenacao"\) await assertPolo\(req, b\.poloId\);\n\s+const full = b \? Cycle\.pdfOf\(b\) : null;/);
   });
   it("boleto apagado: a importação recusa; o anexo do administrador reabre com registro (quem e quando)", () => {
     const c = read("src/services/BilletServices/Cycle.ts");
-    expect(c).toMatch(/if \(existing && existing\.purgedAt\) \{ out\.refused\.push\(/);
+    // ESP-024 4b: the writes of a student's PDF go through SecondCopy.placePdf; the bulk import never reopens (reopen: false, "purged" is
+    // refused), the administrator's attach on the student's row does (reopen: true), with who and when
+    const sc = read("src/services/BilletServices/SecondCopy.ts");
+    expect(c).toMatch(/placePdf\(\{ cycle, studentId, kind: "mensal", fields, hash, userId, reopen: false \}\)/);
+    expect(c).toMatch(/if \(placed\.outcome === "purged"\) \{ out\.refused\.push\(/);
+    expect(c).toMatch(/placePdf\(\{ cycle, studentId, kind: "mensal", fields, hash, userId, reopen: true \}\)/);
+    expect(sc).toMatch(/if \(current\.purgedAt && !input\.reopen\) return \{ billet: current, outcome: "purged"/);
+    expect(sc).toMatch(/\(b\.purgedAt \? \{ purgedAt: null, pdfReopenedBy: userId, pdfReopenedAt: new Date\(\) \} : \{\}\)/);
     expect(c).toMatch(/return \{ purgedAt: null, pdfReopenedBy: userId, pdfReopenedAt: new Date\(\) \};/);
+    // the charge: a reopening on its own row, with who and when
     expect(c).toMatch(/const reopen = reopenOf\(billet, userId\);/);
-    expect(c).toMatch(/await billet\.update\(\{ \.\.\.reopen, filePath: rel, pdfSavedAt: new Date\(\)/);
-    expect(c).toMatch(/row = await existing\.update\(\{ \.\.\.fields, \.\.\.reopenOf\(existing, userId\) \} as any\);/);
+    expect(c).toMatch(/await billet\.update\(\{ \.\.\.reopen, \.\.\.fields \} as any\);/);
     expect(c.match(/pdfSavedAt: new Date\(\)/g)?.length).toBe(3);
   });
 });
