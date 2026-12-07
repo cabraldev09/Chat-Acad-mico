@@ -512,4 +512,18 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     expect(dialog().getByRole("button", { name: "Conectar" }).disabled).toBe(true);
     expect(api.post).not.toHaveBeenCalled();
   });
+
+  it("desconectada de propósito: diz quem e quando, não conta como problema e o botão é Conectar", async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount(ADMIN, [{ ...TG, disconnectedAt: "2027-03-10T12:30:00.000Z", disconnectedByName: "Pessoa Exemplo" }]);
+    const row = within(screen.getByTestId("cx-row-13"));
+    expect(row.getByText(/Desconectada por Pessoa Exemplo em 10\/03 às/)).toBeTruthy();
+    expect(row.queryByText(/Use Reiniciar/)).toBeNull();
+    expect(screen.getByRole("group", { name: "Resumo dos canais" }).textContent).toContain("0com problema");
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Telegram Escola" }));
+    const d = within(await screen.findByRole("dialog"));
+    expect(d.queryByRole("button", { name: "Reiniciar" })).toBeNull();
+    fireEvent.click(d.getByRole("button", { name: "Conectar" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/whatsappsession/13"));
+  });
 });

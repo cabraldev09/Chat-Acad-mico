@@ -66,4 +66,14 @@ describe("o watchdog não reabre para sempre um número que não volta", () => {
     expect(started).toEqual([11]);
     vi.useRealTimers();
   });
+
+  it("não reabre o que uma pessoa desligou de propósito", async () => {
+    const t0 = Date.now() + 72 * 3600000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t0);
+    rows.push({ id: 31, name: "Desligado", channel: "whatsapp", status: "DISCONNECTED", statusSince: new Date(t0 - 3600000), disconnectedAt: new Date(t0 - 3600000), update: async () => undefined });
+    await runWhatsappWatchdogOnce();
+    expect(started).toEqual([]);
+    vi.useRealTimers();
+  });
 });

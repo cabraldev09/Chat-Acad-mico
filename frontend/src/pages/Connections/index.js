@@ -53,6 +53,7 @@ import InstagramModeration from "../../components/InstagramModeration";
 import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
 import useUiV2 from "../../hooks/useUiV2";
 import ConnectionsV2 from "./v2/ConnectionsV2";
+import { turnedOff, turnedOffText } from "./v2/catalog";
 
 const useStyles = makeStyles(theme => ({
 	tiles: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", padding: theme.spacing(0, 2, 1.5) },
@@ -389,7 +390,15 @@ const ConnectionsLegacy = () => {
 						Entrar de novo
 					</Button>
 				)}
-				{whatsApp.status === "DISCONNECTED" && !igLogin(whatsApp) && (
+				{turnedOff(whatsApp) && (
+					<Typography variant="caption" display="block" style={{ margin: "2px 0" }}>{turnedOffText(whatsApp)}</Typography>
+				)}
+				{turnedOff(whatsApp) && !igLogin(whatsApp) && (
+					<Button size="small" variant="contained" color="primary" disableElevation onClick={() => handleStartWhatsAppSession(whatsApp.id)}>
+						Conectar
+					</Button>
+				)}
+				{whatsApp.status === "DISCONNECTED" && !turnedOff(whatsApp) && !igLogin(whatsApp) && (
 					<>
 						<Button
 							size="small"

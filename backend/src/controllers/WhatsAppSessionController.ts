@@ -7,6 +7,7 @@ import { StartWhatsAppSession } from "../services/WbotServices/StartWhatsAppSess
 import AppError from "../errors/AppError";
 import { normalizePairingPhone } from "../helpers/PairingPhone";
 import UpdateWhatsAppService from "../services/WhatsappService/UpdateWhatsAppService";
+import User from "../models/User";
 
 const store = async (req: Request, res: Response): Promise<Response> => {
   const { whatsappId } = req.params;
@@ -42,13 +43,16 @@ const remove = async (req: Request, res: Response): Promise<Response> => {
 
   if (whatsapp.channel !== "whatsapp") {
     await stopChannel(whatsapp);
-    await whatsapp.update({ status: "DISCONNECTED" });
-    getIO().emit("whatsappSession", { action: "update", session: whatsapp });
   } else {
     // ESP-021 2C (R-03): before the number of a tutor leaves, the copies of the slips on the phone are removed and its slips pause
     await import("../services/BilletServices/QrQueue").then(m => m.beforeDisconnect(whatsapp.id)).catch(() => undefined);
     await whatsappProvider.logout(whatsapp.id);
   }
+  // read again (the logout of a QR Code writes the row) and keep who turned it off and when: the screen says so, and nothing turns it on
+  const person = await User.findByPk(Number(req.user.id), { attributes: ["name"] });
+  const fresh = await ShowWhatsAppService(whatsappId);
+  await fresh.update({ status: "DISCONNECTED", statusNote: null, disconnectedAt: new Date(), disconnectedByName: String(person?.name || "").slice(0, 120) || null } as any);
+  getIO().emit("whatsappSession", { action: "update", session: fresh });
 
   return res.status(200).json({ message: "Session disconnected." });
 };

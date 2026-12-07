@@ -16,7 +16,8 @@ const startSession = async (
   if (process.env.SKIP_WHATSAPP_SESSIONS && whatsapp.channel === "whatsapp") return;
 
   // lastAttemptAt only: statusSince is "since when it is like this" (the watchdog and the alerts count from it)
-  await whatsapp.update({ status: "OPENING", lastAttemptAt: new Date() });
+  // whoever calls this wants it on (the automatic restarts skip what a person turned off)
+  await whatsapp.update({ status: "OPENING", lastAttemptAt: new Date(), disconnectedAt: null, disconnectedByName: null } as any);
 
   const io = getIO();
   io.emit("whatsappSession", {

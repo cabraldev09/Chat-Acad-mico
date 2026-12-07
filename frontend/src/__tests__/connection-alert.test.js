@@ -62,4 +62,9 @@ describe("aviso de conexão caída", () => {
     expect(text).not.toContain("está abrindo há muito tempo");
     expect(text).not.toContain("O sistema tenta reabrir sozinho");
   });
+
+  it("desconectada de propósito não é falha: nenhum aviso", async () => {
+    await mount(number({ status: "DISCONNECTED", statusSince: ago(60), disconnectedAt: ago(60), disconnectedByName: "Pessoa Exemplo" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

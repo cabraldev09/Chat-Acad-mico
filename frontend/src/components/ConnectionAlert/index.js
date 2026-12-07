@@ -39,7 +39,8 @@ const ConnectionAlert = () => {
   const tried = (w) => !!w.lastAttemptAt && new Date(w.lastAttemptAt).getTime() - new Date(w.statusSince).getTime() > 60000;
   const down = (whatsApps || [])
     .filter((w) => isManager(user) || (user && w.ownerId === user.id))
-    .filter((w) => DOWN[w.status] !== undefined && w.statusSince)
+    // turned off by a person is not a failure
+    .filter((w) => DOWN[w.status] !== undefined && w.statusSince && !(w.status === "DISCONNECTED" && w.disconnectedAt))
     .map((w) => ({
       w,
       // loading after the QR was read counts from the reading; everything else from since it is like this

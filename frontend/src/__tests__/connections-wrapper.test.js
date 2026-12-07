@@ -23,8 +23,8 @@ import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 
 // O envoltório de Conexões: a chave ui_v2_conexoes escolhe a tela, e a janelinha do login do Instagram só avisa e fecha
 const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8, table: 8 }, border: { divider: "1px solid" }, palette: { cards: { background: "transparent" } } });
-const mount = () => render(
-  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", role: "admin" } }}><WhatsAppsContext.Provider value={{ whatsApps: [], loading: false }}><MemoryRouter><Connections /></MemoryRouter></WhatsAppsContext.Provider></AuthContext.Provider></ThemeProvider>
+const mount = (whatsApps = []) => render(
+  <ThemeProvider theme={theme}><AuthContext.Provider value={{ user: { id: 1, profile: "admin", role: "admin" } }}><WhatsAppsContext.Provider value={{ whatsApps, loading: false }}><MemoryRouter><Connections /></MemoryRouter></WhatsAppsContext.Provider></AuthContext.Provider></ThemeProvider>
 );
 
 const popupWindow = (name) => {
@@ -72,5 +72,13 @@ describe("Conexões: a chave e a janelinha do Instagram", () => {
     expect(screen.getByTestId("tela-nova")).toBeTruthy();
     expect(opener.postMessage).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it("tela de sempre: desconectada de propósito mostra quem e quando, com Conectar (não \"Tentar novamente\")", () => {
+    useUiV2.mockReturnValue(false);
+    mount([{ id: 6, name: "Oficial Exemplo", channel: "whatsapp_cloud", status: "DISCONNECTED", updatedAt: "2027-03-10T12:30:00.000Z", disconnectedAt: "2027-03-10T12:30:00.000Z", disconnectedByName: "Pessoa Exemplo" }]);
+    expect(screen.getByText(/Desconectada por Pessoa Exemplo em 10\/03 às/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Conectar" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Tentar novamente" })).toBeNull();
   });
 });

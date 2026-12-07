@@ -36,6 +36,9 @@ const reducer = (state, action) => {
 			// since when it is in this state and when it was last tried (the warning on top uses both)
 			if (whatsApp.statusSince !== undefined) state[whatsAppIndex].statusSince = whatsApp.statusSince;
 			if (whatsApp.lastAttemptAt !== undefined) state[whatsAppIndex].lastAttemptAt = whatsApp.lastAttemptAt;
+			// turned off on purpose (and who), gone again when it is connected
+			if (whatsApp.disconnectedAt !== undefined) state[whatsAppIndex].disconnectedAt = whatsApp.disconnectedAt;
+			if (whatsApp.disconnectedByName !== undefined) state[whatsAppIndex].disconnectedByName = whatsApp.disconnectedByName;
 			// the reason shown under the status changes with it (and goes away when the connection is fine)
 			if ("statusNote" in whatsApp) state[whatsAppIndex].statusNote = whatsApp.statusNote;
 			if (whatsApp.session !== undefined) state[whatsAppIndex].session = whatsApp.session;

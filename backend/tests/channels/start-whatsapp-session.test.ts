@@ -50,7 +50,8 @@ describe("StartWhatsAppSession with SKIP_WHATSAPP_SESSIONS", () => {
     await StartWhatsAppSession(whatsapp);
 
     // a tentativa tem o seu relógio; o "desde quando caiu" (statusSince, do vigia e do alerta) não é reiniciado por ela
-    expect(doubles.update).toHaveBeenCalledWith({ status: "OPENING", lastAttemptAt: expect.any(Date) });
+    // conectar de novo apaga o "desconectada por"
+    expect(doubles.update).toHaveBeenCalledWith({ status: "OPENING", lastAttemptAt: expect.any(Date), disconnectedAt: null, disconnectedByName: null });
     expect(doubles.startAdapter).toHaveBeenCalledWith(whatsapp);
     expect(doubles.init).not.toHaveBeenCalled();
   });

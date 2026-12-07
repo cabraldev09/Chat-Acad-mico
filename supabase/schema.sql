@@ -5589,7 +5589,9 @@ CREATE TABLE public."Whatsapps" (
     "historyChoiceAt" timestamp with time zone,
     "pairedNumber" character varying(30),
     "pairedAt" timestamp with time zone,
-    "lastAttemptAt" timestamp with time zone
+    "lastAttemptAt" timestamp with time zone,
+    "disconnectedAt" timestamp with time zone,
+    "disconnectedByName" character varying(120)
 );
 
 
