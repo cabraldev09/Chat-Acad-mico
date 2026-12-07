@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { ErrorState } from "../../components/ui";
+import { ErrorState, Skeleton } from "../../components/ui";
 import { askChange } from "./actions";
 import { brl, filterClients, monthLabel, number, pendingOf, pendingText, planName, situationOf } from "./model";
 import useResellerData from "./useResellerData";
@@ -58,7 +58,7 @@ const Clients = () => {
                   const s = situationOf(c);
                   const pending = pendingOf(data.pedidos, c.cliente);
                   const bill = billing && billing[c.cliente];
-                  const waiting = billing === null ? "Carregando…" : "—";
+                  const waiting = billing === null ? <Skeleton width={72} height={14} style={{ display: "inline-block" }} /> : "—";
                   return (
                     <tr key={c.cliente} data-testid={`rv-client-${c.cliente}`}>
                       <td data-label="Cliente"><Link className="rv-link" to={`/revenda/clientes/${c.cliente}`} title={`Abrir ${c.cliente}`}>{c.cliente}</Link><small>{c.dominio}</small></td>

@@ -8,7 +8,7 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { ErrorState } from "../../components/ui";
+import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import { fetchAllUsers } from "../../utils/fetchAllUsers";
 import { SetCard } from "./ui";
 
@@ -134,9 +134,12 @@ const Routine = () => {
       <SetCard title="Rotina diária" sub="Tarefas que cada pessoa recebe todo dia, no horário escolhido. Em dia sem expediente não são criadas."
         right={<Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setEditing({})} style={{ minHeight: 36 }}>Nova tarefa</Button>}>
         {failed ? <ErrorState title="Não foi possível carregar a rotina." onRetry={load} compact /> : list === null ? (
-          <Typography variant="body2" color="textSecondary">Carregando...</Typography>
+          <div style={{ display: "grid", gap: 8 }} aria-busy="true" aria-label="Carregando a rotina">
+            {[0, 1, 2].map((i) => <Skeleton key={i} height={40} />)}
+          </div>
         ) : list.length === 0 ? (
-          <Typography variant="body2" color="textSecondary">Nenhuma tarefa na rotina ainda. Crie a primeira, por exemplo: responder os leads novos às 9h.</Typography>
+          <EmptyState title="Nenhuma tarefa na rotina ainda." text="Crie a primeira, por exemplo: responder os leads novos às 9h."
+            action={<Button variant="contained" color="primary" disableElevation startIcon={<Plus size={16} />} onClick={() => setEditing({})}>Nova tarefa</Button>} />
         ) : (
           <div>
             {list.map((t) => (
@@ -147,7 +150,7 @@ const Routine = () => {
                 </div>
                 <Switch color="primary" checked={!!t.active} onChange={() => toggle(t)} inputProps={{ "aria-label": t.active ? `Pausar: ${t.title}` : `Ativar: ${t.title}` }} />
                 <Button className={classes.icon} aria-label={`Editar: ${t.title}`} onClick={() => setEditing(t)}><Pencil size={16} /></Button>
-                <Button className={classes.icon} aria-label={`Apagar: ${t.title}`} onClick={() => remove(t)} style={{ color: "#dc2626" }}><Trash2 size={16} /></Button>
+                <Button className={classes.icon} aria-label={`Apagar: ${t.title}`} onClick={() => remove(t)} style={{ color: "var(--c-lost)" }}><Trash2 size={16} /></Button>
               </div>
             ))}
           </div>

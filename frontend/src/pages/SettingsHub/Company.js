@@ -9,6 +9,8 @@ import BrandLogo from "../../components/BrandLogo";
 import { useCompany } from "../../context/Company/CompanyContext";
 import { appTz } from "../../utils/appTime";
 import { SetCard, Fields, SaveBar } from "./ui";
+import BrandLoader from "../../components/BrandLoader";
+import { ErrorState } from "../../components/ui";
 
 // Configurações → Empresa (administrator): who runs this installation. The name, the brand and the contacts appear on the screens, the
 // e-mails, the proposals and the public pages; the time zone decides every "today". The setup assistant fills the same fields.
@@ -36,8 +38,8 @@ export const CompanyForm = ({ onSaved, compact = false }) => {
   };
   useEffect(load, []);
 
-  if (failed) return <SetCard title="Empresa" sub="Não foi possível carregar os dados da empresa."><Button variant="outlined" onClick={load}>Tentar de novo</Button></SetCard>;
-  if (!form) return <SetCard title="Empresa" sub="Carregando..." />;
+  if (failed) return <SetCard title="Empresa"><ErrorState compact title="Não foi possível carregar os dados da empresa." onRetry={load} /></SetCard>;
+  if (!form) return <SetCard title="Empresa"><BrandLoader size={28} /></SetCard>;
 
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   const text = (k) => (e) => { const v = e.target.value; setForm((f) => ({ ...f, [k]: v })); };

@@ -4,6 +4,7 @@ import { Typography } from "@material-ui/core";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { ErrorState } from "../../components/ui";
+import BrandLoader from "../../components/BrandLoader";
 import { SetCard } from "./ui";
 
 // Configurações > Plano e uso, depois dos limites (só o administrador, só leitura): o plano da instalação (INSTALL_PLAN no servidor) e cada área,
@@ -26,7 +27,7 @@ export default function InstallPlan({ contracted = [] }) {
   useEffect(() => { load(); }, [load]);
 
   if (failed) return <ErrorState title="Não foi possível carregar o plano." text="Tente de novo." onRetry={load} />;
-  if (!data) return <Typography style={hint}>Carregando...</Typography>;
+  if (!data) return <BrandLoader size={28} label="Carregando o plano" />;
   const { plan, modules } = data;
   return (
     <div style={{ display: "grid", gap: 16, minWidth: 0 }}>

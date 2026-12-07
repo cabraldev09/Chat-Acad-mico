@@ -9,6 +9,8 @@ import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper"
 import Title from "../../components/Title";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import BrandLoader from "../../components/BrandLoader";
+import { ErrorState } from "../../components/ui";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
 
@@ -125,14 +127,14 @@ const InstagramComments = () => {
       </MainHeader>
       <div className={classes.body}>
         <p className={classes.intro}>Os últimos comentários nos posts. Responda no post ou chame a pessoa no direct: o Instagram permite uma mensagem privada por comentário, em até 7 dias.</p>
-        {connections === null && <div className={classes.center}>Carregando...</div>}
+        {connections === null && <BrandLoader size={28} label="Carregando as contas" />}
         {connections && connections.length === 0 && !error && (
           <div className={classes.center}><AtSign size={32} style={{ opacity: 0.6 }} /><div style={{ fontWeight: 700, margin: "6px 0 2px" }}>Nenhuma conta do Instagram para você</div>A gestão conecta o Instagram em Conexões.</div>
         )}
         {error && (
-          <div className={classes.center}>Não foi possível carregar os comentários.<div><Button size="small" onClick={load} style={{ marginTop: 8 }}>Tentar de novo</Button></div></div>
+          <ErrorState title="Não foi possível carregar os comentários." onRetry={load} />
         )}
-        {connectionId && !data && !error && <div className={classes.center}>Carregando comentários...</div>}
+        {connectionId && !data && !error && <BrandLoader size={28} label="Carregando os comentários" />}
         {data && data.comments.length === 0 && (
           <div className={classes.center}><div style={{ fontWeight: 700, marginBottom: 2 }}>Nenhum comentário ainda</div>Os comentários aparecem aqui assim que o Instagram avisa o sistema.</div>
         )}
