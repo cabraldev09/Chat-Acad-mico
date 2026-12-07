@@ -878,6 +878,28 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, "publish");
       return f.id;
     };
+    // Automações, lista por grupo (paridade A5): o grupo de cada fluxo é guardado limpo, muda e some; a cópia leva o grupo e fica desligada
+    await test("automações: grupo do fluxo (criar, mover, limpar, duplicar) e a lista com o grupo", async () => {
+      const g = (await http.post("/flows", { name: "Fluxo do grupo", folder: "  Captação   de leads ", entry: { type: "manual" } }, auth())).data;
+      assert(g.folder === "Captação de leads", `folder on create: ${JSON.stringify(g.folder)}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "x".repeat(60) }, auth())).data.folder === "x".repeat(40), "folder not clipped to 40");
+      const copy = (await http.post(`/flows/${g.id}/duplicate`, {}, auth())).data;
+      assert(copy.folder === "x".repeat(40) && copy.status !== "published", `copy ${JSON.stringify({ folder: copy.folder, status: copy.status })}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "" }, auth())).data.folder === null, "folder not cleared");
+      const listed = (await http.get("/flows", auth())).data;
+      assert(listed.find(f => f.id === g.id).folder === null && listed.find(f => f.id === copy.id).folder === "x".repeat(40), "list without the folders");
+      // export and import (the screen sends back what GET gave, with the number): the same name, group, number, entry and blocks
+      const conn = (await http.get("/whatsapp", auth())).data[0];
+      const orig = (await http.post("/flows", { name: "Fluxo para exportar", folder: "Pós-venda", whatsappId: conn && conn.id, entry: { type: "keyword", keywords: ["bolsa"] }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text: "Olá" } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      const shown = (await http.get(`/flows/${orig.id}`, auth())).data;
+      const back = (await http.post("/flows", { name: shown.name, description: shown.description, folder: shown.folder, whatsappId: shown.whatsappId, entry: shown.entry, graph: shown.graph }, auth())).data;
+      const again = (await http.get(`/flows/${back.id}`, auth())).data;
+      const pick = f => JSON.stringify({ name: f.name, folder: f.folder, whatsappId: f.whatsappId, entry: f.entry, nodes: f.graph.nodes.map(n => [n.id, n.type, n.data]), edges: f.graph.edges.map(e => [e.source, e.target, e.sourceHandle || "out"]) });
+      assert(pick(again) === pick(shown) && again.status !== "published", `round trip ${pick(again)} vs ${pick(shown)}`);
+      for (const id of [copy.id, g.id, orig.id, back.id]) assert((await http.delete(`/flows/${id}`, auth())).status === 200, "cleanup");
+    });
     let igCommentTrigger;
     await test("Instagram comment trigger: needs an action; the posts of the account can be listed; the login asks for the comments permission", async () => {
       const none = await http.post("/automation-triggers", { name: "Sem ação", event: "instagram.comment", config: { whatsappId: igConnId } }, auth());
@@ -981,6 +1003,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("connects and reads the business phone number", async () => {
       cid = await createConnection("Cloud", "whatsapp_cloud", cloudCfg);
       assert((await http.get(`/whatsapp/${cid}`, auth())).data.session === "+55 11 99999-0000", "session label");
+      // the detail of the channel shows the number and its identifiers (read only), never the token
+      const shown = (await http.get(`/channels/${cid}/info`, auth())).data;
+      assert(shown.number === "+55 11 99999-0000" && shown.phoneNumberId === "PN1" && shown.accountId === "WABA1", `identifiers ${JSON.stringify(shown)}`);
+      assert(!JSON.stringify(shown).includes("CLOUD-TOKEN") && !JSON.stringify(shown).includes(cloudCfg.appSecret), "a key on the detail");
     });
     await test("inbound text keeps the phone number as contact", async () => {
       const r = await postMeta(cid, cloudEvent([{ from: "5511988887777", id: "wamid.in1", type: "text", text: { body: "Quero saber sobre Direito" } }]), cloudCfg.appSecret);
@@ -5076,6 +5102,60 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await found("xyzzycode")).includes(Number(t)), "search by message text");
       assert(!(await found("xy")).includes(Number(t)), "two letters must not search message bodies");
       assert((await found("xyzzycode")).length === new Set(await found("xyzzycode")).size, "duplicated rows in search");
+    });
+    await test("inbox filters (ui_v2_caixa): channel, 24 h window, last message date and order only narrow the list, and the chips agree", async () => {
+      const wa = (name, channel) => sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('${name}', 'CONNECTED', '${channel}', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const ig = wa("Filtro Instagram", "instagram");
+      const qr = wa("Filtro QR", "whatsapp");
+      const contact = (name, num) => sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${num}', '', false, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      // the last message of each conversation, with its age in hours; fromMe says who wrote it
+      const ticket = (name, num, whatsapp, hours, fromMe) => {
+        const cid = contact(name, num);
+        const id = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessageAt, lastMessageFromMe, createdAt, updatedAt) VALUES ('open', ${cid}, ${whatsapp}, 0, false, 'sales', false, NOW() - INTERVAL '${hours} hours', ${fromMe}, NOW() - INTERVAL '${hours} hours', NOW() - INTERVAL '${hours} hours') RETURNING id`).split("\n")[0];
+        sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('flt-${id}', ${id}, 'filtro ${name}', ${fromMe}, true, 'chat', 0, NOW() - INTERVAL '${hours} hours', NOW() - INTERVAL '${hours} hours')`);
+        return String(id);
+      };
+      const igOpen = ticket("Zeta Filtro Aberta", "flt_ig_1", ig, 2, false);
+      const igClosed = ticket("Zeta Filtro Fechada", "flt_ig_2", ig, 72, false);
+      const igOurs = ticket("Zeta Filtro Nossa", "flt_ig_3", ig, 100, true);
+      const qrOld = ticket("Zeta Filtro QR", "flt_qr_1", qr, 240, false);
+      const mine = [igOpen, igClosed, igOurs, qrOld];
+      const list = async extra => {
+        const r = await http.get("/tickets", { params: { showAll: "true", allQueues: "true", queueIds: "[]", searchParam: "zeta filtro", ...extra }, ...auth() });
+        assert(r.status === 200, `list ${r.status} ${JSON.stringify(r.data)}`);
+        return r.data.tickets.map(t => String(t.id)).filter(id => mine.includes(id));
+      };
+      const same = (got, want, what) => assert(JSON.stringify([...got].sort()) === JSON.stringify([...want].sort()), `${what}: ${got} instead of ${want}`);
+      same(await list({}), mine, "without filters");
+      same(await list({ channel: "instagram" }), [igOpen, igClosed, igOurs], "channel instagram");
+      same(await list({ channel: "whatsapp" }), [qrOld], "channel whatsapp");
+      // the window exists only on the official number, Instagram and Messenger: the QR conversation is in neither list
+      same(await list({ window24: "open" }), [igOpen], "window open (the last message of the person under 24 h)");
+      same(await list({ window24: "closed" }), [igClosed, igOurs], "window closed (no message of the person in 24 h)");
+      const day = h => new Date(Date.now() - h * 3600000).toLocaleDateString("en-CA", { timeZone: "America/Porto_Velho" });
+      same(await list({ lastFrom: day(30) }), [igOpen], "from yesterday on");
+      same(await list({ lastTo: day(48) }), [igClosed, igOurs, qrOld], "up to two days ago");
+      // order: oldest first, and "waiting" puts the person's last messages first (the oldest first), ours last
+      assert(JSON.stringify(await list({ order: "oldest" })) === JSON.stringify([qrOld, igOurs, igClosed, igOpen]), `oldest: ${await list({ order: "oldest" })}`);
+      assert(JSON.stringify(await list({ order: "waiting" })) === JSON.stringify([qrOld, igClosed, igOpen, igOurs]), `waiting: ${await list({ order: "waiting" })}`);
+      // a value that is not one of the lists is ignored (never an error, never more than the list without it)
+      same(await list({ channel: "x'; DROP TABLE x; --", window24: "talvez", lastFrom: "ontem", order: "por nome" }), mine, "invalid values");
+      // the chips follow the same filters
+      const counts = await http.get("/tickets/counts", { params: { allQueues: "true", showAll: "true", queueIds: "[]", channel: "instagram" }, ...auth() });
+      const open = await http.get("/tickets", { params: { status: "open", showAll: "true", allQueues: "true", queueIds: "[]", groups: "exclude", channel: "instagram" }, ...auth() });
+      assert(counts.status === 200 && counts.data.open === open.data.count, `chip ${counts.data.open} x list ${open.data.count}`);
+      // a filter never widens what a person sees: a consultant gets a subset of their own list
+      const mk = await http.post("/users", { name: "Filtro Consultor", email: "filtro-cons@x.com", password: "senha123", role: "consultor" }, auth());
+      assert(mk.status === 200, `consultant ${mk.status}`);
+      const token = (await http.post("/auth/login", { email: "filtro-cons@x.com", password: "senha123" })).data.token;
+      const seen = async extra => (await http.get("/tickets", { params: { showAll: "true", queueIds: "[]", searchParam: "zeta filtro", ...extra }, ...asUser(token) })).data.tickets.map(t => String(t.id));
+      const all = await seen({});
+      for (const extra of [{ channel: "instagram" }, { window24: "closed" }, { order: "waiting" }, { lastTo: day(48) }]) {
+        const got = await seen(extra);
+        assert(got.every(id => all.includes(id)), `a filter showed more to a consultant: ${JSON.stringify(extra)} ${got} not in ${all}`);
+      }
+      sql(`DELETE FROM Messages WHERE id LIKE 'flt-%'`);
+      sql(`DELETE FROM Tickets WHERE id IN (${mine.join(",")})`);
     });
     await test("home dashboard: per day (days do not mix), groups, history and team members stay out, staff flag works", async () => {
       const mkContact = (name, num, group = false) => sql(`INSERT INTO Contacts (name, number, email, isGroup, channel, createdAt, updatedAt) VALUES ('${name}', '${num}', '', ${group}, 'telegram', NOW(), NOW()) RETURNING id`).split("\n")[0];
@@ -11803,6 +11883,44 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(bad.status === 400 && bad.data.error === "ERR_INVALID_JSON", `malformed json ${bad.status} ${JSON.stringify(bad.data)}`);
       const big = await http.post("/tickets", { contactId: 1, junk: "x".repeat(3 * 1024 * 1024) }, auth());
       assert(big.status === 413 && big.data.error === "ERR_PAYLOAD_TOO_LARGE", `payload ${big.status} ${JSON.stringify(big.data)}`);
+    });
+    // T02 "Verificar": the token is tested with the provider (the mocks) before saving. Last in the suite: it uses up the ceiling of the minute.
+    await test("verify a channel token: only the management; no token in the answer or in the log; nothing saved; the 21st of the minute is refused", async () => {
+      const secret = "EAAB-verify-secret-token";
+      const telegram = "123456789:VERIFYSECRETVERIFYSECRETVERIFY";
+      const verify = (type, config, opts = auth()) => http.post("/channels/verify", { type, config }, opts);
+      for (const role of ["consultor", "tutor"]) {
+        const email = `verify-${role}@polo.test`;
+        const made = await http.post("/users", { name: `Verifica ${role}`, email, password: "senha123", role }, auth());
+        assert(made.status === 200, `create ${role}: ${made.status}`);
+        const own = (await http.post("/auth/login", { email, password: "senha123" })).data.token;
+        const r = await verify("messenger", { accessToken: secret }, asUser(own));
+        assert(r.status === 403, `${role} -> ${r.status}`);
+        const list = (await http.get("/channels", asUser(own))).data;
+        assert(list.every(c => !c.limits && !c.pace), `${role} sees the limits of the numbers`);
+      }
+      const qr = (await http.get("/channels", auth())).data.find(c => c.type === "whatsapp");
+      assert(qr.limits.max === 200 && qr.limits.used === Number(sql("SELECT COUNT(*) FROM Whatsapps WHERE channel='whatsapp'")) && qr.pace.perMinute === 20, `limits ${JSON.stringify(qr)}`);
+      const rows = () => `${sql("SELECT COUNT(*) FROM Whatsapps")}|${sql("SELECT COUNT(*) FROM Settings")}`;
+      const before = rows();
+      const answers = [];
+      answers.push(await verify("telegram", { botToken: telegram }));
+      answers.push(await verify("whatsapp_cloud", { phoneNumberId: "123456789", accessToken: secret }));
+      answers.push(await verify("messenger", { accessToken: secret }));
+      answers.push(await verify("messenger", { accessToken: `${secret} with spaces` }));
+      assert(answers.every(r => r.status === 200), `status ${answers.map(r => r.status)}`);
+      assert(answers[0].data.ok === true && answers[0].data.name === "mockbot", `telegram ${JSON.stringify(answers[0].data)}`);
+      assert(answers[1].data.ok === false && /Não achei/.test(answers[1].data.reason), `unknown number ${JSON.stringify(answers[1].data)}`);
+      assert(answers[2].data.ok === true && answers[2].data.name === "Mock Page", `page ${JSON.stringify(answers[2].data)}`);
+      assert(answers[3].data.ok === false && /não parece um token/.test(answers[3].data.reason), `format ${JSON.stringify(answers[3].data)}`);
+      const said = JSON.stringify(answers.map(r => r.data));
+      assert(!said.includes(secret) && !said.includes(telegram), "the answer carries the token");
+      const logged = global.__backendLog();
+      assert(!logged.includes(secret) && !logged.includes(telegram), "the log carries the token");
+      assert(rows() === before, `something was saved: ${before} -> ${rows()}`);
+      for (let i = answers.length; i < 20; i += 1) assert((await verify("messenger", { accessToken: "short" })).status === 200, `call ${i + 1} refused`);
+      const over = await verify("messenger", { accessToken: "short" });
+      assert(over.status === 429, `21st -> ${over.status}`);
     });
   } catch (e) {
     results.push([false, `harness: ${e.stack || e.message}`]);

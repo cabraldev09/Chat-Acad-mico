@@ -13,7 +13,7 @@ const PAGE = 50;
 const NO_BILLET = { nao_existem_boletos: "Não existem boletos no SIAA", acordo_sem_2a_via: "Acordo sem 2ª via", outro: "Outro" };
 const CHECK = { ok: "Conferido", conferir: "Conferir", bloqueado: "Bloqueado", sem_boleto: "Sem boleto" };
 
-const useStyles = makeStyles((theme) => ({
+export const useStudentStyles = makeStyles((theme) => ({
   root: { display: "grid", gap: theme.spacing(1.5), minWidth: 0 },
   head: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "4px 12px" },
   h: { fontWeight: 700, fontSize: 15 },
@@ -50,7 +50,7 @@ const useStyles = makeStyles((theme) => ({
 
 // a lista vira cartões no celular e também quando a área da tabela fica estreita (menos de 900 px), pela largura medida da própria área
 const NARROW = 900;
-const useNarrow = (ref) => {
+export const useNarrow = (ref) => {
   const theme = useTheme();
   const media = useMediaQuery(theme.breakpoints.down("sm"));
   const [width, setWidth] = useState(0);
@@ -77,7 +77,7 @@ const StateCell = ({ state, classes }) => (
 
 const Fact = ({ label, children, classes }) => <div className={classes.fact}><span className={classes.factL}>{label}</span><span>{children}</span></div>;
 
-const Details = ({ row, me, busy, actions, classes, noMoney }) => {
+export const Details = ({ row, me, busy, actions, classes, noMoney, showAll = false }) => {
   const st = row.student;
   const bl = row.billet;
   const ch = row.charge;
@@ -85,6 +85,11 @@ const Details = ({ row, me, busy, actions, classes, noMoney }) => {
   return (
     <div className={classes.detail}>
       <div className={classes.facts}>
+        {showAll && <Fact classes={classes} label="Curso">{row.course || "-"}</Fact>}
+        {showAll && !noMoney && <Fact classes={classes} label="Valor">{row.amountCents ? brl(row.amountCents) : "-"}</Fact>}
+        {showAll && !noMoney && <Fact classes={classes} label="Vencimento">{brDate(row.dueDate)}</Fact>}
+        {showAll && <Fact classes={classes} label="Envio">{row.send ? SEND_INFO[row.send] || row.send : "-"}</Fact>}
+        {showAll && <Fact classes={classes} label="Canal">{row.channel ? CHANNEL_SHORT[row.channel] || row.channel : "-"}</Fact>}
         <Fact classes={classes} label="Situação no SIAA">{st.siaaStatus || <span className={classes.muted}>sem situação no mês</span>}</Fact>
         <Fact classes={classes} label="Conta como ativo">{st.active === null || st.active === undefined ? "-" : st.active ? "Sim" : "Não"}{st.adjusted ? " (ajustado à mão)" : ""}</Fact>
         <Fact classes={classes} label="Contato">{contact}{st.optOut ? " · pediu para não receber" : ""}{st.hasWhatsapp && !st.talkedBefore ? " · nunca conversou" : ""}</Fact>
@@ -110,7 +115,7 @@ const Details = ({ row, me, busy, actions, classes, noMoney }) => {
 };
 
 const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, onExport, actions, noPdf, noMoney, paymentReady = true }) => {
-  const classes = useStyles();
+  const classes = useStudentStyles();
   const root = useRef(null);
   const narrow = useNarrow(root);
   const [q, setQ] = useState("");

@@ -1,4 +1,4 @@
-import React, { Suspense, useContext, useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
@@ -9,9 +9,7 @@ import Login from "../pages/Login/";
 import ForgotPassword from "../pages/ForgotPassword/";
 import ResetPassword from "../pages/ResetPassword/";
 import { AuthProvider } from "../context/Auth/AuthContext";
-import { CompanyProvider, useCompany } from "../context/Company/CompanyContext";
-import { AuthContext } from "../context/Auth/AuthContext";
-import { isStrictAdmin } from "../utils/access";
+import { CompanyProvider } from "../context/Company/CompanyContext";
 import { WhatsAppsProvider } from "../context/WhatsApp/WhatsAppsContext";
 import { ThemeProvider } from "../context/DarkMode";
 import BackdropLoading from "../components/BackdropLoading";
@@ -19,6 +17,7 @@ import PageErrorBoundary from "../components/PageErrorBoundary";
 import { lazyPage as lazy, prefetchPages } from "../utils/lazyPage";
 import PageLoading from "../components/PageLoading";
 import Route from "./Route";
+import Home from "./Home";
 
 import toSettings from "./toSettings";
 
@@ -60,6 +59,7 @@ const Statistics = lazy(() => import("../pages/Statistics/"));
 const TutoriaStats = lazy(() => import("../pages/Statistics/TutoriaStats"));
 const SiteStats = lazy(() => import("../pages/Statistics/SiteStats"));
 const MyPerformance = lazy(() => import("../pages/MyPerformance/"));
+const Painel = lazy(() => import("../pages/Painel/"));
 const Enrollments = lazy(() => import("../pages/Enrollments/"));
 const CourseMaterials = lazy(() => import("../pages/CourseMaterials/"));
 const CrmBoard = lazy(() => import("../pages/CRM/Board"));
@@ -138,15 +138,6 @@ const warmUp = () => {
   else setTimeout(go, 2000);
 };
 
-// the home page: the conversations; the administrator of an installation whose company was never set up starts at the setup assistant
-const Home = () => {
-  const { user } = useContext(AuthContext);
-  const { company, loaded } = useCompany();
-  // a company already configured (the copy saved in this browser) goes straight to the conversations, without waiting for the server
-  if (!loaded && !company.configured) return null;
-  return <Redirect to={!company.configured && isStrictAdmin(user) ? "/implantacao" : "/tickets"} />;
-};
-
 const Routes = () => {
   useEffect(() => { warmUp(); }, []);
   return (
@@ -218,6 +209,8 @@ const Routes = () => {
                 <Route exact path="/gestao-comercial" component={() => <Redirect to="/estatisticas" />} isPrivate />
                 <Route exact path="/estatisticas" component={Statistics} isPrivate />
                 <Route exact path="/meu-desempenho" component={MyPerformance} isPrivate />
+                {/* T03, behind the key ui_v2_dashboard: with it off, the page sends the person to the screen of always */}
+                <Route exact path="/painel" component={Painel} isPrivate />
                 <Route exact path="/estatisticas/tutoria" component={TutoriaStats} isPrivate />
                 <Route exact path="/estatisticas/site" component={SiteStats} isPrivate />
                 <Route exact path="/estatisticas/captacao" component={CrmResults} isPrivate />

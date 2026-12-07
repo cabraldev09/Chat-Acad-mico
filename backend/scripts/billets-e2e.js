@@ -254,6 +254,14 @@ let backend;
       r = await http.put("/billet-settings/polo-codes", { codes: { [poloA]: "1893", [poloB]: "1959" } }, as(admin));
       const code = id => (r.data.polos.find(p => p.id === id) || {}).siaaCode;
       assert(r.status === 200 && code(poloA) === "1893" && code(poloB) === "1959", `swap: ${show(r)}`);
+      // the polos screens: the code of the SIAA goes to the administrator alone (not to the coordination, not in the answer of an edit)
+      const mine = x => x.find(p => p.id === poloA) || {};
+      assert(mine((await http.get("/polos", as(admin))).data).siaaCode === "1893", "the administrator lost the code");
+      const seen = (await http.get("/polos", as(coord.token))).data;
+      assert(seen.length > 0 && seen.every(p => !("siaaCode" in p) && !("efiPayeeCode" in p)), `the coordination reads a code: ${JSON.stringify(seen).slice(0, 200)}`);
+      const edited = await http.put(`/polos/${poloA}`, { name: mine(seen).name }, as(coord.token));
+      assert(edited.status === 200 && !("siaaCode" in edited.data), `the answer of the coordination's edit: ${show(edited)}`);
+      assert(psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${poloA}`) === "1893", "the edit changed the code");
     });
 
     const monthUrl = `/billets/months/${MONTH}`;
@@ -1151,9 +1159,193 @@ let backend;
       assert((await http.post(`/billets/batches/${id}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
     });
 
+    await test("LGPD: apagar o titular troca os textos livres dos boletos dele (motivo da baixa, da análise, do cancelamento, do desfazer e da trilha); os de outro aluno ficam", async () => {
+      const ERASED = "[apagado a pedido do titular]";
+      const stage = psql(DB, `SELECT id FROM "LeadStages" ORDER BY id LIMIT 1`);
+      const contact = Number(psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', '5569900001234', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const lead = Number(psql(DB, `INSERT INTO "Leads" (name, "stageId", "contactId", "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', ${stage}, ${contact}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const student = Number(psql(DB, `INSERT INTO "Students" (name, rgm, "poloId", "leadId", "createdAt", "updatedAt") VALUES ('Titular Boleto Exemplo', '30090009', ${poloA}, ${lead}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cycle = psql(DB, `SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+      const mine = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "paidNote", "holdReason", "canceledReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'cobranca', 'ok', 'Pago pela Titular Boleto Exemplo', 'Titular contestou', 'Titular desistiu', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      psql(DB, `INSERT INTO "BilletEvents" ("billetId", field, "fromValue", "toValue", origin, reason, at, "createdAt", "updatedAt") VALUES (${mine}, 'payStatus', 'nao_verificado', 'pago', 'manual', 'Titular mandou o comprovante', NOW(), NOW(), NOW())`);
+      const mark = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "noBilletReason", "checkReason", "createdAt", "updatedAt") VALUES (${cycle}, ${poloA}, ${student}, 'mensal', 'sem_boleto', 'outro', 'sem boleto: Titular mudou para outra cidade', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      psql(DB, `INSERT INTO "BilletPayments" ("billetId", "paidAt", source, "importedAt", "undoneAt", "undoneReason", "createdAt", "updatedAt") VALUES (${mine}, '2027-03-01', 'manual', NOW(), NOW(), 'Baixa no aluno errado, era da Titular', NOW(), NOW())`);
+      // another student's slip with a reason: it stays
+      const other = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S4} ORDER BY id LIMIT 1`));
+      const otherWas = psql(DB, `SELECT COALESCE("holdReason", '') FROM "Billets" WHERE id = ${other}`);
+      psql(DB, `UPDATE "Billets" SET "holdReason" = 'Motivo de outro aluno' WHERE id = ${other}`);
+      try {
+        assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, as(admin))).status === 200, "erase");
+        const texts = psql(DB, `SELECT "paidNote" || '|' || "holdReason" || '|' || "canceledReason" FROM "Billets" WHERE id = ${mine}`);
+        assert(texts === `${ERASED}|${ERASED}|${ERASED}`, `the reasons of the slip: ${texts}`);
+        assert(psql(DB, `SELECT reason || '|' || field || '|' || "toValue" FROM "BilletEvents" WHERE "billetId" = ${mine}`) === `${ERASED}|payStatus|pago`, "the trail kept the text, or lost what changed");
+        assert(psql(DB, `SELECT "undoneReason" || '|' || ("undoneAt" IS NOT NULL)::text FROM "BilletPayments" WHERE "billetId" = ${mine}`) === `${ERASED}|true`, "the undone reason");
+        assert(psql(DB, `SELECT "holdReason" FROM "Billets" WHERE id = ${other}`) === "Motivo de outro aluno", "the reason of another student was erased");
+        assert(psql(DB, `SELECT "checkReason" FROM "Billets" WHERE id = ${mark}`) === `sem boleto: ${ERASED}`, "the typed reason of the \"sem boleto\" mark");
+      } finally {
+        psql(DB, `UPDATE "Billets" SET "holdReason" = ${otherWas ? `'${otherWas}'` : "NULL"} WHERE id = ${other}`);
+      }
+    });
+
+    console.log("\nESP-024 6a: a secretaria (permissão billetDesk) e o painel Boleto do aluno");
+    await test("secretaria: só o administrador liga a permissão (com registro); o painel é só leitura, sem PDF nem valor, do polo dela, pelo número oficial; revoga na próxima chamada (24, 25, 81, 86, 87, 95)", async () => {
+      const mk = async (name, email, role) => { const u = await mkUser(name, email, role); return u; };
+      const deskA = await mk("Secretaria A", "secretaria-a@x.com", "relacionamento");
+      const deskB = await mk("Secretaria B", "secretaria-b@x.com", "relacionamento");
+      const plain = await mk("Sem permissão", "sem-permissao@x.com", "relacionamento");
+      psql(DB, `INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloA}, ${deskA.id}, 'tutoria', NOW(), NOW()), (${poloB}, ${deskB.id}, 'tutoria', NOW(), NOW()), (${poloA}, ${plain.id}, 'tutoria', NOW(), NOW())`);
+      const flag = id => psql(DB, `SELECT "billetDesk"::text FROM "Users" WHERE id = ${id}`);
+      const adminId = Number(psql(DB, `SELECT id FROM "Users" WHERE email = 'admin@whaticket.com'`));
+      const deskLog = () => psql(DB, `SELECT COALESCE(string_agg(kind || ':' || COALESCE("userId"::text, '-') || ':' || COALESCE("poloId"::text, '-') || ':' || "actorId" || ':' || value, ';' ORDER BY id), '') FROM "BilletDeskLog"`);
+
+      // S-5 (86): the coordination, the person on their own profile, the creation of a user and the administrator
+      assert(flag(deskA.id) === "false", "the permission starts on");
+      let x = await http.put(`/users/${deskA.id}`, { billetDesk: true }, as(coord.token));
+      assert(x.status === 200 && flag(deskA.id) === "false" && deskLog() === "", `the coordination changed the permission: ${x.status} ${flag(deskA.id)}`);
+      x = await http.put(`/users/${deskA.id}`, { billetDesk: true, name: "Secretaria A" }, as(deskA.token));
+      assert(flag(deskA.id) === "false", "a person turned the permission on in their own profile");
+      x = await http.post("/users", { name: "Criada com a permissão", email: "criada-com-permissao@x.com", password: "senha123", role: "relacionamento", profile: "user", billetDesk: true }, as(admin));
+      assert(x.status === 200 && flag(x.data.id) === "false", `a new user came with the permission: ${show(x)}`);
+      x = await http.put(`/users/${deskA.id}`, { billetDesk: true }, as(admin));
+      assert(x.status === 200 && x.data.billetDesk === true && flag(deskA.id) === "true", `the administrator: ${show(x)}`);
+      assert(psql(DB, `SELECT "billetDeskBy" || '|' || ("billetDeskAt" IS NOT NULL)::text FROM "Users" WHERE id = ${deskA.id}`) === `${adminId}|true` && deskLog() === `user:${deskA.id}:-:${adminId}:on`, `the record: ${deskLog()}`);
+      x = await http.put(`/users/${deskB.id}`, { billetDesk: true }, as(admin));
+      assert(flag(deskB.id) === "true", "desk B");
+      assert((await http.put(`/users/${deskA.id}`, { billetDesk: true }, as(admin))).status === 200 && deskLog().split(";").length === 2, "the same value was recorded again");
+
+      // the official number of the polo (S-1): only the administrator; only an official connection of the polo
+      const queueA = Number(psql(DB, `INSERT INTO "Queues" (name, color, "poloId", "createdAt", "updatedAt") VALUES ('Fila Desk A', '#111111', ${poloA}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cloudA = Number(psql(DB, `INSERT INTO "Whatsapps" (name, channel, status, "createdAt", "updatedAt") VALUES ('Oficial Desk A', 'whatsapp_cloud', 'CONNECTED', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const cloudOther = Number(psql(DB, `INSERT INTO "Whatsapps" (name, channel, status, "createdAt", "updatedAt") VALUES ('Oficial de outro polo', 'whatsapp_cloud', 'CONNECTED', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const qrOfTutor = Number(psql(DB, `INSERT INTO "Whatsapps" (name, channel, status, "createdAt", "updatedAt") VALUES ('QR do tutor', 'whatsapp', 'CONNECTED', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      psql(DB, `INSERT INTO "WhatsappQueues" ("whatsappId", "queueId", "createdAt", "updatedAt") VALUES (${cloudA}, ${queueA}, NOW(), NOW())`);
+      for (const t of [coord.token, consultor.token, deskA.token]) assert((await http.put("/billet-settings/polo-desk", { poloId: poloA, whatsappId: cloudA }, as(t))).status === 403, "the number of the desk set by someone who is not the administrator");
+      for (const bad of [qrOfTutor, cloudOther, 999999]) assert((await http.put("/billet-settings/polo-desk", { poloId: poloA, whatsappId: bad }, as(admin))).status === 400, `a number that is not an official one of the polo was accepted: ${bad}`);
+      const settings = (await http.get("/billet-settings", as(admin))).data;
+      assert(settings.polos.find(p => p.id === poloA).officialNumbers.some(n => n.id === cloudA) && settings.polos.find(p => p.id === poloA).billetDeskWhatsappId === null, "the settings do not list the official numbers of the polo");
+
+      // the conversations: S1's in the official number (once marked), S1's in the QR of a tutor, a student of polo B, a contact that is no student
+      const contactS1 = Number(psql(DB, `SELECT id FROM "Contacts" WHERE number = '5569999990001'`));
+      const S8 = student("Aluno Oito Polo B", "30010009", poloB, "5569999990009", null);
+      const contactS8 = Number(psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('Aluno Oito Polo B', '5569999990009', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const contactNone = Number(psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('Contato Qualquer', '5569999991234', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const ticket = (contact, wa, user) => Number(psql(DB, `INSERT INTO "Tickets" ("contactId", "whatsappId", status, "userId", "createdAt", "updatedAt") VALUES (${contact}, ${wa}, 'open', ${user}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const tOfficial = ticket(contactS1, cloudA, deskA.id);
+      const tQr = ticket(contactS1, qrOfTutor, deskA.id);
+      const tPoloB = ticket(contactS8, cloudA, deskA.id);
+      const tNoStudent = ticket(contactNone, cloudA, deskA.id);
+      const panel = (t, who = deskA) => http.get(`/billets/desk/tickets/${t}`, as(who.token));
+
+      // before the polo has its number: no channel, and the desk can ask the tutor
+      x = await panel(tOfficial);
+      assert(x.status === 200 && x.data.channel.mode === "sem_canal" && x.data.channel.reason === "polo_sem_numero_oficial" && x.data.canSend === false && x.data.canAskTutor === true, `without a number for the polo: ${show(x)}`);
+      x = await http.put("/billet-settings/polo-desk", { poloId: poloA, whatsappId: cloudA }, as(admin));
+      assert(x.status === 200 && x.data.whatsappId === cloudA && deskLog().endsWith(`polo:-:${poloA}:${adminId}:whatsapp:${cloudA}`), `the number of the desk: ${show(x)} ${deskLog()}`);
+      assert((await http.get("/billet-settings", as(admin))).data.polos.find(p => p.id === poloA).billetDeskWhatsappId === cloudA, "the settings do not show the number");
+      // the panel by the official number of the polo: read only; no PDF, no link, no amount, no id of a slip (95)
+      x = await panel(tOfficial);
+      assert(x.status === 200 && x.data.channel.mode === "oficial" && x.data.channel.reason === null && x.data.canSend === false && x.data.canAskTutor === false, `the panel: ${show(x)}`);
+      assert(["ticketId", "slip", "channel", "canSend", "canAskTutor"].sort().join() === Object.keys(x.data).sort().join(), `panel keys: ${Object.keys(x.data)}`);
+      assert(x.data.slip && ["aguardando", "registrado", "enviado", "pago", "pago_informado", "em_analise", "cancelado", "vencido_sem_confirmacao"].includes(x.data.slip.situation), `the slip: ${JSON.stringify(x.data.slip)}`);
+      assert(!/(pdf|link|url|mediaUrl|amount|cents|R\$|valor|dueDate|\bid\b)/i.test(JSON.stringify(x.data).replace(/"ticketId":\d+/, "")), `the panel brings forbidden data: ${JSON.stringify(x.data)}`);
+      // "vencido em dd/mm": only when the slip is overdue
+      const billetS1 = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' ORDER BY id LIMIT 1`));
+      const dueS1 = psql(DB, `SELECT "pdfDueDate" FROM "Billets" WHERE id = ${billetS1}`);
+      psql(DB, `UPDATE "Billets" SET "pdfDueDate" = '2026-01-07' WHERE id = ${billetS1}`);
+      x = await panel(tOfficial);
+      assert(x.data.slip.situation === "vencido_sem_confirmacao" && x.data.slip.overdueSince === "2026-01-07", `overdue: ${JSON.stringify(x.data.slip)}`);
+      psql(DB, `UPDATE "Billets" SET "pdfDueDate" = '${dueS1}' WHERE id = ${billetS1}`);
+      assert(["registrado", "enviado"].includes((await panel(tOfficial)).data.slip.situation) && (await panel(tOfficial)).data.slip.overdueSince === null, "not overdue");
+      // S-1 (81): a conversation in another connection (the QR of a tutor): no channel, the desk asks the tutor; nothing goes out
+      x = await panel(tQr);
+      assert(x.status === 200 && x.data.channel.mode === "sem_canal" && x.data.channel.reason === "conversa_em_outra_conexao" && x.data.canAskTutor === true, `QR of a tutor: ${show(x)}`);
+      const tasksBefore = Number(psql(DB, `SELECT COUNT(*) FROM "LeadTasks" WHERE title = 'Aluno pediu o boleto: enviar pelo painel'`));
+      const asked = await http.post(`/billets/desk/tickets/${tQr}/ask-tutor`, {}, as(deskA.token));
+      assert(asked.status === 200 && asked.data.to, `ask the tutor: ${show(asked)}`);
+      assert((await http.post(`/billets/desk/tickets/${tOfficial}/ask-tutor`, {}, as(deskA.token))).status === 409, "asking the tutor of a conversation that has a channel");
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "LeadTasks" WHERE title = 'Aluno pediu o boleto: enviar pelo painel'`)) >= tasksBefore, "the task count went down");
+      // the official number disconnected: no channel again
+      psql(DB, `UPDATE "Whatsapps" SET status = 'DISCONNECTED' WHERE id = ${cloudA}`);
+      assert((await panel(tOfficial)).data.channel.reason === "numero_oficial_desconectado", "a disconnected official number");
+      psql(DB, `UPDATE "Whatsapps" SET status = 'CONNECTED' WHERE id = ${cloudA}`);
+
+      // 24: another polo, a contact that is no student, a conversation of someone else: nothing to tell apart; no permission: 403
+      assert((await panel(tPoloB)).status === 404 && (await panel(tNoStudent)).status === 404, "another polo or a contact that is no student");
+      assert((await panel(tPoloB)).data.error === (await panel(tNoStudent)).data.error, "the two refusals differ");
+      for (const [who, t] of [["admin", admin], ["coordination", coord.token], ["consultant", consultor.token], ["tutor", tutorQa.token], ["no permission", plain.token]]) {
+        const r = await http.get(`/billets/desk/tickets/${tOfficial}`, as(t));
+        assert(r.status === 403, `${who} without the permission: ${r.status}`);
+        assert((await http.post(`/billets/desk/tickets/${tOfficial}/ask-tutor`, {}, as(t))).status === 403, `${who} asks the tutor`);
+      }
+      { const bad = await http.get("/billets/desk/tickets/abc", as(deskA.token)); assert([400, 404].includes(bad.status), `a bad ticket id: ${show(bad)}`); }
+      // the permission does not widen the access to the conversation: deskB reading a conversation of deskA
+      const other = await panel(tOfficial, deskB);
+      assert(other.status !== 200, `the desk of polo B read a conversation that is not theirs: ${other.status}`);
+
+      // 95: the desk never opens the PDF, in the area or in the conversation
+      assert((await http.get(`/billets/items/${billetS1}/pdf`, { ...as(deskA.token), responseType: "arraybuffer" })).status === 403, "the desk opened the PDF by the area");
+      const msg = `desk-msg-${Date.now()}`;
+      psql(DB, `INSERT INTO "Messages" (id, body, "ticketId", "contactId", "fromMe", "financeBilletId", "mediaType", "createdAt", "updatedAt") VALUES ('${msg}', 'Boleto', ${tOfficial}, ${contactS1}, true, ${billetS1}, 'document', NOW(), NOW())`);
+      assert((await http.get(`/messages/${msg}/billet-pdf`, { ...as(deskA.token), responseType: "arraybuffer" })).status === 403, "the desk opened the PDF by the conversation");
+      for (const t of [deskA.token]) for (const url of ["/billets", `/billets/cycles/${MONTH}/${poloA}`, "/billets/mine", "/billets/access-log"]) assert((await http.get(url, as(t))).status === 403, `the desk reads the area: ${url}`);
+      // S-3: who looked at the panel is on the record, with ids only
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "BilletAccessLog" WHERE route = 'desk/panel' AND action = 'viewed' AND "userId" = ${deskA.id} AND role = 'relacionamento'`)) >= 3, "the panel views are not in the log");
+
+      // 87 / S-5: revocation counts on the NEXT call of the same session (the token does not carry the permission)
+      assert((await panel(tOfficial)).status === 200, "before revoking");
+      assert((await http.put(`/users/${deskA.id}`, { billetDesk: false }, as(admin))).status === 200 && flag(deskA.id) === "false", "revoke");
+      assert((await panel(tOfficial)).status === 403 && (await http.post(`/billets/desk/tickets/${tQr}/ask-tutor`, {}, as(deskA.token))).status === 403, "the revoked desk still reads the panel");
+      assert(deskLog().endsWith(`user:${deskA.id}:-:${adminId}:off`), `the revocation is not in the record: ${deskLog()}`);
+      // leaving the polo does the same (the permission is valid only in the polos the person belongs to)
+      await http.put(`/users/${deskA.id}`, { billetDesk: true }, as(admin));
+      assert((await panel(tOfficial)).status === 200, "on again");
+      psql(DB, `DELETE FROM "PoloMembers" WHERE "userId" = ${deskA.id}`);
+      assert((await panel(tOfficial)).status === 403, "a desk that left the polo still reads the panel");
+      psql(DB, `INSERT INTO "PoloMembers" ("poloId", "userId", role, "createdAt", "updatedAt") VALUES (${poloB}, ${deskA.id}, 'tutoria', NOW(), NOW())`);
+      assert((await panel(tOfficial)).status === 404, "a desk of another polo read a student of polo A");
+      // the number of the polo can be taken away: "no channel" again
+      assert((await http.put("/billet-settings/polo-desk", { poloId: poloA, whatsappId: null }, as(admin))).data.whatsappId === null, "take the number away");
+    });
+
     await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
       assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
       assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");
+    });
+    await test("primeiro acesso: o administrador cadastra o polo com o código SIAA (só ele, sem repetir); a pendência só existe com a área ligada e some com todos os códigos", async () => {
+      const missing = async (path, t) => { const x = await http.get(`/system/${path}`, as(t)); assert(x.status === 200, `${path}: ${show(x)}`); return x.data.siaaMissing; };
+      // the area is off here: no notice at all
+      assert((await missing("getting-started", admin)) === 0 && (await missing("readiness", admin)) === 0, "a notice with the area off");
+      assert((await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(admin))).status === 200, "on");
+      const before = await missing("getting-started", admin);
+      const make = (body, t = admin) => http.post("/polos", body, as(t));
+      let x = await make({ name: "Polo Primeiro Acesso", city: "Cidade Exemplo", state: "RO", siaaCode: "7001" }, coord.token);
+      assert(x.status === 403, `the coordination typed a code: ${show(x)}`);
+      x = await make({ name: "Polo Primeiro Acesso", siaaCode: "70a1" });
+      assert(x.status === 400 && x.data.error === "ERR_BILLET_POLO_CODE", `not only digits: ${show(x)}`);
+      x = await make({ name: "Polo Primeiro Acesso", siaaCode: "1893" });
+      assert(x.status === 409 && x.data.error === "ERR_BILLET_POLO_CODE_TAKEN", `a code of another polo: ${show(x)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Polos" WHERE name = 'Polo Primeiro Acesso'`) === "0", "a refused creation left a polo");
+      x = await make({ name: "Polo Primeiro Acesso", city: "Cidade Exemplo", state: "RO", siaaCode: "7001" });
+      assert(x.status === 201 && psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${x.data.id}`) === "7001", `created with the code: ${show(x)}`);
+      const withCode = x.data.id;
+      // editing a polo never changes the code (it stays the matter of Boletos dos alunos)
+      x = await http.put(`/polos/${withCode}`, { name: "Polo Primeiro Acesso", siaaCode: "9999" }, as(admin));
+      assert(x.status === 200 && psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${withCode}`) === "7001", "the edit changed the code");
+      x = await make({ name: "Polo Sem Código" });
+      assert(x.status === 201, `without a code: ${show(x)}`);
+      const noCode = x.data.id;
+      assert((await missing("getting-started", admin)) === before + 1 && (await missing("readiness", admin)) === before + 1, "the polo without a code is not counted");
+      assert((await missing("getting-started", coord.token)) === 0 && (await missing("readiness", coord.token)) === 0, "the coordination got the notice");
+      const st = (await http.get("/setup/status", as(admin))).data;
+      assert(st.siaa.on === true && st.siaa.codes[withCode] === "7001" && !st.siaa.codes[noCode], `setup status: ${JSON.stringify(st.siaa)}`);
+      assert((await http.get("/setup/status", as(coord.token))).status === 403, "the coordination reads the setup assistant");
+      // every active polo with a code: the notice goes away
+      const codes = {};
+      psql(DB, `SELECT id FROM "Polos" WHERE active AND COALESCE("siaaCode", '') = ''`).split("\n").filter(Boolean).forEach((id, i) => { codes[id] = String(7100 + i); });
+      assert((await http.put("/billet-settings/polo-codes", { codes }, as(admin))).status === 200, "codes");
+      assert((await missing("getting-started", admin)) === 0 && (await missing("readiness", admin)) === 0, "the notice stayed");
+      // "fazer depois" is kept for the person
+      assert((await http.put("/me/preferences", { polosSetupLater: true }, as(admin))).status === 200 && (await http.get("/me/preferences", as(admin))).data.polosSetupLater === true, "later");
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);

@@ -13,6 +13,8 @@ export const StartAllWhatsAppsSessions = async (): Promise<void> => {
   const qrSessions = [];
 
   for (const whatsapp of whatsapps) {
+    // turned off by a person: a restart of the server does not turn it on again
+    if (whatsapp.disconnectedAt) continue;
     // lets automated tests run API channels without touching a QR session
     if (process.env.SKIP_WHATSAPP_SESSIONS && whatsapp.channel === "whatsapp") continue;
     if (whatsapp.channel === "whatsapp") qrSessions.push(whatsapp);

@@ -8,6 +8,7 @@ import { getIO } from "../libs/socket";
 import CreateTicketService from "../services/TicketServices/CreateTicketService";
 import DeleteTicketService from "../services/TicketServices/DeleteTicketService";
 import ListTicketsService from "../services/TicketServices/ListTicketsService";
+import { parseListFilters } from "../helpers/TicketListFilters";
 import ShowTicketService from "../services/TicketServices/ShowTicketService";
 import { pickUserForQueue } from "../services/AutomationServices/AutoAssignTicket";
 import { moveToTutorNumber, tutorMoveFor } from "../services/TicketServices/TutorNumber";
@@ -132,7 +133,8 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     communities,
     attendantId,
     connectionId,
-    fila
+    fila,
+    filters: parseListFilters(req.query)
   });
 
   // the conversations of the common queue show only masked text (helpers/LeadQueue)
@@ -155,8 +157,10 @@ export const counts = async (req: Request, res: Response): Promise<Response> => 
     queueIds = queueIds.filter(id => mine.includes(Number(id)));
   }
   const role = roleOf(req.user);
-  const base = { userId, queueIds, role, countOnly: true, allQueues: q.allQueues, attendantId: q.attendantId, connectionId: q.connectionId };
-  const key = `ticket-counts:${userId}:${queueIds.join(",")}:${q.allQueues || ""}:${q.attendantId || ""}:${q.connectionId || ""}:${q.tagId || ""}:${q.showAll || ""}`;
+  // the chips follow the filters of the inbox too, so each count matches its list
+  const filters = parseListFilters(q);
+  const base = { userId, queueIds, role, countOnly: true, allQueues: q.allQueues, attendantId: q.attendantId, connectionId: q.connectionId, filters };
+  const key = `ticket-counts:${userId}:${queueIds.join(",")}:${q.allQueues || ""}:${q.attendantId || ""}:${q.connectionId || ""}:${q.tagId || ""}:${q.showAll || ""}:${JSON.stringify(filters)}`;
   const { remember } = await import("../helpers/TtlCache");
   const result = await remember(key, Number(process.env.TICKET_COUNTS_MS ?? 1500), async () => {
     const [open, pending, unreadPrivate, unreadGroups, queue] = await Promise.all([

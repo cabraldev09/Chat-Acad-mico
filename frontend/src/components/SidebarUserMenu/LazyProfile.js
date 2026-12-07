@@ -41,15 +41,18 @@ class ProfileBarrier extends React.Component {
 
   render() {
     const { failed } = this.state;
-    const { open, onRetry, onClose, children } = this.props;
+    const { open, onRetry, onClose, children, again } = this.props;
     if (!failed) return children;
+    // the second failure in a row may be a new version published (the old file no longer exists): trying again does not help, reloading
+    // the page does. The person chooses (the screen is never reloaded by itself here)
     return (
       <Dialog open={!!open} onClose={onClose} aria-labelledby="profile-failed">
         <DialogContent>
-          <Typography id="profile-failed" role="alert">{i18n.t("mainDrawer.appBar.user.profileFailed")}</Typography>
+          <Typography id="profile-failed" role="alert">{i18n.t(again ? "mainDrawer.appBar.user.profileFailedAgain" : "mainDrawer.appBar.user.profileFailed")}</Typography>
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>{i18n.t("mainDrawer.appBar.user.profileClose")}</Button>
+          {again && <Button onClick={() => window.location.reload()}>{i18n.t("mainDrawer.appBar.user.profileReload")}</Button>}
           <Button color="primary" variant="contained" disableElevation onClick={onRetry}>{i18n.t("mainDrawer.appBar.user.profileRetry")}</Button>
         </DialogActions>
       </Dialog>
@@ -62,12 +65,15 @@ const LazyProfile = ({ open, onClose, userId, load = loadProfile }) => {
   // a failed import is remembered by React.lazy: a new try makes a new one
   const [attempt, setAttempt] = useState(0);
   const failed = useRef(false);
-  const UserModal = useMemo(() => React.lazy(load), [attempt, load]);
+  // how many tries failed in a row (a success starts over)
+  const [failures, setFailures] = useState(0);
+  // the file arrived: the count of failures starts over
+  const UserModal = useMemo(() => React.lazy(() => Promise.resolve().then(load).then((m) => { setFailures(0); return m; })), [attempt, load]);
   const retry = () => { failed.current = false; setAttempt((n) => n + 1); };
   // opening "Perfil" again after a failure tries again (closing the warning does not)
   useEffect(() => { if (open && failed.current) retry(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <ProfileBarrier key={attempt} open={open} onFailed={() => { failed.current = true; }} onRetry={retry} onClose={onClose}>
+    <ProfileBarrier key={attempt} open={open} again={failures >= 2} onFailed={() => { failed.current = true; setFailures((n) => n + 1); }} onRetry={retry} onClose={onClose}>
       <Suspense fallback={open ? <Opening onClose={onClose} /> : null}>
         <UserModal open={open} onClose={onClose} userId={userId} />
       </Suspense>

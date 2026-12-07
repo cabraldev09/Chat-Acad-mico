@@ -8,6 +8,8 @@ import User from "../../models/User";
 import Whatsapp from "../../models/Whatsapp";
 import AiAgent from "../../models/AiAgent";
 import { pendingInvites } from "../UserServices/InviteStaff";
+import { billetsOn } from "../BilletServices/Settings";
+import { missingSiaaCodes } from "../PoloServices/SiaaCodes";
 
 // The setup assistant (Configurações → Implantação): where a new installation stands in the five steps. Read-only; each step is done
 // when its data exist, so the administrator can leave and come back at any time. "Pronta" = the company, at least one polo, at least one
@@ -30,7 +32,11 @@ export const setupStatus = async () => {
     whatsapp: connections.length > 0,
     ai: agents.some(a => (a as any).active) && aiKey
   };
+  // the codes of the SIAA of the active polos (this route is the administrator's): the step Polos shows them and what is missing
+  const coded = await Polo.findAll({ where: { active: true, siaaCode: { [Op.ne]: null } } as any, attributes: ["id", "siaaCode"] });
+  const siaa = { on: await billetsOn(), missing: await missingSiaaCodes(), codes: Object.fromEntries(coded.filter(p => p.siaaCode).map(p => [p.id, p.siaaCode])) };
   return {
+    siaa,
     steps,
     ready: steps.company && steps.polos && steps.team && steps.whatsapp,
     company: { name: company.name, configured: !!company.name },

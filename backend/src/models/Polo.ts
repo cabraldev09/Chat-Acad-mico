@@ -65,6 +65,14 @@ class Polo extends Model<Polo> {
   @Column
   efiSplitPct: number;
 
+  // ESP-024 6a (S-1): the ONE official connection (Cloud) the desk of this polo sends the slips by; set by the administrator
+  @Column
+  billetDeskWhatsappId: number;
+  @Column
+  billetDeskBy: number;
+  @Column
+  billetDeskAt: Date;
+
   @CreatedAt
   createdAt: Date;
 

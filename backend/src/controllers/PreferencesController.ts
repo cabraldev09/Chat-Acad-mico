@@ -57,6 +57,8 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (Array.isArray(req.body?.savedFilters)) current.savedFilters = cleanQueues(req.body.savedFilters, 20);
   // "Comece aqui" taken out of the side menu by the person (the screen stays reachable and can bring it back)
   if (typeof req.body?.gettingStartedHidden === "boolean") current.gettingStartedHidden = req.body.gettingStartedHidden;
+  // "fazer depois" of the polos at the first access of the administrator (the assistant stops opening by itself; "Comece aqui" keeps asking)
+  if (typeof req.body?.polosSetupLater === "boolean") current.polosSetupLater = req.body.polosSetupLater;
   // the help tips (one per screen) the person asked not to see again
   if (Array.isArray(req.body?.helpDismissed)) current.helpDismissed = cleanHelpKeys(req.body.helpDismissed);
   if (typeof req.body?.acceptsNewTickets === "boolean") await user.update({ acceptsNewTickets: req.body.acceptsNewTickets });

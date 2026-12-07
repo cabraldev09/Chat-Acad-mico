@@ -21,6 +21,7 @@ import * as Settings from "../services/BilletServices/Settings";
 import { logAccess, stateContext, stateView } from "../services/BilletServices/Status";
 import * as Pay from "../services/BilletServices/Pay";
 import * as Validity from "../services/BilletServices/Validity";
+import { officialNumbersOf } from "../services/BilletServices/Desk";
 import BilletEvent from "../models/BilletEvent";
 import BilletAccessLog from "../models/BilletAccessLog";
 import * as Templates from "../services/BilletServices/Templates";
@@ -353,7 +354,7 @@ export const settings = async (req: Request, res: Response): Promise<Response> =
     currentStudentsDoc: OptIn.CURRENT_STUDENTS_DOC,
     defaultActiveStatuses: Settings.DEFAULT_ACTIVE_STATUSES,
     pdfRetentionDays: await Settings.pdfRetentionDays(),
-    polos: (await Polo.findAll({ where: { active: true } as any, attributes: ["id", "name", "siaaCode"], order: [["name", "ASC"]] })).map(p => ({ id: p.id, name: p.name, siaaCode: p.siaaCode || "" }))
+    polos: await Promise.all((await Polo.findAll({ where: { active: true } as any, attributes: ["id", "name", "siaaCode", "billetDeskWhatsappId"], order: [["name", "ASC"]] })).map(async p => ({ id: p.id, name: p.name, siaaCode: p.siaaCode || "", billetDeskWhatsappId: p.billetDeskWhatsappId || null, officialNumbers: await officialNumbersOf(p.id) })))
   });
 };
 

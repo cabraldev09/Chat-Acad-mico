@@ -139,6 +139,31 @@ describe("formulário de perfil sob demanda: abrindo e falha sem tela branca", (
 
 });
 
+describe("perfil sob demanda: segunda falha seguida oferece recarregar", () => {
+  const Fake = ({ open, userId }) => (open ? <div role="dialog" aria-label="perfil">perfil {userId}</div> : null);
+  it("na primeira falha só tenta de novo; na segunda, explica os dois casos e oferece recarregar (a pessoa escolhe)", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const reload = vi.fn();
+    const original = window.location;
+    delete window.location;
+    window.location = { ...original, reload };
+    let calls = 0;
+    const load = () => { calls += 1; return calls <= 2 ? Promise.reject(new Error("arquivo antigo")) : Promise.resolve({ default: Fake }); };
+    render(<LazyProfile open onClose={vi.fn()} userId={7} load={load} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Confira a internet/);
+    expect(screen.queryByText("Recarregar a página")).toBeNull();
+    fireEvent.click(screen.getByText("Tentar de novo"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/versão nova do sistema/));
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Recarregar a página"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Tentar de novo"));
+    expect((await screen.findByLabelText("perfil")).textContent).toBe("perfil 7");
+    window.location = original;
+    quiet.mockRestore();
+  });
+});
+
 describe("arquivo do perfil que falha no build publicado: a aba não recarrega", () => {
   const swapLocation = () => {
     const reload = vi.fn();
