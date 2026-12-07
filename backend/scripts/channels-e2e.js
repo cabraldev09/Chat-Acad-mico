@@ -5152,6 +5152,37 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post("/whatsapp", { name: "x" }, asUser(tc))).status === 403, "a consultant used the management's route");
       for (const id of [mine.data.id, tutors.data.id]) await http.delete(`/whatsapp/${id}`, auth());
     });
+    await test("X-1: the stage block of a flow never takes a student or a won lead out (stage, win and bonus stay); an open lead still moves", async () => {
+      const [open1, open2] = sql(`SELECT id FROM LeadStages WHERE type='open' AND pipelineId IS NOT DISTINCT FROM (SELECT pipelineId FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1) ORDER BY position LIMIT 2`).split("\n").map(Number);
+      const won = Number(sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY position LIMIT 1`));
+      assert(open1 && open2 && won, "stages");
+      const flow = (await http.post("/flows", { name: "Muda a etapa X1", entry: { type: "manual" }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "a", type: "crm", data: { action: "move_stage", stageId: open2 } },
+        { id: "b", type: "crm", data: { action: "send_to_crm", stageId: open2 } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "a" }, { id: "2", source: "a", target: "b" }, { id: "3", source: "b", target: "e" }] } }, auth())).data;
+      assert((await http.post(`/flows/${flow.id}/publish`, {}, auth())).status === 200, "publish");
+      const affiliate = sql(`INSERT INTO Affiliates (name, refCode, portalToken, createdAt, updatedAt) VALUES ('Afiliado X1', 'x1ref', 'x1portal', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const make = (n, stage, enrolled, wonAt) => {
+        const contact = sql(`INSERT INTO Contacts (name, number, isGroup, createdAt, updatedAt) VALUES ('Pessoa X1 ${n}', '551190001900${n}', false, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const ticket = Number(sql(`INSERT INTO Tickets (contactId, whatsappId, status, isGroup, unreadMessages, createdAt, updatedAt) VALUES (${contact}, ${cid}, 'pending', false, 0, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        const lead = Number(sql(`INSERT INTO Leads (name, phone, source, stageId, contactId, affiliateId, enrolledAt, wonAt, isHistorical, createdAt, updatedAt) VALUES ('Lead X1 ${n}', '551190001900${n}', 'API', ${stage}, ${contact}, ${affiliate}, ${enrolled ? "NOW()" : "NULL"}, ${wonAt ? "NOW()" : "NULL"}, false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        sql(`INSERT INTO AffiliateBonuses (affiliateId, leadId, kind, amount, status, createdAt, updatedAt) VALUES (${affiliate}, ${lead}, 'bonus', 50, 'pending', NOW(), NOW())`);
+        return { ticket, lead };
+      };
+      const enrolled = make(1, won, true, true), wonOnly = make(2, won, false, true), openLead = make(3, open1, false, false);
+      const snapshot = l => sql(`SELECT CONCAT(stageId, '|', COALESCE(wonAt::text, '-'), '|', CASE WHEN enrolledAt IS NULL THEN 0 ELSE 1 END, '|', (SELECT string_agg(status, ',') FROM AffiliateBonuses WHERE leadId=Leads.id)) FROM Leads WHERE id=${l}`);
+      const before = [enrolled, wonOnly].map(x => snapshot(x.lead));
+      execFileSync(process.execPath, ["-e", `require("reflect-metadata"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ const {startFlowForTicket}=require("./dist/services/FlowServices/Runner"); for (const t of [${[enrolled, wonOnly, openLead].map(x => x.ticket).join(",")}]) await startFlowForTicket(${flow.id}, t); await new Promise(r=>setTimeout(r,3000)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 });
+      [enrolled, wonOnly].forEach((x, i) => {
+        assert(snapshot(x.lead) === before[i], `the flow changed the lead ${x.lead}: ${before[i]} -> ${snapshot(x.lead)}`);
+        assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${x.lead} AND body LIKE '%pulado por%matriculado%'`) === "2", `the skip of the two blocks is not in the history of ${x.lead}`);
+      });
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${openLead.lead}`) === String(open2), `an open lead did not move: ${snapshot(openLead.lead)}`);
+      for (const x of [enrolled, wonOnly, openLead]) {
+        sql(`DELETE FROM AffiliateBonuses WHERE leadId=${x.lead}`);
+        sql(`UPDATE Tickets SET status='closed' WHERE id=${x.ticket}`);
+      }
+    });
     await test("the copy of a phone is silent: no 'Novo contato' trigger runs on a copied contact or conversation (a real trigger, a real fire), the switch stops the copy, and the administrator erases what was copied", async () => {
       const owner = (await http.post("/users", { name: "Dona Silenciosa", email: "silenciosa@x.com", password: "senha123", role: "consultor" }, auth())).data;
       const oTok = (await http.post("/auth/login", { email: "silenciosa@x.com", password: "senha123" })).data.token;
