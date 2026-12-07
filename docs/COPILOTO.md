@@ -1,6 +1,6 @@
 # Copiloto do consultor
 
-Em **Configurações → Copiloto**, a administração e a coordenação controlam a disponibilidade, o agente usado nas sugestões, os limites e o processo comercial. No atendimento, o botão de ajustes abre a revisão do processo da equipe.
+Em **Configurações → Copiloto**, a administração controla a disponibilidade, o agente usado nas sugestões, os limites e o processo comercial; a coordenação lê, mas não salva, porque a configuração vale para todos os polos (`PUT /copilot/settings` é só do administrador). No atendimento, o botão de ajustes abre a revisão do processo da equipe (só para o administrador).
 
 O roteiro começa disponível para todas as conexões, inclusive futuras. As sugestões pagas começam ligadas (`aiEnabled` é verdadeiro no padrão); a gestão pode desligá-las. É possível excluir uma conexão ou dar a ela um limite diferente do padrão. O roteiro não ativa o atendimento automático do agente.
 

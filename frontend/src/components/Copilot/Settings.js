@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { Button, CircularProgress, FormControlLabel, Switch, TextField, MenuItem, Paper, makeStyles, IconButton } from "@material-ui/core";
 import { ArrowUp, ArrowDown, Plus, Trash2, Save, Workflow, ShieldCheck } from "lucide-react";
 import { toast } from "react-toastify";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles(theme => ({
   root: { display: "grid", gap: 18, color: theme.palette.text.primary },
@@ -19,6 +21,9 @@ const useStyles = makeStyles(theme => ({
 
 export default function CopilotSettings({ processOnly = false, onSaved }) {
   const c = useStyles();
+  // the copilot's process and limits are the same for every polo: only the administrator changes them (the coordination reads)
+  const { user } = useContext(AuthContext);
+  const canSave = isStrictAdmin(user);
   const [config, setConfig] = useState(null);
   const [agents, setAgents] = useState([]);
   const [connections, setConnections] = useState([]);
@@ -117,6 +122,6 @@ export default function CopilotSettings({ processOnly = false, onSaved }) {
         set("steps", steps);
       }}>Adicionar etapa</Button>
     </Paper>
-    <div className={c.footer}><Button disabled={saving} onClick={load}>Recarregar</Button><Button variant="contained" color="primary" disabled={saving || config.steps.some(s => !s.label.trim())} startIcon={saving ? <CircularProgress size={16} /> : <Save size={16} />} onClick={save}>{saving ? "Salvando…" : "Salvar alterações"}</Button></div>
+    <div className={c.footer}>{!canSave && <span data-testid="copilot-readonly" style={{ fontSize: 13, color: "var(--text-2)", marginRight: "auto" }}>Vale para todos os polos: só o administrador altera.</span>}<Button disabled={saving} onClick={load}>Recarregar</Button><Button variant="contained" color="primary" disabled={!canSave || saving || config.steps.some(s => !s.label.trim())} startIcon={saving ? <CircularProgress size={16} /> : <Save size={16} />} onClick={save}>{saving ? "Salvando…" : "Salvar alterações"}</Button></div>
   </div>;
 }
