@@ -93,7 +93,7 @@ const Reorganize = ({ open, onClose, onDone }) => {
                 <FormControlLabel control={<Checkbox color="primary" checked={!!chosen[r.rule]} disabled={!r.count} onChange={() => setChosen((c) => ({ ...c, [r.rule]: !c[r.rule] }))} />}
                   label={<span><b>{r.count}</b> · {r.label}</span>} />
                 {r.sample.slice(0, 5).map((c) => (
-                  <div key={`${r.rule}-${c.leadId}`} style={{ fontSize: 12.5, color: "var(--text-2, #64748b)", paddingLeft: 32, overflowWrap: "anywhere" }}>
+                  <div key={`${r.rule}-${c.leadId}`} style={{ fontSize: 12.5, color: "var(--text-2)", paddingLeft: 32, overflowWrap: "anywhere" }}>
                     {c.name || `Lead ${c.leadId}`}: {r.rule === "nome" ? c.from || "sem nome" : r.rule === "dono" ? (c.from ? "outro dono" : "sem dono") : when(c.from)} → {show(r.rule, c)}
                   </div>
                 ))}
