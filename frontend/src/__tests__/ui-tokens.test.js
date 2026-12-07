@@ -1,6 +1,7 @@
 import React from "react";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, act } from "@testing-library/react";
 
@@ -11,7 +12,7 @@ import useUiV2, { PREVIEW_KEY, previewSays, resolveUiV2, setUiV2Preview } from "
 afterEach(() => { cleanup(); window.localStorage.removeItem(PREVIEW_KEY); });
 
 // ---- contraste AA dos tokens, nos dois temas (ESP-025, critério 7) ----------------------------------------------------------------
-const css = fs.readFileSync(path.resolve(__dirname, "../styles/ui.css"), "utf8");
+const css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles/ui.css"), "utf8");
 const blocks = (selectorRe) => [...css.matchAll(new RegExp(`${selectorRe}\\s*\\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("\n");
 const vars = (text) => Object.fromEntries([...text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 const light = vars(blocks(":root"));
