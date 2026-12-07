@@ -52,6 +52,7 @@ export const LEADER_TASKS = [
   "startBilletCollectAlerts",
   // the daily routine of the team (Configurações > Rotina e tarefas padrão)
   "startDailyRoutine",
+  "startWeeklyReport",
   // Publicações: the scheduled posts of the social networks (docs/PUBLICACOES.md)
   "startPostPublisher"
 ] as const;

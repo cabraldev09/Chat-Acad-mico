@@ -159,9 +159,16 @@ export const nextNodeId = (graph: Graph, nodeId: string, handle = "out"): string
 export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boolean; label: string }> => {
   const d = node.data || {};
   switch (node.type) {
-    case "start":
+    // A1: a message (or links) that the channel refused may go on by its own exit "se der erro"; without it, the flow goes on as before
     case "message":
     case "links":
+      return [
+        { handle: "out", required: true, label: "saída" },
+        { handle: "error", required: false, label: "saída se der erro" }
+      ];
+    case "ai":
+      return [{ handle: "error", required: false, label: "saída se der erro" }];
+    case "start":
     case "ask":
     case "crm":
     case "commercial":
@@ -292,6 +299,7 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
       if (d.action === "create_task" && !String(d.title || "").trim()) err(`${title}: escreva o título da tarefa.`, n.id);
       if (d.action === "add_note" && !String(d.text || "").trim()) err(`${title}: escreva a nota.`, n.id);
       if (d.action === "set_institution" && !(Number(d.institutionId) > 0)) err(`${title}: escolha a universidade.`, n.id);
+      if (d.action === "notify_team" && d.audience === "user" && !(Number(d.userId) > 0)) err(`${title}: escolha quem recebe o aviso.`, n.id);
       if (d.action === "send_to_crm" && d.ownerMode === "queue" && !(Number(d.queueId) > 0)) err(`${title}: escolha a fila do rodízio.`, n.id);
     }
     if (n.type === "transfer") {

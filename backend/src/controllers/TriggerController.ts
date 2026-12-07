@@ -81,9 +81,14 @@ const DATETIME_ERRORS: Record<string, string> = {
   audience: "ERR_TRIGGER_DATETIME_AUDIENCE"
 };
 const checkConfig = async (eventKey: string, config: Record<string, any>): Promise<void> => {
-  // the connection of a trigger: a Facebook Page (Messenger) for the comments of the Page, an Instagram account for the others
+  // the connection of a trigger: a Facebook Page (Messenger) for the comments of the Page, an Instagram account for the others; "Conexão caiu" (A2) any connection
   const channel = eventKey === FB_COMMENT_EVENT ? "messenger" : "instagram";
-  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, channel } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, ...(eventKey === "connection.down" ? {} : { channel }) } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  if (eventKey === "connection.down") {
+    const minutes = Number(config.minutes);
+    if (!Number.isInteger(minutes) || minutes < 2 || minutes > 120) throw new AppError("ERR_TRIGGER_DOWN_MINUTES", 400);
+    return;
+  }
   if (eventKey === COMMENT_EVENT || eventKey === FB_COMMENT_EVENT) {
     const problem = commentTriggerProblem(config);
     if (problem) throw new AppError(problem, 400);
@@ -107,7 +112,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   if (!event || !event.available) throw new AppError("ERR_TRIGGER_EVENT_UNAVAILABLE", 400);
   const name = clip(b.name, 80);
   if (!name) throw new AppError("ERR_FIELD_REQUIRED_name", 400);
-  // the flow is required, except where the trigger acts by itself (an Instagram comment is answered even without a flow)
+  // the flow is required, except where the trigger acts by itself (an Instagram comment is answered even without a flow); "Conexão caiu"
+  // never runs a flow (Segurança C-1)
+  if (event.noFlow && b.flowId) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
   if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !event.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   const config = configFor(event.key, b.config);
   await checkConfig(event.key, config);
@@ -131,6 +138,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.event = event.key;
   }
   if (b.flowId !== undefined) {
+    if (b.flowId && EVENTS.find(e => e.key === (patch.event || t.event))?.noFlow) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
     const optional = !!EVENTS.find(e => e.key === (patch.event || t.event))?.flowOptional;
     if (b.flowId ? !(await ChatFlow.findByPk(Number(b.flowId))) : !optional) throw new AppError("ERR_NOT_FOUND", 404);
     patch.flowId = b.flowId ? Number(b.flowId) : null;
@@ -141,6 +149,7 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
     patch.config = JSON.stringify(config);
   }
   const finalEvent = EVENTS.find(e => e.key === (patch.event || t.event));
+  if (finalEvent?.noFlow && (patch.flowId !== undefined ? patch.flowId : t.flowId)) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
   if (!(patch.flowId !== undefined ? patch.flowId : t.flowId) && !finalEvent?.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   await t.update(patch);
   return res.json(await present(t));

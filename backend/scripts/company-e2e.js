@@ -436,36 +436,36 @@ let backend;
 
     // ------------------------------------------------------------ the switches of the new screens (ESP-025, docs/UI-V2.md)
     console.log("\nChaves das telas novas (ui_v2)");
-    const KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos", "ui_v2_dashboard"];
+    const KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos", "ui_v2_dashboard", "ui_v2_agentes"];
     const flags = async () => (await http.get("/company/public")).data.uiV2;
     await test("ui_v2: sem login, /company/public traz só os booleanos, tudo desligado numa instalação nova, e nenhuma configuração interna", async () => {
       const r = await http.get("/company/public");
       assert(r.status === 200, `public ${r.status}`);
-      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
+      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
       // the answer carries no raw setting: no key of the table, no secret, no switch beyond these
       const text = JSON.stringify(r.data);
       for (const word of ["mail_pass", "userApiToken", "ui_v2", "retention_", "efi_", "meta_capi", "billets_", "token", "password"]) assert(!text.includes(word), `the public company carries "${word}"`);
       assert(Object.keys(r.data).every(k => !/_/.test(k)), `a raw setting key in the public company: ${Object.keys(r.data).join(",")}`);
     });
     await test("ui_v2: o administrador liga e desliga cada chave, na primeira gravação cria a linha, e o /company/public acompanha", async () => {
-      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key IN ('ui_v2', 'ui_v2_menu', 'ui_v2_boasvindas', 'ui_v2_caixa', 'ui_v2_conexoes', 'ui_v2_automacoes', 'ui_v2_config', 'ui_v2_boletos', 'ui_v2_dashboard')`) === "0", "a switch existed before anybody saved it");
+      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key IN ('ui_v2', 'ui_v2_menu', 'ui_v2_boasvindas', 'ui_v2_caixa', 'ui_v2_conexoes', 'ui_v2_automacoes', 'ui_v2_config', 'ui_v2_boletos', 'ui_v2_dashboard', 'ui_v2_agentes')`) === "0", "a switch existed before anybody saved it");
       for (const k of KEYS) {
         const on = await http.put(`/settings/${k}`, { value: "true" }, as(admin));
         assert(on.status === 200 && on.data.value === "true", `${k} on: ${on.status} ${JSON.stringify(on.data)}`);
       }
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: true, menu: true, boasvindas: true, caixa: true, conexoes: true, automacoes: true, config: true, boletos: true, dashboard: true }), `all on: ${JSON.stringify(await flags())}`);
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: true, menu: true, boasvindas: true, caixa: true, conexoes: true, automacoes: true, config: true, boletos: true, dashboard: true, agentes: true }), `all on: ${JSON.stringify(await flags())}`);
       for (const k of KEYS) assert((await http.put(`/settings/${k}`, { value: "false" }, as(admin))).status === 200, `${k} off`);
       assert((await http.put("/settings/ui_v2_menu", { value: "true" }, as(admin))).status === 200, "menu on");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false }), `only menu: ${JSON.stringify(await flags())}`);
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false }), `only menu: ${JSON.stringify(await flags())}`);
       assert((await http.put("/settings/ui_v2_menu", { value: "false" }, as(admin))).status === 200, "menu off");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false }), "the switch did not go back off");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false }), "the switch did not go back off");
     });
     await test("ui_v2: valor que não é exatamente \"true\" ou \"false\" dá 400 e não grava", async () => {
       for (const bad of ["1", "sim", "TRUE", "", " true", "talvez", true, 1, null]) {
         const r = await http.put("/settings/ui_v2_caixa", { value: bad }, as(admin));
         assert(r.status === 400 && r.data.error === "ERR_INVALID_SETTING", `value ${JSON.stringify(bad)}: ${r.status} ${JSON.stringify(r.data)}`);
       }
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false }), "a refused value changed a switch");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false }), "a refused value changed a switch");
       // a key that is not one of these is not created by this route either
       assert((await http.put("/settings/ui_v2_outra", { value: "true" }, as(admin))).status === 404, "an unknown switch was created");
     });
@@ -477,7 +477,7 @@ let backend;
         }
       }
       assert((await http.put("/settings/ui_v2", { value: "true" })).status === 401, "an anonymous request changed a switch");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false }), "a refused request changed a switch");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false }), "a refused request changed a switch");
     });
 
     // ------------------------------------------------------------ the plan of the installation (resale, helpers/Plan)
@@ -486,7 +486,7 @@ let backend;
     await new Promise(r => backend.once("exit", r));
     const users = Number(psql(DB, `SELECT COUNT(*) FROM "Users"`));
     const polos = Number(psql(DB, `SELECT COUNT(*) FROM "Polos"`));
-    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PLANO: "Essencial", MAX_USUARIOS: String(users), MAX_POLOS: String(polos), MAX_OFICIAIS: "1", MODULOS: "campanhas", IA_TETO_DIARIO_USD: "2" }, stdio: ["ignore", "pipe", "pipe"] });
+    backend = spawn("node", ["dist/server.js"], { cwd: ROOT, env: { ...env, PLANO: "Essencial", MAX_USUARIOS: String(users), MAX_POLOS: String(polos), MAX_OFICIAIS: "1", MODULOS: "campanhas", IA_TETO_DIARIO_USD: "2", RESELLER_OWNER_EMAILS: "admin@whaticket.com" }, stdio: ["ignore", "pipe", "pipe"] });
     backend.stdout.on("data", d => (log += d));
     backend.stderr.on("data", d => (log += d));
     await waitFor(async () => (await axios.get(`${API}/health`, { validateStatus: () => true })).status === 200, 30000, "backend up with the plan");
@@ -518,6 +518,44 @@ let backend;
       assert(r.status === 200 && r.data.plan === "Essencial" && r.data.usage.users.limit === users && r.data.usage.users.used === users && r.data.ai.resellerCapUsd === 2, `plan: ${JSON.stringify(r.data)}`);
       assert(r.data.modules.find(m => m.key === "boletos").on === false && r.data.modules.find(m => m.key === "campanhas").on === true, "modules of the plan");
       assert((await http.get("/company/plan", as(coord))).status === 403, "the coordination read the plan");
+    });
+    await test("Planos e uso: the administrator reads the use of the installation; the coordination (of one polo) and the others never, with the switch on or off", async () => {
+      const mine = await http.get("/company/plan-usage", as(admin2));
+      const bar = key => mine.data.bars.find(b => b.key === key);
+      assert(mine.status === 200 && bar("users").used === users && bar("users").limit === users && bar("polos").used === polos && bar("official").limit === 1, `plan usage: ${JSON.stringify(mine.data)}`);
+      assert(typeof mine.data.ai.monthUsd === "number" && Array.isArray(mine.data.modules), "the administrator did not get the values");
+      for (const on of ["false", "true"]) {
+        assert((await http.put("/settings/ui_v2_config", { value: on }, as(admin2))).status === 200, `switch ${on}`);
+        assert((await http.get("/company/plan-usage", as(coord))).status === 403, `the coordination read it (switch ${on})`);
+        assert((await http.get("/company/plan-usage", as(consultor))).status === 403, "a consultant read it");
+      }
+      assert((await http.get("/company/plan-usage")).status === 401, "it answered without a login");
+      await http.put("/settings/ui_v2_config", { value: "false" }, as(admin2));
+    });
+    await test("Planos e preços: only the owner of the resale edits (with a record); anyone reads the saved prices, with nothing else", async () => {
+      // another administrator of the operation, who is not the owner (the same password as the first one)
+      psql(DB, `INSERT INTO "Users" (name, email, "passwordHash", profile, role, "createdAt", "updatedAt") SELECT 'Outro Admin', 'outro-admin@x.com', "passwordHash", 'admin', 'admin', NOW(), NOW() FROM "Users" WHERE email = 'admin@whaticket.com'`);
+      const other = (await http.post("/auth/login", { email: "outro-admin@x.com", password: "admin" })).data.token;
+      assert(other, "the second administrator");
+      const polo = { monthly: 1097.5, setup: 1997, extraUser: 49, users: 8, polos: 3, qr: 1, official: 1, aiCredits: 5000 };
+      for (const [who, t] of [["another administrator", other], ["the coordination", coord], ["a consultant", consultor]]) {
+        assert((await http.get("/revenda/planos", as(t))).status === 403, `${who} read the panel`);
+        assert((await http.put("/revenda/planos/polo", polo, as(t))).status === 403, `${who} changed a price`);
+      }
+      assert((await http.put("/revenda/planos/polo", polo)).status === 401, "without a login");
+      assert(psql(DB, `SELECT COUNT(*) FROM "ResellerPlans"`) === "0", "a refused request saved");
+      const bad = await http.put("/revenda/planos/polo", { ...polo, monthly: -1 }, as(admin2));
+      assert(bad.status === 400 && bad.data.error === "ERR_PLAN_VALUE", `negative: ${bad.status}`);
+      const saved = await http.put("/revenda/planos/polo", polo, as(admin2));
+      const mine = saved.data.plans.find(p => p.id === "polo");
+      assert(saved.status === 200 && mine.saved && mine.monthly === 1097.5 && mine.users === 8, `save: ${saved.status} ${JSON.stringify(saved.data).slice(0, 200)}`);
+      assert(saved.data.changes.some(c => c.field === "monthly" && c.from === "997" && c.to === "1097.5" && c.by), `the record: ${JSON.stringify(saved.data.changes)}`);
+      const open = await http.get("/public/planos");
+      assert(open.status === 200 && open.headers["cache-control"] === "public, max-age=60", `public: ${open.status}`);
+      assert(open.data.plans.length === 4 && open.data.plans.find(p => p.id === "polo").monthly === 1097.5, "the public price is not the saved one");
+      assert(!/@|updated|actor|saved|7\.82|fee/i.test(JSON.stringify(open.data)), `the public answer says too much: ${JSON.stringify(open.data).slice(0, 300)}`);
+      // the generic settings route is not a way around: the values live in their own tables
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key ILIKE '%plan%price%'`)) === 0, "prices in the settings");
     });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);

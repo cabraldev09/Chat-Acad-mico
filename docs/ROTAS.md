@@ -1,6 +1,6 @@
-# Rotas da API (856)
+# Rotas da API (862)
 
-Públicas: 51 · logado (qualquer perfil): 388 · gestão: 252 · admin: 133 · internas (porta interna, só com o segredo): 8
+Públicas: 52 · logado (qualquer perfil): 389 · gestão: 253 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -124,6 +124,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET / (plansPublicRoutes.ts)
 - GET /:slug/captura (poloPagePublicRoutes.ts)
 - POST /:slug/captura (poloPagePublicRoutes.ts)
 - GET /:slug/links (poloPagePublicRoutes.ts)
@@ -213,6 +214,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 
 - POST /grades → gradeBatchLimit
 - POST /billets/items/:id/claim → billetsArea, billetReader
+- POST /billets/items/:id/refresh-request → billetsArea, billetReader
 - POST /billets/batches/:id/decision → billetsArea, billetApprover
 - POST /billets/desk/tickets/:ticketId/ask-tutor → billetsArea, billetDesk, canReadTicket
 - PUT /contacts/:contactId → canAccessContact

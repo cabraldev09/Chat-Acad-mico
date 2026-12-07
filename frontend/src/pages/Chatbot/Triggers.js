@@ -7,6 +7,7 @@ import ConfirmationModal from "../../components/ConfirmationModal";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
+import useUiV2 from "../../hooks/useUiV2";
 import { LinkButtonsFields } from "../../components/LinkButtonsEditor";
 
 const useStyles = makeStyles((theme) => ({
@@ -221,7 +222,8 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
               </div>
             );
           }
-          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: lists.instagram, page: lists.pages }[flt.kind] || [];
+          // A2: "Conexão caiu" chooses any connection; "Conversa mudou de fila" a queue; the Page triggers a Page
+          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: event && event.key === "connection.down" ? lists.connections || [] : lists.instagram, page: lists.pages, queue: lists.queues || [] }[flt.kind] || [];
           return (
             <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
               <MenuItem value="">Qualquer</MenuItem>
@@ -229,11 +231,13 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             </TextField>
           );
         })}
+        {event && event.noFlow ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>Este gatilho só avisa a equipe no sino: nenhum fluxo roda.</div> : <>
         <TextField select fullWidth size="small" variant="outlined" margin="dense" label={event && event.flowOptional ? `${event.flowLabel || "Executar o fluxo"} (opcional)` : "Executar o fluxo"} value={f.flowId} onChange={(e) => setF({ ...f, flowId: e.target.value })} InputLabelProps={{ shrink: true }}>
           {event && event.flowOptional && <MenuItem value="">Nenhum: a conversa segue com o agente ou a equipe</MenuItem>}
           {flows.map((fl) => <MenuItem key={fl.id} value={fl.id}>{fl.name}{fl.status !== "published" ? " (rascunho: publique para valer)" : ""}</MenuItem>)}
         </TextField>
         {event && event.flowOptional ? <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo começa quando a pessoa responder a mensagem privada, em até 7 dias.</div> : <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>O fluxo roda na conversa aberta da pessoa. Se ela não tiver uma conversa aberta, nada é enviado. O mesmo gatilho não repete na mesma conversa em menos de 10 minutos.</div>}
+        </>}
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
@@ -247,7 +251,9 @@ const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
   const [events, setEvents] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], pages: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], pages: [], connections: [], queues: [] });
+  // A2 (ui_v2_automacoes): the new events show only with the key; off, the list of always
+  const uiV2 = useUiV2("automacoes");
   const [runsOf, setRunsOf] = useState(null);
   const [edit, setEdit] = useState(null); // null | {} (new) | trigger
   const [del, setDel] = useState(null);
@@ -262,8 +268,9 @@ const Triggers = ({ flows }) => {
     api.get("/courses").then(({ data }) => setLists((l) => ({ ...l, courses: (Array.isArray(data) ? data : []).filter((c) => c.active !== false) }))).catch(() => undefined);
     api.get("/whatsapp").then(({ data }) => {
       const all = Array.isArray(data) ? data : [];
-      setLists((l) => ({ ...l, instagram: all.filter((w) => w.channel === "instagram"), pages: all.filter((w) => w.channel === "messenger") }));
+      setLists((l) => ({ ...l, instagram: all.filter((w) => w.channel === "instagram"), pages: all.filter((w) => w.channel === "messenger"), connections: all }));
     }).catch(() => undefined);
+    api.get("/queue").then(({ data }) => setLists((l) => ({ ...l, queues: Array.isArray(data) ? data : [] }))).catch(() => undefined);
     api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: (Array.isArray(data) ? data : (data && data.polos) || []).filter((p) => p.active !== false) }))).catch(() => undefined);
   }, [load]);
 
@@ -293,7 +300,7 @@ const Triggers = ({ flows }) => {
           </div>
         ))}
       </Paper>
-      <TriggerDialog open={!!edit} onClose={() => setEdit(null)} trigger={edit && edit.id ? edit : null} events={events} flows={flows} lists={lists} onSaved={() => { setEdit(null); load(); }} />
+      <TriggerDialog open={!!edit} onClose={() => setEdit(null)} trigger={edit && edit.id ? edit : null} events={events.filter((e) => uiV2 || !e.v2 || (edit && edit.event === e.key))} flows={flows} lists={lists} onSaved={() => { setEdit(null); load(); }} />
       <CommentRuns trigger={runsOf} onClose={() => setRunsOf(null)} />
       <ConfirmationModal open={!!del} onClose={() => setDel(null)} title={`Excluir o gatilho “${del ? del.name : ""}”?`} onConfirm={remove}>O fluxo não é apagado; só deixa de rodar por este acontecimento.</ConfirmationModal>
     </>

@@ -22,6 +22,7 @@ import { logAccess, stateContext, stateView } from "../services/BilletServices/S
 import * as Pay from "../services/BilletServices/Pay";
 import * as Validity from "../services/BilletServices/Validity";
 import { officialNumbersOf } from "../services/BilletServices/Desk";
+import * as SecondCopy from "../services/BilletServices/SecondCopy";
 import BilletEvent from "../models/BilletEvent";
 import BilletAccessLog from "../models/BilletAccessLog";
 import * as Templates from "../services/BilletServices/Templates";
@@ -506,6 +507,14 @@ export const claim = async (req: Request, res: Response): Promise<Response> => {
   if (!["admin", "coordenacao"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
   const b = await billetFrom(req);
   return payAnswer(await Pay.claimPaid(b, uid(req), req.body?.note), res);
+};
+// ESP-024 B.9 (4b): "Pedir nova 2ª via": the administrator and the coordination of the polo; one open request per slip, nothing goes to the student
+export const refreshRequest = async (req: Request, res: Response): Promise<Response> => {
+  if (!["admin", "coordenacao"].includes(roleOf(req.user as any))) throw new AppError("ERR_NO_PERMISSION", 403);
+  const b = await billetFrom(req);
+  const r = await SecondCopy.requestRefresh(b, uid(req), req.body?.reason);
+  if (r.changed) await logAccess(req, b.id, "items/refresh-request", "refresh_requested");
+  return res.json({ request: { id: r.request.id, status: r.request.status, createdAt: r.request.createdAt }, changed: r.changed });
 };
 // the trail of a slip (only the administrator): who changed what, when and why; ids and names of staff, never a student
 export const events = async (req: Request, res: Response): Promise<Response> => {

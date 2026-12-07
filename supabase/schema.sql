@@ -1326,6 +1326,41 @@ ALTER SEQUENCE public."BilletPayments_id_seq" OWNED BY public."BilletPayments".i
 
 
 --
+-- Name: BilletRefreshRequests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."BilletRefreshRequests" (
+    id integer NOT NULL,
+    "billetId" integer NOT NULL,
+    "requestedBy" integer,
+    reason character varying(300),
+    status character varying(12) DEFAULT 'pedido'::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: BilletRefreshRequests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."BilletRefreshRequests_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: BilletRefreshRequests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."BilletRefreshRequests_id_seq" OWNED BY public."BilletRefreshRequests".id;
+
+
+--
 -- Name: BilletSenders; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1620,7 +1655,13 @@ CREATE TABLE public."ChatFlowStats" (
     "nodeId" character varying(255) NOT NULL,
     entered integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    succeeded integer DEFAULT 0 NOT NULL,
+    warned integer DEFAULT 0 NOT NULL,
+    failed integer DEFAULT 0 NOT NULL,
+    "lastErrorCode" character varying(40),
+    "lastErrorStatus" integer,
+    "lastErrorAt" timestamp with time zone
 );
 
 
@@ -4675,6 +4716,62 @@ ALTER SEQUENCE public."ResellerInvoices_id_seq" OWNED BY public."ResellerInvoice
 
 
 --
+-- Name: ResellerPlanLogs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerPlanLogs" (
+    id integer NOT NULL,
+    "planId" character varying(16) NOT NULL,
+    field character varying(16) NOT NULL,
+    "fromValue" character varying(24),
+    "toValue" character varying(24),
+    "actorId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerPlanLogs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerPlanLogs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerPlanLogs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerPlanLogs_id_seq" OWNED BY public."ResellerPlanLogs".id;
+
+
+--
+-- Name: ResellerPlans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerPlans" (
+    "planId" character varying(16) NOT NULL,
+    "monthlyCents" integer,
+    "setupCents" integer,
+    "extraUserCents" integer,
+    users integer,
+    polos integer,
+    qr integer,
+    official integer,
+    "aiCredits" integer,
+    "updatedBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: RetentionContacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6012,6 +6109,13 @@ ALTER TABLE ONLY public."BilletPayments" ALTER COLUMN id SET DEFAULT nextval('pu
 
 
 --
+-- Name: BilletRefreshRequests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletRefreshRequests" ALTER COLUMN id SET DEFAULT nextval('public."BilletRefreshRequests_id_seq"'::regclass);
+
+
+--
 -- Name: BilletSends id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6530,6 +6634,13 @@ ALTER TABLE ONLY public."ResellerInvoices" ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: ResellerPlanLogs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs" ALTER COLUMN id SET DEFAULT nextval('public."ResellerPlanLogs_id_seq"'::regclass);
+
+
+--
 -- Name: RetentionContacts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6999,6 +7110,14 @@ ALTER TABLE ONLY public."BilletPayments"
 
 ALTER TABLE ONLY public."BilletPayments"
     ADD CONSTRAINT "BilletPayments_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: BilletRefreshRequests BilletRefreshRequests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletRefreshRequests"
+    ADD CONSTRAINT "BilletRefreshRequests_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7802,6 +7921,22 @@ ALTER TABLE ONLY public."ResellerInvoices"
 
 
 --
+-- Name: ResellerPlanLogs ResellerPlanLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs"
+    ADD CONSTRAINT "ResellerPlanLogs_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerPlans ResellerPlans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlans"
+    ADD CONSTRAINT "ResellerPlans_pkey" PRIMARY KEY ("planId");
+
+
+--
 -- Name: RetentionContacts RetentionContacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8339,6 +8474,13 @@ CREATE INDEX billet_imports_cycle ON public."BilletImports" USING btree ("cycleI
 
 
 --
+-- Name: billet_refresh_open_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billet_refresh_open_unique ON public."BilletRefreshRequests" USING btree ("billetId") WHERE ((status)::text = 'pedido'::text);
+
+
+--
 -- Name: billet_sends_provider_msg; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8360,10 +8502,17 @@ CREATE UNIQUE INDEX billet_sends_unique ON public."BilletSends" USING btree ("ba
 
 
 --
+-- Name: billets_current_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX billets_current_unique ON public."Billets" USING btree ("studentId", kind, "pdfDueDate") WHERE (("supersededById" IS NULL) AND ("canceledAt" IS NULL) AND ("studentId" IS NOT NULL) AND ("pdfDueDate" IS NOT NULL));
+
+
+--
 -- Name: billets_cycle_student_kind; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX billets_cycle_student_kind ON public."Billets" USING btree ("cycleId", "studentId", kind) WHERE ("studentId" IS NOT NULL);
+CREATE UNIQUE INDEX billets_cycle_student_kind ON public."Billets" USING btree ("cycleId", "studentId", kind) WHERE (("studentId" IS NOT NULL) AND ("supersededById" IS NULL));
 
 
 --
@@ -10093,6 +10242,22 @@ ALTER TABLE ONLY public."BilletPayments"
 
 
 --
+-- Name: BilletRefreshRequests BilletRefreshRequests_billetId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletRefreshRequests"
+    ADD CONSTRAINT "BilletRefreshRequests_billetId_fkey" FOREIGN KEY ("billetId") REFERENCES public."Billets"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: BilletRefreshRequests BilletRefreshRequests_requestedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."BilletRefreshRequests"
+    ADD CONSTRAINT "BilletRefreshRequests_requestedBy_fkey" FOREIGN KEY ("requestedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: BilletSenders BilletSenders_resumedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11109,6 +11274,22 @@ ALTER TABLE ONLY public."RefreshSessions"
 
 
 --
+-- Name: ResellerPlanLogs ResellerPlanLogs_actorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs"
+    ADD CONSTRAINT "ResellerPlanLogs_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: ResellerPlans ResellerPlans_updatedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlans"
+    ADD CONSTRAINT "ResellerPlans_updatedBy_fkey" FOREIGN KEY ("updatedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: RetentionContacts RetentionContacts_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11981,8 +12162,11 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js'
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000001-billet-batch-item-approved-sha.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000101-chat-flow-folder.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000201-chat-flow-stat-outcomes.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270314000001-billet-desk.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270315000001-billet-second-copy.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270316000001-whatsapp-last-attempt.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270320000001-reseller-plans.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

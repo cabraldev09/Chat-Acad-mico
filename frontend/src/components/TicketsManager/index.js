@@ -33,7 +33,7 @@ import { wa, getChatAccent, setChatAccent } from "../chat/chatTheme";
 import useUiV2 from "../../hooks/useUiV2";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import { appTz } from "../../utils/appTime";
-import { EMPTY_FILTERS, channelsOf, clearKey, paramsOf, summaryOf } from "./inboxFilters";
+import { EMPTY_FILTERS, channelCounters, channelsOf, clearKey, paramsOf, quickChips, summaryOf } from "./inboxFilters";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -165,6 +165,13 @@ const TicketsManager = () => {
   // the same object while nothing changes: the lists reload only when a filter does
   const extra = useMemo(() => (inboxKey === "{}" ? undefined : JSON.parse(inboxKey)), [inboxKey]);
   const scope = { allQueues: manager && !queueTouched, attendantId, connectionId, extra };
+  // C2 (new inbox): the shortcuts by situation narrow "Todas"; the numbers by channel are of the list on screen
+  const [quick, setQuick] = useState("");
+  const [shortcutTotals, setShortcutTotals] = useState({});
+  const [channelTotals, setChannelTotals] = useState({});
+  const countsView = uiV2 ? (filter === "open" || filter === "pending" ? filter : "everything") : "";
+  const everythingExtra = useMemo(() => (uiV2 && quick ? { ...(extra || {}), quick } : extra), [uiV2, quick, extra]);
+  useEffect(() => { if (filter !== "everything") setQuick(""); }, [filter]);
   const filterSummary = useFilterSummary({ manager, queueTouched, selectedQueueIds, userQueues: user?.queues, attendantId, connectionId, tagId, attendants, connections, tags });
   const allSummary = uiV2 ? [...filterSummary, ...summaryOf(inbox)] : filterSummary;
   const clearOneFilter = (key) => {
@@ -236,7 +243,7 @@ const TicketsManager = () => {
     const refresh = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        api.get("/tickets/counts", { params: { ...(extra || {}), queueIds: JSON.stringify(selectedQueueIds), allQueues: scope.allQueues ? "true" : undefined, attendantId: attendantId || undefined, connectionId: connectionId || undefined, tagId: tagId || undefined, showAll: showAllTickets ? "true" : undefined } })
+        api.get("/tickets/counts", { params: { ...(extra || {}), queueIds: JSON.stringify(selectedQueueIds), allQueues: scope.allQueues ? "true" : undefined, attendantId: attendantId || undefined, connectionId: connectionId || undefined, tagId: tagId || undefined, showAll: showAllTickets ? "true" : undefined, ...(countsView ? { atalhos: countsView } : {}) } })
           .then(({ data }) => {
             if (!alive) return;
             setOpenCount(data.open || 0);
@@ -244,6 +251,8 @@ const TicketsManager = () => {
             setQueueCount(data.queue || 0);
             setDmUnread(data.unread || 0);
             setGroupUnread(data.groupUnread || 0);
+            setShortcutTotals(data.shortcuts || {});
+            setChannelTotals(data.channels || {});
           })
           .catch(() => undefined);
       }, 800);
@@ -258,7 +267,7 @@ const TicketsManager = () => {
       clearTimeout(timer);
       socket.disconnect();
     };
-  }, [selectedQueueIds, scope.allQueues, attendantId, connectionId, tagId, showAllTickets, inboxKey]);
+  }, [selectedQueueIds, scope.allQueues, attendantId, connectionId, tagId, showAllTickets, inboxKey, countsView]);
 
   // the communities of the connected numbers (WhatsApp Web's "Comunidades"): the list and the unread total for the chip
   const [communities, setCommunities] = useState(null);
@@ -299,10 +308,11 @@ const TicketsManager = () => {
     <button
       key={key}
       type="button"
-      className={clsx(classes.chip, filter === key && !searching && classes.chipOn)}
-      aria-pressed={filter === key && !searching}
+      className={clsx(classes.chip, filter === key && !quick && !searching && classes.chipOn)}
+      aria-pressed={filter === key && !quick && !searching}
       onClick={() => {
         clearSearch();
+        setQuick("");
         setFilter(key);
       }}
     >
@@ -401,6 +411,13 @@ const TicketsManager = () => {
           {chip("unread", "Não lidas", dmUnread)}
           {chip("groups", "Grupos", groupUnread)}
           {((communities || []).length > 0 || filter === "communities") && chip("communities", "Comunidades", communityUnread)}
+          {uiV2 && quickChips(shortcutTotals, quick).map((c) => (
+            <button key={c.key} type="button" className={clsx(classes.chip, quick === c.key && classes.chipOn)} aria-pressed={quick === c.key}
+              onClick={() => { clearSearch(); setFilter("everything"); setQuick((v) => (v === c.key ? "" : c.key)); }}>
+              {c.label}
+              {c.count > 0 && <span className={classes.chipCount}>{c.count > 99 ? "99+" : c.count}</span>}
+            </button>
+          ))}
           <button
             type="button"
             className={clsx(classes.chip, (filter === "closed" || filter === "archived") && !searching && classes.chipOn)}
@@ -413,6 +430,18 @@ const TicketsManager = () => {
             <MenuItem selected={filter === "closed"} onClick={() => { setMoreEl(null); clearSearch(); setFilter("closed"); }}>Resolvidas</MenuItem>
             <MenuItem selected={filter === "archived"} onClick={() => { setMoreEl(null); clearSearch(); setFilter("archived"); }}>Arquivadas</MenuItem>
           </Menu>
+        </div>
+      )}
+
+      {uiV2 && !searching && ["everything", "open", "pending"].includes(filter) && channelsOf(whatsApps).length > 1 && (
+        <div className={classes.chips} role="group" aria-label="Conversas por canal">
+          {channelCounters(channelTotals, channelsOf(whatsApps), inbox.channel).map((c) => (
+            <button key={c.key} type="button" className={clsx(classes.chip, inbox.channel === c.key && classes.chipOn)} aria-pressed={inbox.channel === c.key}
+              onClick={() => setInbox((f) => ({ ...f, channel: f.channel === c.key ? "" : c.key }))}>
+              {c.label}
+              <span className={classes.chipCount}>{c.count > 99 ? "99+" : c.count}</span>
+            </button>
+          ))}
         </div>
       )}
 
@@ -459,7 +488,7 @@ const TicketsManager = () => {
             )}
             {filter === "closed" && <TicketsList tagId={tagId} status="closed" showAll={true} selectedQueueIds={selectedQueueIds} {...scope} />}
             {filter === "archived" && <TicketsList tagId={tagId} archived showAll={true} selectedQueueIds={selectedQueueIds} {...scope} />}
-            {filter === "everything" && <TicketsList tagId={tagId} everything showAll={true} selectedQueueIds={selectedQueueIds} {...scope} />}
+            {filter === "everything" && <TicketsList tagId={tagId} everything showAll={true} selectedQueueIds={selectedQueueIds} {...scope} extra={everythingExtra} />}
           </>
         )}
       </div>

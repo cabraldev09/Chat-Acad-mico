@@ -29,7 +29,7 @@ import { CompanyContext } from "../context/Company/CompanyContext";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import TicketsManager from "../components/TicketsManager";
 import TicketsList from "../components/TicketsList";
-import { EMPTY_FILTERS, channelsOf, clearKey, datesOf, orderTickets, paramsOf, summaryOf } from "../components/TicketsManager/inboxFilters";
+import { EMPTY_FILTERS, channelCounters, channelsOf, clearKey, datesOf, orderTickets, paramsOf, quickChips, summaryOf } from "../components/TicketsManager/inboxFilters";
 
 const t = (id, name, extra = {}) => ({ id, status: "open", unreadMessages: 0, isGroup: false, contact: { id, name, number: `55119000000${id}` }, userId: 1, queueId: null, whatsappId: 1, lastMessageAt: `2027-02-0${id}T10:00:00Z`, updatedAt: `2027-02-0${id}T10:00:00Z`, lastMessageFromMe: false, ...extra });
 const CONNECTIONS = [{ id: 1, name: "Número do polo", channel: "whatsapp_cloud", status: "CONNECTED" }, { id: 2, name: "Instagram do polo", channel: "instagram", status: "CONNECTED" }];
@@ -168,5 +168,60 @@ describe("lista com filtros e eventos ao vivo", () => {
     cleanup();
     mountList({ order: "waiting" });
     await waitFor(() => expect(rows()).toEqual(["Pessoa Dois", "Pessoa Três", "Pessoa Um"]));
+  });
+});
+
+describe("atalhos por situação e contagem por canal (C2)", () => {
+  const COUNTS = { open: 3, pending: 0, queue: 0, unread: 0, groupUnread: 0, shortcuts: { ia: 2, erro: 1, agendadas: 0 }, channels: { whatsapp_cloud: 2, instagram: 1, telegram: 0 } };
+  const serve = () => {
+    const base = api.get.getMockImplementation();
+    api.get.mockImplementation((url, options) => (url === "/tickets/counts" ? Promise.resolve({ data: COUNTS }) : base(url, options)));
+  };
+  const everythingCalls = () => listCalls().filter((p) => p.historical === "all" && !p.groups);
+
+  it("regras: só aparece quem tem conversa, ou o que está escolhido", () => {
+    expect(quickChips({ ia: 2, erro: 0 }, "").map((c) => c.key)).toEqual(["ia"]);
+    expect(quickChips({}, "erro")).toEqual([{ key: "erro", label: "Com erro", count: 0 }]);
+    expect(channelCounters({ instagram: 3 }, ["whatsapp_cloud", "instagram"], "").map((c) => c.key)).toEqual(["instagram"]);
+    expect(channelCounters({}, ["instagram"], "instagram")[0].count).toBe(0);
+  });
+
+  it("chave desligada: nem atalhos, nem canais, nem pedido novo ao servidor", async () => {
+    serve();
+    render(wrap(<TicketsManager />, {}));
+    await waitFor(() => expect(countCalls().length).toBeGreaterThan(0), { timeout: 3000 });
+    expect(countCalls().every((p) => !("atalhos" in p))).toBe(true);
+    expect(screen.queryByRole("button", { name: /Com IA/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Conversas por canal" })).toBeNull();
+  });
+
+  it("chave ligada: o atalho filtra Todas, com o número ao lado; outro filtro de situação tira o atalho", async () => {
+    serve();
+    render(wrap(<TicketsManager />, { caixa: true }));
+    const ia = await screen.findByRole("button", { name: /Com IA\s*2/ }, { timeout: 3000 });
+    expect(screen.queryByRole("button", { name: /Agendadas/ })).toBeNull();
+    expect(countCalls().some((p) => p.atalhos === "everything")).toBe(true);
+    fireEvent.click(ia);
+    await waitFor(() => expect(everythingCalls().some((p) => p.quick === "ia")).toBe(true));
+    expect(ia.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Todas/ }).getAttribute("aria-pressed")).toBe("false");
+    // as listas de Atendendo e Aguardando não levam o atalho
+    expect(listCalls().filter((p) => p.status).every((p) => !p.quick)).toBe(true);
+    api.get.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /^Atendendo/ }));
+    expect(ia.getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(countCalls().some((p) => p.atalhos === "open")).toBe(true), { timeout: 3000 });
+  });
+
+  it("chave ligada: a contagem por canal é um filtro de um toque", async () => {
+    serve();
+    render(wrap(<TicketsManager />, { caixa: true }));
+    const group = await screen.findByRole("group", { name: "Conversas por canal" });
+    const instagram = await within(group).findByRole("button", { name: /Instagram\s*1/ }, { timeout: 3000 });
+    fireEvent.click(instagram);
+    await waitFor(() => expect(listCalls().some((p) => p.channel === "instagram")).toBe(true));
+    expect(instagram.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(instagram);
+    expect(instagram.getAttribute("aria-pressed")).toBe("false");
   });
 });

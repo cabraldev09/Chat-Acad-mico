@@ -23,12 +23,16 @@ export interface EventDef {
   flowOptional?: boolean;
   // label of the flow field when it is optional
   flowLabel?: string;
+  // shown on the screen only with the key ui_v2_automacoes (A2): with the key off, the list of triggers is the one of always
+  v2?: boolean;
+  // the trigger only tells the team (no flow runs): "Conexão caiu" (Segurança, C-1)
+  noFlow?: boolean;
 }
 
 export interface FilterDef {
   key: string;
   label: string;
-  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "page" | "post" | "pagepost" | "keywords" | "textarea" | "links";
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "page" | "post" | "pagepost" | "keywords" | "textarea" | "links" | "queue";
   // a help line under the field
   help?: string;
   // a "choice" lists its values
@@ -52,10 +56,25 @@ export const EVENTS: EventDef[] = [
   { key: "ticket.pending", label: "Conversa aguardando", group: "Conversas", available: true },
   { key: "ticket.closed", label: "Conversa finalizada", group: "Conversas", available: true },
   { key: "ticket.assigned", label: "Conversa atribuída a um atendente", group: "Conversas", available: true, filters: [{ key: "userId", label: "Atendente", kind: "user" }] },
+  // A2 (ui_v2_automacoes): the conversation went to another queue; a flow that changes the queue never starts this trigger again (chain)
+  { key: "ticket.queue_changed", label: "Conversa mudou de fila", group: "Conversas", available: true, v2: true, filters: [{ key: "queueId", label: "Para a fila", kind: "queue" }], note: "Vazio: qualquer fila. Um fluxo que muda a fila não dispara este gatilho de novo." },
   { key: "message.agent_sent", label: "Atendente enviou uma mensagem", group: "Mensagens", available: true },
   { key: "message.reaction", label: "Contato reagiu a uma mensagem", group: "Mensagens", available: true, filters: [{ key: "emoji", label: "Reação (ex.: 👍)", kind: "text" }] },
   { key: "nps.answered", label: "Aluno respondeu a pesquisa de satisfação", group: "CRM", available: true, filters: [{ key: "category", label: "Resposta (promoter, neutral ou detractor)", kind: "text" }] },
   { key: "documents.complete", label: "Documentos do aluno completos", group: "CRM", available: true },
+  // A2: only when a PERSON concludes the task (Segurança T-1: the tasks the system closes by itself never fire it); runs on the open conversation of the lead
+  {
+    key: "task.done", label: "Tarefa concluída por uma pessoa", group: "CRM", available: true, v2: true,
+    filters: [{ key: "type", label: "Tipo de tarefa", kind: "choice", options: [{ value: "", label: "Qualquer tipo" }, { value: "ligar", label: "Ligação" }, { value: "whatsapp", label: "WhatsApp" }, { value: "email", label: "E-mail" }, { value: "visita", label: "Visita" }, { value: "proposta", label: "Proposta" }, { value: "documentos", label: "Documentos" }, { value: "matricula", label: "Matrícula" }, { value: "outro", label: "Outro" }] }],
+    note: "Roda na conversa aberta do lead. Tarefas que o sistema fecha sozinho (matrícula, mudança de etapa, leitura da IA) não disparam."
+  },
+  // A2: a connection that stays down for some minutes tells its owner and the management of its polos, once per fall (Segurança C-1: no flow
+  // runs, no phone number in the notice; the mark of each fall is kept in the database)
+  {
+    key: "connection.down", label: "Conexão caiu", group: "Conexões", available: true, v2: true, noFlow: true, flowOptional: true,
+    filters: [{ key: "whatsappId", label: "Conexão", kind: "connection", help: "Vazio: qualquer conexão." }, { key: "minutes", label: "Avisar depois de quantos minutos fora", kind: "text", defaultValue: "5", help: "De 2 a 120 minutos." }],
+    note: "Avisa no sino o dono da conexão e a gestão dos polos dela, uma vez por queda. Nenhum fluxo roda e o número não vai no aviso."
+  },
   { key: "lead.idle", label: "Lead parado: não responde há alguns dias", group: "CRM", available: true, filters: [{ key: "days", label: "Dias sem resposta do lead", kind: "text" }], note: "Roda na conversa aberta do lead, uma vez por silêncio. O lead precisa estar em uma etapa aberta e já ter sido contatado." },
   { key: "deadline.near", label: "Prazo de matrícula se aproximando", group: "CRM", available: true, filters: [{ key: "daysBefore", label: "Dias antes do prazo", kind: "text" }], note: "Cadastre o prazo de cada período em Configurações → Atendimento e CRM. Vale para leads do período que ainda não se matricularam." },
   {
@@ -174,6 +193,9 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
     // "Campo do lead mudou": never from a flow this trigger started (a loop), and once a day per lead
     const fieldChange = event === "field.changed";
     if (fieldChange && (!ctx.leadId || !chainAllows(trigger.id))) continue;
+    // A2 (Segurança Q-1): a flow that changes the queue never starts this trigger again
+    const queueChange = event === "ticket.queue_changed";
+    if (queueChange && !chainAllows(trigger.id)) continue;
     // two changes at the same moment (two tags saved together) do not both pass the check below before either is written
     const claim = `${trigger.id}:lead:${ctx.leadId}`;
     if (fieldChange) {
@@ -192,7 +214,7 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
         await LeadReminderLog.create({ leadId: Number(ctx.leadId), key: `trigger:${trigger.id}` } as any);
       }
       // eslint-disable-next-line no-await-in-loop
-      const started = fieldChange ? await withTrigger(trigger.id, () => startFlowForTicket(flow.id, ticketId)) : await startFlowForTicket(flow.id, ticketId);
+      const started = fieldChange || queueChange ? await withTrigger(trigger.id, () => startFlowForTicket(flow.id, ticketId)) : await startFlowForTicket(flow.id, ticketId);
       if (started) {
         recent.set(key, Date.now());
         // eslint-disable-next-line no-await-in-loop

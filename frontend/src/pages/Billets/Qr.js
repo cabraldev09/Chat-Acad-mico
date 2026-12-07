@@ -8,6 +8,7 @@ import toastError from "../../errors/toastError";
 import { promptDialog, confirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState, ErrorState } from "../../components/ui";
 import { appTz } from "../../utils/appTime";
+import { AreaHint } from "./AreaHint";
 
 // ESP-021 2C: os boletos pelo número QR do tutor de cada aluno. O canal do ciclo de cada polo, o painel do lote por tutor (com a estimativa
 // de término antes da aprovação), os números dos tutores (pausa e retomada só pelo administrador) e a tela do tutor (só os próprios alunos,
@@ -103,7 +104,7 @@ export const BatchPanel = ({ id, dueHint }) => {
 };
 
 // the numbers of the tutors for the slips: a paused one is resumed only by the administrator, with a reason (never by itself)
-export const Senders = () => {
+export const Senders = ({ clean = false }) => {
   const classes = useStyles();
   const [list, setList] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -124,7 +125,7 @@ export const Senders = () => {
   return (
     <Paper variant="outlined" className={classes.card} data-testid="billet-senders">
       <div className={classes.h}>Números dos tutores</div>
-      <div className={classes.hint}>A pausa vale só para os boletos; o atendimento do número continua. A retomada é sempre manual, com motivo, mesmo depois de reconectar.</div>
+      <AreaHint clean={clean} area="Números dos tutores" className={classes.hint}>A pausa vale só para os boletos; o atendimento do número continua. A retomada é sempre manual, com motivo, mesmo depois de reconectar.</AreaHint>
       {list.map((s) => (
         <div key={s.whatsappId} className={classes.row}>
           <Chip size="small" label={STATE_LABEL[s.state] || s.state} color={s.state === "pausado" ? "secondary" : "default"} />
