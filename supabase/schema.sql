@@ -4633,6 +4633,62 @@ ALTER SEQUENCE public."ResellerInvoices_id_seq" OWNED BY public."ResellerInvoice
 
 
 --
+-- Name: ResellerPlanLogs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerPlanLogs" (
+    id integer NOT NULL,
+    "planId" character varying(16) NOT NULL,
+    field character varying(16) NOT NULL,
+    "fromValue" character varying(24),
+    "toValue" character varying(24),
+    "actorId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: ResellerPlanLogs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."ResellerPlanLogs_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: ResellerPlanLogs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."ResellerPlanLogs_id_seq" OWNED BY public."ResellerPlanLogs".id;
+
+
+--
+-- Name: ResellerPlans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."ResellerPlans" (
+    "planId" character varying(16) NOT NULL,
+    "monthlyCents" integer,
+    "setupCents" integer,
+    "extraUserCents" integer,
+    users integer,
+    polos integer,
+    qr integer,
+    official integer,
+    "aiCredits" integer,
+    "updatedBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: RetentionContacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6383,6 +6439,13 @@ ALTER TABLE ONLY public."ResellerInvoices" ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: ResellerPlanLogs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs" ALTER COLUMN id SET DEFAULT nextval('public."ResellerPlanLogs_id_seq"'::regclass);
+
+
+--
 -- Name: RetentionContacts id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -7630,6 +7693,22 @@ ALTER TABLE ONLY public."ResellerBillings"
 
 ALTER TABLE ONLY public."ResellerInvoices"
     ADD CONSTRAINT "ResellerInvoices_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerPlanLogs ResellerPlanLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs"
+    ADD CONSTRAINT "ResellerPlanLogs_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: ResellerPlans ResellerPlans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlans"
+    ADD CONSTRAINT "ResellerPlans_pkey" PRIMARY KEY ("planId");
 
 
 --
@@ -10871,6 +10950,22 @@ ALTER TABLE ONLY public."RefreshSessions"
 
 
 --
+-- Name: ResellerPlanLogs ResellerPlanLogs_actorId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlanLogs"
+    ADD CONSTRAINT "ResellerPlanLogs_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: ResellerPlans ResellerPlans_updatedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."ResellerPlans"
+    ADD CONSTRAINT "ResellerPlans_updatedBy_fkey" FOREIGN KEY ("updatedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: RetentionContacts RetentionContacts_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11682,6 +11777,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000003-instagram-comment-rep
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270310000001-billet-collect-windows.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270320000001-reseller-plans.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

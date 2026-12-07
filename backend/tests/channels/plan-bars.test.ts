@@ -7,6 +7,7 @@ vi.mock("../../src/models/Polo", () => ({ default: { count: async () => counts.p
 vi.mock("../../src/models/Whatsapp", () => ({ default: { count: async () => counts.qr } }));
 const asked: any[] = [];
 vi.mock("../../src/models/AiUsage", () => ({ default: { count: async (q: any) => { asked.push(q.where.kind); return counts.answers; }, sum: async () => 1.234 } }));
+vi.mock("../../src/services/ResellerServices/PlanCatalog", () => ({ savedLimitsOf: async (id: string) => (counts as any).saved?.[id] || null }));
 vi.mock("../../src/helpers/AppSettings", () => ({ getSetting: async () => "5" }));
 vi.mock("../../src/helpers/AppTime", () => ({ getAppTz: () => "America/Porto_Velho", dayBounds: () => ({ start: new Date("2026-12-01T04:00:00Z"), end: new Date() }) }));
 
@@ -57,6 +58,18 @@ describe("Planos e uso (T12): só mostra, nada bloqueia", () => {
     expect(bar(view, "qr").limit).toBe(2);
     process.env.PLAN_LIMITS = "{quebrado";
     expect((await planBars()).ai.limit).toBe(1500);
+  });
+
+  it("o que o dono da revenda salvou vale por cima dos números do código", async () => {
+    process.env.INSTALL_PLAN = "polo";
+    (counts as any).saved = { polo: { users: 20, polos: 5, qr: 4, official: 1, aiCredits: 100 } };
+    try {
+      const view = await planBars();
+      expect(bar(view, "users").limit).toBe(20);
+      expect(bar(view, "qr").limit).toBe(4);
+      expect(view.ai.limit).toBe(100);
+      expect(view.plan.provisional).toBe(false);
+    } finally { delete (counts as any).saved; }
   });
 
   it("a rota é só do administrador: os números são da instalação inteira, e a coordenação é de um polo", () => {

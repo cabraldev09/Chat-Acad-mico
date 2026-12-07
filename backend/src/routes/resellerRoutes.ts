@@ -5,6 +5,7 @@ import isSystemAdmin from "../middleware/isSystemAdmin";
 import isResellerOwner from "../middleware/isResellerOwner";
 import rateLimit from "../middleware/rateLimit";
 import * as Reseller from "../controllers/ResellerController";
+import * as Plans from "../controllers/ResellerPlansController";
 
 // ESP-017: the reseller panel (one environment per client). /revenda/metricas answers the panel with a read-only token of each environment
 // (404 where there is none); the rest is only for the owner of the resale (an administrator named in RESELLER_OWNER_EMAILS, isResellerOwner).
@@ -24,4 +25,8 @@ r.post("/revenda/faturas/verificar", isAuth, isSystemAdmin, isResellerOwner, Res
 r.post("/revenda/faturas/:id/suspender", isAuth, isSystemAdmin, isResellerOwner, Reseller.invoiceSuspend);
 r.get("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailShow);
 r.put("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.lateMailSave);
+// "Planos e preços": the owner of the resale edits; anyone reads the prices (the site), with a short cache
+r.get("/revenda/planos", isAuth, isSystemAdmin, isResellerOwner, Plans.index);
+r.put("/revenda/planos/:id", isAuth, isSystemAdmin, isResellerOwner, Plans.update);
+r.get("/public/planos", rateLimit({ windowMs: 60000, max: 60, key: req => `pp:${req.ip}` }), Plans.publicList);
 export default r;
