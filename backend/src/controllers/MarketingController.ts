@@ -5,7 +5,9 @@ import { todayInAppTz } from "../helpers/AppTime";
 import MarketingSpend from "../models/MarketingSpend";
 import Polo from "../models/Polo";
 import { crmPolosOf } from "../middleware/scope";
-import { MARKETING_CHANNELS, costPerEnrollment as computeCost, periodOf } from "../services/MarketingServices/CostPerEnrollment";
+import { MARKETING_CHANNELS, costPerEnrollment as computeCost, periodOf, spendInInstitution } from "../services/MarketingServices/CostPerEnrollment";
+import { analyticsInstitutionScope } from "../services/AnalyticsServices/InstitutionScope";
+import { allInstitutions } from "../helpers/Institution";
 
 // Ad spend entered by hand, month by month, and the cost per enrollment (Estatísticas > Captação). Administration and coordination only
 // (routes with isManager); the coordination sees and changes only the spend of its polos (a spend for every polo is the administration's).
@@ -32,11 +34,14 @@ const assertSpendPolo = (polos: number[] | null, poloId: number | null): void =>
 export const listSpend = async (req: Request, res: Response): Promise<Response> => {
   const { fromMonth, toMonth } = period(req.query);
   const polos = await crmPolosOf(req);
+  const inst = analyticsInstitutionScope();
   const rows = await MarketingSpend.findAll({ order: [["month", "DESC"], ["id", "DESC"]], limit: 1000 });
   return res.json(
     rows
       .filter(r => r.month >= fromMonth && r.month <= toMonth)
       .filter(r => polos === null || (r.poloId && polos.includes(r.poloId)))
+      // "Universidade" (?institutionId=): only the spend of that university (no university: of the university of the history)
+      .filter(r => spendInInstitution(r.institutionId, inst))
       .map(present)
   );
 };
@@ -51,6 +56,7 @@ const fields = async (b: any) => {
   const poloId = b.poloId === null || b.poloId === undefined || b.poloId === "" ? null : Number(b.poloId);
   if (poloId !== null && (!Number.isInteger(poloId) || poloId <= 0 || !(await Polo.findByPk(poloId, { attributes: ["id"] })))) throw new AppError("ERR_MARKETING_POLO", 400);
   const institutionId = b.institutionId ? Number(b.institutionId) || null : null;
+  if (institutionId !== null && !(await allInstitutions()).some(i => i.id === institutionId)) throw new AppError("ERR_MARKETING_INSTITUTION", 400);
   return { month, source, campaign: clip(b.campaign, 120) || null, amount, note: clip(b.note, 300) || null, poloId, institutionId };
 };
 

@@ -418,11 +418,11 @@ r.get("/team/polos/:id", isAuth, isManager, Team.polo);
 r.post("/team/:userId/transfer", isAuth, isManager, Team.transfer);
 
 // ------------------------------------------------------------------- cost per enrollment (Estatísticas > Captação): administration and coordination
-r.get("/marketing/spend", isAuth, isManager, Marketing.listSpend);
+r.get("/marketing/spend", isAuth, isManager, analyticsInstitution, Marketing.listSpend);
 r.post("/marketing/spend", isAuth, isManager, Marketing.createSpend);
 r.put("/marketing/spend/:id", isAuth, isManager, Marketing.updateSpend);
 r.delete("/marketing/spend/:id", isAuth, isManager, Marketing.removeSpend);
-r.get("/marketing/cost-per-enrollment", isAuth, isManager, Marketing.costPerEnrollment);
+r.get("/marketing/cost-per-enrollment", isAuth, isManager, analyticsInstitution, Marketing.costPerEnrollment);
 
 // ------------------------------------------------------------------- CRM
 r.get("/crm/options", isAuth, cached(), Lead.options);

@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 import { getBackendUrl } from "../../config";
-import BrandLogo from "../../components/BrandLogo";
+import { PortalLogo } from "../../components/BrandLogo";
 import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import BrandRings from "../../components/BrandRings";
 import { CopyButton } from "./shared";
@@ -578,8 +578,8 @@ const AffiliatePortal = ({ match }) => {
     <div className="ca-root">
       <header className="ca-top">
         <div className="ca-wrap">
-          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label={`${brandName(company)}, início`}>
-            <BrandLogo height={30} />
+          <button type="button" className="ca-brand" onClick={() => go("home")} aria-label={`${(data.brand && data.brand.name) || brandName(company)}, início`}>
+            <PortalLogo brand={data.brand} height={30} />
             <small>{String(data.title || "Central do Afiliado").toUpperCase()}</small>
           </button>
           <nav className="ca-nav" aria-label="Menu principal">

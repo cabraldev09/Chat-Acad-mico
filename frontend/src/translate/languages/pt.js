@@ -1358,6 +1358,7 @@ const messages = {
         ERR_MARKETING_CHANNEL: "Escolha o canal do gasto.",
         ERR_MARKETING_AMOUNT: "Informe um valor maior que zero.",
         ERR_MARKETING_POLO: "Polo não encontrado. Escolha outro ou deixe em todos os polos.",
+        ERR_MARKETING_INSTITUTION: "Universidade não encontrada. Escolha outra ou deixe sem universidade.",
         ERR_NO_USER_FOUND: "Nenhum usuário encontrado com este ID.",
         ERR_NO_WAPP_FOUND: "Nenhum WhatsApp encontrado com este ID.",
         ERR_CREATING_MESSAGE: "Erro ao criar mensagem no banco de dados.",

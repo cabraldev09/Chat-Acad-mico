@@ -6,7 +6,7 @@ import { makeStyles } from "@material-ui/core/styles";
 import { Visibility, VisibilityOff } from "@material-ui/icons";
 import { CalendarClock, ChevronDown, GraduationCap, KeyRound, Map as MapIcon, Settings, ShieldCheck, UploadCloud, User, X } from "lucide-react";
 
-import BrandLogo from "../../components/BrandLogo";
+import BrandLogo, { PortalLogo } from "../../components/BrandLogo";
 import BrandRings from "../../components/BrandRings";
 import BrandLoader from "../../components/BrandLoader";
 import waves from "../../assets/brand/estudante-ondas.webp";
@@ -616,7 +616,7 @@ const Portal = () => {
     <div className="orig portal-experience portal-dashboard min-h-dvh bg-[#f5f8fc] text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 sm:px-6">
-          <a href="/portal"><BrandLogo tone="color" height={52} /></a>
+          <a href="/portal"><PortalLogo brand={data.brand} tone="color" height={52} /></a>
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-2 text-sm font-medium">
               <span className="grid size-9 place-items-center rounded-full bg-brand-cyan-50 text-brand-cyan-700">{data.student.name[0]}</span>

@@ -24,6 +24,7 @@ import path from "path";
 import fs from "fs";
 import { mimeFromName } from "../helpers/MimeFromName";
 import { makeThrottle } from "../helpers/RateWindow";
+import { portalBrandForPolo } from "../helpers/PortalBrand";
 
 // Public portal of an affiliate: the link itself (an unguessable token) is the access. It never shows prices.
 const router = express.Router();
@@ -162,6 +163,8 @@ router.get("/:token", loadAffiliate, async (req: Request, res: Response) => {
   return res.json({
     affiliate: { name: aff.name, firstName: aff.name.split(" ")[0], refCode: aff.refCode, pixKey: !!aff.pixKey },
     owner: owner ? { name: owner.name } : null,
+    // the university of the affiliate's polo, when it serves only one and has a logo; null: the brand of the company
+    brand: await portalBrandForPolo(aff.poloId).catch(() => null),
     title: await getSetting("affiliate_portal_title", "Central do Afiliado"),
     message: await getSetting("affiliate_portal_message", "Tudo o que você precisa para indicar: materiais, cursos e campanhas."),
     ...(await portalTexts(owner, aff)),

@@ -2052,7 +2052,31 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(c2.status === 200 && c2.data.whatsapp && !c2.data.whatsapp.byPolo.some(p => p.key === "none"), `whatsapp coordination ${c2.status} ${JSON.stringify(c2.data.whatsapp)}`);
       const coordPolos = sql(`SELECT COALESCE(string_agg(poloId::text, ','), '') FROM PoloMembers WHERE userId=${ids.coord}`).split(",").filter(Boolean);
       assert(c2.data.whatsapp.byPolo.every(p => coordPolos.includes(p.key)), `whatsapp coordination polos ${JSON.stringify(c2.data.whatsapp.byPolo)} of ${coordPolos}`);
+
+      // "Universidade": everything here has no university of its own, so it is of the university of the history; another university starts
+      // empty, gets only the spend recorded for it, and a university that does not exist is refused
+      const legacy = Number(sql(`SELECT COALESCE((SELECT value FROM Settings WHERE key='legacy_institution_id'), (SELECT id::text FROM Institutions WHERE isDefault = true))`));
+      const other = await http.post("/institutions", { name: "Universidade Custo Sul", shortName: "Custo Sul" }, as(admin));
+      assert(other.status === 201, `university ${other.status} ${JSON.stringify(other.data)}`);
+      const sul = other.data.id;
+      const whole = (await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}`, as(admin))).data;
+      const ofLegacy = (await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}&institutionId=${legacy}`, as(admin))).data;
+      assert(ofLegacy.total.leads === whole.total.leads && ofLegacy.total.enrollments === whole.total.enrollments && ofLegacy.total.adSpend === whole.total.adSpend && ofLegacy.whatsapp.messages === whole.whatsapp.messages,
+        `university of the history ${JSON.stringify({ whole: whole.total, ofLegacy: ofLegacy.total })}`);
+      const sulSpend = await http.post("/marketing/spend", { month, source: "Google Ads", amount: 90, institutionId: sul }, as(admin));
+      assert(sulSpend.status === 201 && sulSpend.data.institutionId === sul, `spend of a university ${JSON.stringify(sulSpend.data)}`);
+      const ofSul = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}&institutionId=${sul}`, as(admin));
+      assert(ofSul.status === 200 && ofSul.data.total.leads === 0 && ofSul.data.total.enrollments === 0 && ofSul.data.total.adSpend === 90 && ofSul.data.whatsapp.messages === 0 && !ofSul.data.whatsapp.byNumber.length,
+        `another university ${JSON.stringify({ total: ofSul.data.total, wa: ofSul.data.whatsapp })}`);
+      const sulList = (await http.get(`/marketing/spend?from=${from}&to=${to}&institutionId=${sul}`, as(admin))).data;
+      assert(sulList.length === 1 && sulList[0].id === sulSpend.data.id, `spend list of a university ${JSON.stringify(sulList)}`);
+      assert((await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}&institutionId=${legacy}`, as(admin))).data.total.adSpend === whole.total.adSpend, "the spend of another university left the history one");
+      const sulCoord = await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}&institutionId=${sul}`, as(coord));
+      assert(sulCoord.status === 200 && sulCoord.data.total.adSpend === 0, `the coordination keeps only its polos ${JSON.stringify(sulCoord.data.total)}`);
+      assert((await http.get(`/marketing/cost-per-enrollment?from=${from}&to=${to}&institutionId=999999`, as(admin))).status === 404, "a university that does not exist");
+      assert((await http.post("/marketing/spend", { month, source: "Google Ads", amount: 10, institutionId: 999999 }, as(admin))).status === 400, "spend of a university that does not exist");
       sql(`DELETE FROM MarketingSpends`);
+      assert((await http.delete(`/institutions/${sul}`, as(admin))).status === 200, "the test university was not removed");
     });
     await test("weekly coaching: one notice per consultant (notes, 3 points with how to do, losses), the ranking for the management, nobody without evaluated conversations", async () => {
       // a Monday whose week has nothing else of this suite

@@ -14,7 +14,7 @@ import Polo from "../../models/Polo";
 import { progressForUsers } from "../../controllers/GoalController";
 import { KPI_KEYS } from "./definitions";
 import { businessMinutes, getBusinessConfig } from "../../helpers/BusinessTime";
-import { analyticsInstitutionId, analyticsInstitutionScope, currentAnalyticsInstitution, withAnalyticsInstitution } from "./InstitutionScope";
+import { analyticsInstitutionId, analyticsInstitutionScope, inInstitutionSql, institutionReplacements, withAnalyticsInstitution } from "./InstitutionScope";
 import { arrivedSql, liveSql } from "../../helpers/LeadOrigin";
 
 export { analyticsInstitutionId, analyticsInstitutionScope, withAnalyticsInstitution };
@@ -57,15 +57,13 @@ export const resolvePeriod = (query: { range?: any; from?: any; to?: any }): Per
 
 // The university an analytics screen is filtered by (Estatísticas → "Universidade"): every query of the screen runs inside it and reads
 // it as :inst_id / :inst_default. A conversation or a lead with no university of its own (NULL) is of the default one.
-const instOf = (alias: string): string =>
-  `(CAST(:inst_id AS INTEGER) IS NULL OR ${alias}.institutionId = :inst_id OR (${alias}.institutionId IS NULL AND :inst_legacy))`;
+const instOf = inInstitutionSql;
 // a lead of the university of the screen (use in every query on "Leads l")
 export const LEAD_IN_INSTITUTION = instOf("l");
 
 export const rows = async (sql: string, replacements: Record<string, any>): Promise<any[]> => {
-  const inst = currentAnalyticsInstitution();
   return (await sequelize.query(portable(sql), {
-    replacements: { inst_id: inst ? inst.id : null, inst_default: inst ? inst.isDefault : false, inst_legacy: inst ? !!inst.isLegacy : false, ...replacements },
+    replacements: { ...institutionReplacements(), ...replacements },
     type: QueryTypes.SELECT
   })) as any[];
 };
