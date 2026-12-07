@@ -69,6 +69,7 @@ const CrmResults = lazy(() => import("../pages/CRM/Results"));
 const CrmTasks = lazy(() => import("../pages/CRM/Tasks"));
 const CrmAutomations = lazy(() => import("../pages/CRM/Automations"));
 const CrmDuplicates = lazy(() => import("../pages/CRM/Duplicates"));
+const CrmDiagnosis = lazy(() => import("../pages/CRM/Diagnosis"));
 const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
 const Billets = lazy(() => import("../pages/Billets"));
@@ -229,6 +230,7 @@ const Routes = () => {
                 <Route exact path="/crm/tarefas" component={CrmTasks} isPrivate />
                 <Route exact path="/crm/automatizar" component={CrmAutomations} isPrivate managerOnly />
                 <Route exact path="/crm/duplicados" component={CrmDuplicates} isPrivate />
+                <Route exact path="/crm/diagnostico" component={CrmDiagnosis} isPrivate />
                 {/* Recuperação left the screens (the enrollments to confirm stay in the funnel and in Tarefas): the old address goes to the funnel */}
                 <Route exact path="/crm/recuperacao" component={() => <Redirect to="/crm" />} isPrivate />
                 <Route exact path="/crm/propostas" component={CrmProposals} isPrivate salesOnly />
