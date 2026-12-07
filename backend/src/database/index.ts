@@ -49,6 +49,7 @@ import BilletBatch from "../models/BilletBatch";
 import BilletBatchItem from "../models/BilletBatchItem";
 import BilletBatchEvent from "../models/BilletBatchEvent";
 import BilletEvent from "../models/BilletEvent";
+import BilletRefreshRequest from "../models/BilletRefreshRequest";
 import BilletPayment from "../models/BilletPayment";
 import BilletAccessLog from "../models/BilletAccessLog";
 import BilletDeskLog from "../models/BilletDeskLog";
@@ -204,6 +205,7 @@ const models = [
   BilletBatchItem,
   BilletBatchEvent,
   BilletEvent,
+  BilletRefreshRequest,
   BilletPayment,
   BilletAccessLog,
   BilletDeskLog,

@@ -202,6 +202,9 @@ describe("rotas dos boletos: só o administrador altera; a coordenação só lê
       else if (/\/items\/:id\/claim"/.test(line)) expect(line).toMatch(/billetReader, Billets\.claim/);
       // the desk (ESP-024 6a): only asks the tutor to send; the permission is read from the database on every request
       else if (/\/billets\/desk\/tickets\/:ticketId\/ask-tutor"/.test(line)) expect(line).toMatch(/billetDesk, canReadTicket/);
+      // "Pedir nova 2ª via" (ESP-024 B.9, 4b): the coordination of the polo and the administrator (the controller checks the role, billetFrom the
+      // polo); it only records a request, nothing goes to the student
+      else if (/\/items\/:id\/refresh-request"/.test(line)) expect(line).toMatch(/billetReader, Billets\.refreshRequest/);
       else expect(line).toMatch(/isSystemAdmin/);
     }
   });

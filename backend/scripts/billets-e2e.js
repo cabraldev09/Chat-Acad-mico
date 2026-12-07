@@ -1307,6 +1307,193 @@ let backend;
       assert((await http.put("/billet-settings/polo-desk", { poloId: poloA, whatsappId: null }, as(admin))).data.whatsappId === null, "take the number away");
     });
 
+    console.log("\nESP-024 4b: nova 2ª via, repetido, um só vigente e o lote segunda_via");
+    await test("2ª via: repetido; 2 importações ao mesmo tempo → 1 vigente e 1 substituído; índice único; pedido de nova 2ª via; lote segunda_via no ciclo aberto, aprovado por outra pessoa; texto muda → rascunho (28 a 34)", async () => {
+      const donoId = Number(psql(DB, `SELECT id FROM "Users" WHERE email = 'dono@x.com'`));
+      const current = () => psql(DB, `SELECT COALESCE(string_agg(id::text, ',' ORDER BY id), '') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "cycleId" = (SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloA}) AND "supersededById" IS NULL`);
+      const all = () => Number(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal'`));
+      const A = Number(current());
+      // S1 on the list of active students of March during this test (an earlier test imported the relation of another month)
+      const monthWas = psql(DB, `SELECT COALESCE("siaaStatusMonth", '') FROM "Students" WHERE id = ${S1}`);
+      psql(DB, `UPDATE "Students" SET "siaaStatusMonth" = '${MONTH}' WHERE id = ${S1}`);
+      assert(A > 0 && !current().includes(","), `the slip of S1: ${current()}`);
+      const sentBefore = psql(DB, `SELECT (SELECT COUNT(*) FROM "Messages") || '|' || (SELECT COUNT(*) FROM "BilletSends")`);
+      // the slip of S1 was approved and sent: a batch "concluido" saw its PDF
+      psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${A}`);
+      psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${A}`);
+      // 28: the same PDF again → "repetido", nothing new
+      const same = fs.readFileSync(path.join(BILLETS_DIR, psql(DB, `SELECT "filePath" FROM "Billets" WHERE id = ${A}`)));
+      const due = psql(DB, `SELECT to_char("pdfDueDate", 'DD/MM/YYYY') FROM "Billets" WHERE id = ${A}`);
+      const n0 = all();
+      let r = await upload(`${cycleA}/pdfs`, [["s1-de-novo.pdf", same]], admin);
+      assert(r.status === 200 && r.data.accepted === 0 && /repetido/.test(r.data.refused[0]?.reason || ""), `the same PDF: ${show(r)}`);
+      assert(all() === n0 && current() === String(A), `the same PDF made a slip: ${all()} ${current()}`);
+      // a slip with a payment, "pago informado", "em análise" or canceled does not take another PDF (the new one would be born not paid)
+      for (const [state, set, unset] of [
+        ["pago", `"payStatus" = 'pago'`, `"payStatus" = 'nao_verificado'`],
+        ["pago informado", `"payStatus" = 'pago_informado', "paidInformedUntil" = NOW() + interval '5 days'`, `"payStatus" = 'nao_verificado', "paidInformedUntil" = NULL`],
+        ["em análise", `"holdAt" = NOW()`, `"holdAt" = NULL`],
+        ["cancelado", `"canceledAt" = NOW()`, `"canceledAt" = NULL`]
+      ]) {
+        psql(DB, `UPDATE "Billets" SET ${set} WHERE id = ${A}`);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const x = await upload(`${cycleA}/pdfs`, [["s1-com-estado.pdf", slip("10010001", "249,00", due, [`com estado ${state}`])]], admin);
+          assert(x.status === 200 && x.data.accepted === 0 && /baixa, pago informado, está em análise ou foi cancelado/.test(x.data.refused[0]?.reason || ""), `${state}: ${show(x)}`);
+          assert(all() === n0 && current() === String(A), `${state}: a new slip was made`);
+        } finally { psql(DB, `UPDATE "Billets" SET ${unset} WHERE id = ${A}`); }
+      }
+      // 29: two different PDFs of the same student, kind and due date at the same moment: no error, one current slip and the old one replaced
+      const [r1, r2] = await Promise.all([
+        upload(`${cycleA}/pdfs`, [["s1-2via-a.pdf", slip("10010001", "219,00", due, ["segunda via a"])]], admin),
+        upload(`${cycleA}/pdfs`, [["s1-2via-b.pdf", slip("10010001", "229,00", due, ["segunda via b"])]], admin)
+      ]);
+      assert(r1.status === 200 && r2.status === 200 && r1.data.accepted === 1 && r2.data.accepted === 1, `two imports: ${show(r1)} ${show(r2)}`);
+      const B = Number(current());
+      assert(B && B !== A && !current().includes(","), `current after the race: ${current()}`);
+      assert(psql(DB, `SELECT "supersededById" FROM "Billets" WHERE id = ${A}`) === String(B) && psql(DB, `SELECT "replacesBilletId" FROM "Billets" WHERE id = ${B}`) === String(A), "the 2nd copy is not linked");
+      assert(Number(psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "supersededById" IS NOT NULL`)) === 1 && all() === n0 + 1, `replaced slips: ${all()}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletEvents" WHERE "billetId" = ${A} AND field = 'supersededById' AND "toValue" = '${B}'`) === "1", "the replacement is not in the trail");
+      // the database keeps one current slip per student, kind and due date
+      let dup = "";
+      try { psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "pdfDueDate", "checkStatus", "createdAt", "updatedAt") SELECT "cycleId", "poloId", "studentId", kind, "pdfDueDate", 'ok', NOW(), NOW() FROM "Billets" WHERE id = ${B}`); } catch (e) { dup = String(e.message); }
+      assert(/billets_current_unique/.test(dup), `a second current slip was accepted: ${dup.slice(0, 200)}`);
+      // 30: the replaced slip is never valid
+      r = await http.get(`/billets/items/${A}/validity`, as(admin));
+      assert(r.status === 200 && r.data.valid === false && r.data.reasons.includes("substituido"), `validity of the replaced slip: ${show(r)}`);
+      // the relation shows the current slip, and the old one as history
+      const rel = (await http.get(cycleA, as(admin))).data;
+      assert(rel.students.find(s => s.id === S1).billet.id === B && rel.billets.find(b => b.id === A).supersededById === B, "the relation does not show the 2nd copy");
+      // 34: "Pedir nova 2ª via": one request, nothing to the student; consultant and tutor 403
+      r = await http.post(`/billets/items/${B}/refresh-request`, { reason: "Aluno pediu boleto novo" }, as(coord.token));
+      assert(r.status === 200 && r.data.changed === true && r.data.request.status === "pedido", `request: ${show(r)}`);
+      const again = await http.post(`/billets/items/${B}/refresh-request`, {}, as(admin));
+      assert(again.status === 200 && again.data.changed === false && again.data.request.id === r.data.request.id, `second request: ${show(again)}`);
+      for (const t of [consultor.token, tutorQa.token]) assert((await http.post(`/billets/items/${B}/refresh-request`, {}, as(t))).status === 403, "a consultant or a tutor asked");
+      assert((await http.post(`/billets/items/${B}/refresh-request`, { reason: "CPF 123.456.789-09" }, as(admin))).status === 400, "a CPF in the reason was accepted");
+      assert(psql(DB, `SELECT COUNT(*) FROM "BilletRefreshRequests" WHERE "billetId" = ${B}`) === "1", "more than one request");
+      assert(psql(DB, `SELECT (SELECT COUNT(*) FROM "Messages") || '|' || (SELECT COUNT(*) FROM "BilletSends")`) === sentBefore, "something was sent to the student");
+      // LGPD: erasing the person erases the reason typed in the request (the request itself stays)
+      {
+        const stage = psql(DB, `SELECT id FROM "LeadStages" ORDER BY id LIMIT 1`);
+        const contact = Number(psql(DB, `INSERT INTO "Contacts" (name, number, "createdAt", "updatedAt") VALUES ('Titular Pedido Exemplo', '5569900004321', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        const lead = Number(psql(DB, `INSERT INTO "Leads" (name, "stageId", "contactId", "createdAt", "updatedAt") VALUES ('Titular Pedido Exemplo', ${stage}, ${contact}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        const leadWas = psql(DB, `SELECT COALESCE("leadId"::text, '') FROM "Students" WHERE id = ${S1}`);
+        psql(DB, `UPDATE "Students" SET "leadId" = ${lead} WHERE id = ${S1}`);
+        try {
+          assert((await http.post(`/contacts/${contact}/erase`, { confirm: "APAGAR" }, as(admin))).status === 200, "erase");
+          assert(psql(DB, `SELECT reason || '|' || status FROM "BilletRefreshRequests" WHERE "billetId" = ${B}`) === "[apagado a pedido do titular]|pedido", "the reason of the request was not erased");
+        } finally { psql(DB, `UPDATE "Students" SET "leadId" = ${leadWas || "NULL"} WHERE id = ${S1}`); }
+      }
+      // 32: the month of the slip is closed → the batch of the 2nd copies needs the open cycle ("abra o ciclo do mês")
+      psql(DB, `UPDATE "BilletCycles" SET status = 'fechado' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+      try {
+        r = await http.post(`${cycleA}/batches`, { kind: "segundavia" }, as(admin));
+        assert(r.status === 409 && r.data.error === "ERR_BILLET_SECOND_COPY_CYCLE", `closed cycle: ${show(r)}`);
+        // the cycle of April of the polo (it may exist already, from the tests of the selection): open and selected
+        const april = psql(DB, `SELECT COALESCE(MAX(id)::text, '') FROM "BilletCycles" WHERE month = '2027-04' AND "poloId" = ${poloA}`);
+        const aprilWas = april ? psql(DB, `SELECT status || '|' || selected::text FROM "BilletCycles" WHERE id = ${april}`) : "";
+        if (april) psql(DB, `UPDATE "BilletCycles" SET status = 'aberto', selected = true WHERE id = ${april}`);
+        else psql(DB, `INSERT INTO "BilletCycles" (month, "poloId", status, selected, "selectedAt", term, "createdAt", "updatedAt") VALUES ('2027-04', ${poloA}, 'aberto', true, NOW(), '2027/1', NOW(), NOW())`);
+        // the 2nd copy followed the draft monthly batch of the old slip; taken out of it here, it goes in the batch of the 2nd copies
+        for (const held of psql(DB, `SELECT COALESCE(string_agg(i."batchId"::text, ','), '') FROM "BilletBatchItems" i JOIN "BilletBatches" b ON b.id = i."batchId" WHERE i."billetId" = ${B} AND b.status = 'rascunho'`).split(",").filter(Boolean)) {
+          // eslint-disable-next-line no-await-in-loop
+          assert((await http.delete(`/billets/batches/${held}/items/${B}`, as(admin))).status === 200, "take the 2nd copy out of the draft");
+        }
+        // Auditor 429-B: the relation of the SIAA imported now is of April (the open month): the 2nd copy of the closed March is judged by it
+        psql(DB, `UPDATE "Students" SET "siaaStatusMonth" = '2027-04' WHERE id = ${S1}`);
+        r = await http.post(`/billets/cycles/2027-04/${poloA}/batches`, { kind: "segundavia" }, as(admin));
+        assert(r.status === 201, `batch of the 2nd copies: ${show(r)}`);
+        const sv = r.data.id;
+        const items = psql(DB, `SELECT string_agg("billetId"::text, ',') FROM "BilletBatchItems" WHERE "batchId" = ${sv}`).split(",").map(Number);
+        assert(items.includes(B) && !items.includes(A), `items: ${items}; B: ${psql(DB, `SELECT concat_ws('|', "checkStatus", "checkReason", ("filePath" IS NOT NULL)::text, ("purgedAt" IS NULL)::text, "payStatus", ("canceledAt" IS NULL)::text, ("holdAt" IS NULL)::text, "replacesBilletId", "cycleId", "poloId") FROM "Billets" WHERE id = ${B}`)}; S1: ${psql(DB, `SELECT concat_ws('|', "siaaStatusCode", "siaaStatusMonth", "financeActiveOverride") FROM "Students" WHERE id = ${S1}`)}; batches of B: ${psql(DB, `SELECT COALESCE(string_agg(b.status, ','), '-') FROM "BilletBatchItems" i JOIN "BilletBatches" b ON b.id = i."batchId" WHERE i."billetId" = ${B}`)}`);
+        // 31: without the approval the 2nd copy is not valid; the approver approves the N with one decision; who made the batch does not
+        assert((await http.get(`/billets/items/${B}/validity`, as(admin))).data.reasons.includes("fora_de_lote_aprovado"), "valid before the approval");
+        assert((await http.post(`/billets/batches/${sv}/submit`, {}, as(admin))).status === 200, "submit");
+        psql(DB, `UPDATE "BilletBatches" SET "createdBy" = ${donoId} WHERE id = ${sv}`);
+        r = await http.post(`/billets/batches/${sv}/decision`, { approve: true }, as(dono));
+        assert(r.status === 403 && r.data.error === "ERR_BILLET_SELF_APPROVAL", `the maker approved: ${show(r)}`);
+        psql(DB, `UPDATE "BilletBatches" SET "createdBy" = (SELECT id FROM "Users" WHERE email = 'admin@whaticket.com') WHERE id = ${sv}`);
+        r = await http.post(`/billets/batches/${sv}/decision`, { approve: true }, as(dono));
+        assert(r.status === 200 && r.data.status === "aprovado", `approve: ${show(r)}`);
+        const v = (await http.get(`/billets/items/${B}/validity`, as(admin))).data;
+        assert(!v.reasons.includes("fora_de_lote_aprovado") && !v.reasons.includes("aguardando_aprovador"), `after the approval: ${JSON.stringify(v)}`);
+        assert(!v.reasons.includes("aluno_inativo") && !v.reasons.includes("polo_nao_selecionado"), `the closed month judged by its own cycle: ${JSON.stringify(v)}`);
+        // it sends nothing by itself
+        await new Promise(res => setTimeout(res, 2500));
+        assert(psql(DB, `SELECT status FROM "BilletBatches" WHERE id = ${sv}`) === "aprovado" && psql(DB, `SELECT COUNT(*) FROM "BilletSends" WHERE "batchId" = ${sv}`) === "0", "the batch of the 2nd copies started a queue");
+        // 33: the text of the single send is part of what was approved
+        psql(DB, `INSERT INTO "Settings" (key, value, "createdAt", "updatedAt") VALUES ('billet_single_text', 'Texto de teste do envio avulso', NOW(), NOW())`);
+        r = await http.get(`/billets/batches/${sv}`, as(admin));
+        assert(r.data.status === "rascunho", `the text changed and the approval stayed: ${r.data.status}`);
+        assert(psql(DB, `SELECT COUNT(*) FROM "BilletBatchItems" WHERE "batchId" = ${sv} AND "approvedSha256" IS NOT NULL`) === "0", "the approved SHA stayed");
+        psql(DB, `DELETE FROM "Settings" WHERE key = 'billet_single_text'`);
+        assert((await http.post(`/billets/batches/${sv}/cancel`, { note: "fim do teste" }, as(admin))).status === 200, "cancel the batch");
+        // the 2nd copy of a slip of a CLOSED month arrives through the open cycle: it replaces the current slip of that due date (in its own
+        // cycle), with no clash of the unique index (no 409 in the middle of the import)
+        psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${B}`);
+        psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${B}`);
+        r = await upload(`/billets/cycles/2027-04/${poloA}/pdfs`, [["s1-2via-abril.pdf", slip("10010001", "239,00", due, ["segunda via pelo ciclo aberto"])]], admin);
+        assert(r.status === 200 && r.data.accepted === 1, `2nd copy through the open cycle: ${show(r)}`);
+        const sameDue = psql(DB, `SELECT string_agg(id::text || ':' || "cycleId" || ':' || COALESCE("replacesBilletId"::text, '-'), ',') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "pdfDueDate" = (SELECT "pdfDueDate" FROM "Billets" WHERE id = ${B}) AND "supersededById" IS NULL AND "canceledAt" IS NULL`);
+        const marchCycle = psql(DB, `SELECT "cycleId" FROM "Billets" WHERE id = ${B}`);
+        assert(new RegExp(`^\\d+:${marchCycle}:${B}$`).test(sameDue), `current slips of that due date: ${sameDue}`);
+        // a blocked PDF (another student's RGM) never replaces a charge already sent
+        const charge = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca' AND "supersededById" IS NULL AND "filePath" IS NOT NULL AND "purgedAt" IS NULL ORDER BY id LIMIT 1`) || 0);
+        if (charge) {
+          psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'cobranca', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${charge}`);
+          psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${charge}`);
+          const chargeWas = psql(DB, `SELECT "fileSha256" || '|' || "checkStatus" FROM "Billets" WHERE id = ${charge}`);
+          const charges = () => psql(DB, `SELECT COUNT(*) FROM "Billets" WHERE "studentId" = ${S3} AND kind = 'cobranca'`);
+          const chargesWas = charges();
+          r = await upload(`/billets/items/${charge}/pdf`, [["outro-aluno.pdf", slip("10010001", "180,00", "10/02/2027", ["de outro aluno"])]], admin);
+          assert(r.status === 400 && r.data.error === "ERR_BILLET_FILE", `a blocked PDF on a sent charge: ${show(r)}`);
+          assert(psql(DB, `SELECT "fileSha256" || '|' || "checkStatus" FROM "Billets" WHERE id = ${charge}`) === chargeWas && psql(DB, `SELECT COALESCE("supersededById"::text, '') FROM "Billets" WHERE id = ${charge}`) === "" && charges() === chargesWas, "the good charge was replaced");
+        }
+        // S-1 / Auditor 429-A: a PDF attached to a charge whose due date is of ANOTHER current charge: refused, nothing changes in either
+        if (charge) {
+          const aprilCycle = psql(DB, `SELECT id FROM "BilletCycles" WHERE month = '2027-04' AND "poloId" = ${poloA}`);
+          const other = Number(psql(DB, `INSERT INTO "Billets" ("cycleId", "poloId", "studentId", kind, "checkStatus", "pdfRgm", "pdfAmountCents", "pdfDueDate", "fileSha256", "createdAt", "updatedAt") VALUES (${aprilCycle}, ${poloA}, ${S3}, 'cobranca', 'ok', '10030003', 15000, '2027-04-15', '${sha("outra-cobranca")}', NOW(), NOW()) RETURNING id`).split("\n")[0]);
+          const otherRel = `${poloA}/2027-04/${other}.pdf`;
+          fs.mkdirSync(path.join(BILLETS_DIR, `${poloA}/2027-04`), { recursive: true });
+          fs.writeFileSync(path.join(BILLETS_DIR, otherRel), simplePdf(["Instituicao Ficticia", "outra cobranca"]));
+          psql(DB, `UPDATE "Billets" SET "filePath" = '${otherRel}' WHERE id = ${other}`);
+          const ownRel = psql(DB, `SELECT "filePath" FROM "Billets" WHERE id = ${charge}`);
+          const rowOf = id => psql(DB, `SELECT concat_ws('|', "fileSha256", "filePath", "pdfDueDate", COALESCE("supersededById"::text, '-')) FROM "Billets" WHERE id = ${id}`);
+          const [ownWas, otherWas] = [rowOf(charge), rowOf(other)];
+          r = await upload(`/billets/items/${charge}/pdf`, [["cobranca-abril.pdf", slip("10030003", "150,00", "15/04/2027", ["cobranca de abril"])]], admin);
+          assert(r.status === 409 && r.data.error === "ERR_BILLET_COPY_OTHER_SLIP", `charge PDF of another due date: ${show(r)}`);
+          assert(rowOf(charge) === ownWas && rowOf(other) === otherWas, "a charge changed");
+          assert(fs.existsSync(path.join(BILLETS_DIR, ownRel)) && fs.existsSync(path.join(BILLETS_DIR, otherRel)), "a PDF was erased (S-1)");
+        }
+        // S-1: a student who changed polo: the 2nd copy imported in the new polo stays in the new polo (and the old slip is replaced)
+        {
+          const poloWas = psql(DB, `SELECT "poloId" FROM "Students" WHERE id = ${S1}`);
+          const cycleBId = psql(DB, `SELECT id FROM "BilletCycles" WHERE month = '${MONTH}' AND "poloId" = ${poloB}`);
+          const cycleBWas = psql(DB, `SELECT status || '|' || selected::text FROM "BilletCycles" WHERE id = ${cycleBId}`);
+          const curBefore = Number(psql(DB, `SELECT id FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "pdfDueDate" = (SELECT "pdfDueDate" FROM "Billets" WHERE id = ${B}) AND "supersededById" IS NULL AND "canceledAt" IS NULL`));
+          psql(DB, `INSERT INTO "BilletBatches" ("cycleId", "poloId", kind, status, "decidedAt", "createdAt", "updatedAt") SELECT "cycleId", "poloId", 'mensal', 'concluido', NOW(), NOW(), NOW() FROM "Billets" WHERE id = ${curBefore}`);
+          psql(DB, `INSERT INTO "BilletBatchItems" ("batchId", "billetId", "approvedSha256", "createdAt", "updatedAt") SELECT (SELECT max(id) FROM "BilletBatches"), id, "fileSha256", NOW(), NOW() FROM "Billets" WHERE id = ${curBefore}`);
+          psql(DB, `UPDATE "Students" SET "poloId" = ${poloB} WHERE id = ${S1}`);
+          psql(DB, `UPDATE "BilletCycles" SET status = 'aberto', selected = true WHERE id = ${cycleBId}`);
+          try {
+            r = await upload(`${cycleB}/pdfs`, [["s1-polo-novo.pdf", slip("10010001", "259,00", due, ["no polo novo"])]], admin);
+            assert(r.status === 200 && r.data.accepted === 1, `2nd copy in the new polo: ${show(r)}`);
+            const now = psql(DB, `SELECT id || ':' || "poloId" || ':' || "cycleId" || ':' || COALESCE("replacesBilletId"::text, '-') FROM "Billets" WHERE "studentId" = ${S1} AND kind = 'mensal' AND "pdfDueDate" = (SELECT "pdfDueDate" FROM "Billets" WHERE id = ${B}) AND "supersededById" IS NULL AND "canceledAt" IS NULL`);
+            assert(new RegExp(`^\\d+:${poloB}:${cycleBId}:${curBefore}$`).test(now), `the 2nd copy of the student of the new polo: ${now}`);
+          } finally {
+            psql(DB, `UPDATE "Students" SET "poloId" = ${poloWas} WHERE id = ${S1}`);
+            const [st, sel] = cycleBWas.split("|");
+            psql(DB, `UPDATE "BilletCycles" SET status = '${st}', selected = ${sel} WHERE id = ${cycleBId}`);
+          }
+        }
+        if (april) { const [st, sel] = aprilWas.split("|"); psql(DB, `UPDATE "BilletCycles" SET status = '${st}', selected = ${sel} WHERE id = ${april}`); }
+      } finally {
+        psql(DB, `UPDATE "BilletCycles" SET status = 'aberto' WHERE month = '${MONTH}' AND "poloId" = ${poloA}`);
+        psql(DB, `UPDATE "Students" SET "siaaStatusMonth" = ${monthWas ? `'${monthWas}'` : "NULL"} WHERE id = ${S1}`);
+      }
+    });
+
     await test("desligar a área esconde tudo de novo (o PDF também)", async () => {
       assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
       assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");

@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { Op } from "sequelize";
 
 import AppError from "../../errors/AppError";
+import { getSetting } from "../../helpers/AppSettings";
 import { dayBounds, shiftDays } from "../../helpers/AppTime";
 import Billet from "../../models/Billet";
 import BilletBatch from "../../models/BilletBatch";
@@ -31,7 +32,11 @@ export const errorCodeOf = (err: unknown): string => {
   const e = err as { code?: unknown; responseCode?: unknown; name?: unknown } | null;
   return String(e?.code || e?.responseCode || e?.name || "erro").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40) || "erro";
 };
-export const BATCH_KINDS = ["mensal", "cobranca"] as const;
+export const BATCH_KINDS = ["mensal", "cobranca", "segundavia"] as const;
+// ESP-024 4b: the batch of the 2nd copies of a polo (the ESP calls it "segunda_via"; the column BilletBatches.kind holds 10 letters, and a
+// new migration does not change a column: the stored value is "segundavia"). One approval covers the N slips; it sends nothing by itself (it stays "aprovado" and is the
+// origin of the single sends of PR 6b): the queue never starts it.
+export const SECOND_COPY = "segundavia";
 const OPEN = ["rascunho", "aguardando", "aprovado"];
 const LIVE = [...OPEN, "enviando", "pausado"];
 
@@ -73,10 +78,12 @@ export const planOf = (
 };
 
 // the channel, the tutor and the number of each student (C-02, B-24) and the variants of the text of the QR are part of what is approved
-export const contentHashOf = (kind: string, poloId: number, template: { name: string | null; version: string | null }, items: PlanItem[], qr: { channel: CycleChannel; variants: string | null } = { channel: "oficial", variants: null }): string =>
+export const contentHashOf = (kind: string, poloId: number, template: { name: string | null; version: string | null }, items: PlanItem[], qr: { channel: CycleChannel; variants: string | null } = { channel: "oficial", variants: null }, singleText: string | null = null): string =>
   createHash("sha256")
     .update(JSON.stringify({
       kind, poloId, template, ...(qr.channel === "qr_tutor" ? { channel: qr.channel, variants: qr.variants } : {}),
+      // the 2nd copy goes by the single send, with its approved text (B.6): a change of the text needs a new approval (criterion 33)
+      ...(kind === SECOND_COPY ? { singleText } : {}),
       items: [...items].sort((a, b) => a.billetId - b.billetId).map(i => [i.billetId, i.sha, i.amountCents, i.dueDate, i.whatsapp, i.phone, i.email, i.optInSource, ...(qr.channel === "qr_tutor" ? [i.tutorId, i.senderId, i.noChannel] : [])])
     }))
     .digest("hex");
@@ -149,12 +156,14 @@ export const scheduleOf = async (dueDates: string[]): Promise<Date | null> => {
 // ---- the batch
 export const createBatch = async (cycle: BilletCycle, kind: string, userId: number): Promise<BilletBatch> => {
   if (!(BATCH_KINDS as readonly string[]).includes(kind)) throw new AppError("ERR_BILLET_BATCH_KIND", 400);
-  if (cycle.status !== "aberto") throw new AppError("ERR_BILLET_CYCLE_CLOSED", 409);
+  // a 2nd copy of a closed month goes in the batch of the OPEN cycle of the polo (criterion 32)
+  if (cycle.status !== "aberto") throw new AppError(kind === SECOND_COPY ? "ERR_BILLET_SECOND_COPY_CYCLE" : "ERR_BILLET_CYCLE_CLOSED", 409);
   // 2B: a polo not selected for the month makes no batch
   if (!cycle.selected) throw new AppError("ERR_BILLET_POLO_NOT_SELECTED", 400);
   // the slips "ok" (the ones to check by hand only after they are confirmed) of students on the list of the month, not held by another batch
   const statuses = await activeStatuses();
-  const candidates = await Billet.findAll({ where: { cycleId: cycle.id, kind, checkStatus: "ok", studentId: { [Op.ne]: null }, purgedAt: null, filePath: { [Op.ne]: null } } as any });
+  if (kind === SECOND_COPY) return createSecondCopyBatch(cycle, userId, statuses);
+  const candidates = await Billet.findAll({ where: { cycleId: cycle.id, kind, checkStatus: "ok", studentId: { [Op.ne]: null }, purgedAt: null, filePath: { [Op.ne]: null }, supersededById: null } as any });
   const students = await Student.findAll({ where: { id: candidates.map(b => b.studentId) } as any, attributes: ["id", "siaaStatusCode", "siaaStatusText", "siaaStatusMonth", "financeActiveOverride"] });
   const active = new Set(students.filter(s => kind === "cobranca" || financeActiveOf(s, cycle.month, statuses) === true).map(s => s.id));
   const liveBatches = await BilletBatch.findAll({ where: { cycleId: cycle.id, kind, status: { [Op.in]: LIVE } } as any, attributes: ["id"] });
@@ -169,11 +178,47 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
   return batch;
 };
 
+// ESP-024 4b (D.2, F4): the 2nd copies of the polo waiting for the approver: the current slips of ANY month of the polo (a closed cycle too) whose
+// PDF is a 2nd copy or a reopening and that no approved batch saw with this PDF (S-2). The batch belongs to the open cycle where it is made.
+const createSecondCopyBatch = async (cycle: BilletCycle, userId: number, statuses: string[]): Promise<BilletBatch> => {
+  const cycles = await BilletCycle.findAll({ where: { poloId: cycle.poloId } as any, attributes: ["id", "month"] });
+  const candidates = await Billet.findAll({
+    where: {
+      poloId: cycle.poloId, cycleId: cycles.map(c => c.id), checkStatus: "ok", studentId: { [Op.ne]: null }, purgedAt: null, filePath: { [Op.ne]: null }, supersededById: null,
+      [Op.or]: [{ replacesBilletId: { [Op.ne]: null } }, { pdfReopenedAt: { [Op.ne]: null } }]
+    } as any
+  });
+  const { approvalsOf } = await import("./Validity");
+  const { approvalReason } = await import("./ValidityRules");
+  const students = await Student.findAll({ where: { id: candidates.map(b => b.studentId) } as any, attributes: ["id", "siaaStatusCode", "siaaStatusText", "siaaStatusMonth", "financeActiveOverride"] });
+  const byId = new Map(students.map(s => [s.id, s]));
+  const now = new Date();
+  const chosen: Billet[] = [];
+  for (const b of candidates) {
+    const s = byId.get(b.studentId);
+    // the student is judged by the OPEN cycle where the batch is made (a 2nd copy of a closed month: the relation imported now is of this month)
+    if (!s || (b.kind === "mensal" && financeActiveOf(s, cycle.month, statuses) !== true) || blockReason(b, now)) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const approvals = await approvalsOf(b.id);
+    // already seen by an approval, or held by a batch that is still alive (waiting, approved or sending)
+    if (!approvalReason(approvals, b.fileSha256)) continue;
+    if (approvals.some(a => LIVE.includes(a.status))) continue;
+    chosen.push(b);
+  }
+  if (!chosen.length) throw new AppError("ERR_BILLET_BATCH_EMPTY", 409);
+  const batch = await BilletBatch.create({ cycleId: cycle.id, poloId: cycle.poloId, kind: SECOND_COPY, status: "rascunho", createdBy: userId } as any);
+  await BilletBatchItem.bulkCreate(chosen.map(b => ({ batchId: batch.id, billetId: b.id })) as any);
+  await event(batch.id, userId, "criado", `${chosen.length} boleto(s) de 2ª via`);
+  await recompute(batch);
+  return batch;
+};
+
 // summary, template and hash read again; an approval that no longer matches the content goes back to "rascunho" (with the reason)
 export const recompute = async (batch: BilletBatch, userId: number | null = null, why = "o conteúdo mudou"): Promise<{ changed: boolean; plan: PlanItem[] }> => {
   const { plan, template, mailOn, channel, variants } = await readPlan(batch);
   const official = !!(await officialNumberOf(batch.poloId));
-  const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan, { channel, variants: variants ? variantsHash(variants) : null });
+  const singleText = batch.kind === SECOND_COPY ? (await getSetting("billet_single_text", "")) || null : null;
+  const hash = contentHashOf(batch.kind, batch.poloId, { name: template?.name || null, version: template?.version || null }, plan, { channel, variants: variants ? variantsHash(variants) : null }, singleText);
   const summary = summaryOf(plan, official, mailOn);
   const scheduledFor = batch.kind === "mensal" ? await scheduleOf(plan.map(p => p.dueDate)) : null;
   const changed = !!batch.contentHash && batch.contentHash !== hash && ["aguardando", "aprovado"].includes(batch.status);
@@ -257,6 +302,8 @@ const tellApprovers = async (batch: BilletBatch): Promise<void> => {
 export const decideBatch = async (batch: BilletBatch, approver: { id: number; email: string | null }, approve: boolean, note: string): Promise<BilletBatch> => {
   if (!isApproverEmail(approver.email)) throw new AppError("ERR_BILLET_NOT_APPROVER", 403);
   if (batch.submittedBy && Number(batch.submittedBy) === Number(approver.id)) throw new AppError("ERR_BILLET_SELF_APPROVAL", 403);
+  // the 2nd copies: who made the batch does not approve it either (criterion 31)
+  if (batch.kind === SECOND_COPY && batch.createdBy && Number(batch.createdBy) === Number(approver.id)) throw new AppError("ERR_BILLET_SELF_APPROVAL", 403);
   if (batch.status !== "aguardando") throw new AppError("ERR_BILLET_BATCH_NOT_WAITING", 409);
   const clean = String(note || "").replace(/\s+/g, " ").trim().slice(0, 300);
   if (!approve && clean.length < 5) throw new AppError("ERR_BILLET_REJECT_REASON", 400);

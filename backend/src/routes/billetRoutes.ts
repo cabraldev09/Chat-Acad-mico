@@ -66,6 +66,8 @@ r.post("/billets/items/:id/hold", isAuth, billetsArea, isSystemAdmin, Billets.ho
 r.post("/billets/items/:id/hold/release", isAuth, billetsArea, isSystemAdmin, Billets.holdRelease);
 r.post("/billets/items/:id/cancel", isAuth, billetsArea, isSystemAdmin, Billets.cancelBillet);
 r.post("/billets/items/:id/claim", isAuth, billetsArea, billetReader, Billets.claim);
+// ESP-024 B.9 (4b): "Pedir nova 2ª via" (the administrator and the coordination of the polo; nothing goes to the student)
+r.post("/billets/items/:id/refresh-request", isAuth, billetsArea, billetReader, Billets.refreshRequest);
 r.get("/billets/items/:id/events", isAuth, billetsArea, isSystemAdmin, Billets.events);
 // S-3: who opened (or was refused) the PDF of the slips: only the administrator reads; no route edits or erases a line
 r.get("/billets/access-log", isAuth, billetsArea, isSystemAdmin, Billets.accessLog);
