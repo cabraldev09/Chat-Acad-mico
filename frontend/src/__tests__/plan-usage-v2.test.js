@@ -65,7 +65,7 @@ describe("Planos e uso", () => {
 
   it("nas Configurações: só o administrador; com a chave desligada, a página de sempre", () => {
     const src = fs.readFileSync("src/pages/SettingsHub/index.js", "utf8");
-    expect(src).toContain("const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));");
+    expect(src).toContain('const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system) && !(g.id === "revenda" && resellerMoved));');
     expect(src).toContain('{current.id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}');
   });
 });
