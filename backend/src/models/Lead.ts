@@ -145,6 +145,19 @@ class Lead extends Model<Lead> {
   @Column
   utmCampaign: string;
 
+  // the rest of the origin of a visit (capture page of the polo): utm_content, utm_term and the click ids of the Meta and Google ads
+  @Column
+  utmContent: string;
+
+  @Column
+  utmTerm: string;
+
+  @Column
+  fbclid: string;
+
+  @Column
+  gclid: string;
+
   // the ad that brought the person (Click-to-WhatsApp, Instagram or Messenger ad); the first one wins
   @Column
   adSourceId: string;

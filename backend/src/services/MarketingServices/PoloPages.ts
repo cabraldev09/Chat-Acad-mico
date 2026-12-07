@@ -1,7 +1,10 @@
-import { createHash } from "crypto";
+import fs from "fs";
+import path from "path";
+import { createHash, randomBytes } from "crypto";
 import { Op } from "sequelize";
 
 import AppError from "../../errors/AppError";
+import { PUBLIC_DIR } from "../../config/paths";
 import { getSetting } from "../../helpers/AppSettings";
 import { startOfTodayApp } from "../../helpers/AppTime";
 import { courseInstitutionWhere, institutionById, runAsInstitution, type InstitutionView } from "../../helpers/Institution";
@@ -27,6 +30,8 @@ import WhatsappQueue from "../../models/WhatsappQueue";
 //   Links    /l/<endereço>: the links of the polo for the bio (WhatsApp of the polo, the capture page, the university site, others). Each
 //            click adds 1 to a counter: who clicked is never kept.
 // The administration manages every polo; the coordination only the polos it belongs to (scope = the polo ids; null = every polo).
+// Páginas do polo 2.0: a cover photo (POST /polo-pages/:id/cover, served at GET /public/polo-pages/<slug>/capa), the address, hours and map
+// of the polo, up to 4 highlights and 6 questions, the courses grouped by modality, the WhatsApp of the polo and a counter of visits.
 // The welcome message by WhatsApp is OFF by default and goes only through an official number with an approved template (WelcomeTemplate).
 
 export const CAPTURE_SOURCE = "Página de captura";
@@ -39,6 +44,13 @@ export const CONSENT_TEXT =
   "Autorizo o uso do meu nome e WhatsApp para receber contato sobre cursos e matrícula, conforme a LGPD. Posso pedir a exclusão dos meus dados a qualquer momento.";
 
 export type PoloScope = number[] | null;
+
+export const MAX_HIGHLIGHTS = 4;
+export const MAX_HIGHLIGHT_CHARS = 80;
+export const MAX_FAQ = 6;
+export const MAX_QUESTION_CHARS = 160;
+export const MAX_ANSWER_CHARS = 600;
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 
 export const phoneHash = (phone: string): string => createHash("sha256").update(`polo-page:${phone}`).digest("hex");
 
@@ -102,7 +114,54 @@ export interface PageInput {
   welcomeTemplate?: unknown;
   welcomeLanguage?: unknown;
   whatsapp?: unknown;
+  address?: unknown;
+  hours?: unknown;
+  mapsUrl?: unknown;
+  highlights?: unknown;
+  faq?: unknown;
 }
+
+// a short text of the page: trimmed, empty = null, longer than `max` = refused with `code`
+const shortText = (v: unknown, max: number, code: string): string | null => {
+  const text = String(v ?? "").trim();
+  if (text.length > max) throw new AppError(code, 400);
+  return text || null;
+};
+
+// the link of the map: only https (never http, javascript: or similar); empty = none
+export const cleanMapsUrl = (v: unknown): string | null => {
+  const text = String(v ?? "").trim();
+  if (!text) return null;
+  if (text.length > 500) throw new AppError("ERR_POLO_PAGE_MAPS", 400);
+  try {
+    const u = new URL(text);
+    if (u.protocol !== "https:") throw new Error("not https");
+    return u.toString();
+  } catch (e) {
+    throw new AppError("ERR_POLO_PAGE_MAPS", 400);
+  }
+};
+
+// up to 4 short highlights; the empty ones are dropped
+export const cleanHighlights = (v: unknown): string[] => {
+  if (v === null || v === "") return [];
+  if (!Array.isArray(v)) throw new AppError("ERR_POLO_PAGE_HIGHLIGHTS", 400);
+  const list = v.map(x => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
+  if (list.length > MAX_HIGHLIGHTS || list.some(x => x.length > MAX_HIGHLIGHT_CHARS)) throw new AppError("ERR_POLO_PAGE_HIGHLIGHTS", 400);
+  return list;
+};
+
+// up to 6 questions, each with its answer; a pair left fully empty is dropped, a half-filled one is refused
+export const cleanFaq = (v: unknown): Array<{ q: string; a: string }> => {
+  if (v === null || v === "") return [];
+  if (!Array.isArray(v)) throw new AppError("ERR_POLO_PAGE_FAQ", 400);
+  const list = v
+    .map(x => ({ q: String((x && (x as any).q) || "").trim(), a: String((x && (x as any).a) || "").trim() }))
+    .filter(x => x.q || x.a);
+  if (list.length > MAX_FAQ) throw new AppError("ERR_POLO_PAGE_FAQ", 400);
+  if (list.some(x => !x.q || !x.a || x.q.length > MAX_QUESTION_CHARS || x.a.length > MAX_ANSWER_CHARS)) throw new AppError("ERR_POLO_PAGE_FAQ", 400);
+  return list;
+};
 
 const bool = (v: unknown): boolean => v === true || v === "true";
 
@@ -151,6 +210,11 @@ const cleanInput = async (input: PageInput, id: number | null): Promise<Record<s
     if (name && !/^[a-z0-9_]{1,512}$/.test(name)) throw new AppError("ERR_POLO_PAGE_TEMPLATE_INVALID", 400);
     out.welcomeTemplate = name || null;
   }
+  if (input.address !== undefined) out.address = shortText(input.address, 200, "ERR_POLO_PAGE_ADDRESS");
+  if (input.hours !== undefined) out.hours = shortText(input.hours, 200, "ERR_POLO_PAGE_HOURS");
+  if (input.mapsUrl !== undefined) out.mapsUrl = cleanMapsUrl(input.mapsUrl);
+  if (input.highlights !== undefined) out.highlights = cleanHighlights(input.highlights);
+  if (input.faq !== undefined) out.faq = cleanFaq(input.faq);
   if (input.welcomeLanguage !== undefined) out.welcomeLanguage = String(input.welcomeLanguage || "pt_BR").trim().slice(0, 12) || "pt_BR";
   (["captureEnabled", "linksEnabled", "welcomeEnabled"] as const).forEach(k => {
     if (input[k] !== undefined) out[k] = bool(input[k]);
@@ -162,6 +226,12 @@ const cleanInput = async (input: PageInput, id: number | null): Promise<Record<s
 };
 
 const linkView = (l: PoloPageLink) => ({ id: l.id, kind: l.kind, label: l.label, url: l.url, position: l.position, active: l.active, clicks: l.clicks || 0 });
+
+// the address of the cover photo (the page's own, with the name of the file so a new photo is never served from an old cache)
+const coverPathOf = (p: { slug: string; coverUrl?: string | null }): string | null =>
+  p.coverUrl ? `/public/polo-pages/${p.slug}/capa?v=${createHash("sha256").update(p.coverUrl).digest("hex").slice(0, 12)}` : null;
+
+const listOf = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 const pageView = (p: PoloPage, polo: { id: number; name: string } | undefined, counts: { total: number; today: number }) => ({
   id: p.id,
@@ -178,6 +248,13 @@ const pageView = (p: PoloPage, polo: { id: number; name: string } | undefined, c
   welcomeEnabled: !!p.welcomeEnabled,
   welcomeTemplate: p.welcomeTemplate || "",
   welcomeLanguage: p.welcomeLanguage || "pt_BR",
+  coverUrl: coverPathOf(p),
+  address: p.address || null,
+  hours: p.hours || null,
+  mapsUrl: p.mapsUrl || null,
+  highlights: listOf<string>(p.highlights),
+  faq: listOf<{ q: string; a: string }>(p.faq),
+  views: Number(p.views) || 0,
   links: [...(p.links || [])].sort((a, b) => a.position - b.position || a.id - b.id).map(linkView),
   clicks: (p.links || []).reduce((sum, l) => sum + (l.clicks || 0), 0),
   submissions: counts
@@ -246,7 +323,59 @@ export const updatePage = async (id: unknown, input: PageInput, scope: PoloScope
 
 export const deletePage = async (id: unknown, scope: PoloScope): Promise<void> => {
   const page = await pageInScope(id, scope);
+  const cover = page.coverUrl;
   await page.destroy();
+  if (cover) dropCoverFile(cover);
+};
+
+// ---------- the cover photo ----------
+// Only raster images (PNG, JPEG, WebP), checked by their first bytes (an SVG may carry a script, and the photo is served to anyone), up to
+// 2 MB. Saved in the uploads folder with a random name; the column keeps only that name. The same as the logo of the company.
+const coverKindOf = (buf: Buffer): "png" | "jpg" | "webp" | null => {
+  if (buf.length > 8 && buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpg";
+  if (buf.length > 12 && buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP") return "webp";
+  return null;
+};
+const COVER_NAME = /^polo-cover-\d+-[0-9a-f]{16}\.(png|jpg|webp)$/;
+const dropCoverFile = (name: string): void => {
+  if (COVER_NAME.test(name)) fs.promises.unlink(path.join(PUBLIC_DIR, name)).catch(() => undefined);
+};
+
+export const saveCover = async (id: unknown, buf: Buffer | undefined, scope: PoloScope) => {
+  const page = await pageInScope(id, scope);
+  if (!buf || !buf.length) throw new AppError("ERR_POLO_PAGE_COVER", 400);
+  if (buf.length > MAX_COVER_BYTES) throw new AppError("ERR_POLO_PAGE_COVER_SIZE", 400);
+  const kind = coverKindOf(buf);
+  if (!kind) throw new AppError("ERR_POLO_PAGE_COVER", 400);
+  const name = `polo-cover-${page.id}-${randomBytes(8).toString("hex")}.${kind}`;
+  fs.mkdirSync(PUBLIC_DIR, { recursive: true });
+  fs.writeFileSync(path.join(PUBLIC_DIR, name), buf);
+  const before = page.coverUrl;
+  page.set({ coverUrl: name } as any);
+  await page.save();
+  if (before && before !== name) dropCoverFile(before);
+  return reload(page.id, scope);
+};
+
+export const removeCover = async (id: unknown, scope: PoloScope) => {
+  const page = await pageInScope(id, scope);
+  const before = page.coverUrl;
+  page.set({ coverUrl: null } as any);
+  await page.save();
+  if (before) dropCoverFile(before);
+  return reload(page.id, scope);
+};
+
+// the file to serve at GET /public/polo-pages/<slug>/capa: only of a page with one of its two pages on the air (null: none)
+export const coverFileOf = async (slug: string): Promise<{ file: string; type: string } | null> => {
+  if (!validSlug(slug)) return null;
+  const page = await PoloPage.findOne({ where: { slug }, attributes: ["id", "coverUrl", "captureEnabled", "linksEnabled"] });
+  if (!page || !page.coverUrl || !COVER_NAME.test(page.coverUrl) || (!page.captureEnabled && !page.linksEnabled)) return null;
+  const file = path.join(PUBLIC_DIR, page.coverUrl);
+  if (!fs.existsSync(file)) return null;
+  const ext = path.extname(file).slice(1).toLowerCase();
+  return { file, type: ext === "jpg" ? "image/jpeg" : `image/${ext}` };
 };
 
 export interface LinkInput { id?: unknown; kind?: unknown; label?: unknown; url?: unknown; active?: unknown }
@@ -313,8 +442,32 @@ const brandOf = async ({ page, polo, inst }: PublicPage) => ({
   intro: page.intro || "",
   polo: { name: polo.name, city: polo.city || null, state: polo.state || null },
   institution: inst ? { name: inst.shortName || inst.name, logo: logoDataUri(inst.logoFile), site: inst.site || null } : null,
-  color: page.color || inst?.brandColor || (await getSetting("crm_form_color", "#0B4279"))
+  color: page.color || inst?.brandColor || (await getSetting("crm_form_color", "#0B4279")),
+  coverUrl: coverPathOf(page),
+  address: page.address || null,
+  hours: page.hours || null,
+  mapsUrl: page.mapsUrl || null
 });
+
+// the modality of a course as the page shows it ("ead" and "EAD" are the same group); none = "Outros cursos"
+const modalityLabel = (m: string | null): string => {
+  const key = String(m || "").trim().toLowerCase();
+  if (!key) return "Outros cursos";
+  if (key === "ead") return "EAD";
+  return key.charAt(0).toUpperCase() + key.slice(1);
+};
+
+export const groupCourses = (courses: Array<{ id: number; name: string; modality: string | null }>) => {
+  const groups: Array<{ modality: string; courses: typeof courses }> = [];
+  courses.forEach(c => {
+    const label = modalityLabel(c.modality);
+    let g = groups.find(x => x.modality === label);
+    if (!g) groups.push((g = { modality: label, courses: [] }));
+    g.courses.push(c);
+  });
+  // the courses without a modality last
+  return [...groups.filter(g => g.modality !== "Outros cursos"), ...groups.filter(g => g.modality === "Outros cursos")];
+};
 
 // the courses offered on the page: the course of the page, else the active ones of the university that the polo may offer
 export const pageCourses = async (page: PoloPage, inst: InstitutionView | null): Promise<Array<{ id: number; name: string; modality: string | null }>> => {
@@ -336,7 +489,18 @@ export const publicCapture = async (slug: string) => {
   const found = await publicPageOf(slug, "capture");
   if (!found) return null;
   const courses = await pageCourses(found.page, found.inst);
-  return { ...(await brandOf(found)), courses, fixedCourseId: found.page.courseId && courses.length ? courses[0].id : null, consent: CONSENT_TEXT };
+  // the WhatsApp of the polo: the first active WhatsApp link of the page
+  const wa = await PoloPageLink.findOne({ where: { pageId: found.page.id, kind: "whatsapp", active: true }, order: [["position", "ASC"], ["id", "ASC"]] });
+  return {
+    ...(await brandOf(found)),
+    highlights: listOf<string>(found.page.highlights),
+    faq: listOf<{ q: string; a: string }>(found.page.faq),
+    courses,
+    courseGroups: groupCourses(courses),
+    fixedCourseId: found.page.courseId && courses.length ? courses[0].id : null,
+    whatsapp: wa && wa.url ? wa.url : null,
+    consent: CONSENT_TEXT
+  };
 };
 
 export const publicLinks = async (slug: string) => {
@@ -359,6 +523,15 @@ export const countClick = async (slug: string, linkId: unknown): Promise<boolean
   const link = await PoloPageLink.findOne({ where: { id: Number(linkId), pageId: page.id, active: true } });
   if (!link) return false;
   await link.increment("clicks");
+  return true;
+};
+
+// one visit of the capture page: only the counter goes up (nothing about the person is kept)
+export const countVisit = async (slug: string): Promise<boolean> => {
+  if (!validSlug(slug)) return false;
+  const page = await PoloPage.findOne({ where: { slug, captureEnabled: true }, attributes: ["id", "views"] });
+  if (!page) return false;
+  await page.increment("views");
   return true;
 };
 
@@ -387,6 +560,10 @@ export interface CaptureInput {
   utm_source?: unknown;
   utm_medium?: unknown;
   utm_campaign?: unknown;
+  utm_content?: unknown;
+  utm_term?: unknown;
+  fbclid?: unknown;
+  gclid?: unknown;
 }
 
 export interface CaptureResult { status: number; message?: string; error?: string; leadId?: number }
@@ -435,6 +612,10 @@ export const submitCapture = async (slug: string, body: CaptureInput): Promise<C
     utmSource: clip(b.utm_source),
     utmMedium: clip(b.utm_medium),
     utmCampaign: clip(b.utm_campaign),
+    utmContent: clip(b.utm_content),
+    utmTerm: clip(b.utm_term),
+    fbclid: clip(b.fbclid),
+    gclid: clip(b.gclid),
     notes: `Página de captura do polo ${polo.name}: ${page.title}`,
     consentAt: new Date()
   });
