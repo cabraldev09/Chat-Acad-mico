@@ -15,7 +15,7 @@ import { AuthContext } from "../context/Auth/AuthContext";
 import { CompanyContext } from "../context/Company/CompanyContext";
 import Painel from "../pages/Painel";
 import { buildMenu } from "../layout/menuModel";
-import { duration, levelOf, peakOf } from "../pages/Painel/parts";
+import { duration, levelOf, peakOf, periodDates } from "../pages/Painel/parts";
 
 // T03 (painel): dados fictícios
 const USERS = {
@@ -162,6 +162,30 @@ describe("painel (T03) atrás da chave ui_v2_dashboard", () => {
     // the tabs answer to the arrows of the keyboard
     fireEvent.keyDown(screen.getByRole("tab", { name: "Atividades" }), { key: "ArrowLeft" });
     await waitFor(() => expect(screen.getByRole("tab", { name: "Atendimento" }).getAttribute("aria-selected")).toBe("true"));
+  });
+});
+
+describe("painel: período", () => {
+  it("hoje, 7, 15 e 30 dias contam o dia de hoje; o intervalo aceita as datas em qualquer ordem", () => {
+    const now = new Date(2026, 11, 7, 15, 0);
+    expect(periodDates({ kind: "today" }, now)).toEqual({ from: "2026-12-07", to: "2026-12-07" });
+    expect(periodDates({ kind: "7" }, now)).toEqual({ from: "2026-12-01", to: "2026-12-07" });
+    expect(periodDates({ kind: "15" }, now)).toEqual({ from: "2026-11-23", to: "2026-12-07" });
+    expect(periodDates({ kind: "30" }, now)).toEqual({ from: "2026-11-08", to: "2026-12-07" });
+    expect(periodDates({ kind: "custom", from: "2026-12-05", to: "2026-11-20" }, now)).toEqual({ from: "2026-11-20", to: "2026-12-05" });
+  });
+
+  it("trocar o período pede de novo com as datas; o intervalo mostra as duas datas", async () => {
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-stat="started"] .pn-stat-value').textContent).toBe("12"));
+    const first = calls("/painel/atendimento").slice(-1)[0][1].params;
+    fireEvent.click(screen.getByRole("button", { name: "15 dias" }));
+    await waitFor(() => expect(calls("/painel/atendimento").slice(-1)[0][1].params.from).not.toBe(first.from));
+    expect(screen.getByRole("button", { name: "15 dias" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Intervalo" }));
+    fireEvent.change(screen.getByLabelText("De"), { target: { value: "2026-11-02" } });
+    await waitFor(() => expect(calls("/painel/atendimento").slice(-1)[0][1].params.from).toBe("2026-11-02"));
+    expect(screen.getByLabelText("Até")).toBeTruthy();
   });
 });
 

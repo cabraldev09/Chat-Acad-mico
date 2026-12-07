@@ -9,10 +9,9 @@ import useUiV2 from "../../hooks/useUiV2";
 import { isStrictAdmin } from "../../utils/access";
 import { downloadFile } from "../../utils/saveBlob";
 import { useAnalytics } from "../../components/analytics/kit";
-import { RangePicker, rangeDates, useCycle } from "../../components/peak/board";
 import Atendimento from "./Atendimento";
 import Atividades from "./Atividades";
-import { t } from "./parts";
+import { PeriodControl, periodDates, t } from "./parts";
 import "../../styles/painel-v2.css";
 
 // T03, o painel (ESP-025, roteiro Shared/analise/especificacoes/telas/T03-dashboard.md), atrás da chave ui_v2_dashboard: duas abas,
@@ -25,13 +24,12 @@ const PainelScreen = () => {
   const history = useHistory();
   const location = useLocation();
   const { user } = useContext(AuthContext);
-  const cycle = useCycle();
   const query = new URLSearchParams(location.search);
   const tab = TABS.includes(query.get("aba")) ? query.get("aba") : "atendimento";
-  const [period, setPeriod] = useState({ range: "week" });
+  const [period, setPeriod] = useState({ kind: "7" });
   const [poloId, setPoloId] = useState("");
   const [exporting, setExporting] = useState(false);
-  const wanted = rangeDates(period, cycle);
+  const wanted = periodDates(period);
   const params = useMemo(() => ({ range: "custom", from: wanted.from, to: wanted.to, ...(poloId ? { poloId } : {}) }), [wanted.from, wanted.to, poloId]);
   const att = useAnalytics("/painel/atendimento", params, tab === "atendimento");
   const act = useAnalytics("/painel/atividades", params, tab === "atividades");
@@ -72,7 +70,7 @@ const PainelScreen = () => {
           <p className="pn-sub">{t(`sub.${scope}`)}</p>
         </div>
         <div className="pn-tools">
-          <RangePicker value={period} onChange={setPeriod} cycle={cycle} />
+          <PeriodControl value={period} onChange={setPeriod} />
           {polos.length > 0 && (
             <select className="pn-select" aria-label={t("polo.label")} value={poloId} onChange={(e) => { const v = e.target.value; setPoloId(v); }}>
               <option value="">{t("polo.all")}</option>

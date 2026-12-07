@@ -187,3 +187,45 @@ export const Segment = ({ label, options, value, onChange }) => (
     {options.map((o) => <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>)}
   </div>
 );
+
+// the period of the painel: today, the last 7, 15 or 30 days (today included) or two dates chosen; dates as YYYY-MM-DD of this device
+export const PERIODS = ["today", "7", "15", "30", "custom"];
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const periodDates = (p, now = new Date()) => {
+  const today = isoDay(now);
+  if (p.kind === "custom") {
+    const from = p.from || today;
+    const to = p.to || from;
+    return from <= to ? { from, to } : { from: to, to: from };
+  }
+  const days = p.kind === "today" ? 1 : Number(p.kind) || 7;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+  return { from: isoDay(start), to: today };
+};
+
+export const PeriodControl = ({ value, onChange }) => {
+  const today = isoDay(new Date());
+  const current = periodDates(value);
+  return (
+    <div className="pn-period">
+      <div className="pn-segment" role="group" aria-label={t("period.label")}>
+        {PERIODS.map((k) => (
+          <button key={k} type="button" aria-pressed={value.kind === k}
+            onClick={() => onChange(k === "custom" ? { kind: k, from: current.from, to: current.to } : { kind: k })}>
+            {t(`period.${k}`)}
+          </button>
+        ))}
+      </div>
+      {value.kind === "custom" && (
+        <span className="pn-dates">
+          <label className="pn-date"><span>{t("period.from")}</span>
+            <input type="date" className="pn-select" value={current.from} max={today} onChange={(e) => { const v = e.target.value; onChange({ ...value, from: v }); }} />
+          </label>
+          <label className="pn-date"><span>{t("period.to")}</span>
+            <input type="date" className="pn-select" value={current.to} max={today} onChange={(e) => { const v = e.target.value; onChange({ ...value, to: v }); }} />
+          </label>
+        </span>
+      )}
+    </div>
+  );
+};

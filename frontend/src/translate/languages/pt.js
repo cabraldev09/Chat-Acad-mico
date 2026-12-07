@@ -445,6 +445,7 @@ const messages = {
         },
         tabs: { label: "Assunto do painel", atendimento: "Atendimento", atividades: "Atividades" },
         polo: { label: "Polo", all: "Todos os polos" },
+        period: { label: "Período", today: "Hoje", 7: "7 dias", 15: "15 dias", 30: "30 dias", custom: "Intervalo", from: "De", to: "Até" },
         export: { button: "Baixar planilha", busy: "Preparando...", done: "Planilha do painel baixada." },
         retry: "Tentar de novo",
         error: "Não foi possível carregar este bloco.",
