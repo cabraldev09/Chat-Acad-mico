@@ -4,9 +4,10 @@
 FROM node:22-bookworm-slim AS web
 WORKDIR /web
 COPY frontend/package*.json ./
-RUN PUPPETEER_SKIP_DOWNLOAD=true npm install --legacy-peer-deps --no-audit --no-fund --ignore-scripts
+RUN PUPPETEER_SKIP_DOWNLOAD=true npm ci --legacy-peer-deps --no-audit --no-fund --ignore-scripts
 COPY frontend/ ./
-RUN NODE_OPTIONS=--max-old-space-size=3072 npx vite build && cp vercel.json build/headers.json
+# measured (07/12, Node 22): the build of the screens peaks at about 1.6 GB and does not fit in a 1 GB heap
+RUN NODE_OPTIONS=--max-old-space-size=2048 npx vite build && cp vercel.json build/headers.json
 
 FROM node:22-bookworm-slim
 
@@ -29,8 +30,9 @@ RUN npm ci --include=dev --no-audit --no-fund
 
 COPY backend/ ./
 # the small heap above is for running the API next to Chromium; compiling needs more
-RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build && mkdir -p /data
+# the screens are copied BEFORE the compile: the compile waits for their build, so the two heavy builds never run at the same time
 COPY --from=web /web/build /app/web
+RUN NODE_OPTIONS=--max-old-space-size=3072 npm run build && mkdir -p /data
 
 # Mount the Railway volume at /data and set:
 #   UPLOAD_DIR=/data/public  WWEBJS_AUTH_PATH=/data/wwebjs  ZAPO_AUTH_PATH=/data/zapo/state.sqlite

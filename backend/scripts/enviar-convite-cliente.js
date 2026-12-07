@@ -1,13 +1,16 @@
 /* eslint-disable */
 // Runs INSIDE the API of the operation (the reseller's), called by deploy/tenants/processar-pedidos.sh: a new client's environment has no
-// e-mail yet, so the invite of its first administrator leaves by the e-mail of the operation. The address, the client and the link come by
-// standard input (never in the arguments of a process) and the link is NEVER written anywhere.
+// e-mail yet, so the invite of its first administrator leaves by the e-mail of the operation. The address, the client, the link and the
+// address of that client's screens come by standard input (never in the arguments of a process) and the link is NEVER written anywhere.
 require("dotenv").config();
 
 (async () => {
   const input = await new Promise(resolve => { let text = ""; process.stdin.on("data", d => (text += d)); process.stdin.on("end", () => resolve(text)); });
-  const [email, client, link] = input.split("\n").map(s => s.trim());
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || "") || !/^[a-z][a-z0-9-]{2,29}$/.test(client || "") || !/^https:\/\/[a-z0-9.-]+\/redefinir-senha\/[a-f0-9]{64}$/.test(link || "")) {
+  const [email, client, link, front] = input.split("\n").map(s => s.trim());
+  // the link must be of the screens of THIS client: <client>.<domain>/redefinir-senha/<token>
+  const own = /^[a-z][a-z0-9-]{2,29}$/.test(client || "") && /^https:\/\/[a-z0-9.-]+$/.test(front || "") && front.startsWith(`https://${client}.`) &&
+    String(link || "").startsWith(`${front}/redefinir-senha/`) && /^[a-f0-9]{64}$/.test(String(link).slice(`${front}/redefinir-senha/`.length));
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || "") || !own) {
     console.log("convite não enviado: dados incompletos");
     process.exit(2);
   }

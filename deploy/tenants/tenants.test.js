@@ -24,8 +24,8 @@ case "$1" in
     exit 0 ;;
   exec)
     if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"
-    elif [[ "$*" == *admin-invite-link* ]]; then echo "https://escola-sul.app.teste.local/redefinir-senha/$(printf 'ab%.0s' {1..32})"
-    elif [[ "$*" == *enviar-convite-cliente* ]]; then cat > "$FAKE_DIR/invite-stdin"; echo "convite enviado por e-mail ao administrador do cliente"
+    elif [[ "$*" == *admin-invite-link* ]]; then echo "https://\${FAKE_LINK_HOST:-escola-sul.app.teste.local}/redefinir-senha/$(printf 'ab%.0s' {1..32})"
+    elif [[ "$*" == *enviar-convite-cliente* ]]; then cat > "$FAKE_DIR/invite-stdin"; [ -f "$FAKE_DIR/mail-down" ] && exit 1; echo "convite enviado por e-mail ao administrador do cliente"
     else cat > "$FAKE_DIR/last-stdin"; fi
     exit 0 ;;
   run) if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; fi; exit 0 ;;
@@ -373,4 +373,51 @@ test("pedido de criar: o convite sai pelo e-mail da operação, e o link não ap
   assert.deepStrictEqual(sent.slice(0, 2), ["diretora@escola.com", "escola-sul"]);
   assert.match(sent[2], /redefinir-senha\/(ab){32}$/);
   for (const text of [r.stdout, r.stderr, JSON.stringify(result), t.dockerLog()]) assert.ok(!text.includes("redefinir-senha/"), "o link do convite apareceu");
+  assert.match(t.dockerLog(), /exec -u node cliente-escola-sul-api node scripts\/admin-invite-link\.js diretora@escola\.com/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "a marca do convite ficou");
+});
+
+// um pedido em painel/pedidos (gravável pela API da operação)
+const ask = (t, name, body) => {
+  const q = path.join(t.tenants, "painel/pedidos");
+  fs.mkdirSync(q, { recursive: true });
+  fs.writeFileSync(path.join(q, `${name}.json`), `${JSON.stringify(body)}\n`);
+  const r = t.sh("processar-pedidos.sh", [], body.extra || {});
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  return JSON.parse(fs.readFileSync(path.join(q, `${name}.resultado`), "utf8"));
+};
+const invited = t => /admin-invite-link|enviar-convite-cliente/.test(t.dockerLog());
+
+test("A-1: pedir \"criar\" para um cliente que já existe não gera nem envia link de ninguém", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  fs.rmSync(path.join(t.tenants, "escola-sul/convite-pendente"), { force: true });
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "aluno@escola.com", nome: "x", plano: "basico" });
+  assert.strictEqual(result.ok, true);
+  assert.ok(!invited(t), "gerou link para um cliente que já existia");
+  assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
+});
+
+test("A-1: o convite vai para o administrador gravado no próprio cliente, nunca para o e-mail do pedido; se o e-mail falhar, diz e tenta depois", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")), "cliente novo sem a marca do convite");
+  fs.writeFileSync(path.join(t.fake, "mail-down"), "");
+  let result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
+  assert.match(result.mensagem, /^Convite não enviado/);
+  assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/convite-pendente")));
+  fs.rmSync(path.join(t.fake, "mail-down"));
+  result = ask(t, "p2", { acao: "criar", cliente: "escola-sul", email: "intruso@fora.com", nome: "x", plano: "basico" });
+  assert.match(result.mensagem, /^convite enviado/);
+  const sent = fs.readFileSync(path.join(t.fake, "invite-stdin"), "utf8").split("\n");
+  assert.strictEqual(sent[0], "diretora@escola.com");
+  assert.strictEqual(sent[3], "https://escola-sul.app.teste.local");
+  assert.ok(!t.dockerLog().includes("intruso@fora.com"), "o e-mail do pedido foi usado");
+});
+
+test("um link que não é do endereço das telas do cliente não é enviado", () => {
+  const t = setup();
+  const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico", extra: { FAKE_LINK_HOST: "outro.exemplo.test" } });
+  assert.match(result.mensagem, /^Convite não enviado/);
+  assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
 });

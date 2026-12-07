@@ -4,7 +4,7 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { withTenantWeb } from "../../src/helpers/TenantWeb";
+import { webHeaders, withTenantWeb } from "../../src/helpers/TenantWeb";
 
 // As telas de um ambiente de cliente saem do próprio servidor dele, no endereço das telas (dados fictícios)
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tenant-web-"));
@@ -33,6 +33,10 @@ describe("telas do ambiente do cliente", () => {
     expect(home.body).toContain('<script src="/env.js"></script>');
     expect(home.headers["x-frame-options"]).toBe("SAMEORIGIN");
     expect(home.headers["content-security-policy"]).toBe("connect-src 'self' https://escola.clientes.exemplo.test wss://escola.clientes.exemplo.test");
+    // a operação num endereço próprio (não sslip): o do cliente entra do mesmo jeito; sem o arquivo, os cabeçalhos básicos
+    const own = webHeaders(JSON.stringify({ headers: [{ source: "/(.*)", headers: [{ key: "Content-Security-Policy", value: "default-src 'self'; connect-src 'self' https://api.operacao.test; frame-src 'self' blob:" }] }] }), new URL(env.PUBLIC_URL));
+    expect(own["Content-Security-Policy"]).toBe("default-src 'self'; connect-src 'self' https://api.operacao.test https://escola.clientes.exemplo.test wss://escola.clientes.exemplo.test; frame-src 'self' blob: https://escola.clientes.exemplo.test");
+    expect(webHeaders("", new URL(env.PUBLIC_URL))["X-Frame-Options"]).toBe("SAMEORIGIN");
     const cfg = await get("escola.app.exemplo.test", "/env.js");
     expect(cfg.body).toBe('window.ENV={"VITE_BACKEND_URL":"https://escola.clientes.exemplo.test/"};\n');
     expect((await get("escola.app.exemplo.test", "/assets/app.js")).body).toBe("console.log(1)");

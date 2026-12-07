@@ -101,6 +101,8 @@ if [ "$EXISTS" = "0" ]; then
       echo "PLATFORM_PAYEE_CODE=$PLATFORM_PAYEE_CODE"
     } > "$DIR/.env"
     chmod 600 "$DIR/.env"
+    # only a NEW client gets an invite sent by the panel (processar-pedidos.sh): the mark is root's, and goes away once it is sent
+    if [ -z "${NOVO_CLIENTE_SENHA_TESTE:-}" ]; then : > "$DIR/convite-pendente"; fi
     date -u +%FT%TZ > "$DIR/criado"
   fi
 fi

@@ -37,7 +37,12 @@ próprio servidor (a Vercel segue só com a operação: um domínio curinga lá 
 3. Na Vercel: nada.
 
 **Convite do administrador:** o ambiente novo ainda não tem e-mail; o convite sai pelo e-mail configurado na operação, e o resultado do
-pedido diz se saiu.
+pedido diz se saiu. Só um cliente **novo** é convidado por este caminho (marca do root na pasta dele), sempre no `ADMIN_EMAIL` gravado nele e
+com o link das telas dele; pedir "criar" de novo para um cliente que já existe não gera link nenhum (Segurança A-1). **Para o dono saber (A-2):**
+quem administra o e-mail da operação alcança o convite de um cliente novo (uso único, 7 dias); a alternativa é um e-mail próprio da revenda.
+
+**Memória na publicação:** a imagem passa a montar também as telas (pico medido de cerca de 1,6 GB, antes da compilação do servidor, nunca
+junto). Se o servidor tiver de montar a imagem ele mesmo (a do GitHub não baixou), confira antes a memória livre com o "Diagnóstico da VPS".
 
 **Antes do primeiro cliente que paga** (não é preciso para a demonstração): criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES`
 (S-R6, `docs/RECUPERACAO.md`); as pendências S-R5 e `template1` (abaixo) são de código; S-R4 pede decisão do dono.

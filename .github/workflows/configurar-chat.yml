@@ -179,8 +179,15 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "bash -s" <<'REMOTE'
           set -euo pipefail
           root=/opt/chat-academico-clientes
+          # an old update.sh does not know --so-clientes and would run as the automatic update: stop before touching anything
+          grep -q -- '--so-clientes' /opt/chat-academico/deploy/vps/update.sh || { echo "::error::o servidor ainda não tem esta versão; publique antes de ligar"; exit 1; }
           echo "--- memória do servidor (MB)"; free -m
-          echo "--- uso por contêiner"; /opt/chat-academico/deploy/tenants/capacidade.sh --json || echo "capacidade.sh não rodou"
+          # this log is public: only the totals (the lines per container carry the name of each client)
+          echo "--- uso do sistema"; /opt/chat-academico/deploy/tenants/capacidade.sh | tail -1 || true
+          echo "--- cópias de segurança dos clientes (só se está configurado, sem valores)"
+          for k in BACKUP_RCLONE_REMOTE BACKUP_RECOVERY_PUBKEY HEALTHCHECK_URL_FILES; do
+            if grep -qE "^$k=.+" /opt/chat-academico/deploy/vps/.env; then echo "$k: sim"; else echo "$k: não"; fi
+          done
           mkdir -p "$root"
           if [ -f "$root/config.env" ]; then
             echo "config.env já existe: não foi alterado"
