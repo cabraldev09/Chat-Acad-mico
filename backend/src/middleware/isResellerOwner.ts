@@ -29,11 +29,17 @@ export const assertMayChangeAccount = async (editorId: number, target: { id: num
   throw new AppError("ERR_RESELLER_OWNER_ACCOUNT", 403);
 };
 
-const isResellerOwner = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+// is the person of this request the owner of the resale? Administrator, with the e-mail of their own account (read from the database) in the
+// list; an empty list means nobody. The same rule guards the routes and answers GET /revenda/acesso.
+export const isOwnerRequest = async (req: Request): Promise<boolean> => {
   const list = owners();
-  if (!list.length || roleOf(req.user || {}) !== "admin") throw new AppError("ERR_RESELLER_OWNER_ONLY", 403);
+  if (!list.length || roleOf(req.user || {}) !== "admin") return false;
   const user = await User.findByPk(Number((req.user as any)?.id), { attributes: ["id", "email"] } as any);
-  if (!user || !isOwnerEmail((user as any).email, list)) throw new AppError("ERR_RESELLER_OWNER_ONLY", 403);
+  return !!user && isOwnerEmail((user as any).email, list);
+};
+
+const isResellerOwner = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  if (!(await isOwnerRequest(req))) throw new AppError("ERR_RESELLER_OWNER_ONLY", 403);
   return next();
 };
 

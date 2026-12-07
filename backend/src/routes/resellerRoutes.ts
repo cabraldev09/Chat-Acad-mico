@@ -12,6 +12,7 @@ import * as Plans from "../controllers/ResellerPlansController";
 const r = Router();
 r.get("/revenda/metricas", rateLimit({ windowMs: 60000, max: 30, key: req => `rv:${req.ip}` }), Reseller.metrics);
 r.get("/revenda/cobranca", rateLimit({ windowMs: 60000, max: 30, key: req => `rvc:${req.ip}` }), Reseller.statement);
+r.get("/revenda/acesso", isAuth, rateLimit({ windowMs: 60000, max: 30, key: req => `rva:${(req as any).user?.id || req.ip}` }), Reseller.access);
 r.get("/revenda/clientes", isAuth, isSystemAdmin, isResellerOwner, Reseller.clients);
 r.post("/revenda/clientes", isAuth, isSystemAdmin, isResellerOwner, Reseller.create);
 r.post("/revenda/clientes/:cliente/suspender", isAuth, isSystemAdmin, isResellerOwner, Reseller.suspend);

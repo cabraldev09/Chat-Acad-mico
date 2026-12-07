@@ -5,6 +5,7 @@ import Readiness from "./Readiness";
 import DataRetention from "./DataRetention";
 import CatalogBackup from "./CatalogBackup";
 import Reseller from "./Reseller";
+import useResellerOwner from "../../hooks/useResellerOwner";
 import Captacao from "./Captacao";
 import PoloPages from "./PoloPages";
 import BilletSettings from "./BilletSettings";
@@ -586,10 +587,13 @@ const SettingsHub = () => {
   // the credentials (payment gateway, e-mail account, API tokens) are the administrator's alone
   const system = isStrictAdmin(user);
   const uiV2 = useUiV2("config");
+  // T16: com a área própria da revenda ligada (e sendo o dono), o grupo sai daqui para não haver dois caminhos
+  const reseller = useResellerOwner();
+  const resellerMoved = reseller.v2 && reseller.owner === true;
   const groups = useMemo(() => {
-    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system));
+    const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system) && !(g.id === "revenda" && resellerMoved));
     return uiV2 ? [PROFILE, ...allowed] : allowed;
-  }, [admin, system, uiV2]);
+  }, [admin, system, uiV2, resellerMoved]);
   const asked = new URLSearchParams(search).get("secao");
   const wanted = ALIASES[asked] || asked;
   const [group, setGroup] = useState(groups.some((g) => g.id === wanted) ? wanted : "prontidao");
