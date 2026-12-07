@@ -184,6 +184,10 @@ jobs:
           echo "--- memória do servidor (MB)"; free -m
           # this log is public: only the totals (the lines per container carry the name of each client)
           echo "--- uso do sistema"; /opt/chat-academico/deploy/tenants/capacidade.sh | tail -1 || true
+          # a new client takes about 650 MiB; the server keeps 20% free, or novo-cliente.sh refuses to create it
+          after=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END { printf "%d", (t - a + 650 * 1024) * 100 / t }' /proc/meminfo)
+          echo "memória em uso com um cliente novo: ${after}% (limite 80%)"
+          if [ "$after" -ge 80 ]; then echo "::warning::não há memória para um cliente novo com 20% de folga: o config.env fica gravado, mas a criação será recusada até haver memória"; fi
           echo "--- cópias de segurança dos clientes (só se está configurado, sem valores)"
           for k in BACKUP_RCLONE_REMOTE BACKUP_RECOVERY_PUBKEY HEALTHCHECK_URL_FILES; do
             if grep -qE "^$k=.+" /opt/chat-academico/deploy/vps/.env; then echo "$k: sim"; else echo "$k: não"; fi

@@ -103,11 +103,18 @@ load_config() {
   PLATFORM_FEE_PCT=${PLATFORM_FEE_PCT:-7.82}
   PLATFORM_PAYEE_CODE=${PLATFORM_PAYEE_CODE:-}
   ALERTA_PCT=${ALERTA_PCT:-80}
+  # what a new client takes (measured, docs/AMBIENTES-POR-CLIENTE.md: API ~150 MiB, one QR Code number ~370 MiB, its share of the database ~100 MiB)
+  NEW_CLIENT_MIB=${NEW_CLIENT_MIB:-650}
 }
 
 # how much of the server's memory is in use, in % (MemTotal - MemAvailable); 0 when it cannot tell (not Linux). MEMINFO_FILE: for the tests
 server_mem_pct() {
   awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
+}
+
+# the same, with N MiB more in use (the client about to be created)
+server_mem_pct_after() {
+  awk -v extra="$1" '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2; h=1} END { if (t > 0 && h) printf "%d\n", (t - a + extra * 1024) * 100 / t; else print 0 }' "${MEMINFO_FILE:-/proc/meminfo}" 2>/dev/null || echo 0
 }
 
 secret() { openssl rand -hex "${1:-32}"; }

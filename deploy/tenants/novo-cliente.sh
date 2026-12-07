@@ -6,7 +6,7 @@
 # (reloaded without dropping the operation), runs the migrations, creates the first administrator by invitation (ADMIN_INVITE: the link goes by
 # e-mail, never to the log) and registers the client in the reseller panel. Running it again on an existing client only completes what is missing.
 # --dry-run: says everything it would do and changes nothing.
-# A NEW client is refused while the server's memory is at ALERTA_PCT (80%) or more (the same measure as capacidade.sh); --forcar creates it anyway.
+# A NEW client is refused when the server's memory, with it, would be at ALERTA_PCT (80%) or more; --forcar creates it anyway.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
@@ -38,10 +38,11 @@ EXISTS=0; tenant_exists "$SLUG" && EXISTS=1
 if [ "$EXISTS" = "0" ]; then
   [[ "$EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die "informe --email do administrador do cliente"
   [[ "$NAME" != *$'\n'* && ${#NAME} -le 80 ]] || die "nome do administrador inválido"
-  MEM_PCT=$(server_mem_pct)
+  # the memory WITH the new client in it: the server keeps its slack after the creation, not only before
+  MEM_PCT=$(server_mem_pct_after "$NEW_CLIENT_MIB")
   if [ "$MEM_PCT" -ge "$ALERTA_PCT" ]; then
-    [ "$FORCE" = "1" ] || die "a memória do servidor está em ${MEM_PCT}% (limite ${ALERTA_PCT}%): um cliente novo pode derrubar os outros. Veja capacidade.sh; para criar assim mesmo, use --forcar"
-    log "AVISO: memória do servidor em ${MEM_PCT}% (limite ${ALERTA_PCT}%); criando por causa de --forcar"
+    [ "$FORCE" = "1" ] || die "a memória do servidor ficaria em ${MEM_PCT}% com este cliente (limite ${ALERTA_PCT}%): ele pode derrubar os outros. Veja capacidade.sh; para criar assim mesmo, use --forcar"
+    log "AVISO: memória do servidor ficaria em ${MEM_PCT}% (limite ${ALERTA_PCT}%); criando por causa de --forcar"
   fi
 fi
 [ "$(tenant_state "$SLUG")" = "suspenso" ] && die "o cliente $SLUG está suspenso: use reativar-cliente.sh"
@@ -126,6 +127,7 @@ SELECT 'CREATE DATABASE "$DBN" OWNER "$DBN"' WHERE NOT EXISTS (SELECT 1 FROM pg_
 REVOKE CONNECT ON DATABASE "$DBN" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$DBN" TO "$DBN";
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
 SQL
   unset PASS
 fi

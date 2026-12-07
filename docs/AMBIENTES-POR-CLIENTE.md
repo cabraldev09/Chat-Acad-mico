@@ -45,7 +45,7 @@ quem administra o e-mail da operação alcança o convite de um cliente novo (us
 junto). Se o servidor tiver de montar a imagem ele mesmo (a do GitHub não baixou), confira antes a memória livre com o "Diagnóstico da VPS".
 
 **Antes do primeiro cliente que paga** (não é preciso para a demonstração): criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES`
-(S-R6, `docs/RECUPERACAO.md`); as pendências S-R5 e `template1` (abaixo) são de código; S-R4 pede decisão do dono.
+(S-R6, `docs/RECUPERACAO.md`); S-R4 pede decisão do dono.
 
 **Meta por cliente:** cada ambiente guarda o próprio app da Meta (Configurações › Instagram: ID e segredo) e as próprias chaves de cada canal;
 o retorno do login (`https://<cliente>.clientes.ingressa.site/oauth/instagram/callback`) e o webhook
@@ -124,10 +124,10 @@ permissão de um caminho dentro de `painel/`:
 | Achado | O que falta | Quando |
 |---|---|---|
 | S-R4 | tirar a API da operação da rede `chat-clientes-proxy` | decisão do dono; antes de clientes que não sejam de confiança |
-| S-R5 | backup do banco de cada cliente **sempre** antes de atualizá-lo (hoje só quando a operação tem migração) | antes do 1º cliente pagante |
+| S-R5 | feito: backup do banco de cada cliente **sempre** antes de atualizá-lo | — |
 | S-R6 | feito na ESP-019 C (`docs/RECUPERACAO.md`); falta o dono criar a chave de recuperação e ligar `HEALTHCHECK_URL_FILES` | antes do 1º cliente pagante |
 | S-R7 | procedimento para trocar o token de métricas de um cliente | junto com a S-R5 |
-| `template1` | `REVOKE CONNECT ON DATABASE template1 FROM PUBLIC` (hoje um cliente lista os nomes dos outros bancos) | junto com a S-R5 |
+| `template1` | feito: `novo-cliente.sh` tira o `CONNECT` do `template1` | — |
 | `config.env` | é lido pelo bash como código: precisa ser do root, permissão 600 | documentado aqui; conferir na instalação |
 | Dono | verificação em duas etapas na conta do dono da revenda | outra frente |
 
@@ -164,7 +164,7 @@ Medida no CI (job "ambientes por cliente", `deploy/tenants/e2e.sh`, 03/12/2026; 
 
 Regra de bolso: cada cliente gasta ~150 MiB + ~370 MiB por número por QR conectado (mais o que as conversas ocupam com o uso; o limite de
 cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). Some isso à operação atual e deixe 20% do servidor livre:
-`capacidade.sh` mede de verdade e avisa acima de 80%; com a mesma medida, `novo-cliente.sh` **recusa criar** um cliente novo nessa faixa
+`capacidade.sh` mede de verdade e avisa acima de 80%; o `novo-cliente.sh` **recusa criar** um cliente novo quando a memória, já contando os ~650 MiB dele, chegaria a essa faixa
 (`--forcar` cria assim mesmo; completar um cliente que já existe nunca é recusado). Antes de vender, meça a VPS com `capacidade.sh` (o uso real da operação manda).
 
 ## Testes

@@ -137,13 +137,14 @@ test("com a memória do servidor em 80% ou mais, cliente novo é recusado (--for
   const before = t.dockerLog();
   const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]);
   assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /85%.*--forcar/);
+  // 85% em uso agora, 89% com o cliente novo
+  assert.match(r.stderr, /89%.*--forcar/);
   assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul")), "criou a pasta do cliente recusado");
   assert.strictEqual(t.dockerLog(), before, "mexeu no Docker antes de recusar");
   assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte"]).status, 0, "recusou completar um cliente que já existe");
   const forced = t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com", "--forcar"]);
   assert.strictEqual(forced.status, 0, forced.stderr);
-  assert.match(forced.stdout + forced.stderr, /AVISO: memória do servidor em 85%/);
+  assert.match(forced.stdout + forced.stderr, /AVISO: memória do servidor ficaria em 89%/);
   assert.strictEqual(t.sh("capacidade.sh").status, 2, "capacidade.sh não alertou com a mesma medida");
 });
 
@@ -429,4 +430,26 @@ test("um link que não é do endereço das telas do cliente não é enviado", ()
   const result = ask(t, "p1", { acao: "criar", cliente: "escola-sul", email: "diretora@escola.com", nome: "x", plano: "basico", extra: { FAKE_LINK_HOST: "outro.exemplo.test" } });
   assert.match(result.mensagem, /^Convite não enviado/);
   assert.ok(!fs.existsSync(path.join(t.fake, "invite-stdin")));
+});
+
+test("a memória conta o cliente que vai nascer: sem 20% de folga depois dele, a criação é recusada", () => {
+  const t = setup();
+  const mem = available => fs.writeFileSync(t.meminfo, `MemTotal:       16000000 kB\nMemFree:         100000 kB\nMemAvailable:    ${available} kB\n`);
+  mem(3500000); // 78% em uso agora; com o cliente, 82%
+  const refused = t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]);
+  assert.notStrictEqual(refused.status, 0);
+  assert.match(refused.stderr, /ficaria em 82%/);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/.env")), "criou assim mesmo");
+  mem(4000000); // 75% agora; com o cliente, 79%
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+});
+
+test("S-R5: o banco de cada cliente é copiado antes de TODA atualização, e ninguém se conecta ao template1", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "diretora@escola.com"]).status, 0);
+  assert.match(fs.readFileSync(path.join(t.fake, "last-stdin"), "utf8"), /REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;/);
+  const r = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v2" }); // sem migração
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /escola-sul: backup do banco antes de atualizar/);
+  assert.ok(fs.readdirSync(path.join(t.root, "clientes-backups", "escola-sul")).some(f => f.startsWith("banco-")), "sem a cópia do banco");
 });
