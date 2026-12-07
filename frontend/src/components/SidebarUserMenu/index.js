@@ -1,5 +1,5 @@
 import { roleLabel } from "../../utils/access";
-import React, { useContext, useState } from "react";
+import React, { Suspense, useContext, useState } from "react";
 import clsx from "clsx";
 
 import { makeStyles } from "@material-ui/core/styles";
@@ -10,7 +10,7 @@ import Menu from "@material-ui/core/Menu";
 import MenuItem from "@material-ui/core/MenuItem";
 import ExpandLessIcon from "@material-ui/icons/ExpandLess";
 
-import UserModal from "../UserModal";
+import { lazyPage as lazy } from "../../utils/lazyPage";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { i18n } from "../../translate/i18n";
 
@@ -40,14 +40,21 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
+// the profile form (formik, yup and lodash, about 300 kB before minifying) is downloaded only after the first screen, while the
+// browser is idle (lazyPage), and mounted the first time it is opened: the menu itself shows at once
+const UserModal = lazy(() => import("../UserModal"));
+
 const SidebarUserMenu = ({ collapsed }) => {
   const classes = useStyles();
   const { user, handleLogout } = useContext(AuthContext);
   const [userModalOpen, setUserModalOpen] = useState(false);
+  // stays mounted after the first opening, so closing keeps its animation
+  const [userModalUsed, setUserModalUsed] = useState(false);
   const [anchorEl, setAnchorEl] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const handleMenu = (event) => {
+    import("../UserModal").catch(() => undefined); // ready by the time "Perfil" is chosen, also where the idle prefetch is off
     setAnchorEl(event.currentTarget);
     setMenuOpen(true);
   };
@@ -58,6 +65,7 @@ const SidebarUserMenu = ({ collapsed }) => {
   };
 
   const handleOpenUserModal = () => {
+    setUserModalUsed(true);
     setUserModalOpen(true);
     handleCloseMenu();
   };
@@ -122,11 +130,15 @@ const SidebarUserMenu = ({ collapsed }) => {
           {i18n.t("mainDrawer.appBar.user.logout")}
         </MenuItem>
       </Menu>
-      <UserModal
-        open={userModalOpen}
-        onClose={() => setUserModalOpen(false)}
-        userId={user?.id}
-      />
+      {userModalUsed && (
+        <Suspense fallback={null}>
+          <UserModal
+            open={userModalOpen}
+            onClose={() => setUserModalOpen(false)}
+            userId={user?.id}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
