@@ -1582,7 +1582,13 @@ CREATE TABLE public."ChatFlowStats" (
     "nodeId" character varying(255) NOT NULL,
     entered integer DEFAULT 0 NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    succeeded integer DEFAULT 0 NOT NULL,
+    warned integer DEFAULT 0 NOT NULL,
+    failed integer DEFAULT 0 NOT NULL,
+    "lastErrorCode" character varying(40),
+    "lastErrorStatus" integer,
+    "lastErrorAt" timestamp with time zone
 );
 
 
@@ -11684,6 +11690,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270310000001-billet-collect-window
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270311000001-billet-export-log.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270312000001-billet-pay-status.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000101-chat-flow-folder.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270313000201-chat-flow-stat-outcomes.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
