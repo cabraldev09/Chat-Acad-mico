@@ -1696,6 +1696,12 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(sql(`SELECT lastInboundAt IS NOT NULL FROM Leads WHERE id=${x.lead}`) === "1", "the message of the student was not noted");
       });
       assert(sql(`SELECT CONCAT(s.type, '|', CASE WHEN l.isHistorical THEN 1 ELSE 0 END) FROM Leads l JOIN LeadStages s ON s.id=l.stageId WHERE l.id=${old.lead}`) === "open|0", "an old lead no longer comes back to the funnel");
+      // the people of this test leave: the numbers of the tests that follow count only their own
+      for (const x of [student, enrolledElsewhere, wonOnly, old]) {
+        sql(`DELETE FROM LeadActivities WHERE leadId=${x.lead}`);
+        sql(`DELETE FROM Leads WHERE id=${x.lead}`);
+        sql(`DELETE FROM Contacts WHERE id=${x.contact}`);
+      }
     });
     await test("first human reply stamps first contact and advances the stage", async () => {
       const id = leadOf("tg_5551");
