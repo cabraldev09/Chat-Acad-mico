@@ -1,6 +1,6 @@
-# Rotas da API (790)
+# Rotas da API (816)
 
-Públicas: 47 · logado (qualquer perfil): 372 · gestão: 231 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 51 · logado (qualquer perfil): 379 · gestão: 240 · admin: 114 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -124,6 +124,10 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET /:slug/captura (poloPagePublicRoutes.ts)
+- POST /:slug/captura (poloPagePublicRoutes.ts)
+- GET /:slug/links (poloPagePublicRoutes.ts)
+- POST /:slug/links/:linkId/clique (poloPagePublicRoutes.ts)
 - GET /:token (proposalPublicRoutes.ts)
 - GET /:token/pdf (proposalPublicRoutes.ts)
 - GET /revenda/metricas (resellerRoutes.ts)
@@ -248,6 +252,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
+- POST /channels/:whatsappId/instagram/comments/:commentId/reply → canUseInstagramConnection
 - POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
@@ -302,6 +307,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /payments/:id/send → canAccessPayment
 - POST /messages/:ticketId/contact → canSendTicket
 - POST /messages/:ticketId/poll → canSendTicket
+- POST /messages/:ticketId/links → canSendTicket
 - POST /messages/:ticketId/sticker → canSendTicket
 - POST /messages/:ticketId → canSendTicket
 - DELETE /messages/:messageId → canWriteMessage

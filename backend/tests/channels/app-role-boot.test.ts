@@ -14,7 +14,7 @@ const TODAY = [
   "startConsultantReview", "startTutoringAudit", "startRiskTasks", "startConversationReading", "startDataRetention", "startHumanTranscription",
   "startFollowUpAlert", "startProfilePicSync", "startPhoneNamesSync", "startAckReconciler", "startUnreadReconciler", "startPaymentPoller",
   "startMetaConversions", "startOnboardingSla", "startTaskSweep", "startChatbotReminder", "startFlowRunner", "startOutboundWorker", "startCadences",
-  "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue", "startDailyRoutine", "startPostPublisher"
+  "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue", "startBilletCollectAlerts", "startDailyRoutine", "startPostPublisher"
 ];
 
 const recorder = () => {

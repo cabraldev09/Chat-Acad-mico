@@ -1872,6 +1872,58 @@ const postMeta = (id, payload, secret, badSig) => {
       const resent = await http.post(`/ficha-publica/${token}/submit`);
       assert(resent.status === 200 && sql(`SELECT city FROM Leads WHERE id=${leadId}`) === "Campinas", `an enrolled student could not send the form ${resent.status}`);
       assert(Number(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${tutorF.id} AND kind='enrollment_form'`)) === 1, "the tutor was not told about the form");
+      // N-1 and N-1b: an enrolled student leaves "Matriculado" (back to an open column, which undoes the enrollment, or to a column of LOSS, which zeroes
+      // the win, closes the tasks and cancels the bonus of the affiliate) only by who enrolls (administration, coordination, consultant). The tutor of
+      // the student, the academic and the relationship roles get 403 BEFORE any word about the lead (not the "confirm" question, not the 400 of a
+      // required field), even as the owner of the lead and with access to it; nothing changes. The academic and the relationship role are made members
+      // of the polo of the lead so that the lead is theirs to reach: the 403 must come from this gate, not from the scope of the lead
+      {
+        const openStageN1 = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
+        const lostStageN1 = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY position LIMIT 1`);
+        const poloN1 = sql(`SELECT COALESCE(poloId::text, '') FROM Leads WHERE id=${leadId}`) || sql(`INSERT INTO Polos (code, name, active, createdAt, updatedAt) VALUES ('N1P', 'Polo N1', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`UPDATE Leads SET poloId=${poloN1} WHERE id=${leadId}`);
+        const snapshot = () => sql(`SELECT CONCAT(CASE WHEN enrolledAt IS NULL THEN 0 ELSE 1 END, '|', onboardingStatus, '|', COALESCE(onboardingTutorId, 0), '|', stageId, '|', COALESCE(wonAt::text, '-'), '|', COALESCE(lostAt::text, '-'), '|', (SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL), '|', (SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId}), '|', (SELECT COALESCE(string_agg(status, ','), '-') FROM AffiliateBonuses WHERE leadId=${leadId})) FROM Leads WHERE id=${leadId}`);
+        const academicN1 = (await http.post("/users", { name: "Acadêmica N1", email: "n1-academico@x.com", password: "senha123", role: "academico" }, auth())).data;
+        const relationN1 = (await http.post("/users", { name: "Relacionamento N1", email: "n1-relacionamento@x.com", password: "senha123", role: "relacionamento" }, auth())).data;
+        sql(`INSERT INTO PoloMembers (poloId, userId, role, createdAt, updatedAt) VALUES (${poloN1}, ${academicN1.id}, 'tutoria', NOW(), NOW()), (${poloN1}, ${relationN1.id}, 'tutoria', NOW(), NOW()), (${poloN1}, ${tutorF.id}, 'tutoria', NOW(), NOW())`);
+        // a pending bonus of an affiliate, and a task that is open: what the move to "perdido" would cancel and close
+        const affiliateN1 = sql(`INSERT INTO Affiliates (name, refCode, portalToken, createdAt, updatedAt) VALUES ('Afiliado N1', 'n1ref', 'n1portal', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        sql(`INSERT INTO AffiliateBonuses (affiliateId, leadId, kind, amount, status, createdAt, updatedAt) VALUES (${affiliateN1}, ${leadId}, 'bonus', 50, 'pending', NOW(), NOW())`);
+        sql(`INSERT INTO LeadTasks (leadId, userId, type, title, dueAt, createdAt, updatedAt) VALUES (${leadId}, ${tutorF.id}, 'whatsapp', 'Tarefa aberta do N1', NOW() + INTERVAL '1 day', NOW(), NOW())`);
+        // a field the management made required for BOTH columns: the 403 must come before the 400 of the missing field
+        const fieldN1 = (await http.post("/crm/lead-fields", { name: "Campo N1 obrigatório", type: "text", requiredStageIds: [Number(openStageN1), Number(lostStageN1)] }, auth())).data;
+        assert(fieldN1.id, `field ${JSON.stringify(fieldN1)}`);
+        const tokenOf = async email => (await http.post("/auth/login", { email, password: "senha123" })).data.token;
+        const before = snapshot();
+        const ownerBefore = sql(`SELECT COALESCE(ownerId::text, '') FROM Leads WHERE id=${leadId}`);
+        for (const [who, email, uid] of [["tutor", "ficha-tutora@x.com", tutorF.id], ["academico", "n1-academico@x.com", academicN1.id], ["relacionamento", "n1-relacionamento@x.com", relationN1.id]]) {
+          const token = await tokenOf(email);
+          sql(`UPDATE Leads SET ownerId=${uid} WHERE id=${leadId}`);
+          // the proof that the lead is theirs to reach (the scope of the lead lets them in): without it the 403 below could be the scope, not the new gate
+          const reach = await http.get(`/leads/${leadId}/activities`, asUser(token));
+          assert(reach.status === 200, `${who} does not reach the lead (the test would not prove the gate): ${reach.status}`);
+          for (const body of [{ stageId: Number(openStageN1), undoEnroll: true }, { stageId: Number(openStageN1) }, { stageId: Number(lostStageN1), lostReason: "Desistiu de estudar" }, { stageId: Number(lostStageN1) }]) {
+            const r = await http.put(`/leads/${leadId}/stage`, body, asUser(token));
+            assert(r.status === 403 && r.data.error === "ERR_NO_PERMISSION", `${who} (owner) moved an enrolled lead out of "Matriculado": ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data).slice(0, 160)}`);
+          }
+        }
+        sql(`UPDATE Leads SET ownerId=${ownerBefore === "" ? "NULL" : ownerBefore} WHERE id=${leadId}`);
+        assert(snapshot() === before, `the enrollment, the win, the tasks or the bonus changed: ${before} -> ${snapshot()}`);
+        assert(/pending$/.test(snapshot()) && sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND doneAt IS NULL AND title='Tarefa aberta do N1'`) === "1", "the bonus or the task did not stay as it was");
+        // the API v1 never takes an enrolled student out of "Matriculado" either (open or lost)
+        const apiToken = (await http.post("/api-tokens", { name: "n1", scopes: ["leads:write"] }, auth())).data.token;
+        for (const body of [{ stageId: Number(lostStageN1), lostReason: "Desistiu" }, { stageId: Number(openStageN1) }]) {
+          const r = await http.post(`/api/v1/leads/${leadId}/etapa`, body, asUser(apiToken));
+          assert(r.status === 422 && r.data.error === "ERR_API_STAGE_NOT_ALLOWED", `the API moved an enrolled lead: ${JSON.stringify(body)} ${r.status} ${JSON.stringify(r.data)}`);
+        }
+        assert(snapshot() === before, "the API changed the enrolled lead");
+        // the administration is not stopped by the required field of the column in this move only because it is asked: it gets the 400 with the fields
+        const adminLost = await http.put(`/leads/${leadId}/stage`, { stageId: Number(lostStageN1), lostReason: "Teste do campo" }, auth());
+        assert(adminLost.status === 400 && adminLost.data.error === "ERR_LEAD_FIELD_REQUIRED", `the administration did not get the field question: ${adminLost.status} ${JSON.stringify(adminLost.data).slice(0, 160)}`);
+        await http.delete(`/crm/lead-fields/${fieldN1.id}`, auth());
+        sql(`DELETE FROM AffiliateBonuses WHERE leadId=${leadId}`);
+        sql(`DELETE FROM LeadTasks WHERE leadId=${leadId} AND title='Tarefa aberta do N1'`);
+      }
       // taking an enrolled student back to an open column asks first, then undoes the enrollment
       const openStage = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1`);
       const asked = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage) }, auth());
@@ -1880,6 +1932,15 @@ const postMeta = (id, payload, secret, badSig) => {
       const undone = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage), undoEnroll: true }, auth());
       assert(undone.status === 200 && sql(`SELECT COALESCE(enrolledAt::text,'') FROM Leads WHERE id=${leadId}`) === "", `undo the enrollment ${undone.status}`);
       assert(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Matrícula desfeita%'`) === "1", "the undoing is not in the history");
+      // the consultant who owns the lead (who enrolls) keeps asking first and undoing, as before
+      {
+        const consultantId = sql(`SELECT id FROM Users WHERE email='ficha-cons@x.com'`);
+        sql(`UPDATE Leads SET enrolledAt=NOW(), ownerId=${consultantId} WHERE id=${leadId}`);
+        const askedC = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage) }, asUser(other));
+        assert(askedC.status === 409 && askedC.data.error === "ERR_ENROLL_UNDO_CONFIRM", `consultant, asked: ${askedC.status} ${JSON.stringify(askedC.data).slice(0, 120)}`);
+        const undoneC = await http.put(`/leads/${leadId}/stage`, { stageId: Number(openStage), undoEnroll: true }, asUser(other));
+        assert(undoneC.status === 200 && sql(`SELECT COALESCE(enrolledAt::text,'') FROM Leads WHERE id=${leadId}`) === "", `consultant undid: ${undoneC.status} ${JSON.stringify(undoneC.data).slice(0, 120)}`);
+      }
       // erasing on request of the person (LGPD): only the management, and the pictures go
       assert((await http.delete(`/leads/${leadId}/enrollment-form`, asUser(other))).status === 403, "a consultant erased the form");
       assert((await http.delete(`/leads/${leadId}/enrollment-form`, auth())).status === 200, "erase");
@@ -9800,9 +9861,10 @@ const postMeta = (id, payload, secret, badSig) => {
       await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${rita.leadId} AND status='answered'`) === "4", 10000, "the score");
       await waitFor(() => viaRel(before).some(x => x.body && x.body.type === "text" && /Obrigado pela nota/.test(x.body.text.body)), 10000, "the thanks by the relationship number");
       assert(viaTutor(before).length === 0, "something went out from the tutor's number");
-      // a detractor stays in the queue for the team to call
-      assert(sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", `detractor conversation ${sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`)}`);
-      assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, "the alert task");
+      // a detractor stays in the queue for the team to call. The thanks goes out BEFORE the label, the alert and the task are written (Nps.ts,
+      // captureNpsAnswer), so on a slow runner these are read a moment later: wait for them, as the twin test of Davi does
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${ritaTicket}`) === "pending", 10000, "the detractor conversation waiting in the queue");
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${rita.leadId} AND title LIKE 'Falar com o aluno que deu nota 4%'`)) === 1, 10000, "the alert task");
 
       // Caio wrote to the institution's number a minute ago: the survey goes with buttons, and a number typed to the TUTOR is not the answer
       await textOnRel(caio.from, "wamid.rel-c1", "oi, tudo bem?", "Caio");

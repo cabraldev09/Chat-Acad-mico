@@ -176,6 +176,19 @@ export const billetApprovalMail = (name: string, polo: string, month: string, st
     reason: "Você recebeu este e-mail porque está na lista de quem aprova os lotes de boletos."
   });
 
+// ESP-024 part E: the approver is asked to approve the access to the SIAA in the authenticator of the phone. Only the request and the warning
+// (the same text of the bell), one link made from FRONTEND_URL; no student, no amount, never a code of the second factor.
+export const billetCollectAlertMail = (name: string, text: string, link: string): MailBody =>
+  build("Aviso do CRM: aprovação pendente", {
+    preheader: "Um pedido de aprovação no autenticador. Se você não iniciou o acesso, não aprove.",
+    area: "Plataforma Ingressa",
+    title: "Aprovação pendente no autenticador",
+    name,
+    paragraphs: [text],
+    button: { label: "Abrir a janela no CRM", link },
+    reason: "Você recebeu este e-mail porque está na lista de quem aprova o acesso ao SIAA para a coleta dos boletos."
+  });
+
 // ESP-021 2C: the slips of a tutor's number paused (only counts and the tutor's name, never a student's data)
 export const billetSenderPausedMail = (name: string, tutor: string, reason: string, waiting: number, link: string): MailBody =>
   build(`Boletos pausados no número do tutor ${tutor}`, {
@@ -331,6 +344,7 @@ export const MAIL_CATALOG: MailTemplateInfo[] = [
   { key: "affiliate-welcome", title: "Boas-vindas ao afiliado", audience: "Afiliado", trigger: "Enviado manualmente pelo botão “Enviar acesso por e-mail” do afiliado.", automatic: false, build: () => affiliateWelcomeMail("Carlos Lima", SAMPLE_LINK) },
   { key: "affiliate-referral", title: "Nova indicação de afiliado", audience: "Consultor e administração", trigger: "Quando um afiliado indica alguém pela Central do Afiliado ou pelo link de indicação.", automatic: true, build: () => affiliateReferralMail("Maria Souza", { affiliate: "Carlos Lima", person: "Ana Pereira", phone: "+55 (69) 99999-0000", course: "Pedagogia (Licenciatura)", consultant: "Maria Souza", alreadyKnown: false }, SAMPLE_LINK, true) },
   { key: "billet-approval", title: "Lote de boletos aguardando aprovação", audience: "Aprovador dos boletos", trigger: "Quando o administrador envia um lote de boletos para aprovação (área Boletos). Só contagens e o total, sem nomes.", automatic: true, build: () => billetApprovalMail("Maria Souza", "Centro", "janeiro de 2027", 120, "R$ 23.880,00", SAMPLE_LINK) },
+  { key: "billet-collect-alert", title: "Aprovação pendente do acesso ao SIAA", audience: "Aprovador dos boletos", trigger: "Perto do começo de uma janela de coleta, ou quando o agente avisa que a sessão caiu ou pede o 2º fator (no máximo 3 por janela, das 7h às 21h). Só o pedido e o aviso, sem dados de alunos.", automatic: true, build: () => billetCollectAlertMail("Maria Souza", "Aprove o acesso ao SIAA no autenticador para a coleta do polo Centro, janela até 11:30. Janela criada por Ana Lima. Se você não iniciou o acesso ao SIAA agora, não aprove e avise o administrador.", SAMPLE_LINK) },
   { key: "billet-sender-paused", title: "Boletos pausados em um número", audience: "Administração", trigger: "Quando o envio de boletos pelo número de um tutor pausa sozinho (falhas, saídas, sem entrega, número trocado, bloqueio ou desconexão). Só contagens e o nome do tutor.", automatic: true, build: () => billetSenderPausedMail("Maria Souza", "João Lima", "falhas seguidas de envio", 12, SAMPLE_LINK) },
   { key: "mail-test", title: "E-mail de teste", audience: "Administração", trigger: "Botão “Enviar e-mail de teste” em Configurações > E-mail.", automatic: false, build: () => testMail() }
 ];
