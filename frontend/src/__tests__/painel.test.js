@@ -26,7 +26,7 @@ const heat = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0)
 heat[2][14] = 3;
 heat[4][9] = 1;
 const ATT = {
-  period: null, scope: "all", poloId: null, businessHours: false,
+  period: null, scope: "all", poloId: null,
   polos: [{ id: 3, name: "Polo Fictício A" }, { id: 4, name: "Polo Fictício B" }],
   totals: { started: 12, finished: 7, inProgress: 3, waiting: 2, avgReplySeconds: 540, avgStartSeconds: 1500, avgDurationSeconds: 7800 },
   perDay: [], replyByDay: [], heat,
@@ -101,6 +101,9 @@ describe("painel (T03) atrás da chave ui_v2_dashboard", () => {
     await waitFor(() => expect(document.querySelector('[data-stat="started"] .pn-stat-value').textContent).toBe("12"));
     expect(document.querySelector('[data-stat="reply"] .pn-stat-value').textContent).toBe("9 min");
     expect(document.querySelector('[data-stat="duration"] .pn-stat-value').textContent).toBe("2 h 10 min");
+    // the three times are clock time, and the screen says so (nothing about business hours)
+    for (const k of ["reply", "start", "duration"]) expect(document.querySelector(`[data-stat="${k}"] .pn-stat-hint`).textContent).toMatch("tempo corrido");
+    expect(document.body.textContent).not.toMatch("horário de atendimento");
     expect(screen.getByText("Mais movimento: Terça, das 14h às 15h (3).")).toBeTruthy();
     expect(screen.getByLabelText("Terça, 14h: 3").getAttribute("data-level")).toBe("4");
     expect(screen.getByLabelText("Quinta, 09h: 1").getAttribute("data-level")).toBe("2");

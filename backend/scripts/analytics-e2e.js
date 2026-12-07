@@ -2316,7 +2316,9 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       const tt = a.data.totals;
       assert(`${tt.started}|${tt.finished}|${tt.inProgress}|${tt.waiting}` === counted && counted === "4|1|2|1", `totals ${JSON.stringify(tt)} vs ${counted}`);
       assert(tt.avgStartSeconds === 1200 && tt.avgDurationSeconds === 3600, `times ${JSON.stringify(tt)}`);
-      assert(tt.avgReplySeconds !== null && tt.avgReplySeconds > 0, `reply ${tt.avgReplySeconds}`);
+      // reply time in clock time, summed in the database: 14:20 -> 14:30 (the automatic message at 14:22 does not count) and 14:40 -> 14:45
+      assert(tt.avgReplySeconds === 450 && a.data.replyByDay[0].avgReplySeconds === 450, `reply ${tt.avgReplySeconds} ${JSON.stringify(a.data.replyByDay)}`);
+      assert(a.data.byUser.find(r => r.id === ids.joao).avgReplySeconds === 450, `reply by person ${JSON.stringify(a.data.byUser)}`);
       assert(a.data.perDay.length === 1 && a.data.perDay[0].started === 4, `perDay ${JSON.stringify(a.data.perDay)}`);
       const byQueue = Object.fromEntries(a.data.byQueue.map(r => [r.name, r.started]));
       assert(byQueue["Fila Painel A"] === 2 && byQueue["Fila Painel B"] === 2, `byQueue ${JSON.stringify(byQueue)}`);
@@ -2335,7 +2337,8 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
 
       // 4. the coordination: its polos only; another polo is 403
       const c = await get(coord, "/painel/atendimento", day);
-      assert(c.status === 200 && c.data.scope === "polos" && c.data.totals.started === 2 && c.data.polos.map(p => p.id).join() === String(pA), `coord ${c.status} ${JSON.stringify(c.data.totals)} ${JSON.stringify(c.data.polos)}`);
+      // (the coordination is also in polos of other tests of this suite: its list has polo A and never polo B)
+      assert(c.status === 200 && c.data.scope === "polos" && c.data.totals.started === 2 && c.data.polos.some(p => p.id === pA) && !c.data.polos.some(p => p.id === pB), `coord ${c.status} ${JSON.stringify(c.data.totals)} ${JSON.stringify(c.data.polos)}`);
       assert((await get(coord, "/painel/atendimento", { ...day, poloId: pB })).status === 403, "the coordination read another polo");
       assert((await get(coord, "/painel/atividades", { ...day, poloId: pB })).status === 403, "the coordination read the tasks of another polo");
       // the consultant: only their own, whatever polo is asked; nobody else's conversation in progress

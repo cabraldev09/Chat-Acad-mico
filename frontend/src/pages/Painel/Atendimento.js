@@ -41,7 +41,7 @@ const Atendimento = ({ data, state }) => {
 
       <Stat id="reply" span={4} small icon={Timer} label={t("att.reply")} value={durationOr(totals.avgReplySeconds)} hint={t("att.replyHint")} loading={loading} />
       <Stat id="start" span={4} small icon={Clock} label={t("att.start")} value={durationOr(totals.avgStartSeconds)} hint={t("att.startHint")} loading={loading} />
-      <Stat id="duration" span={4} small icon={History} label={t("att.duration")} value={durationOr(totals.avgDurationSeconds)} hint={d.businessHours ? t("att.businessHours") : t("att.durationHint")} loading={loading} />
+      <Stat id="duration" span={4} small icon={History} label={t("att.duration")} value={durationOr(totals.avgDurationSeconds)} hint={t("att.durationHint")} loading={loading} />
 
       <Block id="per-day" title={t("att.perDay")} hint={t("att.perDayHint")} state={blockState} empty={nothing}>
         <DayBars rows={d.perDay || []} pick={(r) => r.started} label={t("att.perDay")} />

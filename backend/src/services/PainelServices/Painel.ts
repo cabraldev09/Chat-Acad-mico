@@ -3,8 +3,6 @@ import { QueryTypes } from "sequelize";
 import sequelize from "../../database";
 import AppError from "../../errors/AppError";
 import { getAppTz } from "../../helpers/AppTime";
-import { getBusinessConfig } from "../../helpers/BusinessTime";
-import { pairGaps } from "../../helpers/ResponseTimes";
 import { roleOf } from "../../helpers/Roles";
 import { ticketPoloSql, ticketPolosOf } from "../../helpers/TicketPoloScope";
 import { dayOf, portable } from "../../helpers/sqlDialect";
@@ -111,7 +109,7 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
   const rep = { from: p.start, to: p.end };
   const local = `(t.createdAt AT TIME ZONE '${tz}')`;
 
-  const [tickets, heat, msgs, live, polos] = await Promise.all([
+  const [tickets, heat, replies, live, polos] = await Promise.all([
     // one row per conversation started in the period (with what the blocks need); the period is at most 12 months
     q(
       `SELECT t.id, t.status, t.userId, u.name AS userName, t.queueId, qu.name AS queueName, t.whatsappId, w.name AS connectionName,
@@ -129,13 +127,27 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
        GROUP BY 1, 2`,
       rep
     ),
-    // the messages of the period, in order, for the reply time (customer wrote -> the team answered); the system's own messages
-    // (automatic, authorUserId 0) are not an answer of the team
+    // reply time, computed in the database over EVERY message of the period (no cut): in each conversation, the first message of a run of
+    // the customer starts the wait and the first message of the team after it ends it (the system's own messages, authorUserId 0, are not
+    // an answer of the team). Clock time, like "para iniciar" and "duração". Summed by the day of the answer and the queue and person
+    // of the conversation.
     q(
-      `SELECT m.ticketId, m.fromMe, m.createdAt FROM Messages m JOIN Tickets t ON t.id = m.ticketId
-       WHERE m.createdAt BETWEEN :from AND :to AND m.isDeleted = false AND (m.fromMe = false OR m.authorUserId IS NULL OR m.authorUserId <> 0)
-         AND ${BASE} AND ${SCOPE}
-       ORDER BY m.ticketId, m.createdAt LIMIT 60000`,
+      `WITH seq AS (
+         SELECT m.ticketId, m.createdAt, m.fromMe, LAG(m.fromMe) OVER (PARTITION BY m.ticketId ORDER BY m.createdAt, m.id) AS prevFromMe
+         FROM Messages m JOIN Tickets t ON t.id = m.ticketId
+         WHERE m.createdAt BETWEEN :from AND :to AND m.isDeleted = false AND (m.fromMe = false OR m.authorUserId IS NULL OR m.authorUserId <> 0)
+           AND ${BASE} AND ${SCOPE}
+       ), turns AS (
+         SELECT ticketId, createdAt, fromMe,
+                LAG(createdAt) OVER (PARTITION BY ticketId ORDER BY createdAt) AS prevAt,
+                LAG(fromMe) OVER (PARTITION BY ticketId ORDER BY createdAt) AS prevTurnFromMe
+         FROM seq WHERE prevFromMe IS NULL OR prevFromMe <> fromMe
+       )
+       SELECT ${dayOf("tu.createdAt")} AS day, t.queueId, qu.name AS queueName, t.userId, u.name AS userName,
+              SUM(EXTRACT(EPOCH FROM (tu.createdAt - tu.prevAt))) AS secs, COUNT(*) AS n
+       FROM turns tu JOIN Tickets t ON t.id = tu.ticketId LEFT JOIN Queues qu ON qu.id = t.queueId LEFT JOIN Users u ON u.id = t.userId
+       WHERE tu.fromMe = true AND tu.prevTurnFromMe = false
+       GROUP BY 1, t.queueId, qu.name, t.userId, u.name`,
       rep
     ),
     // in progress now (not tied to the period): waiting for someone, or with someone
@@ -158,7 +170,6 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
   const perDay = new Map<string, { started: number; startSum: number; startN: number }>();
   const days = daysOf(p.from, p.to);
   days.forEach(d => perDay.set(d, { started: 0, startSum: 0, startN: 0 }));
-  const ticketMeta = new Map<number, { queue: string; user: string }>();
 
   const add = (a: Acc, r: any) => {
     a.started += 1;
@@ -185,28 +196,28 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
       d.started += 1;
       if (r.startSecs !== null && r.startSecs !== undefined) { d.startSum += num(r.startSecs); d.startN += 1; }
     }
-    ticketMeta.set(num(r.id), { queue: qk, user: uk });
   });
 
-  // reply time: each customer message (or run of them) until the next answer of the team, by the day of the answer
-  const business = await getBusinessConfig();
-  const gaps = pairGaps(msgs as any, business);
+  // reply time (already summed in the database): the total, the day of the answer, and the queue and person of the conversation (a queue or
+  // person with answers but no conversation started in the period shows with 0 started)
   const replyDay = new Map<string, { sum: number; n: number }>();
-  const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
-  gaps.forEach(g => {
-    const secs = g.minutes * 60;
+  replies.forEach(r => {
+    const secs = num(r.secs);
+    const n = num(r.n);
+    if (!n) return;
     total.replySum += secs;
-    total.replyN += 1;
-    const k = dayFmt.format(new Date(g.at.getTime() + g.wall * 60000));
-    const r = replyDay.get(k) || { sum: 0, n: 0 };
-    replyDay.set(k, { sum: r.sum + secs, n: r.n + 1 });
-    const meta = ticketMeta.get(g.ticketId);
-    if (meta) {
-      const qa = byQueue.get(meta.queue);
-      if (qa) { qa.replySum += secs; qa.replyN += 1; }
-      const ua = byUser.get(meta.user);
-      if (ua) { ua.replySum += secs; ua.replyN += 1; }
-    }
+    total.replyN += n;
+    const k = dayKey(r.day);
+    const d = replyDay.get(k) || { sum: 0, n: 0 };
+    replyDay.set(k, { sum: d.sum + secs, n: d.n + n });
+    const qk = String(r.queueId ?? "none");
+    if (!byQueue.has(qk)) byQueue.set(qk, { ...acc(), id: r.queueId === null ? null : num(r.queueId), name: r.queueName || "Sem fila" });
+    byQueue.get(qk)!.replySum += secs;
+    byQueue.get(qk)!.replyN += n;
+    const uk = String(r.userId ?? "none");
+    if (!byUser.has(uk)) byUser.set(uk, { ...acc(), id: r.userId === null ? null : num(r.userId), name: r.userName || "Sem atendente" });
+    byUser.get(uk)!.replySum += secs;
+    byUser.get(uk)!.replyN += n;
   });
 
   const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
@@ -221,7 +232,6 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
     scope: s.kind,
     poloId: s.poloId,
     polos,
-    businessHours: !!(business && (business as any).enabled),
     totals: out(total),
     perDay: days.map(d => ({ day: d, started: perDay.get(d)!.started, avgStartSeconds: avg(perDay.get(d)!.startSum, perDay.get(d)!.startN) })),
     replyByDay: days.map(d => ({ day: d, avgReplySeconds: replyDay.has(d) ? avg(replyDay.get(d)!.sum, replyDay.get(d)!.n) : null })),

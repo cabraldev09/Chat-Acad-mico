@@ -68,7 +68,7 @@ ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatistica
   Atividades (tarefas do CRM com data no período: total, em aberto, finalizadas, atrasadas, tempo para concluir; por dia, responsável e tipo).
 - **Quem vê o quê** (decide o servidor, `services/PainelServices/Painel.ts`): administrador tudo e filtra por polo; coordenação os seus polos e o
   que é seu (outro polo = 403); consultor, tutor, acadêmico e relacionamento só o que é seu. Só conversas de clientes (sem grupo, histórico,
-  equipe ou contato pessoal). Os tempos são em segundos; a resposta usa o horário de atendimento quando ele está configurado.
+  equipe ou contato pessoal). Os tempos são em segundos, em tempo corrido; o tempo de resposta é somado no banco sobre todas as mensagens do período (sem corte).
 - **API:** `GET /painel/atendimento` e `GET /painel/atividades` (`range`, `from`, `to`, `poloId`); `GET /painel/exportar.csv` (`aba`) só do
   administrador, com números agregados (sem nome de contato) e registro no log.
 - **Testes:** `frontend/src/__tests__/painel.test.js`, `backend/tests/channels/painel-scope.test.ts` e o caso "painel (T03)" de `analytics-e2e.js`
