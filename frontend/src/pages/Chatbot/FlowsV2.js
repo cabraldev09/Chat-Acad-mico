@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useContext, useMemo, useRef, useState } from "react";
 import { useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Menu, MenuItem } from "@material-ui/core";
@@ -9,6 +9,7 @@ import toastError from "../../errors/toastError";
 import { confirmDialog, promptDialog } from "../../components/ConfirmDialog";
 import { saveBlob } from "../../utils/saveBlob";
 import { i18n } from "../../translate/i18n";
+import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import "../../styles/automacoes-v2.css";
 
 // Automações, lista nova (paridade A5, chave ui_v2_automacoes): os fluxos por grupo (painel ao lado no computador, seletor no celular),
@@ -30,31 +31,48 @@ export const groupsOf = (rows) => {
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// what goes in the file: the flow as it is drawn, with no password or API key (the header values of the API blocks and of the tools go empty)
+// an address with no fixed values in its query (?token=abc becomes ?token=): a key written in the address never leaves in the file
+export const blankQuery = (url) => {
+  const raw = String(url || "");
+  const i = raw.indexOf("?");
+  if (i < 0) return raw;
+  const query = raw.slice(i + 1).split("#")[0];
+  return `${raw.slice(0, i)}?${query.split("&").filter(Boolean).map((p) => `${p.split("=")[0]}=`).join("&")}`;
+};
+
+// what goes in the file: the flow as it is drawn and the number it answers on, with no password or API key. By type of block: the API block
+// leaves with its headers empty, the address without the values of its query and no body (a key can be written there); the tools of an AI
+// stage leave with their header value empty and the address without query values.
 export const exportable = (flow) => ({
   formato: EXPORT_FORMAT,
   versao: 1,
   name: flow.name,
   description: flow.description || "",
   folder: flow.folder || "",
+  whatsappId: flow.whatsappId || null,
   entry: flow.entry,
   graph: {
     ...flow.graph,
     nodes: (flow.graph && flow.graph.nodes ? flow.graph.nodes : []).map((n) => {
       const d = n.data || {};
-      if (Array.isArray(d.headers)) return { ...n, data: { ...d, headers: d.headers.map((h) => (h ? { ...h, value: "" } : h)) } };
-      if (Array.isArray(d.http)) return { ...n, data: { ...d, http: d.http.map((x) => (x ? { ...x, headerValue: "" } : x)) } };
+      if (n.type === "webhook") {
+        return { ...n, data: { ...d, url: blankQuery(d.url), body: "", headers: Array.isArray(d.headers) ? d.headers.map((h) => (h ? { ...h, value: "" } : h)) : d.headers } };
+      }
+      if (n.type === "stage" && Array.isArray(d.http)) {
+        return { ...n, data: { ...d, http: d.http.map((x) => (x ? { ...x, headerValue: "", url: blankQuery(x.url) } : x)) } };
+      }
       return n;
     }),
   },
 });
 
-// a file of this system, or null
-export const readExport = (text) => {
+// a file of this system, or null; the number it answered on stays only when that number exists here (else: every number, said on screen)
+export const readExport = (text, connectionIds = []) => {
   try {
     const j = JSON.parse(text);
     if (!j || j.formato !== EXPORT_FORMAT || !j.graph || !Array.isArray(j.graph.nodes) || !String(j.name || "").trim()) return null;
-    return { name: String(j.name).slice(0, 80), description: String(j.description || "").slice(0, 200), folder: String(j.folder || "").slice(0, 40), entry: j.entry, graph: j.graph };
+    const whatsappId = j.whatsappId && connectionIds.map(Number).includes(Number(j.whatsappId)) ? Number(j.whatsappId) : null;
+    return { name: String(j.name).slice(0, 80), description: String(j.description || "").slice(0, 200), folder: String(j.folder || "").slice(0, 40), whatsappId, entry: j.entry, graph: j.graph };
   } catch (e) {
     return null;
   }
@@ -72,6 +90,12 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
   const [menu, setMenu] = useState(null);
   const [importing, setImporting] = useState(false);
   const fileRef = useRef(null);
+  const { whatsApps } = useContext(WhatsAppsContext) || {};
+  const connections = Array.isArray(whatsApps) ? whatsApps : [];
+  const where = (f) => {
+    const c = f.whatsappId ? connections.find((w) => Number(w.id) === Number(f.whatsappId)) : null;
+    return f.whatsappId ? t("onConnection", { name: c ? c.name : `#${f.whatsappId}` }) : t("onAll");
+  };
   const list = rows || [];
   const groups = useMemo(() => groupsOf(list), [list]);
   const shown = useMemo(() => {
@@ -82,10 +106,11 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
 
   const toggle = async (f) => {
     const on = f.status === "published";
-    if (on) {
-      const ok = await confirmDialog({ title: t("offTitle"), message: t("offText"), confirmText: t("offConfirm") });
-      if (!ok) return;
-    }
+    // both ways ask: turning on puts the current drawing (also changes not turned on yet) in front of real people, on the number it is for
+    const ok = on
+      ? await confirmDialog({ title: t("offTitle"), message: t("offText"), confirmText: t("offConfirm") })
+      : await confirmDialog({ title: t("onTitle", { name: f.name }), message: t("onText", { where: where(f) }), confirmText: t("onConfirm") });
+    if (!ok) return;
     setBusy(f.id);
     try {
       await api.post(`/flows/${f.id}/${on ? "unpublish" : "publish"}`, {});
@@ -128,10 +153,10 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
     if (!file) return;
     setImporting(true);
     try {
-      const parsed = readExport(await file.text());
+      const parsed = readExport(await file.text(), connections.map((w) => w.id));
       if (!parsed) { toast.error(t("importBad")); setImporting(false); return; }
       const { data } = await api.post("/flows", parsed);
-      toast.success(`${t("imported")} ${t("importSecrets")}`, { autoClose: 9000 });
+      toast.success(`${t("imported")} ${parsed.whatsappId ? "" : `${t("importAll")} `}${t("importSecrets")}`, { autoClose: 9000 });
       history.push(`/chatbot/${data.id}`);
     } catch (err) { toastError(err); }
     setImporting(false);
@@ -179,7 +204,7 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
               const on = f.status === "published";
               return (
                 <li key={f.id} className="au-row" data-flow={f.id}>
-                  <button type="button" role="switch" className="au-switch v2-touch" aria-checked={on} disabled={busy === f.id}
+                  <button type="button" role="switch" className="au-switch" aria-checked={on} disabled={busy === f.id}
                     aria-label={on ? t("turnOff", { name: f.name }) : t("turnOn", { name: f.name })} onClick={() => toggle(f)} />
                   <div style={{ minWidth: 0 }}>
                     <p className="au-row-name" title={f.name}>{f.name}</p>
@@ -190,6 +215,7 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
                       <span>{ENTRY[f.entry && f.entry.type] || ""}</span>
                       <span>{t("blocks", { count: f.blocks })}</span>
                       {f.stats ? <span>{t("stats", { started: f.stats.started, waiting: f.stats.waiting })}</span> : null}
+                      <span>{where(f)}</span>
                       {group === ALL && f.folder ? <span>· {f.folder}</span> : null}
                     </p>
                   </div>

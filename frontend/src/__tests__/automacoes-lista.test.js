@@ -22,6 +22,7 @@ import { saveBlob } from "../utils/saveBlob";
 import createAppTheme from "../theme";
 import { AuthContext } from "../context/Auth/AuthContext";
 import { CompanyContext } from "../context/Company/CompanyContext";
+import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import Chatbot from "../pages/Chatbot";
 import { exportable, groupsOf, readExport, EXPORT_FORMAT } from "../pages/Chatbot/FlowsV2";
 
@@ -30,7 +31,7 @@ const flow = (id, name, folder, status = "draft", extra = {}) => ({
   id, name, folder, status, kind: "flow", version: 1, changed: false, errors: 0, blocks: 4, entry: { type: "manual", keywords: [] },
   stats: { started: 3, crm: 1, waiting: 1, done: 1, handoff: 0 }, ...extra,
 });
-const ROWS = [flow(1, "Boas-vindas", "Captação", "published"), flow(2, "Retomada", "Captação"), flow(3, "Aviso de prova", null), flow(4, "Pesquisa", "Pós-venda", "draft", { errors: 2 })];
+const ROWS = [flow(1, "Boas-vindas", "Captação", "published"), flow(2, "Retomada", "Captação", "draft", { whatsappId: 7 }), flow(3, "Aviso de prova", null), flow(4, "Pesquisa", "Pós-venda", "draft", { errors: 2 })];
 const admin = { id: 1, name: "Admin Teste", profile: "admin", role: "admin" };
 
 const mount = (uiV2 = { automacoes: true }) => render(
@@ -38,7 +39,9 @@ const mount = (uiV2 = { automacoes: true }) => render(
     <ThemeProvider theme={createAppTheme("light")}>
       <AuthContext.Provider value={{ user: admin }}>
         <CompanyContext.Provider value={{ company: { uiV2 }, loaded: true, reload: () => Promise.resolve() }}>
-          <Chatbot />
+          <WhatsAppsContext.Provider value={{ whatsApps: [{ id: 7, name: "Número Fictício" }], loading: false }}>
+            <Chatbot />
+          </WhatsAppsContext.Provider>
         </CompanyContext.Provider>
       </AuthContext.Provider>
     </ThemeProvider>
@@ -51,7 +54,7 @@ beforeEach(() => {
   api.get.mockReset(); api.post.mockReset(); api.put.mockReset(); api.delete.mockReset();
   api.get.mockImplementation((url) => {
     if (url === "/flows") return Promise.resolve({ data: ROWS });
-    if (url === "/flows/1") return Promise.resolve({ data: { ...ROWS[0], description: "Fictício", graph: { nodes: [{ id: "s", type: "start", data: {} }, { id: "w", type: "webhook", data: { url: "https://exemplo.test", headers: [{ name: "Authorization", value: "••••1234" }] } }], edges: [] } } });
+    if (url === "/flows/1") return Promise.resolve({ data: { ...ROWS[0], whatsappId: 7, description: "Fictício", graph: { nodes: [{ id: "s", type: "start", data: {} }, { id: "w", type: "webhook", data: { url: "https://exemplo.test/x?token=abc1234&modo=1", body: "{\"chave\":\"abc1234\"}", headers: [{ name: "Authorization", value: "••••1234" }] } }], edges: [] } } });
     return Promise.resolve({ data: [] });
   });
   api.post.mockResolvedValue({ data: { id: 9 } });
@@ -89,18 +92,40 @@ describe("automações: lista por grupo atrás da chave ui_v2_automacoes", () =>
     expect(within(screen.getByRole("switch", { name: "Ligar Retomada" }).closest("li")).getByText("Desligada")).toBeTruthy();
   });
 
-  it("ligar publica; desligar pede confirmação e despublica; erro de validação avisa sem ligar", async () => {
+  it("ligar pede confirmação dizendo o número e publica; desligar pede confirmação e despublica; erro de validação avisa sem ligar", async () => {
+    const { confirmDialog } = await import("../components/ConfirmDialog");
+    const lastAsk = () => confirmDialog.mock.calls.slice(-1)[0][0];
+    const pause = () => new Promise((r) => setTimeout(r, 30));
     mount();
     await waitFor(() => expect(names().length).toBe(4));
+    // turning on, answered "no": nothing is published
+    answers.push(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Ligar Retomada" }));
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
+    expect(lastAsk()).toMatchObject({ title: "Ligar Retomada?", message: expect.stringContaining("no número Número Fictício") });
+    await pause();
+    expect(api.post).not.toHaveBeenCalled();
+    // answered "yes": published
+    answers.push(true);
     fireEvent.click(screen.getByRole("switch", { name: "Ligar Retomada" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/flows/2/publish", {}));
+    // a flow with no number says it answers on every number
+    answers.push(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Ligar Aviso de prova" }));
+    await waitFor(() => expect(lastAsk().message).toMatch("em todos os números"));
+    await pause();
+    api.post.mockClear();
+    // turning off, "no" then "yes"
     answers.push(false);
     fireEvent.click(screen.getByRole("switch", { name: "Desligar Boas-vindas" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    await pause();
+    expect(api.post).not.toHaveBeenCalled();
     answers.push(true);
     fireEvent.click(screen.getByRole("switch", { name: "Desligar Boas-vindas" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/flows/1/unpublish", {}));
+    // a validation error: told, nothing turned on
     api.post.mockRejectedValueOnce({ response: { status: 422, data: { error: "ERR_FLOW_HAS_ERRORS", issues: [{ level: "error" }, { level: "error" }, { level: "warning" }] } } });
+    answers.push(true);
     fireEvent.click(screen.getByRole("switch", { name: "Ligar Pesquisa" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Corrija 2 erro(s) no quadro antes de ligar."));
   });
@@ -131,7 +156,10 @@ describe("automações: lista por grupo atrás da chave ui_v2_automacoes", () =>
     expect(name).toBe("boas-vindas.json");
     const text = await new Promise((resolve) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.readAsText(blob); });
     expect(text).not.toMatch(/1234/);
-    expect(readExport(text)).toMatchObject({ name: "Boas-vindas", folder: "Captação" });
+    expect(JSON.parse(text).graph.nodes[1].data.url).toBe("https://exemplo.test/x?token=&modo=");
+    // the number goes in the file and comes back when it exists here; else every number
+    expect(readExport(text, [7])).toMatchObject({ name: "Boas-vindas", folder: "Captação", whatsappId: 7 });
+    expect(readExport(text, [8]).whatsappId).toBe(null);
   });
 
   it("erro ao carregar: aviso com tentar de novo", async () => {
@@ -149,7 +177,7 @@ describe("automações: grupos, exportar e importar", () => {
   });
 
   it("o arquivo exportado volta igual na importação; outro arquivo é recusado", () => {
-    const data = { name: "Fluxo", description: "d", folder: "G", entry: { type: "manual" }, graph: { nodes: [{ id: "t", type: "ai", data: { http: [{ url: "https://x.test", headerValue: "segredo" }] } }], edges: [] } };
+    const data = { name: "Fluxo", description: "d", folder: "G", entry: { type: "manual" }, graph: { nodes: [{ id: "t", type: "stage", data: { http: [{ url: "https://x.test/?k=segredo", headerValue: "segredo" }] } }], edges: [] } };
     const file = JSON.stringify(exportable(data));
     expect(file).not.toMatch(/segredo/);
     const back = readExport(file);
