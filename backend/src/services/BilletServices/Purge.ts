@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -10,6 +11,7 @@ import { logger } from "../../utils/logger";
 import { localDay } from "./QrRules";
 import { pdfRetentionDays } from "./Settings";
 import { BILLETS_DIR, fullPathOf } from "./Storage";
+import BilletAccessLog from "../../models/BilletAccessLog";
 
 // ESP-021 Parte 4, item 4 (criteria 18 and 26; Segurança G-02): the PDF of a slip carries the data of the payer, so it does not stay. The
 // file leaves the private folder (and so the next backups), the Billet keeps the mark purgedAt and loses its path, and every route that
@@ -156,5 +158,15 @@ export const purgeExpiredBilletPdfs = async (now = new Date()): Promise<number> 
   if (orphans) logger.info(`Boletos: ${orphans} arquivo(s) sem boleto apagado(s) da pasta`);
   const copies = eraseStaleQrCopies(now);
   if (copies) logger.info(`Boletos: ${copies} cópia(s) temporária(s) de envio QR apagada(s)`);
+  const lines = await purgeAccessLog(now);
+  if (lines) logger.info(`Boletos: ${lines} linha(s) do registro de acesso ao PDF apagada(s) (mais de ${ACCESS_LOG_MONTHS} meses)`);
   return purged;
+};
+
+// ESP-024 S-3: the log of who opened the PDF of a slip is kept 12 months (LGPD art. 37, ESP-012): a line older than that is erased
+export const ACCESS_LOG_MONTHS = 12;
+export const purgeAccessLog = async (now = new Date()): Promise<number> => {
+  const limit = new Date(now.getTime());
+  limit.setUTCMonth(limit.getUTCMonth() - ACCESS_LOG_MONTHS);
+  return BilletAccessLog.destroy({ where: { at: { [Op.lt]: limit } } as any });
 };

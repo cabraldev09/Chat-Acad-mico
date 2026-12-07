@@ -8,6 +8,7 @@ import { uploadCapacity } from "../middleware/uploadCapacity";
 import { billetApprover, billetReader, billetTutor, billetsArea } from "../services/BilletServices/Access";
 import { MAX_FILES_PER_IMPORT } from "../services/BilletServices/Parse";
 import * as Billets from "../controllers/BilletController";
+import { accessLogger } from "../services/BilletServices/Status";
 import * as Windows from "../controllers/BilletWindowController";
 import * as WithoutPdf from "../controllers/BilletWithoutPdfController";
 
@@ -50,7 +51,19 @@ r.put("/billets/cycles/:month/:poloId/students/:studentId/no-billet", isAuth, bi
 r.post("/billets/cycles/:month/:poloId/students/:studentId/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.studentPdf);
 r.put("/billets/students/:studentId/active", isAuth, billetsArea, isSystemAdmin, Billets.adjustStudent);
 r.put("/billets/students/:studentId/opt-in", isAuth, billetsArea, isSystemAdmin, Billets.optIn);
-r.get("/billets/items/:id/pdf", isAuth, billetsArea, billetReader, Billets.pdf);
+r.get("/billets/items/:id/pdf", isAuth, accessLogger("items/pdf"), billetsArea, billetReader, Billets.pdf);
+// ESP-024 C (1b): the manual actions on the payment: only the administrator, with a reason; "claim" (the student says they paid) is also the
+// coordination of the polo, only a warning. The key billets_payment_check_enabled turns them off.
+r.post("/billets/items/:id/payment", isAuth, billetsArea, isSystemAdmin, Billets.payment);
+r.post("/billets/items/:id/payment/undo", isAuth, billetsArea, isSystemAdmin, Billets.paymentUndo);
+r.post("/billets/items/:id/paid-informed", isAuth, billetsArea, isSystemAdmin, Billets.paidInformed);
+r.post("/billets/items/:id/hold", isAuth, billetsArea, isSystemAdmin, Billets.hold);
+r.post("/billets/items/:id/hold/release", isAuth, billetsArea, isSystemAdmin, Billets.holdRelease);
+r.post("/billets/items/:id/cancel", isAuth, billetsArea, isSystemAdmin, Billets.cancelBillet);
+r.post("/billets/items/:id/claim", isAuth, billetsArea, billetReader, Billets.claim);
+r.get("/billets/items/:id/events", isAuth, billetsArea, isSystemAdmin, Billets.events);
+// S-3: who opened (or was refused) the PDF of the slips: only the administrator reads; no route edits or erases a line
+r.get("/billets/access-log", isAuth, billetsArea, isSystemAdmin, Billets.accessLog);
 r.put("/billets/items/:id/confirm", isAuth, billetsArea, isSystemAdmin, Billets.confirm);
 r.post("/billets/items/:id/pdf", isAuth, billetsArea, isSystemAdmin, uploadCapacity(10 * 1024 * 1024), pdfUpload.array("files", 1), Billets.chargePdf);
 r.delete("/billets/items/:id", isAuth, billetsArea, isSystemAdmin, Billets.remove);

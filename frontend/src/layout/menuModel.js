@@ -39,7 +39,7 @@ import { screenInPlan } from "../utils/planModules";
 // ctx: { user, whatsApps, company, gettingStarted, billetsArea, tasks, followUps, aiReview, connectionWarning, t }
 //   tasks = { overdue, today, triage, triageLate, onboarding } (useMyTasks); t = i18n.t
 export const buildMenu = (ctx) => {
-  const { user, whatsApps, company, gettingStarted, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, t = (k) => k } = ctx;
+  const { user, whatsApps, company, gettingStarted, welcomeGuide, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, t = (k) => k } = ctx;
   const manager = isManager(user);
   const roleKey = user.profile === "admin" ? "admin" : user.role || "consultor";
   const commercial = ["admin", "coordenacao", "consultor"].includes(roleKey);
@@ -59,6 +59,8 @@ export const buildMenu = (ctx) => {
         id: "comece-aqui", to: "/comece-aqui", label: "Comece aqui", icon: RocketIcon, keywords: "primeiros passos guia",
         badge: count(gettingStarted.missing, "Passos obrigatórios que faltam", false),
       },
+      // Boas-vindas (T07, ui_v2_boasvindas): quem não é da gestão tem o guia curto do próprio trabalho, no mesmo lugar do menu
+      welcomeGuide && !manager && { id: "comece-aqui", to: "/boas-vindas", label: "Comece aqui", icon: RocketIcon, keywords: "primeiros passos guia boas vindas" },
     ] },
     { id: "atendimento", label: "Atendimento", items: [
       { id: "conversas", to: "/tickets", label: "Conversas", icon: MessagesSquareIcon, keywords: "atendimento mensagens chat inbox tickets" },

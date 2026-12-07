@@ -104,7 +104,7 @@ const Copyable = ({ text }) => {
 	);
 };
 
-const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated }) => {
+const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel }) => {
 	const classes = useStyles();
 	const { user } = useContext(AuthContext);
 	const initialState = {
@@ -170,6 +170,11 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated }) => {
 			}
 		}
 	};
+
+	// a new connection opened from "Outros canais": the form already comes with a channel that is not the QR Code one
+	useEffect(() => {
+		if (open && !whatsAppId && initialChannel) setWhatsApp(w => ({ ...w, channel: initialChannel }));
+	}, [open, whatsAppId, initialChannel]);
 
 	useEffect(() => {
 		if (!open || !whatsAppId) return;
