@@ -68,8 +68,10 @@ const Reorganize = ({ open, onClose, onDone }) => {
   const apply = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post("/crm/reorganizar", { token: preview.token, regras: rules });
-      toast.success(`${data.changes} ${data.changes === 1 ? "correção aplicada" : "correções aplicadas"} em ${data.leads} ${data.leads === 1 ? "lead" : "leads"}. Cada uma ficou na atividade do lead.`);
+      const { data } = await api.post("/crm/reorganizar", { tokens: Object.fromEntries(preview.rules.filter((r) => rules.includes(r.rule)).map((r) => [r.rule, r.token])), regras: rules });
+      const left = data.remaining ? ` Restam ${data.remaining} leads: abra a prévia de novo para aplicar o resto.` : "";
+      const skipped = data.skipped && data.skipped.length ? ` ${data.skipped.length} ficaram como estavam, porque mudaram desde a prévia.` : "";
+      toast.success(`${data.changes} ${data.changes === 1 ? "correção aplicada" : "correções aplicadas"} em ${data.leads} ${data.leads === 1 ? "lead" : "leads"}. Cada uma ficou na atividade do lead.${skipped}${left}`, { autoClose: 9000 });
       onDone();
     } catch (err) {
       toastError(err);
@@ -84,7 +86,8 @@ const Reorganize = ({ open, onClose, onDone }) => {
       <DialogContent dividers>
         {failed ? <ErrorState title="Não foi possível montar a prévia" text="Tente de novo." compact /> : !preview ? <div>Montando a prévia... nada é alterado agora.</div> : (
           <div style={{ display: "grid", gap: 14 }}>
-            <div style={{ fontSize: 13.5 }}>Prévia: o que as conversas já mostram e o cadastro ainda não tem. Nada muda até você aplicar, e nada é apagado. Cada correção fica na atividade do lead.</div>
+            <div style={{ fontSize: 13.5 }}>Prévia: o que as conversas já mostram e o cadastro ainda não tem. Nada muda até você aplicar, e nada é apagado. Cada correção fica na atividade do lead, com o valor de antes. Cada vez, no máximo 500 leads.</div>
+            {preview.queueMode && <div style={{ fontSize: 13.5 }} role="note">A fila comum está ligada: a correção do dono não é feita, porque o dono é quem pega o lead na fila.</div>}
             {preview.rules.map((r) => (
               <div key={r.rule} style={{ display: "grid", gap: 4 }}>
                 <FormControlLabel control={<Checkbox color="primary" checked={!!chosen[r.rule]} disabled={!r.count} onChange={() => setChosen((c) => ({ ...c, [r.rule]: !c[r.rule] }))} />}

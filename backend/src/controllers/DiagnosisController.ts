@@ -181,20 +181,22 @@ export const batch = async (req: Request, res: Response): Promise<Response> => {
 };
 
 // Reorganizar a carteira (CRM-D), only the administrator of the system: GET is the preview (nothing changes), POST applies the chosen rules
-// of that same preview (the token of the preview; if the data changed meanwhile, 409 and nothing is applied)
+// of that same preview. One token per rule: if the data of a rule changed meanwhile, that rule answers 409 and nothing is applied.
 export const reorganizePreview = async (_req: Request, res: Response): Promise<Response> => {
-  const { planReorganize, summaryOf, tokenOf } = await import("../services/CrmServices/Reorganize");
+  const { planReorganize, summaryOf } = await import("../services/CrmServices/Reorganize");
   const { duplicateGroups } = await import("../services/CrmServices/Merge");
+  const { isQueueMode } = await import("../helpers/LeadQueue");
   const changes = await planReorganize();
   const duplicates = (await duplicateGroups("")).filter(g => g.length > 1).length;
-  return res.json({ token: tokenOf(changes), rules: summaryOf(changes), duplicates, leads: new Set(changes.map(c => c.leadId)).size });
+  return res.json({ rules: summaryOf(changes), duplicates, leads: new Set(changes.map(c => c.leadId)).size, queueMode: await isQueueMode() });
 };
 
 export const reorganizeApply = async (req: Request, res: Response): Promise<Response> => {
-  const { RULES, applyReorganize, planReorganize, tokenOf } = await import("../services/CrmServices/Reorganize");
-  const rules = (Array.isArray(req.body?.regras) ? req.body.regras : []).filter((r: any) => RULES.includes(r));
-  if (!rules.length || typeof req.body?.token !== "string") throw new AppError("ERR_REORG_RULES", 400);
+  const { RULES, applyReorganize, planReorganize, tokenOfRule } = await import("../services/CrmServices/Reorganize");
+  const rules = [...new Set((Array.isArray(req.body?.regras) ? req.body.regras : []).filter((r: any) => RULES.includes(r)))] as any[];
+  const tokens = req.body?.tokens && typeof req.body.tokens === "object" ? req.body.tokens : {};
+  if (!rules.length || rules.some(r => typeof tokens[r] !== "string")) throw new AppError("ERR_REORG_RULES", 400);
   const changes = await planReorganize();
-  if (tokenOf(changes) !== req.body.token) throw new AppError("ERR_REORG_CHANGED", 409);
+  if (rules.some(r => tokenOfRule(changes, r) !== tokens[r])) throw new AppError("ERR_REORG_CHANGED", 409);
   return res.json(await applyReorganize(changes, rules, Number(req.user.id)));
 };
