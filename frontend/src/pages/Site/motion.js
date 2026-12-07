@@ -137,3 +137,38 @@ export const pageTransition = (go) => {
   const done = () => root.classList.remove("sl-vt");
   if (t && t.finished && typeof t.finished.then === "function") t.finished.then(done, done); else done();
 };
+
+// the night sky behind the dark bands: three colored lights that drift, two beams from the top, a faint grid and a glow that follows the
+// mouse (the band sets --mx/--my with `spot`). It is decoration only, and it stops off screen and for reduced motion.
+export const Sky = ({ beams = true }) => {
+  const [ref, on] = useInView(0);
+  return (
+    <div className={`sl-sky sl-loop ${on ? "on" : ""}`} ref={ref} aria-hidden="true">
+      <i className="b1" /><i className="b2" /><i className="b3" />
+      {beams && <><span className="sl-sky-beam l" /><span className="sl-sky-beam r" /></>}
+      <span className="sl-sky-grid" />
+      <span className="sl-sky-glow" />
+    </div>
+  );
+};
+
+// the thin colored line at the top of the page that fills as the page scrolls
+export const Progress = () => {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (reduced()) return undefined;
+    let raf = 0;
+    const on = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const h = document.documentElement;
+        const k = h.scrollHeight - h.clientHeight;
+        if (ref.current) ref.current.style.transform = `scaleX(${k > 0 ? Math.min(1, h.scrollTop / k) : 0})`;
+      });
+    };
+    window.addEventListener("scroll", on, { passive: true });
+    on();
+    return () => { window.removeEventListener("scroll", on); cancelAnimationFrame(raf); };
+  }, []);
+  return <div className="sl-prog" aria-hidden="true"><i ref={ref} /></div>;
+};

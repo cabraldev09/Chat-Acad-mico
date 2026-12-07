@@ -775,6 +775,94 @@ const css = `
 @media(max-width:900px){.sl-tp-feat-in,.sl-tp-faq-in{grid-template-columns:minmax(0,1fr)}.sl-tp-stick{position:static}.sl-tp-steps{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.sl-tp-cta .st-btn{width:100%}.sl-tp-cta{width:100%}.sl-tp-draw{padding:16px}.sl-tp-draw .row{grid-template-columns:36px minmax(0,1fr)}.sl-tp-draw .row em{display:none}.sl-tp-faq details p{padding-right:0}}
 @media(prefers-reduced-motion:reduce){.sl-tp-more a,.sl-tp-faq summary .i::before,.sl-tp-faq summary .i::after{transition:none}}
+
+/* night bands (.dk): the opening, the channels, the closing and the top of each subject page. Deep navy with lights in blue, cyan and
+   violet that drift, beams from the top, a faint grid and a glow that follows the mouse (motion.js Sky). The other sections stay light,
+   so the page alternates night and day. */
+@keyframes sl-drift{0%{transform:translate(0,0) scale(1)}50%{transform:translate(5vw,3vw) scale(1.15)}100%{transform:translate(-4vw,6vw) scale(.92)}}
+@keyframes sl-sway{0%{transform:rotate(var(--r0))}100%{transform:rotate(var(--r1))}}
+@keyframes sl-hue{to{background-position:300% 0}}
+@keyframes sl-shine{from{transform:translateX(-120%) skewX(-20deg)}to{transform:translateX(320%) skewX(-20deg)}}
+/* the app's stylesheet hides the sideways overflow of every <main> (app.css), which also cuts what goes up under the header; clip cuts only sideways */
+main.sl{overflow-x:clip!important;overflow-y:visible}
+.dk{position:relative;isolation:isolate;background:#050a1c;color:#b8c5de}
+.sl-sky{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.sl-sky i{position:absolute;border-radius:50%;filter:blur(80px);opacity:.5;animation:sl-drift 20s ease-in-out infinite alternate;will-change:transform}
+.sl-sky .b1{width:46vw;height:46vw;left:-12vw;top:-20vw;background:#2f6bff}
+.sl-sky .b2{width:36vw;height:36vw;right:-10vw;top:-4vw;background:#8b5cf6;animation-delay:-7s}
+.sl-sky .b3{width:30vw;height:30vw;left:34vw;bottom:-18vw;background:#06b6d4;opacity:.32;animation-delay:-13s}
+.sl-sky-beam{position:absolute;top:-20%;width:18%;height:120%;background:linear-gradient(180deg,rgba(160,185,255,.38),rgba(160,185,255,0) 72%);filter:blur(22px);transform-origin:50% 0;animation:sl-sway 10s ease-in-out infinite alternate}
+.sl-sky-beam.l{left:16%;--r0:22deg;--r1:10deg}
+.sl-sky-beam.r{right:16%;--r0:-10deg;--r1:-22deg;animation-delay:-5s}
+.sl-sky-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(70% 60% at 50% 30%,#000,transparent 78%);mask-image:radial-gradient(70% 60% at 50% 30%,#000,transparent 78%)}
+.sl-sky-glow{position:absolute;inset:0;background:radial-gradient(520px circle at var(--mx,50%) var(--my,25%),rgba(110,150,255,.16),transparent 62%)}
+.sl-prog{position:fixed;left:0;right:0;top:0;height:3px;z-index:130;pointer-events:none}
+.sl-prog i{display:block;height:100%;transform:scaleX(0);transform-origin:0 50%;background:linear-gradient(90deg,#2f6bff,#22d3ee,#8b5cf6)}
+.sl .st-btn.p{position:relative;overflow:hidden}
+.sl .st-btn.p::after{content:"";position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);transform:translateX(-120%) skewX(-20deg);pointer-events:none}
+.sl .st-btn.p:hover::after{animation:sl-shine .8s var(--ease)}
+
+/* opening at night */
+.sl-hero.dk{margin-top:-80px;padding:calc(80px + clamp(40px,6vw,76px)) 0 clamp(72px,9vw,120px);background:#050a1c}
+.sl-hero.dk .sl-h1{color:#fff;font-size:clamp(2.5rem,5.2vw,4.4rem)}
+.sl-hero.dk .sl-rot-w{background:linear-gradient(90deg,#60a5fa,#22d3ee,#a78bfa,#60a5fa);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sl-hue 6s linear infinite}
+.sl-hero.dk .sl-lead{color:#aebbd6}
+.sl-hero.dk .sl-lead strong{color:#fff}
+.sl-hero.dk .sl-hpill{border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#dbe6ff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.sl-hero.dk .sl-hpill:hover{border-color:#60a5fa;background:rgba(96,165,250,.12)}
+.sl-hero.dk .sl-hpill-tag{background:linear-gradient(90deg,#2f6bff,#8b5cf6)}
+.sl-hero.dk .sl-hpill svg{color:#93c5fd}
+.sl-hero.dk .sl-eb.left{color:#7dd3fc}
+.sl-hero.dk .sl-hero-note{color:#c9d4ea}
+.sl-hero.dk .sl-roles p{color:#aebbd6}
+.sl-hero.dk .sl-roles-stack span{border-color:#050a1c}
+.sl-hero.dk .sl-roles-stack span:nth-child(1){background:#2f6bff}
+.sl-hero.dk .sl-roles-stack span:nth-child(2){background:#06b6d4}
+.sl-hero.dk .sl-roles-stack span:nth-child(3){background:#8b5cf6}
+.sl-hero.dk .sl-roles-stack span:nth-child(4){background:#22c55e}
+.sl-hero.dk .sl-roles-stack span:nth-child(5){background:#ec4899}
+.sl-hero.dk .sl-meta-badge{color:#fff;padding:8px 16px;border-radius:99px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);font-size:15px}
+.sl-hero.dk .sl-mach{background:linear-gradient(160deg,rgba(23,37,84,.92),rgba(8,14,36,.95));box-shadow:0 40px 90px -30px rgba(47,107,255,.65),0 0 0 1px rgba(255,255,255,.06)}
+.sl-hero.dk .sl-mach::before{content:"";position:absolute;inset:-1.5px;border-radius:25.5px;padding:1.5px;background:conic-gradient(from var(--ang),#2f6bff,#22d3ee,#8b5cf6,#ec4899,#2f6bff);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:sl-spin 6s linear infinite;pointer-events:none}
+.sl-hero.dk .sl-float img{filter:drop-shadow(0 14px 26px rgba(47,107,255,.5))}
+
+/* channels and parts at night: each card with its own light */
+.sl-res.dk{background:#050a1c}
+.sl-res.dk .sl-h2{color:#fff}
+.sl-res.dk .sl-sub{color:#aebbd6}
+.sl-res.dk .sl-big{background:linear-gradient(165deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border-color:rgba(255,255,255,.1);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:0 30px 60px -36px rgba(0,0,0,.8)}
+.sl-res.dk .sl-big::before{right:auto;left:-20%;top:-40%;width:90%;height:80%;transform:none;border-radius:50%;filter:blur(50px);opacity:.55;background:var(--c,#2f6bff)}
+.sl-res.dk .sl-big:nth-child(1){--c:#2f6bff}
+.sl-res.dk .sl-big:nth-child(2){--c:#06b6d4}
+.sl-res.dk .sl-big:nth-child(3){--c:#8b5cf6}
+.sl-res.dk .sl-big:nth-child(4){--c:#22c55e}
+.sl-res.dk .sl-big:nth-child(5){--c:#ec4899}
+.sl-res.dk .sl-big:hover{border-color:rgba(255,255,255,.24);box-shadow:0 34px 70px -34px var(--c,#2f6bff)}
+.sl-res.dk .sl-big-body p{color:#aebbd6}
+
+/* plans: a soft colored sky behind the cards */
+.sl-prs{background:radial-gradient(40% 50% at 10% 10%,rgba(47,107,255,.14),transparent 70%),radial-gradient(35% 45% at 90% 20%,rgba(139,92,246,.14),transparent 70%),radial-gradient(40% 40% at 50% 100%,rgba(6,182,212,.1),transparent 70%),#f6f8fc}
+.sl-pr.hot{background:conic-gradient(from var(--ang),#2f6bff,#22d3ee,#8b5cf6,#ec4899,#2f6bff);box-shadow:0 36px 70px -36px rgba(47,107,255,.7)}
+.sl-pr{transition:transform .25s var(--ease)}
+.sl-pr:hover,.sl-pr-full:hover{transform:translateY(-6px)}
+.sl-pr-full{transition:transform .25s var(--ease)}
+
+/* closing at night */
+.sl-band{background:#050a1c;isolation:isolate}
+.sl-band .sl-btn-line{color:#fff;border:1.5px solid rgba(255,255,255,.38);background:rgba(255,255,255,.04)}
+.sl-band .sl-btn-line:hover{border-color:#fff;background:rgba(255,255,255,.1)}
+.sl-band-art{background:linear-gradient(145deg,#2f6bff,#8b5cf6);box-shadow:0 24px 50px -16px rgba(139,92,246,.7)}
+
+/* subject pages: the top at night, the window of the system lit from below */
+.sl-tp-hero.dk{background:#050a1c}
+.sl-tp-hero.dk h1{color:#fff}
+.sl-tp-hero.dk p{color:#aebbd6}
+.sl-tp-hero.dk .sl-tp-chip{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);color:#fff;box-shadow:none}
+.sl-tp-hero.dk .sl-tp-chip svg{color:#93c5fd}
+.sl-tp-hero.dk .st-btn.o{color:#fff;border-color:rgba(255,255,255,.3);background:transparent}
+.sl-tp-hero.dk .st-btn.o:hover{border-color:#fff}
+.sl-tp-hero.dk .sl-tp-art{border-color:rgba(255,255,255,.14);box-shadow:0 -20px 90px -20px rgba(47,107,255,.6)}
+@media(max-width:860px){.sl-sky i{filter:blur(56px)}.sl-sky-beam{display:none}}
 `;
 
 export default css;

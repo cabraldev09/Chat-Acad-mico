@@ -192,3 +192,26 @@ describe("site: painel fechado de verdade", () => {
     expect(src).toMatch(/\.st-mega\[hidden\]\{display:none\}/);
   });
 });
+
+describe("site: faixas noturnas", () => {
+  it("o topo, os canais e o fechamento têm o céu com as luzes, e a página tem a linha de progresso", () => {
+    const { container } = app("/site");
+    ["#inicio", "#recursos", "#comecar"].forEach((id) => {
+      const sec = container.querySelector(id);
+      expect(sec.querySelector(".sl-sky")).toBeTruthy();
+      expect(sec.querySelector(".sl-sky").getAttribute("aria-hidden")).toBe("true");
+    });
+    expect(container.querySelector("#inicio").className).toContain("dk");
+    expect(container.querySelector(".sl-prog")).toBeTruthy();
+  });
+
+  it("o topo escuro sobe por trás do menu: o main do site não corta o que passa para cima", () => {
+    const src = readFileSync(join(__dirname, "../pages/Site/site.css.js"), "utf8");
+    expect(src).toMatch(/main\.sl\{overflow-x:clip!important;overflow-y:visible\}/);
+  });
+
+  it("a página de um assunto também abre com o céu", () => {
+    const { container } = app("/site/gestao");
+    expect(container.querySelector(".sl-tp-hero.dk .sl-sky")).toBeTruthy();
+  });
+});

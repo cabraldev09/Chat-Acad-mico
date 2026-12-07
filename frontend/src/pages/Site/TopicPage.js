@@ -5,7 +5,7 @@ import SiteShell, { useMeta } from "./Shell";
 import css from "./site.css.js";
 import { contactHref } from "./config";
 import { TOPIC_META } from "./meta";
-import { reduced, useReveal } from "./motion";
+import { Progress, Sky, reduced, spot, useReveal } from "./motion";
 import { TOPICS, topicOf } from "./topics";
 import { countVisit } from "./track";
 import { CompareTable, PlanCards } from "./sections/Pricing";
@@ -21,6 +21,7 @@ const Page = ({ meta, children }) => {
   return (
     <SiteShell>
       <style>{css}</style>
+      <Progress />
       <main className={`sl sl-page ${reduced() ? "sl-still" : ""}`}>{children}</main>
     </SiteShell>
   );
@@ -56,7 +57,8 @@ const TopicPage = ({ t }) => {
   const others = TOPICS.filter((x) => x.slug !== t.slug);
   return (
     <Page meta={TOPIC_META[t.slug]}>
-      <section className="sl-tp-hero" aria-labelledby="tp-title">
+      <section className="sl-tp-hero dk" aria-labelledby="tp-title" onMouseMove={spot}>
+        <Sky />
         <div className="st-wrap sl-tp-hero-in">
           <a href="/site#plataforma" className="sl-tp-chip"><t.Icon size={16} aria-hidden="true" />{t.title}</a>
           <h1 id="tp-title">{t.h1}</h1>
@@ -140,7 +142,8 @@ const PLAN_FAQ = [
 
 export const PlansPage = () => (
   <Page meta={TOPIC_META.planos}>
-    <section className="sl-tp-hero plans" aria-labelledby="pl-title">
+    <section className="sl-tp-hero plans dk" aria-labelledby="pl-title" onMouseMove={spot}>
+      <Sky />
       <div className="st-wrap sl-tp-hero-in">
         <h1 id="pl-title">Planos e valores</h1>
         <p>Todos os planos têm a caixa de entrada, a assistente de IA, o CRM de matrículas e a proposta de bolsa. O que muda é o tamanho da equipe, os polos, os números e os módulos.</p>

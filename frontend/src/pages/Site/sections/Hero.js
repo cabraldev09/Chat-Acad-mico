@@ -3,7 +3,7 @@ import { BookOpen, Briefcase, CalendarDays, GraduationCap, Headphones, ShieldChe
 
 import { Arrow } from "../Shell";
 import { contactHref } from "../config";
-import { Rise, reduced, useAutoStep, useInView, useTilt } from "../motion";
+import { Rise, Sky, reduced, spot, useAutoStep, useInView, useTilt } from "../motion";
 import MetaLogo from "../../../components/MetaLogo";
 import { WhatsAppBrand } from "../../../icons/brands";
 import { WhatsApp3D, Instagram3D, Facebook3D } from "../../../icons/channels3d";
@@ -63,7 +63,8 @@ const Machine = () => {
 const ROLES = [Headphones, GraduationCap, Briefcase, BookOpen, ShieldCheck];
 
 const Hero = () => (
-  <section id="inicio" className="sl-hero">
+  <section id="inicio" className="sl-hero dk" onMouseMove={spot}>
+    <Sky />
     <div className="st-wrap sl-hero-in">
       <div className="sl-hero-copy">
         <a href="#diferenciais" className="sl-hpill sl-word" style={{ animationDelay: "40ms" }}>

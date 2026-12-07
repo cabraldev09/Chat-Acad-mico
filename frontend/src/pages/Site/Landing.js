@@ -6,7 +6,7 @@ import { SITE, contactHref } from "./config";
 import { WhatsAppBrand } from "../../icons/brands";
 import css from "./site.css.js";
 import { SITE_META } from "./meta";
-import { reduced, useReveal } from "./motion";
+import { Progress, reduced, useReveal } from "./motion";
 import { countVisit, hit } from "./track";
 import Hero from "./sections/Hero";
 import About from "./sections/About";
@@ -59,14 +59,15 @@ const Landing = () => {
   return (
     <SiteShell>
       <style>{css}</style>
+      <Progress />
       <main className={`sl sl-page ${reduced() ? "sl-still" : ""}`}>
         <Hero />
-        <About />
-        <Assistant />
         <Integrations />
         <Differentials />
         <Analyses />
         <Resources />
+        <About />
+        <Assistant />
         <Funnel />
         <Gallery />
         <Proof />
