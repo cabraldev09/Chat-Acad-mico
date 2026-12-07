@@ -233,11 +233,13 @@ e são processados na volta).
 - **Backup**: o volume `/data` continua um só; o backup não muda.
 
 ## Dono da revenda sem abrir o terminal (`RESELLER_OWNER_EMAILS`)
-O painel **Clientes da revenda** só abre para os e-mails de `RESELLER_OWNER_EMAILS` no `deploy/vps/.env` do servidor. Para gravar ou trocar a lista sem entrar no
-servidor: GitHub › Actions › **"Configurar o Chat no servidor"** › Run workflow › campo **`reseller_owner_emails`** (e-mails separados por vírgula, de contas que
-já existem; de 1 a 10). O workflow confere o formato antes de tocar no servidor, grava a linha `RESELLER_OWNER_EMAILS=` (cria se não existir; não mexe se já estiver
-igual), reinicia **só a API** (`docker compose up -d api`) e espera ela ficar saudável. O log mostra **só quantos** e-mails foram gravados, nunca quais, e o valor
-vem do arquivo do evento, nunca de `env:`. Campo vazio = não mexe em nada. Só o dono da conta de administração roda esse workflow.
+O painel **Clientes da revenda** só abre para os e-mails de `RESELLER_OWNER_EMAILS` no `deploy/vps/.env` do servidor. Como o e-mail é dado pessoal e o repositório é
+público, ele **nunca é digitado num campo do workflow** (o campo aparece em claro na página da execução): fica no **secret do repositório** `RESELLER_OWNER_EMAILS`
+(GitHub › Settings › Secrets and variables › Actions; e-mails separados por vírgula, de contas que já existem, de 1 a 10). Para aplicar no servidor sem abrir o terminal:
+Actions › **"Configurar o Chat no servidor"** › Run workflow › marque **`aplicar_dono_revenda`** (desmarcado, o padrão, não mexe em nada).
+O workflow lê o secret por um arquivo (nunca por `env:`, nunca por eco), confere o formato `nome@dominio` antes de tocar no servidor, grava a linha `RESELLER_OWNER_EMAILS=`
+(cria se não existir; não mexe se já estiver igual), reinicia **só a API** (`docker compose up -d api`) e espera ela ficar saudável. O log mostra **só quantos**
+e-mails foram aplicados. Para trocar o dono: mude o secret e rode de novo. Só quem tem permissão de rodar workflows no repositório faz isso.
 
 ## Monitor e alertas
 

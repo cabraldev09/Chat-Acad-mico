@@ -4,8 +4,9 @@ name: Configurar o Chat no servidor
 #  - redefine a senha do administrador (o caminho ADMIN_RESET do bootstrap-production.js);
 #  - deixa o site entrar com e sem "www", só no endereço ingressa.site (FRONTEND_URL; o antigo saiu);
 #  - grava as configurações de e-mail do Resend (chave e segredo do webhook ficam cifrados no Chat) e manda um e-mail de teste;
-#  - grava (ou atualiza) RESELLER_OWNER_EMAILS no deploy/vps/.env do servidor: os e-mails do dono da revenda, que são os únicos que usam o painel
-#    "Clientes da revenda". Vazio = não mexe. O log mostra só quantos e-mails foram gravados, nunca quais.
+#  - aplicar_dono_revenda: grava (ou atualiza) RESELLER_OWNER_EMAILS no deploy/vps/.env do servidor com o valor do SECRET do repositório de mesmo nome
+#    (os e-mails do dono da revenda, os únicos que usam o painel "Clientes da revenda"). O e-mail NUNCA vem de um input (o input aparece em claro na
+#    página da execução e o repositório é público): fica só no secret. O log mostra só quantos e-mails foram aplicados.
 # Os valores sensíveis são escondidos do log: eles são lidos do arquivo do evento dentro do passo, nunca por `env:` (o GitHub imprime
 # o bloco `env:` no cabeçalho do passo, antes de qualquer máscara).
 on:
@@ -31,10 +32,11 @@ on:
         description: "Para onde vão os e-mails de endereços sem dono (vazio = mantém o atual)"
         required: false
         default: ""
-      reseller_owner_emails:
-        description: "E-mails do dono da revenda (RESELLER_OWNER_EMAILS), separados por vírgula, de contas que já existem (vazio = não mexe)"
+      aplicar_dono_revenda:
+        description: "Aplicar no servidor os e-mails do dono da revenda guardados no secret RESELLER_OWNER_EMAILS (desmarcado = não mexe)"
+        type: boolean
         required: false
-        default: ""
+        default: false
 
 permissions:
   contents: read
@@ -65,24 +67,31 @@ jobs:
             [ "${#PASS}" -ge 8 ] || { echo "::error::A senha precisa de pelo menos 8 caracteres"; exit 1; }
             [ -n "$(jq -r '.inputs.admin_email // ""' "$GITHUB_EVENT_PATH")" ] || { echo "::error::Informe o e-mail do administrador junto com a senha"; exit 1; }
           fi
-          # os e-mails do dono da revenda: lidos do arquivo do evento (nunca por `env:`), conferidos antes de qualquer passo no servidor; o log
-          # só diz quantos são. O valor limpo (minúsculas, sem espaços, sem repetidos) vai para o arquivo do passo do servidor, não para o log.
-          RAW=$(jq -r '.inputs.reseller_owner_emails // ""' "$GITHUB_EVENT_PATH")
-          if [ -n "$RAW" ]; then
-            CLEAN=""; COUNT=0
-            IFS=',' read -ra PARTS <<< "$RAW"
-            for part in "${PARTS[@]}"; do
-              e=$(printf '%s' "$part" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
-              [ -n "$e" ] || continue
-              echo "::add-mask::$e"
-              printf '%s' "$e" | grep -Eq '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' || { echo "::error::reseller_owner_emails: um dos e-mails não tem o formato nome@dominio"; exit 1; }
-              case ",$CLEAN," in *",$e,"*) continue ;; esac
-              CLEAN="${CLEAN:+$CLEAN,}$e"; COUNT=$((COUNT+1))
-            done
-            [ "$COUNT" -ge 1 ] && [ "$COUNT" -le 10 ] || { echo "::error::reseller_owner_emails: informe de 1 a 10 e-mails"; exit 1; }
-            install -m 600 /dev/null "$RUNNER_TEMP/owner_emails"; printf '%s' "$CLEAN" > "$RUNNER_TEMP/owner_emails"
-            echo "reseller_owner_emails: $COUNT e-mail(s) válidos"
-          fi
+      - name: Confere o secret dos e-mails do dono da revenda
+        if: ${{ inputs.aplicar_dono_revenda }}
+        run: |
+          # o valor vem do secret por um arquivo (here-document de aspas simples: nada é expandido pelo shell); nunca por `env:` e nunca por eco. O log
+          # mostra só quantos e-mails são. Só o formato nome@dominio passa; de 1 a 10, em minúsculas e sem repetidos.
+          install -m 600 /dev/null "$RUNNER_TEMP/owner_raw"
+          cat > "$RUNNER_TEMP/owner_raw" <<'FIM_DO_SEGREDO_7f3a91'
+          ${{ secrets.RESELLER_OWNER_EMAILS }}
+          FIM_DO_SEGREDO_7f3a91
+          RAW=$(tr -d '\r' < "$RUNNER_TEMP/owner_raw" | tr '\n' ' ')
+          rm -f "$RUNNER_TEMP/owner_raw"
+          [ -n "$(printf '%s' "$RAW" | tr -d ' \t')" ] || { echo "::error::O secret RESELLER_OWNER_EMAILS não existe ou está vazio no repositório"; exit 1; }
+          CLEAN=""; COUNT=0
+          IFS=',' read -ra PARTS <<< "$RAW"
+          for part in "${PARTS[@]}"; do
+            e=$(printf '%s' "$part" | tr -d ' \t\r\n' | tr '[:upper:]' '[:lower:]')
+            [ -n "$e" ] || continue
+            echo "::add-mask::$e"
+            printf '%s' "$e" | grep -Eq '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' || { echo "::error::RESELLER_OWNER_EMAILS: um dos e-mails não tem o formato nome@dominio"; exit 1; }
+            case ",$CLEAN," in *",$e,"*) continue ;; esac
+            CLEAN="${CLEAN:+$CLEAN,}$e"; COUNT=$((COUNT+1))
+          done
+          [ "$COUNT" -ge 1 ] && [ "$COUNT" -le 10 ] || { echo "::error::RESELLER_OWNER_EMAILS: informe de 1 a 10 e-mails"; exit 1; }
+          install -m 600 /dev/null "$RUNNER_TEMP/owner_emails"; printf '%s' "$CLEAN" > "$RUNNER_TEMP/owner_emails"
+          echo "RESELLER_OWNER_EMAILS: $COUNT e-mail(s) válido(s)"
       - name: Prepara o SSH
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -116,7 +125,7 @@ jobs:
           docker compose exec -T -e ADMIN_RESET=true -e ADMIN_EMAIL="$ADM_EMAIL" -e ADMIN_PASSWORD="$ADM_PASS" api node scripts/bootstrap-production.js
           REMOTE
       - name: E-mails do dono da revenda (RESELLER_OWNER_EMAILS)
-        if: ${{ inputs.reseller_owner_emails != '' }}
+        if: ${{ inputs.aplicar_dono_revenda }}
         run: |
           OWNERS=$(cat "$RUNNER_TEMP/owner_emails")
           COUNT=$(printf '%s' "$OWNERS" | tr ',' '\n' | grep -c .)
@@ -140,7 +149,7 @@ jobs:
           [ "$(docker inspect -f '{{.State.Health.Status}}' chat-academico-api-1)" = healthy ] || { echo "a API não ficou saudável"; exit 1; }
           echo "RESELLER_OWNER_EMAILS gravado; só a API foi reiniciada"
           REMOTE
-          echo "RESELLER_OWNER_EMAILS: $COUNT e-mail(s) gravado(s)"
+          echo "RESELLER_OWNER_EMAILS: $COUNT e-mail(s) aplicado(s)"
       - name: Confere o login
         if: ${{ inputs.admin_password != '' }}
         env:
