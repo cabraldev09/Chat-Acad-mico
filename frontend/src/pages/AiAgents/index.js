@@ -71,6 +71,14 @@ const AiAgents = () => {
   useEffect(() => { if (dialog !== "assume") api.get("/ai-handoff").then(({ data }) => setHandoff(data)).catch(() => setHandoff(null)); }, [dialog]);
 
   const toggle = async (a) => {
+    // an agent with no queue and no connection answers on EVERY number that has no agent of its own (helpers of RunAiAgent.findAgentForTicket):
+    // with ui_v2_agentes, turning it on says so and asks first
+    // an agent that only follows (persona.mode "acompanha") never answers: no warning for it
+    const everywhere = !a.queueId && !a.whatsappId && !((a.whatsappIds || []).length) && !(a.persona && a.persona.mode === "acompanha");
+    if (uiV2 && !a.active && everywhere) {
+      const ok = await confirmDialog({ title: tr("onAllTitle", { name: a.name }), message: tr("onAllText"), confirmText: tr("onAllConfirm") });
+      if (!ok) return;
+    }
     try { await api.put(`/ai-agents/${a.id}`, { active: !a.active }); load(); } catch (err) { toastError(err); }
   };
   const convert = async (a) => {

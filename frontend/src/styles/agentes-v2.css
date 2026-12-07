@@ -1,0 +1,21 @@
+/* Agentes de IA, telas novas (G2, chave ui_v2_agentes). Só variáveis do tema (src/styles/ui.css). */
+.ag { display: grid; gap: var(--sp-3); color: var(--text-1); }
+.ag-grid { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.ag-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--sp-3); min-width: 0; }
+.ag-stat { display: grid; gap: var(--sp-1); }
+.ag-stat-top { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-2); font-weight: var(--fw-strong); }
+.ag-stat-icon { display: inline-flex; width: 30px; height: 30px; align-items: center; justify-content: center; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); flex: none; }
+.ag-stat-value { font-size: var(--fs-lg); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
+.ag-stat-value[data-tone="lost"] { color: var(--ink-lost); }
+.ag-stat-hint { font-size: var(--fs-xs); color: var(--text-2); }
+.ag-note { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.ag-two { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ag-h { margin: 0 0 var(--sp-2); font-size: var(--fs-md); font-weight: var(--fw-strong); }
+.ag-bars { display: flex; align-items: flex-end; gap: var(--sp-1); height: 140px; }
+.ag-bar-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.ag-bar { display: block; width: 70%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.ag-bar-cap { font-size: 11px; color: var(--text-2); white-space: nowrap; }
+.ag-skel { display: block; height: 96px; border-radius: var(--radius-card); background: var(--track); }
+.ag-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-lost); }
+.ag-btn { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h); padding: 0 var(--sp-3); border-radius: var(--radius-ctl); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-strong); cursor: pointer; }
+@media (pointer: coarse) { .ag-btn { min-height: var(--touch-min); } }
