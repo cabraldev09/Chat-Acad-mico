@@ -3,7 +3,7 @@ import { Table, Column, DataType, PrimaryKey, AutoIncrement, CreatedAt, UpdatedA
 
 import PoloPageLink from "./PoloPageLink";
 
-// The public pages of a polo: capture (/p/<slug>) and links (/l/<slug>). See migrations/20270312000001-polo-pages.ts
+// The public pages of a polo: capture (/p/<slug>) and links (/l/<slug>). See migrations/20270302000001-polo-pages.ts
 @Table({ tableName: "PoloPages" })
 export default class PoloPage extends Model<PoloPage> {
   @PrimaryKey @AutoIncrement @Column id: number;
