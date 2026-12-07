@@ -558,6 +558,10 @@ r.post("/leads/:id/open-ticket", isAuth, canAccessLead, Lead.openTicket);
 r.get("/notifications", isAuth, Notifications.index);
 r.get("/notifications/count", isAuth, Notifications.count);
 r.put("/notifications/read-all", isAuth, Notifications.readAll);
+// "Limpar" (hides the person's own read notices, the record stays) and the kinds the person silenced (urgent ones always show)
+r.put("/notifications/clear", isAuth, Notifications.clear);
+r.get("/notifications/preferences", isAuth, Notifications.preferences);
+r.put("/notifications/preferences", isAuth, Notifications.setPreferences);
 r.put("/notifications/:id/read", isAuth, Notifications.read);
 r.get("/lead-tasks", isAuth, Lead.tasksIndex);
 // the numbers of the tabs and of the menu badge (the same filters as the list)
