@@ -267,7 +267,7 @@ const Billets = () => {
 
   const rows = useMemo(() => buildRows(view), [view]);
   // the server brought the payment situation (PRs 1a/1b of the backend)? Without it the screen shows no situation, filter or baixa
-  const paymentReady = view && view.cycle ? hasPaymentData(rows) : true;
+  const paymentReady = view && view.cycle ? hasPaymentData(rows, view) : true;
   const refresh = () => { loadCycle(); loadOverview(); loadSummary(); };
   const run = async (fn, ok) => {
     setBusy(true);
@@ -307,14 +307,15 @@ const Billets = () => {
     });
   };
   const exportCsv = () => {
-    const rows = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento", "Pagamento"]];
+    // the column "Pagamento" exists only when the server brought the situation (header and cells together)
+    const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento", ...(paymentReady ? ["Pagamento"] : [])]];
     view.students.forEach((st) => {
       const bl = view.billets.find((x) => x.studentId === st.id && x.kind === "mensal");
       const pay = rows.find((r) => r.id === st.id);
-      rows.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
-        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : "", pay && paymentReady ? STATE_INFO[pay.state].label : ""]);
+      lines.push([st.name, st.rgm, st.siaaStatus || "", st.active === null ? "" : st.active ? "sim" : "não", st.hasWhatsapp ? "sim" : "não", st.hasEmail ? "sim" : "não", st.optIn ? "sim" : "não",
+        bl ? CHECK[bl.check] || bl.check : "sem boleto", bl && bl.amountCents ? (bl.amountCents / 100).toFixed(2).replace(".", ",") : "", bl ? brDate(bl.dueDate) : "", ...(paymentReady ? [pay ? STATE_INFO[pay.state].label : ""] : [])]);
     });
-    const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([toCsv(lines)], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url; a.download = `boletos-${month}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);

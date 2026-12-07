@@ -13,7 +13,7 @@ import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Billets from "../pages/Billets";
 import {
-  SAMPLE_VIEW, STATE, buildRows, cycleTotals, filterRows, paidLate, paymentState, poloPayment, sortRows, sumPolos,
+  SAMPLE_VIEW, STATE, buildRows, cycleTotals, filterRows, paidLate, paymentReady, paymentState, poloPayment, sortRows, sumPolos,
 } from "../pages/Billets/billetStatus";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -315,5 +315,63 @@ describe("tela Boletos sem a API de pagamento (o que está em produção)", () =
     await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
     expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
     expect(screen.getByText("Pago")).toBeTruthy();
+  });
+});
+
+describe("exportar CSV e o aviso 'chega na próxima atualização'", () => {
+  const OLD_API = { ...SAMPLE_VIEW, students: SAMPLE_VIEW.students.map(({ billet, course, ...s }) => s) };
+  // reads the file the button makes (the CSV goes out as a Blob)
+  const exported = async () => {
+    let blob = null;
+    const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    HTMLAnchorElement.prototype.click = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+      const text = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
+      return text.replace(/^﻿/, "").trim().split(/\r?\n/).map((l) => l.split(";"));
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+  };
+
+  it("sem a situação do servidor, o CSV não leva a coluna Pagamento: nem o cabeçalho nem as células", async () => {
+    api.get.mockImplementation(routes(admin, OLD_API));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    const lines = await exported();
+    expect(lines[0]).toEqual(["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento"]);
+    expect(lines.length).toBe(1 + OLD_API.students.length);
+    for (const line of lines) expect(line.length, line.join(";")).toBe(10);
+  });
+
+  it("com a situação do servidor, o CSV leva a coluna Pagamento com o estado de cada aluno", async () => {
+    api.get.mockImplementation(routes(admin, SAMPLE_VIEW));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    const lines = await exported();
+    expect(lines[0][10]).toBe("Pagamento");
+    const byName = Object.fromEntries(lines.slice(1).map((l) => [l[0], l[10]]));
+    expect(byName).toMatchObject({ "Aluno Exemplo Um": "Pago", "Aluno Exemplo Dois": "Pendente", "Aluno Exemplo Três": "Vencido", "Aluno Exemplo Quatro": "Sem boleto" });
+    for (const line of lines) expect(line.length).toBe(11);
+  });
+
+  it("counts.payment do servidor também liga a situação: polo sem boleto com situação não diz 'chega na próxima atualização'", async () => {
+    const counts = { total: 0, enviados: 0, pagos: 0, pagoInformado: 0, pendentes: 0, vencidosSemConfirmacao: 0, emAnalise: 0, cancelados: 0, aguardando: 5, totalCents: 0, paidCents: 0 };
+    api.get.mockImplementation(routes(admin, { ...OLD_API, counts: { ...OLD_API.counts, payment: counts } }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.queryByTestId("no-payment")).toBeNull();
+    expect(screen.queryByText("A situação de pagamento chega na próxima atualização.")).toBeNull();
+    expect(screen.getByTestId("ind-waiting").textContent).toBe("5");
+    expect(screen.getByRole("columnheader", { name: "Situação" })).toBeTruthy();
+    // sem baixa em quem não trouxe a situação do boleto
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+  });
+
+  it("sem counts.payment e sem situação, continua a frase (a regra de antes)", () => {
+    expect(paymentReady([], { counts: {} })).toBe(false);
+    expect(paymentReady([], { counts: { payment: null } })).toBe(false);
+    expect(paymentReady([], { counts: { payment: { total: 0 } } })).toBe(true);
+    expect(paymentReady(buildRows(OLD_API), OLD_API)).toBe(false);
+    expect(paymentReady(buildRows(SAMPLE_VIEW), SAMPLE_VIEW)).toBe(true);
   });
 });

@@ -82,8 +82,9 @@ export const paymentState = (billet) => {
 export const NO_PAYMENT_TEXT = "A situação de pagamento chega na próxima atualização.";
 // a linha deste aluno traz a situação do servidor (só então "Dar baixa" e "Desfazer a baixa" existem para ele)
 export const hasSituation = (row) => !!(row && row.billet && row.billet.situation);
-// o polo traz a situação de pagamento do servidor em pelo menos um boleto
-export const paymentReady = (rows) => (rows || []).some(hasSituation);
+// o servidor entrega a situação de pagamento: em pelo menos um boleto, ou na contagem do polo (`counts.payment`, que existe mesmo quando o
+// polo ou o mês ainda não tem boleto com situação: aí a frase "chega na próxima atualização" seria falsa)
+export const paymentReady = (rows, view) => (rows || []).some(hasSituation) || !!(view && view.counts && view.counts.payment && typeof view.counts.payment === "object");
 
 // "pago depois do vencimento": a data do pagamento comparada com o vencimento do PDF (as duas vêm da API)
 export const paidLate = (billet) => !!(billet && billet.paidAt && billet.dueDate && String(billet.paidAt).slice(0, 10) > String(billet.dueDate).slice(0, 10));
