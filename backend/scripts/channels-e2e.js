@@ -878,6 +878,28 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.post(`/flows/${f.id}/publish`, {}, auth())).status === 200, "publish");
       return f.id;
     };
+    // Automações, lista por grupo (paridade A5): o grupo de cada fluxo é guardado limpo, muda e some; a cópia leva o grupo e fica desligada
+    await test("automações: grupo do fluxo (criar, mover, limpar, duplicar) e a lista com o grupo", async () => {
+      const g = (await http.post("/flows", { name: "Fluxo do grupo", folder: "  Captação   de leads ", entry: { type: "manual" } }, auth())).data;
+      assert(g.folder === "Captação de leads", `folder on create: ${JSON.stringify(g.folder)}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "x".repeat(60) }, auth())).data.folder === "x".repeat(40), "folder not clipped to 40");
+      const copy = (await http.post(`/flows/${g.id}/duplicate`, {}, auth())).data;
+      assert(copy.folder === "x".repeat(40) && copy.status !== "published", `copy ${JSON.stringify({ folder: copy.folder, status: copy.status })}`);
+      assert((await http.put(`/flows/${g.id}`, { folder: "" }, auth())).data.folder === null, "folder not cleared");
+      const listed = (await http.get("/flows", auth())).data;
+      assert(listed.find(f => f.id === g.id).folder === null && listed.find(f => f.id === copy.id).folder === "x".repeat(40), "list without the folders");
+      // export and import (the screen sends back what GET gave, with the number): the same name, group, number, entry and blocks
+      const conn = (await http.get("/whatsapp", auth())).data[0];
+      const orig = (await http.post("/flows", { name: "Fluxo para exportar", folder: "Pós-venda", whatsappId: conn && conn.id, entry: { type: "keyword", keywords: ["bolsa"] }, graph: { nodes: [
+        { id: "s", type: "start", data: {} }, { id: "m", type: "message", data: { text: "Olá" } }, { id: "e", type: "end", data: {} }],
+        edges: [{ id: "1", source: "s", target: "m" }, { id: "2", source: "m", target: "e" }] } }, auth())).data;
+      const shown = (await http.get(`/flows/${orig.id}`, auth())).data;
+      const back = (await http.post("/flows", { name: shown.name, description: shown.description, folder: shown.folder, whatsappId: shown.whatsappId, entry: shown.entry, graph: shown.graph }, auth())).data;
+      const again = (await http.get(`/flows/${back.id}`, auth())).data;
+      const pick = f => JSON.stringify({ name: f.name, folder: f.folder, whatsappId: f.whatsappId, entry: f.entry, nodes: f.graph.nodes.map(n => [n.id, n.type, n.data]), edges: f.graph.edges.map(e => [e.source, e.target, e.sourceHandle || "out"]) });
+      assert(pick(again) === pick(shown) && again.status !== "published", `round trip ${pick(again)} vs ${pick(shown)}`);
+      for (const id of [copy.id, g.id, orig.id, back.id]) assert((await http.delete(`/flows/${id}`, auth())).status === 200, "cleanup");
+    });
     let igCommentTrigger;
     await test("Instagram comment trigger: needs an action; the posts of the account can be listed; the login asks for the comments permission", async () => {
       const none = await http.post("/automation-triggers", { name: "Sem ação", event: "instagram.comment", config: { whatsappId: igConnId } }, auth());
