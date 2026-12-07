@@ -21,6 +21,8 @@ const useTickets = ({
     attendantId,
     connectionId,
     fila,
+    // the filters of the new inbox (ui_v2_caixa); undefined when none is on
+    extra,
 }) => {
     const [loading, setLoading] = useState(true);
     const [hasMore, setHasMore] = useState(false);
@@ -60,6 +62,7 @@ const useTickets = ({
                             attendantId,
                             connectionId,
                             fila,
+                            ...(extra || {}),
                         },
                     })
                     if (!current) return
@@ -96,6 +99,7 @@ const useTickets = ({
         attendantId,
         connectionId,
         fila,
+        extra,
         attempt,
     ])
 
