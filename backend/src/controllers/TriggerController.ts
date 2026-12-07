@@ -6,6 +6,7 @@ import ChatFlow from "../models/ChatFlow";
 import { EVENTS, FilterDef } from "../services/FlowServices/Events";
 import { datetimeProblem, isDate, isTime } from "../services/FlowServices/TriggerSchedule";
 import { COMMENT_EVENT, commentActionsOf, commentTriggerProblem } from "../services/ChannelServices/InstagramComments";
+import { FB_COMMENT_EVENT } from "../services/ChannelServices/FacebookComments";
 import Whatsapp from "../models/Whatsapp";
 import { cleanLinkButtons } from "../helpers/LinkButtons";
 
@@ -57,6 +58,7 @@ const configFor = (eventKey: string, raw: any): Record<string, any> => {
       if (buttons.length) out[f.key] = { text, buttons };
     }
     else if (f.kind === "post") { if (/^[0-9_]{1,40}$/.test(String(v))) out[f.key] = String(v); }
+    else if (f.kind === "pagepost") { const id = String(v).trim(); if (/^[0-9_]{1,60}$/.test(id)) out[f.key] = id; }
     else if (f.kind === "choice") { if ((f.options || []).some(o => o.value === String(v))) out[f.key] = String(v); }
     else if (f.kind === "date") { if (isDate(v)) out[f.key] = String(v); }
     else if (f.kind === "time") { if (isTime(v)) out[f.key] = String(v); }
@@ -79,14 +81,15 @@ const DATETIME_ERRORS: Record<string, string> = {
   audience: "ERR_TRIGGER_DATETIME_AUDIENCE"
 };
 const checkConfig = async (eventKey: string, config: Record<string, any>): Promise<void> => {
-  // the Instagram triggers choose an Instagram account; "Conexão caiu" (A2) any connection
-  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, ...(eventKey === "connection.down" ? {} : { channel: "instagram" }) } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
+  // the connection of a trigger: a Facebook Page (Messenger) for the comments of the Page, an Instagram account for the others; "Conexão caiu" (A2) any connection
+  const channel = eventKey === FB_COMMENT_EVENT ? "messenger" : "instagram";
+  if (config.whatsappId && !(await Whatsapp.findOne({ where: { id: config.whatsappId, ...(eventKey === "connection.down" ? {} : { channel }) } as any, attributes: ["id"] }))) throw new AppError("ERR_NOT_FOUND", 404);
   if (eventKey === "connection.down") {
     const minutes = Number(config.minutes);
     if (!Number.isInteger(minutes) || minutes < 2 || minutes > 120) throw new AppError("ERR_TRIGGER_DOWN_MINUTES", 400);
     return;
   }
-  if (eventKey === COMMENT_EVENT) {
+  if (eventKey === COMMENT_EVENT || eventKey === FB_COMMENT_EVENT) {
     const problem = commentTriggerProblem(config);
     if (problem) throw new AppError(problem, 400);
     return;
@@ -162,6 +165,6 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
 // the last comments an Instagram trigger answered (who, what, and how each step went)
 export const commentRuns = async (req: Request, res: Response): Promise<Response> => {
   const t = await AutomationTrigger.findByPk(req.params.id, { attributes: ["id", "event"] });
-  if (!t || t.event !== COMMENT_EVENT) throw new AppError("ERR_NOT_FOUND", 404);
+  if (!t || (t.event !== COMMENT_EVENT && t.event !== FB_COMMENT_EVENT)) throw new AppError("ERR_NOT_FOUND", 404);
   return res.json(await commentActionsOf(t.id));
 };

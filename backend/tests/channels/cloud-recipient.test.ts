@@ -5,9 +5,9 @@ const refused = (code: number) => Object.assign(new Error("meta"), { response: {
 
 describe("destinatário da API oficial do WhatsApp", () => {
   it("põe o 9 de volta só em celular brasileiro que veio sem ele", () => {
-    expect(brazilWithNinthDigit("556992283812")).toBe("5569992283812");
-    expect(brazilWithNinthDigit("+55 (69) 9228-3812")).toBe("5569992283812");
-    expect(brazilWithNinthDigit("5569992283812")).toBeNull();
+    expect(brazilWithNinthDigit("556981003497")).toBe("5569981003497");
+    expect(brazilWithNinthDigit("+55 (69) 8100-3497")).toBe("5569981003497");
+    expect(brazilWithNinthDigit("5569981003497")).toBeNull();
     expect(brazilWithNinthDigit("556932283812")).toBeNull();
     expect(brazilWithNinthDigit("15556501482")).toBeNull();
     expect(brazilWithNinthDigit("")).toBeNull();
@@ -15,13 +15,13 @@ describe("destinatário da API oficial do WhatsApp", () => {
 
   it("recusado por não estar na lista permitida, envia de novo com o 9", async () => {
     const sent: string[] = [];
-    const out = await sendToRecipient("556992283812", async to => {
+    const out = await sendToRecipient("556981003497", async to => {
       sent.push(to);
-      if (to === "556992283812") throw refused(131030);
+      if (to === "556981003497") throw refused(131030);
       return "ok";
     });
     expect(out).toBe("ok");
-    expect(sent).toEqual(["556992283812", "5569992283812"]);
+    expect(sent).toEqual(["556981003497", "5569981003497"]);
   });
 
   it("outros erros e números que já funcionam não são reenviados", async () => {
@@ -33,22 +33,22 @@ describe("destinatário da API oficial do WhatsApp", () => {
       })
     ).rejects.toThrow();
     expect(sent).toEqual(["556984445555"]);
-    expect(await sendToRecipient("5569992283812", async to => to)).toBe("5569992283812");
+    expect(await sendToRecipient("5569981003497", async to => to)).toBe("5569981003497");
     await expect(sendToRecipient("15556501482", async () => Promise.reject(refused(131030)))).rejects.toThrow();
   });
 });
 
 describe("aviso de falha da Meta depois do envio", () => {
   it("fora da lista permitida, sem o 9: envia de novo com o 9", () => {
-    const f = failureOf({ status: "failed", recipient_id: "556992283812", errors: [{ code: 131030, title: "Recipient phone number not in allowed list", error_data: { details: "Recipient phone number not in allowed list" } }] });
+    const f = failureOf({ status: "failed", recipient_id: "556981003497", errors: [{ code: 131030, title: "Recipient phone number not in allowed list", error_data: { details: "Recipient phone number not in allowed list" } }] });
     expect(f.code).toBe(131030);
-    expect(f.retryTo).toBe("5569992283812");
+    expect(f.retryTo).toBe("5569981003497");
     expect(f.text).toContain("not in allowed list");
   });
 
   it("com o 9 ou outro erro: só mostra, não reenvia", () => {
-    expect(failureOf({ recipient_id: "5569992283812", errors: [{ code: 131030 }] }).retryTo).toBeNull();
-    expect(failureOf({ recipient_id: "556992283812", errors: [{ code: 131047, title: "Re-engagement message" }] }).retryTo).toBeNull();
+    expect(failureOf({ recipient_id: "5569981003497", errors: [{ code: 131030 }] }).retryTo).toBeNull();
+    expect(failureOf({ recipient_id: "556981003497", errors: [{ code: 131047, title: "Re-engagement message" }] }).retryTo).toBeNull();
     expect(failureOf({}).code).toBe(0);
   });
 

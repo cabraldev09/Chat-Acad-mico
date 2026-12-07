@@ -29,7 +29,6 @@ const Gallery = () => {
     <section id="produto" className="sl-gal-sec" ref={ref}>
       <div className="st-wrap">
         <div className="sl-rv sl-head">
-          <span className="sl-eb">Por dentro</span>
           <h2 className="sl-h2">Do primeiro contato à matrícula, na mesma tela</h2>
         </div>
         <div className="sl-tabs" role="tablist" aria-label="Telas do sistema">

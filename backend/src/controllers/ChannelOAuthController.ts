@@ -12,6 +12,7 @@ import { setChannelStatus } from "../services/ChannelServices/ChannelStatus";
 import CreateWhatsAppService from "../services/WhatsappService/CreateWhatsAppService";
 import { frontBase } from "../services/MailServices/Notify";
 import { getIO } from "../libs/socket";
+import { PUBLISH_PERMISSION, instagramEnabled } from "../services/PostServices/Instagram";
 import { logger } from "../utils/logger";
 import {
   IG_AUTH_URL,
@@ -28,6 +29,10 @@ import {
   signState
 } from "../helpers/MetaApp";
 
+// the permissions the login asks: with the publishing of posts on (Publicações), also the one to publish; off, the login stays as it was
+// (asking a permission the Meta did not approve yet would make the login fail for every account)
+const scopes = async (): Promise<string[]> => ((await instagramEnabled()) ? [...IG_SCOPES, PUBLISH_PERMISSION] : IG_SCOPES);
+
 const providerReason = (err: any): string =>
   err?.response?.data?.error_message || err?.response?.data?.error?.message || err?.message || "falha desconhecida";
 
@@ -41,7 +46,7 @@ const appView = async () => {
     configured: isMetaAppReady(app),
     redirectUri: instagramRedirectUri(),
     webhookUrl: appWebhookUrl(),
-    scopes: IG_SCOPES,
+    scopes: await scopes(),
     publicUrlIsHttps: instagramRedirectUri().startsWith("https://")
   };
 };
@@ -79,14 +84,16 @@ export const authorize = async (req: Request, res: Response): Promise<Response> 
     // the same 403 for a connection out of reach and for one that does not exist: nothing is told about it
     if ((await polosOfCoordination(req)) && !(w && (await coordinationReachesConnection(req, w.ownerId)))) throw new AppError("ERR_NO_PERMISSION", 403);
     if (!w || w.channel !== "instagram") throw new AppError("ERR_NO_WAPP_FOUND", 404);
+    // A-1: the coordination reconnects only the connections of its own polos
+    if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   }
 
   const params = new URLSearchParams({
     client_id: app.appId,
     redirect_uri: instagramRedirectUri(),
     response_type: "code",
-    scope: IG_SCOPES.join(","),
-    state: signState(me, whatsappId),
+    scope: (await scopes()).join(","),
+    state: signState(me, whatsappId, undefined, "instagram"),
     force_reauth: "true"
   });
   return res.json({ url: `${IG_AUTH_URL}?${params.toString()}` });
@@ -112,7 +119,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
   const back = (ok: boolean, message = "") =>
     res.redirect(`${frontBase()}/connections?instagram=${ok ? "ok" : "erro"}${message ? `&motivo=${encodeURIComponent(message.slice(0, 200))}` : ""}`);
 
-  const state = readState(String(req.query.state || ""));
+  const state = readState(String(req.query.state || ""), "instagram");
   if (req.query.error || req.query.error_reason) return back(false, String(req.query.error_description || "O acesso foi negado no Instagram."));
   if (!state || !req.query.code) return back(false, "Link de conexão expirado. Tente conectar de novo.");
 
@@ -178,8 +185,9 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
     if (whatsapp) {
       await whatsapp.update({ config, session: `@${username}` });
     } else {
+      // the administration leaves the connection with no owner (it is everyone's); the coordination stays the owner of what it connects (A-2)
       const owner = await User.findByPk(state.userId);
-      const ownerIsManager = !!owner && isManagerRole(roleOf(owner as any));
+      const isAdmin = !!owner && roleOf(owner as any) === "admin";
       let name = `Instagram @${username}`;
       for (let n = 2; await Whatsapp.findOne({ where: { name } }); n += 1) name = `Instagram @${username} ${n}`;
       const created = await CreateWhatsAppService({
@@ -187,7 +195,7 @@ export const callback = async (req: Request, res: Response): Promise<void> => {
         status: "CONNECTED",
         channel: "instagram",
         config,
-        ownerId: ownerIsManager ? null : state.userId
+        ownerId: isAdmin ? null : state.userId
       });
       whatsapp = created.whatsapp;
       await whatsapp.update({ session: `@${username}` });

@@ -1,4 +1,4 @@
-// Meta hands Brazilian mobiles over without the ninth digit (wa_id 556992283812). Sending to that id works for real numbers, but the
+// Meta hands Brazilian mobiles over without the ninth digit (wa_id 556981003497). Sending to that id works for real numbers, but the
 // test number of an app only sends to its list of allowed recipients, where the number is usually saved with the 9: the same mobile
 // with the 9 put back, or null when the number is not a Brazilian mobile missing it.
 export const brazilWithNinthDigit = (number: string): string | null => {

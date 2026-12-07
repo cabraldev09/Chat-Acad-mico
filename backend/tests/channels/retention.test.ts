@@ -12,6 +12,8 @@ describe("limpeza noturna", () => {
     const { trimmed, failed } = await runRetention();
     expect(failed).toEqual(["AiUsage"]);
     expect(trimmed.AgentTurnLogs).toBe(0);
+    // A-5: the comments of the Instagram and of the Pages keep the id, the name and the text of whoever commented: they do not stay forever
+    expect(RULES.some(r => r.table === "InstagramCommentActions" && r.days <= 180 && /createdAt/.test(r.where))).toBe(true);
     expect(RULES.some(r => r.table === "MetaWebhookEvents" && /status IN \('done', 'failed'\)/.test(r.where))).toBe(true);
   });
 });

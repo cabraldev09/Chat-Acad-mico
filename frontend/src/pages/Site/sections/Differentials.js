@@ -111,7 +111,6 @@ const FeeScene = () => (
       <div className="sl-acct"><span>Conta do consultor</span><b><i style={{ "--w": "55%" }} /></b><small>recebe na hora o que o polo repassar</small></div>
       <div className="sl-acct b"><span>Conta do polo</span><b><i style={{ "--w": "80%" }} /></b><small>fica com o restante</small></div>
     </div>
-    <p className="sl-fee-tag"><PixBrand size={16} /><span><b>7,82%</b> da Plataforma Ingressa por taxa de matrícula paga</span></p>
   </div>
 );
 
@@ -141,8 +140,8 @@ const ITEMS = [
   {
     Scene: FeeScene,
     title: "Taxa de matrícula cobrada e dividida sozinha",
-    text: "O consultor gera a cobrança pela Plataforma Ingressa: a taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. O polo decide se repassa um valor ao consultor; quando o aluno paga, esse valor cai na hora, direto na conta dele, e o polo fica com o restante. A Plataforma Ingressa cobra 7,82% por taxa de matrícula paga.",
-    points: ["Boleto e QR Code Pix no mesmo documento", "O polo decide se repassa um valor ao consultor, que recebe na hora, direto na conta Efí", "Pagamento confirmado sozinho, com aviso ao consultor", "Plataforma Ingressa: 7,82% por taxa de matrícula paga"],
+    text: "O consultor gera a cobrança pela Plataforma Ingressa: a taxa da proposta vira um boleto com Pix da Efí, pronto para enviar ao aluno. O polo decide se repassa um valor ao consultor; quando o aluno paga, esse valor cai na hora, direto na conta dele, e o polo fica com o restante.",
+    points: ["Boleto e QR Code Pix no mesmo documento", "O polo decide se repassa um valor ao consultor, que recebe na hora, direto na conta Efí", "Pagamento confirmado sozinho, com aviso ao consultor"],
   },
   {
     Scene: GradeScene,
@@ -176,7 +175,6 @@ const Differentials = () => {
     <div className="st-wrap">
       <div className="sl-dif-head sl-rv">
         <div>
-          <span className="sl-eb">Diferenciais</span>
           <h2 className="sl-h2">Proposta <span className="sl-strike" aria-hidden="true">na planilha<svg viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M2 14 C 50 4, 120 18, 198 6" /></svg></span> pronta no WhatsApp, e a matrícula paga na conta certa</h2>
           <p className="sl-sub">Feito para quem vende cursos: a proposta de bolsa com a previsão até o fim do curso, a taxa de matrícula cobrada e dividida sozinha e a grade enviada ao aluno, tudo dentro do atendimento.</p>
         </div>

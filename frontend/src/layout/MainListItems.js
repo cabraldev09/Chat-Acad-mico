@@ -42,6 +42,7 @@ import BotIcon from "lucide-react/dist/esm/icons/bot";
 import WorkflowIcon from "lucide-react/dist/esm/icons/workflow";
 import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
+import ImageIcon from "lucide-react/dist/esm/icons/image";
 
 import api from "../services/api";
 import openSocket from "../services/socket-io";
@@ -501,6 +502,10 @@ const MainListItems = (props) => {
           icon={<MegaphoneIcon className="ico" />}
           collapsed={collapsed}
         />
+      )}
+      {/* the posts of the social networks (the marketing of the management): the calendar of what goes out on Instagram */}
+      {isManager(user) && (
+        <ListItemLink to="/publicacoes" primary="Publicações" icon={<ImageIcon className="ico" />} collapsed={collapsed} />
       )}
       {/* two separate places: the management sees the whole team (Estatísticas); a consultant sees only their own (Meu desempenho);
           the tutor keeps the numbers of the tutoring */}

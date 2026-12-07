@@ -16,7 +16,7 @@ const ROUTES = process.env.ROUTES ? process.env.ROUTES.split(",") : [
   "/tickets", "/contacts", "/connections", "/quickAnswers", "/schedules", "/reports", "/ambientacao",
   "/estatisticas", "/meu-desempenho", "/estatisticas?aba=consultores", "/estatisticas?aba=treinamento", "/estatisticas/captacao", "/estatisticas/tutoria", "/estatisticas?aba=polos", "/meus-alunos",
   "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/retencao",
-  "/afiliados", "/cursos", "/campaigns", "/chatbot", "/ai-agents", "/users", "/polos", "/Queues", "/tags", "/grades",
+  "/afiliados", "/cursos", "/campaigns", "/publicacoes", "/chatbot", "/ai-agents", "/users", "/polos", "/Queues", "/tags", "/grades",
   "/analise-curricular", "/analise-academica", "/alunos",
   "/configuracoes?secao=prontidao", "/configuracoes?secao=cadastros", "/configuracoes?secao=geral", "/configuracoes?secao=horario", "/configuracoes?secao=atendimento", "/configuracoes?secao=calendario",
   "/configuracoes?secao=tutoria", "/configuracoes?secao=copiloto", "/configuracoes?secao=modelos", "/configuracoes?secao=limites",

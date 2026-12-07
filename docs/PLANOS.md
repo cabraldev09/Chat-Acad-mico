@@ -10,7 +10,7 @@ Sem nenhuma das variáveis abaixo, nada muda: a instalação funciona sem limite
 
 | Variável | O que limita | Exemplo |
 |---|---|---|
-| `PLANO` | Só o nome mostrado em "Plano e uso" | `Profissional` |
+| `PLANO` | Só o nome mostrado em "Plano e uso" | `Polo` |
 | `MAX_USUARIOS` | Contas da equipe (todos os perfis). Criar ou convidar acima disso é recusado. | `6` |
 | `MAX_POLOS` | Polos. Cadastrar ou importar acima disso é recusado. | `3` |
 | `MAX_OFICIAIS` | Números da API oficial da Meta. | `1` |
@@ -29,9 +29,9 @@ Valores de referência (dezembro de 2026). A taxa da Meta por conversa da API of
 
 | Plano | Mensal | Usuários | Usuário extra | Números | Respostas de IA por mês (aprox.) | Implantação |
 |---|---|---|---|---|---|---|
-| Essencial | R$ 497 | 3 | R$ 59 | 1 por QR | 1.500 | R$ 997 |
-| Profissional | R$ 997 | 6 | R$ 49 | 1 por QR + 1 oficial | 5.000 | R$ 1.997 |
-| Avançado | R$ 1.897 | 12 | R$ 39 | 2 por QR + 2 oficiais | 15.000 | R$ 3.497 |
+| Captação | R$ 497 | 3 | R$ 59 | 1 por QR | 1.500 | R$ 997 |
+| Polo | R$ 997 | 6 | R$ 49 | 1 por QR + 1 oficial | 5.000 | R$ 1.997 |
+| Rede | R$ 1.897 | 12 | R$ 39 | 2 por QR + 2 oficiais | 15.000 | R$ 3.497 |
 | Gestão Completa | R$ 3.900 a 5.900 + R$ 80 a 150 por matrícula paga | sob medida | incluído | sob medida | sob medida | R$ 3.997 |
 
 No Gestão Completa a equipe do revendedor também opera o comercial do cliente (atendimento, CRM e envio dos boletos).
@@ -39,8 +39,8 @@ No Gestão Completa a equipe do revendedor também opera o comercial do cliente 
 ### Valores do `.env` para cada plano
 
 ```
-# Essencial
-PLANO=Essencial
+# Captação
+PLANO=Captação
 MAX_USUARIOS=3
 MAX_POLOS=1
 MAX_OFICIAIS=0
@@ -48,8 +48,8 @@ WHATSAPP_MAX_QR=1
 IA_TETO_DIARIO_USD=2
 MODULOS=boletos
 
-# Profissional
-PLANO=Profissional
+# Polo
+PLANO=Polo
 MAX_USUARIOS=6
 MAX_POLOS=3
 MAX_OFICIAIS=1
@@ -57,8 +57,8 @@ WHATSAPP_MAX_QR=1
 IA_TETO_DIARIO_USD=6
 MODULOS=campanhas,boletos,analises
 
-# Avançado
-PLANO=Avançado
+# Rede
+PLANO=Rede
 MAX_USUARIOS=12
 MAX_POLOS=10
 MAX_OFICIAIS=2
@@ -71,7 +71,7 @@ PLANO=Gestão Completa
 IA_TETO_DIARIO_USD=30
 ```
 
-`MAX_OFICIAIS=0` é o mesmo que "sem limite". No Essencial, para não permitir número oficial, deixe sem número oficial
+`MAX_OFICIAIS=0` é o mesmo que "sem limite". No Captação, para não permitir número oficial, deixe sem número oficial
 contratado e acompanhe em "Plano e uso"; o bloqueio vale a partir de 1.
 
 O teto de IA em dólares por dia é uma conta aproximada das respostas do mês (cerca de US$ 0,04 por resposta com o modelo
@@ -183,8 +183,8 @@ Hoje só existe o plano `completo`. Os níveis da revenda o dono define depois. 
 ```ts
 export const PLANS: Record<string, InstallPlanDef> = {
   completo: { label: "Completo", modules: "all", limits: {} },
-  essencial: { label: "Essencial", modules: [], limits: { usuarios: 5, conexoes: 1 } },              // exemplo
-  profissional: { label: "Profissional", modules: ["boletos"], limits: { usuarios: 20, conexoes: null } } // exemplo: conexões sem limite
+  captacao: { label: "Captação", modules: [], limits: { usuarios: 5, conexoes: 1 } },              // exemplo
+  polo: { label: "Polo", modules: ["boletos"], limits: { usuarios: 20, conexoes: null } } // exemplo: conexões sem limite
 };
 ```
 

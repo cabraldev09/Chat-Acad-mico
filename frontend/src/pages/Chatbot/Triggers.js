@@ -124,6 +124,8 @@ const CommentRuns = ({ trigger, onClose }) => {
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 // required parts of a trigger: no "(opcional)" in the label
 const REQUIRED_KINDS = ["choice", "date", "time", "weekdays"];
+// the triggers that answer comments by themselves (Instagram and the Facebook Page): they have the list of what they did
+const COMMENT_EVENTS = ["instagram.comment", "facebook.comment"];
 
 // "Toda semana (Seg, Qua) às 09:00" / "Em 07/12/2026 às 09:00"
 const scheduleText = (c) => {
@@ -198,6 +200,7 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
             const conn = f.config.whatsappId || (lists.instagram.length === 1 ? lists.instagram[0].id : "");
             return <PostPicker key={flt.key} connectionId={conn} value={f.config[flt.key] || ""} onChange={set} label={label} help={flt.help} />;
           }
+          if (flt.kind === "pagepost") return <TextField key={flt.key} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value.replace(/[^0-9_]/g, ""))} InputLabelProps={{ shrink: true }} helperText={flt.help} />;
           if (flt.kind === "text") return <TextField key={flt.key} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
           if (flt.kind === "date" || flt.kind === "time") return <TextField key={flt.key} type={flt.kind} fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }} />;
           if (flt.kind === "choice") {
@@ -219,8 +222,8 @@ const TriggerDialog = ({ open, onClose, trigger, events, flows, lists, onSaved }
               </div>
             );
           }
-          // A2: "Conexão caiu" chooses any connection; "Conversa mudou de fila" a queue
-          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: event && event.key === "connection.down" ? lists.connections || [] : lists.instagram, queue: lists.queues || [] }[flt.kind] || [];
+          // A2: "Conexão caiu" chooses any connection; "Conversa mudou de fila" a queue; the Page triggers a Page
+          const options = { stage: lists.stages, tag: lists.tags, user: lists.users, course: lists.courses, polo: lists.polos, connection: event && event.key === "connection.down" ? lists.connections || [] : lists.instagram, page: lists.pages, queue: lists.queues || [] }[flt.kind] || [];
           return (
             <TextField key={flt.key} select fullWidth size="small" variant="outlined" margin="dense" label={label} value={f.config[flt.key] || ""} onChange={(e) => set(e.target.value)} InputLabelProps={{ shrink: true }}>
               <MenuItem value="">Qualquer</MenuItem>
@@ -248,7 +251,7 @@ const Triggers = ({ flows }) => {
   const classes = useStyles();
   const [rows, setRows] = useState(null);
   const [events, setEvents] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], connections: [], queues: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], users: [], courses: [], polos: [], instagram: [], pages: [], connections: [], queues: [] });
   // A2 (ui_v2_automacoes): the new events show only with the key; off, the list of always
   const uiV2 = useUiV2("automacoes");
   const [runsOf, setRunsOf] = useState(null);
@@ -263,7 +266,10 @@ const Triggers = ({ flows }) => {
     api.get("/tags").then(({ data }) => setLists((l) => ({ ...l, tags: Array.isArray(data) ? data : data.tags || [] }))).catch(() => undefined);
     fetchAllUsersPage().then(({ data }) => setLists((l) => ({ ...l, users: data.users || [] }))).catch(() => undefined);
     api.get("/courses").then(({ data }) => setLists((l) => ({ ...l, courses: (Array.isArray(data) ? data : []).filter((c) => c.active !== false) }))).catch(() => undefined);
-    api.get("/whatsapp").then(({ data }) => setLists((l) => ({ ...l, instagram: (Array.isArray(data) ? data : []).filter((w) => w.channel === "instagram"), connections: Array.isArray(data) ? data : [] }))).catch(() => undefined);
+    api.get("/whatsapp").then(({ data }) => {
+      const all = Array.isArray(data) ? data : [];
+      setLists((l) => ({ ...l, instagram: all.filter((w) => w.channel === "instagram"), pages: all.filter((w) => w.channel === "messenger"), connections: all }));
+    }).catch(() => undefined);
     api.get("/queue").then(({ data }) => setLists((l) => ({ ...l, queues: Array.isArray(data) ? data : [] }))).catch(() => undefined);
     api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: (Array.isArray(data) ? data : (data && data.polos) || []).filter((p) => p.active !== false) }))).catch(() => undefined);
   }, [load]);
@@ -284,10 +290,10 @@ const Triggers = ({ flows }) => {
             <span><Switch size="small" color="primary" checked={t.active} onChange={() => toggle(t)} inputProps={{ "aria-label": "Ativar ou pausar" }} /></span>
             <span style={{ fontWeight: 600 }}>{t.name}</span>
             <span>{t.eventLabel}{t.event === "datetime" && scheduleText(t.config) && <span className={classes.hint} style={{ display: "block" }}>{scheduleText(t.config)}</span>}</span>
-            <span>{t.flowName ? <>{t.flowName}{!t.flowPublished && <Typography component="span" className={classes.hint}> · rascunho</Typography>}</> : <span className={classes.hint}>{t.event === "instagram.comment" ? "só responde o comentário" : "sem fluxo"}</span>}</span>
+            <span>{t.flowName ? <>{t.flowName}{!t.flowPublished && <Typography component="span" className={classes.hint}> · rascunho</Typography>}</> : <span className={classes.hint}>{COMMENT_EVENTS.includes(t.event) ? "só responde o comentário" : "sem fluxo"}</span>}</span>
             <span className={classes.hint} title={t.lastRunAt ? `Última vez: ${new Date(t.lastRunAt).toLocaleString("pt-BR")}` : "Ainda não rodou"}>{t.runCount}</span>
             <span style={{ display: "flex" }}>
-              {t.event === "instagram.comment" && <Tooltip title="Execuções"><IconButton size="small" onClick={() => setRunsOf(t)} aria-label="Execuções"><ListChecks size={16} /></IconButton></Tooltip>}
+              {COMMENT_EVENTS.includes(t.event) && <Tooltip title="Execuções"><IconButton size="small" onClick={() => setRunsOf(t)} aria-label="Execuções"><ListChecks size={16} /></IconButton></Tooltip>}
               <Tooltip title="Editar"><IconButton size="small" onClick={() => setEdit(t)} aria-label="Editar"><Pencil size={16} /></IconButton></Tooltip>
               <Tooltip title="Excluir"><IconButton size="small" onClick={() => setDel(t)} aria-label="Excluir"><Trash2 size={16} /></IconButton></Tooltip>
             </span>

@@ -9,23 +9,34 @@ export const SITE_META = {
   imageAlt: "Plataforma Ingressa: atendimento, proposta de bolsa e matrícula pelo WhatsApp",
 };
 
+// the pages of each subject (/site/captacao...) and of the plans: their own title and description in the link preview (vite.config.js
+// writes one site-<slug>.html for each, vercel.json serves it)
+export const TOPIC_META = {
+  captacao: { title: "Captação e comercial | Plataforma Ingressa", description: "A assistente virtual atende a qualquer hora, o consultor recebe o lead com o resumo da conversa e envia a grade e a proposta de bolsa sem sair do atendimento." },
+  whatsapp: { title: "Números de WhatsApp | Plataforma Ingressa", description: "O número oficial da Meta e o WhatsApp por QR Code na mesma caixa de entrada, com a conversa seguindo de um número para o outro com o histórico." },
+  cobranca: { title: "Cobrança | Plataforma Ingressa", description: "A taxa de matrícula com Pix gerada pelo consultor dentro da conversa, o repasse decidido pelo polo e os boletos dos alunos enviados por WhatsApp." },
+  alunos: { title: "Alunos e tutoria | Plataforma Ingressa", description: "Ambientação em etapas, aviso ao tutor de quem está se afastando, rematrícula e lembretes de atividade e prova pelo número da tutoria." },
+  gestao: { title: "Gestão do polo | Plataforma Ingressa", description: "Meta e ritmo de cada polo, fila e desempenho de cada consultor e a leitura das conversas pela IA, num painel só." },
+  planos: { title: "Planos e valores | Plataforma Ingressa", description: "Os planos da Plataforma Ingressa para polos de EAD e semipresencial: usuários, polos, números de WhatsApp e IA de cada um, lado a lado." },
+};
+
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// index.html with the title and the tags of /site; `base` is the address of the site (https://...), or "" when the build does not know it
-export const siteHtml = (html, base, meta = SITE_META) => {
+// index.html with the title and the tags of /site (or of `path`, a page of the site); `base` is the address of the site (https://...), or "" when the build does not know it
+export const siteHtml = (html, base, meta = SITE_META, path = "/site") => {
   const root = String(base || "").replace(/\/+$/, "");
   const image = `${root}${meta.image || SITE_META.image}`;
   const title = esc(meta.title);
   const description = esc(meta.description);
   const tags = [
     `<meta name="description" content="${description}" />`,
-    root ? `<link rel="canonical" href="${root}/site" />` : "",
+    root ? `<link rel="canonical" href="${root}${path}" />` : "",
     `<meta property="og:type" content="website" />`,
     `<meta property="og:locale" content="pt_BR" />`,
     `<meta property="og:site_name" content="Plataforma Ingressa" />`,
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
-    root ? `<meta property="og:url" content="${root}/site" />` : "",
+    root ? `<meta property="og:url" content="${root}${path}" />` : "",
     `<meta property="og:image" content="${esc(image)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
