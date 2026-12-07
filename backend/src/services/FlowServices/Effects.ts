@@ -1,3 +1,4 @@
+import { linksFallbackText } from "../../helpers/LinkButtons";
 import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
@@ -294,7 +295,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       for (const block of splitIntoBlocks(text, max)) await this.say(block);
     },
 
-    async say(text, choices) {
+    async say(text, choices, links) {
       // a person took the conversation while the flow was thinking: nothing from the robot goes out after that
       if (await humanHasTicket(ticket.id)) return;
       // what the AI wrote is polished (price as scholarship, no robotic confirmations) and a repeated "a consultant will continue" is dropped
@@ -305,7 +306,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       // the AI types like a person (the first answer of the conversation goes at once); menus of a plain chatbot flow are not delayed
       if (flowCtx.agentId) await paceBeforeSend(ticket, text);
       if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return;
-      const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined });
+      const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined, links: links && links.length ? links : undefined });
       try {
         await send();
       } catch (first) {
@@ -642,7 +643,7 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
       actions.push(`Define o polo: ${chosen ? chosen.name : poloId}`);
       return chosen ? chosen.name : "";
     },
-    async say(text) { messages.push(text); },
+    async say(text, _choices, links) { messages.push(links && links.length ? linksFallbackText(text, links) : text); },
     async sayBlocks(text, max) { splitIntoBlocks(text, max).forEach(b => messages.push(b)); },
     async readField(field) {
       if (field === "hours") return sample.hours || "open";

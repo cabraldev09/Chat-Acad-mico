@@ -2556,7 +2556,8 @@ CREATE TABLE public."InstagramCommentActions" (
     "flowId" integer,
     "flowStartedAt" timestamp with time zone,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "followAskedAt" timestamp with time zone
 );
 
 
@@ -2578,6 +2579,49 @@ CREATE SEQUENCE public."InstagramCommentActions_id_seq"
 --
 
 ALTER SEQUENCE public."InstagramCommentActions_id_seq" OWNED BY public."InstagramCommentActions".id;
+
+
+--
+-- Name: InstagramComments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."InstagramComments" (
+    id integer NOT NULL,
+    "whatsappId" integer NOT NULL,
+    "commentId" character varying(64) NOT NULL,
+    "mediaId" character varying(64),
+    "fromId" character varying(64) NOT NULL,
+    username character varying(64),
+    text text,
+    "hideStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
+    "hiddenReason" character varying(20),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL,
+    "publicReply" text,
+    "publicReplyAt" timestamp with time zone,
+    "privateReplyAt" timestamp with time zone,
+    "repliedBy" integer
+);
+
+
+--
+-- Name: InstagramComments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."InstagramComments_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: InstagramComments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."InstagramComments_id_seq" OWNED BY public."InstagramComments".id;
 
 
 --
@@ -3808,6 +3852,123 @@ ALTER SEQUENCE public."PoloMembers_id_seq" OWNED BY public."PoloMembers".id;
 
 
 --
+-- Name: PoloPageLinks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPageLinks" (
+    id integer NOT NULL,
+    "pageId" integer NOT NULL,
+    kind character varying(12) DEFAULT 'custom'::character varying NOT NULL,
+    label character varying(80) NOT NULL,
+    url character varying(500),
+    "position" integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    clicks integer DEFAULT 0 NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPageLinks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPageLinks_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPageLinks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPageLinks_id_seq" OWNED BY public."PoloPageLinks".id;
+
+
+--
+-- Name: PoloPageSubmissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPageSubmissions" (
+    id integer NOT NULL,
+    "pageId" integer NOT NULL,
+    "leadId" integer,
+    "phoneHash" character varying(64) NOT NULL,
+    created boolean DEFAULT true NOT NULL,
+    welcome character varying(12) DEFAULT 'off'::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPageSubmissions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPageSubmissions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPageSubmissions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPageSubmissions_id_seq" OWNED BY public."PoloPageSubmissions".id;
+
+
+--
+-- Name: PoloPages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."PoloPages" (
+    id integer NOT NULL,
+    "poloId" integer NOT NULL,
+    "institutionId" integer,
+    slug character varying(60) NOT NULL,
+    title character varying(120) NOT NULL,
+    intro text,
+    "courseId" integer,
+    color character varying(9),
+    "captureEnabled" boolean DEFAULT true NOT NULL,
+    "linksEnabled" boolean DEFAULT true NOT NULL,
+    "welcomeEnabled" boolean DEFAULT false NOT NULL,
+    "welcomeTemplate" character varying(512),
+    "welcomeLanguage" character varying(12) DEFAULT 'pt_BR'::character varying NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: PoloPages_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."PoloPages_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: PoloPages_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."PoloPages_id_seq" OWNED BY public."PoloPages".id;
+
+
+--
 -- Name: Polos; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4435,59 +4596,6 @@ CREATE SEQUENCE public."SiteStats_id_seq"
 --
 
 ALTER SEQUENCE public."SiteStats_id_seq" OWNED BY public."SiteStats".id;
-
-
---
--- Name: SocialPosts; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public."SocialPosts" (
-    id integer NOT NULL,
-    network character varying(20) DEFAULT 'instagram'::character varying NOT NULL,
-    "whatsappId" integer,
-    kind character varying(20) DEFAULT 'image'::character varying NOT NULL,
-    caption text,
-    "firstComment" text,
-    media text DEFAULT '[]'::text NOT NULL,
-    options text DEFAULT '{}'::text NOT NULL,
-    status character varying(12) DEFAULT 'draft'::character varying NOT NULL,
-    "scheduledAt" timestamp with time zone,
-    "publishedAt" timestamp with time zone,
-    "externalId" character varying(64),
-    permalink character varying(300),
-    error character varying(500),
-    "firstCommentStatus" character varying(12) DEFAULT 'none'::character varying NOT NULL,
-    attempts integer DEFAULT 0 NOT NULL,
-    "nextAttemptAt" timestamp with time zone,
-    "claimedAt" timestamp with time zone,
-    progress text DEFAULT '{}'::text NOT NULL,
-    "poloId" integer,
-    "createdBy" integer,
-    "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL,
-    automation text,
-    "triggerId" integer
-);
-
-
---
--- Name: SocialPosts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-CREATE SEQUENCE public."SocialPosts_id_seq"
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: SocialPosts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public."SocialPosts_id_seq" OWNED BY public."SocialPosts".id;
 
 
 --
@@ -5702,6 +5810,13 @@ ALTER TABLE ONLY public."InstagramCommentActions" ALTER COLUMN id SET DEFAULT ne
 
 
 --
+-- Name: InstagramComments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments" ALTER COLUMN id SET DEFAULT nextval('public."InstagramComments_id_seq"'::regclass);
+
+
+--
 -- Name: Institutions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5891,6 +6006,27 @@ ALTER TABLE ONLY public."PoloMembers" ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
+-- Name: PoloPageLinks id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks" ALTER COLUMN id SET DEFAULT nextval('public."PoloPageLinks_id_seq"'::regclass);
+
+
+--
+-- Name: PoloPageSubmissions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions" ALTER COLUMN id SET DEFAULT nextval('public."PoloPageSubmissions_id_seq"'::regclass);
+
+
+--
+-- Name: PoloPages id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages" ALTER COLUMN id SET DEFAULT nextval('public."PoloPages_id_seq"'::regclass);
+
+
+--
 -- Name: Polos id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5986,13 +6122,6 @@ ALTER TABLE ONLY public."SendReleases" ALTER COLUMN id SET DEFAULT nextval('publ
 --
 
 ALTER TABLE ONLY public."SiteStats" ALTER COLUMN id SET DEFAULT nextval('public."SiteStats_id_seq"'::regclass);
-
-
---
--- Name: SocialPosts id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts" ALTER COLUMN id SET DEFAULT nextval('public."SocialPosts_id_seq"'::regclass);
 
 
 --
@@ -6691,6 +6820,22 @@ ALTER TABLE ONLY public."InstagramCommentActions"
 
 
 --
+-- Name: InstagramComments InstagramComments_commentId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_commentId_key" UNIQUE ("commentId");
+
+
+--
+-- Name: InstagramComments InstagramComments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: InstitutionSettings InstitutionSettings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6979,6 +7124,38 @@ ALTER TABLE ONLY public."PoloMembers"
 
 
 --
+-- Name: PoloPageLinks PoloPageLinks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks"
+    ADD CONSTRAINT "PoloPageLinks_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPages PoloPages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: PoloPages PoloPages_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_slug_key" UNIQUE (slug);
+
+
+--
 -- Name: Polos Polos_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7160,14 +7337,6 @@ ALTER TABLE ONLY public."Settings"
 
 ALTER TABLE ONLY public."SiteStats"
     ADD CONSTRAINT "SiteStats_pkey" PRIMARY KEY (id);
-
-
---
--- Name: SocialPosts SocialPosts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts"
-    ADD CONSTRAINT "SocialPosts_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7983,6 +8152,13 @@ CREATE INDEX instagram_comment_actions_whatsapp_id_from_id_created_at ON public.
 
 
 --
+-- Name: instagram_comments_whatsapp_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX instagram_comments_whatsapp_id_created_at ON public."InstagramComments" USING btree ("whatsappId", "createdAt");
+
+
+--
 -- Name: institutions_one_default; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8568,6 +8744,34 @@ CREATE UNIQUE INDEX polo_members_polo_id_user_id_role ON public."PoloMembers" US
 
 
 --
+-- Name: polo_page_links_page_id_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_links_page_id_position ON public."PoloPageLinks" USING btree ("pageId", "position");
+
+
+--
+-- Name: polo_page_submissions_page_id_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_submissions_page_id_created_at ON public."PoloPageSubmissions" USING btree ("pageId", "createdAt");
+
+
+--
+-- Name: polo_page_submissions_phone_hash_created_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_page_submissions_phone_hash_created_at ON public."PoloPageSubmissions" USING btree ("phoneHash", "createdAt");
+
+
+--
+-- Name: polo_pages_polo_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX polo_pages_polo_id ON public."PoloPages" USING btree ("poloId");
+
+
+--
 -- Name: polos_siaa_code; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -8677,20 +8881,6 @@ CREATE INDEX send_releases_user_month ON public."SendReleases" USING btree ("use
 --
 
 CREATE UNIQUE INDEX site_stats_day_event_source ON public."SiteStats" USING btree (day, event, source);
-
-
---
--- Name: social_posts_scheduled_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX social_posts_scheduled_at ON public."SocialPosts" USING btree ("scheduledAt");
-
-
---
--- Name: social_posts_status_next_attempt_at; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX social_posts_status_next_attempt_at ON public."SocialPosts" USING btree (status, "nextAttemptAt");
 
 
 --
@@ -9579,6 +9769,22 @@ ALTER TABLE ONLY public."InstagramCommentActions"
 
 
 --
+-- Name: InstagramComments InstagramComments_repliedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_repliedBy_fkey" FOREIGN KEY ("repliedBy") REFERENCES public."Users"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: InstagramComments InstagramComments_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."InstagramComments"
+    ADD CONSTRAINT "InstagramComments_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: InstitutionSettings InstitutionSettings_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9971,6 +10177,54 @@ ALTER TABLE ONLY public."PoloMembers"
 
 
 --
+-- Name: PoloPageLinks PoloPageLinks_pageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageLinks"
+    ADD CONSTRAINT "PoloPageLinks_pageId_fkey" FOREIGN KEY ("pageId") REFERENCES public."PoloPages"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPageSubmissions PoloPageSubmissions_pageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPageSubmissions"
+    ADD CONSTRAINT "PoloPageSubmissions_pageId_fkey" FOREIGN KEY ("pageId") REFERENCES public."PoloPages"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: PoloPages PoloPages_courseId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_courseId_fkey" FOREIGN KEY ("courseId") REFERENCES public."Courses"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPages PoloPages_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_institutionId_fkey" FOREIGN KEY ("institutionId") REFERENCES public."Institutions"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: PoloPages PoloPages_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."PoloPages"
+    ADD CONSTRAINT "PoloPages_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: Polos Polos_enrollPoloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10144,38 +10398,6 @@ ALTER TABLE ONLY public."SendReleases"
 
 ALTER TABLE ONLY public."SendReleases"
     ADD CONSTRAINT "SendReleases_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
--- Name: SocialPosts SocialPosts_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts"
-    ADD CONSTRAINT "SocialPosts_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON DELETE SET NULL;
-
-
---
--- Name: SocialPosts SocialPosts_poloId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts"
-    ADD CONSTRAINT "SocialPosts_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE SET NULL;
-
-
---
--- Name: SocialPosts SocialPosts_triggerId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts"
-    ADD CONSTRAINT "SocialPosts_triggerId_fkey" FOREIGN KEY ("triggerId") REFERENCES public."AutomationTriggers"(id) ON DELETE SET NULL;
-
-
---
--- Name: SocialPosts SocialPosts_whatsappId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public."SocialPosts"
-    ADD CONSTRAINT "SocialPosts_whatsappId_fkey" FOREIGN KEY ("whatsappId") REFERENCES public."Whatsapps"(id) ON DELETE SET NULL;
 
 
 --
@@ -10919,8 +11141,10 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270225000001-ai-follow-up-cadence.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270226000001-instagram-comment-actions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270227000001-chat-flow-runs-by-flow.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270228000001-task-notes-and-routine.js') ON CONFLICT DO NOTHING;
-INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000001-social-posts.js') ON CONFLICT DO NOTHING;
-INSERT INTO "SequelizeMeta" (name) VALUES ('20270306000002-social-post-automation.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270302000001-polo-pages.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000001-instagram-comments.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000002-instagram-comment-follow.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270304000003-instagram-comment-replies.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Avatar } from "@material-ui/core";
 import {
-  Globe, Search, UserPlus, Flag, MapPin, Phone, Upload, Target, FileText,
+  Globe, Search, UserPlus, Flag, MapPin, Phone, Upload, Target, FileText, FileInput,
 } from "lucide-react";
 import { formatDistanceToNowStrict, parseISO, isPast } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -82,6 +82,7 @@ const SOURCE_ICONS = {
   Telegram: TelegramBrand,
   "Site / formulário": Globe,
   "Análise de aproveitamento": FileText,
+  "Página de captura": FileInput,
   Google: Search,
   "Indicação": UserPlus,
   "Evento / feira": Flag,

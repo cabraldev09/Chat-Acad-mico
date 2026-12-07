@@ -8,13 +8,17 @@ import { logger } from "../../utils/logger";
 import { afterAttempt, isPaused, BREAKER_FAILURES } from "./Breaker";
 
 export const WEBHOOK_EVENTS = ["message.received", "message.sent", "ticket.created", "ticket.updated", "ticket.closed", "contact.created", "lead.created", "lead.updated", "lead.stage_changed", "lead.won", "lead.lost", "lead.enrolled", "lead.merged", "task.created", "task.done", "note.created", "onboarding.done", "proposal.sent", "proposal.viewed", "payment.paid", "ai.handoff", "ai.unknown_question"];
+// events with free text of a person: only a webhook that marks them one by one receives them, never "*" (all events) (X-1)
+export const EXPLICIT_ONLY = ["note.created"];
+export const listensTo = (events: unknown, event: string): boolean =>
+  Array.isArray(events) && (events.includes(event) || (events.includes("*") && !EXPLICIT_ONLY.includes(event)));
 let busy = false;
 
 // Enqueue in the caller's transaction. Delivery failures never roll back business data.
 const dispatchWebhook = async (event: string, data: unknown): Promise<void> => {
   const hooks = await Webhook.findAll({ where: { active: true } });
   const targets = hooks.filter(h => {
-    try { const events = JSON.parse(h.events); return events.includes(event) || events.includes("*"); } catch (_) { return false; }
+    try { return listensTo(JSON.parse(h.events), event); } catch (_) { return false; }
   });
   if (!targets.length) return;
   const payload = JSON.stringify({ event, timestamp: new Date().toISOString(), data });

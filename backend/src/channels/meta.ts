@@ -22,6 +22,7 @@ import {
   mediaKindOf
 } from "./types";
 import { IG_GRAPH } from "../helpers/MetaApp";
+import { messagingFields } from "../helpers/HumanAgentTag";
 import { noteWebhook } from "./WebhookLog";
 import { cloudConnectionFor } from "./CloudRouting";
 import { aliasMessage, failureOf, messageIdOf, rememberRecipient, sendToRecipient } from "./CloudRecipient";
@@ -134,7 +135,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
       {
         recipient: { id: externalIdOf(contact, prefix) },
         message: { text: body },
-        messaging_type: "RESPONSE"
+        ...messagingFields()
       },
       { params: { access_token: accessToken } }
     );
@@ -152,11 +153,28 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
           text: question.slice(0, 1900),
           quick_replies: options.slice(0, 13).map((o, i) => ({ content_type: "text", title: o.label.slice(0, 20), payload: String(i + 1) }))
         },
-        messaging_type: "RESPONSE"
+        ...messagingFields()
       },
       { params: { access_token: accessToken } }
     );
     return { id: data.message_id };
+  },
+
+  // Messenger and Instagram: a card with up to 3 buttons that open a page (the generic template); a long text goes first on its own
+  async sendLinks(whatsapp, contact: Contact, text, buttons) {
+    const { accessToken } = getConfig(whatsapp);
+    const { linkMessages } = await import("../helpers/LinkButtons");
+    let last = "";
+    for (const message of linkMessages(text, buttons)) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data } = await axios.post(
+        `${baseOf(type, whatsapp)}/me/messages`,
+        { recipient: { id: externalIdOf(contact, prefix) }, message, ...messagingFields() },
+        { params: { access_token: accessToken } }
+      );
+      last = data.message_id;
+    }
+    return { id: last };
   },
 
   async sendMedia(whatsapp, contact: Contact, media: OutboundMedia, caption) {
@@ -171,7 +189,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
         attachment: { type: attachmentType, payload: { is_reusable: true } }
       })
     );
-    form.append("messaging_type", "RESPONSE");
+    Object.entries(messagingFields()).forEach(([k, v]) => form.append(k, v));
     form.append("filedata", fs.createReadStream(media.path), {
       filename: media.filename,
       contentType: media.mimetype
@@ -187,7 +205,7 @@ const socialAdapter = (type: "messenger" | "instagram", prefix: string): Channel
         {
           recipient: { id: externalIdOf(contact, prefix) },
           message: { text: caption },
-          messaging_type: "RESPONSE"
+          ...messagingFields()
         },
         { params: { access_token: accessToken } }
       );
@@ -211,7 +229,8 @@ const withWindowError = (adapter: ChannelAdapter): ChannelAdapter => {
     ...adapter,
     sendText: wrap(adapter.sendText),
     sendMedia: wrap(adapter.sendMedia),
-    ...(adapter.sendChoices ? { sendChoices: wrap(adapter.sendChoices) } : {})
+    ...(adapter.sendChoices ? { sendChoices: wrap(adapter.sendChoices) } : {}),
+    ...(adapter.sendLinks ? { sendLinks: wrap(adapter.sendLinks) } : {})
   };
 };
 
@@ -367,7 +386,10 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
       await applyReaction(r.mid, r.action === "unreact" ? "" : r.emoji || "", false, `${prefix}${event.sender.id}`);
       continue;
     }
-    const msg = event.message;
+    // a tap on a postback button (the "Já sigo" of a comment trigger) comes as a message with its title, like a quick reply
+    const msg = event.message || (event.postback && !event.postback.is_echo
+      ? { mid: String(event.postback.mid || `pb_${event.sender?.id}_${event.timestamp || Date.now()}`), text: String(event.postback.title || event.postback.payload || "").slice(0, 200) }
+      : null);
     if (!msg || msg.is_echo) continue;
     const senderId: string = event.sender.id;
 

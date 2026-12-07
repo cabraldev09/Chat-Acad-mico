@@ -8,6 +8,8 @@ const SOURCE_WEIGHT: Record<string, number> = {
   "Site / formulário": 6,
   // sent the transcript by itself: a strong sign of interest
   "Análise de aproveitamento": 10,
+  // filled the capture page of a polo by itself
+  "Página de captura": 8,
   Google: 6,
   WhatsApp: 6,
   "Anúncio no WhatsApp": 6,

@@ -23,6 +23,7 @@ import * as TiktokLogin from "./controllers/TiktokController";
 import leadFormRoutes, { referralRouter } from "./routes/leadFormRoutes";
 import courseLandingRoutes from "./routes/courseLandingRoutes";
 import aproveitamentoRoutes from "./routes/aproveitamentoRoutes";
+import poloPagePublicRoutes from "./routes/poloPagePublicRoutes";
 import affiliatePortalRoutes from "./routes/affiliatePortalRoutes";
 import proposalPublicRoutes from "./routes/proposalPublicRoutes";
 import efiWebhookRoutes from "./routes/efiWebhookRoutes";
@@ -114,6 +115,8 @@ app.use("/r", cors({ origin: true }), publicLimiter, referralRouter);
 app.use("/public/courses", cors({ origin: true }), publicLimiter, courseLandingRoutes);
 // the page "Descubra quantas matérias você aproveita" (off by default: 404 until the administrator turns it on)
 app.use("/public/aproveitamento", cors({ origin: true }), publicLimiter, aproveitamentoRoutes);
+// the capture page and the links page of a polo (the pages are in the site: /p/<endereço> and /l/<endereço>)
+app.use("/public/polo-pages", cors({ origin: true }), publicLimiter, poloPagePublicRoutes);
 app.use("/affiliate-portal", cors({ origin: true }), publicLimiter, affiliatePortalRoutes);
 app.use("/p", publicLimiter, proposalPublicRoutes);
 // the enrollment form of the lead's personal link (the page is in the site; only its origins call it)

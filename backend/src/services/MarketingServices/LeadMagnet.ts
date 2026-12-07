@@ -95,25 +95,8 @@ const taskOwnerOf = async (lead: Lead): Promise<number | null> => {
 const sendConfirmation = async (lead: Lead, cfg: MagnetConfig): Promise<"sent" | "skipped" | "failed"> => {
   if (!cfg.template) return "skipped";
   const whatsapp = await Whatsapp.findOne({ where: { channel: "whatsapp_cloud", status: "CONNECTED", ownerId: null } as any, order: [["isDefault", "DESC"], ["id", "ASC"]] });
-  if (!whatsapp) return "skipped";
-  try {
-    const { approvedTemplates } = await import("../CampaignServices/Templates");
-    const template = (await approvedTemplates(whatsapp.id)).find(t => t.name === cfg.template && t.language === cfg.templateLanguage);
-    // a template that is not approved, or asks for more than the first name, is not used
-    if (!template || template.params > 1) return "skipped";
-    const { resolveLeadTarget } = await import("../CrmServices/LeadCore");
-    const { assertCanSend } = await import("../CrmServices/RetentionLog");
-    const { default: SendToContact } = await import("../ChannelServices/SendToContact");
-    const { contact } = await resolveLeadTarget(lead, lead.ownerId || 0, whatsapp.id);
-    await assertCanSend(contact, whatsapp, { allowTemplate: true });
-    const first = (lead.name || "").trim().split(/\s+/)[0] || "";
-    const params = template.params === 1 ? [first] : [];
-    await SendToContact({ contact, whatsapp, body: template.body.replace(/\{\{1\}\}/g, first), template: { name: template.name, language: template.language, params } });
-    return "sent";
-  } catch (err) {
-    logger.warn(`Aproveitamento: confirmation of lead ${lead.id} not sent: ${(err as Error).message}`);
-    return "failed";
-  }
+  const { sendApprovedTemplate } = await import("./WelcomeTemplate");
+  return sendApprovedTemplate(lead, whatsapp, cfg.template, cfg.templateLanguage, "Aproveitamento");
 };
 
 export interface MagnetInput {

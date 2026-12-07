@@ -51,6 +51,7 @@ import { i18n } from "../../translate/i18n";
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import toastError from "../../errors/toastError";
 import InstagramHealth from "../../components/InstagramHealth";
+import InstagramModeration from "../../components/InstagramModeration";
 import { canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../utils/access";
 
 const useStyles = makeStyles(theme => ({
@@ -159,6 +160,7 @@ const Connections = () => {
 	};
 	const [igDialog, setIgDialog] = useState({ open: false, whatsApp: null });
 	const [igHealth, setIgHealth] = useState(null);
+	const [igModeration, setIgModeration] = useState(null);
 	// back from the Instagram login: the result comes in the address
 	useEffect(() => {
 		const q = new URLSearchParams(window.location.search);
@@ -383,6 +385,11 @@ const Connections = () => {
 						Saúde
 					</Button>
 				)}
+				{whatsApp.channel === "instagram" && isAdmin && (
+					<Button size="small" variant="outlined" color="primary" onClick={() => setIgModeration(whatsApp)} style={{ marginRight: 6 }}>
+						Moderação
+					</Button>
+				)}
 				{whatsApp.status === "DISCONNECTED" && igLogin(whatsApp) && (
 					<Button size="small" variant="contained" color="primary" onClick={() => setIgDialog({ open: true, whatsApp })}>
 						Entrar de novo
@@ -583,6 +590,7 @@ const Connections = () => {
 				onClose={() => setFbDialog({ open: false, whatsApp: null })}
 			/>
 			<InstagramHealth whatsApp={igHealth} onClose={() => setIgHealth(null)} />
+			<InstagramModeration whatsApp={igModeration} onClose={() => setIgModeration(null)} />
 			<WhatsAppModal
 				open={whatsAppModalOpen}
 				onClose={handleCloseWhatsAppModal}

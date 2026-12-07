@@ -14,7 +14,11 @@ import { isPg } from "../../helpers/sqlDialect";
 import { addActivity } from "../CrmServices/LeadCore";
 import { norm } from "./Kb";
 import { policyOf } from "./Policy";
-import { toolEnabled, toolTagsOf } from "./AgentOptions";
+import { observesOnly, toolEnabled, toolTagsOf } from "./AgentOptions";
+import LeadTask from "../../models/LeadTask";
+import { getBusinessConfig } from "../../helpers/BusinessTime";
+import { getAppTz } from "../../helpers/AppTime";
+import { BOOKING_KINDS, hoursText, planBooking } from "./Booking";
 import LeadTag from "../../models/LeadTag";
 import Tag from "../../models/Tag";
 import { fire } from "../../helpers/Fire";
@@ -125,9 +129,9 @@ export const stageToolDefs = (stage: StageData) => {
   return tools;
 };
 
-// the flows the agent may start, as tools: "fluxo_<name>"
+// the flows the agent may start, as tools: "fluxo_<name>" (an agent that only follows the conversation starts none)
 const functionTools = (agent: AiAgent) =>
-  (Array.isArray(agent.functions) ? agent.functions : []).map((f: any) => ({
+  (Array.isArray(agent.functions) && !observesOnly(agent.persona) ? agent.functions : []).map((f: any) => ({
     name: `fluxo_${f.name}`,
     description: `${f.description} Ao chamar, um fluxo de atendimento assume a conversa e envia as mensagens por conta própria: depois disso não escreva mais nada.`,
     input_schema: { type: "object", properties: {} }
@@ -169,6 +173,40 @@ export const toolDefs = (agent: AiAgent) => [
     description: "Coloca uma etiqueta no lead desta conversa. Use só quando a situação descrita pela etiqueta for verdadeira pelo que a pessoa disse.",
     input_schema: { type: "object", properties: { etiqueta: { type: "string", enum: toolTagsOf(agent.persona).map(t => t.name) } }, required: ["etiqueta"] }
   }] : []),
+  // a call or a visit, as a task with a date for the owner of the lead (only after the person said the day and the hour)
+  ...(toolEnabled(agent.persona, "agendar_horario") && !observesOnly(agent.persona) ? [{
+    name: "agendar_horario",
+    description: [
+      "Marca uma ligação ou uma visita ao polo para a pessoa, como tarefa do consultor responsável pelo lead.",
+      "Antes, pergunte uma coisa por vez: primeiro o dia, depois o horário exato. Use só o dia e o horário que a pessoa disse, convertidos para AAAA-MM-DD e HH:MM com a data de hoje do contexto.",
+      "Só confirme o horário se o resultado trouxer agendado=true, com as palavras de \"quando\". Com agendado=false, nada foi marcado: siga o aviso (peça outro horário dentro do horário de atendimento) e nunca diga que está marcado."
+    ].join(" "),
+    input_schema: {
+      type: "object",
+      properties: {
+        tipo: { type: "string", enum: Object.keys(BOOKING_KINDS), description: "ligacao ou visita (ao polo)" },
+        dia: { type: "string", description: "AAAA-MM-DD" },
+        hora: { type: "string", description: "HH:MM" },
+        observacao: { type: "string", description: "O assunto, em poucas palavras, para o consultor." }
+      },
+      required: ["tipo", "dia", "hora"]
+    }
+  }] : []),
+  // the agent ends its own attendance: solved (the conversation closes) or passed to the team (the usual handoff)
+  ...(toolEnabled(agent.persona, "encerrar_atendimento") && !observesOnly(agent.persona) ? [{
+    name: "encerrar_atendimento",
+    description: [
+      "Encerra o seu atendimento nesta conversa.",
+      "resultado=resolvido: a dúvida foi respondida e a pessoa agradeceu, se despediu ou disse que não precisa de mais nada; escreva só uma despedida curta, sem pergunta.",
+      "resultado=equipe: a pessoa precisa de alguém da equipe (pedido de atendente, reclamação, pagamento, assunto que você não pode resolver).",
+      "Nunca use no meio de uma pergunta sem resposta."
+    ].join(" "),
+    input_schema: {
+      type: "object",
+      properties: { resultado: { type: "string", enum: ["resolvido", "equipe"] }, motivo: { type: "string", description: "Em uma frase, por quê." } },
+      required: ["resultado"]
+    }
+  }] : []),
   ...functionTools(agent)
 ].filter(t => (t.name !== "simular_bolsa" || policyOf(agent.persona).simulateScholarship)
   && (!["buscar_curso", "listar_polos"].includes(t.name) || toolEnabled(agent.persona, t.name as any)));
@@ -198,8 +236,41 @@ interface Ctx {
   turn?: Record<string, any>;
   // the checklist of the stage: the steps (1-based) done so far, including the ones the model marks in this turn
   stepsDone?: number[];
-
+  // the agent ended its attendance (encerrar_atendimento): solved, or to the team; the conversation code acts on it after the answer
+  endAction?: "resolvido" | "equipe";
+  endReason?: string;
 }
+
+// what the scheduling tool needs in the prompt: when the team works (today's date comes from the caller, in the company timezone)
+export const bookingHoursLine = async (): Promise<string> =>
+  `Horário de atendimento para ligações e visitas: ${hoursText(await getBusinessConfig().catch(() => null))}.`;
+
+// agendar_horario: the task is stored first; only then the result says agendado=true (the agent confirms nothing that was not stored)
+const book = async (input: any, ctx: Ctx): Promise<any> => {
+  const kind = BOOKING_KINDS[String(input.tipo || "ligacao")] || BOOKING_KINDS.ligacao;
+  const plan = planBooking(input, await getBusinessConfig().catch(() => null), new Date(Date.now()), getAppTz());
+  if (plan.ok === false) return { agendado: false, erro: plan.erro, ...(plan.horario_atendimento ? { horario_atendimento: plan.horario_atendimento } : {}) };
+  if (ctx.dryRun || !ctx.ticket) return { agendado: false, simulado: true, quando: plan.quando, aviso: "No teste nada é marcado. Na conversa real a tarefa seria criada para este dia e horário." };
+  const lead = await Lead.findOne({ where: { contactId: ctx.ticket.contactId } });
+  if (!lead) return { agendado: false, aviso: "Esta conversa ainda não tem lead no CRM, então nada foi marcado. Não confirme o horário: diga que a equipe vai confirmar." };
+  const key = `agente-agenda:${plan.ymd} ${plan.hhmm}`;
+  const same = await LeadTask.findOne({ where: { leadId: lead.id, automationKey: key, doneAt: null } as any });
+  if (!same) {
+    // a new hour replaces what the agent booked before for this lead (the lead changed their mind); tasks of people stay as they are
+    const before = await LeadTask.findAll({ where: { leadId: lead.id, kind: "callback", doneAt: null, automationKey: { [Op.like]: "agente-agenda:%" } } as any });
+    for (const task of before.filter(t => String(t.automationKey || "").startsWith("agente-agenda:") && t.automationKey !== key)) {
+      // eslint-disable-next-line no-await-in-loop
+      await task.update({ doneAt: new Date(), closedReason: "remarcado" } as any);
+    }
+    const note = String(input.observacao || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    await LeadTask.create({
+      leadId: lead.id, userId: lead.ownerId || null, ticketId: ctx.ticket.id, type: kind.type, kind: "callback", automationKey: key,
+      title: `${kind.title} (${plan.quando})${note ? `: ${note}` : ""}`.slice(0, 250), dueAt: plan.at
+    } as any);
+    await addActivity(lead.id, null, "system", `Agente de IA marcou ${kind.label} para ${plan.quando}.`).catch(() => undefined);
+  }
+  return { agendado: true, tipo: kind.label, quando: plan.quando, aviso: "Confirme exatamente este dia e horário, sem prometer mais nada: o consultor responsável pelo lead recebeu a tarefa." };
+};
 
 const bool = (v: any): boolean | undefined => (v === undefined ? undefined : v === true || v === "true");
 
@@ -273,6 +344,16 @@ export const runTool = async (name: string, input: any, ctx: Ctx): Promise<any> 
   }
   // the commercial agent's tools answer from the academic data (no table prices); they come before the classic tools of the same name
   if (ctx.stage && ctx.stage.hooks.includes("commercial") && ctx.academic && (ACADEMIC_TOOLS as readonly string[]).includes(name)) return runAcademicTool(name, input, ctx.academic);
+  if (name === "agendar_horario") return book(input, ctx);
+  if (name === "encerrar_atendimento") {
+    const chosen = String(input.resultado || "");
+    if (chosen !== "resolvido" && chosen !== "equipe") return { erro: "Resultado inválido: use resolvido ou equipe." };
+    ctx.endAction = chosen;
+    ctx.endReason = String(input.motivo || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    return chosen === "resolvido"
+      ? { ok: true, aviso: "Atendimento encerrado depois desta mensagem. Escreva só uma despedida curta, sem pergunta." }
+      : { ok: true, aviso: "A conversa vai para a equipe. Não escreva mais nada: a mensagem de transferência sai sozinha." };
+  }
   if (name === "colocar_etiqueta") {
     const tag = toolTagsOf(ctx.agent.persona).find(t => t.name === String(input.etiqueta || ""));
     if (!tag) return { erro: "Etiqueta não permitida." };

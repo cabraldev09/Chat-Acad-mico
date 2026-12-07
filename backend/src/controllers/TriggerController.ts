@@ -8,6 +8,7 @@ import { datetimeProblem, isDate, isTime } from "../services/FlowServices/Trigge
 import { COMMENT_EVENT, commentActionsOf, commentTriggerProblem } from "../services/ChannelServices/InstagramComments";
 import { FB_COMMENT_EVENT } from "../services/ChannelServices/FacebookComments";
 import Whatsapp from "../models/Whatsapp";
+import { cleanLinkButtons } from "../helpers/LinkButtons";
 
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
 
@@ -50,6 +51,12 @@ const configFor = (eventKey: string, raw: any): Record<string, any> => {
     if (f.kind === "text") out[f.key] = clip(v, 20);
     else if (f.kind === "keywords") out[f.key] = clip(v, 300);
     else if (f.kind === "textarea") out[f.key] = String(v).replace(/\r/g, "").trim().slice(0, 1000);
+    else if (f.kind === "links") {
+      const buttons = cleanLinkButtons(v && v.buttons);
+      const text = String((v && v.text) || "").replace(/\r/g, "").trim().slice(0, 1000);
+      if (buttons === null || (buttons.length && !text)) throw new AppError("ERR_LINK_BUTTONS_INVALID", 400);
+      if (buttons.length) out[f.key] = { text, buttons };
+    }
     else if (f.kind === "post") { if (/^[0-9_]{1,40}$/.test(String(v))) out[f.key] = String(v); }
     else if (f.kind === "pagepost") { const id = String(v).trim(); if (/^[0-9_]{1,60}$/.test(id)) out[f.key] = id; }
     else if (f.kind === "choice") { if ((f.options || []).some(o => o.value === String(v))) out[f.key] = String(v); }

@@ -1,13 +1,14 @@
 import React, { useEffect } from "react";
 import { Handle, Position, useUpdateNodeInternals } from "react-flow-renderer";
 import {
-  Bot, CornerDownRight, Database, Flag, GitBranch, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow,
+  Bot, CornerDownRight, Database, Flag, GitBranch, Link2, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow,
 } from "lucide-react";
 
 // The blocks of a flow: what each one is called, how it looks and what it starts with.
 export const BLOCKS = {
   start: { title: "Início", icon: Play, color: "#0B4279", hint: "Onde a conversa começa." },
   message: { title: "Mensagem", icon: MessageSquare, color: "#0693E3", hint: "Envia um texto." },
+  links: { title: "Mensagem com botões de link", icon: Link2, color: "#3f51b5", hint: "Texto com até 3 botões que abrem uma página. No WhatsApp os links vão no texto." },
   buttons: { title: "Pergunta com botões", icon: ListChecks, color: "#7c3aed", hint: "A pessoa escolhe uma opção." },
   ask: { title: "Pergunta aberta", icon: TextCursorInput, color: "#0891b2", hint: "A pessoa responde com texto; a resposta é guardada." },
   polo: { title: "Escolher polo", icon: MapPin, color: "#0d9488", hint: "A pessoa escolhe o polo; o lead e a conversa vão para ele." },
@@ -29,7 +30,7 @@ export const BLOCKS = {
 
 // the blocks offered on the board: the agents are drawn with the same blocks as the chatbot, plus the steps of the commercial journey
 export const paletteFor = (kind) => [
-  ["Conversa", ["message", "buttons", "ask", "polo"]],
+  ["Conversa", ["message", "links", "buttons", "ask", "polo"]],
   ["Inteligência artificial", kind === "agent" ? ["stage", "flow"] : ["stage", "ai", "flow"]],
   ["Lógica", ["condition", "setfield", "random", "delay", "goto"]],
   ["CRM e equipe", kind === "agent" ? ["commercial", "crm", "transfer"] : ["crm", "transfer"]],
@@ -59,6 +60,7 @@ export const newId = (p = "n") => `${p}${Date.now().toString(36)}${(n += 1).toSt
 export const defaultData = (type) => {
   switch (type) {
     case "message": return { text: "" };
+    case "links": return { text: "", buttons: [{ label: "", url: "" }] };
     case "buttons": return { text: "", options: [{ id: newId("o"), label: "Opção 1" }, { id: newId("o"), label: "Opção 2" }] };
     case "ask": return { text: "", field: "nome", validate: "text" };
     case "polo": return { text: "Qual polo fica mais perto de você? Responda com o número, o nome ou a cidade." };
@@ -95,6 +97,10 @@ const summary = (type, d) => {
     case "message": case "ask": case "ai": case "end": case "comment":
       return d.text || (type === "ask" ? "Escreva a pergunta" : type === "message" ? "Escreva a mensagem" : "");
     case "buttons": case "polo": return d.text || "Escreva a pergunta";
+    case "links": {
+      const named = (d.buttons || []).filter((b) => b.label).map((b) => b.label);
+      return `${d.text || "Escreva a mensagem"}${named.length ? `\n${named.join(" · ")}` : ""}`;
+    }
     case "crm": return ACTIONS[d.action] || "Escolha a ação";
     case "delay": return `Espera ${d.minutes || "?"} min`;
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
@@ -149,7 +155,7 @@ const FlowNode = ({ id, type, data, selected }) => {
         <Icon size={15} /> <span style={{ flex: 1 }}>{["stage", "commercial"].includes(type) && data.title ? data.title : b.title}</span>
         {stat !== undefined ? <span title="Pessoas que passaram por aqui" style={{ background: "rgba(0,0,0,.28)", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>{stat === 1 ? "1 pessoa" : `${stat} pessoas`}</span> : null}
       </div>
-      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summary(type, data) && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
+      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summary(type, data) && !data.text && ["message", "links", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
         {summary(type, data)}
       </div>
       {type === "buttons" && (
@@ -188,7 +194,7 @@ const FlowNode = ({ id, type, data, selected }) => {
           <Exit id="error" label="Deu erro" muted />
         </>
       )}
-      {["start", "message", "ask", "crm", "delay", "commercial", "setfield"].includes(type) && (
+      {["start", "message", "links", "ask", "crm", "delay", "commercial", "setfield"].includes(type) && (
         <Handle type="source" position={Position.Right} id="out" style={{ ...handleStyle, top: 22 }} />
       )}
     </div>

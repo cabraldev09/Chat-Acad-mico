@@ -9,6 +9,8 @@ export const CRM_OPTIONS = {
     "Site / formulário",
     // the public page "/aproveitamento": the person sent the transcript to know what is used (MarketingServices/LeadMagnet)
     "Análise de aproveitamento",
+    // the capture page of a polo (/p/<endereço>): name, WhatsApp and course (MarketingServices/PoloPages)
+    "Página de captura",
     "Google",
     "Indicação",
     "Evento / feira",
