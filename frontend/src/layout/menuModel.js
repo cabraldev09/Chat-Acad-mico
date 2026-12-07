@@ -29,6 +29,7 @@ import RocketIcon from "lucide-react/dist/esm/icons/rocket";
 import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 import ImageIcon from "lucide-react/dist/esm/icons/image";
 import ActivityIcon from "lucide-react/dist/esm/icons/activity";
+import StoreIcon from "lucide-react/dist/esm/icons/store";
 
 import { canOperateRetention, canSeeConnections, isManager } from "../utils/access";
 import { screenInPlan } from "../utils/planModules";
@@ -42,7 +43,7 @@ import { screenInPlan } from "../utils/planModules";
 //   dashboard = the key ui_v2_dashboard (T03): the item Painel, at the top of Análises
 //   tasks = { overdue, today, triage, triageLate, onboarding } (useMyTasks); t = i18n.t
 export const buildMenu = (ctx) => {
-  const { user, whatsApps, company, gettingStarted, welcomeGuide, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, dashboard = false, t = (k) => k } = ctx;
+  const { user, whatsApps, company, gettingStarted, welcomeGuide, billetsArea, tasks = {}, followUps = 0, aiReview = 0, connectionWarning = false, reseller, dashboard = false, t = (k) => k } = ctx;
   const manager = isManager(user);
   const roleKey = user.profile === "admin" ? "admin" : user.role || "consultor";
   const commercial = ["admin", "coordenacao", "consultor"].includes(roleKey);
@@ -119,6 +120,8 @@ export const buildMenu = (ctx) => {
         dot: connectionWarning ? { title: "Há conexão desconectada" } : null,
         badge: !connectionWarning ? count(aiReview, "Respostas da equipe para você revisar", false) : null,
       },
+      // T16 (ui_v2_revenda): só o dono da revenda
+      reseller && { id: "revenda", to: "/revenda", label: "Revenda", icon: StoreIcon, keywords: "clientes ambientes cobranca fatura suspender" },
     ] },
   ];
 

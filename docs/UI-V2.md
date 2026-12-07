@@ -21,6 +21,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 | `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
 | `ui_v2_dashboard` | painel de atendimento e de atividades (`/painel`, T03) | T03 |
+| `ui_v2_revenda` | área própria do dono da revenda | T16 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
@@ -122,6 +123,11 @@ ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatistica
 
 ## Planos e uso (T12, chave `ui_v2_config`)
 Com a chave, a página **Plano e uso** das Configurações mostra uma barra para usuários, polos, números por QR Code, números oficiais e respostas de IA no mês, com o aviso de perto do limite (80%) e limite atingido, o gasto de IA em dólar e as áreas do plano. **Só o administrador**, como a página de sempre: os números são da instalação inteira e a coordenação é de um polo (`GET /company/plan-usage` responde 403 aos demais). A instalação sem `PLANO` nem limites (a do dono) aparece como **Rede, sem limite**. Os limites e como trocá-los: `docs/PLANOS.md`.
+
+## Área da revenda (T16, chave `ui_v2_revenda`)
+Roteiro: `Shared/analise/especificacoes/telas/T16-revenda.md`. Desligada: o grupo "Clientes da revenda" de Configurações, igual a hoje.
+- **Quem vê:** só o dono da revenda (`RESELLER_OWNER_EMAILS`). `GET /revenda/acesso` responde `{ dono }` só sobre quem pergunta; o item "Revenda" entra no menu com a chave ligada **e** `dono: true`, e o grupo sai de Configurações. As rotas `/revenda/*` conferem tudo de novo.
+- **PR 1:** área `/revenda` com navegação própria; **Clientes** (busca, filtros de situação e plano, mensalidade, fatura do último mês, pedido em andamento, suspender e reativar com confirmação) e o **detalhe** (Resumo, Cobrança, Ações). Novo cliente, Cobrança e Avisos ainda usam os blocos de hoje (redesenho nos PRs 2 e 3; visão geral no 4).
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).
