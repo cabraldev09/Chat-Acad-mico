@@ -13,7 +13,7 @@ import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Billets from "../pages/Billets";
 import {
-  SAMPLE_VIEW, STATE, buildRows, cycleTotals, filterRows, paidLate, paymentState, poloPayment, sortRows, sumPolos,
+  SAMPLE_VIEW, STATE, buildRows, cycleTotals, filterRows, paidLate, paymentReady, paymentState, poloPayment, sortRows, sumPolos,
 } from "../pages/Billets/billetStatus";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -242,5 +242,136 @@ describe("tela Boletos: relação de alunos com a situação de pagamento", () =
     fireEvent.click(screen.getByRole("tab", { name: /Conferir PDFs/ }));
     await waitFor(() => expect(screen.getByText("Boletos conferidos")).toBeTruthy());
     expect(screen.getByText("Total conferido")).toBeTruthy();
+  });
+});
+
+// A tela foi publicada antes da API de pagamento (PRs 1a e 1b do backend): sem `situation` do servidor ela não mostra situação, filtro,
+// contagem nem baixa, e diz que a situação chega na próxima atualização. O formato abaixo é o de produção: sem `billet` nos alunos.
+describe("tela Boletos sem a API de pagamento (o que está em produção)", () => {
+  const OLD_API = { ...SAMPLE_VIEW, cycle: { ...SAMPLE_VIEW.cycle, channel: undefined }, students: SAMPLE_VIEW.students.map(({ billet, course, ...s }) => s) };
+  const row = (name) => screen.getByText(name).closest("tr");
+
+  it("administrador: nenhum botão de baixa nem de desfazer, nenhum filtro ou coluna de situação, nenhuma contagem de pagamento", async () => {
+    api.get.mockImplementation(routes(admin, OLD_API));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.getByTestId("no-payment").textContent).toBe("A situação de pagamento chega na próxima atualização.");
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "Situação" })).toBeNull();
+    expect(screen.queryByText(/^Todas \(/)).toBeNull();
+    for (const label of ["Pago", "Pendente", "Vencido", "Sem confirmação", "Aguardando"]) expect(screen.queryByText(label), label).toBeNull();
+    // a faixa traz só os alunos; sem Pagos, Pendentes, Vencidos, Enviados nem barra de pagos
+    expect(screen.getByTestId("ind-students").textContent).toBe("5");
+    for (const k of ["paid", "pending", "overdue", "sent", "waiting"]) expect(screen.queryByTestId(`ind-${k}`), k).toBeNull();
+    expect(within(screen.getByTestId("payment-strip")).queryByRole("progressbar")).toBeNull();
+    // nem o desfazer dentro dos detalhes, nem "Sem canal" para todo mundo
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Aluno Exemplo Um" }));
+    expect(screen.queryByRole("button", { name: "Desfazer a baixa" })).toBeNull();
+    expect(screen.queryByText("Sem canal")).toBeNull();
+    // o que é verdade segue: nome, RGM, vencimento e valor da conferência
+    expect(within(row("Aluno Exemplo Um")).getByText("R$ 199,00")).toBeTruthy();
+    expect(within(row("Aluno Exemplo Um")).getByText("10/02/2027")).toBeTruthy();
+    // e nenhuma chamada de baixa saiu
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("no celular, os cartões também não trazem selo de situação nem baixa", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: /max-width/.test(query), media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    try {
+      api.get.mockImplementation(routes(admin, OLD_API));
+      mount();
+      await waitFor(() => expect(screen.getByRole("list", { name: "Alunos do polo" })).toBeTruthy());
+      expect(screen.getByTestId("no-payment")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+      expect(screen.queryByText("Sem confirmação")).toBeNull();
+    } finally { window.matchMedia = original; }
+  });
+
+  it("a ordenação por situação não é oferecida sem a situação", async () => {
+    api.get.mockImplementation(routes(admin, OLD_API));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    fireEvent.mouseDown(screen.getByRole("button", { name: /Nome/ }));
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Nome", "Vencimento", "Valor"]);
+  });
+
+  it("com a situação vinda do servidor, a baixa volta, e só nos boletos que a trouxeram", async () => {
+    // só o aluno 2 traz a situação; os outros seguem sem ela
+    const partial = { ...OLD_API, students: OLD_API.students.map((s) => (s.id === 2 ? { ...s, billet: SAMPLE_VIEW.students[1].billet } : s)) };
+    api.get.mockImplementation(routes(admin, partial));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.queryByTestId("no-payment")).toBeNull();
+    expect(screen.getByRole("button", { name: "Dar baixa em Aluno Exemplo Dois" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Dar baixa em Aluno Exemplo Três" })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Situação" })).toBeTruthy();
+  });
+
+  it("coordenação com a situação do servidor continua sem baixa", async () => {
+    api.get.mockImplementation(routes(coord, SAMPLE_VIEW));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+    expect(screen.getByText("Pago")).toBeTruthy();
+  });
+});
+
+describe("exportar CSV e o aviso 'chega na próxima atualização'", () => {
+  const OLD_API = { ...SAMPLE_VIEW, students: SAMPLE_VIEW.students.map(({ billet, course, ...s }) => s) };
+  // reads the file the button makes (the CSV goes out as a Blob)
+  const exported = async () => {
+    let blob = null;
+    const create = URL.createObjectURL; const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = vi.fn((b) => { blob = b; return "blob:teste"; });
+    HTMLAnchorElement.prototype.click = vi.fn();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Exportar CSV" }));
+      const text = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
+      return text.replace(/^﻿/, "").trim().split(/\r?\n/).map((l) => l.split(";"));
+    } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+  };
+
+  it("sem a situação do servidor, o CSV não leva a coluna Pagamento: nem o cabeçalho nem as células", async () => {
+    api.get.mockImplementation(routes(admin, OLD_API));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    const lines = await exported();
+    expect(lines[0]).toEqual(["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", "Valor", "Vencimento"]);
+    expect(lines.length).toBe(1 + OLD_API.students.length);
+    for (const line of lines) expect(line.length, line.join(";")).toBe(10);
+  });
+
+  it("com a situação do servidor, o CSV leva a coluna Pagamento com o estado de cada aluno", async () => {
+    api.get.mockImplementation(routes(admin, SAMPLE_VIEW));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    const lines = await exported();
+    expect(lines[0][10]).toBe("Pagamento");
+    const byName = Object.fromEntries(lines.slice(1).map((l) => [l[0], l[10]]));
+    expect(byName).toMatchObject({ "Aluno Exemplo Um": "Pago", "Aluno Exemplo Dois": "Pendente", "Aluno Exemplo Três": "Vencido", "Aluno Exemplo Quatro": "Sem boleto" });
+    for (const line of lines) expect(line.length).toBe(11);
+  });
+
+  it("counts.payment do servidor também liga a situação: polo sem boleto com situação não diz 'chega na próxima atualização'", async () => {
+    const counts = { total: 0, enviados: 0, pagos: 0, pagoInformado: 0, pendentes: 0, vencidosSemConfirmacao: 0, emAnalise: 0, cancelados: 0, aguardando: 5, totalCents: 0, paidCents: 0 };
+    api.get.mockImplementation(routes(admin, { ...OLD_API, counts: { ...OLD_API.counts, payment: counts } }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId("students-panel")).toBeTruthy());
+    expect(screen.queryByTestId("no-payment")).toBeNull();
+    expect(screen.queryByText("A situação de pagamento chega na próxima atualização.")).toBeNull();
+    expect(screen.getByTestId("ind-waiting").textContent).toBe("5");
+    expect(screen.getByRole("columnheader", { name: "Situação" })).toBeTruthy();
+    // sem baixa em quem não trouxe a situação do boleto
+    expect(screen.queryByRole("button", { name: /Dar baixa/ })).toBeNull();
+  });
+
+  it("sem counts.payment e sem situação, continua a frase (a regra de antes)", () => {
+    expect(paymentReady([], { counts: {} })).toBe(false);
+    expect(paymentReady([], { counts: { payment: null } })).toBe(false);
+    expect(paymentReady([], { counts: { payment: { total: 0 } } })).toBe(true);
+    expect(paymentReady(buildRows(OLD_API), OLD_API)).toBe(false);
+    expect(paymentReady(buildRows(SAMPLE_VIEW), SAMPLE_VIEW)).toBe(true);
   });
 });
