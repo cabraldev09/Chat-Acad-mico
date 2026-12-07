@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Search } from "lucide-react";
 
 import api from "../services/api";
 import { AuthContext } from "../context/Auth/AuthContext";
+import { isManager } from "../utils/access";
 import { EmptyState, ErrorState, Skeleton } from "../components/ui";
 
 // O painel contextual do menu novo (ESP-025, T01, atrás da chave ui_v2_menu): o segundo nível ao lado do menu, com a lista do módulo aberto, para
@@ -123,7 +124,8 @@ const ContextPanel = ({ narrow }) => {
   useEffect(() => { if (module) setFolded(readFolded(userId, module)); setSheet(false); }, [module, userId]);
   // on the phone the list closes when an item is chosen
   useEffect(() => { setSheet(false); }, [pathname]);
-  if (!module) return null;
+  // only the management (the lists of flows and agents are theirs; the others get no panel and no request to the server)
+  if (!module || !isManager(user)) return null;
   const def = MODULES[module];
   const toggle = (value) => { setFolded(value); writeFolded(userId, module, value); };
 

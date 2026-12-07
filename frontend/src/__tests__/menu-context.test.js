@@ -153,6 +153,26 @@ describe("painel contextual", () => {
     for (const p of ["/chatbot", "/ai-agents", "/ai-agents/blocos/9", "/configuracoes", "/crm", "/tickets"]) expect(moduleOf(p), p).toBeNull();
   });
 
+  it("só a gestão tem o painel: consultor, tutor e relacionamento num item não veem painel nem fazem pedido ao servidor", async () => {
+    for (const user of [{ id: 4, profile: "user", role: "consultor" }, { id: 5, profile: "user", role: "tutor" }, { id: 7, profile: "user", role: "relacionamento" }]) {
+      for (const path of ["/chatbot/12", "/ai-agents/7/central"]) {
+        for (const narrow of [false, true]) {
+          wrap(<ContextPanel narrow={narrow} />, { path, user });
+          await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+          expect(screen.queryByTestId("context-panel"), `${user.role} ${path}`).toBeNull();
+          expect(screen.queryByTestId("context-open")).toBeNull();
+          expect(screen.queryByTestId("context-handle")).toBeNull();
+          cleanup();
+        }
+      }
+    }
+    expect(api.get).not.toHaveBeenCalledWith("/flows");
+    expect(api.get).not.toHaveBeenCalledWith("/ai-agents");
+    // the coordination is management: it has the panel
+    wrap(<ContextPanel narrow={false} />, { path: "/chatbot/12", user: { id: 2, profile: "user", role: "coordenacao", coordArea: "comercial" } });
+    await waitFor(() => expect(screen.getByTestId("context-panel")).toBeTruthy());
+  });
+
   it("Automações: os fluxos por situação, sem os do agente, com o aberto destacado e a busca", async () => {
     wrap(<ContextPanel narrow={false} />, { path: "/chatbot/2" });
     await waitFor(() => expect(screen.getByRole("navigation", { name: "Fluxos" })).toBeTruthy());
