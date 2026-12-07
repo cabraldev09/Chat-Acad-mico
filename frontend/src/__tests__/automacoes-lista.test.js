@@ -24,7 +24,7 @@ import { AuthContext } from "../context/Auth/AuthContext";
 import { CompanyContext } from "../context/Company/CompanyContext";
 import { WhatsAppsContext } from "../context/WhatsApp/WhatsAppsContext";
 import Chatbot from "../pages/Chatbot";
-import { exportable, groupsOf, readExport, EXPORT_FORMAT } from "../pages/Chatbot/FlowsV2";
+import { addressOnly, exportable, groupsOf, readExport, EXPORT_FORMAT } from "../pages/Chatbot/FlowsV2";
 
 // Automações, lista por grupo (paridade A5): dados fictícios
 const flow = (id, name, folder, status = "draft", extra = {}) => ({
@@ -156,10 +156,10 @@ describe("automações: lista por grupo atrás da chave ui_v2_automacoes", () =>
     expect(name).toBe("boas-vindas.json");
     const text = await new Promise((resolve) => { const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.readAsText(blob); });
     expect(text).not.toMatch(/1234/);
-    expect(JSON.parse(text).graph.nodes[1].data.url).toBe("https://exemplo.test/x?token=&modo=");
+    expect(JSON.parse(text).graph.nodes[1].data.url).toBe("https://exemplo.test/");
     // the number goes in the file and comes back when it exists here; else every number
     expect(readExport(text, [7])).toMatchObject({ name: "Boas-vindas", folder: "Captação", whatsappId: 7 });
-    expect(readExport(text, [8]).whatsappId).toBe(null);
+    expect(readExport(text, [8])).toMatchObject({ whatsappId: null, lostConnection: true });
   });
 
   it("erro ao carregar: aviso com tentar de novo", async () => {
@@ -172,6 +172,19 @@ describe("automações: lista por grupo atrás da chave ui_v2_automacoes", () =>
 });
 
 describe("automações: grupos, exportar e importar", () => {
+  it("do endereço vai só o servidor: nada do caminho, de usuário:senha nem da consulta", () => {
+    expect(addressOnly("https://user:senha123@api.exemplo.test:8443/v1/hooks/tok3n?abc123&k=v#x")).toBe("https://api.exemplo.test:8443/");
+    expect(addressOnly("http://exemplo.test")).toBe("http://exemplo.test/");
+    for (const bad of ["", "javascript:alert(1)", "ftp://x.test/a", "nada"]) expect(addressOnly(bad)).toBe("");
+  });
+
+  it("aviso de número perdido só quando o arquivo tinha um número", () => {
+    const base = { formato: EXPORT_FORMAT, name: "F", graph: { nodes: [] } };
+    expect(readExport(JSON.stringify({ ...base, whatsappId: null }), [7]).lostConnection).toBe(false);
+    expect(readExport(JSON.stringify({ ...base, whatsappId: 7 }), [7])).toMatchObject({ whatsappId: 7, lostConnection: false });
+    expect(readExport(JSON.stringify({ ...base, whatsappId: 9 }), [7]).lostConnection).toBe(true);
+  });
+
   it("grupos em ordem alfabética, Sem grupo por último", () => {
     expect(groupsOf(ROWS)).toEqual([["Captação", 2], ["Pós-venda", 1], ["__none", 1]]);
   });

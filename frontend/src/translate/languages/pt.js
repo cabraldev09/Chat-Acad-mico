@@ -446,7 +446,7 @@ const messages = {
         importing: "Importando...",
         imported: "Automação importada como rascunho. Confira antes de ligar.",
         importBad: "Este arquivo não é uma automação exportada por este sistema.",
-        importSecrets: "Nos blocos de API, cabeçalhos, corpo e valores do endereço não vão no arquivo: preencha de novo antes de ligar.",
+        importSecrets: "Nos blocos de API vão só o servidor do endereço, sem caminho, cabeçalhos nem corpo: preencha de novo antes de ligar.",
         importAll: "O número de origem não existe aqui: ela vale para todos os números até você escolher um no quadro.",
         onTitle: "Ligar {{name}}?",
         onText: "O desenho atual (com as alterações ainda não ligadas) passa a atender pessoas de verdade {{where}}.",

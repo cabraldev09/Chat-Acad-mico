@@ -31,18 +31,21 @@ export const groupsOf = (rows) => {
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// an address with no fixed values in its query (?token=abc becomes ?token=): a key written in the address never leaves in the file
-export const blankQuery = (url) => {
-  const raw = String(url || "");
-  const i = raw.indexOf("?");
-  if (i < 0) return raw;
-  const query = raw.slice(i + 1).split("#")[0];
-  return `${raw.slice(0, i)}?${query.split("&").filter(Boolean).map((p) => `${p.split("=")[0]}=`).join("&")}`;
+// only the server of an address goes in the file (scheme, host and port): a key can be written in the path, in "user:password@" or in the
+// query (with or without "="), so all of that stays out. An address that is not one leaves empty.
+export const addressOnly = (url) => {
+  try {
+    const u = new URL(String(url || "").trim());
+    if (!/^https?:$/.test(u.protocol)) return "";
+    return `${u.protocol}//${u.host}/`;
+  } catch (e) {
+    return "";
+  }
 };
 
 // what goes in the file: the flow as it is drawn and the number it answers on, with no password or API key. By type of block: the API block
-// leaves with its headers empty, the address without the values of its query and no body (a key can be written there); the tools of an AI
-// stage leave with their header value empty and the address without query values.
+// leaves with its headers empty, only the server of its address and no body (a key can be written there); the tools of an AI stage leave
+// with their header value empty and only the server of the address.
 export const exportable = (flow) => ({
   formato: EXPORT_FORMAT,
   versao: 1,
@@ -56,10 +59,10 @@ export const exportable = (flow) => ({
     nodes: (flow.graph && flow.graph.nodes ? flow.graph.nodes : []).map((n) => {
       const d = n.data || {};
       if (n.type === "webhook") {
-        return { ...n, data: { ...d, url: blankQuery(d.url), body: "", headers: Array.isArray(d.headers) ? d.headers.map((h) => (h ? { ...h, value: "" } : h)) : d.headers } };
+        return { ...n, data: { ...d, url: addressOnly(d.url), body: "", headers: Array.isArray(d.headers) ? d.headers.map((h) => (h ? { ...h, value: "" } : h)) : d.headers } };
       }
       if (n.type === "stage" && Array.isArray(d.http)) {
-        return { ...n, data: { ...d, http: d.http.map((x) => (x ? { ...x, headerValue: "", url: blankQuery(x.url) } : x)) } };
+        return { ...n, data: { ...d, http: d.http.map((x) => (x ? { ...x, headerValue: "", url: addressOnly(x.url) } : x)) } };
       }
       return n;
     }),
@@ -72,7 +75,9 @@ export const readExport = (text, connectionIds = []) => {
     const j = JSON.parse(text);
     if (!j || j.formato !== EXPORT_FORMAT || !j.graph || !Array.isArray(j.graph.nodes) || !String(j.name || "").trim()) return null;
     const whatsappId = j.whatsappId && connectionIds.map(Number).includes(Number(j.whatsappId)) ? Number(j.whatsappId) : null;
-    return { name: String(j.name).slice(0, 80), description: String(j.description || "").slice(0, 200), folder: String(j.folder || "").slice(0, 40), whatsappId, entry: j.entry, graph: j.graph };
+    // the file had a number that does not exist here (a flow that was already for every number is not "lost")
+    const lostConnection = !!j.whatsappId && !whatsappId;
+    return { name: String(j.name).slice(0, 80), description: String(j.description || "").slice(0, 200), folder: String(j.folder || "").slice(0, 40), whatsappId, entry: j.entry, graph: j.graph, lostConnection };
   } catch (e) {
     return null;
   }
@@ -155,8 +160,9 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
     try {
       const parsed = readExport(await file.text(), connections.map((w) => w.id));
       if (!parsed) { toast.error(t("importBad")); setImporting(false); return; }
-      const { data } = await api.post("/flows", parsed);
-      toast.success(`${t("imported")} ${parsed.whatsappId ? "" : `${t("importAll")} `}${t("importSecrets")}`, { autoClose: 9000 });
+      const { lostConnection, ...body } = parsed;
+      const { data } = await api.post("/flows", body);
+      toast.success(`${t("imported")} ${lostConnection ? `${t("importAll")} ` : ""}${t("importSecrets")}`, { autoClose: 9000 });
       history.push(`/chatbot/${data.id}`);
     } catch (err) { toastError(err); }
     setImporting(false);
