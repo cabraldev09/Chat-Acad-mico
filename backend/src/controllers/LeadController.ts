@@ -431,7 +431,8 @@ export const addNote = async (req: Request, res: Response): Promise<Response> =>
   if (!["note", "call", "whatsapp", "email", "visit"].includes(type)) throw new AppError("ERR_INVALID_TYPE");
   const lead = await Lead.findByPk(req.params.id);
   if (!lead) throw new AppError("ERR_LEAD_NOT_FOUND", 404);
-  const a = await addActivity(lead.id, uid(req), type, body);
+  // the note written here is a common note of the lead (the only kind, with the API's, that integrations receive)
+  const a = await addActivity(lead.id, uid(req), type, body, type === "note" ? { author: "person" } : undefined);
   const patch: any = { lastContactAt: new Date() };
   if (!lead.firstContactAt && type !== "note") patch.firstContactAt = new Date();
   await lead.update(patch);

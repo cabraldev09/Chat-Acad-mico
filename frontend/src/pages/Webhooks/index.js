@@ -411,7 +411,7 @@ const Webhooks = () => {
                 label: "Eventos",
                 type: "multiselect",
                 default: ["*"],
-                options: [{ value: "*", label: "Todos os eventos" }, ...events.map((e) => ({ value: e, label: e }))],
+                options: [{ value: "*", label: "Todos os eventos (menos note.created, que se marca à parte)" }, ...events.map((e) => ({ value: e, label: e }))],
               },
               { name: "active", label: "Ativo", type: "switch", default: true },
             ]}

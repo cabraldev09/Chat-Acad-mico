@@ -168,7 +168,7 @@ const Central = () => {
 
         <PageHeader
           title={<span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}><span style={{ width: 44, height: 44, borderRadius: 14, display: "grid", placeItems: "center", background: "rgba(6,147,227,.14)", color: "#0693e3" }}><Bot size={24} /></span>{d.agent.name}</span>}
-          subtitle={`${commercial ? "Agente comercial" : "Agente de atendimento"} · ${d.agent.provider === "openai" ? "GPT" : "Claude"}`}
+          subtitle={`${commercial ? "Agente comercial" : "Agente de atendimento"} · ${d.agent.provider === "openai" ? "GPT" : d.agent.provider === "gemini" ? "Gemini" : "Claude"}`}
           actions={(
             <>
               <span className={classes.pill}>

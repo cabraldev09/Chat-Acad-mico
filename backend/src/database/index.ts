@@ -1,6 +1,9 @@
 import WebhookDelivery from "../models/WebhookDelivery";
 import MetaConversionEvent from "../models/MetaConversionEvent";
 import LeadMagnetSubmission from "../models/LeadMagnetSubmission";
+import PoloPage from "../models/PoloPage";
+import PoloPageLink from "../models/PoloPageLink";
+import PoloPageSubmission from "../models/PoloPageSubmission";
 import { transactionContext } from "../helpers/TransactionContext";
 import { Sequelize } from "sequelize-typescript";
 import User from "../models/User";
@@ -146,6 +149,9 @@ const models = [
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
+  PoloPage,
+  PoloPageLink,
+  PoloPageSubmission,
   DemoRequest,
   SiteStat,
   User,

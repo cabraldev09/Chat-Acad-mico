@@ -1,6 +1,6 @@
-# Rotas da API (785)
+# Rotas da API (790)
 
-Públicas: 47 · logado (qualquer perfil): 375 · gestão: 225 · admin: 109 · internas (porta interna, só com o segredo): 8
+Públicas: 47 · logado (qualquer perfil): 372 · gestão: 231 · admin: 109 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -32,6 +32,9 @@ atendidas, nome, exclusão, importação) dos polos em que está.
   e só cria ou repassa conexão para pessoas dos seus polos.
 - Os "boletins" do pedido (`/commercial-grades`) são o catálogo de grades dos cursos: não têm pessoa nem polo e não entraram.
 - Fora desta regra: afiliados (não têm polo) e a lista de usuários.
+- Gestão da equipe e dos polos (`/team`, `/team/polos`, `/team/polos/:id`, `POST /team/:userId/transfer`; services/TeamServices/TeamOverview.ts):
+  só a gestão. A coordenação vê as pessoas dos seus polos e as que ainda não têm polo, só os leads dos seus polos contam nos números e na
+  transferência de carteira, e o detalhe de um polo de fora é recusado.
 
 ## Conversas, contatos, metas e painéis por polo (helpers/TicketPoloScope.ts)
 
@@ -185,6 +188,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
 - PUT /notifications/:id/read (extraRoutes.ts): ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)
 - POST /lead-tasks/bulk (extraRoutes.ts): cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)
+- PUT /lead-tasks/:taskId/routine-done (extraRoutes.ts): só tarefas da rotina (sem lead) e só a própria pessoa a quem a tarefa foi dada (LeadController.setRoutineDone)
 - POST /tutoria/students/import (extraRoutes.ts): só gestão e tutoria; o tutor importa para si e não toma aluno de outro tutor (TutoriaController.importStudents, ImportStudents)
 - POST /tutoria/students/:leadId/conversation (extraRoutes.ts): só gestão e tutoria; o tutor só abre a conversa dos seus alunos e a coordenação só dos seus polos (TutoriaController.openConversation)
 - POST /proposals/preview (extraRoutes.ts): não grava; o lead passa por assertLead (ProposalController.targetOf)
@@ -244,7 +248,6 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
-- POST /channels/:whatsappId/instagram/comments/:commentId/reply → canUseInstagramConnection
 - POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
@@ -281,7 +284,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/:id/onboarding/access/send → canAccessOnboarding
 - PUT /leads/:id/onboarding/checklist → canAccessOnboarding
 - POST /leads/:id/enrollment-proof → canAccessLead
-- POST /leads/:id/enroll → canAccessLead
+- POST /leads/:id/enroll → canEnrollLead
 - POST /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/tasks/:taskId → canAccessLead
@@ -299,7 +302,6 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /payments/:id/send → canAccessPayment
 - POST /messages/:ticketId/contact → canSendTicket
 - POST /messages/:ticketId/poll → canSendTicket
-- POST /messages/:ticketId/links → canSendTicket
 - POST /messages/:ticketId/sticker → canSendTicket
 - POST /messages/:ticketId → canSendTicket
 - DELETE /messages/:messageId → canWriteMessage

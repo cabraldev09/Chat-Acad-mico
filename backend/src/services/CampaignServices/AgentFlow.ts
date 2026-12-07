@@ -55,8 +55,10 @@ const flowName = (campaignName: string | null | undefined): string => `Campanha:
 // the agent chosen for a campaign: it exists, is on and belongs to the university of the campaign
 export const assertCampaignAgent = async (agentId: number, institutionId: number | null): Promise<void> => {
   const { default: AiAgent } = await import("../../models/AiAgent");
-  const agent = await AiAgent.findByPk(agentId, { attributes: ["id", "active", "institutionId"] });
-  if (!agent || agent.active === false) throw new AppError("ERR_CAMPAIGN_AI_AGENT", 400);
+  const agent = await AiAgent.findByPk(agentId, { attributes: ["id", "active", "institutionId", "persona"] });
+  const { observesOnly } = await import("../AiServices/AgentOptions");
+  // an agent in "só acompanha" never answers the people, so it cannot answer a campaign either
+  if (!agent || agent.active === false || observesOnly(agent.persona)) throw new AppError("ERR_CAMPAIGN_AI_AGENT", 400);
   const { legacyInstitutionId } = await import("../../helpers/Institution");
   const { sameAgentInstitution } = await import("../FlowServices/AgentInstitution");
   const legacyId = await legacyInstitutionId();

@@ -476,6 +476,9 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       );
       return;
     }
+    // an agent in "só acompanha" reads the conversation after the person stops writing and leaves a note for the team, also when a person
+    // of the team is the one answering; it never sends anything (AiServices/Observe.ts)
+    if (ticket.status !== "closed") import("../AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));
     if (ticket.status === "closed" || ticket.userId) {
       trace(ticket, ticket.userId ? `ninguém do automático responde: a conversa está com o atendente ${ticket.userId}` : "conversa fechada");
       return;

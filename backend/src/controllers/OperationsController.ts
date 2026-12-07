@@ -117,13 +117,13 @@ export const revokeFile = async (req: Request, res: Response): Promise<Response>
   return res.json({ ok: true });
 };
 
-// "Custos" in Configurações: what the AI (OpenAI and Anthropic) spent in the period, by day, by use and by model, from the
+// "Custos" in Configurações: what the AI (OpenAI, Anthropic and Gemini) spent in the period, by day, by use and by model, from the
 // usage the system records on every call. Prices are the ones typed in Agentes de IA > Uso (US$ per million tokens);
 // a call of a model without a price counts its tokens but not its value.
 const KIND_LABEL: Record<string, string> = {
   reply: "Atendimento da IA", summary: "Resumos e leituras", test: "Testes do agente", copilot: "Copiloto do consultor", reading: "Leitura de documentos e prints"
 };
-const providerOf = (model: string): string => (/claude|anthropic|opus|sonnet|haiku|fable/i.test(model) ? "Anthropic" : /gpt|o\d|openai|whisper|text-embedding/i.test(model) ? "OpenAI" : "Outro");
+const providerOf = (model: string): string => (/claude|anthropic|opus|sonnet|haiku|fable/i.test(model) ? "Anthropic" : /gpt|o\d|openai|whisper|text-embedding/i.test(model) ? "OpenAI" : /gemini/i.test(model) ? "Google" : "Outro");
 export const aiCosts = async (req: Request, res: Response): Promise<Response> => {
   const days = Math.min(92, Math.max(1, Number(req.query.days) || 30));
   const since = new Date(dayBounds().start.getTime() - (days - 1) * 86400000);

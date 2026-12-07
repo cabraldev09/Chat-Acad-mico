@@ -26,7 +26,7 @@ import * as LeadField from "../controllers/LeadFieldController";
 import * as Readings from "../controllers/ReadingController";
 import isSystemAdmin from "../middleware/isSystemAdmin";
 import { canReadTicket, canWriteTicket } from "../middleware/canAccessTicket";
-import { canAccessLead, canClaimLead, canReadLead, canAccessOnboarding, canAccessProposal, canAccessPayment, loadCrmPolos } from "../middleware/scope";
+import { canAccessLead, canClaimLead, canEnrollLead, canReadLead, canAccessOnboarding, canAccessProposal, canAccessPayment, loadCrmPolos } from "../middleware/scope";
 import * as EnrollmentForm from "../controllers/EnrollmentFormController";
 import * as TutoringIssue from "../controllers/TutoringIssueController";
 import uploadConfig from "../config/upload";
@@ -198,6 +198,7 @@ r.delete("/api-tokens/:id", isAuth, isSystemAdmin, ApiToken.remove);
 
 // AI agents
 r.get("/ai-agents", isAuth, isManager, Ai.index);
+r.get("/ai-agents/providers", isAuth, isManager, Ai.providers);
 r.post("/ai-agents", isAuth, isManager, Ai.store);
 r.put("/ai-agents/:id", isAuth, isManager, Ai.update);
 r.delete("/ai-agents/:id", isAuth, isManager, Ai.remove);
@@ -621,7 +622,7 @@ r.put("/leads/:id/onboarding/checklist", isAuth, canAccessOnboarding, Lead.onboa
 // the print of the enrollment: read (the RGM fills the field) before confirming, and seen later
 r.post("/leads/:id/enrollment-proof", isAuth, canAccessLead, materialUpload.single("file"), Enrollment.uploadProof);
 r.get("/leads/:id/enrollment-proof/:proofId/file", isAuth, canAccessLead, Enrollment.proofFile);
-r.post("/leads/:id/enroll", isAuth, canAccessLead, Lead.enroll);
+r.post("/leads/:id/enroll", isAuth, canEnrollLead, Lead.enroll);
 r.get("/leads/:id/enrollments", isAuth, canAccessLead, Lead.enrollments);
 r.post("/leads/:id/onboarding", isAuth, canAccessOnboarding, Lead.onboarding);
 r.put("/leads/:id/onboarding", isAuth, canAccessOnboarding, Lead.editOnboarding);
