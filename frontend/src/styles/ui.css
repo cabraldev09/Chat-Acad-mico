@@ -252,3 +252,54 @@ details > :not(summary) { box-sizing: border-box; }
 .snd-card__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .snd-link { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: var(--accent, #0b4279); cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 2px; }
 .snd-note { font-size: 12.5px; color: var(--text-2); margin-top: 10px; }
+
+/* ---------- base visual v2 (ESP-025, PR 1): tokens only, nothing here changes a screen by itself ----------
+   The screens behind the keys ui_v2_<screen> read these. Type scale of 5 sizes (12, 14, 16, 20, 28) and two weights (400, 600);
+   an 8 px grid; one card radius; a touch target of 44 px; one focus ring. The ink of each tone is a hard colour with AA contrast (4.5:1)
+   on the surface and on the soft tint of the same tone, in both themes (src/__tests__/ui-tokens.test.js checks it). */
+:root {
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 28px;
+  --fw-regular: 400;
+  --fw-strong: 600;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 16px;
+  --sp-4: 24px;
+  --sp-5: 32px;
+  --touch-min: 44px;
+  --ctl-h: 40px;
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-strong);
+  --ink-won: #166534;
+  --ink-warn: #92400e;
+  --ink-lost: #991b1b;
+  --ink-info: #0b4279;
+  --ink-muted: #475569;
+  --tint: 15%;
+}
+:root[data-theme="dark"] {
+  --ink-won: #86efac;
+  --ink-warn: #fcd34d;
+  --ink-lost: #fca5a5;
+  --ink-info: #7dd3fc;
+  --ink-muted: #b4c0c9;
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+/* a status chip: soft tint + hard ink + an icon or text, never colour alone */
+.v2-chip { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-2); border-radius: 999px; font-size: var(--fs-xs); font-weight: var(--fw-strong); line-height: 1; white-space: nowrap; }
+.v2-chip[data-tone="won"] { color: var(--ink-won); background: color-mix(in srgb, var(--c-won) var(--tint), transparent); }
+.v2-chip[data-tone="warn"] { color: var(--ink-warn); background: color-mix(in srgb, var(--c-warn) var(--tint), transparent); }
+.v2-chip[data-tone="lost"] { color: var(--ink-lost); background: color-mix(in srgb, var(--c-lost) var(--tint), transparent); }
+.v2-chip[data-tone="info"] { color: var(--ink-info); background: color-mix(in srgb, var(--c-leads) var(--tint), transparent); }
+.v2-chip[data-tone="muted"] { color: var(--ink-muted); background: var(--track); }
+/* the focus of the keyboard is always visible on the new screens */
+.v2-focus:focus-visible, .v2-screen button:focus-visible, .v2-screen a:focus-visible, .v2-screen [role="button"]:focus-visible, .v2-screen [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* a target that is easy to touch (44 px) */
+.v2-touch { min-width: var(--touch-min); min-height: var(--touch-min); }
+@media (min-width: 900px) { .v2-touch { min-width: 32px; min-height: 32px; } }
+/* nothing goes past the width of the screen */
+.v2-screen { min-width: 0; max-width: 100%; }
+.v2-screen > * { min-width: 0; }

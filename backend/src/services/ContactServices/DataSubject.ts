@@ -100,7 +100,9 @@ export const eraseSubject = async (contactId: number, userId: number): Promise<{
     ? await Message.update({ body: ERASED_TEXT, mediaUrl: null, bodyPurgedAt: new Date() } as any, { where: { ticketId: { [Op.in]: ticketIds } } as any })
     : [0];
   for (const lead of leads) {
-    lead.set({ name: ERASED_NAME, phone: null, email: null, cpf: null, rgm: null, notes: null, lostNote: null, rgmSuggested: null } as any);
+    // O-4: also the city and the state, the custom fields (the API v1 returns them), the hash of the CPF (it still identifies the person) and the
+    // free texts of the funnel (motivation, the service tip and the recovery notes)
+    lead.set({ name: ERASED_NAME, phone: null, email: null, cpf: null, cpfHash: null, rgm: null, notes: null, lostNote: null, rgmSuggested: null, city: null, state: null, customFields: {}, motivation: null, serviceTip: null, recoveryObjection: null, recoveryReason: null, recoveryPending: null } as any);
     // eslint-disable-next-line no-await-in-loop
     await lead.save();
   }

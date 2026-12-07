@@ -8,6 +8,7 @@ import LeadStage from "../models/LeadStage";
 import { crmPolosOf } from "../middleware/scope";
 import { readingSettings, readingsSummary, saveReadingSettings } from "../services/ReadingServices/Queue";
 import { outcomeSummary } from "../services/ReadingServices/Outcome";
+import { assertEnrollRole } from "../middleware/scope";
 
 // who reads the conversations (the system's AI or OpenBot through the API) and how much each one did
 export const settings = async (_req: Request, res: Response): Promise<Response> =>
@@ -52,6 +53,9 @@ export const notEnrollment = async (req: Request, res: Response): Promise<Respon
   const { addActivity, changeStage } = await import("../services/CrmServices/LeadCore");
   const me = Number(req.user.id);
   const stage = await LeadStage.findByPk(lead.stageId);
+  // N-1c: this also takes the lead out of "Matriculado" (back to the funnel: it zeroes the win and cancels the bonus of the affiliate): for who
+  // enrolls only (administration, coordination, consultant); the tutor, the academic and the relationship roles get 403 before anything changes
+  if (lead.enrolledAt || stage?.type === "won") assertEnrollRole(req);
   if (!stage || stage.type !== "open" || stage.name === CONFIRM_STAGE) {
     const { resolveStage } = await import("../services/CommercialServices/Pipeline");
     const target = (await resolveStage("follow_up", lead.pipelineId)) || (await resolveStage("in_service", lead.pipelineId));

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, Search, Undo2 
 
 import { EmptyState, ErrorState, Skeleton } from "../../components/ui";
 import { StatusBadge } from "./BilletParts";
-import { CHANNEL_SHORT, SEND_INFO, SORTS, STATE, STATE_INFO, STATE_ORDER, filterRows, paidLate, sortRows } from "./billetStatus";
+import { CHANNEL_SHORT, NO_PAYMENT_TEXT, SEND_INFO, SORTS, STATE, STATE_INFO, STATE_ORDER, filterRows, hasSituation, paidLate, sortRows } from "./billetStatus";
 import { brDate, brl, when } from "./format";
 
 // A relação de alunos do polo: nome, RGM, curso, canal, envio, vencimento, valor e situação do pagamento, com busca, filtro por situação
@@ -102,14 +102,14 @@ const Details = ({ row, me, busy, actions, classes, noMoney }) => {
           {st.active && !bl && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.noBillet(st)}>Sem boleto</Button>}
           {st.active && !ch && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.charge(st)}>Cobrar</Button>}
           {ch && !ch.hasPdf && <Button size="small" variant="outlined" disabled={busy} onClick={() => actions.chargePdf(ch)}>PDF do em aberto</Button>}
-          {row.state === STATE.pago && actions.paymentOn !== false && <Button size="small" variant="outlined" disabled={busy} startIcon={<Undo2 size={14} aria-hidden="true" />} onClick={() => actions.undo(row)}>Desfazer a baixa</Button>}
+          {row.state === STATE.pago && hasSituation(row) && actions.paymentOn !== false && <Button size="small" variant="outlined" disabled={busy} startIcon={<Undo2 size={14} aria-hidden="true" />} onClick={() => actions.undo(row)}>Desfazer a baixa</Button>}
         </div>
       )}
     </div>
   );
 };
 
-const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, onExport, actions, noPdf, noMoney }) => {
+const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, onExport, actions, noPdf, noMoney, paymentReady = true }) => {
   const classes = useStyles();
   const root = useRef(null);
   const narrow = useNarrow(root);
@@ -140,17 +140,19 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
     );
   }
 
-  const canPay = (r) => me.admin && actions.paymentOn !== false && r.billet && ![STATE.pago, STATE.cancelado, STATE.semBoleto, STATE.aguardando].includes(r.state);
+  // a baixa só existe quando o servidor trouxe a situação deste boleto (sem ela, a rota da baixa nem existe)
+  // e quando a baixa manual está ligada (billets_payment_check_enabled; desligada, o servidor responde 409)
+  const canPay = (r) => paymentReady && me.admin && hasSituation(r) && actions.paymentOn !== false && r.billet && ![STATE.pago, STATE.cancelado, STATE.semBoleto, STATE.aguardando].includes(r.state);
   const toggle = (id) => setOpen((cur) => (cur === id ? null : id));
   const send = (r) => (r.send ? SEND_INFO[r.send] || r.send : "-");
-  const channel = (r) => (r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "Sem canal");
+  const channel = (r) => (r.channel ? CHANNEL_SHORT[r.channel] || r.channel : "-");
 
   const rowButtons = (r, expanded) => (
     <>
       {!noPdf && r.billet && r.billet.hasPdf && <Button size="small" onClick={() => actions.openPdf(r.billet.id)} aria-label={`PDF de ${r.name}`}>PDF</Button>}
       {canPay(r) && <Button size="small" color="primary" variant="outlined" disabled={busy} onClick={() => actions.pay(r)} aria-label={`Dar baixa em ${r.name}`}>Dar baixa</Button>}
       {/* mantém o lugar do botão para as colunas de ações ficarem alinhadas na tabela */}
-      {!narrow && me.admin && !canPay(r) && <span aria-hidden="true" style={{ width: 84, flex: "0 0 auto" }} />}
+      {!narrow && paymentReady && me.admin && !canPay(r) && <span aria-hidden="true" style={{ width: 84, flex: "0 0 auto" }} />}
       <Tooltip title={expanded ? "Fechar detalhes" : "Ver detalhes"}>
         <IconButton size="small" aria-expanded={expanded} aria-label={`Detalhes de ${r.name}`} onClick={() => toggle(r.id)}>{expanded ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}</IconButton>
       </Tooltip>
@@ -163,16 +165,17 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
         <div className={classes.h}>Alunos do polo ({rows.length})</div>
         <div className={classes.hint}>{importedAt ? `Relação do SIAA importada em ${when(importedAt)}.` : ""}</div>
       </div>
+      {!paymentReady && <div className={classes.hint} role="status" data-testid="no-payment">{NO_PAYMENT_TEXT}</div>}
       <div className={classes.tools}>
         <TextField className={classes.search} variant="outlined" size="small" placeholder="Buscar por nome ou RGM" value={q} inputProps={{ "aria-label": "Buscar aluno por nome ou RGM" }}
           onChange={(e) => { const v = e.target.value; setQ(v); setShown(PAGE); }}
           InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} aria-hidden="true" /></InputAdornment> }} />
-        <TextField select className={classes.select} variant="outlined" size="small" label="Situação" value={state} onChange={(e) => { const v = e.target.value; setState(v); setShown(PAGE); }}>
+        {paymentReady && <TextField select className={classes.select} variant="outlined" size="small" label="Situação" value={state} onChange={(e) => { const v = e.target.value; setState(v); setShown(PAGE); }}>
           <MenuItem value="todos">Todas ({rows.length})</MenuItem>
           {STATE_ORDER.filter((s) => counts[s]).map((s) => <MenuItem key={s} value={s}>{STATE_INFO[s].label} ({counts[s]})</MenuItem>)}
-        </TextField>
+        </TextField>}
         <TextField select className={classes.select} variant="outlined" size="small" label="Ordenar por" value={sort} onChange={(e) => { const v = e.target.value; setSort(v); }}>
-          {Object.entries(SORTS).map(([k, label]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
+          {Object.entries(SORTS).filter(([k]) => paymentReady || k !== "situacao").map(([k, label]) => <MenuItem key={k} value={k}>{label}</MenuItem>)}
         </TextField>
         <Tooltip title={dir === "asc" ? "Crescente" : "Decrescente"}>
           <IconButton className={classes.control} style={{ width: 40 }} aria-label={dir === "asc" ? "Ordem crescente: trocar para decrescente" : "Ordem decrescente: trocar para crescente"} onClick={() => setDir((d) => (d === "asc" ? "desc" : "asc"))}>
@@ -197,7 +200,7 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
                     <div className={classes.cardName}>{r.name}</div>
                     <div className={classes.hint}>RGM {r.rgm || "-"}{r.course ? ` · ${r.course}` : ""}</div>
                   </div>
-                  <StateCell state={r.state} classes={classes} />
+                  {paymentReady && <StateCell state={r.state} classes={classes} />}
                 </div>
                 <div className={classes.cardGrid}>
                   <Fact classes={classes} label="Envio">{send(r)}</Fact>
@@ -222,7 +225,7 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
                 <th className={classes.th} scope="col">Envio</th>
                 {!noMoney && <th className={classes.th} scope="col">Vencimento</th>}
                 {!noMoney && <th className={classes.th} style={{ textAlign: "right" }} scope="col">Valor</th>}
-                <th className={classes.th} scope="col">Situação</th>
+                {paymentReady && <th className={classes.th} scope="col">Situação</th>}
                 <th className={classes.th} scope="col"><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Ações</span></th>
               </tr>
             </thead>
@@ -232,16 +235,16 @@ const StudentsPanel = ({ rows, loading, failed, onRetry, me, busy, importedAt, o
                 return (
                   <React.Fragment key={r.id}>
                     <tr>
-                      <td className={classes.td}><div className={classes.name} title={r.name}>{r.name}</div><div className={classes.course} title={r.course}>{r.course || "Curso não informado"}</div></td>
+                      <td className={classes.td}><div className={classes.name} title={r.name}>{r.name}</div><div className={classes.course} title={r.course}>{r.course || ""}</div></td>
                       <td className={classes.td}>{r.rgm || "-"}</td>
                       <td className={classes.td}>{channel(r)}</td>
                       <td className={classes.td}>{send(r)}</td>
                       {!noMoney && <td className={classes.td}>{brDate(r.dueDate)}</td>}
                       {!noMoney && <td className={classes.tdNum}>{r.amountCents ? brl(r.amountCents) : "-"}</td>}
-                      <td className={classes.td}><StateCell state={r.state} classes={classes} /></td>
+                      {paymentReady && <td className={classes.td}><StateCell state={r.state} classes={classes} /></td>}
                       <td className={classes.td}><div className={classes.actions}>{rowButtons(r, expanded)}</div></td>
                     </tr>
-                    {expanded && <tr className={classes.detailRow}><td colSpan={noMoney ? 6 : 8} style={{ padding: 0, borderTop: "1px solid var(--line)" }}><Details row={r} me={me} busy={busy} actions={actions} classes={classes} noMoney={noMoney} /></td></tr>}
+                    {expanded && <tr className={classes.detailRow}><td colSpan={4 + (noMoney ? 0 : 2) + (paymentReady ? 1 : 0) + 1} style={{ padding: 0, borderTop: "1px solid var(--line)" }}><Details row={r} me={me} busy={busy} actions={actions} classes={classes} noMoney={noMoney} /></td></tr>}
                   </React.Fragment>
                 );
               })}
