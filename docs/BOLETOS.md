@@ -36,6 +36,8 @@ A tela abre no polo escolhido no alto (mês e polo lado a lado) e traz, de cima 
 - **Dar baixa:** só o administrador, com motivo de 5 a 300 letras e data do pagamento opcional; "Desfazer a baixa" também só dele. Quem não é administrador não vê esses botões.
 - **Perfis:** a coordenação vê só os próprios polos; o tutor vê só a lista dos próprios alunos (sem valor nem vencimento); a secretaria (`billetDesk`) vê só a situação, sem PDF, sem valor e sem vencimento; consultor, acadêmico e relacionamento não veem boletos. Nenhum CPF aparece na tela.
 
+**Enquanto a API de pagamento não está no servidor** (PRs 1a e 1b da ESP-024), a tela não mostra situação, filtro, contagem nem "Dar baixa": só o nome, o RGM, o vencimento e o valor da conferência, com a frase "A situação de pagamento chega na próxima atualização." A baixa e o desfazer só aparecem quando o boleto traz a `situation` vinda do servidor (`hasSituation` em `billetStatus.js`).
+
 **A tela nunca inventa "pago".** O arquivo `frontend/src/pages/Billets/billetStatus.js` é o único que conhece o formato da API de pagamento (contrato em `Shared/tecnologia/contrato_boletos_estados.md`): "Pago" só aparece quando a API devolve a situação `pago`; sem a situação, o boleto aparece como "Sem confirmação". "Vencido" e "sem confirmação de pagamento" são o mesmo estado, que o servidor calcula pelo calendário no fuso da empresa, e **não quer dizer que o aluno não pagou**. Enquanto não houver fonte de baixa, todo boleto não pago leva a legenda "Pagamento não verificado".
 
 ## Como funciona
