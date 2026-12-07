@@ -332,3 +332,43 @@ describe("revisão do #443: dados por aluno, ordenação, aviso de dado parcial 
     expect(screen.getByTestId("polo-cards").textContent).not.toMatch(/R\$/);
   });
 });
+
+describe("aba Lotes", () => {
+  const DESK = { admin: false, approver: false, coordination: false, billetDesk: true };
+  const BATCH = { id: 7, kind: "mensal", month: "2027-02", status: "aprovado", polo: "Polo Exemplo Centro", summary: { students: 1, totalCents: 19900, channel: "qr_tutor", qr: 1 }, history: [],
+    items: [{ billetId: 11, name: "Aluno Exemplo Um", amountCents: 19900, dueDate: "2027-02-10", whatsapp: "qr" }], sample: [{ text: "Seu boleto de R$ 199,00 vence em 10/02/2027.", channels: ["WhatsApp"] }] };
+  const VIEW = { ...SAMPLE_VIEW, batches: [{ id: 7, kind: "mensal", status: "aprovado", students: 1, totalCents: 19900 }] };
+  const PANEL = { started: false, tutors: [{ tutorId: 1, tutor: "Tutor Exemplo", counts: { pendente: 1, enviado: 0, falhou: 0, sem_canal: 0 }, estimate: { days: 1, finish: "2027-02-08", late: true } }], semCanal: [] };
+  const open = async (me) => {
+    api.get.mockImplementation((url) => {
+      if (url === "/billets/batches/7") return Promise.resolve({ data: BATCH });
+      if (url === "/billets/batches/7/panel") return Promise.resolve({ data: PANEL });
+      return routes(me, VIEW)(url);
+    });
+    mount();
+    await openPolo();
+    fireEvent.click(screen.getByRole("tab", { name: "Lotes" }));
+    const line = screen.getByRole("button", { name: "Lote 7" }).parentElement.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Lote 7" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog.textContent).toContain("Por tutor"));
+    return { line, dialog };
+  };
+
+  it("a secretaria não vê total, valor, vencimento nem a amostra da mensagem", async () => {
+    const { line, dialog } = await open(DESK);
+    expect(line).toContain("1 aluno(s)");
+    expect(line).not.toMatch(/R\$/);
+    expect(dialog.textContent).toContain("Aluno Exemplo Um");
+    expect(dialog.textContent).not.toMatch(/R\$|\(10\/02\/2027\)|Como a mensagem fica/);
+    expect(within(dialog).queryByRole("columnheader", { name: "Valor" })).toBeNull();
+    expect(within(dialog).queryByRole("columnheader", { name: "Vencimento" })).toBeNull();
+    expect(within(dialog).queryByText("Total", { selector: "div, span" })).toBeNull();
+  });
+
+  it("o administrador continua vendo tudo no lote", async () => {
+    const { line, dialog } = await open(ADMIN);
+    expect(line).toMatch(/R\$\s199,00/);
+    for (const part of ["Total", "Valor", "Vencimento", "Como a mensagem fica", "(10/02/2027)"]) expect(dialog.textContent, part).toContain(part);
+  });
+});

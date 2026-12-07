@@ -97,8 +97,12 @@ const FieldsDialog = ({ open, title, initial, withRgm, onClose, onSave }) => {
   );
 };
 
+// a secretaria vê só a situação: nem valor nem vencimento em tela ou arquivo (o servidor continua sendo quem decide o que ela recebe)
+const isDesk = (me) => !!(me && me.billetDesk && !me.admin && !me.coordination);
+
 const BatchDialog = ({ id, me, onClose, onChanged }) => {
   const classes = useStyles();
+  const desk = isDesk(me);
   const [b, setB] = useState(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -112,6 +116,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
     try { await fn(); if (ok) toast.success(ok); load(); onChanged(); } catch (e) { toastError(e); load(); } finally { setBusy(false); }
   };
   const s = (b && b.summary) || {};
+  const askText = `${s.students || 0} aluno(s)${desk ? "" : `, total de ${brl(s.totalCents)}`}.`;
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" scroll="paper">
       <DialogTitle>{b ? `Lote ${b.id}: ${KIND[b.kind] || b.kind} de ${b.monthName || b.month} · ${b.polo || ""}` : "Lote"}</DialogTitle>
@@ -125,7 +130,7 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             </div>
             <div className={classes.stats}>
               <Stat classes={classes} label="Alunos no envio" value={s.students || 0} />
-              <Stat classes={classes} label="Total" value={brl(s.totalCents)} />
+              {!desk && <Stat classes={classes} label="Total" value={brl(s.totalCents)} />}
               {s.channel === "qr_tutor" ? (
                 <>
                   <Stat classes={classes} label="Pelo número do tutor" value={s.qr || 0} />
@@ -147,8 +152,9 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             {me.admin && b.status === "rascunho" && b.items.length > 0 && !s.students && (
               <div className={classes.hint} data-testid="batch-no-channel">Nenhum aluno deste lote tem canal de envio (WhatsApp ou e-mail): o lote não pode ir para aprovação. Confira o opt-in, o número do tutor e o e-mail dos alunos.</div>
             )}
-            {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
-            {b.sample && b.sample.length > 0 && (
+            {s.channel === "qr_tutor" && <BatchPanel id={b.id} dueHint={!desk && b.items.length ? brDate([...b.items].map((x) => x.dueDate).sort()[0]) : ""} />}
+            {/* a amostra é a mensagem do aluno, com valor e vencimento */}
+            {!desk && b.sample && b.sample.length > 0 && (
               <div style={{ display: "grid", gap: 6 }}>
                 <div className={classes.h}>Como a mensagem fica (amostra)</div>
                 {b.sample.map((x, i) => <Paper key={i} variant="outlined" style={{ padding: 10, fontSize: 13.5, whiteSpace: "pre-wrap" }}>{x.text || "(modelo sem texto)"}<div className={classes.hint}>{x.channels.join(" e ")}</div></Paper>)}
@@ -156,20 +162,20 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
             )}
             <div className={classes.tableWrap}>
               <table className={classes.table}>
-                <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.num}>Valor</th><th className={classes.cell}>Vencimento</th><th className={classes.cell}>Por onde</th>{me.admin && b.status === "rascunho" && <th className={classes.cell} />}</tr></thead>
+                <thead><tr><th className={classes.cell}>Aluno</th>{!desk && <th className={classes.num}>Valor</th>}{!desk && <th className={classes.cell}>Vencimento</th>}<th className={classes.cell}>Por onde</th>{me.admin && b.status === "rascunho" && <th className={classes.cell} />}</tr></thead>
                 <tbody>
                   {b.items.map((it) => (
                     <tr key={it.billetId}>
                       <td className={classes.cell}>{it.name || "-"}</td>
-                      <td className={classes.num}>{brl(it.amountCents)}</td>
-                      <td className={classes.cell}>{brDate(it.dueDate)}</td>
+                      {!desk && <td className={classes.num}>{brl(it.amountCents)}</td>}
+                      {!desk && <td className={classes.cell}>{brDate(it.dueDate)}</td>}
                       <td className={classes.cell}>{[it.whatsapp === "qr" ? "WhatsApp do tutor" : it.whatsapp === "whatsapp" ? "WhatsApp" : it.whatsapp === "confirmacao" ? "WhatsApp (confirmar o número)" : null, it.email ? "E-mail" : null].filter(Boolean).join(" e ") || <span className={classes.hint}>De fora: {it.reason || "sem canal"}</span>}</td>
                       {me.admin && b.status === "rascunho" && (
                         <td className={classes.cell}><Button size="small" disabled={busy} onClick={() => act(() => api.delete(`/billets/batches/${b.id}/items/${it.billetId}`), "Aluno retirado do lote.")}>Retirar</Button></td>
                       )}
                     </tr>
                   ))}
-                  {b.items.length === 0 && <tr><td className={classes.cell} colSpan={5}>Nenhum boleto no lote.</td></tr>}
+                  {b.items.length === 0 && <tr><td className={classes.cell} colSpan={desk ? 3 : 5}>Nenhum boleto no lote.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -183,13 +189,13 @@ const BatchDialog = ({ id, me, onClose, onChanged }) => {
       <DialogActions style={{ flexWrap: "wrap", gap: 6 }}>
         {b && me.admin && b.status === "rascunho" && (
           <Button color="primary" variant="contained" disabled={busy || !b.items.length || !s.students} onClick={async () => {
-            if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}. Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
+            if (await confirmDialog({ title: "Enviar o lote para aprovação?", message: `${askText} Os aprovadores recebem um aviso.`, confirmText: "Enviar para aprovação" })) act(() => api.post(`/billets/batches/${b.id}/submit`), "Lote enviado para aprovação.");
           }}>Enviar para aprovação</Button>
         )}
         {b && me.approver && b.status === "aguardando" && (
           <>
             <Button color="primary" variant="contained" disabled={busy} onClick={async () => {
-              if (await confirmDialog({ title: "Aprovar o lote?", message: `${s.students || 0} aluno(s), total de ${brl(s.totalCents)}.`, confirmText: "Aprovar" })) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: true }), "Lote aprovado.");
+              if (await confirmDialog({ title: "Aprovar o lote?", message: askText, confirmText: "Aprovar" })) act(() => api.post(`/billets/batches/${b.id}/decision`, { approve: true }), "Lote aprovado.");
             }}>Aprovar</Button>
             <Button disabled={busy} onClick={async () => {
               const note = await promptDialog({ title: "Recusar o lote?", label: "Motivo (sem dados de alunos)", required: true, multiline: true, confirmText: "Recusar" });
@@ -317,9 +323,8 @@ const Billets = () => {
   // `only`: the ids on the screen (the clean list exports what it shows); without it, every student, as always
   const exportCsv = (only) => {
     const wanted = Array.isArray(only) ? only : null;
-    // a secretaria vê só a situação: o arquivo dela não leva valor nem vencimento
-    const desk = !!(ov.me && ov.me.billetDesk && !ov.me.admin && !ov.me.coordination);
-    const money = (cells) => (desk ? [] : cells);
+    // o arquivo da secretaria não leva valor nem vencimento
+    const money = (cells) => (isDesk(ov.me) ? [] : cells);
     // the column "Pagamento" exists only when the server brought the situation (header and cells together)
     const lines = [["Aluno", "RGM", "Situação SIAA", "Ativo", "WhatsApp", "E-mail", "Opt-in", "Boleto", ...money(["Valor", "Vencimento"]), ...(paymentReady ? ["Pagamento"] : [])]];
     // com a lista da tela: as mesmas linhas, na mesma ordem
@@ -420,7 +425,7 @@ const Billets = () => {
     ? `Todos os polos: ${everyone.totals.paid} de ${everyone.totals.total} pagos (${pct(everyone.totals.paid, everyone.totals.total)}%)${everyone.partial ? ". Alguns polos ainda não têm dados de pagamento." : "."}`
     : "";
   // a secretaria (billetDesk) vê só a situação: sem PDF, sem valor e sem vencimento
-  const deskOnly = !!me.billetDesk && !me.admin && !me.coordination;
+  const deskOnly = isDesk(me);
   const otherBatches = (ov.batches || []).filter((x) => !(x.month === month && String(x.poloId) === String(poloId)));
 
   return (
@@ -514,7 +519,7 @@ const Billets = () => {
                   view && view.batches && view.batches.length > 0 ? view.batches.map((x) => (
                     <div key={x.id} className={classes.row}>
                       <Button size="small" onClick={() => setBatchId(x.id)}>Lote {x.id}</Button>
-                      <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s) · {brl(x.totalCents)}</span>
+                      <span>{KIND[x.kind] || x.kind} · {STATUS[x.status] || x.status} · {x.students} aluno(s){deskOnly ? "" : ` · ${brl(x.totalCents)}`}</span>
                       {x.status === "rascunho" && !view.cycle.selected && <span className={classes.hint}>parado: o polo está fora do envio do mês</span>}
                     </div>
                   )) : <EmptyState title="Nenhum lote neste polo e mês." text={me.admin ? "Importe a relação e os PDFs e monte o lote." : ""} />
