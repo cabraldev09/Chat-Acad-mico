@@ -248,18 +248,23 @@ export const attachChargePdf = async (billet: Billet, file: ImportFile, userId: 
   const fields = { fileSha256: hash, checkStatus: status, checkReason: reason, ...(status === "ok" ? { pdfAmountCents: reading.amountCents, pdfDueDate: reading.dueDate } : {}), confirmedBy: null, confirmedAt: null };
   // ESP-024 4b: a charge already approved or sent keeps its PDF and gets a 2nd copy; a draft (or a reopening) takes the new PDF in place
   let row = billet;
+  let oldFile: string | null = null;
   if (!billet.supersededById && billet.studentId && billet.filePath && !billet.purgedAt) {
-    const placed = await placePdf({ cycle: cycle!, studentId: billet.studentId, kind: "cobranca", fields: { ...fields, pdfRgm: billet.pdfRgm, chargedBy: billet.chargedBy, chargedAt: billet.chargedAt, pdfAmountCents: (fields as any).pdfAmountCents ?? billet.pdfAmountCents, pdfDueDate: (fields as any).pdfDueDate ?? billet.pdfDueDate }, hash, userId, reopen: false });
+    const placed = await placePdf({ cycle: cycle!, studentId: billet.studentId, kind: "cobranca", fields: { ...fields, pdfRgm: billet.pdfRgm, chargedBy: billet.chargedBy, chargedAt: billet.chargedAt, pdfAmountCents: (fields as any).pdfAmountCents ?? billet.pdfAmountCents, pdfDueDate: (fields as any).pdfDueDate ?? billet.pdfDueDate }, hash, userId, reopen: false, onlyBilletId: billet.id });
+    // the current charge of that due date is ANOTHER one: this attach does not touch it, nor this charge (Auditor 429-A, Segurança S-1)
+    if (placed.outcome === "other_slip") throw new AppError("ERR_BILLET_COPY_OTHER_SLIP", 409);
     if (placed.outcome === "repeated") throw new AppError("ERR_BILLET_REPEATED", 409);
     if (placed.outcome === "has_state") throw new AppError("ERR_BILLET_COPY_HAS_STATE", 409);
     if (placed.outcome === "blocked_pdf") throw new AppError("ERR_BILLET_FILE", 400, { detail: reason || "PDF bloqueado" });
     row = placed.billet;
-    if (placed.outcome === "replaced") removePdf(billet.filePath);
+    // only the file of the row that took the new PDF goes (the row found may be another one: S-1, its PDF is not this one's)
+    oldFile = placed.outcome === "replaced" ? placed.oldFilePath : null;
   } else {
     removePdf(billet.filePath);
     await billet.update({ ...reopen, ...fields } as any);
   }
   const rel = relPathOf(row.poloId, cycle!.month, row.id);
+  if (oldFile && oldFile !== rel) removePdf(oldFile);
   writePdf(rel, file.bytes);
   await row.update({ filePath: rel, pdfSavedAt: new Date() } as any);
   await (await import("./Batch")).billetsChanged([row.id], userId, "PDF da cobrança trocado");

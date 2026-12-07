@@ -31,7 +31,7 @@ export const isFixed = async (billetId: number, transaction?: any): Promise<bool
   return (await BilletSend.count({ where: { billetId } as any, transaction })) > 0;
 };
 
-export type PlaceOutcome = "created" | "replaced" | "superseded" | "repeated" | "purged" | "has_state" | "blocked_pdf";
+export type PlaceOutcome = "created" | "replaced" | "superseded" | "repeated" | "purged" | "has_state" | "blocked_pdf" | "other_slip";
 export interface PlaceInput {
   cycle: BilletCycle;
   studentId: number;
@@ -42,6 +42,8 @@ export interface PlaceInput {
   userId: number;
   // the administrator's explicit attach may reopen a slip whose PDF the retention erased (G-02); the import in bulk never does
   reopen: boolean;
+  // the attach on ONE slip (the charge where the administrator attached): the current slip found must be that one, else nothing changes
+  onlyBilletId?: number;
 }
 export interface PlaceResult { billet: Billet; outcome: PlaceOutcome; oldFilePath: string | null }
 
@@ -55,6 +57,7 @@ const placeOnce = (input: PlaceInput): Promise<PlaceResult> => sequelize.transac
   const due = fields.pdfDueDate ? String(fields.pdfDueDate).slice(0, 10) : null;
   const sameDue = due ? await Billet.findOne({ where: { studentId, kind, pdfDueDate: due, supersededById: null, canceledAt: null } as any, order: [["id", "DESC"]], transaction, lock: transaction.LOCK.UPDATE }) : null;
   const current = sameDue || await Billet.findOne({ where: { cycleId: cycle.id, studentId, kind, supersededById: null } as any, order: [["id", "DESC"]], transaction, lock: transaction.LOCK.UPDATE });
+  if (input.onlyBilletId && (!current || current.id !== input.onlyBilletId)) return { billet: current as any, outcome: "other_slip", oldFilePath: null };
   if (!current) {
     const billet = await Billet.create({ cycleId: cycle.id, poloId: cycle.poloId, studentId, kind, createdBy: userId, ...fields } as any, { transaction });
     return { billet, outcome: "created", oldFilePath: null };
@@ -67,7 +70,10 @@ const placeOnce = (input: PlaceInput): Promise<PlaceResult> => sequelize.transac
   // no PDF yet (a "sem boleto" mark, a charge waiting for its PDF), a reopening, or a draft nobody approved: the same slip takes the new PDF
   if (!current.filePath || current.purgedAt || !(await isFixed(current.id, transaction))) {
     const oldFilePath = current.filePath || null;
-    await current.update({ ...fields, ...reopenFields(current, userId) } as any, { transaction });
+    // a student who changed polo: the slip found by the due date was of the old polo; the new PDF belongs to the polo (and cycle) of the import
+    // (Segurança S-1: the new coordination sees it, the old one does not)
+    const move = current.poloId !== cycle.poloId ? { cycleId: cycle.id, poloId: cycle.poloId } : {};
+    await current.update({ ...fields, ...reopenFields(current, userId), ...move } as any, { transaction });
     return { billet: current, outcome: "replaced", oldFilePath };
   }
   // a blocked PDF (another student's RGM, a twin) never replaces a slip already approved or sent (Auditor 429-4)
@@ -75,7 +81,9 @@ const placeOnce = (input: PlaceInput): Promise<PlaceResult> => sequelize.transac
   // the 2nd copy, in the cycle of the slip it replaces. The old slip leaves the current ones first (a self reference for a moment: the unique
   // indexes see one current slip only)
   await current.update({ supersededById: current.id } as any, { transaction });
-  const billet = await Billet.create({ cycleId: current.cycleId, poloId: current.poloId, studentId, kind, createdBy: userId, replacesBilletId: current.id, ...fields } as any, { transaction });
+  // (the cycle of the old slip when it is of this polo; a student who changed polo gets it in the polo and cycle of the import, S-1)
+  const home = current.poloId === cycle.poloId ? { cycleId: current.cycleId, poloId: current.poloId } : { cycleId: cycle.id, poloId: cycle.poloId };
+  const billet = await Billet.create({ ...home, studentId, kind, createdBy: userId, replacesBilletId: current.id, ...fields } as any, { transaction });
   await current.update({ supersededById: billet.id } as any, { transaction });
   await recordEvent(current.id, "supersededById", null, billet.id, userId, "manual", "2ª via importada", new Date(), transaction);
   // the batches that did not start follow the new slip, and their approval is worth nothing now (the content changed)

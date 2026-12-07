@@ -182,7 +182,6 @@ export const createBatch = async (cycle: BilletCycle, kind: string, userId: numb
 // PDF is a 2nd copy or a reopening and that no approved batch saw with this PDF (S-2). The batch belongs to the open cycle where it is made.
 const createSecondCopyBatch = async (cycle: BilletCycle, userId: number, statuses: string[]): Promise<BilletBatch> => {
   const cycles = await BilletCycle.findAll({ where: { poloId: cycle.poloId } as any, attributes: ["id", "month"] });
-  const monthOf = new Map(cycles.map(c => [c.id, c.month]));
   const candidates = await Billet.findAll({
     where: {
       poloId: cycle.poloId, cycleId: cycles.map(c => c.id), checkStatus: "ok", studentId: { [Op.ne]: null }, purgedAt: null, filePath: { [Op.ne]: null }, supersededById: null,
@@ -197,7 +196,8 @@ const createSecondCopyBatch = async (cycle: BilletCycle, userId: number, statuse
   const chosen: Billet[] = [];
   for (const b of candidates) {
     const s = byId.get(b.studentId);
-    if (!s || (b.kind === "mensal" && financeActiveOf(s, monthOf.get(b.cycleId) || "", statuses) !== true) || blockReason(b, now)) continue;
+    // the student is judged by the OPEN cycle where the batch is made (a 2nd copy of a closed month: the relation imported now is of this month)
+    if (!s || (b.kind === "mensal" && financeActiveOf(s, cycle.month, statuses) !== true) || blockReason(b, now)) continue;
     // eslint-disable-next-line no-await-in-loop
     const approvals = await approvalsOf(b.id);
     // already seen by an approval, or held by a batch that is still alive (waiting, approved or sending)

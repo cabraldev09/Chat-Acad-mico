@@ -970,6 +970,7 @@ const messages = {
         ERR_BILLET_NOT_VALID: "O boleto não pode ser enviado agora. Veja o motivo na situação do boleto.",
         ERR_BILLET_SECOND_COPY_CYCLE: "Abra o ciclo do mês do polo para montar o lote da 2ª via.",
         ERR_BILLET_REPEATED: "Este PDF já está no boleto deste aluno (repetido).",
+        ERR_BILLET_COPY_OTHER_SLIP: "O PDF tem o vencimento de outra cobrança deste aluno. Anexe na cobrança certa.",
         ERR_BILLET_COPY_HAS_STATE: "Este boleto tem baixa, pago informado, está em análise ou foi cancelado. Confira antes de trocar o PDF.",
         ERR_BILLET_RETENTION_DAYS: "O prazo para apagar o PDF do boleto deve ficar entre 1 e 60 dias depois do vencimento.",
         ERR_BILLET_APPROVER_ACCOUNT: "Só um aprovador dos boletos pode alterar a conta de outro aprovador.",
