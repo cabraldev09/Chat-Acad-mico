@@ -13,10 +13,11 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2` | liga todas as telas novas de uma vez | 1 |
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
+| `ui_v2_dashboard` | painel de atendimento e de atividades (`/painel`, T03) | T03 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**.
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, caixa }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, caixa, dashboard }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
@@ -39,6 +40,20 @@ O menu de sempre já tinha grupos; o novo arruma o que faltava (roteiro `Shared/
 - **Nada muda:** os itens de cada perfil, os nomes, as rotas e os contadores são os de sempre. Quem decide é `frontend/src/layout/menuModel.js` (dados); `MenuV2.js` e `MenuSearch.js` só desenham.
   `src/__tests__/menu-v2.test.js` compara, para 7 perfis, os itens do menu novo com os do menu de sempre. Com a chave desligada, o menu é o de sempre.
 - CRM, propostas e as análises curricular e acadêmica ficam intactos (só o item é o mesmo, no mesmo lugar).
+
+## Painel (T03, chave `ui_v2_dashboard`)
+Roteiro `Shared/analise/especificacoes/telas/T03-dashboard.md`. Rota nova `/painel` e item **Painel** no alto de Análises (nos dois menus), só com a chave
+ligada; desligada, a rota manda para a tela de sempre e nada muda (`/estatisticas`, `/meu-desempenho` e o Painel do CRM ficam como estão).
+- **Abas:** Atendimento (iniciados, finalizados, em atendimento, aguardando; tempos de resposta, para iniciar e duração; por dia; mapa de calor
+  hora x dia da semana com o pico escrito; por fila, atendente, conexão e canal; tabelas por fila e atendente; conversas em andamento agora) e
+  Atividades (tarefas do CRM com data no período: total, em aberto, finalizadas, atrasadas, tempo para concluir; por dia, responsável e tipo).
+- **Quem vê o quê** (decide o servidor, `services/PainelServices/Painel.ts`): administrador tudo e filtra por polo; coordenação os seus polos e o
+  que é seu (outro polo = 403); consultor, tutor, acadêmico e relacionamento só o que é seu. Só conversas de clientes (sem grupo, histórico,
+  equipe ou contato pessoal). Os tempos são em segundos; a resposta usa o horário de atendimento quando ele está configurado.
+- **API:** `GET /painel/atendimento` e `GET /painel/atividades` (`range`, `from`, `to`, `poloId`); `GET /painel/exportar.csv` (`aba`) só do
+  administrador, com números agregados (sem nome de contato) e registro no log.
+- **Testes:** `frontend/src/__tests__/painel.test.js`, `backend/tests/channels/painel-scope.test.ts` e o caso "painel (T03)" de `analytics-e2e.js`
+  (números contra o banco, mapa de calor, polo, perfis e planilha).
 
 ## Tokens (`frontend/src/styles/ui.css`, bloco "base visual v2")
 - Tipografia: 5 tamanhos (`--fs-xs` 12, `--fs-sm` 14, `--fs-md` 16, `--fs-lg` 20, `--fs-xl` 28) e 2 pesos (400 e 600).

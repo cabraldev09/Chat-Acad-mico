@@ -45,6 +45,7 @@ import * as Schedule from "../controllers/ScheduleController";
 import * as Campaign from "../controllers/CampaignController";
 import { campaignStaff, campaignVisible, listVisible, notTutor, ownCampaign, ownList } from "../services/CampaignServices/Access";
 import * as Stats from "../controllers/StatsController";
+import * as Painel from "../controllers/PainelController";
 import * as Dashboard from "../controllers/DashboardController";
 import * as Channel from "../controllers/ChannelController";
 import * as ChannelOAuth from "../controllers/ChannelOAuthController";
@@ -349,6 +350,11 @@ r.delete("/contact-lists/:id/items/:itemId", isAuth, salesStaff, ownList, listVi
 
 // stats & live monitor
 r.get("/stats/overview", isAuth, Stats.overview);
+// T03, o painel de atendimento e de atividades (tela /painel): cada um lê o seu escopo (admin tudo, coordenação os seus polos, os demais o que é seu);
+// a planilha é só do administrador e fica registrada no log
+r.get("/painel/atendimento", isAuth, Painel.atendimento);
+r.get("/painel/atividades", isAuth, Painel.atividades);
+r.get("/painel/exportar.csv", isAuth, isSystemAdmin, Painel.exportar);
 
 // channels
 r.get("/channels", isAuth, Channel.index);
