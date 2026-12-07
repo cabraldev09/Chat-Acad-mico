@@ -447,9 +447,9 @@ const messages = {
         duplicateConfirm: "Duplicar",
         duplicated: "Cópia criada: {{name}}. Ela está desligada.",
         onAllTitle: "Ligar {{name}} em todos os números?",
-        onAllText: "Este agente não tem número nem fila escolhidos. Ligado, ele passa a responder em TODOS os números que não têm um agente próprio (a tutoria fica de fora). Para limitar, escolha as conexões ou a fila em Configurações do agente.",
+        onAllText: "Este agente não tem número nem fila escolhidos. Ligado, ele passa a responder em TODOS os números da universidade dele que não têm um agente próprio (a tutoria fica de fora). Se já houver outro agente geral ligado, o mais antigo continua respondendo. Para limitar, escolha as conexões ou a fila em Configurações do agente.",
         onAllConfirm: "Ligar em todos",
-        onAllHint: "Sem número nem fila escolhidos: ligado, este agente responde em todos os números que não têm um agente próprio (a tutoria fica de fora).",
+        onAllHint: "Sem número nem fila escolhidos: ligado, este agente responde em todos os números da universidade dele que não têm um agente próprio (a tutoria fica de fora). Se já houver outro agente geral ligado, o mais antigo continua respondendo.",
         analises: {
           tab: "Análises",
           title: "Análises",

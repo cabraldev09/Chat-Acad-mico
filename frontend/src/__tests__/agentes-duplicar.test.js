@@ -84,6 +84,28 @@ describe("ligar agente sem número: avisa que responde em todos os números", ()
     expect(confirmDialog.mock.calls.length).toBe(before);
   });
 
+  it("o texto diz universidade e o agente geral mais antigo; agente que só acompanha liga sem aviso", async () => {
+    const { confirmDialog } = await import("../components/ConfirmDialog");
+    confirmDialog.mockClear();
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === "/ai-agents" ? [
+      { id: 6, name: "Agente Observador", provider: "anthropic", model: "m", active: false, whatsappIds: [], persona: { mode: "acompanha" } },
+      { id: 4, name: "Agente Geral", provider: "anthropic", model: "m", active: false, whatsappIds: [] },
+    ] : url === "/ai-handoff" ? { polos: [] } : [] }));
+    api.put = vi.fn(() => Promise.resolve({ data: {} }));
+    mount({ agentes: true });
+    await waitFor(() => expect(screen.getByText("Agente Observador")).toBeTruthy());
+    const switches = screen.getAllByLabelText("Ligar o agente");
+    fireEvent.click(switches[0]);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/ai-agents/6", { active: true }));
+    expect(confirmDialog).not.toHaveBeenCalled();
+    answers.push(false);
+    fireEvent.click(switches[1]);
+    await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
+    const text = confirmDialog.mock.calls.slice(-1)[0][0].message;
+    expect(text).toMatch("da universidade dele");
+    expect(text).toMatch("o mais antigo continua respondendo");
+  });
+
   it("sem a chave: liga como sempre, sem perguntar", async () => {
     const { confirmDialog } = await import("../components/ConfirmDialog");
     confirmDialog.mockClear();
