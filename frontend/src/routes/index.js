@@ -1,4 +1,4 @@
-import React, { Suspense, useContext, useEffect } from "react";
+import React, { Suspense, useEffect } from "react";
 import { BrowserRouter, Redirect, Switch, useLocation } from "react-router-dom";
 import { ToastContainer } from "react-toastify";
 import ConfirmHost from "../components/ConfirmDialog";
@@ -9,9 +9,7 @@ import Login from "../pages/Login/";
 import ForgotPassword from "../pages/ForgotPassword/";
 import ResetPassword from "../pages/ResetPassword/";
 import { AuthProvider } from "../context/Auth/AuthContext";
-import { CompanyProvider, useCompany } from "../context/Company/CompanyContext";
-import { AuthContext } from "../context/Auth/AuthContext";
-import { isStrictAdmin } from "../utils/access";
+import { CompanyProvider } from "../context/Company/CompanyContext";
 import { WhatsAppsProvider } from "../context/WhatsApp/WhatsAppsContext";
 import { ThemeProvider } from "../context/DarkMode";
 import BackdropLoading from "../components/BackdropLoading";
@@ -19,6 +17,7 @@ import PageErrorBoundary from "../components/PageErrorBoundary";
 import { lazyPage as lazy, prefetchPages } from "../utils/lazyPage";
 import PageLoading from "../components/PageLoading";
 import Route from "./Route";
+import Home from "./Home";
 
 import toSettings from "./toSettings";
 
@@ -135,15 +134,6 @@ const warmUp = () => {
   };
   if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(go, { timeout: 4000 });
   else setTimeout(go, 2000);
-};
-
-// the home page: the conversations; the administrator of an installation whose company was never set up starts at the setup assistant
-const Home = () => {
-  const { user } = useContext(AuthContext);
-  const { company, loaded } = useCompany();
-  // a company already configured (the copy saved in this browser) goes straight to the conversations, without waiting for the server
-  if (!loaded && !company.configured) return null;
-  return <Redirect to={!company.configured && isStrictAdmin(user) ? "/implantacao" : "/tickets"} />;
 };
 
 const Routes = () => {

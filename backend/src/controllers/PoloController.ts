@@ -10,7 +10,8 @@ import Queue from "../models/Queue";
 import User from "../models/User";
 import Lead from "../models/Lead";
 import Ticket from "../models/Ticket";
-import { POLO_FUNCTIONS } from "../helpers/Roles";
+import { POLO_FUNCTIONS, roleOf } from "../helpers/Roles";
+import { newSiaaCode } from "../services/PoloServices/SiaaCodes";
 import { poloIdsOf, seesEveryPolo } from "../middleware/scope";
 import { tutorsOfPolo } from "../services/PoloServices/TutorsOfPolo";
 import PoloCoverage from "../models/PoloCoverage";
@@ -81,9 +82,18 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   if (data.code && (await Polo.findOne({ where: { code: data.code } }))) {
     throw new AppError("ERR_POLO_CODE_DUPLICATED", 409);
   }
+  // the code of the SIAA may come with the new polo, from the administrator alone (as PUT /billet-settings/polo-codes). `clean` never
+  // takes it, so editing or importing polos does not change codes
+  const typed = String(req.body?.siaaCode ?? "").trim();
+  if (typed && roleOf(req.user as any) !== "admin") throw new AppError("ERR_NO_PERMISSION", 403);
+  const siaaCode = await newSiaaCode(typed);
   // the polos of the plan (resale, MAX_POLOS)
   await assertRoom("polos", () => Polo.count());
-  const polo = await Polo.create(data as any);
+  const polo = await Polo.create({ ...data, ...(siaaCode ? { siaaCode } : {}) } as any).catch(err => {
+    // two creations at once with the same code: the unique index answers
+    if (siaaCode && err?.name === "SequelizeUniqueConstraintError" && JSON.stringify(err?.fields || {}).includes("siaaCode")) throw new AppError("ERR_BILLET_POLO_CODE_TAKEN", 409);
+    throw err;
+  });
   await syncPoloQueues(polo);
   return res.status(201).json(await reload(polo.id));
 };

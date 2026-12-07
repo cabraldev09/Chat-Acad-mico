@@ -1124,6 +1124,42 @@ let backend;
       assert((await http.put("/billet-settings", { switches: { billets_enabled: false } }, as(admin))).status === 200, "off");
       assert((await http.get(`/billets/items/${ids.p1}/pdf`, as(admin))).status === 404 && (await http.get("/billets", as(dono))).status === 404, "the area answers while off");
     });
+    await test("primeiro acesso: o administrador cadastra o polo com o código SIAA (só ele, sem repetir); a pendência só existe com a área ligada e some com todos os códigos", async () => {
+      const missing = async (path, t) => { const x = await http.get(`/system/${path}`, as(t)); assert(x.status === 200, `${path}: ${show(x)}`); return x.data.siaaMissing; };
+      // the area is off here: no notice at all
+      assert((await missing("getting-started", admin)) === 0 && (await missing("readiness", admin)) === 0, "a notice with the area off");
+      assert((await http.put("/billet-settings", { switches: { billets_enabled: true } }, as(admin))).status === 200, "on");
+      const before = await missing("getting-started", admin);
+      const make = (body, t = admin) => http.post("/polos", body, as(t));
+      let x = await make({ name: "Polo Primeiro Acesso", city: "Cidade Exemplo", state: "RO", siaaCode: "7001" }, coord.token);
+      assert(x.status === 403, `the coordination typed a code: ${show(x)}`);
+      x = await make({ name: "Polo Primeiro Acesso", siaaCode: "70a1" });
+      assert(x.status === 400 && x.data.error === "ERR_BILLET_POLO_CODE", `not only digits: ${show(x)}`);
+      x = await make({ name: "Polo Primeiro Acesso", siaaCode: "1893" });
+      assert(x.status === 409 && x.data.error === "ERR_BILLET_POLO_CODE_TAKEN", `a code of another polo: ${show(x)}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "Polos" WHERE name = 'Polo Primeiro Acesso'`) === "0", "a refused creation left a polo");
+      x = await make({ name: "Polo Primeiro Acesso", city: "Cidade Exemplo", state: "RO", siaaCode: "7001" });
+      assert(x.status === 201 && psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${x.data.id}`) === "7001", `created with the code: ${show(x)}`);
+      const withCode = x.data.id;
+      // editing a polo never changes the code (it stays the matter of Boletos dos alunos)
+      x = await http.put(`/polos/${withCode}`, { name: "Polo Primeiro Acesso", siaaCode: "9999" }, as(admin));
+      assert(x.status === 200 && psql(DB, `SELECT "siaaCode" FROM "Polos" WHERE id = ${withCode}`) === "7001", "the edit changed the code");
+      x = await make({ name: "Polo Sem Código" });
+      assert(x.status === 201, `without a code: ${show(x)}`);
+      const noCode = x.data.id;
+      assert((await missing("getting-started", admin)) === before + 1 && (await missing("readiness", admin)) === before + 1, "the polo without a code is not counted");
+      assert((await missing("getting-started", coord.token)) === 0 && (await missing("readiness", coord.token)) === 0, "the coordination got the notice");
+      const st = (await http.get("/setup/status", as(admin))).data;
+      assert(st.siaa.on === true && st.siaa.codes[withCode] === "7001" && !st.siaa.codes[noCode], `setup status: ${JSON.stringify(st.siaa)}`);
+      assert((await http.get("/setup/status", as(coord.token))).status === 403, "the coordination reads the setup assistant");
+      // every active polo with a code: the notice goes away
+      const codes = {};
+      psql(DB, `SELECT id FROM "Polos" WHERE active AND COALESCE("siaaCode", '') = ''`).split("\n").filter(Boolean).forEach((id, i) => { codes[id] = String(7100 + i); });
+      assert((await http.put("/billet-settings/polo-codes", { codes }, as(admin))).status === 200, "codes");
+      assert((await missing("getting-started", admin)) === 0 && (await missing("readiness", admin)) === 0, "the notice stayed");
+      // "fazer depois" is kept for the person
+      assert((await http.put("/me/preferences", { polosSetupLater: true }, as(admin))).status === 200 && (await http.get("/me/preferences", as(admin))).data.polosSetupLater === true, "later");
+    });
   } catch (err) {
     results.push([false, `setup -> ${err.stack || err.message}`]);
     console.log(`  ✗ setup\n      ${err.stack || err.message}`);

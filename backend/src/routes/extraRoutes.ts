@@ -579,17 +579,21 @@ r.get("/operations/costs-by-user/:userId/sends", isAuth, isManager, SendReleases
 r.get("/meta/costs", isAuth, isManager, MetaCosts.show);
 // the templates of the official WhatsApp account: list with status, create one (Utility only) and send the recommended pack
 r.get("/meta/templates", isAuth, isManager, MetaTemplates.index);
-r.get("/system/readiness", isAuth, isManager, async (_req, res) => {
+r.get("/system/readiness", isAuth, isManager, async (req, res) => {
   const { readiness } = await import("../services/SystemServices/Readiness");
   const { serverMemory } = await import("../services/SystemServices/ServerMemory");
   const { memoryOfSessions } = await import("../internal/Health");
   // memory: the numbers behind the "Memória do servidor" items (null when they could not be read); with the containers apart, the one that runs the browsers
-  return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null) });
+  // "Falta o código SIAA de N polos": only the administrator (who can type them) and only with the area of the slips on
+  const { missingSiaaCodes } = await import("../services/PoloServices/SiaaCodes");
+  const siaaMissing = roleOf(req.user as any) === "admin" ? await missingSiaaCodes() : 0;
+  return res.json({ items: await readiness(), memory: await memoryOfSessions(serverMemory).catch(() => null), siaaMissing });
 });
 // "Comece aqui": the first steps of the managers, each one done when its data exist (only counts)
-r.get("/system/getting-started", isAuth, isManager, async (_req, res) => {
+r.get("/system/getting-started", isAuth, isManager, async (req, res) => {
   const { gettingStarted } = await import("../services/SystemServices/GettingStarted");
-  return res.json(await gettingStarted());
+  const { missingSiaaCodes } = await import("../services/PoloServices/SiaaCodes");
+  return res.json({ ...(await gettingStarted()), siaaMissing: roleOf(req.user as any) === "admin" ? await missingSiaaCodes() : 0 });
 });
 // takes out of the funnel the affiliates that entered as leads when they wrote (never a student or a lead with a paid charge)
 r.post("/system/affiliate-leads/clean", isAuth, isManager, async (req, res) => {
