@@ -22,6 +22,7 @@ import Practice from "./sections/Practice";
 import How from "./sections/How";
 import Pricing from "./sections/Pricing";
 import Automations from "./sections/Automations";
+import Social from "./sections/Social";
 import { PlansPage, TopicRoute } from "./TopicPage";
 import Demo from "./sections/Demo";
 import Security from "./sections/Security";
@@ -68,6 +69,7 @@ const Landing = () => {
         <Analyses />
         <Resources />
         <Automations />
+        <Social />
         <About />
         <Assistant />
         <Funnel />
