@@ -6,6 +6,7 @@ import Ticket from "../../models/Ticket";
 import TicketEvent from "../../models/TicketEvent";
 import AiAgent from "../../models/AiAgent";
 import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 import { logger } from "../../utils/logger";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
 import { slotsOf, missingSlots } from "./Tools";
@@ -66,8 +67,8 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
     await addActivity(lead.id, null, "system", `Atendimento com IA passou para a equipe (${REASON[reason]}).${summary ? `\n${summary}` : ""}`);
     // the commercial agent keeps the column and the tasks by its own rules (never back to "Qualificado"): here only the brief goes
     const commercial = await briefIfCommercial(ticketId, lead).catch(() => false);
-    if (complete && !commercial && !lead.wonAt && !lead.lostAt) {
-
+    // never a student nor a won lead back to "Qualificado" (an imported student has the enrollment and no wonAt)
+    if (complete && !commercial && !lead.wonAt && !lead.lostAt && !(await isWonOrEnrolled(lead.id))) {
       // the "Qualificado" column of the lead's funnel
       const { stagesOf } = await import("../CrmServices/Pipelines");
       const stage = await LeadStage.findOne({ where: { [Op.and]: [await stagesOf(lead.pipelineId), { name: "Qualificado" }] } as any });
