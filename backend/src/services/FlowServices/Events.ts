@@ -28,7 +28,7 @@ export interface EventDef {
 export interface FilterDef {
   key: string;
   label: string;
-  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea";
+  kind: "stage" | "tag" | "user" | "text" | "course" | "polo" | "date" | "time" | "weekdays" | "choice" | "connection" | "post" | "keywords" | "textarea" | "links";
   // a help line under the field
   help?: string;
   // a "choice" lists its values
@@ -88,8 +88,12 @@ export const EVENTS: EventDef[] = [
       { key: "whatsappId", label: "Conta do Instagram", kind: "connection" },
       { key: "mediaId", label: "Post", kind: "post", help: "Vazio: vale para todos os posts." },
       { key: "keywords", label: "Palavras no comentário", kind: "keywords", help: "Uma por linha ou separadas por vírgula. Vazio: qualquer comentário. Maiúsculas e acentos não importam." },
+      { key: "matchMode", label: "Como a palavra aparece", kind: "choice", defaultValue: "word", options: [{ value: "word", label: "Palavra inteira, em qualquer parte" }, { value: "contains", label: "Contém (também dentro de outra palavra)" }, { value: "starts", label: "Começa com" }, { value: "exact", label: "Frase exata (o comentário inteiro)" }] },
       { key: "publicReplies", label: "Resposta pública no comentário", kind: "textarea", help: "Uma variação por linha; uma delas é sorteada a cada comentário." },
-      { key: "dmText", label: "Mensagem privada (direct)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." }
+      { key: "dmText", label: "Mensagem privada (direct)", kind: "textarea", help: "Enviada uma vez por comentário, como resposta privada. A conversa segue quando a pessoa responder." },
+      { key: "dmLinks", label: "Botões de link", kind: "links", help: "Até 3 botões que abrem uma página. A resposta privada do Instagram aceita só texto: os botões vão na mensagem seguinte, assim que a pessoa responder." },
+      { key: "requireFollow", label: "Exigir seguir o perfil", kind: "choice", defaultValue: "no", options: [{ value: "no", label: "Não" }, { value: "yes", label: "Sim: só entrega os botões e o fluxo para quem segue" }] },
+      { key: "followText", label: "Pedido para seguir", kind: "textarea", showWhen: { key: "requireFollow", values: ["yes"] }, help: "Vai com os botões “Abrir o perfil” e “Já sigo” quando a pessoa responde e ainda não segue. O Instagram só informa se a pessoa segue depois que ela escreve. Vazio: “Para receber o link, siga o nosso perfil e depois toque em Já sigo.”" }
     ],
     note: "Responde o comentário em público, manda uma mensagem privada e, quando a pessoa responde, o fluxo escolhido começa na conversa. O Instagram permite uma mensagem privada por comentário, em até 7 dias. Precisa da permissão de comentários: reconecte a conta se ela foi conectada antes desta opção."
   },

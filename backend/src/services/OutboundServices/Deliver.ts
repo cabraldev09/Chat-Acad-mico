@@ -15,6 +15,7 @@ import AppError from "../../errors/AppError";
 import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
 import { inMessagingWindow, validateTemplate } from "./Policy";
 import { lastInboundAt } from "./LastInbound";
+import { inHumanAgentWindow, withHumanAgentTag } from "../../helpers/HumanAgentTag";
 import { currentActorId } from "../../helpers/Actor";
 import { automatedSentToday, autoCapState, onAutoCapReached, qrAutoDailyCap, warnAutoCap } from "../SafetyServices/SendGuard";
 import { logger } from "../../utils/logger";
@@ -38,6 +39,9 @@ export interface SendPolicy {
   allowScope?: "billets" | null;
   // who the send is for (default: the person of the request, or the creator of the campaign the worker is sending)
   userId?: number | null;
+  // typed by a person of the team (SendWhatsAppMessage and SendWhatsAppMedia with an author and not automated): only such a send may use
+  // the HUMAN_AGENT tag of Instagram and Messenger (helpers/HumanAgentTag)
+  byHuman?: boolean;
 }
 
 // the scope "billets" (3A): the switch of the slips on, and a template saved for them
@@ -66,10 +70,15 @@ export const deliver = async <T extends { id: any }>(ticket: Ticket, options: Se
   if (options.automated && !options.optOutNotice && !options.outsideHoursNotice && !isReactiveReply() && !isWithinBusinessHours(whatsapp)) throw new AppError("ERR_OUTSIDE_BUSINESS_HOURS", 409);
   const channel = whatsapp.channel || "whatsapp";
   const inboundAt = await lastInboundAt(contact.id, whatsapp.id);
+  let humanAgent = false;
   if (options.template) {
     if (channel !== "whatsapp_cloud" || !validateTemplate(options.template)) throw new AppError("ERR_TEMPLATE_INVALID", 400);
     if (await getSetting("outbound_allow_templates", "false") !== "true" && !(await billetScopeAllows(options))) throw new AppError("ERR_TEMPLATES_NOT_AUTHORIZED", 409);
-  } else if (!inMessagingWindow(channel, inboundAt)) throw new AppError("ERR_MESSAGING_WINDOW_CLOSED", 409);
+  } else if (!inMessagingWindow(channel, inboundAt)) {
+    // Instagram and Messenger: a person may answer until 7 days with the tag HUMAN_AGENT, when the administration turned it on
+    humanAgent = !!options.byHuman && !options.automated && inHumanAgentWindow(channel, inboundAt) && (await getSetting("outbound_meta_human_agent", "false")) === "true";
+    if (!humanAgent) throw new AppError("ERR_MESSAGING_WINDOW_CLOSED", 409);
+  }
   const meta = ["whatsapp_cloud", "instagram", "messenger"].includes(channel);
   // the category of this send: the template's (as the Meta last classified it) or an answer inside the 24 h
   let category: SendCategory | null = null;
@@ -119,7 +128,7 @@ export const deliver = async <T extends { id: any }>(ticket: Ticket, options: Se
   });
   if (cap > 0 && autoCapState(autoSent, cap) === "warn") void warnAutoCap(whatsapp, autoSent + 1, cap).catch(e => logger.warn(`Auto cap warning failed: ${e}`));
   try {
-    const result = await context.run(ticket.id, send);
+    const result = await context.run(ticket.id, () => (humanAgent ? withHumanAgentTag(send) : send()));
     await row.update({ status: "sent", externalId: String(result.id), error: null });
     return result;
   } catch (err) {

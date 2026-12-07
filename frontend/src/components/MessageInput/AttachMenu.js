@@ -10,11 +10,12 @@ import Switch from "@material-ui/core/Switch";
 import FormControlLabel from "@material-ui/core/FormControlLabel";
 import { Autocomplete } from "@material-ui/lab";
 import { makeStyles } from "@material-ui/core/styles";
-import { AlignLeft, Camera, ClipboardCopy, Folder, Image as ImageIcon, Plus, Trash2, UserCircle2, Zap } from "lucide-react";
+import { AlignLeft, Camera, ClipboardCopy, Folder, Image as ImageIcon, Link2, Plus, Trash2, UserCircle2, Zap } from "lucide-react";
 import { toast } from "react-toastify";
 
 import api from "../../services/api";
 import NewTicketModal from "../NewTicketModal";
+import { LinkButtonsDialog } from "../LinkButtonsEditor";
 import toastError from "../../errors/toastError";
 import { wa } from "../chat/chatTheme";
 
@@ -129,6 +130,8 @@ const AttachMenu = ({ anchorEl, onClose, inputs, onQuick, signMessage, setSignMe
     ...(touch ? [{ label: "Câmera", tone: "#d92d5a", icon: <Camera size={26} color="#fff" />, run: () => inputs.camera.current && inputs.camera.current.click() }] : []),
     ...(whatsapp ? [{ label: "Contato", tone: "#c8571e", icon: <UserCircle2 size={26} color="#fff" />, run: () => setDialog("contact") }] : []),
     ...(whatsapp ? [{ label: "Enquete", tone: "#a86b00", icon: <AlignLeft size={26} color="#fff" strokeWidth={2.6} />, run: () => setDialog("poll") }] : []),
+    // a text with buttons that open a page (Instagram and Messenger show a card; the other channels the links in the text)
+    ...(ticketId && !isGroup ? [{ label: "Botões de link", tone: "#3f51b5", icon: <Link2 size={26} color="#fff" />, run: () => setDialog("links") }] : []),
     { label: "Respostas rápidas", tone: "#00806a", icon: <Zap size={26} color="#fff" />, run: onQuick },
     ...(ticketId && !isGroup ? [{ label: "Ficha de matrícula", tone: "#0b4279", icon: <ClipboardCopy size={26} color="#fff" />, run: sendEnrollmentForm }] : []),
   ];
@@ -171,6 +174,7 @@ const AttachMenu = ({ anchorEl, onClose, inputs, onQuick, signMessage, setSignMe
         }}
       />
       <PollDialog open={dialog === "poll"} ticketId={ticketId} onClose={() => setDialog(null)} />
+      <LinkButtonsDialog open={dialog === "links"} ticketId={ticketId} channel={channel} onClose={() => setDialog(null)} />
     </>
   );
 };

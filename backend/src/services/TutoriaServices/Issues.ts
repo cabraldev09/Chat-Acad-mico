@@ -35,7 +35,7 @@ const QUIET_MINUTES = 30;
 const LOOKBACK_DAYS = 14;
 
 // the cheapest model of the provider of the agent whose key is used (the audit never needs a big model)
-const CHEAP: Record<string, string> = { anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini" };
+const CHEAP: Record<string, string> = { anthropic: "claude-haiku-5-5", openai: "gpt-4o-mini", gemini: "gemini-2.5-flash-lite" };
 
 export const SYSTEM = [
   "Você audita, para a coordenação acadêmica de uma faculdade EAD, a conversa de um tutor com um aluno já matriculado.",
@@ -118,7 +118,7 @@ export const auditorAccess = async (): Promise<{ agent: any; apiKey: string } | 
     // eslint-disable-next-line no-await-in-loop
     const apiKey = await resolveKey(agent);
     if (!apiKey) continue;
-    const provider = agent.provider === "openai" ? "openai" : "anthropic";
+    const provider = ["openai", "gemini"].includes(agent.provider) ? agent.provider : "anthropic";
     // the same key and budget of that agent, with the cheapest model of its provider
     return { agent: { id: agent.id, provider, model: CHEAP[provider], dailyTokenCap: agent.dailyTokenCap, institutionId: agent.institutionId }, apiKey };
   }

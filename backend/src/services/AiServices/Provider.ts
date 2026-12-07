@@ -11,6 +11,7 @@ export interface ProviderFailure {
 const clean = (text: string): string =>
   String(text || "")
     .replace(/(sk|key|Bearer)[-_ ]?[A-Za-z0-9._-]{12,}/g, "[chave]")
+    .replace(/AIza[A-Za-z0-9_-]{20,}/g, "[chave]")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 300);
@@ -18,10 +19,14 @@ const clean = (text: string): string =>
 export const explainProviderError = (err: any, model?: string): ProviderFailure => {
   const status: number | null = err?.response?.status ?? null;
   const body = err?.response?.data;
-  const providerCode = String(body?.error?.code || body?.error?.type || "");
+  const providerCode = String(body?.error?.status || "") + " " + String(body?.error?.code || body?.error?.type || "");
   const providerMessage = clean(body?.error?.message || (typeof body === "string" ? body : "") || err?.message || "");
   const code = String(err?.code || "");
-  if (status === 401) return { status, code: "key_refused", detail: "A chave de API foi recusada pelo provedor. Confira se é a chave certa para este provedor (GPT ou Claude)." };
+  const refused = { status, code: "key_refused", detail: "A chave de API foi recusada pelo provedor. Confira se é a chave certa para este provedor (GPT, Claude ou Gemini)." };
+  if (status === 401) return refused;
+  // Gemini answers a wrong key with 400 (API_KEY_INVALID) and refuses an answer for its own filters with a 200 without text
+  if ((status === 400 || status === 403) && /API_KEY_INVALID|API key not valid|API_KEY_SERVICE_BLOCKED/i.test(`${JSON.stringify(body?.error?.details || "")} ${providerMessage}`)) return refused;
+  if (code === "GEMINI_BLOCKED") return { status, code: "safety_block", detail: "O Gemini bloqueou a resposta pelos filtros de segurança dele. Reformule as instruções do agente ou escolha outro modelo." };
   if (status === 403) return { status, code: "forbidden", detail: `A chave não tem acesso ao modelo${model ? ` "${model}"` : ""}. ${providerMessage}` };
   if (status === 404 || /model_not_found|not_found_error/.test(providerCode)) return { status, code: "model_not_found", detail: `O modelo${model ? ` "${model}"` : ""} não existe ou a chave não tem acesso a ele. Escolha outro modelo nos Ajustes do agente.` };
   if (status === 429 && /quota|billing|credit/i.test(`${providerCode} ${providerMessage}`)) return { status, code: "no_balance", detail: "Sem saldo no provedor de IA. Adicione créditos e tente de novo." };

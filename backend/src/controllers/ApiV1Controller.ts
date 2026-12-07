@@ -8,6 +8,7 @@ import AppError from "../errors/AppError";
 import GetDefaultWhatsApp from "../helpers/GetDefaultWhatsApp";
 import { brPhoneVariants } from "../helpers/PhoneVariants";
 import { apiCaller } from "../middleware/apiScope";
+import { queryInt } from "../helpers/ApiTokens";
 import SendToContact from "../services/ChannelServices/SendToContact";
 import { resolveOutboundContact } from "../services/ChannelServices/ResolveOutboundContact";
 import ListWhatsAppsService from "../services/WhatsappService/ListWhatsAppsService";
@@ -16,7 +17,7 @@ import ListWhatsAppsService from "../services/WhatsappService/ListWhatsAppsServi
 // writes only what is of those polos (helpers/ApiTokens). The scope of each route is checked before (middleware/apiScope).
 // "AND col IN (1, 2)" with whole numbers only; no polo = nothing
 const poloSql = (polos: number[], col: string): string => `AND ${col} IN (${polos.map(Number).filter(n => Number.isInteger(n) && n > 0).join(", ") || "0"})`;
-const limit = (req: Request) => Math.min(Number(req.query.limit) || 50, 200);
+const limit = (req: Request) => queryInt(req.query.limit, 50, 1, 200);
 const polosOf = (req: Request): number[] | null => apiCaller(req).poloIds;
 const leadsOfPolos = (polos: number[]) => literal(`(SELECT l."contactId" FROM "Leads" l WHERE l."contactId" IS NOT NULL ${poloSql(polos, 'l."poloId"')})`);
 
@@ -140,8 +141,8 @@ export const leads = async (req: Request, res: Response): Promise<Response> => {
     if (Number.isNaN(since.getTime())) throw new AppError("ERR_INVALID_DATE");
     and.push({ updatedAt: { [Op.gte]: since } });
   }
-  const size = Math.min(Number(q.limite || q.limit) || 50, 200);
-  const page = Math.max(1, Math.floor(Number(q.pagina) || 1));
+  const size = queryInt(q.limite ?? q.limit, 50, 1, 200);
+  const page = queryInt(q.pagina, 1, 1, 1000000);
   const { rows, count } = await Lead.findAndCountAll({
     where: { [Op.and]: and } as any,
     attributes: LEAD_FIELDS,
@@ -273,7 +274,7 @@ const claimKeyOf = (req: Request): string => {
 };
 export const takeReadings = async (req: Request, res: Response): Promise<Response> => {
   const { claimReadings } = await import("../services/ReadingServices/Queue");
-  const leituras = await claimReadings(claimKeyOf(req), Math.min(Number(req.query.limite) || 10, 50), polosOf(req));
+  const leituras = await claimReadings(claimKeyOf(req), queryInt(req.query.limite, 10, 1, 50), polosOf(req));
   return res.json({ leituras });
 };
 export const answerReading = async (req: Request, res: Response): Promise<Response> => {

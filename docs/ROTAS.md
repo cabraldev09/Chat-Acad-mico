@@ -1,6 +1,6 @@
-# Rotas da API (784)
+# Rotas da API (817)
 
-Públicas: 47 · logado (qualquer perfil): 372 · gestão: 226 · admin: 110 · internas (porta interna, só com o segredo): 8
+Públicas: 51 · logado (qualquer perfil): 379 · gestão: 240 · admin: 115 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -32,6 +32,9 @@ atendidas, nome, exclusão, importação) dos polos em que está.
   e só cria ou repassa conexão para pessoas dos seus polos.
 - Os "boletins" do pedido (`/commercial-grades`) são o catálogo de grades dos cursos: não têm pessoa nem polo e não entraram.
 - Fora desta regra: afiliados (não têm polo) e a lista de usuários.
+- Gestão da equipe e dos polos (`/team`, `/team/polos`, `/team/polos/:id`, `POST /team/:userId/transfer`; services/TeamServices/TeamOverview.ts):
+  só a gestão. A coordenação vê as pessoas dos seus polos e as que ainda não têm polo, só os leads dos seus polos contam nos números e na
+  transferência de carteira, e o detalhe de um polo de fora é recusado.
 
 ## Conversas, contatos, metas e painéis por polo (helpers/TicketPoloScope.ts)
 
@@ -121,6 +124,10 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET /:slug/captura (poloPagePublicRoutes.ts)
+- POST /:slug/captura (poloPagePublicRoutes.ts)
+- GET /:slug/links (poloPagePublicRoutes.ts)
+- POST /:slug/links/:linkId/clique (poloPagePublicRoutes.ts)
 - GET /:token (proposalPublicRoutes.ts)
 - GET /:token/pdf (proposalPublicRoutes.ts)
 - GET /revenda/metricas (resellerRoutes.ts)
@@ -245,6 +252,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /contact-lists/:id → salesStaff, ownList, listVisible
 - POST /contact-lists/:id/import → salesStaff, notTutor, listVisible
 - DELETE /contact-lists/:id/items/:itemId → salesStaff, ownList, listVisible
+- POST /channels/:whatsappId/instagram/comments/:commentId/reply → canUseInstagramConnection
 - POST /leads/:id/merge-request → canAccessLead
 - POST /leads/:id/not-enrollment → canAccessLead
 - PUT /retention/config → loadCrmPolos, isRetentionOperator
@@ -281,7 +289,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/:id/onboarding/access/send → canAccessOnboarding
 - PUT /leads/:id/onboarding/checklist → canAccessOnboarding
 - POST /leads/:id/enrollment-proof → canAccessLead
-- POST /leads/:id/enroll → canAccessLead
+- POST /leads/:id/enroll → canEnrollLead
 - POST /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/onboarding → canAccessOnboarding
 - PUT /leads/:id/tasks/:taskId → canAccessLead
@@ -299,6 +307,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /payments/:id/send → canAccessPayment
 - POST /messages/:ticketId/contact → canSendTicket
 - POST /messages/:ticketId/poll → canSendTicket
+- POST /messages/:ticketId/links → canSendTicket
 - POST /messages/:ticketId/sticker → canSendTicket
 - POST /messages/:ticketId → canSendTicket
 - DELETE /messages/:messageId → canWriteMessage

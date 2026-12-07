@@ -26,3 +26,25 @@ const canManageWhatsapp = async (req: Request, res: Response, next: NextFunction
 };
 
 export default canManageWhatsapp;
+
+// WHO USES AN INSTAGRAM CONNECTION (its "Comentários"): the management that reaches it (the coordination only of the connections of its
+// polos, as above) and the team that answers its conversations: the consultants on a sales connection (team "atendimento" or none),
+// the tutors on a tutoring one. A connection that belongs to another person is not theirs; the relationship team does not use Instagram.
+export const instagramUserAllowed = (role: string, me: number, w: { ownerId?: number | null; team?: string | null }): boolean => {
+  if (w.ownerId && w.ownerId !== me) return false;
+  if (role === "consultor") return !w.team || w.team === "atendimento";
+  if (role === "tutor") return w.team === "tutoria";
+  return false;
+};
+
+export const canUseInstagramConnection = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  const w = await Whatsapp.findByPk(req.params.whatsappId, { attributes: ["id", "ownerId", "channel", "team"] });
+  if (!w || w.channel !== "instagram") throw new AppError("ERR_NO_WAPP_FOUND", 404);
+  const role = roleOf(req.user || {});
+  if (isManagerRole(role)) {
+    if (!(await coordinationReachesConnection(req, w.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+    return next();
+  }
+  if (!instagramUserAllowed(role, Number(req.user.id), w)) throw new AppError("ERR_NO_PERMISSION", 403);
+  return next();
+};

@@ -48,6 +48,12 @@ export const loadLead = (id: number | string) => Lead.findByPk(id, { include: le
 export const emitLead = (action: string, lead: Lead) =>
   getIO().emit("lead", { action, lead });
 
+// a "common" note of the lead: written by a person on the screen ({ author: "person" }) or by an integration ({ via: "api" })
+export const isCommonNote = (meta: unknown): boolean => {
+  const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, unknown>;
+  return m.author === "person" || m.via === "api";
+};
+
 export const addActivity = async (
   leadId: number,
   userId: number | null | undefined,
@@ -64,8 +70,10 @@ export const addActivity = async (
   });
   // a person's work on a lead (or an enrollment) changes their numbers on every open screen
   touchAnalytics(userId);
-  // an annotation on the lead goes to the integrations that listen to it (never the internal notes of a conversation)
-  if (type === "note") await dispatchWebhook("note.created", { id: activity.id, leadId, text: body, userId: userId || null, createdAt: activity.createdAt }).catch(err => logger.warn(`Webhook note.created: ${err.message}`));
+  // an annotation written by a person (screen) or by the API goes to the integrations that listen to it. The notes the system writes
+  // (the summary of a handoff between teams, the AI's summary with name and phone, the tutoring's protocols, the internal notes of a
+  // conversation, the AI agent's note) never leave the CRM (X-1)
+  if (type === "note" && isCommonNote(meta)) await dispatchWebhook("note.created", { id: activity.id, leadId, text: body, userId: userId || null, createdAt: activity.createdAt }).catch(err => logger.warn(`Webhook note.created: ${err.message}`));
   return activity;
 };
 
@@ -100,9 +108,12 @@ export const pickOwner = async (pool?: number[]): Promise<number | null> => {
   }
   let users = await User.findAll({
     where: { [Op.and]: [ids.length ? { id: { [Op.in]: ids } } : {}, pool ? { id: { [Op.in]: pool } } : {}] } as any,
-    attributes: ["id"],
+    attributes: ["id", "acceptsNewTickets"],
     order: [["id", "ASC"]]
   });
+  // "Pausar recebimento de leads" (Configurações → Usuários, or the person's own Meu dia): a paused person is out of the round, as in the
+  // round of the conversations (AutomationServices/AssignmentPolicy)
+  users = users.filter(u => u.acceptsNewTickets !== false);
   // nobody picked on purpose: the round goes to those who HAVE a WhatsApp number (a lead given to someone who cannot answer just waits)
   if (!ids.length && users.length) {
     const withNumber = (await sequelize.query(`SELECT DISTINCT "ownerId" FROM "Whatsapps" WHERE channel = 'whatsapp' AND "ownerId" IS NOT NULL`, { type: QueryTypes.SELECT })) as any[];

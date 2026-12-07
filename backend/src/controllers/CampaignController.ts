@@ -795,7 +795,9 @@ export const removeItem = async (req: Request, res: Response): Promise<Response>
 export const aiAgents = async (_req: Request, res: Response): Promise<Response> => {
   const { default: AiAgent } = await import("../models/AiAgent");
   const legacyId = await legacyInstitutionId();
-  const rows = await AiAgent.findAll({ where: { active: true }, attributes: ["id", "name", "institutionId"], order: [["name", "ASC"]] });
+  const { observesOnly } = await import("../services/AiServices/AgentOptions");
+  // the agents in "só acompanha" never answer anybody: they are not offered to answer a campaign
+  const rows = (await AiAgent.findAll({ where: { active: true }, attributes: ["id", "name", "institutionId", "persona"], order: [["name", "ASC"]] })).filter(a => !observesOnly(a.persona));
   return res.json(rows.map(a => ({ id: a.id, name: a.name, institutionId: a.institutionId || legacyId })));
 };
 

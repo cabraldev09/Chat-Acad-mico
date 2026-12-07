@@ -286,6 +286,27 @@ export const sendPoll = async (req: Request, res: Response): Promise<Response> =
   return res.status(201).json(message);
 };
 
+// A text with up to 3 buttons that open a page ("Botões de link"): Instagram and Messenger show a card with the buttons; WhatsApp and the
+// other channels get the same text with the links written under it. The same gate as every send (24 h window, opt-out, limits).
+export const sendLinks = async (req: Request, res: Response): Promise<Response> => {
+  const { cleanLinkButtons } = await import("../helpers/LinkButtons");
+  const text = String(req.body.body || "").replace(/\r/g, "").trim().slice(0, 1000);
+  const buttons = cleanLinkButtons(req.body.buttons);
+  if (!text || !buttons || !buttons.length) throw new AppError("ERR_LINK_BUTTONS_INVALID", 400);
+  let ticket = await ShowTicketService(req.params.ticketId);
+  if (ticket.isGroup) throw new AppError("ERR_LINK_BUTTONS_INVALID", 400);
+  ticket = await ActivateForSending(ticket, Number(req.user.id));
+  const { default: SendWhatsAppMessage } = await import("../services/WbotServices/SendWhatsAppMessage");
+  const sent = await SendWhatsAppMessage({
+    body: text,
+    ticket,
+    links: buttons,
+    authorUserId: Number(req.user.id),
+    deliveryKey: req.body.clientKey ? `links:${ticket.id}:${String(req.body.clientKey).slice(0, 80)}` : undefined
+  });
+  return res.status(201).json({ id: sent.id });
+};
+
 // Sends a contact card. The card is built here from the contact record and the message is stored at once (the screen
 // does not wait for the phone to report it back), without the human-like pause meant for bulk sending.
 // Shares a contact as a card (QR Code: a vCard the phone shows as a contact; official number: message type "contacts"). Only a contact the

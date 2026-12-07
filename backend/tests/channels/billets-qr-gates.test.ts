@@ -63,9 +63,11 @@ describe("a área Boletos não acessa o SIAA (critério 69)", () => {
       expect(src, f).not.toMatch(/https?:\/\/(?!localhost)/i);
     }
   });
-  it("a única tarefa de fundo dos boletos é a fila do QR, que lê só o banco e o PDF já importado", () => {
+  it("as tarefas de fundo dos boletos são a fila do QR (lê só o banco e o PDF já importado) e o aviso das janelas de coleta (só banco, sino e e-mail)", () => {
     const boot = read("src/bootTasks.ts");
-    expect(boot.match(/\w*Billet\w*/gi)?.filter(x => x !== "startBilletQrQueue") ?? []).toEqual([]);
+    expect(boot.match(/\w*Billet\w*/gi)?.filter(x => x !== "startBilletQrQueue" && x !== "startBilletCollectAlerts") ?? []).toEqual([]);
+    // ESP-024 PR 3b: nada do SIAA a partir do servidor; o aviso das janelas não usa cliente de rede nem navegador
+    expect(read("src/workers/BilletCollectAlerts.ts")).not.toMatch(/axios|puppeteer|playwright|fetch\(|https?:\/\//i);
     const q = read("src/services/BilletServices/QrQueue.ts");
     expect(q).toMatch(/fullPathOf/);
     expect(q).not.toMatch(/siaa/i);

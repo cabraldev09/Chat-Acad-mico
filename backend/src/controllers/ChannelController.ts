@@ -126,3 +126,51 @@ export const instagramMedia = async (req: Request, res: Response): Promise<Respo
     throw new AppError("ERR_INSTAGRAM_MEDIA_UNAVAILABLE", 502);
   }
 };
+
+// Instagram: the moderation of the comments of the connection (off by default). Stored in the connection's config, next to its keys.
+export const instagramModeration = async (req: Request, res: Response): Promise<Response> => {
+  const { moderationOf } = await import("../services/ChannelServices/InstagramModeration");
+  return res.json(moderationOf(getConfig(await instagramOf(req.params.whatsappId))));
+};
+export const saveInstagramModeration = async (req: Request, res: Response): Promise<Response> => {
+  const { cleanModeration } = await import("../services/ChannelServices/InstagramModeration");
+  const { saveConfig } = await import("../services/ChannelServices/CloudToken");
+  const whatsapp = await instagramOf(req.params.whatsappId);
+  const rule = cleanModeration(req.body);
+  await saveConfig(whatsapp, { commentModeration: rule });
+  return res.json(rule);
+};
+
+// "Comentários" of the Instagram connections: the ones this person can use (middleware/canManageWhatsapp.canUseInstagramConnection)
+export const instagramCommentConnections = async (req: Request, res: Response): Promise<Response> => {
+  const { isManagerRole, roleOf } = await import("../helpers/Roles");
+  const { coordinationReachesConnection } = await import("../helpers/PoloAccess");
+  const { instagramUserAllowed } = await import("../middleware/canManageWhatsapp");
+  const role = roleOf(req.user || {});
+  const all = await Whatsapp.findAll({ where: { channel: "instagram" } as any, attributes: ["id", "name", "ownerId", "team", "status"], order: [["name", "ASC"]] });
+  const mine: Whatsapp[] = [];
+  for (const w of all) {
+    // eslint-disable-next-line no-await-in-loop
+    if (isManagerRole(role) ? await coordinationReachesConnection(req, w.ownerId) : instagramUserAllowed(role, Number(req.user.id), w)) mine.push(w);
+  }
+  return res.json(mine.map(w => ({ id: w.id, name: w.name, status: w.status })));
+};
+export const instagramComments = async (req: Request, res: Response): Promise<Response> => {
+  const { listComments } = await import("../services/ChannelServices/InstagramCommentInbox");
+  return res.json(await listComments(await instagramOf(req.params.whatsappId), Number(req.query.limit) || 50));
+};
+export const replyInstagramComment = async (req: Request, res: Response): Promise<Response> => {
+  const inbox = await import("../services/ChannelServices/InstagramCommentInbox");
+  const whatsapp = await instagramOf(req.params.whatsappId);
+  const mode = String(req.body.mode || "");
+  if (mode !== "public" && mode !== "private") throw new AppError("ERR_IG_REPLY_TEXT", 400);
+  const row = mode === "public"
+    ? await inbox.replyInPublic(whatsapp, String(req.params.commentId), req.body.text, Number(req.user.id))
+    : await inbox.replyInPrivate(whatsapp, String(req.params.commentId), req.body.text, Number(req.user.id));
+  return res.json({ id: row.id, publicReply: row.publicReply || null, publicReplyAt: row.publicReplyAt || null, privateReplyAt: row.privateReplyAt || null });
+};
+export const instagramCommentVisibility = async (req: Request, res: Response): Promise<Response> => {
+  const { setHidden } = await import("../services/ChannelServices/InstagramCommentInbox");
+  const row = await setHidden(await instagramOf(req.params.whatsappId), String(req.params.commentId), req.body.hidden === true);
+  return res.json({ id: row.id, hidden: row.hideStatus === "hidden" });
+};
