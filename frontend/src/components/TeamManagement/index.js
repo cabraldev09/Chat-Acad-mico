@@ -78,12 +78,14 @@ const RowActions = ({ user, canChange, canDelete, onEdit, onDelete, onTransfer, 
 };
 
 // a tabela: no celular cada linha vira um cartão (ResponsiveTable usa o data-label de cada célula)
-export const TeamTable = ({ loading, error, onRetry, users, filtered, canChange, canDelete, pendingOf, onResend, resending, onEdit, onDelete, onTransfer, onTogglePause, onStats }) => {
+export const TeamTable = ({ loading, error, onRetry, users, filtered, onClearFilters, onAdd, canChange, canDelete, pendingOf, onResend, resending, onEdit, onDelete, onTransfer, onTogglePause, onStats }) => {
   if (error) return <ErrorState title="Não foi possível carregar a equipe." onRetry={onRetry} />;
   if (!loading && !users.length) {
     return filtered
-      ? <EmptyState title="Ninguém com esses filtros" text="Troque o polo, o perfil ou a busca." />
-      : <EmptyState title="Nenhuma pessoa na equipe" text="Convide a equipe ou adicione um usuário para começar." />;
+      ? <EmptyState title="Ninguém com esses filtros" text="Troque o polo, o perfil ou a busca."
+        action={onClearFilters ? <Button variant="outlined" color="primary" onClick={onClearFilters}>Limpar filtros</Button> : null} />
+      : <EmptyState title="Nenhuma pessoa na equipe" text="Convide a equipe ou adicione um usuário para começar."
+        action={onAdd ? <Button variant="contained" color="primary" onClick={onAdd}>Adicionar usuário</Button> : null} />;
   }
   return (
     <ResponsiveTable>

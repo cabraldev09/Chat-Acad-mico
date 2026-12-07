@@ -14,7 +14,6 @@ import {
   DialogActions,
   TextField,
   MenuItem,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -42,6 +41,7 @@ import { ReplyHandler, ReplyNumberPicker, replyIn, replyMissing, replyOut } from
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import Title from "../../components/Title";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import api from "../../services/api";
 import { universityFilters, useUniversities } from "../../hooks/useUniversities";
 import toastError from "../../errors/toastError";
@@ -76,9 +76,9 @@ const duration = (sec) => {
 };
 
 const RISK = {
-  cloud: ["API oficial", "#15803d"],
-  strict: ["QR Code · modo seguro", "#b45309"],
-  relaxed: ["QR Code · modo flexível", "#b91c1c"],
+  cloud: ["API oficial", "var(--c-won)"],
+  strict: ["QR Code · modo seguro", "var(--c-warn)"],
+  relaxed: ["QR Code · modo flexível", "var(--c-lost)"],
 };
 const riskOf = (c) => (c.channel === "whatsapp_cloud" ? RISK.cloud : c.riskMode === "relaxed" ? RISK.relaxed : RISK.strict);
 
@@ -190,7 +190,7 @@ const ListItemsDialog = ({ list, onClose, tutor, onAddFromCrm }) => {
           </Typography>
         )}
         <div className={classes.scroll} style={items.length === 0 ? { display: "none" } : undefined}>
-          <Table size="small" stickyHeader>
+          <ResponsiveTable stickyHeader>
             <TableHead>
               <TableRow>
                 <TableCell>Nome</TableCell>
@@ -203,8 +203,8 @@ const ListItemsDialog = ({ list, onClose, tutor, onAddFromCrm }) => {
               {items.map((i) => (
                 <TableRow key={i.id}>
                   <TableCell>{i.name}</TableCell>
-                  <TableCell>{i.number}</TableCell>
-                  <TableCell>{i.email}</TableCell>
+                  <TableCell data-label="Número">{i.number}</TableCell>
+                  <TableCell data-label="E-mail">{i.email}</TableCell>
                   <TableCell align="right">
                     <IconAction
                       title="Remover da lista"
@@ -219,7 +219,7 @@ const ListItemsDialog = ({ list, onClose, tutor, onAddFromCrm }) => {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </ResponsiveTable>
         </div>
       </DialogContent>
       <DialogActions>
@@ -271,13 +271,13 @@ const ReportDialog = ({ campaignId, onClose, onChanged }) => {
         {!c && <LinearProgress />}
         {c && (
           <>
-            {c.pauseReason && <Typography variant="body2" style={{ marginBottom: 8, color: "#b45309" }}>{c.pauseReason}</Typography>}
+            {c.pauseReason && <Typography variant="body2" style={{ marginBottom: 8, color: "var(--c-warn)" }}>{c.pauseReason}</Typography>}
             <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
               <Chip label={`Total ${c.counters.total}`} />
               {chip("sent", "Enviadas", c.counters.sent)}
               {!!c.counters.uncertain && chip("uncertain", "Conferir entrega", c.counters.uncertain)}
               {chip("pending", "Pendentes", c.counters.pending)}
-              {chip("failed", "Falhas", c.counters.failed, c.counters.failed ? "#dc2626" : undefined)}
+              {chip("failed", "Falhas", c.counters.failed, c.counters.failed ? "var(--c-lost)" : undefined)}
               {c.counters.cancelled > 0 && chip("cancelled", "Canceladas", c.counters.cancelled)}
               <span style={{ flex: 1 }} />
               {(c.counters.failed > 0 || c.counters.uncertain > 0) && ["running", "paused", "finished"].includes(c.status) && (
@@ -288,7 +288,7 @@ const ReportDialog = ({ campaignId, onClose, onChanged }) => {
             </div>
             {data.truncated && <Typography variant="caption" color="textSecondary" display="block" style={{ marginBottom: 6 }}>Mostrando os primeiros {data.shippings.length} envios. A planilha traz todos.</Typography>}
             <div className={classes.scroll}>
-              <Table size="small" stickyHeader>
+              <ResponsiveTable stickyHeader>
                 <TableHead>
                   <TableRow>
                     <TableCell>Nome</TableCell>
@@ -301,15 +301,15 @@ const ReportDialog = ({ campaignId, onClose, onChanged }) => {
                   {data.shippings.map((s) => (
                     <TableRow key={s.id}>
                       <TableCell>{s.name}</TableCell>
-                      <TableCell>{s.number}</TableCell>
-                      <TableCell>{SHIP_STATUS[s.status] || s.status}</TableCell>
-                      <TableCell>{s.errorText || s.error || (s.sentAt ? format(parseISO(s.sentAt), "dd/MM HH:mm:ss") : "—")}</TableCell>
+                      <TableCell data-label="Número">{s.number}</TableCell>
+                      <TableCell data-label="Situação">{SHIP_STATUS[s.status] || s.status}</TableCell>
+                      <TableCell data-label="Quando / motivo">{s.errorText || s.error || (s.sentAt ? format(parseISO(s.sentAt), "dd/MM HH:mm:ss") : "—")}</TableCell>
 
                     </TableRow>
                   ))}
                   {data.shippings.length === 0 && <TableRow><TableCell colSpan={4} align="center">Nenhum envio nesta situação.</TableCell></TableRow>}
                 </TableBody>
-              </Table>
+              </ResponsiveTable>
             </div>
           </>
         )}
@@ -367,7 +367,7 @@ const StartDialog = ({ campaign, onClose, onStarted }) => {
             {waiting && campaign.scheduledAt && <Typography variant="body2" color="textSecondary" gutterBottom>Estava agendada para {format(parseISO(campaign.scheduledAt), "dd/MM 'às' HH:mm")}. Iniciando agora, essa data deixa de valer.</Typography>}
             {pre.warnings.map((w) => (
               <div key={w} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(245,158,11,.14)", fontSize: 13.5 }}>
-                <AlertTriangle size={16} color="#d97706" style={{ marginTop: 2, flex: "none" }} /> <span>{w}</span>
+                <AlertTriangle size={16} style={{ color: "var(--c-warn)", marginTop: 2, flex: "none" }} /> <span>{w}</span>
               </div>
             ))}
             {pre.total > 0 && pre.canReceive === 0 && <Typography variant="body2" color="error" style={{ marginTop: 10 }}>Ninguém receberia por esta conexão: resolva os avisos acima antes de iniciar.</Typography>}
@@ -465,7 +465,7 @@ const DraftReview = ({ payload, lists, connections, bots = [], agents = [] }) =>
             <Typography variant="body2"><b>{pre.canReceive}</b> de <b>{pre.total}</b> {pre.total === 1 ? "pessoa pode" : "pessoas podem"} receber{pre.messagesPerPerson > 1 ? `, ${pre.messagesPerPerson} mensagens cada` : ""}.{pre.canReceive > 0 ? ` Duração: ${duration(pre.estimatedSeconds)}.` : ""}</Typography>
             {pre.warnings.map((w) => (
               <div key={w} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(245,158,11,.14)", fontSize: 13.5 }}>
-                <AlertTriangle size={16} color="#d97706" style={{ marginTop: 2, flex: "none" }} /> <span>{w}</span>
+                <AlertTriangle size={16} style={{ color: "var(--c-warn)", marginTop: 2, flex: "none" }} /> <span>{w}</span>
               </div>
             ))}
           </>
@@ -539,7 +539,7 @@ const MoreActions = ({ items }) => {
     <>
       <IconAction title="Mais ações" onClick={(e) => setAnchor(e.currentTarget)}><MoreHoriz /></IconAction>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {items.map((it) => <MenuItem key={it.label} onClick={() => { setAnchor(null); it.onClick(); }} style={it.danger ? { color: "#b91c1c" } : undefined}>{it.label}</MenuItem>)}
+        {items.map((it) => <MenuItem key={it.label} onClick={() => { setAnchor(null); it.onClick(); }} style={it.danger ? { color: "var(--c-lost)" } : undefined}>{it.label}</MenuItem>)}
       </Menu>
     </>
   );
@@ -734,7 +734,7 @@ const Campaigns = () => {
                     <div>
                       <Chip size="small" label={label} color={color} />
                       {r.pauseReason && (
-                        <Typography variant="caption" display="block" style={{ maxWidth: 280, color: r.status === "paused" ? "#dc2626" : "#b45309" }}>
+                        <Typography variant="caption" display="block" style={{ maxWidth: 280, color: r.status === "paused" ? "var(--c-lost)" : "var(--c-warn)" }}>
                           {r.pauseReason}
                         </Typography>
                       )}

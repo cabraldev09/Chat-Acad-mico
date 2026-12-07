@@ -71,11 +71,11 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-const ResponsiveTable = ({ children }) => {
+const ResponsiveTable = ({ children, stickyHeader }) => {
   const classes = useStyles();
 
   return (
-    <Table size="small" className={classes.table}>
+    <Table size="small" stickyHeader={stickyHeader} className={classes.table}>
       {children}
     </Table>
   );

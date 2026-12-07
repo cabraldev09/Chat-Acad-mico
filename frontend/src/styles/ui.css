@@ -22,6 +22,10 @@
   --c-muted: #64748b;
   --c-violet: #7c3aed;
   --c-teal: #0d9488;
+  --c-pink: #be185d;
+  --c-blue: #2563eb;
+  --c-orange: #ea580c;
+  --c-gold: #ca8a04;
   --track: rgba(15, 23, 42, 0.06);
   --grid: rgba(100, 116, 139, 0.16);
   /* the light blue of the logo: the highlight of the side menu and of the focused things */
@@ -58,6 +62,10 @@
   --c-muted: #94a3b8;
   --c-violet: #a78bfa;
   --c-teal: #2dd4bf;
+  --c-pink: #f472b6;
+  --c-blue: #60a5fa;
+  --c-orange: #fb923c;
+  --c-gold: #facc15;
   --track: rgba(255, 255, 255, 0.08);
   --grid: rgba(255, 255, 255, 0.08);
   --accent: #6db3ea;

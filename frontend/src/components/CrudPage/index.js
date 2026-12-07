@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-toastify";
 import {
   Button,
@@ -34,6 +34,7 @@ import openSocket from "../../services/socket-io";
 import api from "../../services/api";
 import { CurrencyField } from "../MaskedFields";
 import toastError from "../../errors/toastError";
+import { EmptyState, ErrorState, Skeleton } from "../ui";
 
 const useStyles = makeStyles((theme) => ({
   mainPaper: {
@@ -42,7 +43,7 @@ const useStyles = makeStyles((theme) => ({
     overflowY: "scroll",
     ...theme.scrollbarStyles,
   },
-  empty: { padding: theme.spacing(4), textAlign: "center", opacity: 0.7 },
+  skeletons: { display: "grid", gap: theme.spacing(1), padding: theme.spacing(1) },
   field: { marginTop: theme.spacing(1) },
   hint: { opacity: 0.7, marginTop: theme.spacing(0.5) },
 }));
@@ -147,6 +148,8 @@ const CrudPage = ({
     (!words.length || !search || (() => { const hay = (search(row) || []).map(fold).join(" "); return words.every((w) => hay.includes(w)); })())
     && filters.every((f) => picked[f.key] === undefined || picked[f.key] === "" || f.match(row, picked[f.key])));
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const hasRows = useRef(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [values, setValues] = useState({});
@@ -157,9 +160,14 @@ const CrudPage = ({
   const load = useCallback(async () => {
     try {
       const { data } = await api.get(endpoint);
-      setRows(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      hasRows.current = list.length > 0;
+      setRows(list);
+      setFailed(false);
     } catch (err) {
-      toastError(err);
+      // with nothing on screen the failure is said in place (with "Tentar de novo"); a list already shown stays and warns
+      if (hasRows.current) toastError(err);
+      else setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -297,7 +305,7 @@ const CrudPage = ({
             label={
               <span>
                 {f.label}{" "}
-                <b style={{ color: values[f.name] ? "#15803d" : "#64748b", fontSize: 12, marginLeft: 4 }}>
+                <b style={{ color: values[f.name] ? "var(--c-won)" : "var(--c-muted)", fontSize: 12, marginLeft: 4 }}>
                   {values[f.name] ? f.onLabel || "• ligado" : f.offLabel || "• desligado"}
                 </b>
               </span>
@@ -513,10 +521,18 @@ const CrudPage = ({
       )}
       <Paper className={classes.mainPaper} variant="outlined">
         {!loading && rows.length > 0 && shown.length === 0 && (
-          <Typography className={classes.empty}>Nada encontrado com essa busca ou filtro.</Typography>
+          <EmptyState title="Nada encontrado com essa busca ou filtro."
+            action={<Button variant="outlined" color="primary" onClick={() => { setQuery(""); setPicked({}); }}>Limpar busca e filtros</Button>} />
         )}
-        {!loading && rows.length === 0 ? (
-          <Typography className={classes.empty}>{emptyText}</Typography>
+        {loading && rows.length === 0 ? (
+          <div className={classes.skeletons} aria-busy="true" aria-label="Carregando">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} height={44} />)}
+          </div>
+        ) : failed && rows.length === 0 ? (
+          <ErrorState onRetry={() => { setLoading(true); load(); }} />
+        ) : rows.length === 0 ? (
+          <EmptyState title={emptyText}
+            action={<Button variant="contained" color="primary" onClick={openNew}>{addLabel}</Button>} />
         ) : (
           <ResponsiveTable>
             <TableHead>

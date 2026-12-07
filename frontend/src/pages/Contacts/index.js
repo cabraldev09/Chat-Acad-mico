@@ -4,7 +4,7 @@ import { promptDialog } from "../../components/ConfirmDialog";
 import openSocket from "../../services/socket-io";
 import { toast } from "react-toastify";
 import Tooltip from "@material-ui/core/Tooltip";
-import { Download, FileInput, UserX } from "lucide-react";
+import { Download, FileInput, UserX, Users } from "lucide-react";
 import { useHistory } from "react-router-dom";
 
 import { makeStyles } from "@material-ui/core/styles";
@@ -41,6 +41,7 @@ import { AuthContext } from "../../context/Auth/AuthContext";
 import { Can } from "../../components/Can";
 import { downloadFile } from "../../utils/saveBlob";
 import RelationMenu from "../../components/RelationMenu";
+import { EmptyState, ErrorState } from "../../components/ui";
 
 const reducer = (state, action) => {
   if (action.type === "LOAD_CONTACTS") {
@@ -112,6 +113,9 @@ const SearchBox = ({ value, onSearch }) => {
     <TextField
       placeholder={i18n.t("contacts.searchPlaceholder")}
       type="search"
+      variant="outlined"
+      size="small"
+      inputProps={{ "aria-label": "Pesquisar contatos" }}
       value={text}
       onChange={(event) => setText(event.target.value.toLowerCase())}
       InputProps={{
@@ -135,9 +139,9 @@ const ContactRows = memo(({ contacts, user, lgpd, act }) => (
         </TableCell>
         <TableCell>
           {contact.name}
-          {contact.isStaff && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(22,163,74,.16)", color: "#15803d", fontWeight: 700 }} title="Da equipe: não conta nas estatísticas nem no funil">Equipe</span>}
-          {contact.isPersonal && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(190,24,93,.12)", color: "#be185d", fontWeight: 700 }} title="Amigo ou família: não conta nas estatísticas nem no funil">Amigo</span>}
-          {contact.isGroup && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "rgba(6,147,227,.14)", color: "#0b4279", fontWeight: 700 }}>Grupo</span>}
+          {contact.isStaff && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "color-mix(in srgb, var(--c-won) 16%, transparent)", color: "var(--c-won)", fontWeight: 700 }} title="Da equipe: não conta nas estatísticas nem no funil">Equipe</span>}
+          {contact.isPersonal && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "color-mix(in srgb, var(--c-pink) 12%, transparent)", color: "var(--c-pink)", fontWeight: 700 }} title="Amigo ou família: não conta nas estatísticas nem no funil">Amigo</span>}
+          {contact.isGroup && <span style={{ marginLeft: 8, fontSize: 11, padding: "1px 8px", borderRadius: 999, background: "color-mix(in srgb, var(--c-leads) 14%, transparent)", color: "var(--c-brand)", fontWeight: 700 }}>Grupo</span>}
         </TableCell>
         <TableCell
           align="center"
@@ -199,7 +203,7 @@ const Contacts = () => {
 
   const { user } = useContext(AuthContext);
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [pageNumber, setPageNumber] = useState(1);
   const [searchParam, setSearchParam] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -212,6 +216,7 @@ const Contacts = () => {
   const [reloadKey, setReloadKey] = useState(0);
   const [total, setTotal] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     dispatch({ type: "RESET" });
@@ -221,6 +226,7 @@ const Contacts = () => {
   // the typed search already waited in the box (SearchBox): every change asks at once, and a newer one cancels the request still on its way
   useEffect(() => {
     setLoading(true);
+    setFailed(false);
     let current = true;
     const ask = new AbortController();
     const delayDebounceFn = setTimeout(() => {
@@ -237,7 +243,9 @@ const Contacts = () => {
           setLoading(false);
         } catch (err) {
           if (!current) return; // cancelled or replaced by a newer search: nothing to show
-          toastError(err);
+          // the first page failing leaves nothing on screen: say so in place; a later page keeps the list and warns
+          if (pageNumber === 1) setFailed(true);
+          else toastError(err);
           setLoading(false);
         }
       };
@@ -491,6 +499,18 @@ const Contacts = () => {
             </>
           </TableBody>
         </ResponsiveTable>
+        {failed && contacts.length === 0 && (
+          <ErrorState title="Não foi possível carregar os contatos." onRetry={() => setReloadKey((k) => k + 1)} />
+        )}
+        {!loading && !failed && contacts.length === 0 && (
+          searchParam ? (
+            <EmptyState icon={<Users size={20} />} title="Nenhum contato encontrado." text="Confira o que foi digitado ou limpe a busca."
+              action={<Button variant="outlined" color="primary" onClick={() => setSearchParam("")}>Limpar busca</Button>} />
+          ) : (
+            <EmptyState icon={<Users size={20} />} title="Nenhum contato ainda." text="Os contatos aparecem aqui quando alguém escreve ou quando você cadastra."
+              action={<Button variant="contained" color="primary" onClick={handleOpenContactModal}>{i18n.t("contacts.buttons.add")}</Button>} />
+          )
+        )}
       </Paper>
     </MainContainer>
   );
