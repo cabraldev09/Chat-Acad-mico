@@ -20,7 +20,7 @@ import "../../styles/dash.css";
 import StatsHubBar, { StatsNav } from "../../components/StatsHub";
 import useUiV2 from "../../hooks/useUiV2";
 import { PageHeader, SectionCard } from "../../components/ui";
-import StatTile, { deltaOf } from "../../components/ui/StatTile";
+import StatTile, { StatGrid, deltaOf } from "../../components/ui/StatTile";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
 import { Badge, CountStat, GlowPanel, GlowRank, GlowStat, SectionTitle, CompareStat, ShareStats, BarsChart, BoardHead, Switch, Funnel, ShareList, EmptyNote, Person, RangePicker, rangeDates, rangeText, useCycle } from "../../components/peak";
 import CourseSelect from "../../components/CourseSelect";
@@ -473,7 +473,7 @@ const Panel = ({ mode = "now" }) => {
           {/* ---- Captação with the kit of the statistics (ui_v2_stats): the key numbers, one main chart, then the sections ---- */}
           {results && v2 && (
             <>
-              <div className="ui-stat-grid">
+              <StatGrid>
                 <StatTile id="leads" label="Leads captados" value={nf(kpi.leads)} delta={prev ? deltaOf(kpi.leads, prev.leads) : null} previousLabel={`em relação aos ${beforeLabel}`} />
                 <StatTile id="enrollments" label="Matrículas" value={nf(wonInPeriod)} delta={prev && prev.enrollments !== undefined ? deltaOf(wonInPeriod, prev.enrollments) : null} previousLabel={`em relação aos ${beforeLabel}`} />
                 <StatTile id="conversion" label="Conversão" value={pctText(kpi.conversion)} deltaSuffix=" p.p." previousLabel={`em relação aos ${beforeLabel}`}
@@ -482,7 +482,7 @@ const Panel = ({ mode = "now" }) => {
                 <StatTile id="open" label="Em andamento" value={nf(kpi.open)} hint="Leads do período ainda no funil" />
                 <StatTile id="lost" label="Perdidos" value={nf(kpi.lost)} hint={`${pct(Number(kpi.lost), Number(kpi.leads))} dos leads do período`} />
                 {isManager && <StatTile id="unassigned" label="Sem responsável" value={nf(kpi.unassigned)} hint="Leads do período sem consultor" />}
-              </div>
+              </StatGrid>
               <SectionCard id="bars" title={barsOf === "leads" ? "Leads captados por dia" : "Matrículas por dia"} description="O período escolhido, dia a dia."
                 action={<Switch label="O que mostrar" value={barsOf} onChange={setBarsOf} options={[["matriculas", "Matrículas"], ["leads", "Leads"]]} />}>
                 <BarsChart days={series.map((r) => ({ day: r.key, value: r[barsOf] || 0 }))} unit={barsOf === "leads" ? "leads" : "matrículas"} goal={barsOf === "matriculas" && unfiltered && isManager ? goal : null}

@@ -168,7 +168,7 @@ export const CommercialV2 = ({ section, initialPeriod }) => {
         </SectionCard>
       )}
     >
-      <FoldCard id="comercial" title="Onde os leads param" description="Etapas, objeções, motivos de perda, cidades e o processo de vendas." open={section === "comercial"}>
+      <FoldCard id="comercial" title="Onde os leads param" description="Etapas, objeções, motivos de perda, cidades e o processo de vendas.">
         <Commercial params={params} />
       </FoldCard>
       {SECTIONS.map(([id, title, text]) => (

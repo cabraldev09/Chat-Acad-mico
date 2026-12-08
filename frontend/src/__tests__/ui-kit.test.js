@@ -8,7 +8,9 @@ import { ThemeProvider, createTheme } from "@material-ui/core/styles";
 vi.mock("../services/api", () => ({ default: { get: vi.fn(() => Promise.resolve({ data: [] })), post: vi.fn() } }));
 
 import { PageHeader, SectionCard, SubNav } from "../components/ui";
-import StatTile, { deltaOf } from "../components/ui/StatTile";
+import StatTile, { StatGrid, deltaOf, statColumns, valueSize } from "../components/ui/StatTile";
+import fs from "fs";
+import path from "path";
 import FilterBar from "../components/ui/FilterBar";
 import { COLORS, useChartTheme } from "../components/charts";
 import { ACCENT, SHARE_PALETTE } from "../components/peak";
@@ -65,6 +67,54 @@ describe("SectionCard", () => {
     expect(screen.getByText("Nenhum feriado.")).toBeTruthy();
     expect(screen.getByText("Cadastre o primeiro.")).toBeTruthy();
     expect(screen.queryByText("conteúdo")).toBeNull();
+  });
+});
+
+describe("StatGrid: a faixa de números nunca deixa um sozinho", () => {
+  const rows = (n, cols) => Array.from({ length: Math.ceil(n / cols) }, (_, i) => Math.min(cols, n - i * cols));
+  it("6 números: 6 colunas quando cabem, senão 3 + 3, senão 2 + 2 + 2", () => {
+    expect(statColumns(6, 1180)).toBe(6);
+    expect(statColumns(6, 800)).toBe(3);
+    expect(statColumns(6, 342)).toBe(2);
+  });
+  it("7 números: 4 + 3 no computador; 4 números: 4 ou 2 + 2", () => {
+    expect(statColumns(7, 1180)).toBe(7);
+    expect(statColumns(7, 900)).toBe(4);
+    expect(statColumns(4, 900)).toBe(4);
+    expect(statColumns(4, 342)).toBe(2);
+  });
+  it("para qualquer quantidade e largura, a última linha nunca tem um número só", () => {
+    for (let n = 2; n <= 8; n += 1) {
+      for (let w = 0; w <= 1600; w += 10) {
+        const cols = statColumns(n, w);
+        expect(cols).toBeGreaterThanOrEqual(1);
+        expect(cols).toBeLessThanOrEqual(n);
+        if (cols > 1) expect(rows(n, cols).pop()).toBeGreaterThan(1);
+      }
+    }
+  });
+  it("a grade diz quantos números tem e quantas colunas usa", () => {
+    const { container } = render(<StatGrid>{[1, 2, 3, 4, 5, 6].map((i) => <StatTile key={i} label={`N${i}`} value={i} />)}{false}</StatGrid>);
+    const grid = container.querySelector(".ui-stat-grid");
+    expect(grid.getAttribute("data-count")).toBe("6");
+    expect(grid.getAttribute("data-cols")).toBeTruthy();
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(\d, minmax\(0, 1fr\)\)$/);
+  });
+});
+
+describe("StatTile: o valor não quebra de linha", () => {
+  it("valor longo (dinheiro) ganha a fonte menor; curto fica grande", () => {
+    expect(valueSize("R$ 5.250,50")).toBe("long");
+    expect(valueSize("35")).toBe("normal");
+    const { container } = render(<StatTile label="Taxa paga" value="R$ 5.250,50" />);
+    expect(container.querySelector(".ui-stat-tile__value").getAttribute("data-size")).toBe("long");
+  });
+  it("o estilo do valor é nowrap e o tamanho cabe no cartão", () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), "src/styles/ui.css"), "utf8");
+    const rule = css.match(/\.ui-stat-tile__value \{[^}]*\}/)[0];
+    expect(rule).toMatch(/white-space: nowrap/);
+    expect(rule).not.toMatch(/overflow-wrap: anywhere/);
+    expect(css).toMatch(/\.ui-stat-tile__value\[data-size="long"\] \{[^}]*font-size: clamp\(/);
   });
 });
 

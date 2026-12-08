@@ -14,7 +14,7 @@ import "../../styles/dash.css";
 import { appTz } from "../../utils/appTime";
 import useUiV2 from "../../hooks/useUiV2";
 import { SectionCard, StatsPage } from "../../components/analytics/StatsPage";
-import StatTile from "../../components/ui/StatTile";
+import StatTile, { StatGrid } from "../../components/ui/StatTile";
 import FilterBar from "../../components/ui/FilterBar";
 import { BarsChart } from "../../components/charts";
 
@@ -257,12 +257,12 @@ const MyPerformance = () => {
         </div>
         {today && (
           <SectionCard id="today" title="Hoje" description="O que você fez desde a meia-noite.">
-            <div className="ui-stat-grid">
+            <StatGrid>
               <StatTile id="today-attendances" label="Conversas atendidas" value={today.attendances} hint={dayGoal(today.attendances, targets.dailyAttendances)} />
               <StatTile id="today-messages" label="Mensagens enviadas" value={today.messagesSent} hint={dayGoal(today.messagesSent, targets.dailyMessages)} />
               <StatTile id="today-people" label="Pessoas contatadas" value={today.peopleContacted} />
               <StatTile id="today-enrollments" label="Matrículas" value={today.enrollments} />
-            </div>
+            </StatGrid>
           </SectionCard>
         )}
         <MyReadingCoaching params={params} />

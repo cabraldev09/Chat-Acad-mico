@@ -156,6 +156,12 @@ describe("Visão geral e Comercial", () => {
     expect(api.get).toHaveBeenCalledWith("/analytics/team", { params: expect.objectContaining({ compare: 1 }) });
   });
 
+  it("o item Comercial (?aba=comercial) abre no alto, com todas as seções fechadas", () => {
+    mount(<StatsV2 />, { at: "/estatisticas?aba=comercial" });
+    expect(screen.getByRole("heading", { level: 1, name: "Comercial" })).toBeTruthy();
+    document.querySelectorAll(".ui-fold__head").forEach((b) => expect(b.getAttribute("aria-expanded")).toBe("false"));
+  });
+
   it("?aba=funil, polos, treinamento e disparos também caem no Comercial", () => {
     ["funil", "polos", "treinamento", "disparos"].forEach((aba) => {
       mount(<StatsV2 />, { at: `/estatisticas?aba=${aba}` });

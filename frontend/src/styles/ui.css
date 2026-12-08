@@ -525,7 +525,10 @@ button.ui-stat-tile { cursor: pointer; }
 button.ui-stat-tile:hover { border-color: var(--line-strong); }
 .ui-stat-tile__label { font-size: 13px; color: var(--text-2); line-height: 1.35; }
 .ui-stat-tile__row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
-.ui-stat-tile__value { font-size: 30px; font-weight: var(--fw-strong); letter-spacing: -0.025em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-1); overflow-wrap: anywhere; min-width: 0; }
+.ui-stat-tile__value { font-size: 30px; font-weight: var(--fw-strong); letter-spacing: -0.025em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* the card is a size container: a long value (money) shrinks with the width of the card instead of breaking or passing its edge */
+.ui-stat-tile { container-type: inline-size; }
+.ui-stat-tile__value[data-size="long"] { font-size: clamp(17px, 12.5cqi, 28px); }
 .ui-stat-tile__unit { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text-2); margin-left: 4px; }
 .ui-stat-tile__spark { flex: none; width: 88px; height: 32px; }
 .ui-stat-tile__foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-xs); color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -581,9 +584,10 @@ button.ui-stat-tile:hover { border-color: var(--line-strong); }
 /* ---------- Estatísticas (T06, ui_v2_stats): the skeleton of every statistics screen (components/analytics/StatsPage.js) ---------- */
 .ui-stats { display: grid; gap: var(--sp-3); width: 100%; max-width: 1280px; margin: 0 auto; padding: var(--sp-3) var(--sp-4) var(--sp-5); box-sizing: border-box; min-width: 0; align-content: start; }
 @media (max-width: 959px) { .ui-stats { padding: var(--sp-2) var(--sp-3) var(--sp-5); } }
-.ui-stat-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); min-width: 0; }
+/* the columns come from StatGrid (components/ui/StatTile.js, by the count and the width: never one number alone on a line) */
+.ui-stat-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
 .ui-stat-grid > .ui-stat-tile { align-content: start; }
-@media (max-width: 599px) { .ui-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ui-stat-tile { padding: 12px 14px; } .ui-stat-tile__value { font-size: 24px; } }
+@media (max-width: 599px) { .ui-stat-tile { padding: 12px 14px; } .ui-stat-tile__value { font-size: 24px; } }
 .ui-stats-two { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); align-items: start; min-width: 0; }
 .ui-fold { gap: 0; }
 .ui-fold__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: var(--touch-min, 44px); }

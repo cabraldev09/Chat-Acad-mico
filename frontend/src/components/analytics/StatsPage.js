@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 
 import { PageHeader, SectionCard } from "../ui";
 import { StatsNav } from "../StatsHub";
+import { StatGrid } from "../ui/StatTile";
 
 // ---- The one skeleton of every statistics screen (ui_v2_stats, T06): the items of Estatísticas on top (SubNav), the title with one line
 // (PageHeader), the filters in one row (FilterBar), the key numbers (StatTile), one main chart and then the sections (SectionCard).
@@ -14,7 +15,7 @@ export const StatsPage = ({ title, description, actions, filter, top, tiles, cha
     <PageHeader title={title} description={description} actions={actions} spacing={0} />
     {filter || null}
     {top || null}
-    {tiles ? <div className="ui-stat-grid">{tiles}</div> : null}
+    {tiles ? <StatGrid label="Números do período">{tiles}</StatGrid> : null}
     {chart || null}
     {children}
   </div>
