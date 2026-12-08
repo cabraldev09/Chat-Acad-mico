@@ -267,7 +267,7 @@ export const Consultants = ({ params }) => {
                 const pr = process.get(r.userId);
                 const stop = pr && pr.stoppedAt && pr.stoppedAt[0];
                 return (
-                  <tr key={r.userId} data-click="1" onClick={() => setDetail(r.userId)}>
+                  <tr key={r.userId} data-click="1" tabIndex={0} aria-label={`Abrir ${r.name}`} onClick={() => setDetail(r.userId)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetail(r.userId); } }}>
                     <td data-main="1" style={{ whiteSpace: "nowrap", fontWeight: 600 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Person name={r.name} size={28} />{r.name}</span></td>
                     <td className="r" data-label="Conversas">
                       <button type="button" className="pk-btn" style={{ padding: "2px 8px" }} onClick={(e) => { e.stopPropagation(); setStops(r); }} aria-label={`Onde as conversas de ${r.name} pararam`}>{num(r.conversations)}</button>

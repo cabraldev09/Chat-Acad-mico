@@ -282,3 +282,17 @@ describe("peças do kit", () => {
     });
   });
 });
+
+describe("linhas clicáveis das estatísticas", () => {
+  it("toda linha de tabela com clique também abre pelo teclado", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const { fileURLToPath } = await import("url");
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    for (const f of ["../pages/Statistics/blocks.js", "../components/analytics/ReadingCoaching.js", "../components/analytics/StatsPage.js"]) {
+      const src = fs.readFileSync(path.resolve(here, f), "utf8");
+      const rows = src.match(/<tr [^>]*onClick[^>]*>/g) || [];
+      rows.forEach((tr) => expect(tr).toMatch(/tabIndex/));
+    }
+  });
+});

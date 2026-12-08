@@ -235,7 +235,7 @@ export const TeamReadingCoaching = ({ params }) => {
                   </thead>
                   <tbody>
                     {sorted.map((c) => (
-                      <tr key={c.userId} data-click="1" onClick={() => show(c.userId)} aria-selected={open === c.userId ? "true" : undefined}>
+                      <tr key={c.userId} data-click="1" tabIndex={0} onClick={() => show(c.userId)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(c.userId); } }} aria-selected={open === c.userId ? "true" : undefined}>
                         <td data-main="1" style={{ whiteSpace: "nowrap", fontWeight: 600 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Person name={c.name} size={28} />{c.name}</span></td>
                         {COLUMNS.map((x) => (
                           <td key={x.key} className="r" data-label={x.label}>
