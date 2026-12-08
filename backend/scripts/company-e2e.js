@@ -473,10 +473,10 @@ let backend;
     console.log("\nChaves das telas novas (ui_v2)");
     const KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos", "ui_v2_dashboard", "ui_v2_agentes", "ui_v2_revenda"];
     const flags = async () => (await http.get("/company/public")).data.uiV2;
-    await test("ui_v2: sem login, /company/public traz só os booleanos, tudo desligado numa instalação nova, e nenhuma configuração interna", async () => {
+    await test("ui_v2: sem login, /company/public traz só os booleanos, tudo desligado numa instalação nova (menos automações e agentes, ligadas por padrão), e nenhuma configuração interna", async () => {
       const r = await http.get("/company/public");
       assert(r.status === 200, `public ${r.status}`);
-      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
+      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: true, config: false, boletos: false, dashboard: false, agentes: true, revenda: false }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
       // the answer carries no raw setting: no key of the table, no secret, no switch beyond these
       const text = JSON.stringify(r.data);
       for (const word of ["mail_pass", "userApiToken", "ui_v2", "retention_", "efi_", "meta_capi", "billets_", "token", "password"]) assert(!text.includes(word), `the public company carries "${word}"`);

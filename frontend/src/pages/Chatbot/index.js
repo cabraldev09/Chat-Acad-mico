@@ -33,14 +33,14 @@ const useStyles = makeStyles((theme) => ({
   choice: { display: "flex", gap: 12, alignItems: "flex-start", padding: 12, borderRadius: 12, border: theme.border.divider, cursor: "pointer", marginBottom: 8, "&:hover": { borderColor: theme.palette.primary.main }, "&[data-on=true]": { borderColor: theme.palette.primary.main, background: "rgba(6,147,227,.08)" } },
 }));
 
-const ENTRY = { first_message: "Primeira mensagem", keyword: "Palavra-chave", any: "Qualquer primeira mensagem", manual: "Só por gatilho" };
+const ENTRY = { first_message: "Primeira mensagem", keyword: "Palavra-chave", any: "Primeira mensagem", any_message: "Qualquer mensagem", manual: "Por gatilho ou à mão" };
 const EXAMPLES = [
   "Pergunte se a pessoa quer conhecer os cursos, falar do financeiro ou já é aluno. Para quem quer conhecer, peça nome, curso e cidade e envie ao CRM com um consultor.",
   "Se a mensagem chegar fora do horário, avise, peça o nome e deixe o contato no CRM para o primeiro horário.",
   "Quando a pessoa escrever “bolsa”, pergunte o curso, a modalidade (EAD, semipresencial ou presencial) e envie ao CRM.",
 ];
 
-const NewFlow = ({ open, onClose, onCreated, folder }) => {
+const NewFlow = ({ open, onClose, onCreated, folder, initialMode = "blank" }) => {
   const classes = useStyles();
   const [mode, setMode] = useState("blank");
   const [name, setName] = useState("");
@@ -51,9 +51,9 @@ const NewFlow = ({ open, onClose, onCreated, folder }) => {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setMode("blank"); setName(""); setDescription(""); setTemplate(""); setTemplates(null); setTemplatesFailed(false);
+    setMode(initialMode); setName(""); setDescription(""); setTemplate(""); setTemplates(null); setTemplatesFailed(false);
     api.get("/flow-templates").then(({ data }) => { setTemplates(data); setTemplate(data[0] ? data[0].key : ""); }).catch(() => setTemplatesFailed(true));
-  }, [open]);
+  }, [open, initialMode]);
 
   const create = async () => {
     setBusy(true);
@@ -109,6 +109,7 @@ const Chatbot = () => {
   const uiV2 = useUiV2("automacoes");
   const [failed, setFailed] = useState(false);
   const [folder, setFolder] = useState("");
+  const [newMode, setNewMode] = useState("blank");
 
   const load = useCallback(() => api.get("/flows").then(({ data }) => { setFailed(false); setRows(data); }).catch((e) => { toastError(e); setFailed(true); setRows([]); }), []);
   useEffect(() => { load(); }, [load]);
@@ -129,7 +130,7 @@ const Chatbot = () => {
         <Title>Chatbot e fluxos</Title>
         <MainHeaderButtonsWrapper>
           <Button variant="outlined" startIcon={<FileInput size={16} />} onClick={importLegacy}>Importar o menu atual</Button>
-          {!(uiV2 && tab === "fluxos") && <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => setOpen(true)}>Novo fluxo</Button>}
+          {!(uiV2 && tab === "fluxos") && <Button variant="contained" color="primary" startIcon={<Plus size={16} />} onClick={() => { setNewMode("blank"); setOpen(true); }}>Novo fluxo</Button>}
         </MainHeaderButtonsWrapper>
       </MainHeader>
       <div className={classes.body}>
@@ -143,7 +144,7 @@ const Chatbot = () => {
         {tab === "fluxos" && <ReadyToActivate kind="flow" onActivated={load} onOpen={(it) => history.push(`/chatbot/${it.id}`)} />}
 
         {tab === "fluxos" && uiV2 && (
-          <FlowsV2 rows={failed ? null : rows} failed={failed} onRetry={() => { setRows(null); setFailed(false); load(); }} reload={load} onNew={(g) => { setFolder(g); setOpen(true); }} />
+          <FlowsV2 rows={failed ? null : rows} failed={failed} onRetry={() => { setRows(null); setFailed(false); load(); }} reload={load} onNew={(g, mode) => { setFolder(g); setNewMode(mode || "blank"); setOpen(true); }} />
         )}
 
         {tab === "fluxos" && !uiV2 && (
@@ -192,7 +193,7 @@ const Chatbot = () => {
       <ConfirmationModal open={!!del} onClose={() => setDel(null)} title={`Excluir “${del ? del.name : ""}”?`} onConfirm={remove}>
         As conversas que estão dentro dele passam para o menu antigo ou para o agente de IA. Isso não pode ser desfeito.
       </ConfirmationModal>
-      <NewFlow open={open} folder={uiV2 ? folder : ""} onClose={() => setOpen(false)} onCreated={(f) => { setOpen(false); history.push(`/chatbot/${f.id}`); }} />
+      <NewFlow open={open} folder={uiV2 ? folder : ""} initialMode={uiV2 ? newMode : "blank"} onClose={() => setOpen(false)} onCreated={(f) => { setOpen(false); history.push(`/chatbot/${f.id}`); }} />
     </MainContainer>
   );
 };

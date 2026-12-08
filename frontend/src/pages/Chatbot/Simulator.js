@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, RotateCcw, Send, X } from "lucide-react";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { INTENT_LABEL, NEXT_LABEL, SLOT_LABEL, TEMP_COLOR, TEMP_LABEL, slotValue } from "../../utils/commercial";
-import { FUNNEL_KEYS } from "./nodes";
+import { FUNNEL_KEYS, durationText } from "./nodes";
 import { Typing, useSimChat } from "../../components/chat/SimChat";
 
 // the simulator talks to the DRAFT: nothing is sent to anyone and nothing is saved in the CRM
@@ -129,7 +129,7 @@ const Simulator = ({ flowId, kind, getGraph, onPath, onClose }) => {
         ...data.messages.map((m) => ({ who: "bot", ...splitBubble(m) })),
         ...(data.traces || []).map((t) => ({ who: "trace", t })),
         ...data.actions.map((a) => ({ who: "act", text: a })),
-        ...(data.status === "delayed" ? [{ who: "act", text: `O fluxo espera ${data.resumeAfterMinutes} min e continua (no teste, clique em “Continuar”).` }] : []),
+        ...(data.status === "delayed" ? [{ who: "act", text: `O fluxo espera ${data.resumeAfterSeconds !== null && data.resumeAfterSeconds !== undefined ? durationText(data.resumeAfterSeconds) : `${data.resumeAfterMinutes} min`} e continua (no teste, clique em “Continuar”).` }] : []),
         ...(data.status === "done" ? [{ who: "act", text: "Fim do fluxo." }] : []),
         ...(data.status === "handoff" ? [{ who: "act", text: "A conversa passou para a equipe ou para a IA. Fim do fluxo." }] : []),
       ]);

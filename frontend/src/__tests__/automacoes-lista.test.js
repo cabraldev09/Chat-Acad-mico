@@ -206,3 +206,25 @@ describe("automações: grupos, exportar e importar", () => {
     for (const bad of ["{}", "nada", JSON.stringify({ formato: "outro", name: "x", graph: { nodes: [] } }), JSON.stringify({ formato: EXPORT_FORMAT, name: " ", graph: { nodes: [] } })]) expect(readExport(bad)).toBe(null);
   });
 });
+
+describe("automações: atalhos do topo", () => {
+  it("cada atalho abre a criação já na escolha certa", async () => {
+    mount();
+    await waitFor(() => expect(names().length).toBe(4));
+    fireEvent.click(screen.getByRole("button", { name: /Descrever e a IA cria/ }));
+    expect((await screen.findAllByText("Como deve ser o atendimento?")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryAllByText("Como deve ser o atendimento?").length).toBe(0));
+    fireEvent.click(screen.getByRole("button", { name: /Começar de um modelo/ }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/flow-templates"));
+    expect(screen.getByRole("button", { name: "Criar" })).toBeTruthy();
+    expect(screen.queryAllByText("Como deve ser o atendimento?").length).toBe(0);
+  });
+
+  it("as automações das etapas do funil ficam a um clique", async () => {
+    mount();
+    await waitFor(() => expect(names().length).toBe(4));
+    const link = screen.getByRole("link", { name: /Automações das etapas do funil/ });
+    expect(link.getAttribute("href")).toBe("/crm/automatizar");
+  });
+});
