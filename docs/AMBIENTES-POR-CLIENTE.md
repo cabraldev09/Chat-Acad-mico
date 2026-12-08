@@ -19,7 +19,7 @@ também está em `chat-clientes-proxy`, um contêiner de cliente alcança `api:8
 firewall). A 8081 exige `INTERNAL_API_SECRET`; o que sobra é alcance de rede (Segurança S-R4, ver "Limites conhecidos").
 
 ## Comandos (no servidor, como root)
-Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (sem segredos) e crie o DNS
+Antes do primeiro cliente: copie `deploy/tenants/config.env.example` para `/opt/chat-academico-clientes/config.env` (o único segredo possível é `META_APP_SECRET`) e crie o DNS
 curinga `*.BASE_DOMAIN` para o IP do servidor. **Esse arquivo é o interruptor da revenda:** sem ele, o `update.sh` só cria as pastas vazias que o
 compose monta; não instala o cron dos clientes nem chama `atualizar-clientes.sh`. Publicar o sistema não liga nada como root; quem liga é o dono,
 ao criar o `config.env`. Para desligar o cron depois, apague `/etc/cron.d/chat-academico-clientes` e o `config.env`.
@@ -39,6 +39,12 @@ Excluir cliente **não** existe nestes scripts: apagar dados exige o dono.
 O administrador do cliente nasce do `.env` (`ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_INVITE=true`, sem senha) e recebe o convite por e-mail; sem
 e-mail configurado, o link sai só pelo comando `docker exec cliente-<cliente>-api node scripts/admin-invite-link.js <e-mail>` (nunca no log).
 O script recusa criar cliente numa versão do sistema que ainda não tem o convite (a senha aleatória iria para o log).
+
+### App da Meta da revenda (WhatsApp oficial em um clique)
+`META_APP_ID`, `META_APP_SECRET` e `META_ES_CONFIG_ID` no `config.env` (só no servidor; com a chave, o arquivo fica 600). `novo-cliente.sh`,
+`atualizar-clientes.sh` e `reativar-cliente.sh` levam os três ao `.env` de cada cliente (função `sync_reseller_meta` de `lib.sh`), conferem o
+formato antes de mexer em qualquer cliente e nunca mostram a chave. O app próprio que o administrador de um cliente cadastrar vence. Passos na
+Meta (domínio base, Provedor de Tecnologia, webhook por conta): `docs/WHATSAPP-NUMEROS.md`, "Revenda: um app da Meta para todos os clientes".
 
 ## Atualização
 `deploy/vps/update.sh` atualiza a operação como antes; **depois** que ela fica saudável, chama `atualizar-clientes.sh` com a mesma imagem

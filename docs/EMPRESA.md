@@ -118,6 +118,11 @@ comando manual imprime um link novo (o anterior deixa de valer). Idempotente: co
 - `COMPANY_PROFILE=atual` faz a migração tratar um banco vazio como a instalação atual: as suítes de ponta a ponta usam isso para provar que a
   operação atual não muda; a suíte `company-e2e.js` roda sem ele (instalação nova).
 
+## App da Meta da revenda
+O WhatsApp oficial em um clique usa, em cada cliente, o app da Meta da revenda (`META_APP_ID`, `META_APP_SECRET`, `META_ES_CONFIG_ID`, postos
+pelo dono em `deploy/tenants/config.env` e levados a cada instalação). O administrador do cliente vê "Configurado pela revenda" e pode trocar
+por um app próprio. Detalhes: `docs/WHATSAPP-NUMEROS.md`, "Revenda: um app da Meta para todos os clientes".
+
 ## Testes
 
 - `backend/tests/channels/company.test.ts`: CNPJ, validação dos campos, parte pública.

@@ -406,7 +406,38 @@ ou para alguém dos seus polos, e não toca um número que já está em outro po
 código nunca voltam na resposta nem vão para o log. Os erros da Meta viram textos em português (`ERR_EMBEDDED_SIGNUP_*`).
 
 **Webhook:** o número conectado assim recebe as mensagens pelo **webhook do app** (`/webhooks/meta`, o mesmo do Instagram e das Páginas,
-com o Token de verificação do app). O sistema acha a conexão pelo ID da conta (WABA) de cada aviso.
+com o Token de verificação do app). O sistema acha a conexão pelo ID da conta (WABA) de cada aviso. Ao assinar a WABA, o servidor manda junto
+`override_callback_uri` (o endereço público desta instalação + `/webhooks/meta`) e `verify_token` (o Token de verificação do app desta
+instalação, gerado uma vez e guardado lacrado): cada conta passa a avisar **a instalação que a conectou**, mesmo quando o app é o mesmo para
+vários clientes. A Meta confere o endereço com um GET (o token) e assina cada aviso com a chave secreta do app (a da revenda, sem app
+próprio). Sem `https` no endereço público (máquina de teste), a WABA é assinada sem override e vale o webhook do app.
+
+### Revenda: um app da Meta para todos os clientes
+A revenda tem **um** app da Meta (Provedor de Tecnologia) e cada cliente é uma instalação separada (`docs/AMBIENTES-POR-CLIENTE.md`).
+O sistema lê o app da revenda do ambiente: `META_APP_ID`, `META_APP_SECRET` e `META_ES_CONFIG_ID` (ID da configuração do Cadastro
+Incorporado). Valem quando a instalação não tem app próprio; o app cadastrado pelo administrador em Conexões vence (e nunca se mistura com
+o da revenda: chave e configuração são sempre do mesmo app). Na tela do administrador do cliente aparece **Configurado pela revenda**, com o ID
+do app e o da configuração só para leitura; a chave secreta nunca é mostrada. O botão **Usar um app próprio** libera os campos; **Voltar ao
+app da revenda** apaga o app próprio (`PUT /channels/facebook/app` com `useReseller`).
+
+**O que o dono faz uma vez:**
+1. No servidor (nunca no Git), em `/opt/chat-academico-clientes/config.env`, preencha `META_APP_ID`, `META_APP_SECRET` e
+   `META_ES_CONFIG_ID` (veja `deploy/tenants/config.env.example`). Os scripts deixam esse arquivo com permissão 600.
+2. Rode `deploy/tenants/atualizar-clientes.sh` (ou espere a próxima atualização): cada cliente recebe os três valores no seu `.env` (600) e o
+   contêiner é recriado. Cliente novo já nasce com eles; cliente suspenso recebe ao ser reativado. Apagar os valores no `config.env` e
+   atualizar tira o app da revenda dos clientes. Os scripts nunca mostram a chave.
+3. Para a própria operação, os mesmos nomes vão em `deploy/vps/.env` (opcional).
+4. No app da Meta, em **Configurações do app → Básico → Domínios do app**, inclua o domínio base (por exemplo `ingressa.site`): ele cobre os
+   subdomínios de todos os clientes (`<cliente>.app.ingressa.site`), onde a tela abre o login. Se o painel da Meta pedir cada endereço em
+   **Domínios permitidos para o SDK do JavaScript** (Login do Facebook para Empresas → Configurações), adicione o endereço das telas de cada
+   cliente novo.
+5. Para conectar números dos clientes (outras empresas), o app precisa ser um **Provedor de Tecnologia aprovado**, com a empresa da revenda
+   **verificada** e o acesso avançado a `whatsapp_business_management` e `whatsapp_business_messaging`.
+6. O webhook de cada cliente não precisa de passo nenhum: é configurado sozinho na conta de cada número ao conectar (override acima). O
+   webhook do app no painel da Meta continua sendo o da operação.
+
+Testes: `backend/tests/channels/meta-reseller-app.test.ts` (Graph simulada: override enviado, GET de verificação com o token, assinatura com a
+chave da revenda) e `deploy/tenants/tenants.test.js` (os valores chegam a cada cliente; a chave nunca aparece).
 
 **O que o dono faz no painel da Meta (developers.facebook.com), uma vez:**
 1. No app do Facebook do sistema (o mesmo de "Entrar com o Facebook" das Páginas), adicione os produtos **WhatsApp** e **Login do Facebook para
