@@ -122,3 +122,13 @@ describe("seed da Ingressa Vendas", () => {
     expect(doc).toMatch(/seed-ingressa-vendas\.js/);
   });
 });
+
+describe("Prospecção: só na instalação Ingressa Vendas", () => {
+  it("INSTALL_KIND=ingressa_vendas liga a área; qualquer outro valor, não", async () => {
+    const { isSalesInstall } = await import("../../src/services/ProspectServices/Prospect");
+    expect(isSalesInstall({ INSTALL_KIND: "ingressa_vendas" } as any)).toBe(true);
+    expect(isSalesInstall({ INSTALL_KIND: " Ingressa_Vendas " } as any)).toBe(true);
+    expect(isSalesInstall({} as any)).toBe(false);
+    expect(isSalesInstall({ INSTALL_KIND: "operacao" } as any)).toBe(false);
+  });
+});

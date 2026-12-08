@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the environment of a new client (ESP-017), on the same server as the current operation, without touching it.
-#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo|captacao|polo|rede|gestao] [--qr N] [--dry-run] [--forcar]
+#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo|captacao|polo|rede|gestao] [--qr N] [--dry-run] [--forcar] [--tipo ingressa_vendas]
 # Creates: its database and database user (in the clients' database container), its secrets (<cliente>/.env, 600, never printed), its API
 # container (the same image as the operation, its own /data volume, memory and CPU limits), its subdomain <cliente>.<BASE_DOMAIN> in Caddy
 # (reloaded without dropping the operation), runs the migrations, creates the first administrator by invitation (ADMIN_INVITE: the link goes by
@@ -12,11 +12,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""; FORCE=0
+SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""; FORCE=0; KIND=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --forcar) FORCE=1 ;;
+    --tipo) KIND=${2:-}; shift ;;
     --email) EMAIL=${2:-}; shift ;;
     --nome) NAME=${2:-}; shift ;;
     --plano) PLAN=${2:-}; shift ;;
@@ -33,6 +34,8 @@ load_config
 [ -z "$PLATFORM_PAYEE_CODE" ] || [[ "$PLATFORM_PAYEE_CODE" =~ ^[A-Za-z0-9]{6,64}$ ]] || die "PLATFORM_PAYEE_CODE inválido em config.env (o Wallet ID da Efí)"
 case "$PLAN" in basico) QR=${QR:-2} ;; completo) QR=${QR:-5} ;; captacao|polo) QR=${QR:-1} ;; rede) QR=${QR:-2} ;; gestao) QR=${QR:-5} ;; *) die "plano inválido: use basico, completo, captacao, polo, rede ou gestao" ;; esac
 [[ "$QR" =~ ^[0-9]{1,2}$ ]] || die "--qr precisa ser um número de 0 a 99"
+# --tipo ingressa_vendas: the installation the Ingressa uses to sell the system to the keepers of polos (the area Prospecção, docs/INGRESSA-VENDAS.md)
+case "$KIND" in ""|ingressa_vendas) ;; *) die "tipo inválido: use --tipo ingressa_vendas ou nada" ;; esac
 DIR=$(tenant_dir "$SLUG")
 EXISTS=0; tenant_exists "$SLUG" && EXISTS=1
 if [ "$EXISTS" = "0" ]; then
@@ -93,6 +96,7 @@ if [ "$EXISTS" = "0" ]; then
       echo "WWEBJS_AUTH_PATH=/data/wwebjs"
       echo "ZAPO_AUTH_PATH=/data/zapo/state.sqlite"
       echo "WHATSAPP_MAX_QR=$QR"
+      [ -z "$KIND" ] || echo "INSTALL_KIND=$KIND"
       case "$PLAN" in
         captacao|polo|rede|gestao) echo "INSTALL_PLAN=$PLAN" ;; # os limites e módulos do plano (docs/PLANOS.md)
         *) echo "PLANO=$PLAN" ;;

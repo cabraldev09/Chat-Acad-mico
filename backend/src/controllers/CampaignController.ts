@@ -625,6 +625,8 @@ export const listFromLeads = async (req: Request, res: Response): Promise<Respon
   const b = req.body || {};
   const and: any[] = [{ phone: { [Op.ne]: null } }];
   if (b.stageId) and.push({ stageId: b.stageId });
+  // the leads of one funnel (e.g. Mantenedores, the area Prospecção)
+  if (Number(b.pipelineId)) and.push({ pipelineId: Number(b.pipelineId) });
   if (b.courseId) and.push({ courseId: b.courseId });
   if (b.poloId) and.push({ poloId: b.poloId });
   if (b.source) and.push({ source: b.source });

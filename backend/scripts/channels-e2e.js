@@ -6131,6 +6131,22 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
       sql(`UPDATE Polos SET active=false WHERE id IN (${poloA}, ${poloB})`);
     });
+    await test("Prospecção: only in the installation Ingressa Vendas (404 here, the menu flag off); a campaign list can take the leads of one funnel", async () => {
+      assert((await http.get("/prospeccao", auth())).status === 404, "the area exists outside Ingressa Vendas");
+      assert((await http.post("/prospeccao/preparar", {}, auth())).status === 404, "the preparation runs outside Ingressa Vendas");
+      assert((await http.get("/company/public")).data.prospeccao === false, "the menu flag is on");
+      // the funnel filter of a campaign list: only the leads of that funnel
+      const fp = (await http.post("/crm/pipelines", { name: "Funil Lista E2E" }, auth())).data.id;
+      const col = (await http.post("/lead-stages", { name: "Novo da lista", type: "open", pipelineId: fp }, auth())).data;
+      const a = await mkLead("Lead Lista Funil", "5511933358101");
+      assert((await http.put(`/leads/${a.id}/stage`, { stageId: col.id }, auth())).status === 200, "move to the funnel refused");
+      const count = async body => (await http.post("/contact-lists/from-leads", { ...body, dryRun: true }, auth())).data.count;
+      assert(await count({ pipelineId: fp }) === 1, "the funnel filter did not keep only its leads");
+      assert(await count({}) > 1, "without the filter the other leads are gone");
+      await http.delete(`/leads/${a.id}`, auth());
+      sql(`UPDATE Leads SET stageId=NULL WHERE stageId=${col.id}`);
+      await http.delete(`/crm/pipelines/${fp}`, auth());
+    });
     await test("G-08: the error log of the screens, the copilot's process and the academic rules are the administration's; the coordination still reads the process and the rules", async () => {
       const tok = (await http.post("/auth/login", { email: "coord-gatilho-a@x.com", password: "senha123" })).data.token;
       const as = asUser(tok);

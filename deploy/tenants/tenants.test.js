@@ -425,3 +425,13 @@ test("app da Meta da revenda: um valor inválido no config.env para o script ant
     assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "mexeu no cliente com um valor inválido");
   }
 });
+
+test("--tipo ingressa_vendas: a instalação de prospecção nasce com INSTALL_KIND; outro tipo é recusado", () => {
+  const t = setup();
+  assert.notStrictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "outra"]).status, 0);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "vendas-a")), "criou com um tipo inválido");
+  assert.strictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "ingressa_vendas"]).status, 0);
+  assert.match(fs.readFileSync(path.join(t.tenants, "vendas-a/.env"), "utf8"), /^INSTALL_KIND=ingressa_vendas$/m);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-x", "--email", "a@b.com"]).status, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(t.tenants, "escola-x/.env"), "utf8"), /INSTALL_KIND/);
+});

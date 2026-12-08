@@ -17,6 +17,25 @@ O caminho de um mantenedor:
 O agente nunca usa emoji, faz uma pergunta por vez, não inventa preço, prazo, número ou resultado e, se perguntarem, diz que é o
 assistente virtual da empresa.
 
+## A área "Prospecção" (a tela do dono)
+
+Na instalação Ingressa Vendas (`INSTALL_KIND=ingressa_vendas` no `.env` dela; com `deploy/tenants/novo-cliente.sh <cliente> --tipo
+ingressa_vendas` já nasce assim) o menu da gestão ganha **CRM › Prospecção** (`/prospeccao`). Em qualquer outra instalação a área não
+existe (a API responde 404 e o item some do menu). A tela junta o que está espalhado:
+
+- **Para começar:** o que falta, com o link da tela onde se resolve: preparar o ambiente (botão **Preparar**, só a administração: roda o
+  mesmo seed de `scripts/seed-ingressa-vendas.js`, sem enviar nada), chave de IA, número oficial, agente ligado, envio de modelos e de
+  marketing liberados (em Configurações, só a administração: têm custo na Meta) e mantenedores com base legal.
+- **Resultados:** mantenedores no funil, com base legal, mensagens enviadas pelas campanhas do agente, quantos responderam e demonstrações
+  marcadas; e quantos há em cada etapa.
+- **Primeiro contato:** importar a planilha (CRM), **Criar a lista da campanha** (uma lista com os mantenedores do funil em etapas abertas;
+  nada é enviado) e ir para Campanhas para criar a campanha com o modelo aprovado e o agente em "Quem atende as respostas".
+- **Mantenedores:** os 50 mais recentes do funil, por etapa, com instituição, cargo, cidade, polos, último contato, quem respondeu e a
+  próxima demonstração.
+
+Rotas: `GET /prospeccao`, `GET /prospeccao/mantenedores` (gestão) e `POST /prospeccao/preparar` (administração). A lista de campanha
+aceita `pipelineId` (`POST /contact-lists/from-leads`).
+
 ## O que é código
 
 | Parte | Onde |
@@ -71,7 +90,7 @@ quebra por variável vazia; `cargo` vazio vira "responsável").
 2. **Empresa.** Configurações › Empresa e marca: nome "Ingressa", logo, fuso. O agente se apresenta com esse nome.
 3. **Número oficial.** Conexões › WhatsApp oficial (`docs/WHATSAPP-NUMEROS.md`). Use um número só para a prospecção.
 4. **Chave de IA.** Agentes de IA › Chave de IA. Defina o teto de gasto em Configurações › Limites e orçamento.
-5. **Rodar o seed.** `node scripts/seed-ingressa-vendas.js` no ambiente da Ingressa Vendas. Confira o funil, os campos e o agente.
+5. **Preparar.** Em CRM › Prospecção, botão **Preparar** (ou `node scripts/seed-ingressa-vendas.js` no ambiente da Ingressa Vendas). Confira o funil, os campos e o agente.
 6. **Revisar o agente.** Em Agentes de IA › Prospecção B2B – Ingressa: leia as instruções e a base de conhecimento; em Interações, confira
    o horário de atendimento (as demonstrações só são marcadas dentro dele) e quem recebe a tarefa (o dono do lead).
 7. **Importar a base.** CRM › Importar leads, com cabeçalho: `nome;telefone;email;instituicao;cargo;cidade;quantidade_polos`. Escolha o

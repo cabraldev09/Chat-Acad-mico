@@ -19,6 +19,7 @@ import { crmReport } from "../controllers/ReportController";
 import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
+import * as Prospect from "../controllers/ProspectController";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
 import * as WinModel from "../controllers/WinModelController";
@@ -215,6 +216,10 @@ r.post("/ai-agents/:id/duplicate", isAuth, isManager, Ai.duplicate);
 r.get("/ai-agent-templates", isAuth, isManager, Ai.agentTemplates);
 // how the assistant introduces itself, with the institution of Configurações (one preview for every screen)
 r.get("/ai-agent-intro", isAuth, isManager, Ai.introPreview);
+// "Prospecção" of the installation Ingressa Vendas (keepers of polos); 404 anywhere else
+r.get("/prospeccao", isAuth, isManager, Prospect.show);
+r.get("/prospeccao/mantenedores", isAuth, isManager, Prospect.list);
+r.post("/prospeccao/preparar", isAuth, isAdmin, Prospect.prepare);
 r.get("/crm-funnel", isAuth, isManager, Commercial.funnelShow);
 r.put("/crm-funnel", isAuth, isManager, Commercial.funnelSave);
 r.post("/crm-funnel/create", isAuth, isManager, Commercial.funnelCreate);
