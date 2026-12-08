@@ -37,10 +37,10 @@ const app = (at) => render(
 beforeEach(() => { setMotion(false); window.scrollTo = () => {}; Element.prototype.scrollTo = function scrollTo() {}; delete document.startViewTransition; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-const SLUGS = ["captacao", "whatsapp", "cobranca", "alunos", "gestao"];
+const SLUGS = ["captacao", "whatsapp", "cobranca", "alunos", "gestao", "redes"];
 
 describe("site: menu Recursos", () => {
-  it("abre com o clique, mostra os cinco assuntos e fecha com Esc devolvendo o foco", () => {
+  it("abre com o clique, mostra os seis assuntos e fecha com Esc devolvendo o foco", () => {
     const { container } = app("/site");
     const btn = container.querySelector("header button.st-mega-btn");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
@@ -78,7 +78,7 @@ describe("site: menu Recursos", () => {
 });
 
 describe("site: páginas por assunto", () => {
-  it.each(SLUGS)("/site/%s tem título, itens, passos, perguntas e os outros quatro assuntos", (slug) => {
+  it.each(SLUGS)("/site/%s tem título, itens, passos, perguntas e os outros cinco assuntos", (slug) => {
     const t = TOPICS.find((x) => x.slug === slug);
     const { container } = app(`/site/${slug}`);
     expect(container.querySelector("main h1").textContent).toBe(t.h1);

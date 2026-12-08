@@ -4222,6 +4222,49 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(chosenSend.data.error !== "ERR_CHOOSE_CONNECTION" && !/grupo/i.test(String(chosenSend.data.error || "")) && sql(`SELECT status FROM Tickets WHERE id=${gA}`) === "open", `group through the chosen connection ${chosenSend.status} ${JSON.stringify(chosenSend.data)}`);
       sql(`DELETE FROM Tickets WHERE contactId=${grp}`);
       sql(`DELETE FROM Whatsapps WHERE id IN (${qrA}, ${qrB})`);
+      // the send never depends on the connection marked as default: here the default is a DISCONNECTED number and I have no number of my
+      // own, and the send still goes, by the number the person already talked to, else by the only connected one; with more than one, the
+      // screen asks which. It never stops at "no default WhatsApp".
+      const defaults = sql(`SELECT COALESCE(string_agg(id::text, ','), '') FROM Whatsapps WHERE isDefault = true`);
+      const myNumber = sql(`SELECT COALESCE(whatsappId::text, '') FROM Users WHERE id = 1`);
+      sql(`UPDATE Whatsapps SET isDefault = false`);
+      const deadDefault = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Padrão desconectado', 'DISCONNECTED', 'whatsapp', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`UPDATE Users SET whatsappId = NULL WHERE id = 1`);
+      try {
+        const fresh = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Sem Padrão Grade', '5569933339471', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const usable = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') IN ('whatsapp', 'whatsapp_cloud') AND (ownerId IS NULL OR ownerId = 1)`));
+        const noDefault = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+        assert(noDefault.data.error !== "ERR_NO_DEF_WAPP_FOUND" && !/Padrão desconectado/.test(JSON.stringify(noDefault.data)), `the default connection decided the send ${noDefault.status} ${JSON.stringify(noDefault.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh} AND whatsappId = ${deadDefault}`) === "0", "a conversation was opened in the disconnected default");
+        if (usable > 1) assert(noDefault.status === 409 && noDefault.data.error === "ERR_CHOOSE_CONNECTION" && noDefault.data.data.connections.length === usable, `asks which ${JSON.stringify(noDefault.data)}`);
+        else if (usable === 1) assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh}`) === "1", "no conversation opened by the only connection");
+        else assert(noDefault.status === 400 && /Conexões/.test(noDefault.data.error), `nothing connected ${JSON.stringify(noDefault.data)}`);
+        // the person already talked to the official number: the conversation opens there, without asking
+        if (cid && sql(`SELECT status FROM Whatsapps WHERE id = ${cid}`) === "CONNECTED") {
+          sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+          sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days')`);
+          const again = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+          assert(again.data.error !== "ERR_CHOOSE_CONNECTION" && again.data.error !== "ERR_NO_DEF_WAPP_FOUND", `the number of the last conversation ${again.status} ${JSON.stringify(again.data)}`);
+          assert(sql(`SELECT whatsappId FROM Tickets WHERE contactId = ${fresh} AND status <> 'closed' ORDER BY id DESC LIMIT 1`) === String(cid), "the conversation did not open in the number the person talked to");
+        }
+        // opening a conversation by hand ("+", Contatos, the card "Conversar") follows the same rule: never "no default WhatsApp", never
+        // the disconnected default; the number asked (the one a card arrived in) is used; a second open says where the first one is
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        const opened = await http.post("/tickets", { contactId: Number(fresh), status: "open" }, auth());
+        assert(opened.status === 200 && opened.data.whatsappId !== Number(deadDefault), `open a conversation without a default ${opened.status} ${JSON.stringify(opened.data).slice(0, 200)}`);
+        const again2 = await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: opened.data.whatsappId }, auth());
+        assert(again2.status === 400 && again2.data.error === "ERR_OTHER_OPEN_TICKET" && again2.data.data.ticketId === opened.data.id, `the open conversation ${again2.status} ${JSON.stringify(again2.data)}`);
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        const byCard = await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: Number(deadDefault) }, auth());
+        assert(byCard.status === 200 && byCard.data.whatsappId === Number(deadDefault), `the number asked ${byCard.status} ${JSON.stringify(byCard.data).slice(0, 200)}`);
+        assert((await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: 99999999 }, auth())).status === 404, "a number that does not exist");
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        sql(`DELETE FROM Contacts WHERE id = ${fresh}`);
+      } finally {
+        sql(`DELETE FROM Whatsapps WHERE id = ${deadDefault}`);
+        if (defaults) sql(`UPDATE Whatsapps SET isDefault = true WHERE id IN (${defaults})`);
+        if (myNumber) sql(`UPDATE Users SET whatsappId = ${myNumber} WHERE id = 1`);
+      }
       // the chooser lists people and groups apart (a group is never shown as a contact with a "phone number")
       const people = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "people" } })).data.contacts;
       const groupsOnly2 = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "groups" } })).data.contacts;
@@ -10672,6 +10715,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("departamento Relacionamento: o pós-venda sai pelo número da instituição, as respostas caem na fila própria e o robô fica de fora", async () => {
       const relCfg = { phoneNumberId: "PN2", accessToken: "REL-TOKEN", appSecret: "rel-secret", verifyToken: "rel-verify" };
       const relId = await createConnection("Relacionamento Mantenedor", "whatsapp_cloud", relCfg);
+      // the queue of the department hands a waiting conversation to one of its members (round robin): the LeadSlaAlert worker does it every
+      // minute in business hours. A member made by an earlier test then got Rita's conversation at a random moment and Ana was refused (a
+      // colleague's conversation): what this test proves is the access by polo, so the rotation stays off here and comes back at the end
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const relEvent = (from, messages, name = "Aluno") => ({ object: "whatsapp_business_account", entry: [{ id: "WABA", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: "PN2" }, contacts: [{ wa_id: from, profile: { name } }], messages } }] }] });
       const onRel = (from, message, name) => postMeta(relId, relEvent(from, [message], name), relCfg.appSecret);
       const textOnRel = (from, id, body, name) => onRel(from, { from, id, type: "text", text: { body } }, name);
@@ -10697,6 +10744,7 @@ const postMeta = (id, payload, secret, badSig) => {
 
       // the queue of the department exists (one for the institution) and nothing is chosen yet
       assert(sql(`SELECT COUNT(*) FROM Queues WHERE role='relacionamento' AND poloId IS NULL`) === "1", "the queue of the relationship department");
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const cfg0 = (await http.get("/retention/config", auth())).data;
       assert(cfg0.relationship.whatsappId === 0, `relationship before ${JSON.stringify(cfg0.relationship)}`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 999999 }, auth())).status === 400, "an invented connection was accepted");
@@ -10783,6 +10831,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(mgmt.status !== 500, "statistics");
 
       // back to the old behaviour for the tests that follow
+      sql(`UPDATE Queues SET autoAssign='roundrobin' WHERE role='relacionamento'`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 0, nps: { templateName: "" } }, auth())).data.relationship.whatsappId === 0, "clear the number");
     });
     await test("retenção: resumo, planilhas e o tutor vê só a satisfação dos próprios alunos", async () => {

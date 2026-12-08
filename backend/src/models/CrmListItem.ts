@@ -29,6 +29,11 @@ class CrmListItem extends Model<CrmListItem> {
   @Column(DataType.BOOLEAN)
   system: boolean;
 
+  // a reason of loss that asks for a written note (the lead is not lost without it)
+  @Default(false)
+  @Column(DataType.BOOLEAN)
+  requireNote: boolean;
+
   @CreatedAt
   createdAt: Date;
 

@@ -1,4 +1,5 @@
 // Rules of some blocks shared by the engine (runs them) and the graph (validates them), with no other dependency.
+import { wallToUtc } from "./TriggerSchedule";
 
 // a file of the block "Mensagem": the name of the file kept by the upload (public folder), its name for the person and its kind
 export interface FlowMedia {
@@ -25,4 +26,20 @@ export const mediaOf = (raw: any): FlowMedia | null => {
   const url = String(raw.url || "");
   if (!url || url !== url.replace(/[\\/\x00]/g, "") || url.startsWith(".") || url.length > 200 || !MEDIA_KINDS.includes(raw.kind)) return null;
   return { url, name: String(raw.name || "").slice(0, 120), kind: raw.kind };
+};
+
+// the block "Espera" also waits "until a date and time" (mode "until": date YYYY-MM-DD and time HH:MM, in the company's timezone)
+export const isUntilDelay = (d: any): boolean => d?.mode === "until";
+export const untilProblem = (d: any): "date" | "time" | null => {
+  const date = String(d?.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T12:00:00Z`).getTime())) return "date";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d?.time || ""))) return "time";
+  return null;
+};
+// when the flow goes on; null = at once (a date that already passed, or a date that is not valid)
+export const delayResumeAt = (d: any, now: Date, tz: string): Date | null => {
+  if (!isUntilDelay(d)) return new Date(now.getTime() + delaySeconds(d) * 1000);
+  if (untilProblem(d)) return null;
+  const at = wallToUtc(String(d.date), String(d.time), tz);
+  return at.getTime() > now.getTime() ? at : null;
 };

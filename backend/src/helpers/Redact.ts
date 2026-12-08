@@ -3,6 +3,7 @@
 export const redactUrl = (url: string): string =>
   String(url || "")
     .replace(/(\/webhooks\/efi\/)[^/?#]+/i, "$1***")
+    .replace(/(\/public\/flow-hooks\/)[^/?#]+/i, "$1***")
     .replace(/((?:^|[?&])hub(?:\.|%2e)verify_token=)[^&#]*/gi, "$1***");
 
 // a slow query goes to the log without its values (phones, names, CPF): only its shape
