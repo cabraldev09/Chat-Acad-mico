@@ -4208,6 +4208,34 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(chosenSend.data.error !== "ERR_CHOOSE_CONNECTION" && !/grupo/i.test(String(chosenSend.data.error || "")) && sql(`SELECT status FROM Tickets WHERE id=${gA}`) === "open", `group through the chosen connection ${chosenSend.status} ${JSON.stringify(chosenSend.data)}`);
       sql(`DELETE FROM Tickets WHERE contactId=${grp}`);
       sql(`DELETE FROM Whatsapps WHERE id IN (${qrA}, ${qrB})`);
+      // no connection marked as default and no number of my own: the send no longer stops at "no default WhatsApp". It goes by the number
+      // the person already talked to, else by the only connected one; with more than one, the screen asks which
+      const defaults = sql(`SELECT COALESCE(string_agg(id::text, ','), '') FROM Whatsapps WHERE isDefault = true`);
+      const myNumber = sql(`SELECT COALESCE(whatsappId::text, '') FROM Users WHERE id = 1`);
+      sql(`UPDATE Whatsapps SET isDefault = false`);
+      sql(`UPDATE Users SET whatsappId = NULL WHERE id = 1`);
+      try {
+        const fresh = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Sem Padrão Grade', '5569933339471', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const usable = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') IN ('whatsapp', 'whatsapp_cloud') AND (ownerId IS NULL OR ownerId = 1)`));
+        const noDefault = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+        assert(noDefault.data.error !== "ERR_NO_DEF_WAPP_FOUND", `no default connection ${noDefault.status} ${JSON.stringify(noDefault.data)}`);
+        if (usable > 1) assert(noDefault.status === 409 && noDefault.data.error === "ERR_CHOOSE_CONNECTION" && noDefault.data.data.connections.length === usable, `asks which ${JSON.stringify(noDefault.data)}`);
+        else if (usable === 1) assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh}`) === "1", "no conversation opened by the only connection");
+        else assert(noDefault.status === 400 && /Conexões/.test(noDefault.data.error), `nothing connected ${JSON.stringify(noDefault.data)}`);
+        // the person already talked to the official number: the conversation opens there, without asking
+        if (cid && sql(`SELECT status FROM Whatsapps WHERE id = ${cid}`) === "CONNECTED") {
+          sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+          sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days')`);
+          const again = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+          assert(again.data.error !== "ERR_CHOOSE_CONNECTION" && again.data.error !== "ERR_NO_DEF_WAPP_FOUND", `the number of the last conversation ${again.status} ${JSON.stringify(again.data)}`);
+          assert(sql(`SELECT whatsappId FROM Tickets WHERE contactId = ${fresh} AND status <> 'closed' ORDER BY id DESC LIMIT 1`) === String(cid), "the conversation did not open in the number the person talked to");
+        }
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        sql(`DELETE FROM Contacts WHERE id = ${fresh}`);
+      } finally {
+        if (defaults) sql(`UPDATE Whatsapps SET isDefault = true WHERE id IN (${defaults})`);
+        if (myNumber) sql(`UPDATE Users SET whatsappId = ${myNumber} WHERE id = 1`);
+      }
       // the chooser lists people and groups apart (a group is never shown as a contact with a "phone number")
       const people = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "people" } })).data.contacts;
       const groupsOnly2 = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "groups" } })).data.contacts;
