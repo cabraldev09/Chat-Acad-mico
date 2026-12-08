@@ -27,13 +27,16 @@ while IFS=$'\t' read -r name mem cpu; do
   LINES+="$name"$'\t'"$used"$'\t'"$cpu"$'\n'
 done <<< "$STATS"
 CLIENTS=$(all_tenants | wc -l | tr -d ' ')
+# the clients with a database of their own outside the server (mover-para-supabase.sh) do not weigh on chat-clientes-db
+OWN_DB=0; for s in $(all_tenants); do [ -n "$(tenant_db_url "$s")" ] && OWN_DB=$((OWN_DB + 1)); done
 if [ "$JSON" = "1" ]; then
-  printf '{"servidorMiB":%s,"usoServidorPct":%s,"sistemaMiB":%s,"clientes":%s,"conteineres":[' "${TOTAL_MIB:-0}" "$USED_PCT" "$SUM" "$CLIENTS"
+  printf '{"servidorMiB":%s,"usoServidorPct":%s,"sistemaMiB":%s,"clientes":%s,"clientesBancoProprio":%s,"conteineres":[' "${TOTAL_MIB:-0}" "$USED_PCT" "$SUM" "$CLIENTS" "$OWN_DB"
   printf '%s' "$LINES" | awk -F'\t' 'NF { printf "%s{\"nome\":\"%s\",\"memoriaMiB\":%s,\"cpu\":\"%s\"}", (n++ ? "," : ""), $1, $2, $3 }'
   echo ']}'
 else
   printf '%s' "$LINES" | awk -F'\t' 'NF { printf "%-34s %6s MiB  CPU %s\n", $1, $2, $3 }'
   echo "Sistema (operação + $CLIENTS clientes + banco dos clientes): $SUM MiB · servidor: ${TOTAL_MIB:-?} MiB, ${USED_PCT}% em uso"
+  echo "Bancos: $((CLIENTS - OWN_DB)) cliente(s) no banco do servidor, $OWN_DB com banco próprio (Supabase)"
 fi
 if [ "$USED_PCT" -ge "$ALERTA_PCT" ]; then
   log "ALERTA: a memória do servidor está em ${USED_PCT}% (limite ${ALERTA_PCT}%): não crie clientes novos e confira os números por QR Code" >&2
