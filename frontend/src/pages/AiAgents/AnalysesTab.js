@@ -20,7 +20,7 @@ export const PERIODS = [7, 30];
 export const TOOL_LABEL = {
   buscar_curso: "Buscar cursos", listar_polos: "Listar polos", simular_bolsa: "Estimar bolsa", salvar_lead: "Salvar os dados do lead",
   criar_lead: "Criar lead", atualizar_lead: "Corrigir dados do lead", mover_etapa: "Mover de etapa", criar_tarefa: "Criar tarefa",
-  adicionar_nota: "Adicionar nota", colocar_etiqueta: "Colocar etiqueta", tirar_etiqueta: "Tirar etiqueta", agendar_horario: "Marcar ligação ou visita",
+  adicionar_nota: "Adicionar nota", colocar_etiqueta: "Colocar etiqueta", tirar_etiqueta: "Tirar etiqueta", agendar_horario: "Marcar ligação, visita ou demonstração",
   encerrar_atendimento: "Encerrar o atendimento",
 };
 export const toolLabel = (name) => TOOL_LABEL[name] || (String(name || "").startsWith("fluxo_") ? `Fluxo ${String(name).slice(6)}` : String(name || "?"));

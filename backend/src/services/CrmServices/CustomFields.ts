@@ -91,6 +91,32 @@ export const mergeCustomFields = (current: Record<string, any> | null | undefine
   return out;
 };
 
+// Fills only the custom fields that are still empty (an import, what the AI agent found out): a value of the team is never replaced. A value
+// that does not fit its field is left out and its field named in `invalid`; unknown codes are ignored.
+export const fillEmptyFields = (
+  current: Record<string, any> | null | undefined,
+  input: Record<string, any> | null | undefined,
+  defs: Array<{ code: string; name: string; type: string; options?: string[] }>
+): { values: Record<string, any>; changed: string[]; invalid: string[] } => {
+  const values: Record<string, any> = { ...(current && typeof current === "object" ? current : {}) };
+  const changed: string[] = [];
+  const invalid: string[] = [];
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { values, changed, invalid };
+  defs.forEach(def => {
+    const raw = input[def.code];
+    if (isEmpty(raw) || (typeof raw === "string" && !raw.trim()) || !isEmpty(values[def.code])) return;
+    try {
+      const v = cleanValue(def, raw);
+      if (v === null) return;
+      values[def.code] = v;
+      changed.push(def.code);
+    } catch (e) {
+      invalid.push(def.name);
+    }
+  });
+  return { values, changed, invalid };
+};
+
 // the fields still missing for the lead to enter this stage
 export const missingForStage = (values: Record<string, any> | null | undefined, stageId: number, defs: LeadFieldDef[]): Array<{ code: string; name: string }> =>
   defs

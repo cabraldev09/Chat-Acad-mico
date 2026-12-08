@@ -74,15 +74,34 @@ export const categoryOf = async (name: string): Promise<"MARKETING" | "UTILITY" 
   ((await templateCategories())[name] as any) || "MARKETING";
 
 // the values the {{n}} of a template can take, for one person of the list
-export const TEMPLATE_VARIABLES = ["primeiro_nome", "nome", "curso", "polo", "consultor", "numero", "vencimento", "valor", "prazo", "situacao", "tutoria", "tutor"] as const;
+// instituicao and cargo (prospecting of companies): the custom fields of the lead with these codes, else the fields of the contact with
+// that name; empty becomes a neutral text in fillTemplate
+export const TEMPLATE_VARIABLES = ["primeiro_nome", "nome", "curso", "polo", "consultor", "numero", "vencimento", "valor", "prazo", "situacao", "tutoria", "tutor", "instituicao", "cargo"] as const;
+const OWN_FIELDS = ["instituicao", "cargo"];
+const fold = (s: any): string => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const ownFieldsOf = async (contactId: number, lead: any): Promise<Record<string, string>> => {
+  const out: Record<string, string> = {};
+  const custom = lead && lead.customFields && typeof lead.customFields === "object" ? lead.customFields : {};
+  OWN_FIELDS.forEach(code => { const v = custom[code]; if (v !== undefined && v !== null && typeof v !== "object") out[code] = String(v).trim(); });
+  if (OWN_FIELDS.every(code => out[code])) return out;
+  const ContactCustomField = (await import("../../models/ContactCustomField")).default;
+  const extra = await ContactCustomField.findAll({ where: { contactId } as any, attributes: ["name", "value"] }).catch(() => [] as any[]);
+  OWN_FIELDS.forEach(code => {
+    if (out[code]) return;
+    const hit = (extra as any[]).find(f => fold(f.name) === code && String(f.value || "").trim());
+    if (hit) out[code] = String(hit.value).trim();
+  });
+  return out;
+};
 export const templateValues = async (contactId: number | null, name: string, number: string): Promise<Record<string, string>> => {
   const { getSetting } = await import("../../helpers/AppSettings");
   const prazo = await getSetting("rematricula_prazo", "");
   const { tutoriaNumber, prettyPhone } = await import("../CrmServices/TutoriaContact");
   const tutoria = prettyPhone((await tutoriaNumber()).number);
-  const base: Record<string, string> = { primeiro_nome: (name || "").split(" ")[0] || "", nome: name || "", numero: number || "", curso: "", polo: "", consultor: "", vencimento: "", valor: "", prazo, situacao: "cancelada", tutoria, tutor: "" };
+  const base: Record<string, string> = { primeiro_nome: (name || "").split(" ")[0] || "", nome: name || "", numero: number || "", curso: "", polo: "", consultor: "", vencimento: "", valor: "", prazo, situacao: "cancelada", tutoria, tutor: "", instituicao: "", cargo: "" };
   if (!contactId) return base;
-  const lead = await Lead.findOne({ where: { contactId }, attributes: ["id", "courseId", "poloId", "ownerId", "lostAt", "enrolledAt", "onboardingTutorId"], order: [["updatedAt", "DESC"]] });
+  const lead = await Lead.findOne({ where: { contactId }, attributes: ["id", "courseId", "poloId", "ownerId", "lostAt", "enrolledAt", "onboardingTutorId", "customFields"], order: [["updatedAt", "DESC"]] });
+  Object.assign(base, await ownFieldsOf(contactId, lead));
   if (!lead) return base;
   // the open charge of the student (aviso de boleto): its due date and amount
   const Payment = (await import("../../models/Payment")).default;
@@ -100,6 +119,9 @@ export const templateValues = async (contactId: number | null, name: string, num
 
 export const cleanParam = (text: string): string => String(text || "").replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, 200);
 
+// what a missing value becomes: a word that still reads well in the sentence of the template
+const NEUTRAL: Record<string, string> = { primeiro_nome: "aluno(a)", nome: "aluno(a)", instituicao: "sua instituição", cargo: "responsável" };
+
 // the parameters of the template for one person (the first name when nothing was chosen, as before) and the text as received
 export const fillTemplate = (keys: string[], values: Record<string, string>, body: string | null): { params: string[]; text: string } => {
   const list = keys.length ? keys : ["primeiro_nome"];
@@ -107,7 +129,7 @@ export const fillTemplate = (keys: string[], values: Record<string, string>, bod
   // a key that starts with "=" is a fixed text typed for the whole send (the date of a test, the name of a subject); the Meta refuses
   // line breaks, tabs and more than four spaces in a row inside a parameter
   const valueOf = (k: string) => (k.startsWith("=") ? cleanParam(k.slice(1)) : (values[k] || "").trim());
-  const params = list.map(k => valueOf(k) || (k === "primeiro_nome" || k === "nome" ? "aluno(a)" : "-"));
+  const params = list.map(k => valueOf(k) || NEUTRAL[k] || "-");
   const text = body ? body.replace(/\{\{(\d+)\}\}/g, (_m, n) => params[Number(n) - 1] ?? "") : "";
   return { params, text };
 };

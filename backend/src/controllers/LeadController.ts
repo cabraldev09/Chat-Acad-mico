@@ -781,22 +781,41 @@ const twinOutOfScope = async (req: Request, it: { phone?: any; email?: any; cpf?
   return !(await Lead.count({ where: await withLeadReadScope(req, { id: twin.id }) }));
 };
 
+// body: { items: [{ name, phone, email, city, state, course, notes, modality, entryTerm, admissionType, source, customFields: { code: value } }],
+//   ownerId?, source?, pipelineId?, legalBasis?: "legitimo_interesse" | "consentimento" (only the management; see CrmServices/LeadImport) }
 export const importLeads = async (req: Request, res: Response): Promise<Response> => {
-  // a non-manager imports leads only in their own name, never assigning the batch to someone else
-  if (!isManagerRole(reqRole(req)) && req.body.ownerId && Number(req.body.ownerId) !== uid(req)) {
-    throw new AppError("ERR_NO_PERMISSION", 403);
+  const { assertImportAllowed, legalBasisOf, recordImportLegalBasis } = await import("../services/CrmServices/LeadImport");
+  const { activeDefs, fillEmptyFields } = await import("../services/CrmServices/CustomFields");
+  // a non-manager imports leads only in their own name, never assigning the batch to someone else, and never marks a legal basis
+  assertImportAllowed(reqRole(req), uid(req), req.body);
+  const basis = legalBasisOf(req.body.legalBasis);
+  // the funnel the new leads go to (a base of companies in its own funnel); none: the usual one
+  let pipelineId: number | null = null;
+  if (req.body.pipelineId) {
+    const { allPipelines } = await import("../services/CrmServices/Pipelines");
+    pipelineId = Number(req.body.pipelineId);
+    if (!(await allPipelines()).some(p => p.id === pipelineId && p.active)) throw new AppError("ERR_PIPELINE_NOT_FOUND", 404);
   }
   const items: any[] = Array.isArray(req.body.items) ? req.body.items.slice(0, 5000) : [];
   const courses = await Course.findAll();
   const byName = new Map(courses.map(c => [c.name.toLowerCase(), c.id]));
+  const defs = items.some(it => it && it.customFields) ? await activeDefs() : [];
   let created = 0;
   let updated = 0;
   let skipped = 0;
+  const consent = { recorded: 0, kept: 0, optOut: 0 };
   const errors: string[] = [];
   for (const [i, it] of items.entries()) {
     if (!normalizePhone(it.phone) && !normalizeEmail(it.email)) {
       skipped += 1;
       errors.push(`Linha ${i + 1}: sem telefone/e-mail válido`);
+      continue;
+    }
+    // a value that does not fit its custom field: the line is not imported, and the field is named
+    const bad = fillEmptyFields({}, it.customFields, defs).invalid;
+    if (bad.length) {
+      skipped += 1;
+      errors.push(`Linha ${i + 1}: valor inválido em ${bad.join(", ")}`);
       continue;
     }
     // eslint-disable-next-line no-await-in-loop
@@ -820,18 +839,34 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
           entryTerm: it.entryTerm,
           admissionType: it.admissionType,
           source: it.source || req.body.source || "Importação",
-          ownerId: req.body.ownerId || undefined
+          ownerId: req.body.ownerId || undefined,
+          ...(pipelineId ? { pipelineId } : {})
         },
         uid(req)
       );
       if (r.created) created += 1;
       else updated += 1;
+      // the custom fields: only the empty ones of a lead that already existed (what the team wrote stays)
+      const fields = fillEmptyFields(r.lead.customFields, it.customFields, defs);
+      if (fields.changed.length) {
+        r.lead.set({ customFields: fields.values } as any);
+        r.lead.changed("customFields", true);
+        // eslint-disable-next-line no-await-in-loop
+        await r.lead.save();
+      }
+      if (basis) {
+        // eslint-disable-next-line no-await-in-loop
+        const out = await recordImportLegalBasis(r.lead as any, basis, uid(req));
+        if (out === "recorded") consent.recorded += 1;
+        else if (out === "kept") consent.kept += 1;
+        else if (out === "optout") consent.optOut += 1;
+      }
     } catch (e) {
       skipped += 1;
       errors.push(`Linha ${i + 1}: ${e.message}`);
     }
   }
-  return res.json({ created, updated, skipped, errors: errors.slice(0, 20) });
+  return res.json({ created, updated, skipped, errors: errors.slice(0, 20), ...(basis ? { consent } : {}) });
 };
 
 // ------------------------------------------------------- stages / courses / opts

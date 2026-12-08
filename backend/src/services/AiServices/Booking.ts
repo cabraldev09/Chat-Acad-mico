@@ -1,12 +1,14 @@
 import { BusinessConfig, standardWeek } from "../../helpers/BusinessTime";
 
-// A call or a visit the agent books for the lead: the day and the hour the person said, read in the company timezone and inside the working
+// A call, a visit or a demonstration (B2B prospecting) the agent books for the lead: the day and the hour the person said, read in the company timezone and inside the working
 // hours of the settings (Configurações → Horário e atendimento; without them turned on, the standard week). Nothing here writes: the tool
 // (Tools.ts, agendar_horario) stores the task and only then the agent may confirm.
 
 export const BOOKING_KINDS: Record<string, { label: string; title: string; type: string }> = {
   ligacao: { label: "ligação", title: "Ligação marcada pelo agente de IA", type: "ligar" },
-  visita: { label: "visita ao polo", title: "Visita ao polo marcada pelo agente de IA", type: "visita" }
+  visita: { label: "visita ao polo", title: "Visita ao polo marcada pelo agente de IA", type: "visita" },
+  // the presentation of the product to a company (Prospecção B2B): a task of the kind "outro" for the seller who owns the lead
+  demonstracao: { label: "demonstração", title: "Demonstração marcada pelo agente de IA", type: "outro" }
 };
 
 const MIN_AHEAD_MS = 30 * 60000;

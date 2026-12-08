@@ -1119,6 +1119,7 @@ const messages = {
         ERR_FIELD_REQUIRED_value: "Escreva o item.",
         ERR_LEAD_FIELD_REQUIRED: "Preencha os campos obrigatórios desta etapa.",
         ERR_LEAD_FIELD_INVALID: "Um campo do lead está com valor inválido.",
+        ERR_IMPORT_LEGAL_BASIS: "Escolha uma base legal válida para a importação.",
         ERR_LEAD_FIELD_TYPE: "Escolha um tipo de campo válido.",
         ERR_LEAD_FIELD_TOO_MANY: "Limite de 60 campos atingido.",
         ERR_LEAD_FIELD_OPTIONS: "Uma lista precisa de pelo menos duas opções.",
