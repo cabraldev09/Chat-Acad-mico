@@ -101,10 +101,19 @@ em funcionamento.
 - **Portal do aluno** (`/portal`): o cabeçalho mostra o logo da universidade do lead do aluno (a mesma que assina os e-mails dele), com o nome
   curto no texto alternativo. `GET /portal/me` devolve `brand: { name, logo }` ou `null`.
 - **Portal do afiliado** (`/afiliado/<link>`): o logo da universidade do polo do afiliado, só quando o polo atende **uma** universidade
-  (`PoloInstitutions`). Sem vínculo, ou com mais de uma, fica a marca da empresa. `GET /affiliate-portal/:token` devolve `brand` do mesmo jeito.
+  (`PoloInstitutions`, escolhidas em Polos e equipes, veja `docs/POLOS.md`). Sem vínculo, ou com mais de uma, fica a marca da empresa.
+  `GET /affiliate-portal/:token` devolve `brand` do mesmo jeito.
 - A mesma regra dos e-mails (`helpers/PortalBrand.ts`): só outra universidade que não a padrão, ativa e com logo (o arquivo vira `data:` na
   resposta). Universidade padrão, sem logo, arquivo apagado ou pessoa sem universidade: a marca da empresa (`BrandLogo`), como antes.
   As telas de entrar e de ativar a senha não sabem quem é a pessoa e mostram a marca da empresa.
+
+## Universidades que o polo atende
+
+- Em Polos e equipes → **Editar** no cartão do polo, com duas ou mais universidades ativas aparece "Universidades que o polo atende"
+  (várias). Salva junto com o polo (`PUT /polos/:id/institutions`). Com uma universidade só não há o que escolher e o campo não aparece.
+- Pelo menos uma; cada uma precisa existir e estar ativa (`ERR_POLO_INSTITUTION_REQUIRED`, `ERR_POLO_INSTITUTION_INVALID`). Polo sem nada
+  salvo (os criados depois da migração) atende a universidade padrão, a mesma regra de tudo que não diz outra.
+- Hoje a escolha decide o logo do portal do afiliado (acima). Detalhes e permissões em `docs/POLOS.md`.
 
 ## Custo por matrícula por universidade
 
@@ -118,8 +127,6 @@ em funcionamento.
 ## Próximas etapas
 
 - Configurações próprias por universidade (`InstitutionSettings`), caindo na configuração geral: Efí, número da tutoria, formulário.
-- Polos que servem várias universidades (`PoloInstitutions`): ainda sem tela para escolher. Enquanto isso, o portal do afiliado fica com a
-  marca da empresa.
 - Filtro "Universidade" em Metas: as metas são por polo (`GoalPolos`) e por pessoa (`GoalMembers`), não por universidade. Contar só as
   matrículas de uma universidade contra a meta do polo inteiro daria um percentual errado; antes é preciso decidir se a meta passa a ter
   universidade (coluna nova e editor de metas por universidade).

@@ -841,6 +841,8 @@ const messages = {
         ERR_AI_BAD_ANSWER: "A IA devolveu um desenho que não consegui entender. Descreva de outro jeito e tente de novo.",
         ERR_ONBOARDING_TUTOR_ONLY: "Esta é a conversa do tutor com o aluno. Quem responde é o tutor; para assumir, transfira a conversa para você.",
         ERR_COMMUNITY_NOT_GROUP: "Só grupos do WhatsApp podem ser marcados como comunidade.",
+        ERR_POLO_INSTITUTION_REQUIRED: "Escolha pelo menos uma universidade que o polo atende.",
+        ERR_POLO_INSTITUTION_INVALID: "Uma das universidades escolhidas não existe mais ou está desligada. Recarregue a página e escolha de novo.",
         ERR_POLO_COVERAGE_DUPLICATED: "Essa cidade já está no atendimento de outro polo. Tire-a de lá antes de colocá-la neste.",
         ERR_POLO_COURSE_NOT_OFFERED: "O polo deste lead não oferece este curso neste formato. Escolha outro curso ou formato, ou confira os cursos do polo em Polos e equipes.",
         ERR_RISK_NO_TUTOR: "Este aluno não tem tutor definido. Defina o tutor na ambientação antes de criar a tarefa.",

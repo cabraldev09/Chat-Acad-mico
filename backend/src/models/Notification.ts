@@ -15,6 +15,8 @@ export default class Notification extends Model<Notification> {
   @Column link: string;
   @Column dedupeKey: string;
   @Column readAt: Date;
+  // "Limpar" in the bell: hidden from the person, the row is kept for audit
+  @Column clearedAt: Date;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }
