@@ -95,6 +95,14 @@ class Ticket extends Model<Ticket> {
   @Column(DataType.JSON)
   aiSlots: any;
 
+  // how many offensive messages the person sent in this conversation (only the number; see AiServices/Offense)
+  @Column
+  aiOffenses: number;
+
+  // when the agent asked "Posso ajudar em mais alguma coisa?" to a person who went quiet (workers/AiIdleClose; once per conversation)
+  @Column
+  aiIdleAskedAt: Date;
+
   // when the bot last nudged a person who stopped answering (cleared by their next message)
   @Column
   botReminderAt: Date;

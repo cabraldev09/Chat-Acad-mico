@@ -3103,7 +3103,9 @@ CREATE TABLE public."KbDocuments" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     topic character varying(80),
-    "courseId" integer
+    "courseId" integer,
+    "faqAction" character varying(255),
+    "faqSector" character varying(255)
 );
 
 
@@ -5580,7 +5582,9 @@ CREATE TABLE public."Tickets" (
     "tutoringAuditedMessageId" character varying(255),
     "botReminderCount" integer DEFAULT 0 NOT NULL,
     "campaignId" integer,
-    "campaignUntil" timestamp with time zone
+    "campaignUntil" timestamp with time zone,
+    "aiOffenses" integer,
+    "aiIdleAskedAt" timestamp with time zone
 );
 
 
@@ -12286,6 +12290,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-ticket-reply-campaign.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000002-ai-faq-offense-idle.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
