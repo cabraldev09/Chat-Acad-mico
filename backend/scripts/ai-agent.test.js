@@ -75,7 +75,7 @@ function harness(provider = 'openai', model = 'test-model') {
     '../../models/Lead': { findOne: async () => null },
     '../../models/LeadStage': {},
     '../../helpers/AppTime': { getAppTz: () => 'America/Porto_Velho' },
-    '../CommercialServices/Academic': { offeredCourses: async () => [] },
+    '../CommercialServices/Academic': { offeredCourses: async () => state.offered || [], notOfferedText: name => `Hoje a instituição não oferece o curso de ${name}.` },
     '../CommercialServices/Hours': { todayLine: async () => '' },
     '../CommercialServices/Guards': { unsupportedFact: () => null },
     '../CommercialServices/Blocks': { splitIntoBlocks: text => [text] },
@@ -191,6 +191,22 @@ test('simple mode: course, polo and scholarship rules only with the course or po
   assert.match(on, /regressão de bolsa/);
   const polosOnly = await ask({ tools: { buscar_curso: false, listar_polos: true } });
   assert.match(polosOnly, /preços, cursos e polos/);
+});
+test('simple mode: an agent of companies (persona.catalog = false) gets no list of courses and is never corrected as if it invented one', async () => {
+  const ask = async persona => {
+    const h = harness(); h.agent.persona = { ...h.agent.persona, ...persona, tools: { buscar_curso: false, listar_polos: false } };
+    h.state.offered = [{ name: 'Pedagogia', level: 'Graduação', modality: 'EAD' }];
+    h.state.responses.push(h.response('Entendi. Hoje vocês atendem quem procura Administração e Direito pelo WhatsApp?'));
+    const r = await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'Temos 3 polos de Administração e Direito' }] });
+    return { payload: JSON.stringify(h.calls[0].body), text: r.text };
+  };
+  const b2b = await ask({ catalog: false });
+  assert.doesNotMatch(b2b.payload, /Cursos que a instituição oferece/);
+  assert.match(b2b.text, /Administração e Direito pelo WhatsApp/);
+  // the same answer from an agent of the school: the list goes to the prompt and the course it named is corrected
+  const school = await ask({});
+  assert.match(school.payload, /Cursos que a instituição oferece/);
+  assert.match(school.text, /não oferece o curso/);
 });
 test('data left from an earlier attendance does not hand over on the first message, and the question is kept', async () => {
   const h = harness(); h.state.responses.push(h.response('Que bom te ver de novo! Quer continuar de onde paramos?'));

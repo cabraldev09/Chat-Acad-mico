@@ -489,8 +489,9 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   const academic = { ticket: opts.ticket, dryRun: !!opts.sandbox, slots: { ...(opts.commercial?.slots || {}) }, patch: {} as Record<string, any>, cacheHits: 0, agentId: agent.id };
   const training = await trainingBlock(agent.id);
   const channel: string | null = (opts.ticket as any)?.whatsapp?.channel || null;
-  // the catalogue goes to every mode: a course or a format that is not in it is never said (and is checked in finish)
-  const offered = await offeredCourses().catch(() => [] as Awaited<ReturnType<typeof offeredCourses>>);
+  // the catalogue goes to every mode: a course or a format that is not in it is never said (and is checked in finish); an agent that does
+  // not talk about courses (persona.catalog = false: the prospecting of companies) gets no list and no check of invented courses
+  const offered = (agent.persona as any)?.catalog === false ? [] : await offeredCourses().catch(() => [] as Awaited<ReturnType<typeof offeredCourses>>);
   const catalog = await catalogBlock(offered).catch(() => "");
   const privateValues = [
     ...Object.entries(collected).filter(([key]) => /nome/i.test(key)).map(([, value]) => value),
@@ -508,7 +509,7 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   const columnGuide = opts.leadId ? await stageGuideOf(Number(opts.leadId)).catch(() => null) : null;
   // the scheduling tool: the model cannot guess today's date nor when the team works (both in the company timezone)
   const booking = !stage && toolEnabled(agent.persona, "agendar_horario") && !observesOnly(agent.persona)
-    ? [todayLine(), await bookingHoursLine().catch(() => ""), "Para marcar uma ligação ou visita: pergunte uma pergunta por vez (primeiro o dia, depois o horário) e só confirme depois que agendar_horario devolver agendado=true."].filter(Boolean).join("\n")
+    ? [todayLine(), await bookingHoursLine().catch(() => ""), "Para marcar uma ligação, visita ou demonstração: pergunte uma pergunta por vez (primeiro o dia, depois o horário) e só confirme depois que agendar_horario devolver agendado=true."].filter(Boolean).join("\n")
     : null;
   const dynamicText = [
     opts.resume || null,

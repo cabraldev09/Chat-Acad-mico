@@ -349,7 +349,7 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const assistantName = String(req.body?.assistantName || "").trim().slice(0, 40);
   const tone = String(req.body?.tone || "").trim().slice(0, 200);
   const persona = { ...(t.persona as any), ...(assistantName ? { assistantName } : {}), ...(tone ? { tone } : {}) };
-  return res.status(201).json(await createAgentWithFlow({ institutionId, name, persona, faq: t.faq, kb: t.kb, graph: t.graph, tools: t.tools, description: `Modelo: ${t.name}`, funnel }, uid(req)));
+  return res.status(201).json(await createAgentWithFlow({ institutionId, name, persona, faq: t.faq, kb: t.kb, graph: t.graph, tools: t.tools, slots: t.slots, description: `Modelo: ${t.name}`, funnel }, uid(req)));
 };
 
 // "Criar com IA": a description of the business becomes the agent, its answers and its blocks (checked and fixed by the system before

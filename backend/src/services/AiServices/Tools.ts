@@ -222,14 +222,14 @@ export const toolDefs = (agent: AiAgent) => [
   ...(toolEnabled(agent.persona, "agendar_horario") && !observesOnly(agent.persona) ? [{
     name: "agendar_horario",
     description: [
-      "Marca uma ligação ou uma visita ao polo para a pessoa, como tarefa do consultor responsável pelo lead.",
+      "Marca uma ligação, uma visita ao polo ou uma demonstração para a pessoa, como tarefa do consultor responsável pelo lead.",
       "Antes, pergunte uma coisa por vez: primeiro o dia, depois o horário exato. Use só o dia e o horário que a pessoa disse, convertidos para AAAA-MM-DD e HH:MM com a data de hoje do contexto.",
       "Só confirme o horário se o resultado trouxer agendado=true, com as palavras de \"quando\". Com agendado=false, nada foi marcado: siga o aviso (peça outro horário dentro do horário de atendimento) e nunca diga que está marcado."
     ].join(" "),
     input_schema: {
       type: "object",
       properties: {
-        tipo: { type: "string", enum: Object.keys(BOOKING_KINDS), description: "ligacao ou visita (ao polo)" },
+        tipo: { type: "string", enum: Object.keys(BOOKING_KINDS), description: "ligacao, visita (ao polo) ou demonstracao (apresentação da solução para uma empresa)" },
         dia: { type: "string", description: "AAAA-MM-DD" },
         hora: { type: "string", description: "HH:MM" },
         observacao: { type: "string", description: "O assunto, em poucas palavras, para o consultor." }
@@ -289,7 +289,7 @@ interface Ctx {
 
 // what the scheduling tool needs in the prompt: when the team works (today's date comes from the caller, in the company timezone)
 export const bookingHoursLine = async (): Promise<string> =>
-  `Horário de atendimento para ligações e visitas: ${hoursText(await getBusinessConfig().catch(() => null))}.`;
+  `Horário de atendimento para ligações, visitas e demonstrações: ${hoursText(await getBusinessConfig().catch(() => null))}.`;
 
 // agendar_horario: the task is stored first; only then the result says agendado=true (the agent confirms nothing that was not stored)
 const book = async (input: any, ctx: Ctx): Promise<any> => {
@@ -504,6 +504,12 @@ export const runTool = async (name: string, input: any, ctx: Ctx): Promise<any> 
   return { erro: "Ferramenta desconhecida." };
 };
 
+const customFieldsPatch = async (lead: Lead, c: Record<string, string>): Promise<{ values: Record<string, any>; changed: string[] } | null> => {
+  const { activeDefs, fillEmptyFields } = await import("../CrmServices/CustomFields");
+  const out = fillEmptyFields((lead as any).customFields, c, await activeDefs());
+  return out.changed.length ? out : null;
+};
+
 // Copies what was collected to the lead, only into fields that are still empty.
 // `allowCourseChange`: the person just chose another course in this conversation (the caller knows it changed in this turn)
 export const applyToLead = async (ticket: Ticket, c: Record<string, string>, opts: { allowCourseChange?: boolean } = {}): Promise<Lead | null> => {
@@ -562,12 +568,16 @@ export const applyToLead = async (ticket: Ticket, c: Record<string, string>, opt
     }
   }
   if (c.estado && !lead.state) patch.state = String(c.estado).slice(0, 40);
+  // the custom fields of the lead (CRM > Campos) whose code is a key the agent collected (instituicao, cargo...): only the empty ones,
+  // only a value that fits the field
+  const custom = await customFieldsPatch(lead, c).catch(() => null);
+  if (custom) patch.customFields = custom.values;
   // the polo comes from the city the person told (the cities each polo serves; accents, punctuation and small typos do not matter)
   // (a polo that came from the wallet of the consultant, while no city was known, gives way to the city)
   let newPolo: Polo | null = null;
   if (Object.keys(patch).length) {
     await lead.update(patch);
-    await addActivity(lead.id, null, "system", `Dados informados no atendimento com IA: ${Object.keys(patch).join(", ")}`);
+    await addActivity(lead.id, null, "system", `Dados informados no atendimento com IA: ${Object.keys(patch).flatMap(k => (k === "customFields" && custom ? custom.changed : [k])).join(", ")}`);
     // the course (or the level) is known now: the lead goes to the funnel of that level
     if (patch.courseId || patch.courseLevel) {
       const { followCourseFunnel } = await import("../CrmServices/FunnelFollow");

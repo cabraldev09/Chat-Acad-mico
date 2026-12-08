@@ -14,7 +14,9 @@ const DEFAULT_MODEL = "claude-haiku-5-5";
 export interface NewAgent {
   institutionId: number;
   name: string;
-  persona: { systemPrompt: string; tone: string; rules: string; forbidden: string; handoffMessage: string; unknownMessage: string; assistantName?: string };
+  persona: { systemPrompt: string; tone: string; rules: string; forbidden: string; handoffMessage: string; unknownMessage: string; assistantName?: string; catalog?: boolean };
+  // what the agent finds out (O que descobrir); absent: the default fields of a student
+  slots?: Array<{ key: string; label: string; required: boolean }>;
   faq: Array<{ title: string; content: string; keywords?: string }>;
   // the script in blocks; an agent of the simple mode has none (it answers by its persona, rules and knowledge)
   graph?: any;
@@ -44,13 +46,15 @@ export const createAgentFromTemplate = async (a: NewAgent, userId: number | null
     persona: {
       tone: a.persona.tone, rules: a.persona.rules, forbidden: a.persona.forbidden, unknownMessage: a.persona.unknownMessage,
       ...(a.persona.assistantName ? { assistantName: a.persona.assistantName } : {}),
+      ...(a.persona.catalog === false ? { catalog: false } : {}),
       ...(a.tools ? { tools: toolsOf(a.tools) } : {})
     },
     active: false,
     maxTokens: 350,
     handoffAfterTurns: 14,
     waitSeconds: 4,
-    learnFromTeam: true
+    learnFromTeam: true,
+    ...(a.slots && a.slots.length ? { slots: a.slots } : {})
   } as any);
   for (const f of a.faq) {
     // eslint-disable-next-line no-await-in-loop

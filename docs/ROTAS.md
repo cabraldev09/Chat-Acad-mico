@@ -193,7 +193,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /me/preferences (extraRoutes.ts): ação da própria pessoa: preferências e disponibilidade do próprio usuário (PreferencesController.update)
 - POST /course-materials/:id/send (extraRoutes.ts): material do curso sem dado pessoal; o envio confere a conversa com assertTicketAccess (CourseMaterialController.send)
 - POST /leads (extraRoutes.ts): quem não é gestão só cria no próprio nome e o lead repetido de outra carteira é recusado (LeadController.store, twinOutOfScope)
-- POST /leads/import (extraRoutes.ts): quem não é gestão só importa no próprio nome e cada linha de outra carteira é recusada (LeadController.importLeads, twinOutOfScope)
+- POST /leads/import (extraRoutes.ts): quem não é gestão só importa no próprio nome, sem marcar base legal, e cada linha de outra carteira é recusada (LeadImport.assertImportAllowed, LeadController.twinOutOfScope)
 - POST /leads/from-contact/:contactId (extraRoutes.ts): contato livre ou que a pessoa já alcança e lead de outra carteira recusado (LeadController.fromContact)
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
 - PUT /notifications/clear (extraRoutes.ts): ação da própria pessoa: esconde só os avisos já lidos do próprio usuário, sem apagar (NotificationController.clear)
