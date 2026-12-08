@@ -21,6 +21,10 @@ import Tag from "../models/Tag";
 import TicketTag from "../models/TicketTag";
 import ContactTag from "../models/ContactTag";
 import ApiToken from "../models/ApiToken";
+import McpOAuthClient from "../models/McpOAuthClient";
+import McpOAuthGrant from "../models/McpOAuthGrant";
+import McpOAuthCode from "../models/McpOAuthCode";
+import McpOAuthToken from "../models/McpOAuthToken";
 import Webhook from "../models/Webhook";
 import Schedule from "../models/Schedule";
 import ContactList from "../models/ContactList";
@@ -182,6 +186,10 @@ const models = [
   TicketTag,
   ContactTag,
   ApiToken,
+  McpOAuthClient,
+  McpOAuthGrant,
+  McpOAuthCode,
+  McpOAuthToken,
   Webhook,
   Schedule,
   ContactList,

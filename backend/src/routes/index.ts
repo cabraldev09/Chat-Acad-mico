@@ -24,6 +24,7 @@ import apiRoutes from "./apiRoutes";
 import extraRoutes from "./extraRoutes";
 import analysisRoutes from "./analysisRoutes";
 import apiV1Routes from "./apiV1Routes";
+import oauthRoutes from "./oauthRoutes";
 import resellerRoutes from "./resellerRoutes";
 import { clearCacheOnChange } from "../middleware/refCache";
 import isAuth from "../middleware/isAuth";
@@ -67,6 +68,8 @@ routes.use(queueRoutes);
 routes.use(quickAnswerRoutes);
 routes.use("/api/messages", apiRoutes);
 routes.use("/api/v1", apiV1Routes);
+// "Conectar um assistente de IA": the OAuth 2.1 of the MCP server (metadata, registration, consent, tokens, connected assistants)
+routes.use(oauthRoutes);
 routes.use(resellerRoutes);
 routes.use(starterPackRoutes);
 routes.use(extraRoutes);

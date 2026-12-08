@@ -121,6 +121,8 @@ const PortalActivatePage = inPage(PortalActivate);
 // the enrollment form the lead fills in by a personal link (no login)
 const EnrollmentFormPage = inPage(lazy(() => import("../pages/EnrollmentForm")));
 const PortalHomePage = inPage(PortalHome);
+// the consent page of "Conectar um assistente de IA" (OAuth of the MCP server): without the side menu; the page itself asks for the login
+const ConnectAssistantPage = inPage(lazy(() => import("../pages/ConnectAssistant")));
 
 // every address gets its own boundary state: an error on one screen never shows on the next
 const Guarded = ({ children }) => {
@@ -168,6 +170,7 @@ const Routes = () => {
             <Route exact path="/portal/ativar/:token" component={PortalActivatePage} publicPage />
             <Route exact path="/portal" component={PortalHomePage} publicPage />
             <Route exact path="/ficha/:token" component={EnrollmentFormPage} publicPage />
+            <Route exact path="/conectar-assistente" component={ConnectAssistantPage} publicPage />
             <WhatsAppsProvider>
               <LoggedInLayout>
                 <Guarded>

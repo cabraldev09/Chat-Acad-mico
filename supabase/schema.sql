@@ -3648,6 +3648,156 @@ ALTER SEQUENCE public."MarketingSpends_id_seq" OWNED BY public."MarketingSpends"
 
 
 --
+-- Name: McpOAuthClients; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."McpOAuthClients" (
+    id integer NOT NULL,
+    "clientId" character varying(64) NOT NULL,
+    name character varying(100) NOT NULL,
+    "redirectUris" jsonb NOT NULL,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: McpOAuthClients_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."McpOAuthClients_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: McpOAuthClients_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."McpOAuthClients_id_seq" OWNED BY public."McpOAuthClients".id;
+
+
+--
+-- Name: McpOAuthCodes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."McpOAuthCodes" (
+    id integer NOT NULL,
+    "codeHash" character varying(64) NOT NULL,
+    "clientId" integer NOT NULL,
+    "userId" integer NOT NULL,
+    "redirectUri" text NOT NULL,
+    "codeChallenge" character varying(128) NOT NULL,
+    scopes character varying(100) NOT NULL,
+    resource text NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "usedAt" timestamp with time zone,
+    "grantId" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: McpOAuthCodes_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."McpOAuthCodes_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: McpOAuthCodes_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."McpOAuthCodes_id_seq" OWNED BY public."McpOAuthCodes".id;
+
+
+--
+-- Name: McpOAuthGrants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."McpOAuthGrants" (
+    id integer NOT NULL,
+    "clientId" integer NOT NULL,
+    "userId" integer NOT NULL,
+    scopes character varying(100) NOT NULL,
+    resource text NOT NULL,
+    "lastUsedAt" timestamp with time zone,
+    "revokedAt" timestamp with time zone,
+    "revokedBy" integer,
+    "revokedReason" character varying(40),
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: McpOAuthGrants_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."McpOAuthGrants_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: McpOAuthGrants_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."McpOAuthGrants_id_seq" OWNED BY public."McpOAuthGrants".id;
+
+
+--
+-- Name: McpOAuthTokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."McpOAuthTokens" (
+    id integer NOT NULL,
+    "grantId" integer NOT NULL,
+    kind character varying(10) NOT NULL,
+    "tokenHash" character varying(64) NOT NULL,
+    "expiresAt" timestamp with time zone NOT NULL,
+    "usedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: McpOAuthTokens_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."McpOAuthTokens_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: McpOAuthTokens_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."McpOAuthTokens_id_seq" OWNED BY public."McpOAuthTokens".id;
+
+
+--
 -- Name: Messages; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6526,6 +6676,34 @@ ALTER TABLE ONLY public."MarketingSpends" ALTER COLUMN id SET DEFAULT nextval('p
 
 
 --
+-- Name: McpOAuthClients id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthClients" ALTER COLUMN id SET DEFAULT nextval('public."McpOAuthClients_id_seq"'::regclass);
+
+
+--
+-- Name: McpOAuthCodes id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes" ALTER COLUMN id SET DEFAULT nextval('public."McpOAuthCodes_id_seq"'::regclass);
+
+
+--
+-- Name: McpOAuthGrants id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthGrants" ALTER COLUMN id SET DEFAULT nextval('public."McpOAuthGrants_id_seq"'::regclass);
+
+
+--
+-- Name: McpOAuthTokens id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthTokens" ALTER COLUMN id SET DEFAULT nextval('public."McpOAuthTokens_id_seq"'::regclass);
+
+
+--
 -- Name: MetaConversionEvents id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -7689,6 +7867,62 @@ ALTER TABLE ONLY public."Leads"
 
 ALTER TABLE ONLY public."MarketingSpends"
     ADD CONSTRAINT "MarketingSpends_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: McpOAuthClients McpOAuthClients_clientId_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthClients"
+    ADD CONSTRAINT "McpOAuthClients_clientId_key" UNIQUE ("clientId");
+
+
+--
+-- Name: McpOAuthClients McpOAuthClients_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthClients"
+    ADD CONSTRAINT "McpOAuthClients_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: McpOAuthCodes McpOAuthCodes_codeHash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes"
+    ADD CONSTRAINT "McpOAuthCodes_codeHash_key" UNIQUE ("codeHash");
+
+
+--
+-- Name: McpOAuthCodes McpOAuthCodes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes"
+    ADD CONSTRAINT "McpOAuthCodes_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: McpOAuthGrants McpOAuthGrants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthGrants"
+    ADD CONSTRAINT "McpOAuthGrants_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: McpOAuthTokens McpOAuthTokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthTokens"
+    ADD CONSTRAINT "McpOAuthTokens_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: McpOAuthTokens McpOAuthTokens_tokenHash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthTokens"
+    ADD CONSTRAINT "McpOAuthTokens_tokenHash_key" UNIQUE ("tokenHash");
 
 
 --
@@ -9317,6 +9551,27 @@ CREATE INDEX leads_won_at_idx ON public."Leads" USING btree ("wonAt") WHERE ("wo
 --
 
 CREATE INDEX marketing_spends_month_source ON public."MarketingSpends" USING btree (month, source);
+
+
+--
+-- Name: mcp_oauth_grants_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX mcp_oauth_grants_user ON public."McpOAuthGrants" USING btree ("userId");
+
+
+--
+-- Name: mcp_oauth_tokens_expires; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX mcp_oauth_tokens_expires ON public."McpOAuthTokens" USING btree ("expiresAt");
+
+
+--
+-- Name: mcp_oauth_tokens_grant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX mcp_oauth_tokens_grant ON public."McpOAuthTokens" USING btree ("grantId");
 
 
 --
@@ -11035,6 +11290,62 @@ ALTER TABLE ONLY public."MarketingSpends"
 
 
 --
+-- Name: McpOAuthCodes McpOAuthCodes_clientId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes"
+    ADD CONSTRAINT "McpOAuthCodes_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES public."McpOAuthClients"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: McpOAuthCodes McpOAuthCodes_grantId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes"
+    ADD CONSTRAINT "McpOAuthCodes_grantId_fkey" FOREIGN KEY ("grantId") REFERENCES public."McpOAuthGrants"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: McpOAuthCodes McpOAuthCodes_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthCodes"
+    ADD CONSTRAINT "McpOAuthCodes_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: McpOAuthGrants McpOAuthGrants_clientId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthGrants"
+    ADD CONSTRAINT "McpOAuthGrants_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES public."McpOAuthClients"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: McpOAuthGrants McpOAuthGrants_revokedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthGrants"
+    ADD CONSTRAINT "McpOAuthGrants_revokedBy_fkey" FOREIGN KEY ("revokedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: McpOAuthGrants McpOAuthGrants_userId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthGrants"
+    ADD CONSTRAINT "McpOAuthGrants_userId_fkey" FOREIGN KEY ("userId") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: McpOAuthTokens McpOAuthTokens_grantId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."McpOAuthTokens"
+    ADD CONSTRAINT "McpOAuthTokens_grantId_fkey" FOREIGN KEY ("grantId") REFERENCES public."McpOAuthGrants"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: Messages Messages_contactId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12287,6 +12598,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON 
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-ticket-reply-campaign.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-mcp-oauth.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

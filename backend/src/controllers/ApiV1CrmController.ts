@@ -98,8 +98,9 @@ export const updateLead = async (req: Request, res: Response): Promise<Response>
 
 // ------------------------------------------------------------------ POST /leads/:id/etapa
 // (also the MCP's mover_etapa: the same rules, services/McpServices)
-export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{ id: number; stageId: number; pipelineId: number | null }> => {
-  const lead = await scopedLead(req, id);
+// the rules of a move that does not come from the screen (the API and the MCP, also with a person's account): resolves the stage and
+// refuses the enrollment, a student back to an open or lost column, a loss without a reason and the required fields still empty
+export const checkStageMove = async (lead: Lead, body: any): Promise<number> => {
   const b = body || {};
   let stageId: number | null = null;
   if (b.stageId !== undefined && b.stageId !== null && b.stageId !== "") stageId = Number(b.stageId);
@@ -124,6 +125,15 @@ export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{
     const { activeDefs, missingForStage } = await import("../services/CrmServices/CustomFields");
     const missing = missingForStage((lead as any).customFields, stageId, await activeDefs());
     if (missing.length) throw new AppError("ERR_LEAD_FIELD_REQUIRED", 422, { fields: missing, stageId });
+  }
+  return stageId;
+};
+
+export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{ id: number; stageId: number; pipelineId: number | null }> => {
+  const lead = await scopedLead(req, id);
+  const b = body || {};
+  const stageId = await checkStageMove(lead, b);
+  if (Number(lead.stageId) !== stageId) {
     const { changeStage } = await import("../services/CrmServices/LeadCore");
     await changeStage(lead.id, stageId, null, { lostReason: b.lostReason, lostNote: b.lostNote });
     await lead.reload();

@@ -107,6 +107,7 @@ const UpdateUserService = async ({
   const nextProfile = finalRole ? (finalRole === "admin" ? "admin" : "user") : profile;
   // the sessions of the person end only when what proves who they are, or what they may do, changes (password, e-mail, role):
   // a change of sectors, number or hours keeps them signed in (permissions are read again on every request anyway)
+  const emailBefore = String(user.email || "").toLowerCase();
   const accessChanged =
     password !== undefined ||
     (cleanEmail !== undefined && cleanEmail !== String(user.email || "").toLowerCase()) ||
@@ -153,6 +154,11 @@ const UpdateUserService = async ({
 
   await user.reload();
   if (accessChanged) disconnectUser(user.id);
+  // a new password or e-mail also ends the assistants connected with this account (a new role is followed by them on the next call)
+  if (password !== undefined || (cleanEmail !== undefined && cleanEmail !== emailBefore)) {
+    const { revokeAllOf } = await import("../McpServices/OAuth");
+    await revokeAllOf(user.id, "senha").catch(() => undefined);
+  }
 
   return SerializeUser(user);
 };

@@ -1,6 +1,6 @@
-# Rotas da API (891)
+# Rotas da API (903)
 
-Públicas: 56 · logado (qualquer perfil): 394 · gestão: 273 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 65 · logado (qualquer perfil): 399 · gestão: 273 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -97,6 +97,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - GET /portal/versions/:id (analysisRoutes.ts)
 - POST /portal/upload (analysisRoutes.ts)
 - PUT /portal/password (analysisRoutes.ts)
+- POST /mcp (apiV1Routes.ts)
+- GET /mcp (apiV1Routes.ts)
 - GET / (aproveitamentoRoutes.ts)
 - POST /login (authRoutes.ts)
 - POST /forgot (authRoutes.ts)
@@ -124,6 +126,13 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /meta (metaWebhookRoutes.ts)
 - GET /meta/:whatsappId (metaWebhookRoutes.ts)
 - POST /meta/:whatsappId (metaWebhookRoutes.ts)
+- GET /.well-known/oauth-protected-resource (oauthRoutes.ts)
+- GET /.well-known/oauth-protected-resource/api/v1/mcp (oauthRoutes.ts)
+- GET /.well-known/oauth-authorization-server (oauthRoutes.ts)
+- POST /oauth/register (oauthRoutes.ts)
+- GET /oauth/authorize (oauthRoutes.ts)
+- POST /oauth/token (oauthRoutes.ts)
+- POST /oauth/revoke (oauthRoutes.ts)
 - GET / (plansPublicRoutes.ts)
 - GET /:slug/captura (poloPagePublicRoutes.ts)
 - POST /:slug/captura (poloPagePublicRoutes.ts)
@@ -209,6 +218,9 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /me/efi (extraRoutes.ts): ação da própria pessoa: a conta de recebimento do próprio usuário (PaymentController.clearMyEfi)
 - PUT /commissions/:id/settle (extraRoutes.ts): só quem vê todas as comissões (gestão) e o lead passa por assertLead (CommissionController.settle)
 - POST /messages/forward-batch (messageRoutes.ts): lê a origem e envia ao destino com assertTicketAccess; contatos novos só dentro do escopo da pessoa (MessageActions.forwardBatch)
+- POST /oauth/authorize/approve (oauthRoutes.ts): a pessoa autoriza o assistente a agir COMO ELA (o perfil e os polos dela, lidos a cada chamada do MCP); o pedido é validado por checkAuthorize (cliente registrado, endereço exato, PKCE) e o login vai no cabeçalho, não em cookie (McpOAuthController.approve)
+- POST /oauth/authorize/deny (oauthRoutes.ts): só devolve access_denied ao endereço registrado do assistente; não grava nada (McpOAuthController.deny)
+- POST /oauth/connections/:id/revoke (oauthRoutes.ts): cada pessoa desconecta só as próprias conexões; só o administrador desconecta as de outros (OAuth.revokeConnection, 404 fora disso)
 - POST /quickAnswers (quickAnswerRoutes.ts): ação da própria pessoa: a resposta rápida fica no nome de quem cria (QuickAnswerController.store)
 - PUT /quickAnswers/:quickAnswerId (quickAnswerRoutes.ts): só quem criou ou a gestão (QuickAnswerController.mayChange)
 - DELETE /quickAnswers/:quickAnswerId (quickAnswerRoutes.ts): só quem criou ou a gestão (QuickAnswerController.mayChange)

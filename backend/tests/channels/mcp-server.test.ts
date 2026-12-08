@@ -125,8 +125,8 @@ describe("MCP: o envelope JSON-RPC", () => {
   });
   it("tools/list mostra só as ferramentas dos escopos do token, cada uma com esquema e descrição em português", async () => {
     const all = (await rpc("wt_tudo_polo1", "tools/list")).body.result.tools.map((t: any) => t.name);
-    expect(all.sort()).toEqual(["buscar_lead", "criar_tarefa", "ler_conversa", "mover_etapa", "ver_funil", "ver_metas"]);
-    expect((await rpc("wt_leitura", "tools/list")).body.result.tools.map((t: any) => t.name).sort()).toEqual(["buscar_lead", "ver_funil"]);
+    expect(all.sort()).toEqual(["atribuir_responsavel", "buscar_lead", "concluir_tarefa", "criar_tarefa", "ler_conversa", "mover_etapa", "ver_funil", "ver_indicadores", "ver_lead", "ver_metas"]);
+    expect((await rpc("wt_leitura", "tools/list")).body.result.tools.map((t: any) => t.name).sort()).toEqual(["buscar_lead", "ver_funil", "ver_lead"]);
     expect((await rpc("wt_conexoes", "tools/list")).body.result.tools).toEqual([]);
     for (const t of MCP_TOOLS) {
       expect(t.inputSchema.type).toBe("object");
@@ -176,7 +176,7 @@ describe("MCP: escopo e polo de cada ferramenta", () => {
     const ticket = vi.spyOn(Ticket, "findOne");
     const res = await call("wt_tudo_polo1", name, args);
     expect(res.body.result.isError).toBe(true);
-    expect(textOf(res)).toMatch(/Lead não encontrado nos polos deste token. \(ERR_LEAD_NOT_FOUND\)/);
+    expect(textOf(res)).toMatch(/Lead não encontrado entre os que você \(ou este token\) pode ver. \(ERR_LEAD_NOT_FOUND\)/);
     expect(create).not.toHaveBeenCalled();
     expect(ticket).not.toHaveBeenCalled();
   });

@@ -34,7 +34,9 @@ import Title from "../../components/Title";
 import api from "../../services/api";
 import { getBackendUrl } from "../../config";
 import { publicApiBase } from "../../utils/publicApiBase";
-import { MCP_TOOLS, mcpCommand, mcpJson, mcpUrl } from "../../utils/mcpConfig";
+import { MCP_TOOLS, TOKEN_MARKER, mcpCommand, mcpJson } from "../../utils/mcpConfig";
+import AssistantGuide, { CopyLine } from "../../components/ConnectedAssistants/Guide";
+import ConnectedAssistants from "../../components/ConnectedAssistants";
 import toastError from "../../errors/toastError";
 import BrandLoader from "../../components/BrandLoader";
 
@@ -50,8 +52,6 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: "pre-wrap",
     wordBreak: "break-all",
   },
-  copyRow: { display: "flex", gap: theme.spacing(1), alignItems: "flex-start", marginTop: 4, minWidth: 0 },
-  copyButton: { flexShrink: 0 },
 }));
 
 // API v1 tokens (docs/API-V1.md): each one with the scopes it needs, optionally limited to some polos, with a validity. The token is shown
@@ -234,47 +234,38 @@ export const OperateByClaude = () => {
   }, []);
   const base = publicApiBase(getBackendUrl());
   const labelOf = (key) => (scopes.find((x) => x.key === key) || {}).label || key;
-  const copy = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success("Copiado");
-    } catch (err) {
-      toast.error("Não foi possível copiar. Selecione o texto e copie.");
-    }
-  };
   const blocks = [
-    { title: "Claude Code (terminal)", text: mcpCommand(base) },
+    { title: "Claude Code com token (terminal)", text: mcpCommand(base) },
     { title: "Arquivo .mcp.json do projeto", text: mcpJson(base) },
   ];
   return (
     <Paper className={classes.paper} variant="outlined">
-      <Typography variant="h6">Operar pelo Claude</Typography>
-      <Typography variant="body2" color="textSecondary" gutterBottom>
-        Conecte o Claude ao CRM para buscar leads, mover etapas, criar tarefas, ver o funil e as metas e ler conversas com os dados
-        pessoais escondidos. O Claude usa um token desta tela, com os mesmos escopos e polos. Nenhuma ferramenta matricula: a matrícula é
-        confirmada só no sistema.
-      </Typography>
-      <Typography variant="subtitle2" style={{ marginTop: 8 }}>Endereço do servidor</Typography>
-      <div className={classes.copyRow}>
-        <div className={classes.code} style={{ flex: 1, minWidth: 0 }}>{mcpUrl(base)}</div>
-        <Button variant="outlined" size="small" className={classes.copyButton} onClick={() => copy(mcpUrl(base))}>Copiar</Button>
-      </div>
-      <Typography variant="subtitle2" style={{ marginTop: 12 }}>Ferramentas e o que o token precisa</Typography>
+      <Typography variant="h6">Conectar um assistente de IA</Typography>
+      <AssistantGuide />
+      <Typography variant="subtitle2" style={{ marginTop: 16 }}>Ferramentas</Typography>
       <ul style={{ margin: "4px 0 8px", paddingLeft: 20 }}>
         {MCP_TOOLS.map((t) => (
-          <li key={t.name}><Typography variant="body2">{t.label}: <i>{labelOf(t.scope)}</i></Typography></li>
+          <li key={t.name}>
+            <Typography variant="body2">
+              {t.label}
+              {t.manager ? " (só a gestão)" : ""}: <i>{t.scope ? `token com ${labelOf(t.scope)}` : "só com a conta"}</i>
+            </Typography>
+          </li>
         ))}
       </ul>
+      <Divider style={{ margin: "12px 0" }} />
+      <Typography variant="subtitle1">Assistentes conectados de toda a equipe</Typography>
+      <ConnectedAssistants all />
+      <Divider style={{ margin: "12px 0" }} />
+      <Typography variant="subtitle1">Com token de integração</Typography>
       <Typography variant="body2" color="textSecondary">
-        Gere um token acima só com o que o Claude vai usar e troque <b>COLE_SEU_TOKEN_AQUI</b> pelo token. Não cole o token em conversas.
+        Para uma integração sem pessoa (um robô ou um script), gere um token acima só com o que ela vai usar e troque{" "}
+        <b>{TOKEN_MARKER}</b> pelo token. O token vale para os escopos e polos dele, não para um perfil. Não cole o token em conversas.
       </Typography>
       {blocks.map((b) => (
         <div key={b.title} style={{ marginTop: 12 }}>
           <Typography variant="subtitle2">{b.title}</Typography>
-          <div className={classes.copyRow}>
-            <div className={classes.code} style={{ flex: 1, minWidth: 0 }}>{b.text}</div>
-            <Button variant="outlined" size="small" className={classes.copyButton} onClick={() => copy(b.text)}>Copiar</Button>
-          </div>
+          <CopyLine text={b.text} />
         </div>
       ))}
     </Paper>

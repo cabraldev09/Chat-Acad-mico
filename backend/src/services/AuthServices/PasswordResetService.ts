@@ -33,6 +33,9 @@ export const requestReset = async (emailRaw: string, ip: string): Promise<void> 
 
   // a new request cancels the ones before it
   await PasswordReset.update({ usedAt: new Date() }, { where: { userId: user.id, usedAt: null } as any });
+  // and the assistants connected with this account (Meu perfil > Assistentes conectados)
+  const { revokeAllOf } = await import("../McpServices/OAuth");
+  await revokeAllOf(user.id, "senha").catch(() => undefined);
   const token = crypto.randomBytes(32).toString("hex");
   await PasswordReset.create({ userId: user.id, tokenHash: hashOf(token), expiresAt: new Date(Date.now() + TOKEN_MINUTES * 60000), requestIp: String(ip || "").slice(0, 64) } as any);
   const link = `${frontBase()}/redefinir-senha/${token}`;

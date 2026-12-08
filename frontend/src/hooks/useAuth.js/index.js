@@ -61,7 +61,11 @@ const useAuth = () => {
       api.defaults.headers.Authorization = `Bearer ${data.token}`;
       setUser(data.user); setIsAuth(true);
       // the home page decides where each person starts (the administrator of a new installation: the setup assistant)
-      toast.success(i18n.t("auth.toasts.success")); history.push("/");
+      toast.success(i18n.t("auth.toasts.success"));
+      // a person who came to authorize an AI assistant goes back to that page (the only page the login returns to)
+      const from = history.location && history.location.state && history.location.state.from;
+      if (from && from.pathname === "/conectar-assistente") history.push({ pathname: from.pathname, search: from.search || "" });
+      else history.push("/");
     } catch (err) { toastError(err); } finally { setLoading(false); }
   };
   const handleLogout = async () => {

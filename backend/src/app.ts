@@ -150,14 +150,26 @@ app.use(
   resendWebhookRoutes
 );
 
-app.use(
-  cors({
-    credentials: true,
-    origin: corsOrigin(),
-    // the lists the screen pages through say how many there are in this header
-    exposedHeaders: ["X-Total-Count"]
-  })
-);
+// the public part of the OAuth of the MCP server and the MCP itself (docs/API-V1.md, "Servidor MCP"): any origin, because an assistant may
+// run in a browser; no cookie is used there (only the Authorization header), so no credentials. The token and the revocation take forms.
+const MCP_PUBLIC = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/api/v1/mcp",
+  "/.well-known/oauth-authorization-server",
+  "/oauth/register",
+  "/oauth/token",
+  "/oauth/revoke",
+  "/api/v1/mcp"
+]);
+const mcpCors = cors({ origin: true, exposedHeaders: ["WWW-Authenticate"] });
+const appCors = cors({
+  credentials: true,
+  origin: corsOrigin(),
+  // the lists the screen pages through say how many there are in this header
+  exposedHeaders: ["X-Total-Count"]
+});
+app.use((req: Request, res: Response, next: NextFunction) => (MCP_PUBLIC.has(req.path) ? mcpCors(req, res, next) : appCors(req, res, next)));
+app.use(["/oauth/token", "/oauth/revoke"], express.urlencoded({ extended: false, limit: "20kb" }));
 app.use(cookieParser());
 // 2 MB: flow drawings and proposal snapshots are larger than the 100 KB default
 app.use(express.json({ limit: "2mb" }));
