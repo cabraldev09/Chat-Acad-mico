@@ -49,7 +49,13 @@ export const SIGNUP_TEXT = {
   incomplete: "O Facebook não informou o número escolhido. Entre de novo e termine todos os passos da janela.",
   pin: "O código PIN tem 6 números. Deixe em branco se não usa a confirmação em duas etapas.",
   name: "Dê um nome à conexão.",
+  noConfig: "Falta o ID da configuração do Cadastro Incorporado da Meta. Peça a quem administra o sistema para preencher esse campo em Configurar o login com o Facebook e tente de novo.",
+  notReady: "O login do Facebook ainda não está configurado neste sistema. Peça a quem administra para preencher o ID do app, a chave secreta e o ID da configuração.",
+  unknown: "Não consegui ler a configuração do login do Facebook. Recarregue a página e tente de novo.",
 };
+
+// o ID da configuração tem só números; sem ele a Meta abre a janela com o erro "config_id é obrigatório"
+export const hasConfigId = (configId) => /^\d{5,}$/.test(String(configId == null ? "" : configId).trim());
 
 // o motivo que o servidor deu, em português (o código ERR_ tem texto em translate/languages/pt.js)
 export const errorText = (err) => {
@@ -152,7 +158,13 @@ export const useEmbeddedSignup = (active, onConnected) => {
     const cleanPin = String(pin || "").trim();
     if (cleanName.length < 2) { setState("error"); setMessage(SIGNUP_TEXT.name); return; }
     if (cleanPin && !/^\d{6}$/.test(cleanPin)) { setState("error"); setMessage(SIGNUP_TEXT.pin); return; }
-    if (!status || !status.configured) return;
+    if (!status) { setState("error"); setMessage(SIGNUP_TEXT.unknown); return; }
+    if (!status.configured || !hasConfigId(status.configId)) {
+      const noConfig = !status.configId && (!status.missing || status.missing.length === 0 || status.missing.some((m) => /configuração/.test(m)));
+      setState("error");
+      setMessage(noConfig ? SIGNUP_TEXT.noConfig : SIGNUP_TEXT.notReady);
+      return;
+    }
     pending.current = { name: cleanName, pin: cleanPin, code: "", session: null, ended: null };
     setState("waiting");
     setMessage("");
@@ -168,7 +180,7 @@ export const useEmbeddedSignup = (active, onConnected) => {
       }
       pending.current.code = code;
       send();
-    }, loginOptions(status.configId));
+    }, loginOptions(String(status.configId).trim()));
     if (window.FB && window.FB.__esReady) { open(window.FB); return; }
     loadFacebookSdk(status.appId, status.version).then(open).catch(() => { pending.current = null; setState("error"); setMessage(SIGNUP_TEXT.sdk); });
   }, [status, send]);
