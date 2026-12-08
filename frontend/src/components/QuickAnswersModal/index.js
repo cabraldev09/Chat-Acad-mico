@@ -16,6 +16,8 @@ import {
 } from "@material-ui/core";
 import { green } from "@material-ui/core/colors";
 import { QUICK_VARIABLES } from "../../utils/quickVars";
+import { Paperclip, X } from "lucide-react";
+import { QUICK_MEDIA_ACCEPT, quickAnswerBody, quickMediaProblem } from "../../utils/quickAnswerMedia";
 import { i18n } from "../../translate/i18n";
 
 import api from "../../services/api";
@@ -45,6 +47,11 @@ const useStyles = makeStyles((theme) => ({
   textQuickAnswerContainer: {
     width: "100%",
   },
+  // the optional file: the name and its button side by side, same height
+  fileRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 },
+  fileName: { flex: "1 1 160px", minWidth: 0, minHeight: 36, display: "flex", alignItems: "center", gap: 6, padding: "0 10px", borderRadius: 8, border: `1px solid ${theme.palette.divider}`, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  fileBtn: { minHeight: 36, textTransform: "none" },
+  fileHint: { width: "100%", fontSize: 12, opacity: 0.7 },
 }));
 
 const QuickAnswerSchema = Yup.object().shape({
@@ -75,6 +82,23 @@ const QuickAnswersModal = ({
   };
 
   const [quickAnswer, setQuickAnswer] = useState(initialState);
+  // the file chosen now (to send with the form), and whether the one already saved is to be taken out
+  const [file, setFile] = useState(null);
+  const [removeMedia, setRemoveMedia] = useState(false);
+  const fileInput = useRef(null);
+  const pickFile = (e) => {
+    const chosen = e.target.files && e.target.files[0];
+    if (fileInput.current) fileInput.current.value = "";
+    if (!chosen) return;
+    const problem = quickMediaProblem(chosen);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setFile(chosen);
+    setRemoveMedia(false);
+  };
+  const savedMedia = !removeMedia && quickAnswer.mediaName ? quickAnswer.mediaName : null;
 
   useEffect(() => {
     return () => {
@@ -108,15 +132,17 @@ const QuickAnswersModal = ({
   const handleClose = () => {
     onClose();
     setQuickAnswer(initialState);
+    setFile(null);
+    setRemoveMedia(false);
   };
 
   const handleSaveQuickAnswer = async (values) => {
     try {
       if (quickAnswerId) {
-        await api.put(`/quickAnswers/${quickAnswerId}`, values);
+        await api.put(`/quickAnswers/${quickAnswerId}`, quickAnswerBody(values, file, removeMedia));
         handleClose();
       } else {
-        const { data } = await api.post("/quickAnswers", values);
+        const { data } = await api.post("/quickAnswers", quickAnswerBody(values, file, false));
         if (onSave) {
           onSave(data);
         }
@@ -197,6 +223,24 @@ const QuickAnswersModal = ({
                         {v.token}
                       </button>
                     ))}
+                  </div>
+                  <div className={classes.fileRow}>
+                    <input ref={fileInput} type="file" accept={QUICK_MEDIA_ACCEPT} onChange={pickFile} style={{ display: "none" }} aria-label="Arquivo da resposta rápida" />
+                    {(file || savedMedia) && (
+                      <span className={classes.fileName} title={file ? file.name : savedMedia}>
+                        <Paperclip size={15} aria-hidden="true" />
+                        {file ? file.name : savedMedia}
+                      </span>
+                    )}
+                    <Button variant="outlined" size="small" className={classes.fileBtn} startIcon={<Paperclip size={16} />} onClick={() => fileInput.current && fileInput.current.click()}>
+                      {file || savedMedia ? "Trocar arquivo" : "Anexar arquivo"}
+                    </Button>
+                    {(file || savedMedia) && (
+                      <Button variant="outlined" size="small" className={classes.fileBtn} startIcon={<X size={16} />} onClick={() => { setFile(null); if (quickAnswer.mediaName) setRemoveMedia(true); }}>
+                        Remover
+                      </Button>
+                    )}
+                    <span className={classes.fileHint}>Opcional: imagem, áudio, vídeo ou PDF de até 16 MB. O texto vai como legenda.</span>
                   </div>
                 </div>
               </DialogContent>

@@ -57,6 +57,8 @@ export const LEADER_TASKS = [
   "startPostPublisher",
   // Onda 4: the chance of enrollment of the open leads, once a day (CrmServices/WinModel)
   "startWinModel",
+  // "Encerrar quando a pessoa some": the agent asks once and then ends the attendance (workers/AiIdleClose)
+  "startAiIdleClose",
   // IA fora do ar: while the AI is out of service, one minimal check every 5 minutes; when it answers, the conversations go back (AiServices/Outage)
   "startAiOutageCheck"
 ] as const;

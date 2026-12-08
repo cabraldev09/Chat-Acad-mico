@@ -65,6 +65,36 @@ const TopicPicker = ({ topic, courses, onChange }) => {
     </div>
   );
 };
+// What happens after a ready FAQ answer (sent without the AI when "Respostas prontas da FAQ" is on): the conversation stays with the agent,
+// goes to the team (to the queue of the sector, when the connection has one) or the attendance ends. Never closes a conversation a person took.
+export const FAQ_ACTIONS = [["responder", "Responder e continuar"], ["transferir", "Passar para a equipe"], ["encerrar", "Encerrar o atendimento"]];
+export const FAQ_SECTORS = ["Secretaria", "Financeiro", "Comercial", "Tutoria"];
+export const faqActionLabel = (d) => (d.faqAction === "transferir" ? (d.faqSector ? `Passa para ${d.faqSector}` : "Passa para a equipe") : d.faqAction === "encerrar" ? "Encerra o atendimento" : "");
+const FAQ_HINT = {
+  responder: "Envia a resposta e o agente continua a conversa.",
+  transferir: "Envia a resposta e passa a conversa para a equipe. Com setor, vai para a fila dele na conexão, se existir. Escreva na resposta que alguém vai continuar.",
+  encerrar: "Envia a resposta e encerra o atendimento. Se alguém da equipe estiver na conversa, ela não é encerrada.",
+};
+const FaqActionFields = ({ action, sector, onChange }) => {
+  const a = FAQ_ACTIONS.some(([k]) => k === action) ? action : "responder";
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <TextField select variant="outlined" margin="dense" label="Ao responder" id="faq-action" style={{ flex: "1 1 200px", minWidth: 0 }} value={a}
+          onChange={(e) => onChange({ faqAction: e.target.value, faqSector: e.target.value === "transferir" ? sector || "" : "" })}>
+          {FAQ_ACTIONS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+        </TextField>
+        <TextField select variant="outlined" margin="dense" label="Setor" id="faq-sector" style={{ flex: "1 1 160px", minWidth: 0 }} value={a === "transferir" ? sector || "" : ""}
+          disabled={a !== "transferir"} InputLabelProps={{ shrink: true }} SelectProps={{ displayEmpty: true }} onChange={(e) => onChange({ faqAction: a, faqSector: e.target.value })}>
+          <MenuItem value="">Destino de sempre</MenuItem>
+          {FAQ_SECTORS.map((k) => <MenuItem key={k} value={k}>{k}</MenuItem>)}
+        </TextField>
+      </div>
+      <Typography variant="caption" color="textSecondary" component="p" style={{ margin: "0 4px 4px" }}>{FAQ_HINT[a]} Vale quando “Respostas prontas da FAQ” está ligada.</Typography>
+    </>
+  );
+};
+
 const courseOfTopic = (t) => { const m = String(t || "").match(/^courses\/(\d+)\//); return m ? Number(m[1]) : null; };
 
 // Documents the agent can quote. Only the few passages that match each question are sent to the model.
@@ -72,7 +102,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
   const classes = useStyles();
   const [docs, setDocs] = useState([]);
   const [mode, setMode] = useState(initialMode);
-  const [form, setForm] = useState({ title: "", content: "", keywords: "", url: "", shared: false, topic: initialTopic });
+  const [form, setForm] = useState({ title: "", content: "", keywords: "", url: "", shared: false, topic: initialTopic, faqAction: "responder", faqSector: "" });
   const [courses, setCourses] = useState([]);
   useEffect(() => { api.get("/courses").then(({ data }) => setCourses(Array.isArray(data) ? data : data.courses || [])).catch(() => undefined); }, []);
   const [busy, setBusy] = useState(false);
@@ -92,7 +122,10 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
   };
   const saveEdit = async () => {
     try {
-      await api.put(`/ai-agents/${agentId}/kb/${editing.id}`, { title: editing.title, content: editing.content, keywords: editing.keywords, topic: editing.topic || "", courseId: courseOfTopic(editing.topic) || "" });
+      await api.put(`/ai-agents/${agentId}/kb/${editing.id}`, {
+        title: editing.title, content: editing.content, keywords: editing.keywords, topic: editing.topic || "", courseId: courseOfTopic(editing.topic) || "",
+        ...(editing.kind === "faq" ? { faqAction: editing.faqAction || "responder", faqSector: editing.faqSector || "" } : {}),
+      });
       toast.success("Documento atualizado.");
       setEditing(null);
       load();
@@ -102,7 +135,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
   const load = useCallback(() => api.get(`/ai-agents/${agentId}/kb`).then(({ data }) => setDocs(data)).catch(toastError), [agentId]);
   useEffect(() => { load(); }, [load]);
 
-  const reset = () => setForm({ title: "", content: "", keywords: "", url: "", shared: false, topic: "" });
+  const reset = () => setForm({ title: "", content: "", keywords: "", url: "", shared: false, topic: "", faqAction: "responder", faqSector: "" });
   const subject = () => ({ topic: form.topic || "", courseId: courseOfTopic(form.topic) || "" });
   const run = async (fn, ok) => {
     setBusy(true);
@@ -111,7 +144,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
   };
 
   const addText = () => run(() => api.post(`/ai-agents/${agentId}/kb`, { title: form.title, content: form.content, shared: form.shared, ...subject() }), "Documento adicionado.");
-  const addFaq = () => run(() => api.post(`/ai-agents/${agentId}/kb`, { kind: "faq", title: form.title, content: form.content, keywords: form.keywords, shared: form.shared }), "Pergunta frequente adicionada.");
+  const addFaq = () => run(() => api.post(`/ai-agents/${agentId}/kb`, { kind: "faq", title: form.title, content: form.content, keywords: form.keywords, shared: form.shared, faqAction: form.faqAction, faqSector: form.faqSector }), "Pergunta frequente adicionada.");
   const addUrl = () => run(() => api.post(`/ai-agents/${agentId}/kb/url`, { url: form.url, title: form.title, shared: form.shared, ...subject() }), "Página lida e adicionada.");
   const addFile = (file) => run(() => {
     const data = new FormData();
@@ -135,6 +168,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
             <TextField fullWidth variant="outlined" margin="dense" label={editing.kind === "faq" ? "Pergunta" : "Título"} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
             <TextField fullWidth multiline rows={12} variant="outlined" margin="dense" label={editing.kind === "faq" ? "Resposta" : "Conteúdo"} value={editing.content} onChange={(e) => setEditing({ ...editing, content: e.target.value })} />
             {editing.kind === "faq" && <TextField fullWidth variant="outlined" margin="dense" label="Outras formas de perguntar (separe por vírgula)" value={editing.keywords || ""} onChange={(e) => setEditing({ ...editing, keywords: e.target.value })} />}
+            {editing.kind === "faq" && <FaqActionFields action={editing.faqAction} sector={editing.faqSector} onChange={(patch) => setEditing({ ...editing, ...patch })} />}
             {editing.kind !== "faq" && <TopicPicker topic={editing.topic} courses={courses} onChange={(t) => setEditing({ ...editing, topic: t })} />}
           </DialogContent>
         )}
@@ -170,6 +204,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
             <TextField fullWidth multiline rows={3} variant="outlined" margin="dense" label="Resposta" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
             <TextField fullWidth variant="outlined" margin="dense" label="Outras formas de perguntar (separe por vírgula)" value={form.keywords} onChange={(e) => setForm({ ...form, keywords: e.target.value })}
               helperText="Mensagens curtas com uma destas expressões recebem esta resposta. Ex.: endereço, onde fica" />
+            <FaqActionFields action={form.faqAction} sector={form.faqSector} onChange={(patch) => setForm({ ...form, ...patch })} />
           </>
         )}
         {mode === 3 && <TextField fullWidth variant="outlined" margin="dense" label="Endereço da página (https://…)" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} helperText="Só endereços públicos. O texto da página é lido uma vez; para atualizar, adicione de novo." />}
@@ -201,6 +236,7 @@ const KbTab = ({ agentId, initialMode = 0, initialTopic = "" }) => {
             <span className={classes.docIcon}>{d.kind === "faq" ? <HelpCircle size={18} /> : d.source === "url" ? <Link2 size={18} /> : <FileText size={18} />}</span>
             <span className={classes.docTitle} title={d.title}>{d.title}</span>
             <Chip size="small" label={d.kind === "faq" ? "Pergunta frequente" : SOURCE[d.source] || d.source} />
+            {d.kind === "faq" && faqActionLabel(d) && <Chip size="small" variant="outlined" label={faqActionLabel(d)} />}
             {d.kind !== "faq" && <Chip size="small" variant="outlined" label={`${d.chunks} ${d.chunks === 1 ? "trecho" : "trechos"}`} />}
             {d.topic && <Chip size="small" color="secondary" variant="outlined" label={topicLabel(d.topic, courses)} />}
             {d.shared && <Chip size="small" color="primary" variant="outlined" label="Todos os agentes" />}

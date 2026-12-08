@@ -30,6 +30,7 @@ import { Check, Bot, Play, Film } from "lucide-react";
 import { useTyping } from "../../utils/typingStore";
 import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography } from "@material-ui/core";
 import ForwardDialog from "../chat/ForwardDialog";
+import FailedRetry from "./FailedRetry";
 import InsertDriveFile from "@material-ui/icons/InsertDriveFile";
 
 import openSocket from "../../services/socket-io";
@@ -932,7 +933,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
 
   const ack = (m) => {
     if (!m.fromMe) return null;
-    if (m.ack < 0) return <ErrorOutline className={classes.ack} style={{ fontSize: 15, color: "#ea0038" }} titleAccess="Falha no envio" />;
+    if (m.ack < 0) return <ErrorOutline className={classes.ack} style={{ fontSize: 15, color: "#ea0038" }} titleAccess={m.failReason ? `Falha no envio: ${m.failReason}` : "Falha no envio"} />;
     // the clock is only for the first moments: a message older than 2 minutes was surely sent
     if (m.ack === 0 && Date.now() - new Date(m.createdAt).getTime() < 120000) return <AccessTime className={classes.ack} style={{ fontSize: 14 }} />;
     if (m.ack === 0) return <Done className={classes.ack} />;
@@ -1109,6 +1110,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
               )}
               {!showText && !overTime && !placedTime && metaEl()}
               {!showText && !overTime && !placedTime && <div style={{ clear: "both" }} />}
+              {mine && m.ack < 0 && !m.pending && <FailedRetry message={m} />}
             </>
           )}
           {rx.length > 0 && (
