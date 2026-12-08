@@ -3328,6 +3328,46 @@ ALTER SEQUENCE public."LeadMagnetSubmissions_id_seq" OWNED BY public."LeadMagnet
 
 
 --
+-- Name: LeadPilots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadPilots" (
+    id integer NOT NULL,
+    "leadId" integer NOT NULL,
+    "ticketId" integer,
+    step integer DEFAULT 0 NOT NULL,
+    status character varying(12) DEFAULT 'active'::character varying NOT NULL,
+    "stopReason" character varying(40),
+    "nextDueAt" timestamp with time zone,
+    "lastSentAt" timestamp with time zone,
+    "startedAt" timestamp with time zone NOT NULL,
+    "endedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadPilots_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadPilots_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadPilots_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadPilots_id_seq" OWNED BY public."LeadPilots".id;
+
+
+--
 -- Name: LeadReminderLogs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6443,6 +6483,13 @@ ALTER TABLE ONLY public."LeadMagnetSubmissions" ALTER COLUMN id SET DEFAULT next
 
 
 --
+-- Name: LeadPilots id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots" ALTER COLUMN id SET DEFAULT nextval('public."LeadPilots_id_seq"'::regclass);
+
+
+--
 -- Name: LeadReminderLogs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -7585,6 +7632,14 @@ ALTER TABLE ONLY public."LeadFieldDefs"
 
 ALTER TABLE ONLY public."LeadMagnetSubmissions"
     ADD CONSTRAINT "LeadMagnetSubmissions_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: LeadPilots LeadPilots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_pkey" PRIMARY KEY (id);
 
 
 --
@@ -9047,6 +9102,20 @@ CREATE INDEX lead_magnet_submissions_day ON public."LeadMagnetSubmissions" USING
 --
 
 CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USING btree ("phoneHash", "createdAt");
+
+
+--
+-- Name: lead_pilots_active_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX lead_pilots_active_unique ON public."LeadPilots" USING btree ("leadId") WHERE ((status)::text = 'active'::text);
+
+
+--
+-- Name: lead_pilots_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_pilots_due ON public."LeadPilots" USING btree ("nextDueAt") WHERE ((status)::text = 'active'::text);
 
 
 --
@@ -10804,6 +10873,22 @@ ALTER TABLE ONLY public."LeadMagnetSubmissions"
 
 
 --
+-- Name: LeadPilots LeadPilots_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: LeadPilots LeadPilots_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12198,6 +12283,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-lead-pilots.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

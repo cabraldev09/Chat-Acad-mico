@@ -14,6 +14,7 @@ import ImportWizard from "../../components/ImportWizard";
 import ColorSwatchPicker from "../../components/ColorSwatchPicker";
 import { SetCard, Fields, SaveBar, Fold, Gap } from "../SettingsHub/ui";
 import Intelligence from "./Intelligence";
+import Pilot from "./Pilot";
 import api from "../../services/api";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
@@ -484,6 +485,7 @@ export const Distribution = ({ s, setS, save, users }) => {
         )}
       </SetCard>
       <Intelligence />
+      <Pilot />
     </>
   );
 };

@@ -133,13 +133,13 @@ export const peakOf = (grid) => {
   return best;
 };
 
-export const Heatmap = ({ grid }) => {
+export const Heatmap = ({ grid, label = "att.heat", peakKey = "att.heatPeak" }) => {
   const max = Math.max(0, ...grid.flat());
   const peak = peakOf(grid);
   return (
     <>
       <div className="pn-heat-scroll">
-        <div className="pn-heat" role="grid" aria-label={t("att.heat")}>
+        <div className="pn-heat" role="grid" aria-label={t(label)}>
           {grid.map((row, d) => (
             <div key={d} role="row" style={{ display: "contents" }}>
               <span className="pn-heat-day" role="rowheader">{SHORT[d]}</span>
@@ -158,7 +158,7 @@ export const Heatmap = ({ grid }) => {
         {[0, 1, 2, 3, 4].map((l) => <span key={l} className="pn-heat-cell" data-level={l} />)}
         <span>{t("att.heatMore")}</span>
       </div>
-      {peak ? <p className="pn-heat-peak">{t("att.heatPeak", { day: WEEKDAYS[peak.day], hour: String(peak.hour).padStart(2, "0"), next: String((peak.hour + 1) % 24).padStart(2, "0"), count: nf(peak.count) })}</p> : null}
+      {peak ? <p className="pn-heat-peak">{t(peakKey, { day: WEEKDAYS[peak.day], hour: String(peak.hour).padStart(2, "0"), next: String((peak.hour + 1) % 24).padStart(2, "0"), count: nf(peak.count) })}</p> : null}
     </>
   );
 };
