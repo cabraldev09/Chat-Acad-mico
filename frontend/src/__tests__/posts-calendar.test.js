@@ -15,7 +15,7 @@ import { AuthContext } from "../context/Auth/AuthContext";
 import Posts from "../pages/Posts";
 import { setAppTz } from "../utils/appTime";
 import { dayKey, fromLocalParts, groupByDay, kindOf, kindsOf, maxFiles, pageState, toLocalParts, weekDays, weekLabel, weekStartOf } from "../pages/Posts/calendar";
-import { accountsOf, emptyPost } from "../pages/Posts/PostEditor";
+import { destinationChoices, emptyForm } from "../pages/Posts/publication";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -28,9 +28,11 @@ describe("publicações: as redes", () => {
     expect(maxFiles(kindOf("text", "facebook"))).toBe(0);
     expect(maxFiles(kindOf("image", "facebook"))).toBe(10);
     expect(maxFiles(kindOf("video", "facebook"))).toBe(1);
-    const conns = [{ id: 7, network: "instagram" }, { id: 8, network: "facebook" }];
-    expect(accountsOf(conns, "facebook").map((c) => c.id)).toEqual([8]);
-    expect(emptyPost(conns, "facebook")).toMatchObject({ network: "facebook", kind: "text", whatsappId: 8 });
+    const overview = { connections: [{ id: 7, network: "instagram", name: "IG" }, { id: 8, network: "facebook", name: "Página" }] };
+    expect(destinationChoices(overview).filter((c) => c.network === "facebook").map((c) => c.whatsappId)).toEqual([8]);
+    // uma conta só no total: já vem escolhida; duas ou mais, a pessoa escolhe
+    expect(emptyForm({ connections: [overview.connections[1]] }).destinations).toMatchObject([{ network: "facebook", whatsappId: 8 }]);
+    expect(emptyForm(overview).destinations).toEqual([]);
   });
 });
 
@@ -75,7 +77,7 @@ describe("calendário das publicações: a semana", () => {
 });
 
 const theme = createTheme({ sizing: { appBar: 64 }, scrollbarStyles: {}, borderRadius: { small: 8 } });
-const overview = { isAdmin: true, connections: [{ id: 7, name: "Instagram @escola", username: "@escola", status: "CONNECTED" }], polos: [], publishing: { instagram: false } };
+const overview = { isAdmin: true, connections: [{ id: 7, name: "Instagram @escola", username: "@escola", status: "CONNECTED" }], polos: [], publishing: { instagram: false, facebook: true, tiktok: true } };
 const mount = () => render(
   <ThemeProvider theme={theme}>
     <AuthContext.Provider value={{ user: { id: 1, profile: "admin", queues: [] } }}>
@@ -85,6 +87,7 @@ const mount = () => render(
 );
 const routes = (posts) => (url) => {
   if (url === "/posts/overview") return Promise.resolve({ data: overview });
+  if (url === "/posts/summary") return Promise.resolve({ data: { scheduled: 0, failed: 0, draft: 0, publishedWeek: 0 } });
   if (url === "/posts") return posts instanceof Error ? Promise.reject(posts) : Promise.resolve({ data: posts });
   return Promise.reject(new Error(`não esperado: ${url}`));
 };
@@ -120,20 +123,22 @@ describe("tela Publicações", () => {
     expect(await screen.findByText(/Vestibular aberto/)).toBeTruthy();
     expect(screen.getAllByText("Agendado").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: "Lista" }));
-    await waitFor(() => expect(screen.getByText("O Instagram recusou o vídeo.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Instagram: O Instagram recusou o vídeo.")).toBeTruthy());
   });
   it("publicação desligada: avisa que agenda mas não publica; a administração liga depois de confirmar", async () => {
     api.get.mockImplementation(routes([]));
     api.put.mockResolvedValue({ data: { instagram: true } });
     mount();
-    expect(await screen.findByText(/A publicação no Instagram está desligada/)).toBeTruthy();
+    expect(await screen.findByText(/A publicação está desligada no Instagram/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver o que falta" }));
     fireEvent.click(screen.getByRole("button", { name: "Ligar a publicação no Instagram" }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith("/posts/settings", { instagram: true }));
   });
   it("ligada: conta sem a permissão de publicar aparece no aviso", async () => {
-    const on = { ...overview, isAdmin: false, publicUrlOk: true, publishing: { instagram: true }, connections: [{ id: 7, name: "Instagram @escola", username: "@escola", canPublish: "missing" }] };
+    const on = { ...overview, isAdmin: false, publicUrlOk: true, publishing: { instagram: true, facebook: true, tiktok: true }, connections: [{ id: 7, name: "Instagram @escola", username: "@escola", canPublish: "missing" }] };
     api.get.mockImplementation((url) => (url === "/posts/overview" ? Promise.resolve({ data: on }) : routes([])(url)));
     mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Ver o que falta" }));
     expect(await screen.findByText(/@escola não deu a permissão de publicar/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Ligar a publicação/ })).toBeNull();
   });

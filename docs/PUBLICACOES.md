@@ -1,8 +1,46 @@
 # Publicações (posts agendados nas redes)
 
 Tela **Publicações** no menu lateral (`/publicacoes`), logo abaixo de Campanhas. Serve para preparar, agendar e acompanhar os posts
-do Instagram, da Página do Facebook e do TikTok (cada rede é um valor de `network` na mesma tabela). No editor, a pessoa escolhe a rede, o tipo e
-a conta daquela rede.
+do Instagram, da Página do Facebook e do TikTok (cada rede é um valor de `network` na mesma tabela). Uma publicação pode sair em **várias
+redes ao mesmo tempo**: no editor, a pessoa marca as contas (uma ou mais contas do Instagram, Páginas do Facebook e contas do TikTok).
+
+## Uma publicação, várias redes
+- **Como fica no banco:** cada conta escolhida vira um post próprio em `SocialPosts`, todos com o mesmo `groupId` (migração
+  `20270323000001-social-post-groups.ts`). A fila, a reserva (`claimedAt`), as tentativas e a situação continuam de cada post: o Instagram
+  falhar não segura nem muda a Página da mesma publicação. Os posts de antes dos grupos ficam sem `groupId` e a tela trata cada um como uma
+  publicação de uma rede só.
+- **Criar:** `POST /posts` com `destinations: [{ network, whatsappId | accountId, kind, caption?, options? }]` e os campos comuns (arquivos,
+  legenda, primeiro comentário, dia e hora, polo, automação). Todos os destinos são conferidos antes e gravados juntos (transação): um
+  destino com problema impede todos. No máximo 10 destinos, sem repetir a conta (`ERR_POST_DESTINATIONS`). Sem `destinations`, a rota cria
+  um post só, como antes.
+- **O que é de cada rede:** o tipo sai dos arquivos (Instagram: 1 imagem, 1 vídeo vira Reels, 2 a 10 viram carrossel, ou Story marcado;
+  Página: texto, fotos ou vídeo; TikTok: um vídeo); a legenda pode ser própria ("Personalizar para o Facebook"); o link da Página; as opções
+  do TikTok de cada conta. O primeiro comentário e a automação de comentários vão só para Instagram e Página (não para Story nem vídeo da
+  Página); o TikTok não recebe nenhum dos dois.
+- **Legenda:** 2.200 caracteres no Instagram e no TikTok, 63.206 na Página. O contador da legenda comum mostra o limite da rede mais rígida
+  entre as escolhidas que usam a legenda comum; a legenda própria tem o contador dela.
+- **Editar:** `PUT /posts/groups/:key` (`key` é o `groupId`, ou o id de um post de antes dos grupos) com os mesmos campos. Destino com o `id`
+  de um post muda aquele post; sem `id` é uma rede nova; um post deixado de fora é apagado. O que está saindo, reservado pela fila ou já
+  saiu não entra na edição (mandado nela: 409 `ERR_POST_GROUP_LOCKED`) e fica como está. As gravações são condicionais (`claimedAt` vazio e
+  situação fora de publicando ou publicado) e numa transação: se a fila reservar uma rede no meio, nada muda (409).
+- **Apagar:** `DELETE /posts/groups/:key` tira a publicação inteira da lista (o que saiu continua na rede). Com uma rede saindo agora, 409 e
+  nada é apagado. **Tentar de novo** é de cada rede (`POST /posts/:id/retry`); `PUT` e `DELETE /posts/:id` continuam valendo para uma rede.
+- **Resumo:** `GET /posts/summary?from&to` conta por publicação, no alcance da pessoa: agendadas (e saindo), com falha, rascunhos e
+  publicadas entre `from` e `to` (a semana da tela).
+
+## A tela
+- **Alto:** os quatro números do resumo (cada um filtra a semana pela situação), as ações Semana/Lista, **Contas** e **Nova publicação**.
+- **Aviso único:** quando a publicação está desligada em alguma rede, ou uma conta não deu a permissão de publicar, ou o endereço público não
+  é https, uma faixa só diz isso; **Ver o que falta** lista rede por rede, com **Ligar** (administração) e os caminhos para Conexões e
+  Contas. Fechado, o aviso só volta quando o que falta muda (guardado no navegador).
+- **Semana e lista:** um cartão por publicação, com o símbolo de cada rede e o ponto da situação dela; a situação do cartão é a pior das
+  redes (a que falhou chama atenção). Filtros por rede e por situação. Os detalhes mostram cada rede com a conta, a situação, o erro,
+  **Tentar de novo** e o link do post.
+- **Contas:** Instagram e Páginas do Facebook (as conexões, com o estado: pode publicar, sem permissão, desconectada) e o TikTok (as contas
+  e, para a administração, o cadastro do app). A chave de cada rede (ligar e desligar a publicação) fica aqui, só para a administração.
+- **API desatualizada:** se a API no ar ainda não tem as rotas de Publicações (404 sem código de erro, a página padrão do Express), a tela
+  diz que a parte ainda não chegou ao servidor, em vez de pedir para conferir a conexão. Foi o que aconteceu em dezembro de 2026: as telas
+  (Vercel) publicam a cada commit da `main`, a API só com a trava de publicação; a API no ar estava antes do PR #435.
 
 ## Quem usa
 - **Administração:** vê e muda todos os posts e escolhe qualquer conta do Instagram.
@@ -26,7 +64,7 @@ a conta daquela rede.
   embaixo do outro.
 
 ## Publicar no Instagram (desligado por padrão)
-- **Chave:** `posts_instagram_enabled` (padrão `false`). Só a administração liga ou desliga, no aviso do topo da tela
+- **Chave:** `posts_instagram_enabled` (padrão `false`). Só a administração liga ou desliga, no aviso do topo da tela ou em Contas
   (`PUT /posts/settings`, `isSystemAdmin`). A rota genérica de configurações recusa as chaves `posts_`.
 - **Desligada:** agendar funciona e o post fica "Agendado", mas nada é enviado. A tela diz isso no topo e no editor.
 - **Ligada:** o login do Instagram passa a pedir também `instagram_business_content_publish` (com a chave desligada o login fica como
@@ -129,8 +167,8 @@ a conta daquela rede.
 
 ## Publicar no TikTok (desligado por padrão)
 - **Chaves:** `posts_tiktok_enabled` (padrão `false`, no aviso do topo de Publicações, `PUT /posts/settings` com `{ tiktok: true }`);
-  `tiktok_audited` (padrão `false`, em Contas do TikTok, só a administração); `tiktok_upload_mode` (`file`, o padrão, ou `url`).
-- **App:** a administração cadastra em Publicações > **Contas do TikTok** a `client key` (`tiktok_client_key`) e o `client secret`
+  `tiktok_audited` (padrão `false`, em Publicações > Contas, só a administração); `tiktok_upload_mode` (`file`, o padrão, ou `url`).
+- **App:** a administração cadastra em Publicações > **Contas** (parte do TikTok) a `client key` (`tiktok_client_key`) e o `client secret`
   (`tiktok_client_secret`, guardado lacrado). Rotas: `GET|PUT /posts/tiktok/app` (só a administração).
 - **Contas:** a tabela `SocialAccounts` (o TikTok não é um canal de conversa). A gestão conecta pelo **Login Kit** (OAuth v2,
   `GET /posts/tiktok/authorize`, volta em `/oauth/tiktok/callback` com o estado assinado) com os escopos `user.info.basic`,
@@ -179,8 +217,8 @@ a conta daquela rede.
    campo **feed** do objeto Page no webhook do app e, depois da aprovação, ligar os comentários e usar Entrar de novo em cada Página.
 
 7. **TikTok** (developers.tiktok.com, não é a Meta): criar o app da empresa, adicionar **Login Kit** e **Content Posting API** com o
-   **Direct Post** ligado, cadastrar o endereço de volta (`{PUBLIC_URL}/oauth/tiktok/callback`, mostrado em Contas do TikTok), pedir os
-   escopos `user.info.basic` e `video.publish`, copiar a client key e o client secret para Contas do TikTok e ligar a
+   **Direct Post** ligado, cadastrar o endereço de volta (`{PUBLIC_URL}/oauth/tiktok/callback`, mostrado em Publicações > Contas), pedir os
+   escopos `user.info.basic` e `video.publish`, copiar a client key e o client secret para Publicações > Contas e ligar a
    publicação. Para o modo "pelo endereço", verificar o domínio do `PUBLIC_URL` no painel. Depois, enviar o app para a **auditoria**
    (vídeo do fluxo da tela); até lá, só posts privados de contas privadas.
 
@@ -189,10 +227,10 @@ Tabela `SocialAccounts` (migração `20270307000001-social-accounts.ts`): as con
 `network`, `externalId` (o `open_id`, único por rede), `name`, `avatarUrl`, `config` (tokens lacrados, escopos, validades), `status`
 (`CONNECTED` ou `DISCONNECTED`) e `ownerId` (quem conectou; vazio = a gestão). `SocialPosts.accountId` aponta para ela (vazio ao apagar).
 
-Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`instagram`, `facebook` ou `tiktok`), `whatsappId` (a conexão), `accountId` (a conta do TikTok), `kind`,
+Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`; `groupId` em `20270323000001-social-post-groups.ts`): `network` (`instagram`, `facebook` ou `tiktok`), `whatsappId` (a conexão), `accountId` (a conta do TikTok), `kind`,
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,
 `publishedAt`, `externalId`, `permalink`, `error`, `poloId`, `createdBy` e as colunas da fila (`attempts`, `nextAttemptAt`,
-`claimedAt`, `progress`).
+`claimedAt`, `progress`) e `groupId` (as redes da mesma publicação).
 
 ## Horário, privacidade e fila
 - **Horário:** o dia e a hora do agendamento valem no fuso da empresa (Configurações > Empresa), não no do navegador. Pode ser qualquer
@@ -200,4 +238,4 @@ Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`): `network` (`
 - **Comentários do Instagram:** `InstagramCommentActions` entra no expurgo por retenção (180 dias) e no apagamento do titular
   (`CommentPrivacy.ts`, o texto do comentário vira "apagado").
 - **Fila:** editar, apagar e tentar de novo usam gravação condicional (`claimedAt` e `status`); se o publicador reservou o post no
-  mesmo instante, a resposta é 409 (`ERR_POST_LOCKED` ou `ERR_POST_NOT_FAILED`) e nada é publicado duas vezes.
+  mesmo instante, a resposta é 409 (`ERR_POST_LOCKED`, `ERR_POST_GROUP_LOCKED` ou `ERR_POST_NOT_FAILED`) e nada é publicado duas vezes.

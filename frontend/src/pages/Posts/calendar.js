@@ -23,14 +23,14 @@ export const PAGE_KINDS = [
   { value: "image", label: "Fotos", hint: "De 1 a 10 imagens JPG, PNG ou WEBP, num post só.", accept: "image/jpeg,image/png,image/webp", multiple: true },
   { value: "video", label: "Vídeo", hint: "Um vídeo MP4 ou MOV, de até 30 MB. O Facebook processa o vídeo antes de mostrar.", accept: "video/mp4,video/quicktime", multiple: false },
 ];
-// TikTok: one video, published by the account connected in Contas do TikTok
+// TikTok: one video, published by the account connected in Publicações > Contas
 export const TIKTOK_KINDS = [
   { value: "video", label: "Vídeo", hint: "Um vídeo MP4 ou MOV. A duração máxima depende da conta (aparece abaixo). Depois de enviado, o TikTok pode levar alguns minutos para mostrar o vídeo.", accept: "video/mp4,video/quicktime", multiple: false },
 ];
 export const NETWORKS = [
   { value: "instagram", label: "Instagram", short: "Instagram", account: "Conta do Instagram", none: "Nenhuma conta do Instagram disponível. A administração conecta em Conexões.", open: "Abrir no Instagram", comments: true },
   { value: "facebook", label: "Página do Facebook", short: "Facebook", account: "Página do Facebook", none: "Nenhuma Página do Facebook disponível. A administração conecta em Conexões > Conectar Página do Facebook.", open: "Abrir no Facebook", comments: true },
-  { value: "tiktok", label: "TikTok", short: "TikTok", account: "Conta do TikTok", none: "Nenhuma conta do TikTok disponível. Conecte em Contas do TikTok, no alto desta tela.", open: "Abrir no TikTok", comments: false, firstComment: false, ownAccounts: true },
+  { value: "tiktok", label: "TikTok", short: "TikTok", account: "Conta do TikTok", none: "Nenhuma conta do TikTok disponível. Conecte em Contas, no alto desta tela.", open: "Abrir no TikTok", comments: false, firstComment: false, ownAccounts: true },
 ];
 export const networkOf = (n) => NETWORKS.find((x) => x.value === n) || NETWORKS[0];
 const KINDS_OF = { instagram: KINDS, facebook: PAGE_KINDS, tiktok: TIKTOK_KINDS };

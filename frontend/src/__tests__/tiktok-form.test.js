@@ -12,7 +12,7 @@ import { commercialLabel, consentLinks, emptyTiktokOptions, privacyChoices, tikt
 import TiktokOptions from "../pages/Posts/TiktokOptions";
 import TiktokAccounts from "../pages/Posts/TiktokAccounts";
 import { kindsOf, networkOf } from "../pages/Posts/calendar";
-import { emptyPost } from "../pages/Posts/PostEditor";
+import { destinationChoices } from "../pages/Posts/publication";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -72,7 +72,7 @@ describe("TikTok: as regras do formulário", () => {
   it("a rede TikTok: só vídeo, pela conta própria, sem primeiro comentário nem automação", () => {
     expect(kindsOf("tiktok").map((k) => k.value)).toEqual(["video"]);
     expect(networkOf("tiktok")).toMatchObject({ comments: false, firstComment: false, ownAccounts: true });
-    expect(emptyPost({ connections: [{ id: 7, network: "instagram" }], accounts: [{ id: 21, network: "tiktok" }] }, "tiktok")).toMatchObject({ network: "tiktok", kind: "video", accountId: 21, options: emptyTiktokOptions() });
+    expect(destinationChoices({ connections: [{ id: 7, network: "instagram" }], accounts: [{ id: 21, network: "tiktok", name: "Escola" }] }).find((d) => d.network === "tiktok")).toMatchObject({ network: "tiktok", accountId: 21 });
   });
 });
 
@@ -140,7 +140,7 @@ describe("TikTok: as contas", () => {
   it("app não cadastrado, para quem não é administração: diz quem cadastra", async () => {
     api.get.mockResolvedValueOnce({ data: { configured: false, enabled: false, audited: false, canConfigure: false, accounts: [] } });
     render(<TiktokAccounts open onClose={() => {}} onChanged={() => {}} />);
-    expect(await screen.findByText(/A administração cadastra o app do TikTok/)).toBeTruthy();
+    expect(await screen.findByText("A administração ainda não ligou o TikTok")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Conectar conta do TikTok" })).toBeNull();
   });
   it("erro ao carregar: oferece tentar de novo", async () => {

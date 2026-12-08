@@ -20,6 +20,10 @@ r.get("/posts/tiktok/authorize", isAuth, isManager, Tiktok.authorize);
 r.get("/posts/tiktok/accounts", isAuth, isManager, Tiktok.accounts);
 r.delete("/posts/tiktok/accounts/:accountId", isAuth, isManager, Tiktok.removeAccount);
 r.get("/posts/tiktok/creator/:accountId", isAuth, isManager, Tiktok.creator);
+r.get("/posts/summary", isAuth, isManager, Post.summary);
+// a publication for several networks (one post per network, the same groupId): edit and remove all of it at once
+r.put("/posts/groups/:key", isAuth, isManager, Post.updateGroup);
+r.delete("/posts/groups/:key", isAuth, isManager, Post.removeGroup);
 r.get("/posts", isAuth, isManager, Post.index);
 r.get("/posts/:id", isAuth, isManager, Post.show);
 r.post("/posts", isAuth, isManager, Post.store);
