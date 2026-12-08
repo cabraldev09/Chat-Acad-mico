@@ -427,6 +427,21 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   atendimento aberto ou de lead com matrícula esperando confirmação nunca é tocada. Ligar exige uma simulação recente. A conversa mostra "Conteúdo apagado pela política de retenção" no lugar. Regras e proteções em
   `BANCO-DE-DADOS.md` (Backup, teste de restauração e limpeza).
 
+### Mensagem com falha, contato bloqueado e resposta rápida com arquivo
+* **Tentar de novo**: a mensagem da equipe que não chegou (ícone vermelho) mostra o motivo e o botão "Tentar de novo", que envia o
+  mesmo texto ou arquivo como uma mensagem nova (`POST /messages/:id/retry`, pelo mesmo envio de sempre). Só quem pode enviar na
+  conversa; cada falha é reenviada uma vez. No WhatsApp oficial, fora das 24 horas, é recusado com o aviso de usar um modelo.
+* **Erros da Meta em português**: os códigos mais comuns do WhatsApp oficial (24 horas, número sem WhatsApp, Meta escolheu não
+  entregar, tipo não aceito, problemas de modelo, muitas mensagens ao mesmo número, número não registrado, pagamento, país) viram
+  uma frase curta com o que fazer, na bolha e na nota da conversa (`backend/src/helpers/MetaErrors.ts`). Código desconhecido mostra
+  o texto da Meta.
+* **Bloquear contato** (spam), no menu da conversa, com confirmação: a gestão (nos contatos que vê) ou o atendente da conversa.
+  As mensagens do contato continuam guardadas, mas não abrem nem reabrem conversa, não contam como não lidas, não avisam ninguém e
+  não acionam fluxo, chatbot, IA nem webhook (`InboundServices/BlockedInbound.ts`). Ao bloquear, a conversa sai da caixa e a IA
+  desliga. Campanhas pulam o contato. "Desbloquear" fica no menu da conversa e no painel do contato.
+* **Resposta rápida com arquivo**: imagem, áudio, vídeo ou PDF de até 16 MB (o tipo é conferido pelo conteúdo). Ao inserir com "/",
+  o arquivo abre na prévia com o texto como legenda, e sai pelo "Enviar" de sempre. As permissões das respostas rápidas não mudam.
+
 ### "Digitando…" e reações por canal
 | Canal | Atendente → contato: digitando | Contato → atendente: digitando | Reações (enviar) | Reações (receber) |
 |---|---|---|---|---|

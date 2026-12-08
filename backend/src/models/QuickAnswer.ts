@@ -22,6 +22,17 @@ class QuickAnswer extends Model<QuickAnswer> {
   @Column(DataType.TEXT)
   message: string;
 
+  // an optional file (image, audio, video or PDF) sent with the text as its caption: the stored name under the public folder,
+  // the real type read from the content, and the name shown to the team (QuickAnswerService/QuickAnswerMedia)
+  @Column
+  mediaPath: string;
+
+  @Column
+  mediaType: string;
+
+  @Column
+  mediaName: string;
+
   // who made it (null: the management's)
   @Column
   userId: number;
