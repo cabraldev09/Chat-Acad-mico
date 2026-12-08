@@ -15,4 +15,13 @@ const tick = async (): Promise<void> => {
   }
 };
 
-export const startStageAutomations = (): void => { setInterval(tick, 60000); };
+// the funnel's ready-made automations (CrmServices/FunnelPack): once a funnel, checked at start and every hour (a funnel created later gets them)
+const pack = (): void => {
+  import("../services/CrmServices/FunnelPack").then(m => m.installFunnelPack()).catch(err => logger.warn(`funnel pack: ${err}`));
+};
+
+export const startStageAutomations = (): void => {
+  setInterval(tick, 60000);
+  setTimeout(pack, 30000);
+  setInterval(pack, 60 * 60000);
+};

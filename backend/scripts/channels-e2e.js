@@ -6131,6 +6131,62 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.get("/crm/stage-automations", auth())).data.automations.length === 0, "triggers left behind");
       sql(`UPDATE Polos SET active=false WHERE id IN (${poloA}, ${poloB})`);
     });
+    await test("funnel pack: the ready-made automations of the funnel are installed once per funnel, only tasks; a deleted one does not come back; the task comes after the days in the column, and not if the lead left", async () => {
+      const node = code => JSON.parse(execFileSync("node", ["-e", `require("reflect-metadata"); require("./dist/database"); ${code}.then(r => { console.log(JSON.stringify(r)); process.exit(0); }).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } }).toString().trim().split("\n").pop());
+      // a funnel of its own, with the columns of the commercial journey (the worker already installed the pack in the funnels of the start)
+      const fp = (await http.post("/crm/pipelines", { name: "Funil Pacote E2E" }, auth())).data.id;
+      assert(fp, "funnel not created");
+      const fpGrid = async () => (await http.get("/crm/stage-automations", { params: { pipelineId: fp }, ...auth() })).data.automations;
+      let stay = null;
+      let leave = null;
+      try {
+        assert((await http.post("/crm-funnel/create", { pipelineId: fp }, auth())).status === 200, "the columns of the funnel were not made");
+        const keys = node(`Promise.all(require("./dist/services/CrmServices/FunnelPack").PACK.map(async p => [p.key, await require("./dist/services/CommercialServices/Pipeline").resolveStage(p.stage, ${fp})]))`);
+        const present = keys.filter(([, id]) => id);
+        assert(present.length === 6, `columns of the pack found: ${JSON.stringify(keys)}`);
+        const fpStages = new Set(present.map(([, id]) => Number(id)));
+        node(`require("./dist/services/CrmServices/FunnelPack").installFunnelPack()`);
+        const grid = (await fpGrid()).filter(a => a.params && a.params.packKey && fpStages.has(Number(a.stageId)));
+        assert(grid.length === 6, `the grid shows ${grid.length} of the pack in the new funnel`);
+        assert(grid.every(a => a.action === "create_task" && a.active && a.when === "enter" && a.delayMinutes >= 2 * 1440), "the pack has something else than tasks after days");
+        // once: running again makes nothing; a deleted one does not come back
+        const count = () => sql(`SELECT COUNT(*) FROM StageAutomations WHERE stageId IN (${[...fpStages].join(",")})`);
+        node(`require("./dist/services/CrmServices/FunnelPack").installFunnelPack()`);
+        assert(count() === "6", "the pack was installed twice");
+        const qualifiedId = Number((keys.find(([k]) => k === "qualified") || [])[1]);
+        const qa = grid.find(a => a.stageId === qualifiedId);
+        assert(qa && qa.params.title === "Enviar a proposta" && qa.delayMinutes === 2 * 1440, `the trigger of Qualificado: ${JSON.stringify(qa)}`);
+        const gone = grid.find(a => a.id !== qa.id);
+        assert((await http.delete(`/crm/stage-automations/${gone.id}`, auth())).status < 300, "delete refused");
+        node(`require("./dist/services/CrmServices/FunnelPack").installFunnelPack()`);
+        assert(count() === "5", "a deleted trigger of the pack came back");
+        // a lead that enters Qualificado: a run waits 2 days; when it is due, the task goes to the owner
+        const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+        const mk = async (name, phone) => { const l = await mkLead(name, phone); sql(`UPDATE Leads SET ownerId=${adminId} WHERE id=${l.id}`); return l; };
+        stay = await mk("Lead Pacote Fica", "5511933359101");
+        leave = await mk("Lead Pacote Sai", "5511933359102");
+        for (const l of [stay, leave]) assert((await http.put(`/leads/${l.id}/stage`, { stageId: qualifiedId }, auth())).status === 200, "move refused");
+        await waitFor(async () => sql(`SELECT COUNT(*) FROM StageAutomationRuns WHERE automationId=${qa.id} AND leadId IN (${stay.id},${leave.id}) AND status='pending'`) === "2", 12000, "the waiting runs of the pack");
+        const due = Number(sql(`SELECT EXTRACT(EPOCH FROM (dueAt - NOW()))::int FROM StageAutomationRuns WHERE automationId=${qa.id} AND leadId=${stay.id}`));
+        assert(due > 2 * 86400 - 600 && due <= 2 * 86400, `the run is due in ${due} s, not in 2 days`);
+        const other = Number((keys.find(([k, id]) => id && k !== "qualified") || [])[1]);
+        assert((await http.put(`/leads/${leave.id}/stage`, { stageId: other }, auth())).status === 200, "move refused");
+        sql(`UPDATE StageAutomationRuns SET dueAt=NOW() - interval '1 minute' WHERE automationId=${qa.id} AND status='pending'`);
+        node(`require("./dist/services/CrmServices/StageAutomations").runDue(100)`);
+        assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${stay.id} AND title='Enviar a proposta' AND userId=${adminId} AND priority='high'`) === "1", "the task of the pack was not made for the owner");
+        assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leave.id} AND title='Enviar a proposta'`) === "0", "a lead that left the column got the task");
+        assert(sql(`SELECT note FROM StageAutomationRuns WHERE automationId=${qa.id} AND leadId=${leave.id}`).includes("saiu da etapa"), "the skip does not say why");
+        // nothing went to the lead (only tasks)
+        assert(sql(`SELECT COUNT(*) FROM Messages m JOIN Tickets t ON t.id=m.ticketId JOIN Leads l ON l.contactId=t.contactId WHERE l.id IN (${stay.id},${leave.id}) AND m.fromMe=true`) === "0", "the pack sent a message");
+      } finally {
+        // clean up even when it fails: the columns of this funnel would change the order of the columns the other tests read
+        for (const a of await fpGrid()) await http.delete(`/crm/stage-automations/${a.id}`, auth());
+        for (const l of [stay, leave]) if (l) await http.delete(`/leads/${l.id}`, auth());
+        sql(`UPDATE Leads SET stageId=NULL WHERE stageId IN (SELECT id FROM LeadStages WHERE pipelineId=${fp})`);
+        await http.delete(`/crm/pipelines/${fp}`, auth());
+      }
+      assert(sql(`SELECT COUNT(*) FROM LeadStages WHERE pipelineId=${fp}`) === "0", "the funnel of the test was not removed");
+    });
     await test("G-08: the error log of the screens, the copilot's process and the academic rules are the administration's; the coordination still reads the process and the rules", async () => {
       const tok = (await http.post("/auth/login", { email: "coord-gatilho-a@x.com", password: "senha123" })).data.token;
       const as = asUser(tok);
@@ -10656,6 +10712,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("departamento Relacionamento: o pós-venda sai pelo número da instituição, as respostas caem na fila própria e o robô fica de fora", async () => {
       const relCfg = { phoneNumberId: "PN2", accessToken: "REL-TOKEN", appSecret: "rel-secret", verifyToken: "rel-verify" };
       const relId = await createConnection("Relacionamento Mantenedor", "whatsapp_cloud", relCfg);
+      // the queue of the department hands a waiting conversation to one of its members (round robin): the LeadSlaAlert worker does it every
+      // minute in business hours. A member made by an earlier test then got Rita's conversation at a random moment and Ana was refused (a
+      // colleague's conversation): what this test proves is the access by polo, so the rotation stays off here and comes back at the end
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const relEvent = (from, messages, name = "Aluno") => ({ object: "whatsapp_business_account", entry: [{ id: "WABA", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: "PN2" }, contacts: [{ wa_id: from, profile: { name } }], messages } }] }] });
       const onRel = (from, message, name) => postMeta(relId, relEvent(from, [message], name), relCfg.appSecret);
       const textOnRel = (from, id, body, name) => onRel(from, { from, id, type: "text", text: { body } }, name);
@@ -10681,6 +10741,7 @@ const postMeta = (id, payload, secret, badSig) => {
 
       // the queue of the department exists (one for the institution) and nothing is chosen yet
       assert(sql(`SELECT COUNT(*) FROM Queues WHERE role='relacionamento' AND poloId IS NULL`) === "1", "the queue of the relationship department");
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const cfg0 = (await http.get("/retention/config", auth())).data;
       assert(cfg0.relationship.whatsappId === 0, `relationship before ${JSON.stringify(cfg0.relationship)}`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 999999 }, auth())).status === 400, "an invented connection was accepted");
@@ -10767,6 +10828,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(mgmt.status !== 500, "statistics");
 
       // back to the old behaviour for the tests that follow
+      sql(`UPDATE Queues SET autoAssign='roundrobin' WHERE role='relacionamento'`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 0, nps: { templateName: "" } }, auth())).data.relationship.whatsappId === 0, "clear the number");
     });
     await test("retenção: resumo, planilhas e o tutor vê só a satisfação dos próprios alunos", async () => {
