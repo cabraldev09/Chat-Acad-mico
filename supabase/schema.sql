@@ -2646,7 +2646,8 @@ CREATE TABLE public."EnrollmentForms" (
     "updatedAt" timestamp with time zone NOT NULL,
     "financeCommsConsentAt" timestamp with time zone,
     "financeCommsTermVersion" character varying(30),
-    "financeCommsTermHash" character varying(64)
+    "financeCommsTermHash" character varying(64),
+    "stalledNoticeAt" timestamp with time zone
 );
 
 
@@ -3542,7 +3543,9 @@ CREATE TABLE public."Leads" (
     "utmContent" character varying(120),
     "utmTerm" character varying(120),
     fbclid character varying(120),
-    gclid character varying(120)
+    gclid character varying(120),
+    "winChance" integer,
+    "winReasons" text
 );
 
 
@@ -4484,7 +4487,9 @@ CREATE TABLE public."Proposals" (
     "recipientPhone" character varying(20),
     "recipientOwnerId" integer,
     "recipientContactId" integer,
-    "recipientCpfHash" character varying(64)
+    "recipientCpfHash" character varying(64),
+    "viewCount" integer DEFAULT 0 NOT NULL,
+    "lastViewedAt" timestamp with time zone
 );
 
 
@@ -12192,6 +12197,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270321000001-polo-pages-content.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

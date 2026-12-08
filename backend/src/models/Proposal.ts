@@ -59,6 +59,14 @@ class Proposal extends Model<Proposal> {
   @Column
   viewedAt: Date;
 
+  // Onda 4: every opening of the public page counts (the hot-lead notice); the first one is viewedAt
+  @Default(0)
+  @Column
+  viewCount: number;
+
+  @Column
+  lastViewedAt: Date;
+
   // the last day the conditions of the proposal hold (old proposals of the former recovery campaign have it)
   @Column(DataType.DATEONLY)
   validUntil: string;

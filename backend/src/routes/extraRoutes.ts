@@ -21,6 +21,7 @@ import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from 
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
 import * as Pipelines from "../controllers/PipelineController";
+import * as WinModel from "../controllers/WinModelController";
 import * as StageAutomations from "../controllers/StageAutomationController";
 import * as TaskTemplates from "../controllers/TaskTemplateController";
 import * as LeadField from "../controllers/LeadFieldController";
@@ -485,6 +486,10 @@ r.get("/me/preferences", isAuth, Preferences.show);
 r.put("/me/preferences", isAuth, Preferences.update);
 r.post("/crm/backfill", isAuth, isManager, Lead.backfill);
 r.get("/crm/settings", isAuth, isManager, Lead.getSettings);
+// Onda 4: the chance of enrollment (daily model) and the hot-lead notices
+r.get("/crm/win-model", isAuth, isManager, WinModel.status);
+r.put("/crm/win-model", isAuth, isManager, WinModel.save);
+r.post("/crm/win-model/run", isAuth, isAdmin, WinModel.run);
 r.put("/crm/settings", isAuth, isManager, Lead.putSettings);
 r.post("/crm/cadences/run", isAuth, isManager, Lead.runCadencesNow);
 r.get("/retention/config", isAuth, loadCrmPolos, Retention.getConfig);

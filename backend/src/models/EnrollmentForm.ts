@@ -47,6 +47,10 @@ class EnrollmentForm extends Model<EnrollmentForm> {
   @Column(DataType.DATE)
   lastSavedAt: Date;
 
+  // the owner was told once that the form was started and not sent (the hot-lead notice)
+  @Column(DataType.DATE)
+  stalledNoticeAt: Date;
+
   @Column(DataType.DATE)
   sentAt: Date;
 

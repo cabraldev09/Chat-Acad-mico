@@ -64,6 +64,11 @@ const PoloCard = ({ p, mine, onOpen }) => {
             <span style={{ width: 7, height: 7, borderRadius: "50%", background: pace.color, flex: "none" }} aria-hidden="true" />
             {hasTarget ? (p.missing > 0 ? <>{pace.label}, faltam {p.missing}{p.perDay ? ` (${String(p.perDay).replace(".", ",")} por dia útil)` : ""}</> : "Meta cumprida") : "Sem meta definida"}
           </span>
+          {hasTarget && p.forecastWeighted !== null && p.forecastWeighted !== undefined && (
+            <span className="pk-hint" title="O que já foi feito mais o que os leads abertos do polo devem trazer, pela chance de matrícula de cada um">
+              Previsão com os leads abertos: {p.forecastWeighted}
+            </span>
+          )}
         </span>
       </span>
     </button>
@@ -121,6 +126,12 @@ const PoloProgress = ({ title = "Metas dos polos", onlyMine = false }) => {
               <div style={{ flex: 1, minWidth: 200 }}>
                 <div className="pp-hero-num">{t.done}<small> / {t.target}</small></div>
                 <div className="pp-hero-sub">Matrículas de todos os polos no semestre{t.missing > 0 ? ` · faltam ${t.missing}` : ""}</div>
+                {t.forecastWeighted !== null && t.forecastWeighted !== undefined && (
+                  <div className="pp-hero-sub">
+                    Previsão com os leads abertos: {t.forecastWeighted} de {t.target}
+                    {t.forecastWeighted < t.target && t.focus > 0 ? <>. Foque nos <a href="/crm?chance=alta" style={{ color: "inherit", fontWeight: 700 }} onClick={(e) => { e.preventDefault(); history.push("/crm?chance=alta"); }}>{t.focus} leads de chance alta</a></> : null}
+                  </div>
+                )}
               </div>
               <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
                 <span className="pp-pct" style={{ background: totalPace.color }}>{totalPace.label}</span>

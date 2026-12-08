@@ -1,3 +1,4 @@
+import { getAppTz } from "../helpers/AppTime";
 import { searchSql } from "../helpers/Search";
 import { isValidCpf, maskCpf, cpfLookup, cpfWhere } from "../helpers/Cpf";
 import { standaloneToCrm } from "../services/ProposalServices/StandaloneToCrm";
@@ -787,9 +788,40 @@ const toCrmSafely = async (p: Proposal, actor: number, opts: { sent?: boolean; c
 };
 
 // ------------------------------------------------------------ public viewing
+const LINK_PREVIEW_BOT = /whatsapp|facebookexternalhit|facebot|telegrambot|twitterbot|slackbot|discordbot|linkedinbot|skypeuripreview|bot\b|crawler|spider|preview/i;
+
+// Onda 4 (lead quente): every opening counts. A second opening within an hour (a reload in the same minute does not count) tells the
+// owner at once: the candidate is looking at the values right now. Once per proposal per day; it can be turned off (crm_hot_alerts).
+const countOpening = async (p: Proposal): Promise<void> => {
+  const now = new Date();
+  const last = p.lastViewedAt ? new Date(p.lastViewedAt).getTime() : 0;
+  if (last && now.getTime() - last < 60 * 1000) return;
+  const again = !!last && now.getTime() - last <= 60 * 60 * 1000;
+  await p.update({ viewCount: (p.viewCount || 0) + 1, lastViewedAt: now });
+  if (!again || !p.leadId) return;
+  const { hotAlertsEnabled } = await import("./WinModelController");
+  if (!(await hotAlertsEnabled())) return;
+  const lead = await Lead.findByPk(p.leadId, { attributes: ["id", "name", "ownerId", "wonAt", "lostAt"] });
+  if (!lead || lead.wonAt || lead.lostAt) return;
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: getAppTz() }).format(now);
+  const { notify } = await import("../services/NotificationServices/Notify");
+  void notify([lead.ownerId, p.createdBy], {
+    kind: "lead_hot",
+    level: "warning",
+    title: `${lead.name} está olhando a proposta agora`,
+    body: `Abriu a proposta ${p.viewCount} vezes${p.courseName ? ` (${p.courseName})` : ""}. Bom momento para chamar.`,
+    link: `/crm?lead=${lead.id}`,
+    dedupeKey: `lead-hot:proposal:${p.id}:${day}`
+  });
+  await addActivity(lead.id, null, "system", `Abriu a proposta #${p.id} de novo (${p.viewCount} vezes no total)`);
+};
+
 export const publicView = async (req: Request, res: Response): Promise<Response> => {
   const p = await Proposal.findOne({ where: { token: req.params.token } });
   if (!p || p.status === "draft") return res.status(404).send("Proposta indisponível");
+  // the preview of a link (WhatsApp, Instagram, Telegram...) is a robot reading the page, not the candidate opening it
+  if (LINK_PREVIEW_BOT.test(String(req.headers["user-agent"] || ""))) return res.type("html").send((await rebuild(p)).html);
+  await countOpening(p);
   if (!p.viewedAt && !p.leadId) {
     // an "avulsa": who made it is told, nothing else
     await p.update({ viewedAt: new Date() });

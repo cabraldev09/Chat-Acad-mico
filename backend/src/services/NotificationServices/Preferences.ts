@@ -27,6 +27,7 @@ export const NOTICE_KINDS: Record<string, string> = {
   flow_lead: "Leads vindos das automações",
   flow_notice: "Avisos das automações",
   instagram_moderation: "Comentários do Instagram",
+  lead_hot: "Lead quente (proposta aberta de novo, ficha parada)",
   lead_merge: "Pedidos para juntar leads",
   meta_webhook: "Webhook da Meta",
   note_mention: "Menções em notas",

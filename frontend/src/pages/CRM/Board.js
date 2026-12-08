@@ -29,7 +29,7 @@ import { NEXT_LABEL, TEMP_COLOR, TEMP_LABEL } from "../../utils/commercial";
 import { putStage } from "./moveStage";
 import CourseSelect from "../../components/CourseSelect";
 import {
-  cardOf, staleDaysOf, LeadPhoto, LastMessage, NextStepChip, NextTaskLine, nextTaskText, QuickTaskDialog, SaveQueueDialog, ManageQueuesDialog, PRESET_QUEUES, QUEUE_KEYS, queueFilters, sameFilters, startRun,
+  cardOf, staleDaysOf, LeadPhoto, LastMessage, NextStepChip, NextTaskLine, nextTaskText, QuickTaskDialog, SaveQueueDialog, ManageQueuesDialog, PRESET_QUEUES, QUEUE_KEYS, queueFilters, sameFilters, startRun, winColor, winText,
 } from "./CardKit";
 
 // 2026-11-01 → 01/11/2026
@@ -169,6 +169,11 @@ const LeadCard = React.memo(({ lead, stage, card, onOpen, onDragStart, onDragEnd
           <span className={classes.chip} style={{ background: `${TEMP_COLOR[lead.commercial.temperature]}22`, color: TEMP_COLOR[lead.commercial.temperature] }}
             title={`Agente de IA: lead ${(TEMP_LABEL[lead.commercial.temperature] || "").toLowerCase()}, pontuação ${lead.commercial.commercialScore}${lead.commercial.nextAction ? `. Próxima ação: ${NEXT_LABEL[lead.commercial.nextAction] || lead.commercial.nextAction}` : ""}`}>
             <Flame size={12} />{TEMP_LABEL[lead.commercial.temperature]} · {lead.commercial.commercialScore}
+          </span>
+        )}
+        {show("chance") && lead.winChance !== null && lead.winChance !== undefined && !lead.wonAt && (
+          <span className={classes.chip} style={{ background: "transparent", border: "1px solid currentColor", color: winColor(lead.winChance) }} title={`Chance de matrícula: ${lead.winChance}%${winText(lead) ? `. ${winText(lead)}` : ""}`}>
+            {lead.winChance}% de chance
           </span>
         )}
         {show("proposal") && proposal && <span className={classes.chip} title={lead.proposalViewedAt ? `O lead abriu a proposta em ${format(parseISO(lead.proposalViewedAt), "dd/MM HH:mm")}` : "Proposta enviada, ainda não aberta"}><Eye size={12} />{proposal}</span>}
@@ -478,7 +483,7 @@ const Board = () => {
     setBoard((prev) => prev.map((s) => (s.id === stage.id ? { ...s, leads: [...s.leads, ...data.leads] } : s)));
   };
 
-  const activeFilters = ["ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from", "nextStep", "stale", "proposal", "temperature", "formPending"].filter((k) => filters[k]).length;
+  const activeFilters = ["ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from", "nextStep", "stale", "proposal", "temperature", "formPending", "chance"].filter((k) => filters[k]).length;
   const queues = [...PRESET_QUEUES, ...team.map((q) => ({ ...q, team: true })), ...[...mine].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))];
   const activeQueue = queues.find((q) => sameFilters(filters, q.filters));
   const hasFilter = Object.keys(queueFilters(filters)).length > 0;
@@ -588,7 +593,7 @@ const Board = () => {
           <Drawer anchor="bottom" open={sheet} onClose={() => setSheet(false)} PaperProps={{ className: classes.sheet, role: "dialog", "aria-label": "Filtros do funil" }}>
             <div className={classes.sheetHead}>
               <h2>Filtros</h2>
-              {activeFilters > 0 && <Button size="small" onClick={() => setFilters((f) => ({ ...f, ownerId: "", courseId: "", source: "", affiliate: "", tagId: "", ready: "", followUp: "", from: "", to: "", nextStep: "", stale: "", proposal: "", temperature: "", formPending: "" }))}>Limpar</Button>}
+              {activeFilters > 0 && <Button size="small" onClick={() => setFilters((f) => ({ ...f, ownerId: "", courseId: "", source: "", affiliate: "", tagId: "", ready: "", followUp: "", from: "", to: "", nextStep: "", stale: "", proposal: "", temperature: "", formPending: "", chance: "" }))}>Limpar</Button>}
             </div>
             <TextField select size="small" variant="outlined" label="Responsável" value={filters.ownerId} onChange={(e) => setFilters({ ...filters, ownerId: e.target.value })} style={phone ? { width: "100%" } : { minWidth: 160 }}>
           <MenuItem value="">Todos</MenuItem>

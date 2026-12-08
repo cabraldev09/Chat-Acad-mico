@@ -17,7 +17,9 @@ const TODAY = [
   "startFlowSchedules", "startKbEmbeddings", "startStageAutomations", "startBilletQrQueue", "startBilletCollectAlerts", "startDailyRoutine",
   // the weekly report of the results to the management (CRM-E)
   "startWeeklyReport",
-  "startPostPublisher"
+  "startPostPublisher",
+  // the chance of enrollment, once a day (onda 4)
+  "startWinModel"
 ];
 
 const recorder = () => {

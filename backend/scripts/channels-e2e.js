@@ -8480,6 +8480,91 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(k && k.answered === 1 && k.avg === 9, `summary of the close ${JSON.stringify(sum.byKind)}`);
       await http.put(`/whatsapp/${cid}`, { name: w.name, greetingMessage: w.greetingMessage, queueIds, npsOnClose: false }, auth());
     });
+    await test("onda 4: chance of enrollment (daily model, with the why), the high-chance queue, the forecast of the polos and the hot-lead notices", async () => {
+      const won = sql(`SELECT id FROM LeadStages WHERE type='won' ORDER BY id LIMIT 1`);
+      const lost = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY id LIMIT 1`);
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 1`);
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      // 260 closed leads: the ones answered fast, with the grade and a decision date mostly enrolled; the slow ones mostly lost (with noise)
+      sql(`INSERT INTO Leads (name, source, stageId, isHistorical, firstContactAt, decisionTimeline, wonAt, lostAt, createdAt, updatedAt)
+           SELECT 'WM ' || g, 'Site', CASE WHEN (g % 2 = 0 AND g % 10 <> 0) OR (g % 2 = 1 AND g % 9 = 0) THEN ${won} ELSE ${lost} END, false,
+                  CASE WHEN g % 2 = 0 THEN NOW() - INTERVAL '20 days' + INTERVAL '5 minutes' ELSE NOW() - INTERVAL '20 days' + INTERVAL '600 minutes' END,
+                  CASE WHEN g % 2 = 0 THEN 'Decide esta semana' ELSE NULL END,
+                  CASE WHEN (g % 2 = 0 AND g % 10 <> 0) OR (g % 2 = 1 AND g % 9 = 0) THEN NOW() - INTERVAL '2 days' ELSE NULL END,
+                  CASE WHEN (g % 2 = 0 AND g % 10 <> 0) OR (g % 2 = 1 AND g % 9 = 0) THEN NULL ELSE NOW() - INTERVAL '2 days' END,
+                  NOW() - INTERVAL '20 days', NOW()
+             FROM generate_series(1, 260) g`);
+      sql(`INSERT INTO LeadActivities (leadId, type, body, createdAt, updatedAt) SELECT id, 'grade_sent', 'Grade enviada', createdAt + INTERVAL '10 minutes', NOW() FROM Leads WHERE name LIKE 'WM %' AND decisionTimeline IS NOT NULL`);
+      // two open leads: one with the signs of a buyer, one cold
+      // the same age as the history (20 days), so only the signs differ: the warm one like the enrolled, the cold one like the lost
+      const warm = sql(`INSERT INTO Leads (name, source, stageId, isHistorical, ownerId, firstContactAt, decisionTimeline, lastContactAt, createdAt, updatedAt) VALUES ('WM Aberto Quente', 'Site', ${open}, false, ${adminId}, NOW() - INTERVAL '20 days' + INTERVAL '3 minutes', 'Decide esta semana', NOW(), NOW() - INTERVAL '20 days', NOW()) RETURNING id`).split("\n")[0];
+      const cold = sql(`INSERT INTO Leads (name, source, stageId, isHistorical, ownerId, firstContactAt, lastContactAt, createdAt, updatedAt) VALUES ('WM Aberto Frio', 'Site', ${open}, false, ${adminId}, NOW() - INTERVAL '20 days' + INTERVAL '600 minutes', NOW(), NOW() - INTERVAL '20 days', NOW()) RETURNING id`).split("\n")[0];
+      sql(`INSERT INTO LeadActivities (leadId, type, body, createdAt, updatedAt) VALUES (${warm}, 'grade_sent', 'Grade enviada', NOW() - INTERVAL '1 day', NOW())`);
+
+      // only the management reads it; only the administration runs it now
+      assert((await http.get("/crm/win-model", asUser(bolixConsultantToken))).status === 403, "a consultant read the model");
+      assert((await http.post("/crm/win-model/run", {}, asUser(bolixConsultantToken))).status === 403, "a consultant ran the model");
+      const ran = await http.post("/crm/win-model/run", {}, auth());
+      assert(ran.status === 200 && ran.data.insufficient === false && ran.data.closed >= 200 && ran.data.scored >= 2, `run ${JSON.stringify(ran.data)}`);
+      const chanceOf = id => Number(sql(`SELECT winChance FROM Leads WHERE id=${id}`));
+      assert(chanceOf(warm) > chanceOf(cold) && chanceOf(warm) >= 60 && chanceOf(cold) < 60, `chances warm ${chanceOf(warm)} cold ${chanceOf(cold)}`);
+      const why = JSON.parse(sql(`SELECT winReasons FROM Leads WHERE id=${warm}`));
+      assert(why.up.length > 0 && why.up.every(t => typeof t === "string" && t.length > 3), `reasons ${JSON.stringify(why)}`);
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE name LIKE 'WM %' AND name NOT LIKE 'WM Aberto%' AND winChance IS NOT NULL`) === "0", "a closed lead got a chance");
+      // the lead carries it to the screens, and the queue "Chance alta" finds it
+      const shown = (await http.get(`/leads/${warm}`, auth())).data;
+      assert(shown.winChance === chanceOf(warm) && /up/.test(shown.winReasons), `lead ${JSON.stringify({ c: shown.winChance, r: shown.winReasons })}`);
+      const high = (await http.get("/leads", { params: { chance: "alta", search: "WM Aberto", limit: 100 }, ...auth() })).data;
+      const ids = (high.leads || high.rows || high).map(l => l.id);
+      assert(ids.includes(Number(warm)) && !ids.includes(Number(cold)), `high chance queue ${JSON.stringify(ids).slice(0, 200)}`);
+      // the card of a funnel may show it
+      assert((await http.get("/crm/board", { params: { chance: "alta" }, ...auth() })).status === 200, "board with the chance filter");
+
+      // the forecast of the polos counts the open leads by their chance
+      const poloF = (await http.post("/polos", { name: "Polo Previsão", code: "PRV1", state: "RO" }, auth())).data;
+      sql(`UPDATE Leads SET poloId=${poloF.id} WHERE id IN (${warm}, ${cold})`);
+      const board = (await http.get("/goals/polos", auth())).data;
+      if (board.goal) {
+        const row = (board.rows || []).find(r => r.poloId === poloF.id);
+        if (row && row.target !== null) assert(row.forecastWeighted !== null && row.focus >= 1, `forecast ${JSON.stringify(row)}`);
+      }
+
+      // hot lead: the second opening of the proposal within an hour tells the owner once; a link preview robot does not count
+      const tok = `wmhot${Date.now()}`;
+      // a copy of a real proposal of this run (its calculation is complete, so the public page renders), for the warm lead
+      sql(`INSERT INTO Proposals (leadId, token, status, courseName, grossFee, firstMonthly, bolsaPct, params, courseId, templateId, institutionId, createdBy, sentAt, createdAt, updatedAt)
+           SELECT ${warm}, '${tok}', 'sent', courseName, grossFee, firstMonthly, bolsaPct, params, courseId, templateId, institutionId, ${adminId}, NOW(), NOW(), NOW()
+             FROM Proposals WHERE status = 'sent' AND leadId IS NOT NULL AND params <> '{}' ORDER BY id LIMIT 1`);
+      assert(sql(`SELECT COUNT(*) FROM Proposals WHERE token='${tok}'`) === "1", "no proposal to copy");
+      const hot = () => Number(sql(`SELECT COUNT(*) FROM Notifications WHERE kind='lead_hot' AND userId=${adminId} AND title LIKE 'WM Aberto Quente%'`));
+      assert((await fetch(`${API}/p/${tok}`, { headers: { "user-agent": "WhatsApp/2.23.20 A" } })).status === 200, "the preview robot was refused");
+      assert(sql(`SELECT viewCount FROM Proposals WHERE token='${tok}'`) === "0", "the link preview counted as an opening");
+      await fetch(`${API}/p/${tok}`);
+      assert(sql(`SELECT viewCount FROM Proposals WHERE token='${tok}'`) === "1", "the first opening was not counted");
+      await fetch(`${API}/p/${tok}`);
+      assert(sql(`SELECT viewCount FROM Proposals WHERE token='${tok}'`) === "1", "a reload in the same minute counted");
+      assert(hot() === 0, "the first opening already said hot");
+      sql(`UPDATE Proposals SET lastViewedAt = NOW() - INTERVAL '10 minutes' WHERE token='${tok}'`);
+      await fetch(`${API}/p/${tok}`);
+      await waitFor(() => hot() === 1, 6000, "the hot-lead notice");
+      sql(`UPDATE Proposals SET lastViewedAt = NOW() - INTERVAL '10 minutes' WHERE token='${tok}'`);
+      await fetch(`${API}/p/${tok}`);
+      await new Promise(r => setTimeout(r, 800));
+      assert(hot() === 1 && sql(`SELECT viewCount FROM Proposals WHERE token='${tok}'`) === "3", "the notice repeated on the same day");
+
+      // the form started and stopped for 30 minutes: one notice
+      sql(`INSERT INTO EnrollmentForms (leadId, token, data, progress, lastSavedAt, createdAt, updatedAt) VALUES (${warm}, 'wmform${Date.now()}', '{}', 45, NOW() - INTERVAL '40 minutes', NOW(), NOW())`);
+      const tick = () => execFileSync("node", ["-e", `require("./dist/database"); require("./dist/workers/CommercialFollowUp").tickStalledForms().then(n => { console.log(n); process.exit(0); }).catch(e => { console.error(e); process.exit(1); });`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" } }).toString().trim().split("\n").pop();
+      assert(tick() === "1" && hot() === 2, "the stopped form was not told");
+      assert(tick() === "0" && hot() === 2, "the stopped form was told twice");
+
+      // turned off: the numbers go away
+      assert((await http.put("/crm/win-model", { enabled: false }, auth())).data.enabled === false, "turn off");
+      assert(sql(`SELECT COUNT(*) FROM Leads WHERE winChance IS NOT NULL`) === "0", "the chance stayed after turning it off");
+      await http.put("/crm/win-model", { enabled: true }, auth());
+      sql(`UPDATE Leads SET poloId=NULL WHERE id IN (${warm}, ${cold})`);
+      sql(`UPDATE Leads SET stageId=${lost}, lostAt=NOW() WHERE id IN (${warm}, ${cold})`);
+    });
     await test("page of a course: public, without prices, and the form opens a lead tied to the course with the origin of the visit", async () => {
       const made = await http.post("/courses", { name: "Pedagogia Página Teste", modality: "EAD", category: "Graduação - Cruzeiro", semesters: 8, monthlyFee: 1073, active: true }, auth());
       assert(made.status === 200 || made.status === 201, `create course ${made.status} ${JSON.stringify(made.data).slice(0, 120)}`);
@@ -11114,7 +11199,10 @@ const postMeta = (id, payload, secret, badSig) => {
         await Message.create({id:"resp-b1",ticketId:tb.id,contactId:b.id,fromMe:false,body:"Bom dia, qual o valor?",mediaType:"chat",createdAt:new Date(now-20*min)});
         await Message.create({id:"resp-b2",ticketId:tb.id,contactId:b.id,fromMe:true,body:"\u200eJá vamos te atender",mediaType:"chat",authorUserId:0,createdAt:new Date(now-19*min)});
         console.log("ok");`);
-      const d = (await http.get("/analytics/me/overview", { params: { range: "today" }, ...asUser(tok) })).data;
+      // the messages are from 20 to 40 minutes ago: just after midnight they are on the day before, so the period is the day before to
+      // the day after (in UTC: it holds in any time zone of the company), never "today"
+      const dayUtc = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+      const d = (await http.get("/analytics/me/overview", { params: { range: "custom", from: dayUtc(-1), to: dayUtc(1) }, ...asUser(tok) })).data;
       const m = d.metrics;
       assert(m.turns === 2 && m.turnsAnswered === 1 && m.answeredRate === 50 && m.replySamples === 1 && m.replyMinutes !== null && m.replyMinutes >= 0, `answers ${JSON.stringify({ turns: m.turns, a: m.turnsAnswered, r: m.answeredRate, n: m.replySamples, min: m.replyMinutes })}`);
       assert(d.leads && d.leads.health && typeof d.leads.health.total === "number" && d.leads.health.emDia + d.leads.health.esfriando + d.leads.health.parados === d.leads.health.total, `health ${JSON.stringify(d.leads && d.leads.health)}`);

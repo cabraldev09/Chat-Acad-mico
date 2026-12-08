@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { normTerm, termOfTitle, goalTerm, countsInGoal } from "../helpers/EntryTerm";
 import { countWorkDays as countDays, holidaysBetween, parseExtraDays } from "../helpers/WorkCalendar";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 
 import AppError from "../errors/AppError";
 import Goal from "../models/Goal";
@@ -365,6 +365,16 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
     }) as unknown as Promise<any[]>,
     LeadEnrollment.findAll({ where: { poloId: { [Op.ne]: null } as any, enrolledAt: { [Op.gte]: start, [Op.lte]: end } as any }, attributes: ["poloId", "enrolledAt"], raw: true }) as unknown as Promise<any[]>
   ]);
+  // Onda 4: the open leads of each polo weighted by their chance of enrollment (CrmServices/WinModel): the enrollments they are expected
+  // to bring and how many of them have a high chance (60% or more). Empty while there is no valid model.
+  const chanceRows = (await Lead.sequelize!.query(
+    `SELECT l."poloId" AS "poloId", SUM(l."winChance") / 100.0 AS expected, COUNT(*) FILTER (WHERE l."winChance" >= 60) AS hot
+       FROM "Leads" l JOIN "LeadStages" s ON s.id = l."stageId"
+      WHERE l."winChance" IS NOT NULL AND l."poloId" IS NOT NULL AND s.type = 'open' AND l."wonAt" IS NULL AND l."isHistorical" = false
+      GROUP BY l."poloId"`,
+    { type: QueryTypes.SELECT }
+  )) as Array<{ poloId: number; expected: string; hot: string }>;
+  const chanceBy = new Map(chanceRows.map(r => [Number(r.poloId), { expected: Number(r.expected) || 0, hot: Number(r.hot) || 0 }]));
   const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: tz });
   const span = { term, start: String(goal.startsOn).slice(0, 10), end: String(goal.endsOn).slice(0, 10) };
   const wonRows = wonLeads
@@ -427,6 +437,10 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
       });
       // where the polo ends up if it keeps the pace so far (only with a target and enough of the period behind us)
       const forecast = target !== null && elapsed >= 0.1 ? Math.round(done / elapsed) : null;
+      // what was done plus what the open leads are expected to bring (only while the period is running)
+      const chance = chanceBy.get(p.id);
+      const forecastWeighted = chance && goal.endsOn >= today ? Math.round(done + chance.expected) : null;
+      const focus = chance ? chance.hot : 0;
       return {
         poloId: p.id,
         code: p.code,
@@ -442,6 +456,8 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
         perDay: perDayOf(missing, daysLeft),
         expectedPct: target !== null ? Math.round(elapsed * 10000) / 100 : null,
         forecast,
+        forecastWeighted,
+        focus,
         canceled,
         inCourse: Math.max(0, done - canceled),
         canceledPct: done ? Math.round((canceled / done) * 10000) / 100 : 0,
@@ -476,7 +492,10 @@ export const buildPoloBoard = async (goalIdWanted = 0, monthWanted = ""): Promis
     perDay: perDayOf(missing, daysLeft),
     canceled,
     inCourse: Math.max(0, done - canceled),
-    canceledPct: done ? Math.round((canceled / done) * 10000) / 100 : 0
+    canceledPct: done ? Math.round((canceled / done) * 10000) / 100 : 0,
+    // Onda 4: the forecast with the open leads (only when every polo with a target has one) and how many leads to focus on
+    forecastWeighted: scoped.length && scoped.every(r => r.forecastWeighted !== null) ? sum(r => r.forecastWeighted || 0) : null,
+    focus: sum(r => r.focus || 0)
   };
   const monthTotals = months.map((m, i) => {
     const t = sum(r => r.months[i].target || 0);
