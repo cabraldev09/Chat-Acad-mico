@@ -26,6 +26,7 @@ import courseLandingRoutes from "./routes/courseLandingRoutes";
 import aproveitamentoRoutes from "./routes/aproveitamentoRoutes";
 import poloPagePublicRoutes from "./routes/poloPagePublicRoutes";
 import plansPublicRoutes from "./routes/plansPublicRoutes";
+import flowHookPublicRoutes from "./routes/flowHookPublicRoutes";
 import affiliatePortalRoutes from "./routes/affiliatePortalRoutes";
 import proposalPublicRoutes from "./routes/proposalPublicRoutes";
 import efiWebhookRoutes from "./routes/efiWebhookRoutes";
@@ -123,6 +124,8 @@ app.use("/public/planos", cors({ origin: true }), publicLimiter, plansPublicRout
 app.use("/public/polo-pages", cors({ origin: true }), publicLimiter, poloPagePublicRoutes);
 // the link previews of /p, /l and /curso (the Vercel sends only the readers of link previews here; /p of the API is the proposal)
 app.use("/public/og", publicLimiter, publicOgRoutes);
+// "Webhook recebido": another system starts an automation (the secret of the address is the key; JSON of up to 64 KB)
+app.use("/public/flow-hooks", cors({ origin: true }), publicLimiter, express.json({ limit: "64kb" }), flowHookPublicRoutes);
 app.use("/affiliate-portal", cors({ origin: true }), publicLimiter, affiliatePortalRoutes);
 app.use("/p", publicLimiter, proposalPublicRoutes);
 // the enrollment form of the lead's personal link (the page is in the site; only its origins call it)

@@ -15,6 +15,7 @@ import { i18n } from "../../translate/i18n";
 import ContactModal from "../ContactModal";
 import LeadCard from "../LeadCard";
 import ContactDrawerSkeleton from "../ContactDrawerSkeleton";
+import RunFlowButton from "../RunFlowDialog";
 import MarkdownWrapper from "../MarkdownWrapper";
 import SharedMedia from "../SharedMedia";
 import BilletDeskPanel from "../BilletDeskPanel";
@@ -293,6 +294,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 					<div style={{ marginBottom: 8 }}>
 						<LeadCard contactId={contact.id} attendantId={attendantId} />
 					</div>
+					{!contact.isGroup && ticketId ? <div style={{ marginBottom: 8 }}><RunFlowButton ticketId={ticketId} /></div> : null}
 					{!contact.isGroup && ticketId ? <BilletDeskPanel ticketId={ticketId} className={classes.card} labelClassName={classes.label} /> : null}
 					<SharedMedia />
 					<ContactModal open={modalOpen} onClose={() => setModalOpen(false)} contactId={contact.id} />
