@@ -504,10 +504,10 @@ export const runTool = async (name: string, input: any, ctx: Ctx): Promise<any> 
   return { erro: "Ferramenta desconhecida." };
 };
 
-const customFieldsPatch = async (lead: Lead, c: Record<string, string>): Promise<Record<string, any> | null> => {
+const customFieldsPatch = async (lead: Lead, c: Record<string, string>): Promise<{ values: Record<string, any>; changed: string[] } | null> => {
   const { activeDefs, fillEmptyFields } = await import("../CrmServices/CustomFields");
   const out = fillEmptyFields((lead as any).customFields, c, await activeDefs());
-  return out.changed.length ? out.values : null;
+  return out.changed.length ? out : null;
 };
 
 // Copies what was collected to the lead, only into fields that are still empty.
@@ -571,13 +571,13 @@ export const applyToLead = async (ticket: Ticket, c: Record<string, string>, opt
   // the custom fields of the lead (CRM > Campos) whose code is a key the agent collected (instituicao, cargo...): only the empty ones,
   // only a value that fits the field
   const custom = await customFieldsPatch(lead, c).catch(() => null);
-  if (custom) patch.customFields = custom;
+  if (custom) patch.customFields = custom.values;
   // the polo comes from the city the person told (the cities each polo serves; accents, punctuation and small typos do not matter)
   // (a polo that came from the wallet of the consultant, while no city was known, gives way to the city)
   let newPolo: Polo | null = null;
   if (Object.keys(patch).length) {
     await lead.update(patch);
-    await addActivity(lead.id, null, "system", `Dados informados no atendimento com IA: ${Object.keys(patch).join(", ")}`);
+    await addActivity(lead.id, null, "system", `Dados informados no atendimento com IA: ${Object.keys(patch).flatMap(k => (k === "customFields" && custom ? custom.changed : [k])).join(", ")}`);
     // the course (or the level) is known now: the lead goes to the funnel of that level
     if (patch.courseId || patch.courseLevel) {
       const { followCourseFunnel } = await import("../CrmServices/FunnelFollow");
