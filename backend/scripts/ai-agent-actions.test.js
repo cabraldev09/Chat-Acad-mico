@@ -343,3 +343,182 @@ test('"só acompanha": one note per new message, none when another agent answers
   assert.equal(await answering.service.observeTicket(answering.ticket.id), false);
   assert.equal(answering.notes.length, 0);
 });
+
+// ------------------------------------------------------------------ internal tools that change the CRM (all off by default)
+
+function crmHarness(state = {}) {
+  const log = { leads: [], updates: [], stages: [], tasks: [], activities: [], tagsRemoved: [], tagsAdded: [], fired: [] };
+  const STAGES = {
+    1: { id: 1, name: 'Novo', type: 'open', position: 1, pipelineId: 1 },
+    2: { id: 2, name: 'Qualificado', type: 'open', position: 2, pipelineId: 1 },
+    3: { id: 3, name: 'Proposta', type: 'open', position: 3, pipelineId: 1 },
+    4: { id: 4, name: 'Matriculado', type: 'won', position: 9, pipelineId: 1 },
+    5: { id: 5, name: 'Pós: Novo', type: 'open', position: 1, pipelineId: 2 }
+  };
+  const lead = state.lead === undefined ? { id: 7, contactId: 20, ownerId: 5, stageId: 2, name: 'Ana', email: 'velho@x.com', city: 'Porto Velho', poloId: 3, poloSource: 'manual' } : state.lead;
+  if (lead) lead.update = async patch => { Object.assign(lead, patch); log.updates.push(patch); };
+  const contact = state.contact || { id: 20, name: 'Ana Perfil', number: '5569999990000', isGroup: false, isStaff: false, isPersonal: false, kind: 'person' };
+  const crm = isolated('services/AiServices/CrmTools.js', {
+    '../../models/Contact': { findByPk: async () => contact },
+    '../../models/Lead': { findOne: async () => lead },
+    '../../models/LeadStage': { findByPk: async id => STAGES[id] || null },
+    '../../models/LeadTask': {
+      findOne: async ({ where }) => log.tasks.find(t => t.automationKey === where.automationKey && !t.doneAt) || null,
+      create: async data => { const t = { id: log.tasks.length + 1, ...data }; log.tasks.push(t); return t; }
+    },
+    '../../models/LeadTag': { destroy: async ({ where }) => { log.tagsRemoved.push(where); return 1; }, findOrCreate: async ({ where }) => { log.tagsAdded.push(where); return [where, true]; } },
+    '../../models/Tag': { findByPk: async id => ({ id }) },
+    '../../models/Course': { findOne: async () => ({ id: 77, name: 'Direito' }) },
+    '../../helpers/sqlDialect': { isPg: () => true },
+    '../../helpers/Institution': { institutionFor: async () => ({ id: 2 }), courseInstitutionWhere: async () => ({}) },
+    '../../helpers/Fire': { fire: (...args) => log.fired.push(args) },
+    '../CrmServices/LeadCore': {
+      addActivity: async (leadId, _u, type, body) => { log.activities.push({ leadId, type, body }); },
+      changeStage: async (leadId, stageId) => { log.stages.push({ leadId, stageId }); },
+      upsertLead: async input => { const l = { id: 90, ...input }; log.leads.push(input); return { lead: l, created: true }; },
+      stampArrival: async () => {},
+      numberOwnerOf: async () => state.numberOwner || null
+    },
+    '../CrmServices/crmOptions': { channelSource: ch => `canal:${ch}` },
+    '../CrmServices/WonOrEnrolled': { isWonOrEnrolled: async () => !!state.enrolled },
+    '../CrmServices/Pipelines': { pipelineOfStage: async s => s.pipelineId },
+    '../AffiliateServices/AffiliateLane': { findAffiliateByPhone: async () => state.affiliate || null },
+    '../PoloServices/LeadPolo': { settleLeadPolo: async () => ({}) }
+  });
+  const tools = isolated('services/AiServices/Tools.js', {
+    '../../models/Course': { findAll: async () => [] },
+    '../../helpers/sqlDialect': { isPg: () => true },
+    '../CrmServices/LeadCore': { addActivity: async () => {} },
+    './Kb': { norm: text => text.toLowerCase() },
+    './CrmTools': crm,
+    '../../models/Lead': { findOne: async () => lead },
+    '../../models/LeadTag': { findOrCreate: async ({ where }) => { log.tagsAdded.push(where); return [where, true]; } },
+    '../../models/Tag': { findByPk: async id => ({ id }) },
+    '../../helpers/Fire': { fire: (...args) => log.fired.push(args) },
+    '../../models/Polo': {}, '../../models/Ticket': {}, '../../models/AiAgent': {}
+  });
+  const ctx = (persona, extra = {}) => ({ agent: { id: 1, name: 'Matrículas', persona }, ticket: { id: 10, contactId: 20, whatsapp: { channel: 'whatsapp' } }, dryRun: false, collected: {}, ...extra });
+  return { crm, tools, log, lead, ctx, STAGES };
+}
+
+test('internal tools: nothing that writes in the CRM is offered until the administrator turns it on', () => {
+  const { tools } = crmHarness();
+  const names = persona => tools.toolDefs({ persona, slots: null, functions: [] }).map(t => t.name);
+  const writes = ['criar_lead', 'atualizar_lead', 'mover_etapa', 'criar_tarefa', 'adicionar_nota', 'tirar_etiqueta'];
+  assert.deepEqual(names({}).filter(n => writes.includes(n)), []);
+  const all = { tools: Object.fromEntries(writes.map(n => [n, true])), leadFields: ['email'], toolStages: [{ id: 3, name: 'Proposta' }], toolTags: [{ id: 4, name: 'Quer bolsa' }] };
+  assert.deepEqual(names(all).filter(n => writes.includes(n)).sort(), [...writes].sort());
+  // without fields, columns or tags chosen, the tool that needs them is not offered
+  assert.deepEqual(names({ tools: { atualizar_lead: true, mover_etapa: true, tirar_etiqueta: true } }).filter(n => writes.includes(n)), []);
+  // "só acompanha" never gets a tool that writes
+  assert.deepEqual(names({ ...all, mode: 'acompanha' }).filter(n => writes.includes(n)), []);
+  // the columns offered never include a won one, and no tool deletes anything
+  assert.ok(!names(all).some(n => /apagar|excluir|deletar/.test(n)));
+});
+
+test('internal tools: a disabled or unknown tool is refused before anything is written', async () => {
+  const { tools, log, ctx } = crmHarness();
+  assert.match((await tools.runTool('criar_lead', {}, ctx({}))).erro, /não habilitada/);
+  assert.match((await tools.runTool('apagar_lead', {}, ctx({ tools: { criar_lead: true } }))).erro, /não habilitada/);
+  assert.equal(log.leads.length + log.updates.length + log.stages.length + log.tasks.length, 0);
+});
+
+test('criar_lead: only when the contact has no lead, in the entry column, with the institution of the conversation', async () => {
+  const none = crmHarness({ lead: null, numberOwner: 8 });
+  const out = await none.tools.runTool('criar_lead', { nome: 'Ana Souza' }, none.ctx({ tools: { criar_lead: true } }));
+  assert.equal(out.criado, true);
+  assert.equal(none.log.leads.length, 1);
+  const input = none.log.leads[0];
+  assert.equal(input.contactId, 20);
+  assert.equal(input.institutionId, 2);
+  assert.equal(input.name, 'Ana Souza');
+  assert.equal(input.phone, '5569999990000');
+  assert.equal(input.ownerId, 8);
+  assert.equal(input.stageId, undefined, 'the entry column is chosen by the CRM');
+  const has = crmHarness();
+  const again = await has.tools.runTool('criar_lead', {}, has.ctx({ tools: { criar_lead: true } }));
+  assert.equal(again.criado, false);
+  assert.equal(has.log.leads.length, 0);
+  const sim = crmHarness({ lead: null });
+  assert.equal((await sim.tools.runTool('criar_lead', {}, sim.ctx({ tools: { criar_lead: true } }, { dryRun: true }))).simulado, true);
+  assert.equal(sim.log.leads.length, 0);
+  const partner = crmHarness({ lead: null, affiliate: { id: 1 } });
+  assert.equal((await partner.tools.runTool('criar_lead', {}, partner.ctx({ tools: { criar_lead: true } }))).criado, false);
+  assert.equal(partner.log.leads.length, 0);
+});
+
+test('atualizar_lead: overwrites only the fields the administrator chose', async () => {
+  const h = crmHarness();
+  const persona = { tools: { atualizar_lead: true }, leadFields: ['email'] };
+  const def = h.tools.toolDefs({ persona, slots: null, functions: [] }).find(t => t.name === 'atualizar_lead');
+  assert.deepEqual(Object.keys(def.input_schema.properties), ['email']);
+  const out = await h.tools.runTool('atualizar_lead', { email: 'novo@x.com', cidade: 'Ariquemes', nome: 'Outro' }, h.ctx(persona));
+  assert.deepEqual(out.atualizado, ['E-mail']);
+  assert.equal(h.lead.email, 'novo@x.com');
+  assert.equal(h.lead.city, 'Porto Velho');
+  assert.equal(h.lead.name, 'Ana');
+  assert.match(h.log.activities.at(-1).body, /E-mail/);
+  // an invalid e-mail is not saved
+  const bad = await h.tools.runTool('atualizar_lead', { email: 'sem-arroba' }, h.ctx(persona));
+  assert.equal(bad.atualizado.length, 0);
+  assert.equal(h.lead.email, 'novo@x.com');
+});
+
+test('mover_etapa: only to a chosen column, only forward, never to the won column (checked on the server)', async () => {
+  const persona = { tools: { mover_etapa: true }, toolStages: [{ id: 1, name: 'Novo' }, { id: 3, name: 'Proposta' }, { id: 4, name: 'Matriculado' }, { id: 5, name: 'Pós: Novo' }] };
+  const ok = crmHarness();
+  const def = ok.tools.toolDefs({ persona, slots: null, functions: [] }).find(t => t.name === 'mover_etapa');
+  assert.ok(!def.input_schema.properties.etapa.enum.includes('Matriculado'));
+  assert.equal((await ok.tools.runTool('mover_etapa', { etapa: 'Proposta' }, ok.ctx(persona))).movido, true);
+  assert.deepEqual(ok.log.stages, [{ leadId: 7, stageId: 3 }]);
+  const back = crmHarness();
+  assert.equal((await back.tools.runTool('mover_etapa', { etapa: 'Novo' }, back.ctx(persona))).movido, false);
+  const won = crmHarness();
+  assert.equal((await won.tools.runTool('mover_etapa', { etapa: 'Matriculado' }, won.ctx(persona))).movido, false);
+  const other = crmHarness();
+  assert.equal((await other.tools.runTool('mover_etapa', { etapa: 'Pós: Novo' }, other.ctx(persona))).movido, false);
+  const free = crmHarness();
+  assert.equal((await free.tools.runTool('mover_etapa', { etapa: 'Qualificado' }, free.ctx(persona))).movido, false);
+  const student = crmHarness({ enrolled: true });
+  assert.equal((await student.tools.runTool('mover_etapa', { etapa: 'Proposta' }, student.ctx(persona))).movido, false);
+  for (const h of [back, won, other, free, student]) assert.equal(h.log.stages.length, 0);
+});
+
+test('criar_tarefa, adicionar_nota and tirar_etiqueta write once, for the lead of the conversation', async () => {
+  const h = crmHarness();
+  const persona = { tools: { criar_tarefa: true, adicionar_nota: true, tirar_etiqueta: true }, toolTags: [{ id: 4, name: 'Quer bolsa' }] };
+  const task = await h.tools.runTool('criar_tarefa', { titulo: 'Enviar a grade de Direito', prazo_horas: 4 }, h.ctx(persona));
+  assert.equal(task.criada, true);
+  await h.tools.runTool('criar_tarefa', { titulo: 'Enviar a grade de Direito' }, h.ctx(persona));
+  assert.equal(h.log.tasks.length, 1);
+  assert.equal(h.log.tasks[0].userId, 5);
+  assert.equal(h.log.tasks[0].leadId, 7);
+  assert.equal(h.log.tasks[0].ticketId, 10);
+  const note = await h.tools.runTool('adicionar_nota', { texto: 'Prefere estudar à noite.' }, h.ctx(persona));
+  assert.equal(note.ok, true);
+  assert.equal(h.log.activities.at(-1).type, 'note');
+  assert.match(h.log.activities.at(-1).body, /Prefere estudar à noite/);
+  assert.equal((await h.tools.runTool('tirar_etiqueta', { etiqueta: 'Outra' }, h.ctx(persona))).erro, 'Etiqueta não permitida.');
+  assert.equal((await h.tools.runTool('tirar_etiqueta', { etiqueta: 'Quer bolsa' }, h.ctx(persona))).retirada, true);
+  assert.deepEqual(h.log.tagsRemoved, [{ leadId: 7, tagId: 4 }]);
+  // the tester writes nothing
+  const sim = crmHarness();
+  await sim.tools.runTool('criar_tarefa', { titulo: 'X' }, sim.ctx(persona, { dryRun: true }));
+  await sim.tools.runTool('adicionar_nota', { texto: 'Nota de teste' }, sim.ctx(persona, { dryRun: true }));
+  assert.equal(sim.log.tasks.length + sim.log.activities.length, 0);
+});
+
+test('"só acompanha" with "gravar no CRM": only empty fields and allowed tags are written, nothing is sent', async () => {
+  const h = crmHarness({ lead: { id: 7, contactId: 20, name: 'Ana', email: null, city: 'Porto Velho', courseId: null } });
+  const persona = { mode: 'acompanha', observeWrites: true, tools: { colocar_etiqueta: true }, toolTags: [{ id: 4, name: 'Quer bolsa' }] };
+  const written = await h.crm.recordObserved({ id: 10, contactId: 20 }, { persona }, { email: 'ana@x.com', cidade: 'Ariquemes', curso: 'Direito', nome: 'Outra' }, [{ name: 'colocar_etiqueta', args: { etiqueta: 'Quer bolsa' } }, { name: 'colocar_etiqueta', args: { etiqueta: 'Nao permitida' } }]);
+  assert.equal(h.lead.email, 'ana@x.com');
+  assert.equal(h.lead.city, 'Porto Velho');
+  assert.equal(h.lead.name, 'Ana');
+  assert.equal(h.lead.courseId, 77);
+  assert.deepEqual(h.log.tagsAdded, [{ leadId: 7, tagId: 4 }]);
+  assert.ok(written.length >= 2);
+  const off = crmHarness({ lead: { id: 7, contactId: 20, email: null } });
+  assert.deepEqual(await off.crm.recordObserved({ id: 10, contactId: 20 }, { persona: { mode: 'acompanha' } }, { email: 'a@x.com' }, []), []);
+  assert.equal(off.log.updates.length, 0);
+});
