@@ -10,7 +10,9 @@ vi.mock("../services/api", () => ({ default: { get: vi.fn(() => Promise.resolve(
 import { PageHeader, SectionCard, SubNav } from "../components/ui";
 import StatTile, { StatGrid, deltaOf, statColumns, valueSize } from "../components/ui/StatTile";
 import fs from "fs";
+import { fileURLToPath } from "url";
 import path from "path";
+const here = path.dirname(fileURLToPath(import.meta.url));
 import FilterBar from "../components/ui/FilterBar";
 import { COLORS, useChartTheme } from "../components/charts";
 import { ACCENT, SHARE_PALETTE } from "../components/peak";
@@ -110,7 +112,7 @@ describe("StatTile: o valor não quebra de linha", () => {
     expect(container.querySelector(".ui-stat-tile__value").getAttribute("data-size")).toBe("long");
   });
   it("o estilo do valor é nowrap e o tamanho cabe no cartão", () => {
-    const css = fs.readFileSync(path.resolve(process.cwd(), "src/styles/ui.css"), "utf8");
+    const css = fs.readFileSync(path.resolve(here, "../styles/ui.css"), "utf8");
     const rule = css.match(/\.ui-stat-tile__value \{[^}]*\}/)[0];
     expect(rule).toMatch(/white-space: nowrap/);
     expect(rule).not.toMatch(/overflow-wrap: anywhere/);
