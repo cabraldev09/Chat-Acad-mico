@@ -14,6 +14,7 @@ import toastError from "../../errors/toastError";
 import Triggers from "./Triggers";
 import TemplateGallery from "./TemplateGallery";
 import FlowsV2 from "./FlowsV2";
+import ReadyToActivate from "../../components/StarterPack/ReadyToActivate";
 import useUiV2 from "../../hooks/useUiV2";
 
 const useStyles = makeStyles((theme) => ({
@@ -138,6 +139,8 @@ const Chatbot = () => {
         </div>
 
         {tab === "gatilhos" && <Triggers flows={rows || []} />}
+
+        {tab === "fluxos" && <ReadyToActivate kind="flow" onActivated={load} onOpen={(it) => history.push(`/chatbot/${it.id}`)} />}
 
         {tab === "fluxos" && uiV2 && (
           <FlowsV2 rows={failed ? null : rows} failed={failed} onRetry={() => { setRows(null); setFailed(false); load(); }} reload={load} onNew={(g) => { setFolder(g); setOpen(true); }} />

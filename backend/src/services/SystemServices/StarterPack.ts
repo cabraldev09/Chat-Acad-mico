@@ -101,6 +101,12 @@ export const installStarterPackLater = (): void => {
   installStarterPack().catch(err => logger.warn(`starter pack not installed: ${err}`));
 };
 
+// the agents that came with the pack (the setup assistant still offers the commercial agent while only these exist)
+export const starterAgentIds = async (): Promise<Set<number>> => {
+  const installed = await readInstalled();
+  return new Set(STARTER_AGENTS.map(k => installed[`agent:${k}`]).filter(id => Number.isInteger(id)));
+};
+
 // "Pronto para ativar": the items of the pack that still exist and were not activated (agent off, flow not published)
 export const readyToActivate = async () => {
   const installed = await readInstalled();

@@ -11,6 +11,7 @@ import HandoffDialog from "./HandoffDialog";
 import KeysDialog from "./KeysDialog";
 import NewAgentDialog from "./NewAgentDialog";
 import RegulationsDialog from "./RegulationsDialog";
+import ReadyToActivate from "../../components/StarterPack/ReadyToActivate";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
@@ -133,6 +134,8 @@ const AiAgents = () => {
             <Button size="small" variant="outlined" onClick={() => setDialog("assume")} style={{ borderRadius: 10 }}>Ver</Button>
           </div>
         )}
+
+        <ReadyToActivate kind="agent" onActivated={load} onOpen={(it) => history.push(`/ai-agents/${it.id}/central`)} />
 
         {agents && agents.length === 0 && (
           <div className={classes.empty}>

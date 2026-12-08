@@ -163,7 +163,13 @@ describe("automações: lista por grupo atrás da chave ui_v2_automacoes", () =>
   });
 
   it("erro ao carregar: aviso com tentar de novo", async () => {
-    api.get.mockImplementationOnce(() => Promise.reject(new Error("fora do ar")));
+    // the list of flows fails once (the section "Pronto para ativar" asks its own route, apart)
+    const normal = api.get.getMockImplementation();
+    let failed = false;
+    api.get.mockImplementation((url, ...rest) => {
+      if (url === "/flows" && !failed) { failed = true; return Promise.reject(new Error("fora do ar")); }
+      return normal(url, ...rest);
+    });
     mount();
     expect((await screen.findByRole("alert")).textContent).toMatch("Não foi possível carregar as automações.");
     fireEvent.click(screen.getByText("Tentar de novo"));

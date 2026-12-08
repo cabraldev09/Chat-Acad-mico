@@ -10,6 +10,7 @@ import AiAgent from "../../models/AiAgent";
 import { pendingInvites } from "../UserServices/InviteStaff";
 import { billetsOn } from "../BilletServices/Settings";
 import { missingSiaaCodes } from "../PoloServices/SiaaCodes";
+import { starterAgentIds } from "./StarterPack";
 
 // The setup assistant (Configurações → Implantação): where a new installation stands in the five steps. Read-only; each step is done
 // when its data exist, so the administrator can leave and come back at any time. "Pronta" = the company, at least one polo, at least one
@@ -24,6 +25,7 @@ export const setupStatus = async () => {
     AiAgent.findAll({ attributes: ["id", "name", "active"] })
   ]);
   const pending = new Set(await pendingInvites());
+  const starter = await starterAgentIds();
   const aiKey = !!((await getSecretSetting("ai_anthropic_key")) || (await getSecretSetting("ai_openai_key")) || (await getSecretSetting("ai_gemini_key")) || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
   const steps = {
     company: !!company.name,
@@ -44,6 +46,6 @@ export const setupStatus = async () => {
     polos,
     team: { total: team.length, invited: team.filter(u => pending.has(u.id)).length },
     connections: connections.map(w => ({ id: w.id, name: w.name, channel: w.channel, status: w.status })),
-    ai: { key: aiKey, agents: agents.map(a => ({ id: a.id, name: a.name, active: !!(a as any).active })) }
+    ai: { key: aiKey, agents: agents.map(a => ({ id: a.id, name: a.name, active: !!(a as any).active, starter: starter.has(a.id) })) }
   };
 };

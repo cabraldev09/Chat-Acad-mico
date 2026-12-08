@@ -12,6 +12,7 @@ import BrandLoader from "../../components/BrandLoader";
 import { ErrorState } from "../../components/ui";
 import { useCompany } from "../../context/Company/CompanyContext";
 import { ROLES, parseTeamCsv } from "./invites";
+import ActivateDialog from "../../components/StarterPack/ActivateDialog";
 
 // Assistente de implantação (administrator): a new installation goes from empty to ready in five steps the client does alone. Each step
 // is done when its data exist (GET /setup/status), so the person can leave and come back; Configurações → Prontidão do sistema shows the
@@ -236,17 +237,24 @@ const Ai = ({ status, reload }) => {
     setBusy(true);
     try { await api.post("/ai-agents/from-template", { template: "graduacao_comercial", name: "Comercial", assistantName: f.assistantName.trim() || undefined, tone: TONES[f.tone] || undefined }); await reload(); toast.success("Agente comercial criado. Revise o texto e a base de conhecimento em Agentes de IA."); } catch (err) { toastError(err); } finally { setBusy(false); }
   };
+  // turning on is "Ativar" (the number, the published script and the switch in one step); turning off is the switch alone
+  const [activating, setActivating] = useState(null);
   const toggle = async (a) => {
-    try { await api.put(`/ai-agents/${a.id}`, { active: !a.active }); await reload(); } catch (err) { toastError(err); }
+    if (!a.active) { setActivating({ kind: "agent", id: a.id, name: a.name }); return; }
+    try { await api.put(`/ai-agents/${a.id}`, { active: false }); await reload(); } catch (err) { toastError(err); }
   };
+  // the agents of the ready pack do not stand for the commercial agent: it is still offered while only they exist
+  const own = status.ai.agents.filter((a) => !a.starter);
   return (
     <SetCard title="Agente de IA (opcional)" sub="O agente atende os leads a qualquer hora, tira as dúvidas dos cursos e passa para o consultor na hora da proposta. Você pode deixar desligado.">
       {!status.ai.key && <span className={c.muted} style={{ color: "var(--c-warn)" }}>Sem chave de IA, o agente não responde. Cadastre em Agentes de IA → Chaves.</span>}
-      {status.ai.agents.length > 0 ? (
+      <ActivateDialog item={activating} onClose={() => setActivating(null)} onDone={async () => { setActivating(null); await reload(); }} />
+      {status.ai.agents.length > 0 && (
         <ul className={c.list}>
-          {status.ai.agents.map((a) => <li key={a.id} className={c.item}><span>{a.name}</span><span className={c.row}><span className={c.muted}>{a.active ? "ligado" : "desligado"}</span><Button size="small" onClick={() => toggle(a)}>{a.active ? "Desligar" : "Ligar"}</Button></span></li>)}
+          {status.ai.agents.map((a) => <li key={a.id} className={c.item}><span>{a.name}</span><span className={c.row}><span className={c.muted}>{a.active ? "ligado" : "desligado"}</span><Button size="small" onClick={() => toggle(a)}>{a.active ? "Desligar" : "Ativar"}</Button></span></li>)}
         </ul>
-      ) : (
+      )}
+      {!own.length && (
         <Fields>
           <TextField size="small" variant="outlined" label="Nome do assistente (opcional)" value={f.assistantName} onChange={(e) => { const v = e.target.value; setF((x) => ({ ...x, assistantName: v })); }} inputProps={{ maxLength: 40 }} placeholder="Ex.: Ana" />
           <TextField select size="small" variant="outlined" label="Tom de voz" value={f.tone} onChange={(e) => { const v = e.target.value; setF((x) => ({ ...x, tone: v })); }}>
@@ -257,7 +265,7 @@ const Ai = ({ status, reload }) => {
         </Fields>
       )}
       <div className={c.row}>
-        {!status.ai.agents.length && <Button variant="contained" color="primary" onClick={create} disabled={busy}>Criar o agente comercial</Button>}
+        {!own.length && <Button variant="contained" color="primary" onClick={create} disabled={busy}>Criar o agente comercial</Button>}
         <Button component={RouterLink} to="/ai-agents">Base de conhecimento e chaves</Button>
       </div>
     </SetCard>
