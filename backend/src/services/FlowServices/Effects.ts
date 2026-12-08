@@ -104,6 +104,8 @@ export interface FlowContext {
   flowId?: number;
   // the AI agent of the flow (kind "agent")
   agentId?: number | null;
+  // the person who ran the automation by hand ("Rodar automação"): it talks on a conversation that person attends
+  manualBy?: number | null;
 }
 
 // Effects of a real conversation: it sends, saves and moves things in the CRM.
@@ -152,6 +154,12 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     return { ...t, text: signed(t.text, agent), single: !styleOf(agent).splitMessages };
   };
   const leadOf = async (): Promise<Lead | null> => Lead.findOne({ where: { contactId: ticket.contactId } });
+  // a person attends the conversation: the robot stays quiet, unless that person ran the automation by hand
+  const humanBlocks = async (): Promise<boolean> => {
+    if (!flowCtx.manualBy) return humanHasTicket(ticket.id);
+    const row = await Ticket.findByPk(ticket.id, { attributes: ["id", "userId"] });
+    return !!row?.userId && Number(row.userId) !== Number(flowCtx.manualBy);
+  };
 
   // A4: tell the team, pause or resume the automations of this conversation, close it, take the responsible person off its lead
   const teamAction = async (node: FlowNode): Promise<string> => {
@@ -384,7 +392,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
 
     async say(text, choices, links) {
       // a person took the conversation while the flow was thinking: nothing from the robot goes out after that (A1: a warning of the block)
-      if (await humanHasTicket(ticket.id)) return "skipped";
+      if (await humanBlocks()) return "skipped";
       // what the AI wrote is polished (price as scholarship, no robotic confirmations) and a repeated "a consultant will continue" is dropped
       if (flowCtx.agentId) {
         text = await withoutRepeats(ticket.id, polishReply(text));
@@ -392,7 +400,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
       // the AI types like a person (the first answer of the conversation goes at once); menus of a plain chatbot flow are not delayed
       if (flowCtx.agentId) await paceBeforeSend(ticket, text);
-      if (flowCtx.agentId && (await humanHasTicket(ticket.id))) return "skipped";
+      if (flowCtx.agentId && (await humanBlocks())) return "skipped";
       const send = () => SendWhatsAppMessage({ body: `${MARK}${text}`, ticket, automated: true, choices: choices ? { ...choices, question: `${MARK}${choices.question}` } : undefined, links: links && links.length ? links : undefined });
       try {
         await send();
@@ -414,7 +422,7 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
 
     // the block "Mensagem" with a file: a copy of the uploaded file goes out (the sender consumes the file it sends), the text as caption
     async sayMedia(media: FlowMedia, caption: string) {
-      if (await humanHasTicket(ticket.id)) return "skipped";
+      if (await humanBlocks()) return "skipped";
       try {
         const source = publicFile(media.url);
         const mimetype = mimeFromName(media.url);

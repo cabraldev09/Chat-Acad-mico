@@ -3,19 +3,50 @@ import { TextField, MenuItem } from "@material-ui/core";
 
 import api from "../../services/api";
 import { formDialog } from "../../components/ConfirmDialog";
+import { CurrencyField } from "../../components/MaskedFields";
 
 // The fields the management added to the lead (CRM > Configurações > Campos e listas): one input per type, the values kept by the
 // field's code. A field may be required to enter a stage: the move asks for it first (askRequiredFields).
 
 export const FIELD_TYPE_LABEL = {
   text: "Texto", number: "Número", date: "Data", select: "Lista (uma opção)", multi: "Lista (várias opções)",
-  bool: "Sim ou não", phone: "Telefone", url: "Link",
+  bool: "Sim ou não", phone: "Telefone", url: "Link", currency: "Moeda (R$)",
+};
+
+// the tasks a stage requires before a lead enters it (CRM > Configurações > Etapas): none, any task, or some types
+export const TASK_TYPE_OPTIONS = [
+  ["ligar", "Ligação"], ["whatsapp", "WhatsApp"], ["email", "E-mail"], ["visita", "Visita"],
+  ["proposta", "Proposta"], ["documentos", "Documentos"], ["matricula", "Matrícula"], ["outro", "Outro"],
+];
+export const requiredTasksText = (types) => {
+  const list = Array.isArray(types) ? types : [];
+  if (!list.length) return "";
+  if (list.includes("any")) return "Qualquer tarefa";
+  return list.map((t) => (TASK_TYPE_OPTIONS.find(([k]) => k === t) || [t, t])[1]).join(", ");
+};
+export const RequiredTasksField = ({ value, onChange }) => {
+  const list = Array.isArray(value) ? value : [];
+  const change = (e) => {
+    const next = e.target.value;
+    // "qualquer tarefa" alone, or the types (choosing a type takes "qualquer tarefa" out)
+    if (next.includes("any") && !list.includes("any")) onChange(["any"]);
+    else onChange(next.filter((v) => v !== "any"));
+  };
+  return (
+    <TextField select fullWidth variant="outlined" margin="dense" id="stage-required-tasks" label="Exigir tarefa concluída antes de entrar"
+      value={list} onChange={change} InputLabelProps={{ shrink: true }}
+      helperText="O lead só entra nesta etapa, movido por uma pessoa, depois de concluir a tarefa. Vazio: não exige."
+      SelectProps={{ multiple: true, displayEmpty: true, renderValue: (sel) => (sel.length ? requiredTasksText(sel) : <span style={{ opacity: 0.6 }}>Não exige</span>) }}>
+      <MenuItem value="any">Qualquer tarefa</MenuItem>
+      {TASK_TYPE_OPTIONS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+    </TextField>
+  );
 };
 
 const empty = (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
-export const CustomFieldInput = ({ def, value, onChange, required = false, autoFocus = false }) => {
-  const common = { fullWidth: true, variant: "outlined", margin: "dense", label: def.name, required, autoFocus };
+export const CustomFieldInput = ({ def, value, onChange, required = false, autoFocus = false, idPrefix = "cf" }) => {
+  const common = { id: `${idPrefix}-${def.code}`, fullWidth: true, variant: "outlined", margin: "dense", label: def.name, required, autoFocus };
   const change = (e) => { const v = e.target.value; onChange(v); };
   switch (def.type) {
     case "select":
@@ -44,6 +75,8 @@ export const CustomFieldInput = ({ def, value, onChange, required = false, autoF
       return <TextField {...common} type="date" InputLabelProps={{ shrink: true }} value={value ?? ""} onChange={change} />;
     case "number":
       return <TextField {...common} type="number" value={value ?? ""} onChange={change} />;
+    case "currency":
+      return <CurrencyField {...common} value={value === "" || value === undefined ? null : value} onChange={(n) => onChange(n === null ? "" : n)} />;
     case "phone":
       return <TextField {...common} type="tel" inputMode="tel" value={value ?? ""} onChange={change} placeholder="(11) 91234-5678" />;
     case "url":
@@ -69,7 +102,7 @@ export const askRequiredFields = async (leadId, error, defs, stageName) => {
     render: (v, setV) => (
       <div style={{ display: "grid", gap: 4 }}>
         {missing.map((d, i) => (
-          <CustomFieldInput key={d.code} def={d} required autoFocus={i === 0} value={(v || {})[d.code]} onChange={(x) => setV({ ...(v || {}), [d.code]: x })} />
+          <CustomFieldInput key={d.code} idPrefix="cf-req" def={d} required autoFocus={i === 0} value={(v || {})[d.code]} onChange={(x) => setV({ ...(v || {}), [d.code]: x })} />
         ))}
       </div>
     ),

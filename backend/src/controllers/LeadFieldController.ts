@@ -97,7 +97,7 @@ export const addItem = async (req: Request, res: Response): Promise<Response> =>
   const all = await listValues(list as any, true);
   if (all.some(v => v.toLowerCase() === value.toLowerCase())) throw new AppError("ERR_LIST_ITEM_EXISTS");
   if (all.length >= 60) throw new AppError("ERR_LIST_TOO_MANY");
-  const item = await CrmListItem.create({ list, value, position: all.length, active: true, system: false } as any);
+  const item = await CrmListItem.create({ list, value, position: all.length, active: true, system: false, requireNote: list === "lostReasons" && req.body?.requireNote === true } as any);
   return res.status(201).json(item);
 };
 
@@ -108,6 +108,11 @@ export const updateItem = async (req: Request, res: Response): Promise<Response>
   const patch: any = {};
   if (req.body?.active !== undefined) patch.active = !!req.body.active;
   if (req.body?.position !== undefined && Number.isInteger(Number(req.body.position))) patch.position = Number(req.body.position);
+  // a reason of loss may ask for a written note when it is chosen
+  if (req.body?.requireNote !== undefined) {
+    if (item.list !== "lostReasons") throw new AppError("ERR_INVALID_PARAMETER");
+    patch.requireNote = !!req.body.requireNote;
+  }
   if (patch.active === false) {
     const others = await CrmListItem.count({ where: { list: item.list, active: true } });
     if (others <= 1) throw new AppError("ERR_LIST_LAST_ITEM");
