@@ -324,7 +324,7 @@ export const simulate = async (req: Request, res: Response): Promise<Response> =
     // the provider refused (no key, no balance): the screen says so instead of a blank error
     throw aiError(err, "simulação");
   }
-  return res.json({ messages, actions, traces, routes, status: step.status, state: step.state, path: step.path, resumeAfterMinutes: step.resumeAt ? Math.round((step.resumeAt.getTime() - Date.now()) / 60000) : null });
+  return res.json({ messages, actions, traces, routes, status: step.status, state: step.state, path: step.path, resumeAfterMinutes: step.resumeAt ? Math.round((step.resumeAt.getTime() - Date.now()) / 60000) : null, resumeAfterSeconds: step.resumeAt ? Math.max(0, Math.round((step.resumeAt.getTime() - Date.now()) / 1000)) : null });
 };
 
 // the old menu of the chatbot, shown as a flow (a draft: nothing changes for the people talking to the bot)

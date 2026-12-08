@@ -5,6 +5,13 @@ import { mecRulesOn } from "../../helpers/Company";
 import axios from "axios";
 import { moveToTutorNumber } from "../TicketServices/TutorNumber";
 import { Op } from "sequelize";
+import fs from "fs";
+import path from "path";
+import { PUBLIC_DIR } from "../../config/paths";
+import { publicFile } from "../../helpers/PublicFile";
+import { mimeFromName } from "../../helpers/MimeFromName";
+import { safeStoredName } from "../../helpers/SafeFile";
+import SendWhatsAppMedia from "../WbotServices/SendWhatsAppMedia";
 
 import { isUrlSafe, safeRequest } from "../../helpers/SafeUrl";
 import Contact from "../../models/Contact";
@@ -29,7 +36,7 @@ import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
 import { humanHasTicket } from "../../helpers/HumanOwnership";
 import AiAgent from "../../models/AiAgent";
-import { Effects, StageTurn, StageTurnArgs, matchPolo } from "./Engine";
+import { Effects, FlowMedia, StageTurn, StageTurnArgs, matchPolo } from "./Engine";
 import { FlowNode } from "./Graph";
 import { cleanStage } from "./StageSpec";
 import { agentForTicketInstitution } from "../AiServices/RunAiAgent";
@@ -102,6 +109,23 @@ export interface FlowContext {
 // Effects of a real conversation: it sends, saves and moves things in the CRM.
 // A4: the actions of the block "Ação no CRM" that act on the conversation (and its lead, when there is one) and never create a lead
 export const TEAM_ACTIONS = ["notify_team", "pause_automations", "resume_automations", "close_ticket", "remove_owner"];
+
+// the last message the person sent in the conversation (the invisible mark of the bot is taken out)
+const lastPersonText = async (ticketId: number): Promise<string> => {
+  const m = await Message.findOne({ where: { ticketId, fromMe: false, isDeleted: false }, order: [["createdAt", "DESC"]], attributes: ["body"] });
+  return String(m?.body || "").replace(/‎/g, "");
+};
+
+// the tag of the block "Colocar etiqueta" by its name (the same name with other capitals is the same tag); created when it does not exist
+export const TAG_NAME_MAX = 40;
+const tagByName = async (raw: unknown): Promise<number> => {
+  const name = String(raw || "").replace(/\s+/g, " ").trim().slice(0, TAG_NAME_MAX);
+  if (!name) return 0;
+  const found = await Tag.findOne({ where: { name: { [Op.iLike]: name.replace(/[\\%_]/g, m => `\\${m}`) } } as any, attributes: ["id"] });
+  if (found) return found.id;
+  const created = await Tag.create({ name, color: "#64748b" } as any);
+  return created.id;
+};
 
 export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowContext = {}): Effects => {
   // the lead (created when it does not exist yet) and its commercial state, with what the CRM already knows
@@ -388,8 +412,33 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
     },
 
+    // the block "Mensagem" with a file: a copy of the uploaded file goes out (the sender consumes the file it sends), the text as caption
+    async sayMedia(media: FlowMedia, caption: string) {
+      if (await humanHasTicket(ticket.id)) return "skipped";
+      try {
+        const source = publicFile(media.url);
+        const mimetype = mimeFromName(media.url);
+        const copy = safeStoredName(media.name || media.url, mimetype);
+        fs.copyFileSync(source, path.join(PUBLIC_DIR, copy));
+        await SendWhatsAppMedia({
+          media: { filename: copy, originalname: media.name || media.url, mimetype, path: path.join(PUBLIC_DIR, copy) } as Express.Multer.File,
+          ticket,
+          body: caption ? `${MARK}${caption}` : undefined,
+          ...(media.kind === "file" && media.name ? { displayName: media.name } : {}),
+          automated: true
+        });
+      } catch (err) {
+        logger.error(`Flow could not send a file: ${err}`);
+        noteAutomation(ticket.id, `o anexo do bloco Mensagem não saiu: ${(err as any)?.message || err}`);
+        await TicketEvent.create({ ticketId: ticket.id, type: "send_failed", actorId: null, note: `O fluxo “${flowName}” não conseguiu enviar um anexo` } as any).catch(() => undefined);
+        return { failed: true, status: (err as any)?.response?.status ?? null };
+      }
+    },
+
     async readField(field) {
       if (field === "hours") return isWithinBusinessHours(await ticket.$get("whatsapp").then(w => w as any)) ? "open" : "closed";
+      // "Última mensagem da pessoa" in a run started by a trigger: the last message the person sent in this conversation
+      if (field === "message") return lastPersonText(ticket.id);
       if (field === "channel") return ticket.whatsapp?.channel || "whatsapp";
       // A3 (Segurança, 07/12: aprovado): conditions on this conversation and its lead only, read now from the database
       if (field === "ticket.window") {
@@ -482,9 +531,12 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           await moveStageByFlow(lead.id, Number(d.stageId), flowName, ticket.id).catch(err => logger.warn(`flow stage: ${err}`));
           return "";
         case "add_tag": {
-          const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId: Number(d.tagId) }, defaults: { leadId: lead.id, tagId: Number(d.tagId) } as any });
+          // "criar a etiqueta se não existir": the tag named in the block (chosen by someone who may create tags, the management)
+          const tagId = Number(d.tagId) || (d.createTag === true ? await tagByName(d.tagName) : 0);
+          if (!tagId) return "";
+          const [, added] = await LeadTag.findOrCreate({ where: { leadId: lead.id, tagId }, defaults: { leadId: lead.id, tagId } as any });
           // "Campo do lead mudou" (a trigger never starts again from the flow it started: see FlowServices/TriggerSchedule)
-          if (added) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "tag", tagId: Number(d.tagId) });
+          if (added) fire("field.changed", { leadId: lead.id, contactId: lead.contactId, field: "tag", tagId });
           return "";
         }
         case "remove_tag":
@@ -677,7 +729,11 @@ export interface SimSample {
   hours?: string; // open | closed
   tags?: string[];
   lead?: Record<string, string>;
+  // the last message of the person, for the condition "Última mensagem da pessoa"
+  message?: string;
 }
+
+const MEDIA_LABEL: Record<string, string> = { image: "Imagem", audio: "Áudio", video: "Vídeo", file: "Arquivo" };
 
 // Effects of the simulator: nothing leaves the system, everything is only written down.
 export interface StageTrace {
@@ -727,11 +783,13 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
       return chosen ? chosen.name : "";
     },
     async say(text, _choices, links) { messages.push(links && links.length ? linksFallbackText(text, links) : text); },
+    async sayMedia(media, caption) { messages.push(`[${MEDIA_LABEL[media.kind] || "Arquivo"}: ${media.name || "anexo"}]${caption ? ` ${caption}` : ""}`); },
     async sayBlocks(text, max) { splitIntoBlocks(text, max).forEach(b => messages.push(b)); },
     async readField(field) {
       if (field === "hours") return sample.hours || "open";
       if (field === "channel") return sample.channel || "whatsapp";
       if (field === "tag") return (sample.tags || []).join(", ");
+      if (field === "message") return sample.message || "";
       return (sample.lead || {})[field.replace(/^lead\./, "")] || "";
     },
     async saveField(field, value) { if (LEAD_FIELDS.includes(field)) actions.push(`Guarda no cadastro: ${field} = ${value}`); },
@@ -740,12 +798,18 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
       const text: Record<string, string> = {
         send_to_crm: "Envia a conversa ao CRM",
         move_stage: "Move o lead de etapa",
-        add_tag: "Coloca uma etiqueta no lead",
+        add_tag: d.createTag === true && !d.tagId && String(d.tagName || "").trim() ? `Coloca a etiqueta “${String(d.tagName).trim()}” no lead (cria se não existir)` : "Coloca uma etiqueta no lead",
         remove_tag: "Tira uma etiqueta do lead",
-        set_owner: "Define o responsável",
+        set_owner: d.userId ? "Define o responsável" : "Define o responsável pelo rodízio",
         set_polo: "Define o polo",
+        set_institution: "Define a universidade do lead",
         create_task: `Cria a tarefa “${d.title || ""}”`,
-        add_note: "Registra uma nota no lead"
+        add_note: "Registra uma nota no lead",
+        notify_team: d.audience === "owner" ? "Avisa o responsável pelo lead no sino" : d.audience === "user" ? "Avisa uma pessoa da equipe no sino" : "Avisa a gestão do polo no sino",
+        pause_automations: "Pausa as automações da conversa",
+        resume_automations: "Retoma as automações da conversa",
+        close_ticket: "Finaliza o atendimento",
+        remove_owner: "Tira o responsável do lead"
       };
       actions.push(text[d.action] || "Ação no CRM");
       return "simulado";

@@ -8,7 +8,7 @@ import {
 // The blocks of a flow: what each one is called, how it looks and what it starts with.
 export const BLOCKS = {
   start: { title: "Início", icon: Play, color: "#0B4279", hint: "Onde a conversa começa." },
-  message: { title: "Mensagem", icon: MessageSquare, color: "#0693E3", hint: "Envia um texto." },
+  message: { title: "Mensagem", icon: MessageSquare, color: "#0693E3", hint: "Envia um texto, uma imagem, um áudio, um vídeo ou um arquivo." },
   links: { title: "Mensagem com botões de link", icon: Link2, color: "#3f51b5", hint: "Texto com até 3 botões que abrem uma página. No WhatsApp os links vão no texto." },
   buttons: { title: "Pergunta com botões", icon: ListChecks, color: "#7c3aed", hint: "A pessoa escolhe uma opção." },
   ask: { title: "Pergunta aberta", icon: TextCursorInput, color: "#0891b2", hint: "A pessoa responde com texto; a resposta é guardada." },
@@ -38,6 +38,59 @@ export const paletteFor = (kind) => [
   ["Integração", ["webhook", "end", "comment"]],
 ];
 export const PALETTE = paletteFor("flow");
+// there is no block that runs code written by the team: another system is called by the block "Requisição de API"
+export const PALETTE_NOTE = "Para chamar outro sistema, use Requisição de API.";
+
+// the block "Espera": stored in seconds (the old blocks have `minutes`), shown in the unit chosen
+export const DELAY_UNITS = [["seconds", "Segundos", 1], ["minutes", "Minutos", 60], ["hours", "Horas", 3600], ["days", "Dias", 86400]];
+export const DELAY_MIN = 5;
+export const DELAY_MAX = 30 * 86400;
+const factorOf = (unit) => (DELAY_UNITS.find((u) => u[0] === unit) || DELAY_UNITS[1])[2];
+export const delaySecondsOf = (d) => {
+  const s = Number(d && d.seconds);
+  if (s > 0) return s;
+  const m = Number(d && d.minutes);
+  return m > 0 ? m * 60 : 0;
+};
+export const delayParts = (d) => {
+  const seconds = delaySecondsOf(d);
+  const unit = d && d.unit && DELAY_UNITS.some((u) => u[0] === d.unit) ? d.unit : d && Number(d.seconds) > 0 ? "seconds" : "minutes";
+  return { value: seconds ? seconds / factorOf(unit) : 0, unit };
+};
+export const delayPatch = (value, unit) => ({ seconds: Math.round((Number(value) || 0) * factorOf(unit)), unit, minutes: undefined });
+export const durationText = (seconds) => {
+  const s = Math.round(Number(seconds) || 0);
+  if (s >= 86400 && s % 86400 === 0) return `${s / 86400} ${s === 86400 ? "dia" : "dias"}`;
+  if (s >= 3600 && s % 3600 === 0) return `${s / 3600} h`;
+  if (s >= 60 && s % 60 === 0) return `${s / 60} min`;
+  return `${s} s`;
+};
+
+// the files a message block may carry: what each kind accepts and its size (the limits of the WhatsApp API)
+const MB = 1024 * 1024;
+export const MEDIA_RULES = {
+  image: { label: "Imagem", max: 5 * MB, ext: ["jpg", "jpeg", "png", "webp"] },
+  audio: { label: "Áudio", max: 16 * MB, ext: ["mp3", "ogg", "oga", "opus", "m4a", "aac", "wav"] },
+  video: { label: "Vídeo", max: 16 * MB, ext: ["mp4", "3gp", "mov", "webm"] },
+  file: { label: "Arquivo", max: 30 * MB, ext: ["pdf", "doc", "docx", "xls", "xlsx", "txt", "csv"] },
+};
+export const MEDIA_ACCEPT = Object.values(MEDIA_RULES).flatMap((r) => r.ext.map((e) => `.${e}`)).join(",");
+const extOf = (name) => String(name || "").toLowerCase().split(".").pop();
+export const mediaKindOf = (file) => {
+  const type = String((file && file.type) || "");
+  const ext = extOf(file && file.name);
+  if (/^image\//.test(type) || MEDIA_RULES.image.ext.includes(ext)) return "image";
+  if (/^audio\//.test(type) || MEDIA_RULES.audio.ext.includes(ext)) return "audio";
+  if (/^video\//.test(type) || MEDIA_RULES.video.ext.includes(ext)) return "video";
+  return "file";
+};
+export const mediaProblem = (file) => {
+  const kind = mediaKindOf(file);
+  const rule = MEDIA_RULES[kind];
+  if (!rule.ext.includes(extOf(file && file.name))) return "Esse tipo de arquivo não pode ser enviado. Use imagem (JPG, PNG), áudio, vídeo (MP4) ou documento (PDF, Word, Excel).";
+  if (Number(file && file.size) > rule.max) return `${rule.label} de até ${Math.round(rule.max / MB)} MB.`;
+  return "";
+};
 
 export const COMMERCIAL_OPS = {
   ensure_lead: "Receber o lead (achar ou criar, sem duplicar)",
@@ -67,7 +120,7 @@ export const defaultData = (type) => {
     case "polo": return { text: "Qual polo fica mais perto de você? Responda com o número, o nome ou a cidade." };
     case "condition": return { rules: [{ id: newId("r"), label: "Condição 1", all: [{ field: "hours", op: "eq", value: "closed" }] }] };
     case "crm": return { action: "send_to_crm", ownerMode: "roundrobin", source: "Chatbot" };
-    case "delay": return { minutes: 5 };
+    case "delay": return { seconds: 300, unit: "minutes" };
     case "transfer": return { to: "polo_sales", text: "" };
     case "webhook": return { url: "", method: "POST", headers: [], body: "", map: [] };
     case "setfield": return { ops: [{ field: "", action: "set", value: "" }] };
@@ -88,7 +141,7 @@ const ACTIONS = {
   set_owner: "Definir o responsável", set_polo: "Definir o polo", create_task: "Criar tarefa", add_note: "Registrar nota",
   set_institution: "Definir a universidade",
 };
-const TRANSFER = { queue: "Para uma fila", user: "Para um atendente", polo_sales: "Comercial do polo do aluno", chosen_polo_sales: "Comercial do polo escolhido no fluxo", polo_tutoria: "Tutoria do polo do aluno", lead_owner: "Consultor que recebeu o lead" };
+const TRANSFER = { queue: "Para uma fila", user: "Para um atendente", polo_sales: "Comercial do polo do aluno", chosen_polo_sales: "Comercial do polo escolhido no fluxo", polo_tutoria: "Tutoria do polo do aluno", polo_coordenacao: "Coordenação do polo do aluno", lead_owner: "Consultor que recebeu o lead" };
 export const ACTION_LABEL = ACTIONS;
 // A4 (ui_v2_automacoes): actions on the conversation that never create a lead
 export const ACTIONS_V2 = {
@@ -103,15 +156,18 @@ export const TRANSFER_LABEL = TRANSFER;
 
 const summary = (type, d) => {
   switch (type) {
-    case "message": case "ask": case "ai": case "end": case "comment":
-      return d.text || (type === "ask" ? "Escreva a pergunta" : type === "message" ? "Escreva a mensagem" : "");
+    case "message":
+      if (d.media && d.media.url) return `${(MEDIA_RULES[d.media.kind] || MEDIA_RULES.file).label}: ${d.media.name || "anexo"}${d.text ? `\n${d.text}` : ""}`;
+      return d.text || "Escreva a mensagem";
+    case "ask": case "ai": case "end": case "comment":
+      return d.text || (type === "ask" ? "Escreva a pergunta" : "");
     case "buttons": case "polo": return d.text || "Escreva a pergunta";
     case "links": {
       const named = (d.buttons || []).filter((b) => b.label).map((b) => b.label);
       return `${d.text || "Escreva a mensagem"}${named.length ? `\n${named.join(" · ")}` : ""}`;
     }
     case "crm": return ACTIONS[d.action] || ACTIONS_V2[d.action] || "Escolha a ação";
-    case "delay": return `Espera ${d.minutes || "?"} min`;
+    case "delay": return delaySecondsOf(d) ? `Espera ${durationText(delaySecondsOf(d))}` : "Escolha quanto tempo esperar";
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
     case "webhook": return d.url ? `${String(d.method || "POST").toUpperCase()} ${d.url}` : "Informe o endereço";
     case "setfield": {
