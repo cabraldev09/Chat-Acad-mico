@@ -189,12 +189,12 @@ test('tools: ending the attendance only records what the agent decided (the conv
 
 // ------------------------------------------------------------------ the live conversation (simulated model tool calls)
 
-function conversation(persona = {}, provider = 'openai') {
-  const calls = [], sent = [], handoffs = [], ended = [];
+function conversation(persona = {}, provider = 'openai', extra = {}) {
+  const calls = [], sent = [], handoffs = [], ended = [], events = [], metrics = [];
   const agent = { id: 1, name: 'Matrículas', provider, model: 'test-model', apiKey: 'test-key', persona, maxHistory: 12, dailyTokenCap: 0, handoffAfterTurns: 14 };
   const inbound = { id: 'in-1', fromMe: false, body: 'Era só isso, obrigado!', createdAt: new Date() };
   const ticket = { id: 10, contactId: 20, aiActive: true, status: 'pending', aiTurns: 0, aiSlots: {}, contact: { name: 'Ana', update: async data => Object.assign(ticket.contact, data) }, whatsapp: { channel: 'whatsapp_cloud' }, update: async data => Object.assign(ticket, data) };
-  const state = { responses: [] };
+  const state = { responses: [], historyQuery: null };
   const toolCall = (name, input) => provider === 'openai'
     ? { choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 't1', type: 'function', function: { name, arguments: JSON.stringify(input) } }] } }], usage: { prompt_tokens: 50 } }
     : { content: [{ type: 'tool_use', id: 't1', name, input }], stop_reason: 'tool_use', usage: { input_tokens: 50 } };
@@ -206,7 +206,9 @@ function conversation(persona = {}, provider = 'openai') {
     axios: { post: async (url, body) => { calls.push({ url, body }); const next = state.responses.shift(); if (!next) throw new Error('Unexpected API call'); return { data: next }; } },
     '../../models/AiAgent': { findAll: async () => [agent], findByPk: async () => agent },
     '../../models/ChatFlow': { findAll: async () => [] },
-    '../../models/Message': { findOne: async () => inbound, findAll: async () => [inbound] },
+    '../../models/Message': { findOne: async () => inbound, findAll: async q => { state.historyQuery = q; return [inbound]; } },
+    '../../models/TicketEvent': { findOne: async ({ where }) => events.find(e => e.ticketId === where.ticketId && e.type === where.type) || null, create: async data => { events.push(data); return data; } },
+    './AgentMetrics': { recordToolUse: async (_a, _t, _l, name, out) => { metrics.push({ tool: name, out }); }, recordMessageSent: async () => { metrics.push({ message: true }); } },
     '../../models/Ticket': { findByPk: async () => ticket },
     '../../helpers/Institution': { institutionName: () => 'Cruzeiro do Sul Virtual', institutionFor: async () => ({ id: 1 }), legacyInstitutionId: async () => 1 },
     '../../helpers/AppSettings': { getSetting: async () => '' },
@@ -230,9 +232,10 @@ function conversation(persona = {}, provider = 'openai') {
     '../CommercialServices/Blocks': { splitIntoBlocks: text => [text] },
     '../FlowServices/Claim': { claimAi: async () => true, releaseAi: async () => {} },
     '../AutomationServices/AutomationTrace': { noteAutomation: () => {} },
-    './Style': { styleRules: () => '', styleOf: () => ({}), signed: t => t }
+    './Style': { styleRules: () => '', styleOf: () => ({}), signed: t => t },
+    ...extra
   });
-  return { agent, ticket, inbound, state, calls, sent, handoffs, ended, service, toolCall, response, say: async (_t, body) => { sent.push(body); } };
+  return { agent, ticket, inbound, state, calls, sent, handoffs, ended, events, metrics, service, toolCall, response, say: async (_t, body) => { sent.push(body); } };
 }
 
 for (const provider of ['openai', 'anthropic']) {
@@ -300,8 +303,10 @@ function observerHarness(persona = { mode: 'acompanha' }) {
       loadHistory: async () => [{ role: 'user', content: inbound.body }],
       respond: async (_agent, opts) => { asked.push(opts); return state.result; }
     },
-    '../WbotServices/SendWhatsAppMessage': async (...args) => { sent.push(args); }
+    '../WbotServices/SendWhatsAppMessage': async (...args) => { sent.push(args); },
+    './CrmTools': { recordObserved: async (t, a, collected, toolLog) => { state.recorded.push({ t, collected, toolLog }); return persona.observeWrites ? ['email'] : []; } }
   });
+  state.recorded = [];
   return { agent, ticket, inbound, state, notes, emitted, sent, asked, service };
 }
 
@@ -521,4 +526,179 @@ test('"só acompanha" with "gravar no CRM": only empty fields and allowed tags a
   const off = crmHarness({ lead: { id: 7, contactId: 20, email: null } });
   assert.deepEqual(await off.crm.recordObserved({ id: 10, contactId: 20 }, { persona: { mode: 'acompanha' } }, { email: 'a@x.com' }, []), []);
   assert.equal(off.log.updates.length, 0);
+});
+
+// ------------------------------------------------------------------ settings of the attendance (simple mode)
+
+test('greeting: the agent sends its greeting as the first message of the conversation, once, without emoji', async () => {
+  const h = conversation({ greeting: { enabled: true, text: 'Olá! Sou a Bia, da equipe de matrículas. 😊' } });
+  h.inbound.body = 'Oi, quero saber de Direito';
+  h.state.responses.push(h.response('O curso de Direito tem 10 semestres. Em qual cidade você mora?'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.deepEqual(h.sent, ['Olá! Sou a Bia, da equipe de matrículas.', 'O curso de Direito tem 10 semestres. Em qual cidade você mora?']);
+  assert.equal(h.events.filter(e => e.type === 'ai_greeting').length, 1);
+  // the model is told it already greeted (it does not greet again)
+  assert.match(JSON.stringify(h.calls[0].body), /já cumprimentou/);
+  h.ticket.aiActive = true;
+  h.state.responses.push(h.response('Porto Velho tem polo, sim.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.sent.filter(t => /Sou a Bia/.test(t)).length, 1);
+  assert.equal(h.events.filter(e => e.type === 'ai_greeting').length, 1);
+});
+
+test('greeting: off by default, nothing extra is sent', async () => {
+  const h = conversation({ guideSale: false });
+  h.state.responses.push(h.response('Posso ajudar com o curso.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.deepEqual(h.sent, ['Posso ajudar com o curso.']);
+  assert.equal(h.events.length, 0);
+});
+
+test('emoji: nothing the AI agent sends carries an emoji', async () => {
+  const h = conversation({ guideSale: false });
+  h.state.responses.push(h.response('Claro! 😊 O curso dura 8 semestres. 🎓'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.deepEqual(h.sent, ['Claro! O curso dura 8 semestres.']);
+  assert.ok(h.metrics.some(m => m.message));
+});
+
+test('reply limit: the team takes it by default; "encerrar" ends the attendance without a handoff message', async () => {
+  const team = conversation({});
+  team.ticket.aiTurns = 14;
+  await team.service.runAiForTicket(team.ticket.id, team.say);
+  assert.deepEqual(team.handoffs, ['limite_turnos']);
+  assert.equal(team.sent.length, 1);
+  const end = conversation({ turnLimitAction: 'encerrar' });
+  end.ticket.aiTurns = 14;
+  await end.service.runAiForTicket(end.ticket.id, end.say);
+  assert.deepEqual(end.handoffs, []);
+  assert.equal(end.sent.length, 0);
+  assert.equal(end.ended.length, 1);
+  assert.match(end.ended[0].why, /limite/);
+  assert.equal(end.calls.length, 0);
+});
+
+test('"apenas atendimento atual": the history starts at the current attendance and the old summary stays out', async () => {
+  const all = conversation({});
+  all.ticket.aiSummary = 'RESUMO-DO-ATENDIMENTO-ANTIGO';
+  all.ticket.createdAt = new Date('2026-12-07T10:00:00Z');
+  all.state.responses.push(all.response('Oi!'));
+  await all.service.runAiForTicket(all.ticket.id, all.say);
+  assert.equal(all.state.historyQuery.where.createdAt, undefined);
+  assert.match(JSON.stringify(all.calls[0].body), /RESUMO-DO-ATENDIMENTO-ANTIGO/);
+  const now = conversation({ currentOnly: true });
+  now.ticket.aiSummary = 'RESUMO-DO-ATENDIMENTO-ANTIGO';
+  now.ticket.createdAt = new Date('2026-12-07T10:00:00Z');
+  now.state.responses.push(now.response('Oi!'));
+  await now.service.runAiForTicket(now.ticket.id, now.say);
+  const since = now.state.historyQuery.where.createdAt;
+  const [op] = Object.getOwnPropertySymbols(since);
+  assert.equal(since[op].toISOString(), '2026-12-07T10:00:00.000Z');
+  assert.doesNotMatch(JSON.stringify(now.calls[0].body), /RESUMO-DO-ATENDIMENTO-ANTIGO/);
+});
+
+test('analytics: each tool the agent uses in a real conversation is recorded (never in the tester)', async () => {
+  const h = conversation({ tools: { encerrar_atendimento: true } });
+  h.state.responses.push(h.toolCall('encerrar_atendimento', { resultado: 'resolvido' }), h.response('Por nada. Bons estudos!'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.deepEqual(h.metrics.filter(m => m.tool).map(m => m.tool), ['encerrar_atendimento']);
+  const t = conversation({ tools: { encerrar_atendimento: true } });
+  t.state.responses.push(t.toolCall('encerrar_atendimento', { resultado: 'resolvido' }), t.response('Tchau.'));
+  await t.service.respond(t.agent, { ticket: null, sandbox: true, history: [{ role: 'user', content: 'obrigado' }] });
+  assert.equal(t.metrics.length, 0);
+});
+
+test('analytics: what counts as an activity in the CRM', () => {
+  const m = require('../dist/services/AiServices/AgentMetrics');
+  assert.equal(m.wroteToCrm('salvar_lead', { salvo: ['nome'] }), true);
+  assert.equal(m.wroteToCrm('salvar_lead', { salvo: [] }), false);
+  assert.equal(m.wroteToCrm('colocar_etiqueta', { colocada: true }), true);
+  assert.equal(m.wroteToCrm('colocar_etiqueta', { colocada: false, simulado: true }), false);
+  assert.equal(m.wroteToCrm('mover_etapa', { movido: true }), true);
+  assert.equal(m.wroteToCrm('criar_lead', { criado: true }), true);
+  assert.equal(m.wroteToCrm('atualizar_lead', { atualizado: ['E-mail'] }), true);
+  assert.equal(m.wroteToCrm('criar_tarefa', { criada: true }), true);
+  assert.equal(m.wroteToCrm('adicionar_nota', { ok: true }), true);
+  assert.equal(m.wroteToCrm('tirar_etiqueta', { retirada: true }), true);
+  assert.equal(m.wroteToCrm('agendar_horario', { agendado: true }), true);
+  assert.equal(m.wroteToCrm('buscar_curso', { encontrados: 2 }), false);
+});
+
+// ------------------------------------------------------------------ who takes the conversation (Comportamentos, "Transferir para humano")
+
+function handoffHarness(persona, state = {}) {
+  const log = { routed: [], updates: [], events: [], metrics: [] };
+  const ticket = { id: 10, contactId: 20, queueId: 1, aiSlots: {}, update: async () => {} };
+  const USERS = { 5: { id: 5, name: 'Bia', acceptsNewTickets: true, maxOpenTickets: 0 }, 6: { id: 6, name: 'Caio', acceptsNewTickets: false, maxOpenTickets: 0 }, 7: { id: 7, name: 'Duda', acceptsNewTickets: true, maxOpenTickets: 2 } };
+  const service = isolated('services/AiServices/Handoff.js', {
+    '../../models/Ticket': { findByPk: async () => ticket, update: async patch => log.updates.push(patch), count: async ({ where }) => (where.userId === 7 ? 2 : 0) },
+    '../../models/Lead': { findOne: async () => state.lead || null },
+    '../../models/LeadStage': {},
+    '../../models/LeadTask': {},
+    '../../models/TicketEvent': { create: async data => { log.events.push(data); return data; } },
+    '../../models/User': { findAll: async ({ where }) => where.id.map(id => USERS[id]).filter(Boolean) },
+    '../../models/Queue': { findByPk: async id => (id === 3 ? { id: 3, name: 'Central', users: [] } : null) },
+    '../../models/AgentMetricEvent': { create: async data => { log.metrics.push(data); return data; } },
+    '../CrmServices/LeadCore': { addActivity: async () => {}, changeStage: async () => {} },
+    '../CrmServices/WonOrEnrolled': { isWonOrEnrolled: async () => false },
+    '../WebhookServices/DispatchWebhook': { __esModule: true, default: async () => {} },
+    './Tools': { slotsOf: () => [], missingSlots: () => [{}] },
+    '../CommercialServices/Brief': { briefIfCommercial: async () => false },
+    '../CommercialServices/Router': { WHY_TEXT: new Proxy({}, { get: () => 'motivo' }), routeToCommercial: async (_t, opts) => { log.routed.push(opts); return { queueId: 99 }; } },
+    '../TicketServices/UpdateTicketService': { __esModule: true, default: async ({ ticketData }) => { log.updates.push(ticketData); } },
+    '../AutomationServices/AutoAssignTicket': { pickUserForQueue: async () => null },
+    '../../utils/logger': { logger: { warn() {}, error() {}, info() {} } }
+  });
+  const agent = { id: 1, name: 'Matrículas', persona };
+  return { service, log, agent, ticket };
+}
+
+test('handoff: the polo team by default (the commercial router)', async () => {
+  const h = handoffHarness({});
+  await h.service.handoffToHuman(10, h.agent, 'pedido');
+  assert.equal(h.log.routed.length, 1);
+});
+
+test('handoff: a chosen queue receives the conversation', async () => {
+  const h = handoffHarness({ handoffTarget: { kind: 'fila', queueId: 3 } });
+  const out = await h.service.handoffToHuman(10, h.agent, 'pedido');
+  assert.equal(h.log.routed.length, 0);
+  assert.equal(out.queueId, 3);
+  assert.ok(h.log.updates.some(u => u.queueId === 3 && u.status === 'pending'));
+  assert.ok(h.log.updates.some(u => u.aiActive === false));
+  assert.equal(h.log.events.filter(e => e.type === 'transfer').length, 1);
+});
+
+test('handoff: chosen attendants, at random among the ACTIVE ones only; nobody active falls back to the polo', async () => {
+  const realRandom = Math.random;
+  try {
+    for (const r of [0, 0.99]) {
+      Math.random = () => r;
+      const h = handoffHarness({ handoffTarget: { kind: 'atendentes', userIds: [5, 6, 7] } });
+      const out = await h.service.handoffToHuman(10, h.agent, 'pedido');
+      // 6 does not take new conversations and 7 is full: always 5
+      assert.equal(out.userId, 5);
+      assert.ok(h.log.updates.some(u => u.userId === 5 && u.status === 'open'));
+      assert.equal(h.log.routed.length, 0);
+    }
+    const none = handoffHarness({ handoffTarget: { kind: 'atendentes', userIds: [6, 7] } });
+    await none.service.handoffToHuman(10, none.agent, 'pedido');
+    assert.equal(none.log.routed.length, 1);
+    // a handoff of the commercial process (with its own reason) keeps the polo routing
+    const flow = handoffHarness({ handoffTarget: { kind: 'fila', queueId: 3 } });
+    await flow.service.handoffToHuman(10, flow.agent, 'pedido', undefined, 'tutoring');
+    assert.equal(flow.log.routed.length, 1);
+  } finally { Math.random = realRandom; }
+});
+
+test('"só acompanha" + "gravar no CRM": what was perceived goes to the CRM and the note says so; nothing is sent', async () => {
+  const h = observerHarness({ mode: 'acompanha', observeWrites: true });
+  assert.equal(await h.service.observeTicket(h.ticket.id), true);
+  assert.equal(h.state.recorded.length, 1);
+  assert.deepEqual(h.state.recorded[0].collected, { curso: 'Direito' });
+  assert.match(h.notes[0].body, /Gravado no CRM: email/);
+  assert.equal(h.sent.length, 0);
+  const off = observerHarness();
+  await off.service.observeTicket(off.ticket.id);
+  assert.equal(off.state.recorded.length, 0);
 });

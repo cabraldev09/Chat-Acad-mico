@@ -11,7 +11,8 @@ import { institutionFor, legacyInstitutionId } from "../../helpers/Institution";
 import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
 import ShowTicketService from "../TicketServices/ShowTicketService";
-import { observesOnly } from "./AgentOptions";
+import { observeWritesOf, observesOnly } from "./AgentOptions";
+import { recordObserved } from "./CrmTools";
 import { tokensToday } from "./Usage";
 import { findAgentForTicket, loadHistory, respond } from "./RunAiAgent";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
@@ -74,7 +75,11 @@ export const observeTicket = async (ticketId: number): Promise<boolean> => {
   const result = await respond(agent, {
     ticket, history, summary: ticket.aiSummary, collected: ticket.aiSlots, sandbox: true, usageKind: "copilot", accountingTicketId: ticket.id
   });
-  const body = noteOf(agent, result, (ticket.aiSlots || {}) as Record<string, string>);
+  // "Gravar no CRM o que perceber": only empty fields of the lead and the allowed tags (CrmTools.recordObserved); never a message
+  const written = observeWritesOf(agent.persona)
+    ? await recordObserved(ticket, agent, (result.collected || {}) as Record<string, string>, (result as any).toolLog || []).catch(err => { logger.warn(`AI observer CRM write on ticket ${ticketId}: ${err}`); return [] as string[]; })
+    : [];
+  const body = [noteOf(agent, result, (ticket.aiSlots || {}) as Record<string, string>), written.length ? `Gravado no CRM: ${written.join(", ")}` : null].filter(Boolean).join("\n").slice(0, 2000);
   const lead = ticket.contactId ? await Lead.findOne({ where: { contactId: ticket.contactId }, attributes: ["id"], order: [["id", "DESC"]] }) : null;
   const note = await TicketNote.create({ ticketId, leadId: lead ? lead.id : null, userId: null, body, mentions: "[]" } as any);
   getIO().to(String(ticketId)).emit("ticketNote", {

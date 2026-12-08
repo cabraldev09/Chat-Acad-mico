@@ -7,7 +7,7 @@ import ShowTicketService from "../TicketServices/ShowTicketService";
 import { isWithinBusinessHours } from "../AutomationServices/BusinessHours";
 import { findAgentForTicket } from "./RunAiAgent";
 import { policyOf, reminderIsDue, wantsToStop } from "./Policy";
-import { handoffToHuman } from "./Handoff";
+import { endByAgent, handoffToHuman } from "./Handoff";
 import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 
 // The retakes of an unanswered exchange (up to three, each with its own wait): fixed texts, no model call, no paid template.
@@ -59,4 +59,6 @@ export const remindAiTicket = async (ticketId: number, say: (ticket: Ticket, bod
   }
   // the last retake went out: a person takes the conversation if the administrator chose so (the lead still answers the agent until then)
   if (sent + 1 >= config.steps.length && config.afterLast === "equipe") await handoffToHuman(ticketId, agent, "sem_resposta");
+  // ...or the attendance ends there (the next message of the person opens a new one)
+  if (sent + 1 >= config.steps.length && config.afterLast === "encerrar") await endByAgent(ticketId, agent, null, "sem_resposta");
 };
