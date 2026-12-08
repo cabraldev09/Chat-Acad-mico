@@ -310,9 +310,9 @@ const OnboardingBoard = ({ embedded = false }) => {
               {stats.byTutor.length > 0 && (
                 <div className={classes.box}>
                   <Typography style={{ fontWeight: 600 }}>Por tutor</Typography>
-                  <table className={classes.table}>
+                  <table className={`${classes.table} pk-stack`}>
                     <thead><tr><th>Tutor</th><th>Em curso</th><th>Atrasados</th><th>Concluídos (30 dias)</th><th>1º contato</th></tr></thead>
-                    <tbody>{stats.byTutor.map((t) => <tr key={t.tutorId}><td>{t.name}</td><td>{t.active}</td><td style={t.late ? { color: "#dc2626", fontWeight: 600 } : undefined}>{t.late}</td><td>{t.doneLast30}</td><td>{hoursText(t.avgFirstContactHours)}</td></tr>)}</tbody>
+                    <tbody>{stats.byTutor.map((t) => <tr key={t.tutorId}><td data-main="1">{t.name}</td><td data-label="Em curso">{t.active}</td><td data-label="Atrasados" style={t.late ? { color: "var(--c-lost)", fontWeight: 600 } : undefined}>{t.late}</td><td data-label="Concluídos (30 dias)">{t.doneLast30}</td><td data-label="1º contato">{hoursText(t.avgFirstContactHours)}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}

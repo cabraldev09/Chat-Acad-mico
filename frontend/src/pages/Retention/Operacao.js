@@ -77,14 +77,14 @@ const Operacao = () => {
       <div className={classes.card}>
         <Typography style={{ fontWeight: 600, marginBottom: 6 }}>Por tutor</Typography>
         <div className={classes.scroll}>
-          <table className={classes.table}>
+          <table className={`${classes.table} pk-stack`}>
             <thead><tr><th>Tutor</th><th>Enviadas</th><th>Pesquisas</th><th>Respostas</th><th>Taxa</th><th>Detratores</th><th>A atender</th><th>Em risco</th></tr></thead>
             <tbody>
-              {d.byTutor.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center" }}>Nenhum envio neste período.</td></tr>}
+              {d.byTutor.length === 0 && <tr><td colSpan={8} data-main="1" style={{ textAlign: "center" }}>Nenhum envio neste período.</td></tr>}
               {d.byTutor.map((t) => (
                 <tr key={t.id || "none"}>
-                  <td>{t.name}</td><td>{t.sent}</td><td>{t.surveys}</td><td>{t.answered}</td><td>{t.responseRate === null ? "—" : `${t.responseRate}%`}</td>
-                  <td>{t.detractors}</td><td style={{ color: t.pending ? "#dc2626" : undefined, fontWeight: t.pending ? 700 : 400 }}>{t.pending}</td><td>{t.atRisk}</td>
+                  <td data-main="1">{t.name}</td><td data-label="Enviadas">{t.sent}</td><td data-label="Pesquisas">{t.surveys}</td><td data-label="Respostas">{t.answered}</td><td data-label="Taxa">{t.responseRate === null ? "—" : `${t.responseRate}%`}</td>
+                  <td data-label="Detratores">{t.detractors}</td><td data-label="A atender" style={{ color: t.pending ? "var(--c-lost)" : undefined, fontWeight: t.pending ? 700 : 400 }}>{t.pending}</td><td data-label="Em risco">{t.atRisk}</td>
                 </tr>
               ))}
             </tbody>

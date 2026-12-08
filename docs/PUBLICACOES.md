@@ -6,7 +6,7 @@ redes ao mesmo tempo**: no editor, a pessoa marca as contas (uma ou mais contas 
 
 ## Uma publicação, várias redes
 - **Como fica no banco:** cada conta escolhida vira um post próprio em `SocialPosts`, todos com o mesmo `groupId` (migração
-  `20270322000001-social-post-groups.ts`). A fila, a reserva (`claimedAt`), as tentativas e a situação continuam de cada post: o Instagram
+  `20270323000001-social-post-groups.ts`). A fila, a reserva (`claimedAt`), as tentativas e a situação continuam de cada post: o Instagram
   falhar não segura nem muda a Página da mesma publicação. Os posts de antes dos grupos ficam sem `groupId` e a tela trata cada um como uma
   publicação de uma rede só.
 - **Criar:** `POST /posts` com `destinations: [{ network, whatsappId | accountId, kind, caption?, options? }]` e os campos comuns (arquivos,
@@ -227,7 +227,7 @@ Tabela `SocialAccounts` (migração `20270307000001-social-accounts.ts`): as con
 `network`, `externalId` (o `open_id`, único por rede), `name`, `avatarUrl`, `config` (tokens lacrados, escopos, validades), `status`
 (`CONNECTED` ou `DISCONNECTED`) e `ownerId` (quem conectou; vazio = a gestão). `SocialPosts.accountId` aponta para ela (vazio ao apagar).
 
-Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`; `groupId` em `20270322000001-social-post-groups.ts`): `network` (`instagram`, `facebook` ou `tiktok`), `whatsappId` (a conexão), `accountId` (a conta do TikTok), `kind`,
+Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`; `groupId` em `20270323000001-social-post-groups.ts`): `network` (`instagram`, `facebook` ou `tiktok`), `whatsappId` (a conexão), `accountId` (a conta do TikTok), `kind`,
 `caption`, `firstComment`, `media` (JSON com os arquivos), `options` (JSON com o que só uma rede usa), `status`, `scheduledAt`,
 `publishedAt`, `externalId`, `permalink`, `error`, `poloId`, `createdBy` e as colunas da fila (`attempts`, `nextAttemptAt`,
 `claimedAt`, `progress`) e `groupId` (as redes da mesma publicação).

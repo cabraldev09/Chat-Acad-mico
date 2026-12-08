@@ -71,7 +71,7 @@ export const BatchPanel = ({ id, dueHint }) => {
       </div>
       {late.length > 0 && <div className={classes.warn}>{late.length} tutor(es) terminam depois da véspera do vencimento{dueHint ? ` (${dueHint})` : ""}. A fila não acelera para caber: o aprovador decide.</div>}
       <div className={classes.tableWrap}>
-        <table className={classes.table}>
+        <table className={`${classes.table} pk-stack`}>
           <thead><tr>
             <th className={classes.cell}>Tutor</th><th className={classes.cell}>Número</th>
             <th className={classes.num}>Pendente</th><th className={classes.num}>Enviado</th><th className={classes.num}>Falhou</th><th className={classes.num}>Sem canal</th>
@@ -80,13 +80,13 @@ export const BatchPanel = ({ id, dueHint }) => {
           <tbody>
             {p.tutors.map((t) => (
               <tr key={`${t.tutorId || 0}`}>
-                <td className={classes.cell}>{t.tutor || <span className={classes.hint}>sem tutor</span>}</td>
-                <td className={classes.cell}>{t.number ? <>{STATE_LABEL[t.number.state] || t.number.state}{t.number.reasonText && <div className={classes.hint}>{t.number.reasonText}</div>}</> : "-"}</td>
-                <td className={classes.num}>{t.counts.pendente}</td>
-                <td className={classes.num}>{t.counts.enviado}</td>
-                <td className={classes.num}>{t.counts.falhou}</td>
-                <td className={classes.num}>{t.counts.sem_canal}</td>
-                {!p.started && <td className={classes.cell}>{t.estimate ? <>{t.estimate.days} dia(s) útil(eis), até {brDate(t.estimate.finish)}{t.estimate.late && <div className={classes.warn}>passa da véspera do vencimento</div>}</> : "-"}</td>}
+                <td className={classes.cell} data-main="1">{t.tutor || <span className={classes.hint}>sem tutor</span>}</td>
+                <td className={classes.cell} data-label="Número">{t.number ? <>{STATE_LABEL[t.number.state] || t.number.state}{t.number.reasonText && <div className={classes.hint}>{t.number.reasonText}</div>}</> : "-"}</td>
+                <td className={classes.num} data-label="Pendente">{t.counts.pendente}</td>
+                <td className={classes.num} data-label="Enviado">{t.counts.enviado}</td>
+                <td className={classes.num} data-label="Falhou">{t.counts.falhou}</td>
+                <td className={classes.num} data-label="Sem canal">{t.counts.sem_canal}</td>
+                {!p.started && <td className={classes.cell} data-label="Estimativa" data-wide="1">{t.estimate ? <>{t.estimate.days} dia(s) útil(eis), até {brDate(t.estimate.finish)}{t.estimate.late && <div className={classes.warn}>passa da véspera do vencimento</div>}</> : "-"}</td>}
               </tr>
             ))}
           </tbody>
@@ -165,13 +165,13 @@ export const MyBillets = () => {
         <Paper variant="outlined" className={classes.card}>
           <div className={classes.h}>Seus alunos ({d.students.length})</div>
           <div className={classes.tableWrap}>
-            <table className={classes.table}>
+            <table className={`${classes.table} pk-stack`}>
               <thead><tr><th className={classes.cell}>Aluno</th><th className={classes.cell}>Mês</th><th className={classes.cell}>Envio</th></tr></thead>
               <tbody>{d.students.map((s) => (
                 <tr key={`${s.batchId}-${s.studentId}`}>
-                  <td className={classes.cell}>{s.name || "-"}</td>
-                  <td className={classes.cell}>{s.monthName || s.month}{s.polo ? <div className={classes.hint}>{s.polo}</div> : null}</td>
-                  <td className={classes.cell}>{SEND_STATE[s.state] || s.state}{s.reason && <div className={classes.hint}>{s.reason}</div>}</td>
+                  <td className={classes.cell} data-main="1">{s.name || "-"}</td>
+                  <td className={classes.cell} data-label="Mês">{s.monthName || s.month}{s.polo ? <div className={classes.hint}>{s.polo}</div> : null}</td>
+                  <td className={classes.cell} data-label="Envio">{SEND_STATE[s.state] || s.state}{s.reason && <div className={classes.hint}>{s.reason}</div>}</td>
                 </tr>
               ))}</tbody>
             </table>

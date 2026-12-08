@@ -148,7 +148,7 @@ const Overview = ({ filter, today, onPolo }) => {
                 <tbody>
                   {ranking.map((r, i) => (
                     <tr key={r.id} className="ov-row" tabIndex={0} onClick={() => setOpen(r.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(r.id); } }} aria-label={`Abrir ${r.name}`}>
-                      <td><span className="ov-name"><span className="ov-pos">{i + 1}</span>{r.name}</span></td>
+                      <td data-main="1"><span className="ov-name"><span className="ov-pos">{i + 1}</span>{r.name}</span></td>
                       <td data-label="Matrículas"><b>{num(r.enrollments)}</b></td>
                       <td data-label="Conversão">{pct(r.conversion)}</td>
                       <td data-label="Taxa paga">{brl(r.feePaid)}</td>
