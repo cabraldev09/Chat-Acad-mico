@@ -26,6 +26,7 @@ import EditIcon from "@material-ui/icons/Edit";
 
 import { WhatsAppsContext } from "../../context/WhatsApp/WhatsAppsContext";
 import api from "../../services/api";
+import { openConversation } from "../../utils/openConversation";
 import TableRowSkeleton from "../../components/TableRowSkeleton";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import ContactModal from "../../components/ContactModal";
@@ -338,12 +339,8 @@ const Contacts = () => {
     if (!contactId) return;
     setLoading(true);
     try {
-      const { data: ticket } = await api.post("/tickets", {
-        contactId: contactId,
-        userId: user?.id,
-        status: "open",
-      });
-      history.push(`/tickets/${ticket.id}`);
+      const ticketId = await openConversation({ contactId, userId: user?.id });
+      history.push(`/tickets/${ticketId}`);
     } catch (err) {
       toastError(err);
     }

@@ -13,6 +13,7 @@ import PersonAdd from "@material-ui/icons/PersonAdd";
 import ClearIcon from "@material-ui/icons/Clear";
 
 import api from "../../services/api";
+import { openConversation } from "../../utils/openConversation";
 import ContactModal from "../ContactModal";
 import ChannelIcon from "../ChannelIcon";
 import toastError from "../../errors/toastError";
@@ -163,8 +164,8 @@ const NewTicketModal = ({ modalOpen, onClose, title = "Nova conversa", onPick, h
     if (!contactId || creating) return;
     setCreating(true);
     try {
-      const { data: ticket } = await api.post("/tickets", { contactId, userId: user.id, status: "open" });
-      history.push(`/tickets/${ticket.id}`);
+      const ticketId = await openConversation({ contactId, userId: user.id });
+      history.push(`/tickets/${ticketId}`);
       onClose();
     } catch (err) {
       toastError(err);
