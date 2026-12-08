@@ -2,6 +2,7 @@ import { isLinkUrl } from "../../helpers/LinkButtons";
 import { isMasked, maskSecret, unmaskPasted } from "../../helpers/Secrets";
 // The shape of a flow and the rules a flow must obey before it can talk to people.
 import { FIXED_EXITS, cleanStage } from "./StageSpec";
+import { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, mediaOf, rawDelaySeconds } from "./BlockRules";
 
 export interface FlowNode {
   id: string;
@@ -269,7 +270,9 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
   graph.nodes.forEach(n => {
     const d = n.data || {};
     const title = TITLE[n.type] || n.type;
-    if (["message", "buttons", "ask", "polo"].includes(n.type) && !String(d.text || "").trim()) err(`${title}: escreva o texto da mensagem.`, n.id);
+    // a message with a file may go without text (the text is its caption)
+    if (["message", "buttons", "ask", "polo"].includes(n.type) && !String(d.text || "").trim() && !(n.type === "message" && mediaOf(d.media))) err(`${title}: escreva o texto da mensagem.`, n.id);
+    if (n.type === "message" && d.media && !mediaOf(d.media)) err(`${title}: o anexo não é válido. Envie o arquivo de novo.`, n.id);
     if (n.type === "links") {
       if (!String(d.text || "").trim()) err(`${title}: escreva o texto da mensagem.`, n.id);
       const buttons = (Array.isArray(d.buttons) ? d.buttons : []).filter((b: any) => b && (String(b.label || "").trim() || String(b.url || "").trim()));
@@ -295,7 +298,9 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
     if (n.type === "crm") {
       if (!d.action) err(`${title}: escolha o que fazer no CRM.`, n.id);
       if (d.action === "move_stage" && !d.stageId) err(`${title}: escolha a etapa do funil.`, n.id);
-      if ((d.action === "add_tag" || d.action === "remove_tag") && !d.tagId) err(`${title}: escolha a etiqueta.`, n.id);
+      // "Colocar etiqueta" may name a tag to be created when it does not exist (never "Tirar etiqueta")
+      const namedTag = d.action === "add_tag" && d.createTag === true && !!String(d.tagName || "").trim();
+      if ((d.action === "add_tag" || d.action === "remove_tag") && !d.tagId && !namedTag) err(`${title}: escolha a etiqueta.`, n.id);
       if (d.action === "create_task" && !String(d.title || "").trim()) err(`${title}: escreva o título da tarefa.`, n.id);
       if (d.action === "add_note" && !String(d.text || "").trim()) err(`${title}: escreva a nota.`, n.id);
       if (d.action === "set_institution" && !(Number(d.institutionId) > 0)) err(`${title}: escolha a universidade.`, n.id);
@@ -309,7 +314,12 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
     }
     if (n.type === "webhook") apiIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
     if (n.type === "setfield") fieldOpIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
-    if (n.type === "delay" && !(Number(d.minutes) > 0)) err(`${title}: informe quantos minutos esperar.`, n.id);
+    if (n.type === "delay") {
+      const seconds = rawDelaySeconds(d);
+      if (!(seconds > 0)) err(`${title}: informe quanto tempo esperar.`, n.id);
+      else if (seconds < DELAY_MIN_SECONDS) err(`${title}: espere pelo menos 5 segundos.`, n.id);
+      else if (seconds > DELAY_MAX_SECONDS) err(`${title}: espere no máximo 30 dias.`, n.id);
+    }
     if (n.type === "goto" && !byId.has(String(d.target || ""))) err(`${title}: escolha para qual bloco voltar.`, n.id);
     if (n.type === "random" && (d.branches || []).length < 2) err(`${title}: precisa de pelo menos 2 ramos.`, n.id);
     if (n.type === "stage") {

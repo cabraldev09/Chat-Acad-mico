@@ -1,10 +1,10 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useHistory, useParams } from "react-router-dom";
+import { useHistory, useLocation, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import ReactFlow, { Background, Controls, MiniMap, ReactFlowProvider, MarkerType } from "react-flow-renderer";
 import "react-flow-renderer/dist/style.css";
 import "react-flow-renderer/dist/theme-default.css";
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Menu, MenuItem, Tab, Tabs, TextField, Tooltip, makeStyles, useMediaQuery, useTheme } from "@material-ui/core";
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, Menu, MenuItem, Switch, Tab, Tabs, TextField, Tooltip, makeStyles, useMediaQuery, useTheme } from "@material-ui/core";
 import { AlertTriangle, ArrowLeft, BarChart3, Bot, CheckCircle2, History, LayoutTemplate, PanelRight, Play, Plus, Rocket, Save, Settings2, Wand2 } from "lucide-react";
 
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -15,7 +15,9 @@ import toastError from "../../errors/toastError";
 import Inspector from "./Inspector";
 import Simulator from "./Simulator";
 import Runs from "./Runs";
-import { BLOCKS, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
+import { BLOCKS, PALETTE_NOTE, defaultData, newId, nodeTypes, paletteFor } from "./nodes";
+import StartTrigger, { startSummaryOf } from "./StartTrigger";
+import { t as tr } from "./FlowsV2";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import BrandLoader from "../../components/BrandLoader";
@@ -41,9 +43,10 @@ const useStyles = makeStyles((theme) => ({
   sideBody: { flex: 1, overflowY: "auto", minHeight: 0 },
   chip: { display: "inline-flex", alignItems: "center", gap: 5, borderRadius: 999, padding: "3px 10px", fontSize: 12.5, fontWeight: 700 },
   issue: { display: "flex", gap: 8, padding: "9px 14px", borderBottom: theme.border.divider, fontSize: 13.5, lineHeight: 1.4, cursor: "pointer", "&:hover": { background: theme.palette.action.hover } },
+  paletteNote: { fontSize: 12, lineHeight: 1.4, color: theme.palette.text.secondary, marginTop: 12 },
+  power: { margin: 0, "& .MuiFormControlLabel-label": { fontSize: 13, fontWeight: 600 } },
 }));
 
-const ENTRY_LABEL = { first_message: "Primeira mensagem", keyword: "Palavra-chave", any: "Qualquer primeira mensagem", manual: "Só por gatilho" };
 
 const toFlowNodes = (graph) => graph.nodes.map((n) => ({ id: n.id, type: n.type, position: { x: n.x || 0, y: n.y || 0 }, data: n.data || {}, deletable: n.type !== "start" }));
 const toFlowEdges = (graph) => graph.edges.map((e) => ({ id: e.id || newId("e"), source: e.source, target: e.target, sourceHandle: e.sourceHandle || null, type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } }));
@@ -71,61 +74,6 @@ const arrange = (nodes, edges) => {
     rows[col] = (rows[col] || 0) + 1;
     return { ...n, position: { x: 60 + col * 340, y: 60 + (rows[col] - 1) * 240 } };
   });
-};
-
-// The link for ads, Instagram and printed material: it opens the WhatsApp of the number with a message that has the keyword, so the
-// person lands straight in this bot (the number is typed here: the official API does not tell the number in a readable form)
-const AdLink = ({ keyword }) => {
-  const [phone, setPhone] = useState("");
-  const digits = phone.replace(/\D/g, "");
-  const full = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
-  const text = `Quero conhecer os cursos ${/sested/i.test(keyword) ? "da SESTED" : `(${keyword})`}`;
-  const link = full.length >= 12 && keyword ? `https://wa.me/${full}?text=${encodeURIComponent(text)}` : "";
-  return (
-    <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border)" }}>
-      <div style={{ fontWeight: 600, fontSize: 13.5 }}>Link para anúncios</div>
-      <TextField fullWidth size="small" variant="outlined" margin="dense" label="Número do WhatsApp do fluxo (com DDD)" value={phone} onChange={(ev) => { const { value } = ev.target; setPhone(value); }} placeholder="(69) 99999-0000" />
-      {link ? (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <code style={{ fontSize: 12, overflowWrap: "anywhere", flex: "1 1 220px", minWidth: 0 }}>{link}</code>
-          <Button size="small" variant="outlined" onClick={() => (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject(new Error("x"))).then(() => toast.success("Link copiado.")).catch(() => toast.error("Não foi possível copiar. Selecione o link e copie."))}>Copiar</Button>
-        </div>
-      ) : <div style={{ fontSize: 12.5, opacity: 0.75 }}>A mensagem já leva a palavra-chave: quem tocar no link cai direto neste fluxo.</div>}
-    </div>
-  );
-};
-
-const EntryDialog = ({ open, onClose, flow, onSave, connections }) => {
-  const [e, setE] = useState({ type: "first_message", keywords: "" });
-  const [whatsappId, setWhatsappId] = useState("");
-  useEffect(() => {
-    if (open && flow) { setE({ type: flow.entry.type, keywords: (flow.entry.keywords || []).join(", ") }); setWhatsappId(flow.whatsappId || ""); }
-  }, [open, flow]);
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Quando este fluxo começa</DialogTitle>
-      <DialogContent>
-        <TextField select fullWidth size="small" variant="outlined" margin="dense" label="Começa" value={e.type} onChange={(ev) => setE({ ...e, type: ev.target.value })}>
-          <MenuItem value="first_message">Na primeira mensagem da conversa</MenuItem>
-          <MenuItem value="keyword">Quando a pessoa escreve uma palavra-chave</MenuItem>
-          <MenuItem value="manual">Só quando um gatilho chamar</MenuItem>
-        </TextField>
-        {e.type === "keyword" && (
-          <TextField fullWidth size="small" variant="outlined" margin="dense" label="Palavras-chave" value={e.keywords} onChange={(ev) => setE({ ...e, keywords: ev.target.value })} placeholder="bolsa, desconto, valor" helperText="Separe por vírgula. Vale quando a mensagem contém uma delas." />
-        )}
-        {e.type === "keyword" && e.keywords.trim() && <AdLink keyword={e.keywords.split(",")[0].trim()} />}
-        <TextField select fullWidth size="small" variant="outlined" margin="dense" label="Conexão" value={whatsappId} onChange={(ev) => setWhatsappId(ev.target.value)}>
-          <MenuItem value="">Todas as conexões</MenuItem>
-          {connections.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
-        </TextField>
-        <div style={{ fontSize: 12.5, opacity: 0.75, marginTop: 8 }}>Só um fluxo publicado atende cada conversa. Uma palavra-chave tem prioridade sobre a primeira mensagem. Quando nenhum fluxo vale, o menu antigo e o agente de IA continuam como antes.</div>
-      </DialogContent>
-      <DialogActions>
-        <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" onClick={() => onSave({ entry: { type: e.type, keywords: e.keywords.split(",").map((k) => k.trim()).filter(Boolean) }, whatsappId: whatsappId || null })}>Salvar</Button>
-      </DialogActions>
-    </Dialog>
-  );
 };
 
 // the versions that were published: look at any of them and bring it back as the draft
@@ -165,6 +113,10 @@ const Builder = () => {
   const classes = useStyles();
   const { id } = useParams();
   const history = useHistory();
+  const location = useLocation();
+  // "Abrir na automação" (tab Gatilhos): the editor opens with the start block selected (and "novo": a new trigger)
+  const startParam = new URLSearchParams(location.search).get("inicio");
+  const [startSummary, setStartSummary] = useState("");
   const { user } = useContext(AuthContext);
   const { whatsApps } = useContext(WhatsAppsContext);
   const [flow, setFlow] = useState(null);
@@ -180,7 +132,6 @@ const Builder = () => {
   // A1 (ui_v2_automacoes): every block shows its successes, warnings and errors, and message, links and AI get the exit "se der erro"
   const uiV2 = useUiV2("automacoes");
   const [statsFailed, setStatsFailed] = useState(false);
-  const [entryOpen, setEntryOpen] = useState(false);
   const [path, setPath] = useState([]);
   const [lists, setLists] = useState({ stages: [], tags: [], queues: [], users: [], polos: [], agents: [], flows: [], funnel: {}, institutions: [] });
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -200,6 +151,29 @@ const Builder = () => {
     setIssues(f.issues || []);
     setDirty(false);
   }, []);
+  const openStart = useCallback(() => {
+    const start = nodes.find((n) => n.type === "start");
+    if (!start) return;
+    setSelected(start.id);
+    setTab(0);
+    setSideOpen(true);
+  }, [nodes]);
+  const startOpened = useRef(false);
+  useEffect(() => {
+    if (!startParam || startOpened.current || !nodes.length) return;
+    startOpened.current = true;
+    openStart();
+  }, [startParam, nodes, openStart]);
+  // the start card says when the automation begins (the start block refreshes it after a change)
+  useEffect(() => {
+    if (!flow || (flow.kind || "flow") === "agent") return undefined;
+    let alive = true;
+    Promise.all([api.get("/automation-triggers"), api.get("/automation-events")])
+      .then(([tr2, ev]) => { if (alive) setStartSummary(startSummaryOf(flow.entry, (Array.isArray(tr2.data) ? tr2.data : []).filter((x) => Number(x.flowId) === Number(flow.id)), Array.isArray(ev.data) ? ev.data : [], lists)); })
+      .catch(() => { if (alive) setStartSummary(startSummaryOf(flow.entry, [], [], lists)); });
+    return () => { alive = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow && flow.id, flow && JSON.stringify(flow.entry), lists.tags, lists.stages]);
 
   useEffect(() => {
     api.get(`/flows/${id}`).then(({ data }) => apply(data)).catch((e) => { toastError(e); history.replace(history.location.pathname.startsWith("/ai-agents") ? "/ai-agents" : "/chatbot"); });
@@ -247,8 +221,9 @@ const Builder = () => {
       ...n.data, __issue: issueOf[n.id], __active: path.includes(n.id), __stat: showStats && stats ? (stats.nodes[n.id] || 0) : undefined,
       __outcome: uiV2 && stats && stats.blocks ? (stats.blocks[n.id] || { ok: 0, warn: 0, error: 0, lastError: null }) : undefined,
       __errorExit: uiV2 || edges.some((e) => e.source === n.id && e.sourceHandle === "error"),
+      ...(n.type === "start" && startSummary ? { __summary: startSummary } : {}),
     },
-  })), [nodes, edges, issueOf, path, showStats, stats, uiV2]);
+  })), [nodes, edges, issueOf, path, showStats, stats, uiV2, startSummary]);
 
   const change = (fn) => { fn(); setDirty(true); };
   const onNodesChange = useCallback((changes) => {
@@ -325,13 +300,21 @@ const Builder = () => {
       if (e.response && e.response.data && e.response.data.issues) { setIssues(e.response.data.issues); setTab(1); toast.error("O fluxo tem erros. Veja a aba Problemas."); } else toastError(e);
     } finally { setBusy(false); }
   };
-  const saveEntry = async (patch) => {
+  // on / off: the same as the switch of the list (turning on puts the drawing in front of people; off lets go who is in the middle)
+  const power = async () => {
+    const on = flow.status === "published";
+    const where = flow.whatsappId ? tr("onConnection", { name: ((whatsApps || []).find((w) => Number(w.id) === Number(flow.whatsappId)) || {}).name || `#${flow.whatsappId}` }) : tr("onAll");
+    const ok = on
+      ? await confirmDialog({ title: tr("offTitle"), message: tr("offText"), confirmText: tr("offConfirm") })
+      : await confirmDialog({ title: tr("onTitle", { name: flow.name }), message: tr("onText", { where }), confirmText: tr("onConfirm") });
+    if (!ok) return;
+    if (!on) { await publish(); return; }
+    setBusy(true);
     try {
-      const { data } = await api.put(`/flows/${id}`, patch);
+      const { data } = await api.post(`/flows/${id}/unpublish`, {});
       setFlow((f) => ({ ...f, ...data, graph: undefined }));
-      setEntryOpen(false);
-      toast.success("Salvo.");
-    } catch (e) { toastError(e); }
+      toast.success(tr("turnedOff"));
+    } catch (e) { toastError(e); } finally { setBusy(false); }
   };
   const kind = flow ? flow.kind || "flow" : "flow";
   const palette = paletteFor(kind);
@@ -342,7 +325,6 @@ const Builder = () => {
   const sideVisible = !narrow || sideOpen;
   const errors = issues.filter((i) => i.level === "error");
   const picked = nodes.find((n) => n.id === selected) || null;
-  const connections = (whatsApps || []).filter((w) => ["whatsapp", "whatsapp_cloud", undefined].includes(w.channel));
 
   return (
     <div className={`${classes.page} page-grow`}>
@@ -359,7 +341,7 @@ const Builder = () => {
             <span className={classes.chip} style={{ background: agentOf && agentOf.active ? "rgba(22,163,74,.16)" : "rgba(100,116,139,.18)", color: agentOf && agentOf.active ? "#15803d" : "#475569" }}><Bot size={13} /> {agentOf ? `${agentOf.name} · ${agentOf.active ? "ligado" : "desligado"}` : "Agente"}</span>
           </Tooltip>
         ) : (
-          <Tooltip title={`Começa: ${ENTRY_LABEL[flow.entry.type]}`}><Button size="small" variant="outlined" startIcon={<Settings2 size={15} />} onClick={() => setEntryOpen(true)}>Quando começa</Button></Tooltip>
+          <Tooltip title={startSummary || "Defina no bloco de início"}><Button size="small" variant="outlined" startIcon={<Settings2 size={15} />} onClick={openStart}>Quando começa</Button></Tooltip>
         )}
         <Tooltip title="Versões publicadas: ver e restaurar"><Button size="small" variant="outlined" startIcon={<History size={15} />} onClick={() => setVersionsOpen(true)}>Versões</Button></Tooltip>
         <Button size="small" variant="outlined" className={classes.onlyNarrow} startIcon={<Plus size={15} />} onClick={(e) => setBlockMenu(e.currentTarget)}>Bloco</Button>
@@ -368,12 +350,16 @@ const Builder = () => {
             <MenuItem key={group} disabled style={{ opacity: 0.7, fontSize: 12, fontWeight: 700, minHeight: 28 }}>{group}</MenuItem>,
             ...types.map((t) => <MenuItem key={t} onClick={() => { setBlockMenu(null); addBlock(t); }}>{BLOCKS[t].title}</MenuItem>),
           ])}
+          <MenuItem disabled style={{ opacity: 0.75, fontSize: 12, whiteSpace: "normal", maxWidth: 260 }}>{PALETTE_NOTE}</MenuItem>
         </Menu>
         <Button size="small" variant="outlined" className={classes.onlyNarrow} startIcon={<PanelRight size={15} />} onClick={() => setSideOpen((v) => !v)}>Painel</Button>
         <Button size="small" variant="outlined" startIcon={<LayoutTemplate size={15} />} onClick={() => { setNodes((ns) => arrange(ns, edges)); setDirty(true); setTimeout(() => rf && rf.setViewport({ x: 40, y: 70, zoom: 0.85 }), 50); }}>Organizar</Button>
         <Tooltip title="Quantas pessoas passaram por cada bloco e como o fluxo terminou"><Button size="small" variant={showStats ? "contained" : "outlined"} startIcon={<BarChart3 size={15} />} onClick={() => setShowStats((v) => !v)} aria-pressed={showStats}>Resultados</Button></Tooltip>
         <Button size="small" variant="outlined" startIcon={<Play size={15} />} onClick={() => { setTab(2); setSideOpen(true); }}>Testar</Button>
         <Button size="small" variant="outlined" startIcon={<Save size={15} />} onClick={() => save()} disabled={busy || !dirty}>Salvar rascunho</Button>
+        {manager && kind !== "agent" && (
+          <FormControlLabel className={classes.power} control={<Switch color="primary" checked={flow.status === "published"} onChange={power} disabled={busy} inputProps={{ "aria-label": flow.status === "published" ? tr("turnOff", { name: flow.name }) : tr("turnOn", { name: flow.name }) }} />} label={flow.status === "published" ? tr("on") : tr("off")} />
+        )}
         {manager && <Button size="small" variant="contained" color="primary" startIcon={<Rocket size={15} />} onClick={publish} disabled={busy}>{flow.status === "published" ? "Publicar alterações" : "Publicar"}</Button>}
       </div>
       <div className={classes.body}>
@@ -392,6 +378,7 @@ const Builder = () => {
               })}
             </div>
           ))}
+          <div className={classes.paletteNote}>{PALETTE_NOTE}</div>
         </div>
         <div className={classes.canvas} ref={wrapper} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
           {showStats && <FlowResults stats={stats} failed={statsFailed} />}
@@ -413,7 +400,8 @@ const Builder = () => {
             <Tab className={classes.tab} label="Execuções" />
           </Tabs>
           <div className={classes.sideBody}>
-            {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={lists} nodes={nodes} flowId={id} kind={kind} />}
+            {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={lists} nodes={nodes} flowId={id} kind={kind}
+              startPanel={kind !== "agent" ? <StartTrigger key={flow.id} flow={flow} autoNew={startParam === "novo"} onSaved={(patch) => setFlow((f) => ({ ...f, ...patch, graph: undefined }))} onSummary={setStartSummary} /> : null} />}
             {tab === 1 && (
               issues.length === 0 ? (
                 <div style={{ padding: 16, display: "flex", gap: 8, alignItems: "center", color: "#15803d", fontSize: 14 }}><CheckCircle2 size={20} /> Tudo certo: o fluxo pode ser publicado.</div>
@@ -430,7 +418,6 @@ const Builder = () => {
         </div>}
       </div>
       <VersionsDialog open={versionsOpen} onClose={() => setVersionsOpen(false)} flowId={id} onRestored={(f) => { setVersionsOpen(false); apply(f); setDirty(true); }} />
-      <EntryDialog open={entryOpen} onClose={() => setEntryOpen(false)} flow={flow} onSave={saveEntry} connections={connections} />
     </div>
   );
 };

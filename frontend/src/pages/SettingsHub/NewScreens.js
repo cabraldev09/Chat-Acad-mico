@@ -5,7 +5,7 @@ import { toast } from "react-toastify";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState, Skeleton } from "../../components/ui";
 import { useCompany } from "../../context/Company/CompanyContext";
-import { previewSays, previewWith, setUiV2Preview, useUiV2Preview } from "../../hooks/useUiV2";
+import { ON_BY_DEFAULT, previewSays, previewWith, setUiV2Preview, useUiV2Preview } from "../../hooks/useUiV2";
 import { infoOf, screensOf, settingKeyOf } from "./uiScreens";
 
 // Configurações > Sistema > Telas novas: o administrador liga e desliga cada tela nova para a equipe, ou a vê só neste navegador antes. Usa o
@@ -36,7 +36,8 @@ const NewScreens = ({ values, save }) => {
   }
   if (!screens.length) return <EmptyState title="Nenhuma tela nova para ligar." text="O servidor ainda não informa as telas novas. Atualize a página em alguns minutos." />;
 
-  const teamOn = (screen) => String(values[settingKeyOf(screen)] || "") === "true";
+  // a screen that is already the default (automações) is on until someone saves "false"
+  const teamOn = (screen) => (ON_BY_DEFAULT.includes(screen) ? String(values[settingKeyOf(screen)] || "") !== "false" : String(values[settingKeyOf(screen)] || "") === "true");
   const change = async (screen, on) => {
     const { name } = infoOf(screen);
     if (on && !(await confirmDialog({ title: `Ligar para a equipe: ${name}?`, message: `Todo mundo passa a ver a tela nova. ${ARRIVES} Para voltar, é só desligar.`, confirmText: "Ligar para a equipe" }))) return;

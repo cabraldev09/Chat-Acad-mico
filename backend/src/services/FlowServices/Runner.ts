@@ -11,7 +11,8 @@ import ChatFlowStat from "../../models/ChatFlowStat";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
 import ShowTicketService from "../TicketServices/ShowTicketService";
-import { Effects, RunState, StepResult, advance, firstNode, normalize, resume } from "./Engine";
+import { Effects, RunState, StepResult, advance, firstNode, resume } from "./Engine";
+import { parseEntry, pickEntryFlow } from "./Entry";
 import { FlowContext, ticketEffects } from "./Effects";
 import { debounce } from "./Debounce";
 import { claimAi, releaseAi } from "./Claim";
@@ -23,19 +24,9 @@ import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
 import { startDelayOf } from "../../helpers/ReplyPace";
 
-export interface FlowEntry {
-  type: "first_message" | "keyword" | "any" | "manual" | "agent";
-  keywords?: string[];
-}
-
-export const parseEntry = (raw: any): FlowEntry => {
-  try {
-    const e = typeof raw === "string" ? JSON.parse(raw) : raw;
-    return ["first_message", "keyword", "any", "manual", "agent"].includes(e?.type) ? { type: e.type, keywords: Array.isArray(e.keywords) ? e.keywords.map(String) : [] } : { type: "first_message" };
-  } catch (err) {
-    return { type: "first_message" };
-  }
-};
+// how a flow starts (first message, keyword, any message...): FlowServices/Entry
+export { parseEntry } from "./Entry";
+export type { FlowEntry } from "./Entry";
 
 export const hasActiveAiAgent = async (): Promise<boolean> => (await AiAgent.count({ where: { active: true } as any })) > 0;
 
@@ -277,14 +268,6 @@ export const runAgentGraph = async (ticket: Ticket, agent: AiAgent): Promise<boo
   return true;
 };
 
-const entryMatches = (entry: FlowEntry, body: string, ticketHadRuns: boolean): boolean => {
-  if (entry.type === "manual") return false;
-  if (entry.type === "first_message") return !ticketHadRuns;
-  if (entry.type === "any") return !ticketHadRuns;
-  const text = normalize(body);
-  return (entry.keywords || []).some(k => normalize(k) && text.includes(normalize(k)));
-};
-
 // Returns true when a flow took the message (the rest of the automation must stay quiet).
 export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { keywordOnly?: boolean } = {}): Promise<boolean> => {
   try {
@@ -331,10 +314,15 @@ export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { key
     });
     if (!flows.length) return false;
     const ticketHadRuns = (await ChatFlowRun.count({ where: { ticketId: ticket.id } })) > 0;
-    // a keyword beats the first-message flow
-    const matching =
-      flows.find(f => parseEntry(f.entry).type === "keyword" && entryMatches(parseEntry(f.entry), body, ticketHadRuns)) ||
-      (opts.keywordOnly ? undefined : flows.find(f => ["first_message", "any"].includes(parseEntry(f.entry).type) && entryMatches(parseEntry(f.entry), body, ticketHadRuns)));
+    // "any message": when each of these flows last started on this conversation (once every 10 minutes at most)
+    const anyIds = flows.filter(f => parseEntry(f.entry).type === "any_message").map(f => f.id);
+    const lastRunAt: Record<number, Date> = {};
+    if (anyIds.length && !opts.keywordOnly) {
+      const runs = await ChatFlowRun.findAll({ where: { ticketId: ticket.id, flowId: { [Op.in]: anyIds } } as any, attributes: ["flowId", "createdAt"], order: [["createdAt", "DESC"]], limit: 50 });
+      runs.forEach(r => { if (!lastRunAt[r.flowId]) lastRunAt[r.flowId] = r.createdAt; });
+    }
+    // a keyword beats the first message, which beats "any message"
+    const matching = pickEntryFlow(flows, body, { ticketHadRuns, keywordOnly: opts.keywordOnly, lastRunAt });
     if (!matching) return false;
     await startRun(matching, ticket, undefined, body);
     return true;

@@ -34,7 +34,10 @@ beforeEach(() => {
 afterEach(() => cleanup());
 const openEvents = async () => {
   fireEvent.click(await screen.findByText("Novo gatilho"));
-  const dialog = await screen.findByRole("dialog");
+  // a trigger without an automation (only tells the team) is made in the dialog of always
+  fireEvent.click(await screen.findByText("Sem automação: só avisar a equipe ou responder comentários"));
+  await waitFor(() => expect(screen.getAllByText("Quando isso acontecer").length).toBeGreaterThan(0));
+  const dialog = screen.getAllByText("Quando isso acontecer")[0].closest('[role="dialog"]');
   fireEvent.mouseDown(dialog.querySelectorAll('[aria-haspopup="listbox"]')[0]);
   return screen.getByRole("listbox");
 };
