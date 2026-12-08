@@ -45,6 +45,7 @@
   { "method": "PUT", "path": "/me/efi", "reason": "ação da própria pessoa: a conta de recebimento do próprio usuário (PaymentController.saveMyEfi)" },
   { "method": "DELETE", "path": "/me/efi", "reason": "ação da própria pessoa: a conta de recebimento do próprio usuário (PaymentController.clearMyEfi)" },
   { "method": "PUT", "path": "/commissions/:id/settle", "reason": "só quem vê todas as comissões (gestão) e o lead passa por assertLead (CommissionController.settle)" },
+  { "method": "POST", "path": "/messages/:messageId/retry", "reason": "só quem pode enviar na conversa (assertTicketAccess \"send\"), só mensagem da equipe que falhou, dentro das 24 h nos canais oficiais (RetryMessage.retryFailedMessage)" },
   { "method": "POST", "path": "/messages/forward-batch", "reason": "lê a origem e envia ao destino com assertTicketAccess; contatos novos só dentro do escopo da pessoa (MessageActions.forwardBatch)" },
   { "method": "POST", "path": "/quickAnswers", "reason": "ação da própria pessoa: a resposta rápida fica no nome de quem cria (QuickAnswerController.store)" },
   { "method": "PUT", "path": "/quickAnswers/:quickAnswerId", "reason": "só quem criou ou a gestão (QuickAnswerController.mayChange)" },

@@ -39,6 +39,13 @@ class AutomationTrigger extends Model<AutomationTrigger> {
   @Column
   createdBy: number;
 
+  // "Webhook recebido": the SHA-256 of the secret of its address (the secret itself is shown once, when it is made) and when it was made
+  @Column(DataType.STRING(64))
+  hookTokenHash: string | null;
+
+  @Column(DataType.DATE)
+  hookTokenAt: Date | null;
+
   @CreatedAt
   createdAt: Date;
 

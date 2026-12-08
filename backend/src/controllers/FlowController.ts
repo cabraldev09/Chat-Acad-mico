@@ -326,3 +326,11 @@ export const generate = async (req: Request, res: Response): Promise<Response> =
   } as any);
   return res.status(201).json(await present(flow, true));
 };
+
+// "Rodar automação": a published automation on a conversation or on the conversation of a lead (who may: middleware/canRunFlow)
+export const run = async (req: Request, res: Response): Promise<Response> => {
+  const { runFlowManually } = await import("../services/FlowServices/ManualRun");
+  const b = req.body || {};
+  const target = Number(b.ticketId) ? { ticketId: Number(b.ticketId) } : { leadId: Number(b.leadId) };
+  return res.json(await runFlowManually(Number(req.params.id), target, Number(req.user.id)));
+};

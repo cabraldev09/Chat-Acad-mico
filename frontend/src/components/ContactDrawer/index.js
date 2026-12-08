@@ -15,6 +15,7 @@ import { i18n } from "../../translate/i18n";
 import ContactModal from "../ContactModal";
 import LeadCard from "../LeadCard";
 import ContactDrawerSkeleton from "../ContactDrawerSkeleton";
+import RunFlowButton from "../RunFlowDialog";
 import MarkdownWrapper from "../MarkdownWrapper";
 import SharedMedia from "../SharedMedia";
 import BilletDeskPanel from "../BilletDeskPanel";
@@ -129,6 +130,21 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 	};
 	// the drawer is reused from one contact to the next
 	useEffect(() => setRelation(null), [contact && contact.id]);
+	// a contact blocked as spam (Bloquear contato, in the menu of the conversation): "Desbloquear" brings the next messages back as usual
+	const [unblocked, setUnblocked] = useState(false);
+	const [unblocking, setUnblocking] = useState(false);
+	useEffect(() => setUnblocked(false), [contact && contact.id]);
+	const unblock = async () => {
+		setUnblocking(true);
+		try {
+			await api.put(`/contacts/${contact.id}/unblock`);
+			setUnblocked(true);
+			toast.success("Contato desbloqueado. As próximas mensagens chegam normalmente.");
+		} catch (err) {
+			toastError(err);
+		}
+		setUnblocking(false);
+	};
 	useEffect(() => {
 		setProfile(null);
 		if (!open || !contact.id || contact.isGroup) return undefined;
@@ -237,6 +253,17 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 						</div>
 					)}
 					{contact.isGroup && <GroupInfo />}
+					{!contact.isGroup && contact.blockedAt && !unblocked && (
+						<div className={classes.card} style={{ paddingTop: 12, paddingBottom: 12 }} role="status">
+							<div className={classes.label}>Contato bloqueado</div>
+							<div style={{ fontSize: 13, lineHeight: 1.45, opacity: 0.85, marginBottom: 10 }}>
+								As mensagens dele ficam guardadas, mas não abrem conversa nem avisam a equipe. Ele também não recebe campanhas.
+							</div>
+							<Button variant="outlined" size="small" onClick={unblock} disabled={unblocking} style={{ minHeight: 36 }}>
+								{unblocking ? "Desbloqueando..." : "Desbloquear"}
+							</Button>
+						</div>
+					)}
 					{!contact.isGroup && (
 						<div className={classes.card} style={{ paddingTop: 12, paddingBottom: 12 }}>
 							<TextField
@@ -267,6 +294,7 @@ const ContactDrawer = ({ open, handleDrawerClose, contact: contactProp, loading,
 					<div style={{ marginBottom: 8 }}>
 						<LeadCard contactId={contact.id} attendantId={attendantId} />
 					</div>
+					{!contact.isGroup && ticketId ? <div style={{ marginBottom: 8 }}><RunFlowButton ticketId={ticketId} /></div> : null}
 					{!contact.isGroup && ticketId ? <BilletDeskPanel ticketId={ticketId} className={classes.card} labelClassName={classes.label} /> : null}
 					<SharedMedia />
 					<ContactModal open={modalOpen} onClose={() => setModalOpen(false)} contactId={contact.id} />

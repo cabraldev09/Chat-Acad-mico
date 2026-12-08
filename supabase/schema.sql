@@ -867,7 +867,9 @@ CREATE TABLE public."AutomationTriggers" (
     "lastRunAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "hookTokenHash" character varying(64),
+    "hookTokenAt" timestamp with time zone
 );
 
 
@@ -2152,7 +2154,9 @@ CREATE TABLE public."Contacts" (
     "communityId" character varying(255),
     "isPersonal" boolean DEFAULT false NOT NULL,
     "consentAt" timestamp with time zone,
-    "consentSource" character varying(20)
+    "consentSource" character varying(20),
+    "blockedAt" timestamp with time zone,
+    "blockedBy" integer
 );
 
 
@@ -2494,7 +2498,8 @@ CREATE TABLE public."CrmListItems" (
     active boolean DEFAULT true NOT NULL,
     system boolean DEFAULT false NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "requireNote" boolean DEFAULT false NOT NULL
 );
 
 
@@ -3415,7 +3420,8 @@ CREATE TABLE public."LeadStages" (
     "updatedAt" timestamp with time zone NOT NULL,
     "pipelineId" integer,
     guide text,
-    "staleDays" integer
+    "staleDays" integer,
+    "requiredTaskTypes" jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
 
@@ -3677,7 +3683,8 @@ CREATE TABLE public."Messages" (
     "transcribeTriedAt" timestamp with time zone,
     "isForwarded" boolean DEFAULT false NOT NULL,
     "authorUserId" integer,
-    "financeBilletId" integer
+    "financeBilletId" integer,
+    "failCode" integer
 );
 
 
@@ -4601,7 +4608,10 @@ CREATE TABLE public."QuickAnswers" (
     message text NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "userId" integer
+    "userId" integer,
+    "mediaPath" character varying(255),
+    "mediaType" character varying(255),
+    "mediaName" character varying(255)
 );
 
 
@@ -12292,6 +12302,8 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CO
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-ticket-reply-campaign.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000002-ai-faq-offense-idle.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-conversation-tools.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270329000001-flow-run-hook-and-stage-rules.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

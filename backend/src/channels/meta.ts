@@ -26,6 +26,7 @@ import { messagingFields } from "../helpers/HumanAgentTag";
 import { noteWebhook } from "./WebhookLog";
 import { cloudConnectionFor } from "./CloudRouting";
 import { aliasMessage, failureOf, messageIdOf, rememberRecipient, sendToRecipient } from "./CloudRecipient";
+import { metaFailureNote } from "../helpers/MetaErrors";
 import { noteAutomation } from "../services/AutomationServices/AutomationTrace";
 import Ticket from "../models/Ticket";
 
@@ -456,9 +457,9 @@ const processSocial = async (whatsapp: Whatsapp, entry: any, type: ChannelType) 
 // without the 9 (the test number and its allowed list) gets the same text again with the 9, and the next messages go that way.
 const cloudFailed = async (whatsapp: Whatsapp, st: any): Promise<void> => {
   const { code, text, retryTo } = failureOf(st);
-  const message = await handleSendFailure(messageIdOf(st.id));
+  const message = await handleSendFailure(messageIdOf(st.id), code);
   if (!message) return;
-  noteAutomation(message.ticketId, `a Meta não entregou a mensagem: ${text} (código ${code || "?"})${retryTo ? `; enviando de novo para ${retryTo}` : ""}`);
+  noteAutomation(message.ticketId, `${metaFailureNote(code, text)}${retryTo ? `; enviando de novo para ${retryTo}` : ""}`);
   if (!retryTo || message.mediaType !== "chat" || !message.body) return;
   const ticket = await Ticket.findByPk(message.ticketId, { include: ["contact"] });
   if (!ticket?.contact) return;
@@ -466,7 +467,7 @@ const cloudFailed = async (whatsapp: Whatsapp, st: any): Promise<void> => {
   const data = await cloudSend(whatsapp, ticket.contact, { type: "text", text: { body: message.body, preview_url: false } });
   const newId = data?.messages?.[0]?.id;
   if (newId) aliasMessage(newId, message.id);
-  await message.update({ ack: 1 });
+  await message.update({ ack: 1, failCode: null } as any);
   noteAutomation(message.ticketId, `a mensagem foi enviada de novo para ${retryTo}`);
 };
 

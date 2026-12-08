@@ -132,6 +132,11 @@ export const EVENTS: EventDef[] = [
     ],
     note: "Responde o comentário em público, manda uma mensagem privada pelo Messenger e, quando a pessoa responde, o fluxo escolhido começa na conversa. O Facebook permite uma mensagem privada por comentário, em até 7 dias. Só funciona com os comentários da Página ligados pela administração (Conexões > Conectar Página do Facebook) e com a Página conectada pelo login depois disso."
   },
+  // a system outside posts a person to the secret address of the trigger (FlowServices/FlowHook); never fired by emitEvent
+  {
+    key: "webhook.received", label: "Webhook recebido", group: "Integrações", available: true,
+    note: "Outro sistema (formulário, página, planilha) envia a pessoa para o endereço secreto deste gatilho. O corpo é JSON com o telefone (phone) e, se quiser, nome, email, baseLegal (consentimento ou legitimo_interesse) e outros campos, que a automação usa como {{webhook.campo}}. Sem base legal e sem consentimento anterior, o lead é criado e nenhuma mensagem é enviada."
+  },
   { key: "shopify", label: "Pedido na Shopify", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "woocommerce", label: "Pedido no WooCommerce", group: "Lojas e pagamentos", available: false, note: "Não se aplica: o sistema não tem loja." },
   { key: "stripe", label: "Pagamento no Stripe", group: "Lojas e pagamentos", available: false, note: "Não se aplica: os pagamentos são pela Efí." },

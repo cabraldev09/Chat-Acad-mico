@@ -92,6 +92,10 @@ const ListCard = ({ title, hint, list, items, onChanged }) => {
   const toggle = async (item) => {
     try { await api.put(`/crm/list-items/${item.id}`, { active: !item.active }); onChanged(); } catch (err) { toastError(err); }
   };
+  // a reason of loss may ask for a written note when it is chosen
+  const toggleNote = async (item) => {
+    try { await api.put(`/crm/list-items/${item.id}`, { requireNote: !item.requireNote }); onChanged(); } catch (err) { toastError(err); }
+  };
   const remove = async (item) => {
     if (!(await confirmDialog({ title: "Excluir o item?", message: `“${item.value}” sai da lista. Os leads que já têm esse valor continuam com ele.`, confirmText: "Excluir", tone: "danger" }))) return;
     try { await api.delete(`/crm/list-items/${item.id}`); onChanged(); } catch (err) { toastError(err); }
@@ -109,6 +113,12 @@ const ListCard = ({ title, hint, list, items, onChanged }) => {
         <div key={item.id} className={classes.row} style={item.active ? undefined : { opacity: 0.6 }}>
           <span className={classes.name}>{item.value}</span>
           {item.system && <span className={classes.muted}>do sistema</span>}
+          {list === "lostReasons" && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 12.5 }}>
+              <Switch size="small" color="primary" checked={!!item.requireNote} onChange={() => toggleNote(item)} inputProps={{ "aria-label": `Pedir justificativa em ${item.value}` }} />
+              Pede justificativa
+            </label>
+          )}
           <label style={{ display: "inline-flex" }}><Switch size="small" color="primary" checked={!!item.active} onChange={() => toggle(item)} inputProps={{ "aria-label": item.active ? `Ocultar ${item.value}` : `Mostrar ${item.value}` }} /></label>
           {!item.system && <Button className={classes.icon} aria-label={`Excluir ${item.value}`} title="Excluir" onClick={() => remove(item)}><Trash2 size={16} /></Button>}
         </div>
@@ -163,7 +173,7 @@ const FieldsAndLists = () => {
       </Paper>
       <div className={classes.lists}>
         <ListCard title="Motivos de perda" list="lostReasons" items={(lists && lists.lostReasons) || []} onChanged={load}
-          hint="Aparecem ao marcar um lead como perdido. Os do sistema podem ser ocultados, não excluídos." />
+          hint="Aparecem ao marcar um lead como perdido. Os do sistema podem ser ocultados, não excluídos. Com “Pede justificativa”, a pessoa precisa escrever o que aconteceu." />
         <ListCard title="Origens" list="sources" items={(lists && lists.sources) || []} onChanged={load}
           hint="De onde o lead veio. Os do sistema podem ser ocultados, não excluídos." />
       </div>
