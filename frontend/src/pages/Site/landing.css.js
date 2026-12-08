@@ -33,7 +33,7 @@ export default `
 .st-btn:active{transform:scale(.97)!important;transition-duration:.1s}
 
 /* opening: the promise on the left, the service running on the right */
-.lx-hero{position:relative;padding:72px 0 96px;background:radial-gradient(60% 70% at 85% 10%,rgba(47,91,255,.22),transparent 70%),var(--h-061a30);overflow:hidden}
+.lx-hero{position:relative;margin-top:-80px;padding:calc(80px + 72px) 0 96px;background:radial-gradient(60% 70% at 85% 10%,rgba(47,91,255,.22),transparent 70%),var(--h-061a30);overflow:hidden}
 .lx-hero-in{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:48px;align-items:center}
 .lx-hero .sl-hv{padding:0}
 .lx-hero .sl-mach{box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 32px 64px -32px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.08)}
@@ -45,7 +45,7 @@ export default `
 .lx-chan li{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);font-size:13.5px;color:var(--h-dbe6ff)}
 .lx-meta{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13.5px;color:var(--h-aebbd6)}
 .lx-meta img,.lx-meta svg:last-child{margin-left:2px}
-@media(max-width:960px){.lx-hero-in{grid-template-columns:minmax(0,1fr)}.lx-hero{padding:48px 0 72px}}
+@media(max-width:960px){.lx-hero-in{grid-template-columns:minmax(0,1fr)}.lx-hero{padding:calc(80px + 48px) 0 72px}}
 @media(max-width:480px){.lx-cta .lx-btn{width:100%}.lx-cta{margin-bottom:32px}}
 
 /* cards and icons */
