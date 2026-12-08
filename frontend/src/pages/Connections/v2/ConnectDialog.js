@@ -7,6 +7,8 @@ import toastError from "../../../errors/toastError";
 import ChannelIcon from "../../../components/ChannelIcon";
 import { fetchAllUsersPage } from "../../../utils/fetchAllUsers";
 import QrInline from "./QrInline";
+import EmbeddedSignupBlock from "./EmbeddedSignupBlock";
+import { useEmbeddedSignup } from "../embeddedSignup";
 import { CATEGORIES, PROVIDERS, buildCreatePayload, makeVerifyToken, missingFields, providersOf, searchProviders, statusOf, suggestName } from "./catalog";
 
 // T02: "Conectar canal". Um modal com as categorias à esquerda e os provedores à direita, com busca; escolher o provedor abre o formulário
@@ -40,7 +42,7 @@ const CopyBlock = ({ label, text }) => (
   </div>
 );
 
-const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigureMeta, onFinished, coordination = false, canReadQr = () => true, userId }) => {
+const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, onSetupFacebook, canConfigureMeta, onFinished, coordination = false, canReadQr = () => true, userId }) => {
   const small = useMediaQuery("(max-width: 700px)");
   const [query, setQuery] = useState("");
   const [categoryId, setCategoryId] = useState("whatsapp");
@@ -59,6 +61,12 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
   const [qrInfo, setQrInfo] = useState(null);
 
   const provider = providerId ? PROVIDERS[providerId] : null;
+  // WhatsApp oficial: com o app do Facebook e o Cadastro Incorporado configurados, o botão "Entrar com o Facebook" vem na frente
+  const [pin, setPin] = useState("");
+  const [viaSignup, setViaSignup] = useState(false);
+  const onSignup = useCallback((data) => { setViaSignup(true); setCreated({ id: data.id, name: data.name, channel: "whatsapp_cloud" }); if (onFinished) onFinished(data); }, [onFinished]);
+  const signup = useEmbeddedSignup(open && providerId === "whatsapp_cloud", onSignup);
+  const oneClick = !!(provider && provider.id === "whatsapp_cloud" && signup.status && signup.status.configured);
   // o nome já vem sugerido (único); no Telegram começa vazio e, vazio, usa o nome do bot
   const draft = (provider && drafts[provider.id]) || { values: {}, name: provider && !provider.nameFromVerify ? suggestName(provider.nameDefault, whatsApps) : "", pairingPhone: "", ownerId: "" };
   const setDraft = (patch) => setDrafts((d) => ({ ...d, [provider.id]: { ...draft, ...patch } }));
@@ -69,6 +77,8 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     setIg({ loaded: false, configured: false, state: "idle", reason: "" });
     setOwners(null);
     setQrInfo(null);
+    setPin("");
+    setViaSignup(false);
     popupRef.current = null;
   }, [open]);
 
@@ -214,6 +224,17 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
     </div>
   );
 
+  // o fim do formulário manual (Verificar e Conectar): na frente, ou dentro de "Opções avançadas" quando há o botão do Facebook
+  const manualFoot = provider && (
+    <>
+      {result && <div className="cx-result" data-ok={result.ok ? "true" : "false"} role={result.ok ? "status" : "alert"}>{result.ok ? `Conferido: ${result.name || "tudo certo"}.` : result.reason}</div>}
+      <div className="cx-foot">
+        {provider.verify && <button type="button" className="cx-btn" disabled={busy} onClick={verifyClick}>Verificar</button>}
+        <button type="button" className="cx-btn cx-btn--primary" disabled={busy || room === 0} onClick={connect}>{busy ? "Conectando…" : "Conectar"}</button>
+      </div>
+    </>
+  );
+
   const form = provider && (
     <div className="cx-modal__body" style={{ maxWidth: 560 }}>
       <p className="cx-note">{provider.blurb}</p>
@@ -240,12 +261,34 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
         </>
       ) : (
         <>
-          <div className="cx-field">
-            <label htmlFor="cx-name">Nome do canal</label>
-            <input id="cx-name" value={draft.name} placeholder={provider.nameFromVerify ? "Em branco: usa o nome do bot" : ""} onChange={(e) => { const v = e.target.value; setDraft({ name: v }); }} />
-          </div>
-          {provider.fields.map((f) => <Field key={f.key} id={`cx-f-${f.key}`} field={f} value={draft.values[f.key]} onChange={(v) => { setResult(null); setDraft({ values: { ...draft.values, [f.key]: v } }); }} />)}
-          {provider.advanced.length > 0 && (
+          {oneClick && (
+            <>
+              <EmbeddedSignupBlock signup={signup} name={draft.name} onName={(v) => setDraft({ name: v })} pin={pin} onPin={setPin} />
+              <details className="cx-adv">
+                <summary>Opções avançadas: conectar colando o ID do número e o token</summary>
+                {[...provider.fields, ...provider.advanced].map((f) => <Field key={f.key} id={`cx-f-${f.key}`} field={f} value={draft.values[f.key]} onChange={(v) => { setResult(null); setDraft({ values: { ...draft.values, [f.key]: v } }); }} />)}
+                {manualFoot}
+              </details>
+            </>
+          )}
+          {provider.id === "whatsapp_cloud" && signup.status && !signup.status.configured && (
+            <p className="cx-note" data-testid="cx-es-off">
+              {signup.failed
+                ? "Não consegui saber se o login com o Facebook está configurado. Use o formulário abaixo."
+                : `Para conectar em um clique (Entrar com o Facebook), o administrador cadastra uma vez o app do Facebook e o ID da configuração do Cadastro Incorporado${signup.status.missing && signup.status.missing.length ? ` (falta: ${signup.status.missing.join(", ")})` : ""}. Até lá, use o formulário abaixo.`}
+            </p>
+          )}
+          {provider.id === "whatsapp_cloud" && signup.status && !signup.status.configured && canConfigureMeta && onSetupFacebook && (
+            <button type="button" className="cx-btn" onClick={onSetupFacebook}>Configurar o login com o Facebook</button>
+          )}
+          {!oneClick && (
+            <div className="cx-field">
+              <label htmlFor="cx-name">Nome do canal</label>
+              <input id="cx-name" value={draft.name} placeholder={provider.nameFromVerify ? "Em branco: usa o nome do bot" : ""} onChange={(e) => { const v = e.target.value; setDraft({ name: v }); }} />
+            </div>
+          )}
+          {!oneClick && provider.fields.map((f) => <Field key={f.key} id={`cx-f-${f.key}`} field={f} value={draft.values[f.key]} onChange={(v) => { setResult(null); setDraft({ values: { ...draft.values, [f.key]: v } }); }} />)}
+          {!oneClick && provider.advanced.length > 0 && (
             <details className="cx-adv">
               <summary>Opções avançadas</summary>
               {provider.advanced.map((f) => <Field key={f.key} id={`cx-f-${f.key}`} field={f} value={draft.values[f.key]} onChange={(v) => { setResult(null); setDraft({ values: { ...draft.values, [f.key]: v } }); }} />)}
@@ -300,11 +343,7 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
               )}
             </details>
           )}
-          {result && <div className="cx-result" data-ok={result.ok ? "true" : "false"} role={result.ok ? "status" : "alert"}>{result.ok ? `Conferido: ${result.name || "tudo certo"}.` : result.reason}</div>}
-          <div className="cx-foot">
-            {provider.verify && <button type="button" className="cx-btn" disabled={busy} onClick={verifyClick}>Verificar</button>}
-            <button type="button" className="cx-btn cx-btn--primary" disabled={busy || room === 0} onClick={connect}>{busy ? "Conectando…" : "Conectar"}</button>
-          </div>
+          {!oneClick && manualFoot}
         </>
       )}
     </div>
@@ -327,7 +366,8 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, canConfigur
           <p className="cx-note">Cole o código antes do fim da página (antes de fechar a marcação do corpo do site).</p>
         </>
       )}
-      {provider && provider.webhook && (
+      {viaSignup && <p className="cx-note">Número conectado pelo Facebook. As mensagens chegam pelo webhook do app, que o administrador configura uma vez na Meta.</p>}
+      {provider && provider.webhook && !viaSignup && (
         <>
           <p className="cx-note">Falta um passo na Meta: em <b>Webhooks</b>, cole os dois valores abaixo, confirme e ative o campo <b>{WEBHOOK_FIELD}</b>.</p>
           <CopyBlock label="URL de callback" text={(info && info.webhookUrl) || "Carregando…"} />

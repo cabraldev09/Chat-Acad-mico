@@ -365,6 +365,10 @@ r.get("/painel/exportar.csv", isAuth, isSystemAdmin, Painel.exportar);
 r.get("/channels", isAuth, Channel.index);
 // T02: tests a token before saving the connection (the management; a few per minute and per day, nothing is kept)
 r.post("/channels/verify", isAuth, isManager, ...channelVerifyLimits(), Channel.verify);
+// WhatsApp oficial em um clique (Cadastro Incorporado da Meta): a gestão conecta; a coordenação só números de pessoas dos seus polos (como ao
+// criar uma conexão). O app do Facebook e o ID da configuração são do administrador (/channels/facebook/app)
+r.get("/channels/meta/embedded-signup", isAuth, isManager, Channel.embeddedSignupStatus);
+r.post("/channels/meta/embedded-signup", isAuth, isManager, ...channelVerifyLimits(), Channel.embeddedSignup);
 // Instagram login: the app of Meta is set once (managers); anyone signed in connects their own account
 r.get("/channels/instagram/status", isAuth, ChannelOAuth.status);
 // only the management connects an Instagram account (Conexões)
