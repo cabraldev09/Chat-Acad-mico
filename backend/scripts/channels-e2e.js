@@ -10699,6 +10699,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("departamento Relacionamento: o pós-venda sai pelo número da instituição, as respostas caem na fila própria e o robô fica de fora", async () => {
       const relCfg = { phoneNumberId: "PN2", accessToken: "REL-TOKEN", appSecret: "rel-secret", verifyToken: "rel-verify" };
       const relId = await createConnection("Relacionamento Mantenedor", "whatsapp_cloud", relCfg);
+      // the queue of the department hands a waiting conversation to one of its members (round robin): the LeadSlaAlert worker does it every
+      // minute in business hours. A member made by an earlier test then got Rita's conversation at a random moment and Ana was refused (a
+      // colleague's conversation): what this test proves is the access by polo, so the rotation stays off here and comes back at the end
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const relEvent = (from, messages, name = "Aluno") => ({ object: "whatsapp_business_account", entry: [{ id: "WABA", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: "PN2" }, contacts: [{ wa_id: from, profile: { name } }], messages } }] }] });
       const onRel = (from, message, name) => postMeta(relId, relEvent(from, [message], name), relCfg.appSecret);
       const textOnRel = (from, id, body, name) => onRel(from, { from, id, type: "text", text: { body } }, name);
@@ -10724,6 +10728,7 @@ const postMeta = (id, payload, secret, badSig) => {
 
       // the queue of the department exists (one for the institution) and nothing is chosen yet
       assert(sql(`SELECT COUNT(*) FROM Queues WHERE role='relacionamento' AND poloId IS NULL`) === "1", "the queue of the relationship department");
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const cfg0 = (await http.get("/retention/config", auth())).data;
       assert(cfg0.relationship.whatsappId === 0, `relationship before ${JSON.stringify(cfg0.relationship)}`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 999999 }, auth())).status === 400, "an invented connection was accepted");
@@ -10810,6 +10815,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(mgmt.status !== 500, "statistics");
 
       // back to the old behaviour for the tests that follow
+      sql(`UPDATE Queues SET autoAssign='roundrobin' WHERE role='relacionamento'`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 0, nps: { templateName: "" } }, auth())).data.relationship.whatsappId === 0, "clear the number");
     });
     await test("retenção: resumo, planilhas e o tutor vê só a satisfação dos próprios alunos", async () => {
