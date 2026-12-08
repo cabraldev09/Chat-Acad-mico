@@ -10,7 +10,7 @@ describe("campanha: quem atende as respostas", () => {
   it("lê e grava o modo: ninguém, bot ou agente de IA", () => {
     expect(replyIn({})).toEqual({ mode: "none", flowId: "", aiAgentId: "", aiInstructions: "" });
     expect(replyIn({ flowId: 4 }).mode).toBe("flow");
-    // a campaign with an agent keeps its internal flow in flowId: the form shows the agent
+    // a campaign with an agent saved before kept an internal flow in flowId: the form shows the agent
     expect(replyIn({ flowId: 9, aiAgentId: 2, aiInstructions: "x" })).toEqual({ mode: "agent", flowId: "", aiAgentId: 2, aiInstructions: "x" });
     expect(replyOut({ mode: "none" })).toEqual({ flowId: null, aiAgentId: null, aiInstructions: null });
     expect(replyOut({ mode: "flow", flowId: 4 })).toEqual({ flowId: 4, aiAgentId: null, aiInstructions: null });

@@ -100,6 +100,15 @@ class Contact extends Model<Contact> {
   @Column
   isPersonal: boolean;
 
+  // blocked by the team (spam): what the person sends is kept, but makes no notice, no robot, no AI and no new conversation
+  // (InboundServices/BlockedInbound); campaigns skip the contact (SafetyServices/SendGuard)
+  @Column
+  blockedAt: Date;
+
+  // who blocked it
+  @Column
+  blockedBy: number;
+
   // asked to stop receiving mass messages
   @Default(false)
   @Column

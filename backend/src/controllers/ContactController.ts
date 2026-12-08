@@ -293,6 +293,17 @@ export const setNoReply = async (req: Request, res: Response): Promise<Response>
   return res.status(200).json(contact);
 };
 
+// "Bloquear contato" (spam) and "Desbloquear": the management or the attendant of a conversation of the contact (ContactServices/BlockContact)
+const setBlocked = (blocked: boolean) => async (req: Request, res: Response): Promise<Response> => {
+  const { assertMayBlock, setContactBlocked } = await import("../services/ContactServices/BlockContact");
+  const contactId = Number(req.params.contactId);
+  await assertMayBlock(req, contactId);
+  const contact = await setContactBlocked(contactId, blocked, Number(req.user.id));
+  return res.status(200).json({ id: contact.id, blockedAt: contact.blockedAt || null, blockedBy: contact.blockedBy || null });
+};
+export const block = setBlocked(true);
+export const unblock = setBlocked(false);
+
 // the contact panel (like the WhatsApp profile): the picture read now and the "recado" of the person
 export const profile = async (req: Request, res: Response): Promise<Response> => {
   const contact = await Contact.findByPk(req.params.contactId);

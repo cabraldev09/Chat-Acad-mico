@@ -11,6 +11,14 @@ import DeleteQuickAnswerService from "../services/QuickAnswerService/DeleteQuick
 import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import QuickAnswer from "../models/QuickAnswer";
+import { readQuickAnswerMedia, removeQuickAnswerMedia, saveQuickAnswerMedia } from "../services/QuickAnswerService/QuickAnswerMedia";
+
+// the optional file sent with the form (multipart, field "media"): checked by its content and written; "removeMedia" drops the old one
+const mediaOf = (req: Request): { mediaPath: string; mediaType: string; mediaName: string } | null => {
+  const file = (req as any).file as Express.Multer.File | undefined;
+  return file ? saveQuickAnswerMedia(file.buffer, file.originalname) : null;
+};
+const wantsNoMedia = (req: Request): boolean => ["1", "true"].includes(String(req.body?.removeMedia || ""));
 
 // the replies are shared by everybody: a person changes or deletes the ones they made; the management changes all
 const mayChange = async (req: Request, quickAnswerId: string): Promise<void> => {
@@ -55,11 +63,12 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     throw new AppError(err.message);
   }
 
+  const media = mediaOf(req);
   const quickAnswer = await CreateQuickAnswerService({
     shortcut: newQuickAnswer.shortcut,
     message: newQuickAnswer.message
   });
-  await quickAnswer.update({ userId: Number(req.user.id) });
+  await quickAnswer.update({ userId: Number(req.user.id), ...(media || {}) });
 
   const io = getIO();
   io.emit("quickAnswer", {
@@ -99,10 +108,21 @@ export const update = async (
   const { quickAnswerId } = req.params;
   await mayChange(req, quickAnswerId);
 
-  const quickAnswer = await UpdateQuickAnswerService({
+  let quickAnswer = await UpdateQuickAnswerService({
     quickAnswerData,
     quickAnswerId
   });
+  // a new file replaces the old one; "removeMedia" takes it out
+  const media = mediaOf(req);
+  if (media || wantsNoMedia(req)) {
+    const row = await QuickAnswer.findByPk(quickAnswerId);
+    if (row) {
+      const old = row.mediaPath;
+      await row.update(media || { mediaPath: null, mediaType: null, mediaName: null } as any);
+      if (old && old !== row.mediaPath) removeQuickAnswerMedia(old);
+      quickAnswer = row;
+    }
+  }
 
   const io = getIO();
   io.emit("quickAnswer", {
@@ -120,7 +140,9 @@ export const remove = async (
   const { quickAnswerId } = req.params;
   await mayChange(req, quickAnswerId);
 
+  const row = await QuickAnswer.findByPk(quickAnswerId, { attributes: ["id", "mediaPath"] });
   await DeleteQuickAnswerService(quickAnswerId);
+  if (row) removeQuickAnswerMedia(row.mediaPath);
 
   const io = getIO();
   io.emit("quickAnswer", {
@@ -129,4 +151,15 @@ export const remove = async (
   });
 
   return res.status(200).json({ message: "Quick Answer deleted" });
+};
+
+// the file of a quick answer, for the person who inserts it in a conversation (the replies are shared by everybody, like the list)
+export const media = async (req: Request, res: Response): Promise<void> => {
+  const row = await QuickAnswer.findByPk(req.params.quickAnswerId);
+  if (!row) throw new AppError("ERR_NO_QUICK_ANSWER_FOUND", 404);
+  const file = readQuickAnswerMedia(row);
+  res.setHeader("Content-Type", file.mime);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  res.sendFile(file.full);
 };

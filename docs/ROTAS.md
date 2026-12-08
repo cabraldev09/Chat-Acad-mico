@@ -1,6 +1,6 @@
-# Rotas da API (889)
+# Rotas da API (898)
 
-Públicas: 57 · logado (qualquer perfil): 394 · gestão: 270 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 57 · logado (qualquer perfil): 399 · gestão: 274 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -210,6 +210,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /me/efi (extraRoutes.ts): ação da própria pessoa: a conta de recebimento do próprio usuário (PaymentController.clearMyEfi)
 - PUT /commissions/:id/settle (extraRoutes.ts): só quem vê todas as comissões (gestão) e o lead passa por assertLead (CommissionController.settle)
 - POST /messages/forward-batch (messageRoutes.ts): lê a origem e envia ao destino com assertTicketAccess; contatos novos só dentro do escopo da pessoa (MessageActions.forwardBatch)
+- POST /messages/:messageId/retry (messageRoutes.ts): só quem pode enviar na conversa (assertTicketAccess "send"), só mensagem da equipe que falhou, dentro das 24 h nos canais oficiais (RetryMessage.retryFailedMessage)
 - POST /quickAnswers (quickAnswerRoutes.ts): ação da própria pessoa: a resposta rápida fica no nome de quem cria (QuickAnswerController.store)
 - PUT /quickAnswers/:quickAnswerId (quickAnswerRoutes.ts): só quem criou ou a gestão (QuickAnswerController.mayChange)
 - DELETE /quickAnswers/:quickAnswerId (quickAnswerRoutes.ts): só quem criou ou a gestão (QuickAnswerController.mayChange)
@@ -229,6 +230,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /contacts/:contactId/staff → canAccessContact
 - PUT /contacts/:contactId/relation → canAccessContact
 - PUT /contacts/:contactId/community → canAccessContact
+- PUT /contacts/:contactId/block → canAccessContact
+- PUT /contacts/:contactId/unblock → canAccessContact
 - POST /affiliates → affiliateStaff
 - PUT /affiliates/:id → affiliateStaff, canAccessAffiliate
 - POST /affiliates/:id/rotate-token → affiliateStaff, canAccessAffiliate

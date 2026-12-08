@@ -19,6 +19,7 @@ import FilterList from "@material-ui/icons/FilterList";
 import Keyboard from "@material-ui/icons/Keyboard";
 
 import NewTicketModal from "../NewTicketModal";
+import AgentNoticesBar from "../AgentNoticesBar";
 import TicketsList from "../TicketsList";
 import CommunitiesList from "../CommunitiesList";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -361,6 +362,9 @@ const TicketsManager = () => {
           </MenuItem>
         </Menu>
       </div>
+
+      {/* Agentes de IA > Avisos gerais valid now for the polos of the person */}
+      <AgentNoticesBar />
 
       <div className={classes.searchWrap}>
         <div className={classes.search}>

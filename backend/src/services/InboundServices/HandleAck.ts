@@ -40,10 +40,11 @@ export const handleAckByExternalId = async (
 
 // Meta accepted the message and later said it could not deliver it: the row shows the failure (an ack below the current one, which the
 // usual path never writes)
-export const handleSendFailure = async (messageId: string): Promise<Message | null> => {
+// (the code of the Meta, when it gave one, is kept: the bubble explains it in Portuguese, see helpers/MetaErrors)
+export const handleSendFailure = async (messageId: string, failCode?: number): Promise<Message | null> => {
   const message = await Message.findByPk(messageId);
   if (!message) return null;
-  await message.update({ ack: -1 });
+  await message.update({ ack: -1, ...(failCode ? { failCode } : {}) } as any);
   getIO().to(message.ticketId.toString()).emit("appMessage", { action: "update", message });
   return message;
 };

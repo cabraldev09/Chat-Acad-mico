@@ -27,6 +27,7 @@ import MediaPreview from "../MediaPreview";
 import ExpressionPanel from "./ExpressionPanel";
 import { shrinkImage, isImageFile } from "../../utils/imageTools";
 import { fillQuickVars } from "../../utils/quickVars";
+import { fileOfQuickAnswer } from "../../utils/quickAnswerMedia";
 import { brandName, useCompany } from "../../context/Company/CompanyContext";
 import RecordingTimer from "./RecordingTimer";
 import AttachMenu from "./AttachMenu";
@@ -316,9 +317,22 @@ const MessageInput = ({ ticketStatus, aiActive, historical, isGroup, contactName
   };
 
   // puts a quick reply in the field, with its variables filled in ({{nome}}, {{saudacao}}, ...), ready to edit
-  const pickQuick = (answer) => {
-    setInputMessage(fillQuickVars(answer.message, { contactName, agentName: user && user.name, companyName: brandName(company) }));
+  // a reply with a file: the file goes to the preview with the text as its caption (sent by the usual "Enviar" of the preview)
+  const pickQuick = async (answer) => {
+    const text = fillQuickVars(answer.message, { contactName, agentName: user && user.name, companyName: brandName(company) });
     setTypeBar(false);
+    if (answer.mediaName) {
+      try {
+        const file = await fileOfQuickAnswer(api, answer);
+        setInputMessage("");
+        await addFiles([file]);
+        setCaptions([text]);
+        return;
+      } catch (err) {
+        toastError(err);
+      }
+    }
+    setInputMessage(text);
     inputRef.current && inputRef.current.focus();
   };
 
@@ -579,6 +593,7 @@ const MessageInput = ({ ticketStatus, aiActive, historical, isGroup, contactName
             >
               <b>{value.shortcut}</b>
               {fillQuickVars(value.message, { contactName, agentName: user && user.name, companyName: brandName(company) })}
+              {value.mediaName && <span style={{ display: "block", fontSize: 12, opacity: 0.7 }}>Com arquivo: {value.mediaName}</span>}
             </li>
           ))}
           <li className={classes.quickHint}>↑ ↓ escolher · Enter ou Tab inserir · Esc fechar</li>

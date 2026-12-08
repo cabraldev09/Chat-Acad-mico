@@ -195,17 +195,29 @@ e a proposta gerada pela campanha. Campanhas antigas guardam a oferta no banco, 
 com um agente de IA ou com a equipe atendendo (seção abaixo). As travas (`Guards.unsafeAnswer`) bloqueiam qualquer valor na resposta da IA,
 sem exceção.
 
-## Campanha: quem atende as respostas e em que número (`CampaignServices/AgentFlow.ts`, `ReplyNumber.ts`)
+## Campanha: quem atende as respostas e em que número (`CampaignServices/ReplyAgent.ts`, `ReplyNumber.ts`)
 No passo **Envio** da campanha (API oficial ou QR Code), "Quem atende as respostas" tem três opções:
 - **Ninguém (a equipe responde):** a resposta segue o atendimento de sempre do número.
 - **Um bot (fluxo):** um fluxo publicado de Chatbot e fluxos (`flowId`).
 - **Um agente de IA:** um agente ativo da mesma universidade da conexão de envio (`aiAgentId`) e "O que ele deve fazer" (`aiInstructions`,
-  até 600 caracteres). O servidor guarda um fluxo interno da campanha (`ChatFlows.kind = 'campaign'`, que não aparece em Chatbot e fluxos)
-  com uma Etapa com IA: o agente, o objetivo da campanha e as instruções. Ele responde a própria mensagem da pessoa. Tirar o agente
-  despublica esse fluxo. Agente inativo ou de outra universidade: `ERR_CAMPAIGN_AI_AGENT`. A lista de agentes vem de `GET /campaigns/ai-agents`.
+  até 600 caracteres). Quem responde é **o próprio agente**, pelo mesmo caminho do atendimento normal (`AiServices/RunAiAgent.ts`): com as
+  ferramentas, opções, base de conhecimento, roteiro, limites e custos dele. O objetivo da campanha e as instruções entram no prompt dele, só
+  nessas conversas. Ele não precisa estar ligado no número: vale só para as conversas da campanha. Agente inativo, em "só acompanha" ou de
+  outra universidade: `ERR_CAMPAIGN_AI_AGENT`. A lista de agentes vem de `GET /campaigns/ai-agents`.
 
-Bot e agente valem para quem responder nos 7 dias seguintes, uma vez por envio (`FlowServices/CampaignFlow.ts`). Só uma mensagem escrita
-por uma pessoa da equipe depois do envio deixa o bot de fora; avisos do sistema não contam.
+Bot e agente valem para quem responder nos 7 dias seguintes ao envio (`FlowServices/CampaignFlow.ts`). Só uma mensagem escrita por uma
+pessoa da equipe depois do envio deixa os dois de fora; avisos do sistema não contam. O bot roda uma vez por envio.
+
+**Como o agente da campanha atende:** a primeira resposta dentro da janela marca a conversa com a campanha (`Tickets.campaignId` e
+`Tickets.campaignUntil`, 7 dias depois da resposta). Enquanto a marca vale, o agente da campanha é o agente daquela conversa
+(`findAgentForTicket`), na frente do agente do número, dos fluxos que começam em qualquer mensagem e do menu antigo, a qualquer hora; só um
+fluxo por palavra-chave ou o roteiro dele em andamento vêm antes. Valem as regras de sempre do agente: chave de IA (sem chave, a pessoa
+é avisada e a equipe assume), teto de tokens e de gasto, limite de respostas, passar para a equipe, encerrar sozinho e o horário de
+atendimento dos agendamentos. Quem pediu para sair (SAIR, "não tenho interesse") recebe só a confirmação e a conversa não é marcada.
+Depois que o agente passa a conversa para a equipe, ou quando a marca vence, a conversa segue o atendimento de sempre do número. Desligar o
+agente ou tirá-lo da campanha também para as respostas dele. O agente nunca matricula nem exclui nada.
+Campanhas salvas antes desta versão guardavam um fluxo interno com uma Etapa com IA (`ChatFlows.kind = 'campaign'`), sem as ferramentas do
+agente: nenhuma conversa nova entra nele, e ele é despublicado quando o agente da campanha é editado ou tirado.
 
 **Atender as respostas em outro número (opcional, `replyWhatsappId`):** só número por QR Code, da mesma universidade e que a pessoa pode
 usar. Número oficial é recusado (`ERR_CAMPAIGN_REPLY_OFFICIAL`), porque ele só escreve primeiro com um modelo aprovado. O mesmo número do
@@ -214,7 +226,7 @@ envio também é recusado (`ERR_CAMPAIGN_REPLY_SAME`). Quando alguém responde n
 2. a conversa passa para o outro número, com o histórico (`TicketServices/TutorNumber.moveConversation`, o mesmo da tutoria);
 3. o outro número escreve "Oi, {primeiro nome}! Continuando por aqui.". É resposta a quem acabou de escrever, então não é barrada como
    contato frio, mas passa pelo envio normal (descadastro e ritmo do número valem);
-4. o bot ou agente da campanha, se houver, conversa no número novo.
+4. o bot ou agente da campanha, se houver, conversa no número novo (o agente responde a mensagem que a pessoa mandou antes da troca).
 
 Isso acontece uma vez por envio. Quem pediu SAIR não é movido. A troca fica registrada na conversa ("envio nº ...").
 

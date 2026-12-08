@@ -146,8 +146,12 @@ export interface SendBlock {
 export const checkCampaignSend = async (
   whatsapp: Whatsapp,
   // null = number we have never seen (so, by definition, a cold contact)
-  contact: { id: number; optOut?: boolean; consentAt?: Date | null } | null
+  contact: { id: number; optOut?: boolean; consentAt?: Date | null; blockedAt?: Date | null } | null
 ): Promise<SendBlock | null> => {
+  // blocked by the team (spam): never receives a campaign
+  if (contact?.blockedAt) {
+    return { kind: "contact", reason: "Contato bloqueado pela equipe." };
+  }
   if (contact?.optOut) {
     return { kind: "contact", reason: "Contato pediu para não receber mensagens (SAIR)." };
   }
