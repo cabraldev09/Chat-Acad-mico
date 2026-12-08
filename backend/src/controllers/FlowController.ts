@@ -4,14 +4,12 @@ import { aiError } from "../services/AiServices/Provider";
 import { cleanFolder } from "../helpers/FlowFolder";
 import AppError from "../errors/AppError";
 import { roleOf } from "../helpers/Roles";
-import { outboundTargets } from "../services/FlowServices/Graph";
 import ChatFlow from "../models/ChatFlow";
 import ChatFlowRun from "../models/ChatFlowRun";
 import ChatFlowStat from "../models/ChatFlowStat";
 import ChatFlowVersion from "../models/ChatFlowVersion";
+import { assertOutboundAllowed as assertOutbound, assertStageAgentInstitutions, publishFlow } from "../services/FlowServices/Publish";
 import AiAgent from "../models/AiAgent";
-import Whatsapp from "../models/Whatsapp";
-import { legacyInstitutionId } from "../helpers/Institution";
 import { withDraft } from "./AiAgentController";
 import User from "../models/User";
 import AutomationTrigger from "../models/AutomationTrigger";
@@ -25,7 +23,6 @@ import { hasSested } from "../services/CampaignServices/Templates";
 
 // the ready flows; the bot of the SESTED only where that university exists (a new installation never sees it)
 const visibleTemplates = async () => ((await hasSested()) ? TEMPLATES : TEMPLATES.filter(t => t.key !== "sested-qualificacao"));
-import { sameAgentInstitution, stageAgentIds } from "../services/FlowServices/AgentInstitution";
 import { wonStageIssues } from "../services/FlowServices/FlowStage";
 
 const uid = (req: Request): number => Number(req.user.id);
@@ -48,31 +45,9 @@ const cleanGraph = (raw: any): Graph => {
   return { nodes: g.nodes.slice(0, 120), edges: g.edges.slice(0, 400) };
 };
 
-// C-02: an address outside the CRM (a "webhook" block, an external tool of an AI stage) receives what people type in the conversation.
-// Only the administrator adds or changes one; the coordination edits the rest of a flow and keeps the addresses already there.
-const assertOutboundAllowed = (req: Request, next: Graph, ...approved: Array<string | null | undefined>): void => {
-  if (roleOf(req.user || {}) === "admin") return;
-  const ok = new Set(approved.flatMap(raw => (raw ? outboundTargets(parseGraph(raw)) : [])));
-  if (outboundTargets(next).some(url => !ok.has(url))) throw new AppError("ERR_FLOW_OUTBOUND_ADMIN_ONLY", 403);
-};
-
-const assertStageAgentInstitutions = async (flowAgentId: number | null, whatsappId: number | null, graph: Graph): Promise<void> => {
-  const ids = stageAgentIds(graph);
-  if (!ids.length && !flowAgentId) return;
-  const legacyId = await legacyInstitutionId();
-  const baseAgent = flowAgentId ? await AiAgent.findByPk(flowAgentId, { attributes: ["id", "institutionId"] }) : null;
-  const whatsapp = whatsappId ? await Whatsapp.findByPk(whatsappId, { attributes: ["id", "institutionId"] }) : null;
-  if (whatsappId && !whatsapp) throw new AppError("ERR_FLOW_AGENT_INSTITUTION", 400);
-  const targetInstitutionId = whatsapp?.institutionId || baseAgent?.institutionId || null;
-  // A generic flow without a university or a connection has no safe institution context for an explicit AI stage.
-  if (!baseAgent && !whatsappId) throw new AppError("ERR_FLOW_AGENT_INSTITUTION", 400);
-  if (!targetInstitutionId && !legacyId) throw new AppError("ERR_FLOW_AGENT_INSTITUTION", 400);
-  if (baseAgent && !sameAgentInstitution(baseAgent.institutionId, targetInstitutionId, legacyId)) throw new AppError("ERR_FLOW_AGENT_INSTITUTION", 400);
-  const agents = await AiAgent.findAll({ where: { id: ids } as any, attributes: ["id", "institutionId"] });
-  if (agents.length !== ids.length || agents.some(agent => !sameAgentInstitution(agent.institutionId, targetInstitutionId, legacyId))) {
-    throw new AppError("ERR_FLOW_AGENT_INSTITUTION", 400);
-  }
-};
+// the rules of an address outside the CRM and of the university of an AI stage live with the publication (FlowServices/Publish)
+const assertOutboundAllowed = (req: Request, next: Graph, ...approved: Array<string | null | undefined>): void =>
+  assertOutbound(roleOf(req.user || {}), next, ...approved);
 
 // the agent an AI stage talks as in the simulator: the one of the flow, else any active one
 // (with useDraft, the agent's unpublished changes are tried, in memory only)
@@ -156,6 +131,8 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     draft: JSON.stringify(graph),
     createdBy: uid(req)
   } as any);
+  // a model that depends on an event comes with its trigger, turned off (it goes on with the flow, by "Ativar" or on the Gatilhos tab)
+  if (template?.trigger && !b.graph) await AutomationTrigger.create({ name, event: template.trigger.event, config: JSON.stringify(template.trigger.config || {}), flowId: flow.id, active: false, createdBy: uid(req) } as any);
   return res.status(201).json(await present(flow, true));
 };
 
@@ -193,13 +170,8 @@ export const validate = async (req: Request, res: Response): Promise<Response> =
 export const publish = async (req: Request, res: Response): Promise<Response> => {
   const flow = await load(req.params.id);
   const graph = restoreGraphSecrets(cleanGraph(req.body?.graph || flow.draft), parseGraph(flow.draft));
-  assertOutboundAllowed(req, graph, flow.draft, flow.published);
-  await assertStageAgentInstitutions(flow.agentId || null, flow.whatsappId || null, graph);
-  const issues = [...validateGraph(graph, { hasAiAgent: await hasActiveAiAgent(), kind: flow.kind }), ...(await wonStageIssues(graph))];
-  if (issues.some(i => i.level === "error")) return res.status(422).json({ error: "ERR_FLOW_HAS_ERRORS", issues });
-  await flow.update({ draft: JSON.stringify(graph), published: JSON.stringify(graph), status: "published", version: flow.version + 1, publishedAt: new Date() });
-  // every publication is kept: it can be read and restored later
-  await ChatFlowVersion.create({ flowId: flow.id, version: flow.version, graph: JSON.stringify(graph), note: clip(req.body?.note, 200) || null, publishedBy: uid(req) } as any);
+  const out = await publishFlow(flow, graph, { role: roleOf(req.user || {}), userId: uid(req), note: clip(req.body?.note, 200) || null });
+  if (!out.ok) return res.status(422).json({ error: "ERR_FLOW_HAS_ERRORS", issues: out.issues });
   return res.json(await present(flow, true));
 };
 
