@@ -30,7 +30,7 @@ const CopyField = ({ label, value }) => (
 );
 
 // the names of the Meta panel (not translated)
-const PANEL = { object: "Page", fields: ["messages", "messaging_postbacks"], feed: "feed" };
+const PANEL = { object: "Page", fields: ["messages", "messaging_postbacks"], feed: "feed", whatsappField: "messages" };
 
 const STEPS = [
   <>Em <b>developers.facebook.com</b>, abra o app da empresa (o mesmo do Instagram serve) e adicione o produto <b>Login do Facebook para Empresas</b>.</>,
@@ -45,7 +45,7 @@ const WHATSAPP_STEPS = [
   <>No mesmo app, adicione os produtos <b>WhatsApp</b> e <b>Login do Facebook para Empresas</b>.</>,
   <>Em <b>Login do Facebook para Empresas → Configurações</b>, crie uma configuração do tipo <b>WhatsApp Embedded Signup</b> e copie o <b>ID da configuração</b> para o campo abaixo.</>,
   <>Em <b>Login do Facebook para Empresas → Configurações</b>, adicione o domínio do sistema aos <b>domínios permitidos</b> do SDK para JavaScript.</>,
-  <>Em <b>WhatsApp → Configuração → Webhook</b>, cole a <b>URL de callback</b> e o <b>Token de verificação</b> acima e assine o campo <b>messages</b>.</>,
+  <>Em <b>WhatsApp → Configuração → Webhook</b>, cole a <b>URL de callback</b> e o <b>Token de verificação</b> acima e assine o campo <b>{PANEL.whatsappField}</b>.</>,
   <>Peça à Meta (Revisão do app) o acesso avançado a <b>whatsapp_business_management</b> e <b>whatsapp_business_messaging</b>. Para números de outras empresas, o app precisa ser um Provedor de Tecnologia aprovado.</>,
 ];
 

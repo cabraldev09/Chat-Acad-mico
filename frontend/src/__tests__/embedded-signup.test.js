@@ -111,7 +111,9 @@ describe("Conectar canal: WhatsApp oficial", () => {
 });
 
 describe("formulário antigo (Adicionar conexão)", () => {
-  const CHANNELS = [{ type: "whatsapp", label: "WhatsApp (QR Code)", fields: [] }, { type: "whatsapp_cloud", label: "WhatsApp Cloud API (oficial)", fields: [{ key: "phoneNumberId", label: "Phone Number ID" }, { key: "accessToken", label: "Access Token", secret: true }] }];
+  // o nome do campo no painel da Meta (vem do servidor assim)
+  const PNID = "Phone Number ID";
+  const CHANNELS = [{ type: "whatsapp", label: "WhatsApp (QR Code)", fields: [] }, { type: "whatsapp_cloud", label: "WhatsApp Cloud API (oficial)", fields: [{ key: "phoneNumberId", label: PNID }, { key: "accessToken", label: "Access Token", secret: true }] }];
   const mountOld = async (status) => {
     const { default: WhatsAppModal } = await import("../components/WhatsAppModal");
     const { AuthContext } = await import("../context/Auth/AuthContext");
@@ -123,7 +125,7 @@ describe("formulário antigo (Adicionar conexão)", () => {
     await mountOld(READY);
     const button = await screen.findByRole("button", { name: "Entrar com o Facebook" });
     const advanced = screen.getByText(/Opções avançadas: conectar colando/).closest("details");
-    expect(within(advanced).getByLabelText("Phone Number ID")).toBeTruthy();
+    expect(within(advanced).getByLabelText(PNID)).toBeTruthy();
     expect(screen.getByLabelText("Código PIN (opcional)").type).toBe("password");
     fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Oficial Norte" } });
     fireEvent.click(button);
@@ -138,6 +140,6 @@ describe("formulário antigo (Adicionar conexão)", () => {
     await mountOld(OFF);
     expect(await screen.findByTestId("es-off")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Entrar com o Facebook" })).toBeNull();
-    expect(screen.getByLabelText("Phone Number ID").closest("details")).toBeNull();
+    expect(screen.getByLabelText(PNID).closest("details")).toBeNull();
   });
 });
