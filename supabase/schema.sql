@@ -5539,7 +5539,9 @@ CREATE TABLE public."Tickets" (
     "institutionId" integer,
     "replyDismissedMessageId" character varying(255),
     "tutoringAuditedMessageId" character varying(255),
-    "botReminderCount" integer DEFAULT 0 NOT NULL
+    "botReminderCount" integer DEFAULT 0 NOT NULL,
+    "campaignId" integer,
+    "campaignUntil" timestamp with time zone
 );
 
 
@@ -12198,6 +12200,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-ticket-reply-campaign.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

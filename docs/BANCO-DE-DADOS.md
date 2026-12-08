@@ -74,7 +74,7 @@ Por que a API não pode ficar no Supabase: as Edge Functions do Supabase são fu
 - `Users` (equipe; `profile` admin/user), `Queues` (setores/filas), `UserQueues` (quem está em qual fila), `Whatsapps` (conexões/canais: WhatsApp QR, Cloud API, Telegram, Messenger, Instagram, chat web), `WhatsappQueues` (filas de cada conexão).
 - `Contacts`, `ContactCustomFields`, `Tickets` (cada conversa; guarda fila, atendente, status), `Messages`, `TicketEvents` (histórico de transferências/atribuições), `Tags`, `TicketTags`, `ContactTags`, `QuickAnswers`, `Schedules` (mensagens agendadas).
 - Automação: `ChatbotNodes` (fluxo de menus), `AiAgents` (agentes de IA), `Campaigns`, `CampaignShippings` (um registro por destinatário), `ContactLists`, `ContactListItems`.
-- Conversas: `TicketPins` (fixadas, uma por pessoa); `Tickets.archivedAt` (arquivadas).
+- Conversas: `TicketPins` (fixadas, uma por pessoa); `Tickets.archivedAt` (arquivadas); `Tickets.campaignId/campaignUntil` (a conversa que respondeu a uma campanha com agente de IA fica com esse agente até a data, `CampaignServices/ReplyAgent.ts`).
 - Integração: `ApiTokens`, `Webhooks`, `Settings` (chave/valor: fuso, cadastro público, Efí, CRM…).
 
 **CRM de educação**
