@@ -110,14 +110,16 @@ const REASON_TEXT: Record<string, string> = {
 };
 
 // the steps ran out (or the sequence cannot go on): a task for the owner with what the conversation says, so nobody starts from zero
-const handBack = async (pilot: LeadPilot, lead: Lead, reason: string, now: Date): Promise<void> => {
+const handBack = async (pilot: LeadPilot, lead: Lead, raw: string, now: Date): Promise<void> => {
+  // "erro:ERR_X": the reason is "erro", the code goes with it so the team sees what refused the message
+  const [reason, code] = raw.split(":");
   await end(pilot, "done", reason, now);
   const [commercial, ticket] = await Promise.all([
     LeadCommercial.findOne({ where: { leadId: lead.id } as any }),
     pilot.ticketId ? Ticket.findByPk(pilot.ticketId, { attributes: ["id", "aiSummary"] }) : null
   ]);
   const summary = String((commercial as any)?.summary || (ticket as any)?.aiSummary || "").trim().slice(0, 600);
-  const why = REASON_TEXT[reason] || reason;
+  const why = `${REASON_TEXT[reason] || reason}${code ? ` (${code})` : ""}`;
   if (lead.ownerId) {
     const task = await ensureTask({ key: `pilot:${pilot.id}`, leadId: lead.id, userId: lead.ownerId, title: "Retorno automático terminou: retomar o contato", dueAt: now, type: "whatsapp" });
     await LeadTask.update({ note: [`Motivo: ${why}.`, summary ? `Resumo: ${summary}` : null].filter(Boolean).join("\n") } as any, { where: { id: task.id, note: { [Op.is]: null } } as any });
@@ -225,7 +227,7 @@ const sendStep = async (pilot: LeadPilot, lead: Lead, contact: Contact, step: Pi
     if (code === "ERR_MESSAGING_WINDOW_CLOSED" || code === "ERR_CLOUD_WINDOW_CLOSED") return "janela";
     // anything else does not loop every ten minutes: the consultant takes it from here
     logger.warn(`Retorno automático: o passo ${pilot.step + 1} do lead ${pilot.leadId} não saiu: ${code}`);
-    return "erro";
+    return `erro:${String(code || "desconhecido").slice(0, 34)}`;
   }
   return "sent";
 };

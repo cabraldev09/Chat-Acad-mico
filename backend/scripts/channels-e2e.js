@@ -8599,8 +8599,10 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(first.config.enabled === false && first.canEnable === true, `default ${JSON.stringify(first.config)}`);
       // a Tuesday at 10h (company time) of next week: inside business hours, whatever the clock of the run
       const now = sql(`SELECT to_char(((date_trunc('week', NOW() AT TIME ZONE '${tz}') + INTERVAL '8 days 10 hours') AT TIME ZONE '${tz}') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`);
-      const run = () => new Promise((resolve, reject) => execFile(process.execPath, ["-e", `require("reflect-metadata"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ require("./dist/helpers/AppTime").setAppTz("${tz}"); const {runPilot}=require("./dist/services/CrmServices/Pilot"); console.log(JSON.stringify(await runPilot(new Date("${now}")))); await new Promise(r=>setTimeout(r,1500)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 }, (err, stdout, stderr) => (err ? reject(new Error(`${err.message} ${stderr}`)) : resolve(JSON.parse(stdout.trim().split("\n").pop())))));
+      // the channels load first, as in the server (the adapters and the services import each other)
+      const run = () => new Promise((resolve, reject) => execFile(process.execPath, ["-e", `require("reflect-metadata"); require("./dist/channels"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ require("./dist/helpers/AppTime").setAppTz("${tz}"); const {runPilot}=require("./dist/services/CrmServices/Pilot"); console.log(JSON.stringify(await runPilot(new Date("${now}")))); await new Promise(r=>setTimeout(r,1500)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 }, (err, stdout, stderr) => (err ? reject(new Error(`${err.message} ${stderr}`)) : resolve(JSON.parse(stdout.trim().split("\n").pop())))));
       const pilots = () => sql(`SELECT status || ':' || step || ':' || COALESCE(stopReason, '') FROM LeadPilots WHERE leadId=${leadId} ORDER BY id`);
+      const lastWhy = () => sql(`SELECT body FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Retorno automático%' ORDER BY id DESC LIMIT 1`);
       const saved = await http.put("/crm/pilot", { stageIds: [Number(open)], endAfterDays: 1, steps: [{ afterDays: 1, text: "Oi, {{nome}}. Conseguiu ver a minha mensagem?" }, { afterDays: "x" }] }, auth());
       assert(saved.status === 200 && saved.data.config.steps.length === 1 && saved.data.config.enabled === false, `save ${JSON.stringify(saved.data)}`);
       let r = await run();
@@ -8628,7 +8630,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.put("/operations/config", { outbound_allow_templates: "true" }, auth())).status === 200, "authorize the templates");
       const sentBefore = graph.sent.length;
       r = await run();
-      assert(r.enrolled === 1 && r.sent === 1 && pilots() === "active:1:", `template step ${JSON.stringify(r)} ${pilots()}`);
+      assert(r.enrolled === 1 && r.sent === 1 && pilots() === "active:1:", `template step ${JSON.stringify(r)} ${pilots()} ${lastWhy()}`);
       const out = graph.sent.slice(sentBefore).find(x => x.body && x.body.type === "template");
       assert(out && out.body.template.name === "retorno_lead" && JSON.stringify(out.body.template.components || []).includes("Lia"), `template sent ${JSON.stringify(out && out.body)}`);
       assert(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=true AND body='Oi, Lia. Posso te ajudar com a matrícula?'`) === "1", "the message is not in the conversation");

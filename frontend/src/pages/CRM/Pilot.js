@@ -77,7 +77,7 @@ const Pilot = () => {
         Últimos 30 dias: {s.active || 0} em andamento, {s.replied || 0} responderam, {s.done || 0} terminaram sem resposta, {s.stopped || 0} pararam.
       </Typography>
 
-      <TextField select size="small" variant="outlined" label="Etapas em que vale" SelectProps={{ multiple: true, renderValue: (ids) => (ids.length ? stages.filter((x) => ids.includes(x.id)).map((x) => x.name).join(", ") : "Todas as etapas abertas") }}
+      <TextField select size="small" variant="outlined" label="Etapas em que vale" InputLabelProps={{ shrink: true }} SelectProps={{ multiple: true, displayEmpty: true, renderValue: (ids) => (ids.length ? stages.filter((x) => ids.includes(x.id)).map((x) => x.name).join(", ") : "Todas as etapas abertas") }}
         value={cfg.stageIds} onChange={(e) => setCfg({ ...cfg, stageIds: e.target.value })} helperText="Vazio: todas as etapas abertas. Só leads com consultor responsável entram.">
         {stages.map((x) => <MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}
       </TextField>
