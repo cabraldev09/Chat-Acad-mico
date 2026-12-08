@@ -2,8 +2,9 @@ import React from "react";
 import { MenuItem, TextField, Typography } from "@material-ui/core";
 
 // ---------------------------------------------------------------- who answers the replies of a campaign
-// Nobody (the team answers as usual), a bot (a published flow) or an AI agent with what it should do. The AI agent is kept by the server as an
-// internal flow of the campaign (flowId); the form only sends the agent and the instructions.
+// Nobody (the team answers as usual), a bot (a published flow) or an AI agent with what it should do. The agent itself answers the
+// conversations of the campaign, with its tools (the server, CampaignServices/ReplyAgent); a campaign saved before may still carry an
+// internal flow in flowId, which the form does not show. The form only sends the agent and the instructions.
 export const MAX_AI_INSTRUCTIONS = 600;
 
 export const replyIn = (row) => ({
@@ -56,7 +57,7 @@ export const ReplyHandler = ({ value, setValue, bots, agents, objective }) => {
           ) : (
             <TextField {...field} select label="Agente de IA" value={agents.some((a) => a.id === Number(v.aiAgentId)) ? Number(v.aiAgentId) : ""} onChange={(e) => set({ aiAgentId: e.target.value })}
               error={!agents.length}
-              helperText={agents.length ? "Ele responde com o jeito de falar e a base de conhecimento dele." : "Nenhum agente de IA ativo. A gestão ativa um em Agentes de IA."}>
+              helperText={agents.length ? "Ele responde com as ferramentas, a base de conhecimento e os limites dele, só nas conversas desta campanha." : "Nenhum agente de IA ativo. A gestão ativa um em Agentes de IA."}>
               {agents.map((a) => (<MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>))}
             </TextField>
           )}
