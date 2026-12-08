@@ -32,13 +32,17 @@ export const connectionForEntry = <W extends { channel: string }>(connections: W
   connections.find(w => {
     const c = configOf(w);
     if (object === "page") return w.channel === "messenger" && c.mode === "fb_login" && String(c.pageId) === String(entryId);
+    // an official number connected by "Entrar com o Facebook" (Cadastro Incorporado): the entry is its WhatsApp Business account; the number
+    // of each event is found after (channels/CloudRouting, only among the numbers of the same app)
+    if (object === "whatsapp_business_account") return w.channel === "whatsapp_cloud" && !!c.wabaId && String(c.wabaId) === String(entryId);
     return w.channel === "instagram" && c.mode === "oauth" && String(c.igUserId) === String(entryId);
   }) || null;
 
 // the app webhook (Instagram and Facebook Pages by login): each entry goes to the connection of its account or Page
 const processApp = async (body: any): Promise<void> => {
   const { processMetaWebhook } = await import("../../channels/meta");
-  const connections = await Whatsapp.findAll({ where: { channel: body?.object === "page" ? "messenger" : "instagram" } as any });
+  const channelOf: Record<string, string> = { page: "messenger", whatsapp_business_account: "whatsapp_cloud" };
+  const connections = await Whatsapp.findAll({ where: { channel: channelOf[String(body?.object)] || "instagram" } as any });
   let first: unknown = null;
   for (const entry of body?.entry || []) {
     const whatsapp = connectionForEntry(connections, body?.object, entry.id);

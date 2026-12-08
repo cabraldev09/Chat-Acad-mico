@@ -17,6 +17,7 @@ import {
 	Typography,
 	Divider,
 	IconButton,
+	InputAdornment,
 } from "@material-ui/core";
 import FileCopyOutlined from "@material-ui/icons/FileCopyOutlined";
 
@@ -29,6 +30,7 @@ import { dayDefault, standardDays } from "../../utils/workWeek";
 import { isManager } from "../../utils/access";
 import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { appTz } from "../../utils/appTime";
+import { useEmbeddedSignup } from "../../pages/Connections/embeddedSignup";
 
 const WEBHOOK_OUTCOME = {
 	recebido: "chegou ao sistema",
@@ -131,6 +133,14 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 	const [allowed, setAllowed] = useState([]);
 	const [loadingGroups, setLoadingGroups] = useState(false);
 	const [saving, setSaving] = useState(false);
+	// WhatsApp oficial em um clique (Cadastro Incorporado): o PIN opcional da confirmação em duas etapas
+	const [pin, setPin] = useState("");
+	const [showPin, setShowPin] = useState(false);
+	const signup = useEmbeddedSignup(open && !whatsAppId && whatsApp.channel === "whatsapp_cloud", () => {
+		toast.success("WhatsApp oficial conectado pelo Facebook.");
+		handleClose();
+	});
+	const oneClick = !!(signup.status && signup.status.configured);
 
 	// the universities of the group: with two or more, each number says which one it speaks for
 	const [institutions, setInstitutions] = useState([]);
@@ -223,6 +233,8 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 		setSafety(null);
 		setGroupList(null);
 		setAllowed([]);
+		setPin("");
+		setShowPin(false);
 	};
 
 	const loadGroups = async () => {
@@ -298,6 +310,26 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 			...hours,
 			days: { ...hours.days, [d]: [{ ...((hours.days[d] || [])[0] || {}), [key]: value }] },
 		});
+
+	// the key fields of the channel (in front, or inside "Opções avançadas" when the official WhatsApp connects in one click)
+	const credentialFields = channelDef ? channelDef.fields.map(f => (
+		<TextField
+			key={f.key}
+			id={`cred-${f.key}`}
+			fullWidth
+			variant="outlined"
+			margin="dense"
+			label={f.label}
+			type={f.secret ? "password" : "text"}
+			autoComplete={f.secret ? "new-password" : "off"}
+			inputProps={{ name: `cred-${f.key}`, "data-lpignore": "true", "data-1p-ignore": "true" }}
+			value={config[f.key] || ""}
+			onChange={e => setConfig({ ...config, [f.key]: e.target.value })}
+			placeholder={savedKeys[f.key] ? `Salvo (termina em ${savedKeys[f.key].slice(4)}). Cole aqui só para trocar.` : undefined}
+			InputLabelProps={savedKeys[f.key] ? { shrink: true } : undefined}
+			helperText={f.help || undefined}
+		/>
+	)) : null;
 
 	return (
 		<Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth scroll="paper">
@@ -533,26 +565,52 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 					</div>
 				)}
 
-				{channelDef && channelDef.fields.length > 0 && (
+				{!whatsAppId && whatsApp.channel === "whatsapp_cloud" && signup.status && !signup.status.configured && (
+					<Typography variant="body2" color="textSecondary" data-testid="es-off" style={{ marginTop: 8 }}>
+						Para conectar em um clique (Entrar com o Facebook), o administrador cadastra uma vez o app do Facebook e o ID da configuração do Cadastro Incorporado em Conexões › Conectar Página do Facebook. Até lá, preencha os campos abaixo.
+					</Typography>
+				)}
+				{!whatsAppId && whatsApp.channel === "whatsapp_cloud" && oneClick && (
+					<div className={classes.section}>
+						<Typography variant="subtitle2">Conectar em um clique</Typography>
+						<Typography variant="body2" color="textSecondary">Use o nome da conexão acima. Na janela da Meta, escolha a empresa, a conta do WhatsApp Business e o número.</Typography>
+						<TextField
+							fullWidth
+							variant="outlined"
+							margin="dense"
+							id="es-pin"
+							label="Código PIN (opcional)"
+							type={showPin ? "text" : "password"}
+							autoComplete="off"
+							inputProps={{ inputMode: "numeric", maxLength: 6, name: "es-pin", "data-lpignore": "true", "data-1p-ignore": "true" }}
+							value={pin}
+							onChange={e => { const v = e.target.value.replace(/\D/g, "").slice(0, 6); setPin(v); }}
+							helperText="Os 6 números da confirmação em duas etapas do WhatsApp. Com ele, o número já fica registrado na API oficial."
+							InputProps={{
+								endAdornment: (
+									<InputAdornment position="end">
+										<Button size="small" onClick={() => setShowPin(v => !v)} aria-pressed={showPin}>{showPin ? "Ocultar" : "Mostrar"}</Button>
+									</InputAdornment>
+								),
+							}}
+						/>
+						<Button variant="contained" color="primary" disabled={signup.state === "waiting" || signup.state === "saving"} onClick={() => signup.start({ name: whatsApp.name, pin })}>
+							{signup.state === "saving" ? "Conectando…" : "Entrar com o Facebook"}
+						</Button>
+						{signup.state === "waiting" && <Typography variant="body2" color="textSecondary" role="status">Termine os passos na janela do Facebook. Esta tela continua aqui.</Typography>}
+						{signup.state === "error" && signup.message && <Typography variant="body2" color="error" role="alert">{signup.message}</Typography>}
+					</div>
+				)}
+
+				{channelDef && channelDef.fields.length > 0 && !whatsAppId && whatsApp.channel === "whatsapp_cloud" && oneClick ? (
+					<details className={classes.section}>
+						<summary>Opções avançadas: conectar colando o ID do número e o token</summary>
+						{credentialFields}
+					</details>
+				) : channelDef && channelDef.fields.length > 0 && (
 					<div className={classes.section}>
 						<Typography variant="subtitle2">Credenciais do canal</Typography>
-						{channelDef.fields.map(f => (
-							<TextField
-								key={f.key}
-								fullWidth
-								variant="outlined"
-								margin="dense"
-								label={f.label}
-								type={f.secret ? "password" : "text"}
-								autoComplete={f.secret ? "new-password" : "off"}
-								inputProps={{ name: `cred-${f.key}`, "data-lpignore": "true", "data-1p-ignore": "true" }}
-								value={config[f.key] || ""}
-								onChange={e => setConfig({ ...config, [f.key]: e.target.value })}
-								placeholder={savedKeys[f.key] ? `Salvo (termina em ${savedKeys[f.key].slice(4)}). Cole aqui só para trocar.` : undefined}
-								InputLabelProps={savedKeys[f.key] ? { shrink: true } : undefined}
-								helperText={f.help || undefined}
-							/>
-						))}
+						{credentialFields}
 						{info && info.tokenExpiresAt && (
 							<Typography variant="caption" color="textSecondary">
 								O token vale até {new Date(info.tokenExpiresAt).toLocaleDateString("pt-BR")}. Perto do vencimento, cole um novo token aqui.

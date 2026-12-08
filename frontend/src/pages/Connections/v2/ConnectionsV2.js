@@ -19,6 +19,7 @@ import toastError from "../../../errors/toastError";
 import { i18n } from "../../../translate/i18n";
 import { accessLevel, canOperateRetention, isManager, isOwnQrNumber, isStrictAdmin } from "../../../utils/access";
 import InstagramDialog from "../InstagramDialog";
+import FacebookDialog from "../FacebookDialog";
 import MyNumberDialog from "../MyNumberDialog";
 import ConnectDialog from "./ConnectDialog";
 import DetailDialog from "./DetailDialog";
@@ -45,6 +46,8 @@ const ConnectionsV2 = () => {
   const [editing, setEditing] = useState(null);
   const [myDialog, setMyDialog] = useState(null);
   const [igDialog, setIgDialog] = useState({ open: false, whatsApp: null });
+  // o app do Facebook (e o ID do Cadastro Incorporado do WhatsApp oficial): só o administrador configura
+  const [fbSetup, setFbSetup] = useState(false);
   const [igHealth, setIgHealth] = useState(null);
   const [igModeration, setIgModeration] = useState(null);
   const [history, setHistory] = useState(null);
@@ -225,6 +228,7 @@ const ConnectionsV2 = () => {
           canReadQr={canReadQr}
           userId={user && user.id}
           onSetupInstagram={() => { setConnectOpen(false); setIgDialog({ open: true, whatsApp: null }); }}
+          onSetupFacebook={() => { setConnectOpen(false); setFbSetup(true); }}
         />
       )}
       <DetailDialog
@@ -246,6 +250,7 @@ const ConnectionsV2 = () => {
       <HistoryChoiceDialog open={!!history} whatsapp={history} onClose={() => setHistory(null)} onSaved={(w, data) => { if (data && data.started) setCopying((p) => ({ ...p, [w.id]: { done: 0, total: 0 } })); }} />
       <WhatsAppModal open={!!editing} onClose={() => setEditing(null)} whatsAppId={editing && editing.id} onCreated={() => undefined} />
       <MyNumberDialog open={!!myDialog} whatsApp={myDialog} onClose={() => setMyDialog(null)} />
+      {systemAdmin && <FacebookDialog open={fbSetup} canConfigure onClose={() => setFbSetup(false)} />}
       <InstagramDialog open={igDialog.open} whatsApp={igDialog.whatsApp} canConfigure={systemAdmin} onClose={() => setIgDialog({ open: false, whatsApp: null })} />
       <InstagramHealth whatsApp={igHealth} onClose={() => setIgHealth(null)} />
       <InstagramModeration whatsApp={igModeration} onClose={() => setIgModeration(null)} />
