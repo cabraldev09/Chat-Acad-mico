@@ -82,13 +82,17 @@ quebra por variável vazia; `cargo` vazio vira "responsável").
    - Sem base legal, o lead entra no CRM mas **não recebe campanha** (a campanha confere `Contacts.consentAt`).
    - Quem já pediu para sair continua de fora: a importação nunca desfaz o pedido. Só a gestão (admin e coordenação) marca a base legal.
 8. **Aprovar o modelo.** Envie o modelo acima para aprovação e espere o "Aprovado".
-9. **Ligar o agente no número.** Em Agentes de IA, **Ativar** o agente com o número oficial da prospecção. Assim ele responde, no modo
-   simples, com todas as ferramentas (marcar demonstração, anotar, encerrar) quem responder à campanha.
+9. **Ligar o agente.** Em Agentes de IA › Prospecção B2B – Ingressa, deixe a chave em **Ligado** (a campanha só oferece agentes ligados).
+   Não precisa marcar o número da prospecção em "Conexões em que atende": a campanha entrega a ele as conversas de quem respondeu.
+   Atenção: ligado e **sem nenhuma conexão marcada**, ele também atende as conexões que não têm outro agente. Se o número recebe outras
+   conversas que não devem ir para ele, marque nele uma conexão que não recebe conversas, ou ligue outro agente no número.
 10. **Criar a campanha.** Campanhas › Nova campanha: público a partir dos leads do funil Mantenedores, mensagem = o modelo aprovado
-    ({{1}} `primeiro_nome`, {{2}} `instituicao`), envio pelo número oficial. Em **Quem atende as respostas**, deixe **Ninguém (a equipe
-    responde)**: a resposta segue o atendimento do número, que é o agente ligado no passo 9.
-    Se escolher "Um agente de IA" ali, ele responde como uma Etapa com IA da campanha (`CampaignServices/AgentFlow.ts`), que hoje não tem
-    as ferramentas de marcar demonstração, anotar e encerrar.
+    ({{1}} `primeiro_nome`, {{2}} `instituicao`), envio pelo número oficial. Em **Quem atende as respostas**, escolha **Um agente de IA** e
+    o agente **Prospecção B2B – Ingressa**. Em "O que ele deve fazer", escreva o que vale só para esta campanha (opcional). Quem responder
+    nos 7 dias seguintes ao envio conversa com o próprio agente, com todas as ferramentas dele (marcar demonstração, anotar, encerrar), a
+    base de conhecimento e os limites, e com o objetivo e as instruções da campanha somados às instruções dele
+    (`CampaignServices/ReplyAgent.ts`). A conversa fica com ele por 7 dias depois da resposta; depois, ou quando ele passa para a equipe,
+    segue o atendimento de sempre do número.
 11. **Testar antes de disparar.** Primeiro pelo botão **Testar** do agente (nada é gravado). Depois uma campanha para uma lista só com o seu
     número (`docs/IMPLANTACAO.md`, item 6): responda "Quero conhecer", siga até marcar a demonstração e confira a tarefa no CRM; repita
     respondendo "Não tenho interesse" e confira que o contato ficou marcado como "não receber".
@@ -100,4 +104,8 @@ quebra por variável vazia; `cargo` vazio vira "responsável").
 - `backend/tests/channels/ingressa-seed.test.ts`: o seed roda duas vezes sem duplicar, os planos batem com `docs/PLANOS.md` e o modelo da
   Meta está neste arquivo.
 - `backend/scripts/ai-agent.test.js`: agente com `catalog = false` sem lista de cursos.
-- `backend/scripts/channels-e2e.js` (importação ponta a ponta: 403 do consultor, base legal no contato, opt-out e campos próprios).
+- `backend/scripts/channels-e2e.js` (importação ponta a ponta: 403 do consultor, base legal no contato, opt-out e campos próprios; campanha
+  com o agente de prospecção: só ele responde quem respondeu à campanha, sem estar ligado no número, grava a nota e marca a demonstração,
+  não responde fora da janela nem depois de "Não tenho interesse").
+- `backend/scripts/ai-agent.test.js` (casos "campaign: ..."): o agente da campanha atende com o prompt e o objetivo da campanha, sem chave
+  passa para a equipe, "não tenho interesse" encerra sem chamar o modelo.

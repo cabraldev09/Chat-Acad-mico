@@ -66,16 +66,18 @@ export const adminIds = async (): Promise<number[]> =>
   (await User.findAll({ where: { [Op.or]: [{ profile: "admin" }, { role: "admin" }] } as any, attributes: ["id", "profile", "role"] }))
     .filter(u => roleOf(u) === "admin")
     .map(u => u.id);
-export const managerIdsOfPolos = async (poloIds: Array<number | null | undefined>): Promise<number[]> => {
+// the coordination of the polos involved only (no administration)
+export const coordinationIdsOfPolos = async (poloIds: Array<number | null | undefined>): Promise<number[]> => {
   const polos = [...new Set(poloIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
-  const coord = polos.length
+  return polos.length
     ? (await User.findAll({
         where: { role: "coordenacao", id: { [Op.in]: (await PoloMember.findAll({ where: { poloId: { [Op.in]: polos } }, attributes: ["userId"] })).map(m => m.userId) } } as any,
         attributes: ["id"]
       })).map(u => u.id)
     : [];
-  return [...new Set([...(await adminIds()), ...coord])];
 };
+export const managerIdsOfPolos = async (poloIds: Array<number | null | undefined>): Promise<number[]> =>
+  [...new Set([...(await adminIds()), ...(await coordinationIdsOfPolos(poloIds))])];
 // the management of the polos a consultant works in
 export const managerIdsOfUser = async (userId: number): Promise<number[]> =>
   managerIdsOfPolos((await PoloMember.findAll({ where: { userId }, attributes: ["poloId"] })).map(m => m.poloId));

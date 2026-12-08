@@ -41,7 +41,7 @@ function isolated(relative, mocks) {
   return instance.exports;
 }
 function harness(provider = 'openai', model = 'test-model') {
-  const calls = [], sent = [], handoffs = [], usages = [];
+  const calls = [], sent = [], handoffs = [], usages = [], ends = [];
   const agent = { id: 1, name: 'Matrículas', provider, model, apiKey: 'test-key', persona: { rules: 'Nunca solicitar CPF.', forbidden: 'Não prometer desconto.' }, maxHistory: 12, dailyTokenCap: 10000, handoffAfterTurns: 14 };
   const inbound = { id: 'in-1', fromMe: false, body: 'Quero estudar Direito.', createdAt: new Date() };
   const ticket = { id: 10, aiActive: true, status: 'pending', aiTurns: 0, aiSlots: {}, contact: { name: 'Ana', update: async data => Object.assign(ticket.contact, data) }, whatsapp: { channel: 'whatsapp_cloud' }, update: async data => Object.assign(ticket, data) };
@@ -49,13 +49,16 @@ function harness(provider = 'openai', model = 'test-model') {
   const slots = () => [{ key: 'nome', label: 'Nome', required: true }, { key: 'curso', label: 'Curso', required: true }];
   const missing = (_a, c) => slots().filter(s => !c?.[s.key]);
   const tools = {
-    slotsOf: slots, missingSlots: missing,
+    slotsOf: slots, missingSlots: missing, bookingHoursLine: async () => 'Horário de atendimento: segunda a sexta, 08:00 às 18:00.',
     toolDefs: () => [{ name: 'salvar_lead', description: 'Salvar', input_schema: { type: 'object', properties: {} } }],
     runTool: async (_name, input, ctx) => { state.toolRuns++; Object.assign(ctx.collected, input); Object.assign(ticket.aiSlots, input); if (state.flow) ctx.flowStarted = true; return { completo: !missing(agent, ctx.collected).length }; }
   };
   const service = isolated('services/AiServices/RunAiAgent.js', {
     axios: { post: async (url, body, config) => { calls.push({ url, body, config }); const next = state.responses.shift(); if (next instanceof Error) throw next; if (!next) throw new Error('Unexpected API call'); return { data: next }; } },
-    '../../models/AiAgent': { findAll: async () => [agent] },
+    '../../models/AiAgent': { findAll: async () => [agent], findByPk: async id => (state.agents || []).find(a => a.id === Number(id)) || (Number(id) === agent.id ? agent : null) },
+    '../../helpers/SecretSettings': { getSecretSetting: async () => '' },
+    '../CampaignServices/ReplyAgent': { replyCampaignOf: async () => state.campaign || null, campaignBrief: c => `Esta conversa começou com a resposta da pessoa a uma campanha.\nObjetivo da campanha: ${c.objective}\n${c.aiInstructions}` },
+    '../FlowServices/AgentInstitution': { sameAgentInstitution: () => true },
     '../../models/ChatFlow': { findAll: async () => state.flows || [] },
     '../../models/Message': { findOne: async () => state.latest, findAll: async () => [...state.history].reverse() },
     '../../models/Ticket': { findByPk: async () => ticket },
@@ -67,7 +70,7 @@ function harness(provider = 'openai', model = 'test-model') {
     './Budget': { callWithBudget: async (_agent, kind, ticketId, body, call) => { if (kind !== "test" && _agent.dailyTokenCap > 0 && state.used >= _agent.dailyTokenCap) throw new Error("ERR_AI_TOKEN_CAP"); const data = await call(body); usages.push({ kind, ticketId, usage: data.usage }); state.used += policy.usageCounts(data.usage).input; return data; } },
     './Usage': { logUsage: async u => { usages.push(u); state.used += policy.usageCounts(u.usage).input; }, tokensToday: async () => state.used },
     './Tools': tools,
-    './Handoff': { handoffToHuman: async (_id, _agent, reason) => { handoffs.push(reason); ticket.aiActive = false; } },
+    './Handoff': { handoffToHuman: async (_id, _agent, reason, _q, _why, route) => { handoffs.push(reason); if (route) handoffs.push(route); ticket.aiActive = false; }, endByAgent: async (_id, _agent, why) => { ends.push(why); ticket.aiActive = false; } },
     './Learning': { captureUnknown: async () => {}, notifyOwner: async () => {} },
     './Training': { trainingBlock: async () => '' },
     './Media': { textOfMessage: m => m.body || '', burstOf: async () => state.burst || [] },
@@ -86,15 +89,63 @@ function harness(provider = 'openai', model = 'test-model') {
   });
   const geminiUsage = { promptTokenCount: 50, cachedContentTokenCount: 20, candidatesTokenCount: 10 };
   if (provider === 'gemini') return {
-    agent, ticket, inbound, state, calls, sent, handoffs, usages, service, say: async (_ticket, body) => { sent.push(body); },
+    agent, ticket, inbound, state, calls, sent, handoffs, usages, ends, service, say: async (_ticket, body) => { sent.push(body); },
     response: text => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }], usageMetadata: geminiUsage }),
     toolCall: input => ({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'salvar_lead', args: input }, thoughtSignature: 'assinatura' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 50 } })
   };
   const response = text => provider === 'openai' ? { choices: [{ message: { role: 'assistant', content: text } }], usage: { prompt_tokens: 50, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 20 } } } : { content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 30, cache_read_input_tokens: 20, output_tokens: 10 } };
   const toolCall = input => provider === 'openai' ? { choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'tool-1', type: 'function', function: { name: 'salvar_lead', arguments: JSON.stringify(input) } }] } }], usage: { prompt_tokens: 50 } } : { content: [{ type: 'tool_use', id: 'tool-1', name: 'salvar_lead', input }], stop_reason: 'tool_use', usage: { input_tokens: 50 } };
-  return { agent, ticket, inbound, state, calls, sent, handoffs, usages, service, response, toolCall, say: async (_ticket, body) => { sent.push(body); } };
+  return { agent, ticket, inbound, state, calls, sent, handoffs, usages, ends, service, response, toolCall, say: async (_ticket, body) => { sent.push(body); } };
 }
 
+// A campaign that chose an AI agent: that agent answers the conversations that answered the campaign (in its window), with its own tools,
+// limits and options and the instructions of the campaign, even when it is not turned on for that number (CampaignServices/ReplyAgent).
+const campaignHarness = () => {
+  const h = harness('anthropic');
+  const prospect = { ...h.agent, id: 2, name: 'Prospecção B2B', active: true, whatsappIds: [99], systemPrompt: 'Você prospecta mantenedores de polos.', persona: { tools: { agendar_horario: true, adicionar_nota: true } } };
+  h.state.agents = [prospect];
+  h.state.campaign = { id: 5, name: 'Mantenedores', aiAgentId: 2, objective: 'Marcar uma demonstração', aiInstructions: 'Confira se fala com quem decide.' };
+  return { ...h, prospect };
+};
+test('campaign: the agent chosen by the campaign answers the conversation of the campaign, even off its number', async () => {
+  const h = campaignHarness();
+  assert.equal((await h.service.findAgentForTicket(h.ticket)).id, 2);
+  h.state.responses.push(h.response('Você é a pessoa que decide sobre o sistema dos polos?'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 1, `no call to the model: sent ${JSON.stringify(h.sent)}, handoffs ${JSON.stringify(h.handoffs)}`);
+  const prompt = JSON.stringify(h.calls[0].body);
+  assert.match(prompt, /Você prospecta mantenedores de polos/);
+  assert.match(prompt, /Objetivo da campanha: Marcar uma demonstração/);
+  assert.match(prompt, /Confira se fala com quem decide/);
+  assert.deepEqual(h.sent, ['Você é a pessoa que decide sobre o sistema dos polos?']);
+  assert.deepEqual(h.handoffs, []);
+});
+test('campaign: without a campaign in its window, or with the agent turned off, the agent of the number answers as before', async () => {
+  const h = campaignHarness();
+  h.state.campaign = null;
+  assert.equal((await h.service.findAgentForTicket(h.ticket)).id, 1);
+  h.state.responses.push(h.response('Posso ajudar com os cursos.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.doesNotMatch(JSON.stringify(h.calls[0].body), /Objetivo da campanha|prospecta mantenedores/);
+  const off = campaignHarness(); off.prospect.active = false;
+  assert.equal((await off.service.findAgentForTicket(off.ticket)).id, 1);
+});
+test('campaign: the brief goes only to the agent of the campaign, never to another agent of the same conversation', async () => {
+  const h = campaignHarness();
+  h.state.responses.push(h.response('Olá.'));
+  await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'oi' }] });
+  assert.doesNotMatch(JSON.stringify(h.calls[0].body), /Objetivo da campanha/);
+});
+test('campaign: no API key for the agent of the campaign: the person is told and the team takes the conversation', async () => {
+  const h = campaignHarness(); h.prospect.apiKey = '';
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 1); assert.deepEqual(h.handoffs, ['ia_indisponivel']);
+});
+test('campaign: "não tenho interesse" to the agent of the campaign stops the automation without the model', async () => {
+  const h = campaignHarness(); h.inbound.body = 'Não tenho interesse.';
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 0); assert.equal(h.ticket.contact.optOut, true); assert.equal(h.ticket.aiActive, false);
+});
 test('economical defaults require explicit admin activation of follow-up, FAQ and scholarships', () => {
   const p = policy.policyOf(null);
   assert.equal(p.followUp.enabled, false);
@@ -223,6 +274,34 @@ test('ready FAQ uses no API key or paid request only when explicitly enabled', a
   const h = harness(); h.agent.apiKey = ''; h.agent.persona.readyAnswers = true; h.state.faq = { title: 'Curso', content: 'Informação aprovada.' };
   const r = await h.service.respond(h.agent, { ticket: null, sandbox: true, history: [{ role: 'user', content: 'Curso' }] });
   assert.equal(h.calls.length, 0); assert.equal(r.tokens.input, 0); assert.match(r.text, /Informação aprovada/);
+});
+// FAQ "ação ao responder": the ready answer goes, then the conversation stays, goes to the team or ends (no model call in any case)
+for (const [action, check] of [
+  ['responder', h => { assert.deepEqual(h.handoffs, []); assert.deepEqual(h.ends, []); assert.match(h.sent[0], /\?$/); }],
+  ['transferir', h => { assert.deepEqual(h.handoffs, ['faq']); assert.deepEqual(h.ends, []); assert.equal(h.sent[0], 'Resposta aprovada.'); }],
+  ['encerrar', h => { assert.deepEqual(h.handoffs, []); assert.deepEqual(h.ends, ['resposta pronta: Boleto']); assert.equal(h.sent[0], 'Resposta aprovada.'); }]
+]) test(`ready FAQ with action "${action}"`, async () => {
+  const h = harness(); h.agent.persona.readyAnswers = true; h.inbound.body = 'Boleto';
+  h.state.faq = { title: 'Boleto', content: 'Resposta aprovada.', faqAction: action };
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 1); assert.equal(h.ticket.aiTurns, 1);
+  check(h);
+});
+test('offenses at the limit hand off to the team without calling the model', async () => {
+  const h = harness(); h.inbound.body = 'Seu idiota'; h.ticket.aiOffenses = 1;
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.deepEqual(h.handoffs, ['ofensas']); assert.equal(h.ticket.aiOffenses, 2); assert.equal(h.sent.length, 1);
+});
+test('an offense below the limit is answered normally with the respect rule in the prompt', async () => {
+  const h = harness(); h.inbound.body = 'Seu idiota, quero Direito'; h.state.responses.push(h.response('Claro, posso ajudar com Direito.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 1); assert.deepEqual(h.handoffs, []); assert.equal(h.ticket.aiOffenses, 1);
+  assert.match(JSON.stringify(h.calls[0].body), /palavras ofensivas/);
+});
+test('no offense: no respect rule in the prompt and no count', async () => {
+  const h = harness(); h.state.responses.push(h.response('Posso ajudar com Direito.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.doesNotMatch(JSON.stringify(h.calls[0].body), /palavras ofensivas/); assert.equal(h.ticket.aiOffenses, undefined);
 });
 test('blank model output informs lead and hands off instead of silently ending', async () => {
   const h = harness(); h.state.responses.push(h.response(''));

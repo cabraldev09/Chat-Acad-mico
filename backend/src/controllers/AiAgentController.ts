@@ -46,6 +46,7 @@ import { priceOf, tokensToday } from "../services/AiServices/Usage";
 import { cacheFactorsOf } from "../services/AiServices/Prices";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
 import { INSTRUCTIONS_MAX, normalizeOptions, toolStagesOf, toolTagsOf } from "../services/AiServices/AgentOptions";
+import { faqFieldsOf } from "../services/AiServices/FaqAction";
 import { applyDraft, draftPatchOf } from "../services/AiServices/Draft";
 import { hoursText } from "../services/AiServices/Booking";
 import { getBusinessConfig } from "../helpers/BusinessTime";
@@ -258,7 +259,7 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
   const docs = await KbDocument.findAll({ where: { agentId: agent.id } as any });
   for (const d of docs) {
     // eslint-disable-next-line no-await-in-loop
-    const doc = await KbDocument.create({ title: d.title, kind: d.kind, source: d.source, keywords: d.keywords, topic: d.topic, courseId: d.courseId, content: d.content, agentId: copy.id } as any);
+    const doc = await KbDocument.create({ title: d.title, kind: d.kind, source: d.source, keywords: d.keywords, topic: d.topic, courseId: d.courseId, content: d.content, faqAction: d.faqAction, faqSector: d.faqSector, agentId: copy.id } as any);
     // eslint-disable-next-line no-await-in-loop
     const chunks = await KbChunk.findAll({ where: { documentId: d.id }, order: [["position", "ASC"]] });
     // eslint-disable-next-line no-await-in-loop
@@ -430,7 +431,7 @@ const courseOf = async (v: any): Promise<number | null> => {
 
 export const kbAdd = async (req: Request, res: Response): Promise<Response> => {
   const agent = await loadAgent(req.params.id);
-  const { title, content, kind, keywords, shared, topic, courseId } = req.body || {};
+  const { title, content, kind, keywords, shared, topic, courseId, faqAction, faqSector } = req.body || {};
   const text = String(content || "").trim();
   if (!String(title || "").trim()) throw new AppError("ERR_FIELD_REQUIRED_title");
   if (!text) throw new AppError("ERR_KB_EMPTY");
@@ -439,6 +440,8 @@ export const kbAdd = async (req: Request, res: Response): Promise<Response> => {
     content: text.slice(0, 200000),
     kind: kind === "faq" ? "faq" : "doc",
     keywords,
+    // what happens after the ready answer (only a FAQ has it)
+    ...(kind === "faq" ? faqFieldsOf(faqAction, faqSector) : {}),
     topic: topicOf(topic),
     courseId: await courseOf(courseId),
     agentId: shared ? null : agent.id
@@ -448,8 +451,9 @@ export const kbAdd = async (req: Request, res: Response): Promise<Response> => {
 
 export const kbUpdate = async (req: Request, res: Response): Promise<Response> => {
   const doc = await loadKbDocumentForAgent(req);
-  const { title, content, keywords, topic, courseId } = req.body || {};
+  const { title, content, keywords, topic, courseId, faqAction, faqSector } = req.body || {};
   await doc.update({
+    ...(doc.kind === "faq" && faqAction !== undefined ? faqFieldsOf(faqAction, faqSector) : {}),
     ...(topic !== undefined ? { topic: topicOf(topic) } : {}),
     ...(courseId !== undefined ? { courseId: await courseOf(courseId) } : {}),
     ...(title !== undefined ? { title: String(title).trim().slice(0, 250) } : {}),

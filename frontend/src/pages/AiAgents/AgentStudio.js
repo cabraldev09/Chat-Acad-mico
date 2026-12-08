@@ -5,7 +5,7 @@ import {
   Button, Checkbox, CircularProgress, Drawer, FormControlLabel, MenuItem, Slider, Switch, TextField, makeStyles,
 } from "@material-ui/core";
 import {
-  ArrowLeft, LineChart, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, MoveRight, Pencil, Play, Plus, RotateCcw, Save, Search, Settings, StickyNote, Tag,
+  ArrowLeft, Ban, Hourglass, LineChart, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, MoveRight, Pencil, Play, Plus, RotateCcw, Save, Search, Settings, StickyNote, Tag,
   Trash2, User, UserPlus, Users, Workflow, Wrench, X,
 } from "lucide-react";
 import useUiV2 from "../../hooks/useUiV2";
@@ -227,6 +227,28 @@ export const stepsOf = (followUp) => {
   return raw.slice(0, MAX_FOLLOW_UPS).map((s) => ({ minutes: Number(s.minutes) || 30, message: String(s.message || "") }));
 };
 
+// "Passar para a equipe depois de N ofensas" (Comportamentos): 2 by default, 0 turns it off (the same rule of the server, AgentOptions)
+export const offenseLimitOf = (p) => {
+  const raw = p && p.offenseLimit;
+  const n = Number(raw);
+  if (raw === undefined || raw === null || raw === "" || !Number.isFinite(n)) return 2;
+  return Math.min(10, Math.max(0, Math.floor(n)));
+};
+// "Encerrar quando a pessoa some" (Configurações): off by default, asks after 10 minutes and ends 30 minutes later
+export const idleCloseOf = (p) => {
+  const i = (p && p.idleClose) || {};
+  return { enabled: i.enabled === true, askMinutes: Number(i.askMinutes) || 10, closeMinutes: Number(i.closeMinutes) || 30 };
+};
+// it and the retakes ("Retomada automática") never stay on together: turning one on turns the other off (the cadence is kept)
+export const withIdleClose = (persona, patch) => {
+  const next = { ...persona, idleClose: { ...idleCloseOf(persona), ...patch } };
+  return patch.enabled === true ? { ...next, followUp: { ...(persona.followUp || {}), enabled: false } } : next;
+};
+export const withFollowUp = (persona, patch) => {
+  const next = { ...persona, followUp: { ...(persona.followUp || {}), ...patch } };
+  return patch.enabled === true ? { ...next, idleClose: { ...idleCloseOf(persona), enabled: false } } : next;
+};
+
 // THE EDITOR OF ONE AGENT, as a page: a menu of sections on the left (on the phone, a row on top) and the section on the right. Everything is saved
 // together with "Publicar" (or kept apart with "Salvar rascunho"); "Base de conhecimento" and "Análises" read the saved agent, so they open after it exists.
 const AgentStudio = () => {
@@ -300,7 +322,11 @@ const AgentStudio = () => {
   const intro = useIntro(String(p.assistantName || "").trim(), (p.commercial && p.commercial.greeting) || "");
   const slots = Array.isArray(v.slots) && v.slots.length ? v.slots : DEFAULT_SLOTS;
   const steps = stepsOf(p.followUp);
-  const setFollow = (patch) => setPersona("followUp", { ...(p.followUp || {}), steps, ...patch });
+  const setFollow = (patch) => { setDirty(true); setV((cur) => ({ ...cur, persona: withFollowUp(cur.persona || {}, { steps: stepsOf((cur.persona || {}).followUp), ...patch }) })); };
+  const setIdle = (patch) => { setDirty(true); setV((cur) => ({ ...cur, persona: withIdleClose(cur.persona || {}, patch) })); };
+  const idle = idleCloseOf(p);
+  // what is typed (empty while the field is being edited; the server keeps the default for an empty value)
+  const rawIdle = (key, fallback) => (p.idleClose && p.idleClose[key] !== undefined && p.idleClose[key] !== null ? p.idleClose[key] : fallback);
   const setStep = (i, patch) => setFollow({ steps: steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const tools = p.tools || {};
   const toolOn = (name) => (tools[name] === undefined ? ON_BY_DEFAULT.includes(name) : tools[name] === true);
@@ -538,6 +564,20 @@ const AgentStudio = () => {
                       </div>
                     ),
                   })}
+                  {opt({
+                    icon: Hourglass, title: "Encerrar quando a pessoa some",
+                    text: "Se a pessoa parar de responder depois da última mensagem do agente, ele pergunta uma vez “Posso ajudar em mais alguma coisa?” e, sem resposta, encerra o atendimento. Não funciona junto com a Retomada automática: ligar um desliga o outro.",
+                    checked: idle.enabled, onChange: (on) => setIdle({ enabled: on }),
+                    children: idle.enabled ? (
+                      <>
+                        <div className={classes.grid}>
+                          <TextField type="number" variant="outlined" margin="dense" label="Perguntar depois de (minutos)" value={rawIdle("askMinutes", 10)} onChange={(e) => setIdle({ askMinutes: e.target.value === "" ? "" : Number(e.target.value) })} inputProps={{ min: 3, max: 1380 }} helperText="Mínimo de 3 minutos." />
+                          <TextField type="number" variant="outlined" margin="dense" label="Encerrar depois de mais (minutos)" value={rawIdle("closeMinutes", 30)} onChange={(e) => setIdle({ closeMinutes: e.target.value === "" ? "" : Number(e.target.value) })} inputProps={{ min: 3, max: 1380 }} helperText="Contados a partir da pergunta." />
+                        </div>
+                        <p className={classes.hint}>Nunca encerra uma conversa que alguém da equipe assumiu. Se a conexão manda a pesquisa de satisfação ao encerrar, ela vai junto.</p>
+                      </>
+                    ) : null,
+                  })}
                   {opt({ icon: ListChecks, title: "Apenas atendimento atual", text: "Lê só as mensagens deste atendimento. Ligado, o que a pessoa disse em atendimentos anteriores e o resumo deles ficam de fora.", checked: p.currentOnly === true, onChange: (on) => setPersona("currentOnly", on) })}
                   {opt({
                     icon: MessageSquare, title: "Saudação automática", text: "Uma mensagem fixa enviada uma vez, na primeira resposta de cada atendimento, antes da resposta da IA.",
@@ -672,11 +712,19 @@ const AgentStudio = () => {
                         <TextField fullWidth variant="outlined" margin="dense" label="Mensagem ao passar para a equipe" value={v.handoffMessage || ""} onChange={(e) => set("handoffMessage", e.target.value)} />
                       </>
                     ) })}
+                  {opt({
+                    icon: Ban, title: "Limite de ofensas", text: "O agente responde com respeito e mantém o assunto. Ao chegar ao limite, passa a conversa para a equipe e para de responder. Só o número de ofensas é guardado, nunca a mensagem.", open: true,
+                    children: (
+                      <TextField type="number" variant="outlined" margin="dense" label="Passar para a equipe depois de (ofensas)" value={p.offenseLimit === undefined || p.offenseLimit === null ? 2 : p.offenseLimit}
+                        onChange={(e) => setPersona("offenseLimit", e.target.value === "" ? "" : Number(e.target.value))} inputProps={{ min: 0, max: 10 }} style={{ maxWidth: 320, width: "100%" }}
+                        helperText={offenseLimitOf(p) === 0 ? "Desligado: o agente nunca passa a conversa por isso." : "De 1 a 10. Use 0 para desligar."} />
+                    ),
+                  })}
                   {opt({ title: "Dividir mensagens longas", text: "Respostas longas saem em mensagens curtas, como uma pessoa escreveria.", checked: p.splitMessages !== false, onChange: (on) => setPersona("splitMessages", on) })}
                   {opt({ title: "Assinar com o nome do agente", text: "A resposta começa com o nome com que ele se apresenta.", checked: p.signMessages === true, onChange: (on) => setPersona("signMessages", on) })}
                   {opt({ title: "Respostas prontas da FAQ", text: "Envia o texto aprovado da FAQ sem consultar a IA. Gasta menos, mas não adapta a resposta.", checked: p.readyAnswers === true, onChange: (on) => setPersona("readyAnswers", on) })}
                   {opt({
-                    title: "Retomada automática", text: "Envia uma mensagem quando o lead para de responder. Textos fixos, sem chamar a IA.", checked: followOn, onChange: (on) => setFollow({ enabled: on }),
+                    title: "Retomada automática", text: idle.enabled ? "Envia uma mensagem quando o lead para de responder. Textos fixos, sem chamar a IA. Ligar desliga o “Encerrar quando a pessoa some”, em Configurações." : "Envia uma mensagem quando o lead para de responder. Textos fixos, sem chamar a IA.", checked: followOn, onChange: (on) => setFollow({ enabled: on }),
                     children: (
                       <>
                         <div className={classes.cadHead}>
