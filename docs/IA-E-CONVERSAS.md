@@ -168,6 +168,22 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
 * **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead, passa para a equipe ou é encerrada. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
 * A rotina verifica candidatos a cada minuto, em lotes de 50 por agente, dentro do horário da conexão e nas primeiras **23 horas desde a última mensagem do lead** (margem antes da janela de 24 horas). Não reabre conversas com templates. A cobrança da mensagem depende da Meta e do canal; não há promessa de gratuidade.
 * Não envia retomada para contatos que recusaram mensagens, atendimentos encerrados, grupos, histórico, leads ganhos/perdidos, atendimentos assumidos por humanos ou fluxos em andamento. Uma atualização condicional evita duplicação entre workers; falha de envio não é repetida automaticamente, pois a entrega pode ter ocorrido.
+* **Ação ao responder da FAQ** (`AiServices/FaqAction.ts`, colunas `KbDocuments.faqAction` e `faqSector`): cada pergunta frequente
+  escolhe o que acontece depois da resposta pronta (só com **FAQ sem IA** ligada). **Responder e continuar** (padrão, como antes);
+  **Passar para a equipe** (motivo `faq`; com **Setor** Secretaria, Financeiro, Comercial ou Tutoria, vai para a fila da conexão cujo nome
+  tem o setor; sem essa fila, o destino de sempre); **Encerrar o atendimento** (`endByAgent`, que nunca fecha a conversa de um atendente).
+  Só a ação Responder ganha o próximo passo da venda no fim do texto.
+* **Limite de ofensas** (Comportamentos, `persona.offenseLimit`, padrão 2, 0 desliga; `AiServices/Offense.ts`): lista curta de palavrões e
+  insultos em português, por palavra inteira, sem acento. `Tickets.aiOffenses` guarda só a contagem da conversa, nunca o texto. Antes do
+  limite a IA responde normalmente e o prompt ganha uma linha pedindo respeito e foco no assunto; no limite a conversa vai para a equipe
+  (motivo `ofensas`) e o agente para.
+* **Encerrar quando a pessoa some** (Configurações, `persona.idleClose`, desligado por padrão; `workers/AiIdleClose.ts`): X minutos (padrão
+  10, mínimo 3) depois da última mensagem do agente sem resposta, pergunta **uma vez por conversa** "Posso ajudar em mais alguma coisa?"
+  (`Tickets.aiIdleAskedAt`); Y minutos depois (padrão 30) sem resposta, encerra com `endByAgent` (motivo "a pessoa não respondeu à pergunta
+  final"; a pesquisa de satisfação vai se a conexão a envia ao encerrar). Se a pessoa respondeu no meio, não pergunta de novo: encerra Y
+  minutos depois da última resposta do agente. Nunca com atendente, IA desligada, conversa fechada, etapa de roteiro esperando a pessoa ou
+  boleto recente; e nunca junto com a **Retomada automática** (ligar um desliga o outro na tela, e o servidor ignora o encerrar quando a
+  retomada está ligada). No pacote pronto, vem ligado só no Atendimento geral e na Secretaria; agentes que já existem não mudam.
 * A recusa explícita no atendimento com IA desativa a automação e registra `optOut`. Orientações comerciais ficam em **Regras do atendimento**; fatos, cursos e respostas aprovadas ficam na base de conhecimento. Abrir **Testar agente** salva as orientações atuais antes do teste.
 
 ### Verificação antes de usar com leads reais
@@ -410,6 +426,21 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   é apagado) e depois de quantos dias o conteúdo das conversas encerradas e paradas é apagado. Conversa aberta, de contato com outro
   atendimento aberto ou de lead com matrícula esperando confirmação nunca é tocada. Ligar exige uma simulação recente. A conversa mostra "Conteúdo apagado pela política de retenção" no lugar. Regras e proteções em
   `BANCO-DE-DADOS.md` (Backup, teste de restauração e limpeza).
+
+### Mensagem com falha, contato bloqueado e resposta rápida com arquivo
+* **Tentar de novo**: a mensagem da equipe que não chegou (ícone vermelho) mostra o motivo e o botão "Tentar de novo", que envia o
+  mesmo texto ou arquivo como uma mensagem nova (`POST /messages/:id/retry`, pelo mesmo envio de sempre). Só quem pode enviar na
+  conversa; cada falha é reenviada uma vez. No WhatsApp oficial, fora das 24 horas, é recusado com o aviso de usar um modelo.
+* **Erros da Meta em português**: os códigos mais comuns do WhatsApp oficial (24 horas, número sem WhatsApp, Meta escolheu não
+  entregar, tipo não aceito, problemas de modelo, muitas mensagens ao mesmo número, número não registrado, pagamento, país) viram
+  uma frase curta com o que fazer, na bolha e na nota da conversa (`backend/src/helpers/MetaErrors.ts`). Código desconhecido mostra
+  o texto da Meta.
+* **Bloquear contato** (spam), no menu da conversa, com confirmação: a gestão (nos contatos que vê) ou o atendente da conversa.
+  As mensagens do contato continuam guardadas, mas não abrem nem reabrem conversa, não contam como não lidas, não avisam ninguém e
+  não acionam fluxo, chatbot, IA nem webhook (`InboundServices/BlockedInbound.ts`). Ao bloquear, a conversa sai da caixa e a IA
+  desliga. Campanhas pulam o contato. "Desbloquear" fica no menu da conversa e no painel do contato.
+* **Resposta rápida com arquivo**: imagem, áudio, vídeo ou PDF de até 16 MB (o tipo é conferido pelo conteúdo). Ao inserir com "/",
+  o arquivo abre na prévia com o texto como legenda, e sai pelo "Enviar" de sempre. As permissões das respostas rápidas não mudam.
 
 ### "Digitando…" e reações por canal
 | Canal | Atendente → contato: digitando | Contato → atendente: digitando | Reações (enviar) | Reações (receber) |

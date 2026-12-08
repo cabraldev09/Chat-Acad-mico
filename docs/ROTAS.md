@@ -1,6 +1,6 @@
-# Rotas da API (903)
+# Rotas da API (907)
 
-Públicas: 65 · logado (qualquer perfil): 399 · gestão: 273 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 65 · logado (qualquer perfil): 403 · gestão: 273 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -218,6 +218,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - DELETE /me/efi (extraRoutes.ts): ação da própria pessoa: a conta de recebimento do próprio usuário (PaymentController.clearMyEfi)
 - PUT /commissions/:id/settle (extraRoutes.ts): só quem vê todas as comissões (gestão) e o lead passa por assertLead (CommissionController.settle)
 - POST /messages/forward-batch (messageRoutes.ts): lê a origem e envia ao destino com assertTicketAccess; contatos novos só dentro do escopo da pessoa (MessageActions.forwardBatch)
+- POST /messages/:messageId/retry (messageRoutes.ts): só quem pode enviar na conversa (assertTicketAccess "send"), só mensagem da equipe que falhou, dentro das 24 h nos canais oficiais (RetryMessage.retryFailedMessage)
 - POST /oauth/authorize/approve (oauthRoutes.ts): a pessoa autoriza o assistente a agir COMO ELA (o perfil e os polos dela, lidos a cada chamada do MCP); o pedido é validado por checkAuthorize (cliente registrado, endereço exato, PKCE) e o login vai no cabeçalho, não em cookie (McpOAuthController.approve)
 - POST /oauth/authorize/deny (oauthRoutes.ts): só devolve access_denied ao endereço registrado do assistente; não grava nada (McpOAuthController.deny)
 - POST /oauth/connections/:id/revoke (oauthRoutes.ts): cada pessoa desconecta só as próprias conexões; só o administrador desconecta as de outros (OAuth.revokeConnection, 404 fora disso)
@@ -240,6 +241,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - PUT /contacts/:contactId/staff → canAccessContact
 - PUT /contacts/:contactId/relation → canAccessContact
 - PUT /contacts/:contactId/community → canAccessContact
+- PUT /contacts/:contactId/block → canAccessContact
+- PUT /contacts/:contactId/unblock → canAccessContact
 - POST /affiliates → affiliateStaff
 - PUT /affiliates/:id → affiliateStaff, canAccessAffiliate
 - POST /affiliates/:id/rotate-token → affiliateStaff, canAccessAffiliate

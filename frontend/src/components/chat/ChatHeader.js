@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList, FileText, CheckCheck, Sparkles } from "lucide-react";
+import { Ban, Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList, FileText, CheckCheck, Sparkles } from "lucide-react";
 import { toast } from "react-toastify";
 import { useHistory } from "react-router-dom";
 import { makeStyles } from "@material-ui/core/styles";
@@ -288,6 +288,36 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
       return false;
     }
   };
+  // "Bloquear contato" (spam): what the person sends stays in the conversation, without notice, robot, AI or new conversation; campaigns
+  // skip them. The management or the attendant of the conversation decides (the server checks it again).
+  const contactId = (ticket.contact && ticket.contact.id) || contact.id;
+  const [blocked, setBlocked] = useState(!!(contact.blockedAt || (ticket.contact && ticket.contact.blockedAt)));
+  useEffect(() => setBlocked(!!(contact.blockedAt || (ticket.contact && ticket.contact.blockedAt))), [contactId, contact.blockedAt, ticket.contact]);
+  const canBlock = !ticket.isGroup && !!contactId && (isManager(user) || (ticket.userId && ticket.userId === user?.id));
+  const toggleBlock = async () => {
+    if (!blocked) {
+      const ok = await confirmDialog({
+        title: `Bloquear ${contact.name || "este contato"}?`,
+        message: "As mensagens dele continuam guardadas, mas não abrem conversa, não avisam a equipe e não acionam robô nem IA. Ele também sai das campanhas. Dá para desbloquear depois.",
+        confirmText: "Bloquear",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    try {
+      await api.put(`/contacts/${contactId}/${blocked ? "unblock" : "block"}`);
+      setBlocked(!blocked);
+      if (blocked) {
+        toast.success("Contato desbloqueado. As próximas mensagens chegam normalmente.");
+      } else {
+        toast.success("Contato bloqueado. A conversa saiu da lista.");
+        history.push("/tickets");
+      }
+    } catch (err) {
+      toastError(err);
+    }
+  };
+
   const toggleArchive = async () => {
     const id = ticket.id;
     if (!(await setArchived(!archived, id))) return;
@@ -547,6 +577,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
               {compact && menuItem(<Tag size={18} />, "Etiquetas", () => setTagsOpen(true), (ticket.tags || []).length ? `${ticket.tags.length} na conversa` : "Marque o assunto da conversa")}
               {menuItem(pinned ? <PinOff size={18} /> : <Pin size={18} />, pinned ? "Desafixar" : "Fixar no topo", togglePin, pinned ? "Volta para a ordem normal da lista" : "Fica sempre no começo da lista")}
               {menuItem(archived ? <ArchiveRestore size={18} /> : <Archive size={18} />, archived ? "Desarquivar" : "Arquivar", toggleArchive, archived ? "Volta para a lista de conversas" : "Sai da lista e volta se o contato escrever")}
+              {canBlock && menuItem(<Ban size={18} />, blocked ? "Desbloquear contato" : "Bloquear contato", toggleBlock, blocked ? "As próximas mensagens voltam a chegar normalmente" : "Para spam: guarda as mensagens sem avisar nem responder", !blocked)}
               <ListSubheader disableSticky className={classes.menuHead}>Mensagens e avisos</ListSubheader>
               {tutoring && !ticket.isGroup && menuItem(<ClipboardList size={18} />, "Registrar protocolo", () => window.dispatchEvent(new CustomEvent("protocolOpen", { detail: { ticketId: ticket.id } })), "Número e assunto do chamado; fica no histórico do aluno")}
               {menuItem(<CalendarClock size={18} />, "Agendar mensagem", () => setScheduleOpen(true), "Envia sozinha no dia e na hora que você escolher")}

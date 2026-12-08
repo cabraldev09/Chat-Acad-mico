@@ -46,6 +46,8 @@ messageRoutes.put("/messages/:messageId/star", isAuth, canWriteMessage, MessageC
 messageRoutes.post("/messages/:messageId/media", isAuth, canWriteMessage, MessageController.loadMedia);
 messageRoutes.post("/messages/:messageId/react", isAuth, canWriteMessage, MessageController.react);
 messageRoutes.post("/messages/:messageId/forward", isAuth, canWriteMessage, MessageController.forward);
+// "Tentar de novo" on a failed bubble: only who may send in the conversation (the check is in RetryMessage, before anything)
+messageRoutes.post("/messages/:messageId/retry", isAuth, MessageController.retry);
 // who received, read and listened to a message sent from a number by QR Code (the phone keeps this only for what was sent)
 messageRoutes.get("/messages/:messageId/info", isAuth, canReadMessage, MessageController.info);
 // ESP-021 2C: the PDF of a slip sent by the system, only by this authenticated route (never a signed link); the role tutor gets 403
