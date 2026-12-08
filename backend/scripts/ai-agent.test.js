@@ -139,7 +139,7 @@ test('campaign: the brief goes only to the agent of the campaign, never to anoth
 test('campaign: no API key for the agent of the campaign: the person is told and the team takes the conversation', async () => {
   const h = campaignHarness(); h.prospect.apiKey = '';
   await h.service.runAiForTicket(h.ticket.id, h.say);
-  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 1); assert.deepEqual(h.handoffs, ['sem_resposta']);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 1); assert.deepEqual(h.handoffs, ['ia_indisponivel']);
 });
 test('campaign: "não tenho interesse" to the agent of the campaign stops the automation without the model', async () => {
   const h = campaignHarness(); h.inbound.body = 'Não tenho interesse.';

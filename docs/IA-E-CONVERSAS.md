@@ -488,6 +488,29 @@ trocada antes de chegar à pessoa (`CommercialServices/InventedCourse.ts`). Curs
 materiais (coluna Oferta) ou em Configurações do CRM, aba Cursos.
 
 
+## IA fora do ar, avisos gerais e NPS baixo
+
+**IA fora do ar** (`AiServices/Outage.ts`). Quando o agente não responde por um motivo que para todas as conversas (chave não cadastrada,
+chave recusada com 401/403, saldo acabado com 429 de cota, provedor com 5xx ou fora de alcance), o sistema guarda o estado na configuração
+`ai_outage` (início, motivo e provedor) e a conversa vai para a equipe com o motivo `ia_indisponivel`. Erro de uma conversa só (pedido
+estranho, limite diário do agente, 429 de muitas chamadas) não marca o estado e segue com `sem_resposta`. A administração e a coordenação
+veem uma faixa vermelha no topo de todas as telas ("A IA não está respondendo: motivo. As conversas estão indo para a equipe."), lida de
+`GET /ai-outage` e do aviso ao vivo `aiOutage`. A cada 5 minutos, enquanto o estado existe, uma chamada mínima ao provedor do agente que
+falhou testa se ele voltou (dentro dos limites de gasto: com o limite atingido, o teste espera). Quando responde, o estado é limpo, a gestão
+recebe "A IA voltou a responder" no sino e as conversas passadas à equipe com `ia_indisponivel` depois do início, ainda abertas e **sem
+atendente**, voltam para a IA, que responde a última mensagem da pessoa. Conversa com atendente nunca volta.
+
+**Avisos gerais** (Agentes de IA > Configurações gerais > Avisos gerais; tabela `AgentNotices`). Um aviso curto (até 500 caracteres) para
+alguns polos ou todos, por no máximo 72 horas. O agente recebe os avisos válidos agora para o polo da conversa (pela fila ou pelo lead; sem
+os dois, pelos polos do dono do número) na parte do prompt que muda, com a regra de usar só quando a pessoa perguntar. A Caixa mostra os
+avisos valendo para os polos de quem está atendendo numa faixa fina no topo da lista. A administração cria para qualquer polo; a coordenação
+só para os seus polos e só encerra os avisos dos seus polos. Rotas: `GET/POST /agent-notices`, `PUT /agent-notices/:id/end` (gestão) e
+`GET /agent-notices/active` (qualquer perfil, só os avisos dos seus polos).
+
+**NPS baixo vira ação** (`CrmServices/NpsDetractor.ts`). Nota de 0 a 6, além da tarefa do tutor e da etiqueta "Detrator NPS", avisa no sino
+a coordenação do polo do aluno (sem coordenação no polo, a administração). Se a conversa ainda está aberta e sem atendente, ela passa para a
+equipe com o motivo `nps_baixo`: o robô para e a fila da secretaria do polo recebe a conversa, quando existe.
+
 ## Tutoria: auditoria de pendências, sem venda
 
 A tutoria fala com quem já é aluno. Nela, a IA não conversa, não qualifica e não vende:

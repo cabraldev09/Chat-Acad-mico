@@ -19,7 +19,9 @@ const TODAY = [
   "startWeeklyReport",
   "startPostPublisher",
   // the chance of enrollment, once a day (onda 4)
-  "startWinModel"
+  "startWinModel",
+  // IA fora do ar: the check every 5 minutes while the AI is out of service
+  "startAiOutageCheck"
 ];
 
 const recorder = () => {

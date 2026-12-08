@@ -155,9 +155,10 @@ import GoalChange from "../models/GoalChange";
 import DataPurgeRun from "../models/DataPurgeRun";
 import SocialPost from "../models/SocialPost";
 import SocialAccount from "../models/SocialAccount";
+import AgentNotice from "../models/AgentNotice";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost, SocialAccount,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost, SocialAccount, AgentNotice,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
