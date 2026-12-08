@@ -25,7 +25,7 @@ class ChatFlow extends Model<ChatFlow> {
   @Column
   status: string;
 
-  // how a conversation enters the flow: {"type":"first_message"|"keyword"|"any"|"manual","keywords":[]}
+  // how a conversation enters the flow: {"type":"first_message"|"keyword"|"any"|"any_message"|"manual","keywords":[]} (FlowServices/Entry)
   @Default('{"type":"first_message"}')
   @Column(DataType.TEXT)
   entry: string;
