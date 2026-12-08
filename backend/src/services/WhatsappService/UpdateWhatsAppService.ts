@@ -25,6 +25,7 @@ interface WhatsappData {
   groupsMode?: string;
   allowedGroups?: string[];
   aiFirst?: boolean;
+  npsOnClose?: boolean;
   team?: string | null;
   institutionId?: number | string | null;
 }
@@ -63,6 +64,7 @@ const UpdateWhatsAppService = async ({
     groupsMode,
     allowedGroups,
     aiFirst,
+    npsOnClose,
     team,
     institutionId,
     queueIds = []
@@ -131,6 +133,7 @@ const UpdateWhatsAppService = async ({
     riskMode,
     groupsMode,
     aiFirst: aiFirst === undefined ? undefined : !!aiFirst,
+    npsOnClose: npsOnClose === undefined ? undefined : !!npsOnClose,
     team: team === undefined ? undefined : team === "atendimento" || team === "tutoria" ? team : null,
     allowedGroups: allowedGroups === undefined ? undefined : JSON.stringify(allowedGroups.map(String)),
     institutionId: ownInstitution

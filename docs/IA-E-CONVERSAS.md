@@ -456,3 +456,17 @@ O tutor vê uma versão simples, sem nada sobre a leitura da IA.
   - o tempo aparece por extenso ("2 h 10 min", "3 dias");
   - vários avisos do mesmo tipo em poucos segundos viram um cartão só ("5 leads esperando resposta"), com o botão para abrir;
   - se a conversa do aviso já está aberta na tela, não aparece pop-up; o aviso fica no sino.
+
+## Topo da conversa: resumir, marcar como respondida e pesquisa ao finalizar (K10)
+
+- **Resumir:** o balão mostra o que o agente comercial guardou do lead (fora da tutoria) e o botão "Resumir com IA", que usa o resumo do
+  copiloto (`POST /tickets/:id/copilot/brief`, texto mascarado, dentro do teto da IA). "Salvar como nota interna" grava o resumo, as
+  pendências e o próximo passo como nota da conversa (`TicketNotes`), que só a equipe vê. Segue a chave do copiloto da conexão.
+- **Marcar como respondida:** no menu, quando a última mensagem é do cliente (`POST /tickets/:id/reply-dismiss`). Sai de "Responder agora"
+  e volta sozinha quando o cliente escreve de novo.
+- **Pesquisa de satisfação ao finalizar:** chave por número (`Whatsapps.npsOnClose`, desligada por padrão; em Conexões). Ao finalizar,
+  depois da despedida, o contato recebe a pergunta da Retenção (`CrmServices/Nps.sendCloseSurvey`, tipo `close`): só quem está no CRM,
+  nunca grupo, equipe ou contato pessoal, uma vez a cada 20 dias e, no número oficial, só dentro das 24 horas (sem modelo). A nota, o
+  tipo do toque e o motivo seguinte não passam por fluxo, chatbot ou agente (`answeringCloseSurvey` em `RunInboundAutomation`); a
+  conversa volta a ficar finalizada, menos com nota de 0 a 6, que fica aberta e vira tarefa. A nota entra no histórico do lead e na
+  Retenção (pesquisa de satisfação, linha "Ao finalizar a conversa").

@@ -262,7 +262,7 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 			outOfHoursMessage: whatsApp.outOfHoursMessage,
 			riskMode: whatsApp.riskMode,
 			groupsMode: whatsApp.groupsMode || "off",
-			...(isManager(user) ? { aiFirst: !!whatsApp.aiFirst, team: whatsApp.team || null } : {}),
+			...(isManager(user) ? { aiFirst: !!whatsApp.aiFirst, team: whatsApp.team || null, npsOnClose: !!whatsApp.npsOnClose } : {}),
 			...(isManager(user) && institutions.length > 1 ? { institutionId: whatsApp.institutionId || null } : {}),
 			...(isManager(user) && (whatsApp.channel || "whatsapp") === "whatsapp" ? { ownerId: whatsApp.ownerId || null } : {}),
 			allowedGroups: allowed,
@@ -679,6 +679,24 @@ const WhatsAppModal = ({ open, onClose, whatsAppId, onCreated, initialChannel })
 					variant="outlined"
 					margin="dense"
 				/>
+				{isManager(user) && (
+					<div className={classes.section}>
+						<FormControlLabel
+							control={
+								<Switch
+									color="primary"
+									checked={!!whatsApp.npsOnClose}
+									onChange={e => setWhatsApp({ ...whatsApp, npsOnClose: e.target.checked })}
+								/>
+							}
+							label="Pesquisa de satisfação ao finalizar"
+						/>
+						<div style={{ fontSize: 12, opacity: 0.75, marginTop: -4 }}>
+							Quando alguém finaliza uma conversa deste número, o contato recebe a pergunta de 0 a 10 (a mesma da Retenção). Só vai para
+							quem está no CRM, uma vez a cada 20 dias e, no número oficial, dentro das 24 horas. A nota fica no lead e nas estatísticas.
+						</div>
+					</div>
+				)}
 				<QueueSelect
 					selectedQueueIds={selectedQueueIds}
 					onChange={selectedIds => setSelectedQueueIds(selectedIds)}

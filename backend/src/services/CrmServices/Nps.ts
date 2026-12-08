@@ -27,6 +27,10 @@ import { isRelationshipConnection } from "../RelationshipServices/Relationship";
 // turns it on and chooses the moments (right after the onboarding, and 30 and 90 days after the enrollment).
 export const DETRACTOR_LABEL = { name: "Detrator NPS", color: "#DC2626" };
 export const NPS_KINDS = ["onboarding", "d30", "d90"] as const;
+// K10: the survey that goes when a person finalizes a conversation of a number with it on (Whatsapps.npsOnClose). It is not a moment
+// of the schedule above: it counts in the numbers beside them.
+export const CLOSE_KIND = "close";
+const SUMMARY_KINDS: string[] = [...NPS_KINDS, CLOSE_KIND];
 // the question without one written by the administration: with the name of the institution of the installation
 export const defaultQuestion = (): string => `Olá, {{nome}}! De 0 a 10, o quanto você recomendaria a ${institutionName()} para um amigo? Responda só com o número.`;
 const THANKS = "Obrigado pela nota! Se quiser, conte em uma frase o motivo: isso nos ajuda a melhorar.";
@@ -151,6 +155,49 @@ export const runNpsSurveys = async (): Promise<number> => {
   return sent;
 };
 
+// K10: a person finalized a conversation of a number with the survey on. It goes to the contact of the conversation, by the same number,
+// only inside the 24 hours of the official API (no template here: the person has just talked), never to a group, the team or a personal
+// contact, never twice in 20 days to the same person, and only to somebody of the CRM (the answer is written in the lead). Answers false
+// when it did not go (the reason goes to the log); it never fails the closing.
+export const sendCloseSurvey = async (ticketId: number): Promise<boolean> => {
+  try {
+    const ticket = await Ticket.findByPk(ticketId, { include: [{ model: Contact, as: "contact" }, { model: Whatsapp, as: "whatsapp" }] });
+    const contact = (ticket as any)?.contact as Contact | undefined;
+    const whatsapp = (ticket as any)?.whatsapp as Whatsapp | undefined;
+    if (!ticket || !contact || !whatsapp || !whatsapp.npsOnClose || ticket.isGroup || ticket.isHistorical) return false;
+    if ((contact as any).isGroup || (contact as any).isStaff || (contact as any).isPersonal) return false;
+    const lead = await Lead.findOne({ where: { contactId: contact.id }, order: [["id", "DESC"]] });
+    if (!lead) return false;
+    const recent = await NpsSurvey.count({ where: { leadId: lead.id, sentAt: { [Op.gt]: new Date(Date.now() - 20 * 86400000) } } as any });
+    if (recent) return false;
+    const { question, buttons } = await readNpsConfig();
+    const text = render(question, lead.name);
+    await assertCanSend(contact, whatsapp, { allowTemplate: false });
+    const withButtons = buttons && whatsapp.channel === "whatsapp_cloud";
+    await SendToContact({ contact, whatsapp, body: text, choices: withButtons ? { question: text, options: GROUP_OPTIONS.map(o => ({ id: o.id, label: o.label })) } : null });
+    const survey = await NpsSurvey.create({ leadId: lead.id, contactId: contact.id, kind: CLOSE_KIND, status: "sent", sentAt: new Date(), whatsappId: whatsapp.id } as any);
+    await logRetention({ lead, contactId: contact.id, kind: "nps", body: text, userId: null, surveyId: survey.id, withButtons, whatsappId: whatsapp.id });
+    await addActivity(lead.id, null, "whatsapp", "Pesquisa de satisfação enviada (ao finalizar a conversa)");
+    return true;
+  } catch (err) {
+    logger.info(`NPS on close not sent for ticket ${ticketId}: ${(err as Error).message}`);
+    return false;
+  }
+};
+
+// The answer to the survey sent at the closing (a score, a tapped group, or the reason right after the score) reopens the conversation
+// only to be read: no flow, chatbot or AI agent answers it (RunInboundAutomation asks here first). Anything else the person writes is an
+// ordinary conversation.
+export const answeringCloseSurvey = async (contactId: number, whatsappId: number | null | undefined, body: string): Promise<boolean> => {
+  const text = String(body || "").trim();
+  if (!text || !whatsappId) return false;
+  const day = new Date(Date.now() - 86400000);
+  const scoreLike = /^(10|[0-9])\s*[.!]?$/.test(text) || !!groupOfLabel(text);
+  const where: any = { contactId, kind: CLOSE_KIND, whatsappId, sentAt: { [Op.gt]: day } };
+  if (scoreLike) return (await NpsSurvey.count({ where: { ...where, [Op.or]: [{ status: "sent" }, { awaitingComment: true }] } as any })) > 0;
+  return (await NpsSurvey.count({ where: { ...where, awaitingComment: true, answeredAt: { [Op.gt]: day } } as any })) > 0;
+};
+
 // The survey is answered from the number it was sent from: the thanks and the second step go out there too
 const surveyTarget = async (lead: Lead, survey: NpsSurvey): Promise<{ contact: Contact; whatsapp: Whatsapp }> => {
   const whatsapp = survey.whatsappId ? await Whatsapp.findByPk(survey.whatsappId) : null;
@@ -172,10 +219,11 @@ const openSurvey = (contactId: number, whatsappId?: number | null) =>
     order: [["sentAt", "DESC"]]
   });
 
-// the conversation of the relationship department is done once the answer is in: the queue only keeps what needs a person
-const closeRelationshipTicket = async (contactId: number, whatsappId?: number | null): Promise<void> => {
+// the conversation of the relationship department is done once the answer is in: the queue only keeps what needs a person. The same for
+// the survey that went when a conversation was finalized: the answer reopened it only to be read, and it goes back to closed.
+const closeRelationshipTicket = async (contactId: number, whatsappId?: number | null, afterClose = false): Promise<void> => {
   try {
-    if (!whatsappId || !(await isRelationshipConnection(whatsappId))) return;
+    if (!whatsappId || (!afterClose && !(await isRelationshipConnection(whatsappId)))) return;
     const ticket = await Ticket.findOne({ where: { contactId, whatsappId, status: { [Op.in]: ["open", "pending"] } }, order: [["updatedAt", "DESC"]] });
     if (ticket) await UpdateTicketService({ ticketData: { status: "closed" }, ticketId: ticket.id });
   } catch (err) {
@@ -234,7 +282,7 @@ export const captureNpsAnswer = async (contactId: number, body: string, whatsapp
       }
     } else {
       await setLabel(lead, DETRACTOR_LABEL, false);
-      await closeRelationshipTicket(contactId, whatsappId);
+      await closeRelationshipTicket(contactId, whatsappId, survey.kind === CLOSE_KIND);
     }
     await emitEvent("nps.answered", { leadId: lead.id, contactId, score, category });
     return;
@@ -245,7 +293,7 @@ export const captureNpsAnswer = async (contactId: number, body: string, whatsapp
   if (waiting && text.length >= 3) {
     await waiting.update({ comment: text.slice(0, 1000), awaitingComment: false });
     await addActivity(waiting.leadId, null, "system", `Motivo da nota na pesquisa de satisfação: ${text.slice(0, 200)}`);
-    if (categoryOf(Number(waiting.score)) !== "detractor") await closeRelationshipTicket(contactId, whatsappId);
+    if (categoryOf(Number(waiting.score)) !== "detractor") await closeRelationshipTicket(contactId, whatsappId, waiting.kind === CLOSE_KIND);
   }
 };
 
@@ -270,7 +318,7 @@ export const npsSummary = async (from: Date, to: Date, tutorId?: number | null, 
   const neutrals = count("neutral");
   const detractors = count("detractor");
   const sent = rows.filter(r => r.status !== "expired").length;
-  const byKind = (NPS_KINDS as readonly string[]).map(kind => {
+  const byKind = SUMMARY_KINDS.map(kind => {
     const a = answered.filter(r => r.kind === kind);
     return { kind, answered: a.length, avg: a.length ? Math.round((a.reduce((t, r) => t + Number(r.score), 0) / a.length) * 10) / 10 : null, nps: npsOf(a) };
   });

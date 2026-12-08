@@ -52,7 +52,7 @@ const useStyles = makeStyles((theme) => {
   };
 });
 
-const KIND = { onboarding: "Após a ambientação", d30: "30 dias de matrícula", d90: "90 dias de matrícula" };
+const KIND = { onboarding: "Após a ambientação", d30: "30 dias de matrícula", d90: "90 dias de matrícula", close: "Ao finalizar a conversa" };
 const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 const pctOf = (n, total) => (total > 0 ? (n / total) * 100 : 0);
 const RANGES = [["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"], ["365", "Último ano"]];

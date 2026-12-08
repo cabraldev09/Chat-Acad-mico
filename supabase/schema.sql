@@ -5838,7 +5838,8 @@ CREATE TABLE public."Whatsapps" (
     "pairedAt" timestamp with time zone,
     "lastAttemptAt" timestamp with time zone,
     "disconnectedAt" timestamp with time zone,
-    "disconnectedByName" character varying(120)
+    "disconnectedByName" character varying(120),
+    "npsOnClose" boolean DEFAULT false NOT NULL
 );
 
 
@@ -12190,6 +12191,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270320000001-reseller-plans.js') O
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270321000001-polo-pages-content.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.
