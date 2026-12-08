@@ -105,6 +105,8 @@ if [ "$EXISTS" = "0" ]; then
     date -u +%FT%TZ > "$DIR/criado"
   fi
 fi
+# the reseller's Meta app (WhatsApp oficial em um clique), on creation and on every run (the owner may have set it after)
+sync_reseller_meta "$SLUG"
 # the key of the client's own backups (ESP-019 C3): made once, kept outside the .env of its container, never shown
 ensure_backup_key "$SLUG"
 env_val() { grep -E "^$1=" "$DIR/.env" | head -1 | cut -d= -f2-; }

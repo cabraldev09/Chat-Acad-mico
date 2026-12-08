@@ -1,6 +1,8 @@
 # The API of ONE client (ESP-017). The same image as the current operation; its own secrets (TENANT_ENV_FILE, permission 600), its own /data volume
 # (WhatsApp sessions and files), memory and CPU limits, and only two networks: the one of Caddy (to be reached by its subdomain) and the one of
 # the clients' database. It does not join the network of the operation: it does not reach the operation's API nor its database.
+# The reseller's Meta app (META_APP_ID, META_APP_SECRET, META_ES_CONFIG_ID of config.env) reaches the container through TENANT_ENV_FILE: the
+# scripts write it there (sync_reseller_meta in lib.sh), never in compose.env nor in this file, so the secret is not in any docker command.
 # Used by novo-cliente.sh, reativar-cliente.sh and atualizar-clientes.sh (project "cliente-<slug>", values in <slug>/compose.env).
 services:
   api:
