@@ -8786,8 +8786,9 @@ const postMeta = (id, payload, secret, badSig) => {
       const from = "5511910000041";
       let before = graph.sent.length;
       await inboundCloud(from, "wamid.choice-1", "oi");
-      await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.type === "interactive"), 12000, "interactive message");
-      const msg = graph.sent.slice(before).find(x => x.body && x.body.type === "interactive").body.interactive;
+      // only what went to this person counts (another conversation may still be sending)
+      await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.type === "interactive" && x.body.to === from), 12000, "interactive message");
+      const msg = graph.sent.slice(before).find(x => x.body && x.body.type === "interactive" && x.body.to === from).body.interactive;
       assert(msg.type === "button" && msg.action.buttons.length === 2 && msg.action.buttons[1].reply.title.length <= 20 && msg.action.buttons[0].reply.id === "1", `buttons ${JSON.stringify(msg)}`);
       assert(!sentTexts(before).some(t => t.includes("*1* -")), "the numbered text went out together with the buttons");
       before = graph.sent.length;
@@ -8799,8 +8800,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const from2 = "5511910000042";
       before = graph.sent.length;
       await inboundCloud(from2, "wamid.choice-3", "oi");
-      await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.type === "interactive"), 12000, "list");
-      const list = graph.sent.slice(before).find(x => x.body && x.body.type === "interactive").body.interactive;
+      await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.type === "interactive" && x.body.to === from2), 12000, "list");
+      const list = graph.sent.slice(before).find(x => x.body && x.body.type === "interactive" && x.body.to === from2).body.interactive;
       assert(list.type === "list" && list.action.sections[0].rows.length === 5, `list ${JSON.stringify(list).slice(0, 200)}`);
       await http.post(`/flows/${five}/unpublish`, {}, auth());
       // Telegram: an inline keyboard, and a tap (callback_query) answered like a message
