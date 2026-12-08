@@ -278,8 +278,10 @@ const ConnectDialog = ({ open, onClose, whatsApps, onSetupInstagram, onSetupFace
                 : `Para conectar em um clique (Entrar com o Facebook), o administrador cadastra uma vez o app do Facebook e o ID da configuração do Cadastro Incorporado${signup.status.missing && signup.status.missing.length ? ` (falta: ${signup.status.missing.join(", ")})` : ""}. Até lá, use o formulário abaixo.`}
             </p>
           )}
-          {provider.id === "whatsapp_cloud" && signup.status && !signup.status.configured && canConfigureMeta && onSetupFacebook && (
-            <button type="button" className="cx-btn" onClick={onSetupFacebook}>Configurar o login com o Facebook</button>
+          {provider.id === "whatsapp_cloud" && signup.status && canConfigureMeta && onSetupFacebook && (
+            <button type="button" className="cx-btn" onClick={onSetupFacebook}>
+              {signup.status.configured ? "Editar o app e o ID da configuração" : "Configurar o login com o Facebook"}
+            </button>
           )}
           {!oneClick && (
             <div className="cx-field">

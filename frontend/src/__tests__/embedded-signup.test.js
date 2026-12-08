@@ -114,6 +114,11 @@ describe("Conectar canal: WhatsApp oficial", () => {
     expect(window.FB.login).not.toHaveBeenCalled();
   });
 
+  it("já configurado: quem administra ainda acha o botão para editar o app e o ID da configuração", async () => {
+    mount(READY);
+    expect(await screen.findByRole("button", { name: "Editar o app e o ID da configuração" })).toBeTruthy();
+  });
+
   it("sem configuração: sem botão, com o aviso do que falta, e o formulário de token na frente", async () => {
     mount(OFF);
     expect(await screen.findByTestId("cx-es-off")).toBeTruthy();
