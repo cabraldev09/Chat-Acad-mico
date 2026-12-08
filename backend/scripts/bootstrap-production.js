@@ -7,6 +7,7 @@
 //    password nobody knows and gets the invite link by e-mail (the single-use link of the invites of the team, 7 days). The link is NEVER
 //    written to the log; without e-mail it is made by hand with `node scripts/admin-invite-link.js <email>`
 //  * makes sure the settings the screens read exist (public sign-up off, API token)
+//  * the ready pack (services/SystemServices/StarterPack): agents and automations turned off, once, when the company has a name
 require("dotenv").config();
 const crypto = require("crypto");
 const { v4: uuid } = require("uuid");
@@ -71,6 +72,14 @@ const masked = to => String(to).replace(/(.).+(@.+)/, "$1***$2");
       if (loaded) console.log(`[início] Catálogo de cursos carregado: ${loaded.created} cursos.`);
     } catch (err) {
       console.error(`[início] Catálogo de cursos não carregado: ${err.message}`);
+    }
+    // the ready pack (agents and automations, all turned off) once the company has a name; never twice, never what the client deleted
+    try {
+      const { installStarterPack } = require("../dist/services/SystemServices/StarterPack");
+      const pack = await installStarterPack();
+      if (pack.created.length) console.log(`[início] Pacote pronto instalado: ${pack.created.length} itens, todos desligados.`);
+    } catch (err) {
+      console.error(`[início] Pacote pronto não instalado: ${err.message}`);
     }
     await sequelize.close();
     process.exit(0);

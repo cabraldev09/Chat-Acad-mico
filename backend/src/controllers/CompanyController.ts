@@ -4,6 +4,7 @@ import AppError from "../errors/AppError";
 import { contractedModules } from "../helpers/Plan";
 import { readUiFlags } from "../helpers/UiFlags";
 import { planBars, planUsage } from "../services/PlanServices/Usage";
+import { installStarterPackLater } from "../services/SystemServices/StarterPack";
 import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
 // GET /company/public: the brand and the contacts (no login: the login page and the public pages read it)
@@ -27,7 +28,12 @@ export const planBarsOf = async (_req: Request, res: Response): Promise<Response
 export const show = async (_req: Request, res: Response): Promise<Response> => res.json({ ...(await readCompany()), mecRules: mecRulesOn() });
 
 // PUT /company (administrator)
-export const update = async (req: Request, res: Response): Promise<Response> => res.json({ ...(await saveCompany(req.body)), mecRules: mecRulesOn() });
+// with the company named, the ready pack goes in (once; in the background, the save never waits for it nor fails by it)
+export const update = async (req: Request, res: Response): Promise<Response> => {
+  const saved = await saveCompany(req.body);
+  installStarterPackLater();
+  return res.json({ ...saved, mecRules: mecRulesOn() });
+};
 
 // POST /company/logo (administrator, one PNG, JPEG or WebP up to 1 MB) and DELETE /company/logo
 export const uploadLogo = async (req: Request, res: Response): Promise<Response> => {
