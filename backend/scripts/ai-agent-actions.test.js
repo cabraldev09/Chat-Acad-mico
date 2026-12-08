@@ -352,7 +352,10 @@ test('"só acompanha": one note per new message, none when another agent answers
 // ------------------------------------------------------------------ internal tools that change the CRM (all off by default)
 
 function crmHarness(state = {}) {
-  const log = { leads: [], updates: [], stages: [], tasks: [], activities: [], tagsRemoved: [], tagsAdded: [], fired: [] };
+  const log = { leads: [], updates: [], stages: [], tasks: [], activities: [], tagsRemoved: [], tagsAdded: [], fired: [], judged: [], suggested: [] };
+  // the one rule of the funnel (CrmServices/StageJudge, tested in tests/channels/stage-judge.test.ts): here, the facts prove the column only
+  // when state.proven says so; otherwise the owner gets a suggestion
+  const KEYS = { 1: 'new_lead', 2: 'qualified', 3: 'proposal', 6: 'enrollment_in_progress' };
   const STAGES = {
     1: { id: 1, name: 'Novo', type: 'open', position: 1, pipelineId: 1 },
     2: { id: 2, name: 'Qualificado', type: 'open', position: 2, pipelineId: 1 },
@@ -388,6 +391,18 @@ function crmHarness(state = {}) {
     '../CrmServices/crmOptions': { channelSource: ch => `canal:${ch}` },
     '../CrmServices/WonOrEnrolled': { isWonOrEnrolled: async () => !!state.enrolled },
     '../CrmServices/Pipelines': { pipelineOfStage: async s => s.pipelineId },
+    '../CommercialServices/Pipeline': { effectiveMap: async () => KEYS, keyOfStage: (_map, id) => KEYS[id] || null },
+    '../CrmServices/StageSuggestions': {
+      provenFloorOf: async () => (state.proven ? 'proposal' : null),
+      applyJudgement: async (leadId, j) => {
+        log.judged.push(j);
+        if (!state.proven) return { suggested: true };
+        const id = Number(Object.keys(KEYS).find(k => KEYS[k] === j.target));
+        log.stages.push({ leadId, stageId: id });
+        return { moved: true };
+      },
+      suggest: async (_lead, s) => { log.suggested.push(s); }
+    },
     '../AffiliateServices/AffiliateLane': { findAffiliateByPhone: async () => state.affiliate || null },
     '../PoloServices/LeadPolo': { settleLeadPolo: async () => ({}) }
   });
@@ -472,12 +487,19 @@ test('atualizar_lead: overwrites only the fields the administrator chose', async
 
 test('mover_etapa: only to a chosen column, only forward, never to the won column (checked on the server)', async () => {
   const persona = { tools: { mover_etapa: true }, toolStages: [{ id: 1, name: 'Novo' }, { id: 3, name: 'Proposta' }, { id: 4, name: 'Matriculado' }, { id: 5, name: 'Pós: Novo' }, { id: 6, name: 'Matrícula em andamento' }] };
-  const ok = crmHarness();
+  const ok = crmHarness({ proven: true });
   const def = ok.tools.toolDefs({ persona, slots: null, functions: [] }).find(t => t.name === 'mover_etapa');
   assert.ok(!def.input_schema.properties.etapa.enum.includes('Matriculado'));
   assert.ok(!def.input_schema.properties.etapa.enum.includes('Matrícula em andamento'));
   assert.equal((await ok.tools.runTool('mover_etapa', { etapa: 'Proposta' }, ok.ctx(persona))).movido, true);
   assert.deepEqual(ok.log.stages, [{ leadId: 7, stageId: 3 }]);
+  assert.equal(ok.log.judged[0].source, 'ferramenta');
+  // the agent's word alone, without the facts of the conversation: a suggestion to the owner, the lead stays
+  const word = crmHarness();
+  const said = await word.tools.runTool('mover_etapa', { etapa: 'Proposta' }, word.ctx(persona));
+  assert.equal(said.movido, false);
+  assert.equal(said.sugerido, true);
+  assert.equal(word.log.stages.length, 0);
   const back = crmHarness();
   assert.equal((await back.tools.runTool('mover_etapa', { etapa: 'Novo' }, back.ctx(persona))).movido, false);
   const won = crmHarness();
