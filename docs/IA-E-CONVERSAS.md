@@ -221,11 +221,31 @@ Em **Chatbot e fluxos**, além das mensagens, perguntas e ações no CRM:
   - Os modelos do Instagram ("Comentário no post vira conversa" e "Menção no story") começam por gatilho.
   - "Consulta a outro sistema" mostra o bloco de API. Troque o endereço antes de publicar.
 
-Não há bloco de código (JavaScript) nos fluxos, por segurança.
+Não há bloco de código (JavaScript) nos fluxos, por segurança. A paleta lembra: para chamar outro sistema, use Requisição de API.
+
+### Início, espera, anexos e ligar no editor
+- **Quando a automação começa** (bloco de início, `StartTrigger.js`): o painel do bloco escolhe entre
+  - mensagem recebida: a primeira mensagem da conversa, uma palavra-chave ou **qualquer mensagem sem fluxo em andamento**
+    (`any_message`, `FlowServices/Entry.ts`). Esta roda no máximo uma vez a cada 10 minutos por conversa. A precedência é
+    palavra-chave, depois primeira mensagem, depois qualquer mensagem. A entrada antiga `any` continua valendo como primeira mensagem;
+  - execução manual: só por gatilho, pelo bloco Chamar fluxo ou pelo teste;
+  - um acontecimento do sistema: os mesmos gatilhos da aba Gatilhos (mesma tabela, mesmas rotas e travas), ligados a esta automação.
+    O painel lista, liga, pausa, edita e exclui os gatilhos dela.
+  O cartão de início mostra o resumo ("Quando: Etiqueta colocada (Bolsista)").
+- **Espera**: em segundos, minutos, horas ou dias (de 5 segundos a 30 dias). Grava `seconds`; fluxos antigos com `minutes` continuam
+  iguais. O worker confere as esperas a cada 5 segundos.
+- **Anexo na mensagem**: imagem (até 5 MB), áudio e vídeo (até 16 MB) ou arquivo (até 30 MB), enviados pelo envio de mídia de
+  sempre, com o texto como legenda. No simulador aparece "[Imagem: nome]".
+- **Condição "Mensagem"**: compara com a última mensagem da pessoa (no simulador, a resposta digitada).
+- **Transferir**: a opção "Coordenação do polo do aluno".
+- **Colocar etiqueta**: "Criar a etiqueta se não existir" (só para quem pode criar etiquetas) cria pelo nome na hora de rodar.
+- **Ligar e desligar no editor**: o mesmo botão da lista (publicar e despublicar, com as mesmas confirmações).
 
 ## Gatilhos dos fluxos
 **Menu → Chatbot e fluxos → aba Gatilhos.** Um gatilho liga um acontecimento a um fluxo publicado, que roda na conversa aberta (ou aguardando)
-da pessoa. Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
+da pessoa. A aba lista todos os gatilhos; "Abrir na automação" abre o editor com o bloco de início selecionado, e "Novo gatilho"
+pergunta a automação e abre o início dela. Gatilhos sem automação (só avisar a equipe ou responder comentários) seguem pela janela
+antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, etiqueta e conversa, há:
 
 * **Data e hora** (`FlowServices/ScheduledTriggers.ts`, `workers/FlowSchedules.ts`, a cada minuto):
   - uma vez (dia e horário) ou toda semana (dias escolhidos e horário), no fuso da empresa;

@@ -78,6 +78,14 @@ describe("página Telas novas", () => {
     expect(team("Menu lateral").checked).toBe(false);
   });
 
+  it("automações já é o padrão: ligada sem a configuração, desligada só com false", () => {
+    wrap(<NewScreens values={{}} save={save} />, { uiV2: { ...FLAGS, automacoes: true } });
+    expect(team("Automações").checked).toBe(true);
+    cleanup();
+    wrap(<NewScreens values={{ ui_v2_automacoes: "false" }} save={save} />, { uiV2: { ...FLAGS, automacoes: false } });
+    expect(team("Automações").checked).toBe(false);
+  });
+
   it("ligar para a equipe pede confirmação; recusar não grava; confirmar grava 'true' e relê a empresa", async () => {
     wrap(<NewScreens values={{}} save={save} />);
     confirm.mockResolvedValueOnce(false);

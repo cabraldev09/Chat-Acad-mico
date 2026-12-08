@@ -1,10 +1,15 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
+import { toast } from "react-toastify";
 import useUiV2 from "../../hooks/useUiV2";
-import { Button, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
-import { Plus, Trash2 } from "lucide-react";
+import { Button, Checkbox, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
+import { Paperclip, Plus, Trash2, X } from "lucide-react";
 
 import NumberField from "../../components/NumberField";
-import { ACTION_LABEL, ACTIONS_V2, BLOCKS, FIELD_ACTIONS, TRANSFER_LABEL, newId } from "./nodes";
+import api from "../../services/api";
+import toastError from "../../errors/toastError";
+import { AuthContext } from "../../context/Auth/AuthContext";
+import { isManager } from "../../utils/access";
+import { ACTION_LABEL, ACTIONS_V2, BLOCKS, DELAY_MAX, DELAY_MIN, DELAY_UNITS, FIELD_ACTIONS, MEDIA_ACCEPT, MEDIA_RULES, TRANSFER_LABEL, delayParts, delayPatch, delaySecondsOf, mediaKindOf, mediaProblem, newId } from "./nodes";
 import StageInspector, { CommercialInspector } from "./StageInspector";
 import { stageOptions } from "./stageOptions";
 import { LinkButtonsFields, linkButtonsProblem } from "../../components/LinkButtonsEditor";
@@ -109,6 +114,57 @@ export const ApiInspector = ({ d, set }) => {
   );
 };
 
+// the file of a message block: image, audio, video or document, sent through the same upload as the campaigns
+export const MediaField = ({ media, onChange }) => {
+  const [busy, setBusy] = useState(false);
+  const pick = async (file) => {
+    if (!file) return;
+    const problem = mediaProblem(file);
+    if (problem) { toast.error(problem); return; }
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const { data } = await api.post("/uploads", form);
+      onChange({ url: data.filename, name: data.originalname || file.name, kind: mediaKindOf(file) });
+    } catch (err) { toastError(err); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4, minWidth: 0 }}>
+      <Button size="small" variant="outlined" component="label" startIcon={<Paperclip size={15} />} disabled={busy}>
+        {busy ? "Enviando..." : media ? "Trocar anexo" : "Anexar arquivo"}
+        <input hidden type="file" accept={MEDIA_ACCEPT} data-testid="media-input" onChange={(e) => { const file = e.target.files && e.target.files[0]; e.target.value = ""; pick(file); }} />
+      </Button>
+      {media && (
+        <>
+          <span style={{ fontSize: 13, minWidth: 0, flex: "1 1 120px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={media.name}>{media.name || "anexo"}</span>
+          <IconButton size="small" aria-label="Tirar o anexo" onClick={() => onChange(null)}><X size={15} /></IconButton>
+        </>
+      )}
+    </div>
+  );
+};
+
+// the block "Espera": a number and a unit (seconds, minutes, hours or days)
+const DelayField = ({ d, set }) => {
+  const { value, unit } = delayParts(d);
+  const seconds = delaySecondsOf(d);
+  const problem = !seconds ? "Informe quanto tempo esperar." : seconds < DELAY_MIN ? "Espere pelo menos 5 segundos." : seconds > DELAY_MAX ? "Espere no máximo 30 dias." : "";
+  return (
+    <Section>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+        <NumberField fullWidth size="small" variant="outlined" margin="dense" label="Esperar" InputLabelProps={{ shrink: true }} value={value || ""} onChange={(v) => set(delayPatch(v, unit))} />
+        <T select label="Unidade" value={unit} onChange={(e) => set(delayPatch(value, e.target.value))}>
+          {DELAY_UNITS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+        </T>
+      </div>
+      {problem && <Typography variant="caption" color="error">{problem}</Typography>}
+      <Typography variant="caption" color="textSecondary">A conversa continua sozinha depois desse tempo (de 5 segundos a 30 dias, conferido a cada 5 segundos). Se a pessoa escrever enquanto espera, o fluxo não responde.</Typography>
+    </Section>
+  );
+};
+
 // the block "Atualizar campo"
 export const FieldOpsInspector = ({ d, set }) => {
   const ops = rowsOf(d.ops);
@@ -137,8 +193,11 @@ export const FieldOpsInspector = ({ d, set }) => {
   );
 };
 
-const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
+const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPanel = null }) => {
   const uiV2 = useUiV2("automacoes");
+  const { user } = useContext(AuthContext) || {};
+  // only who may create tags (the management) sees "criar a etiqueta se não existir"
+  const canCreateTags = isManager(user);
   const conditionFields = uiV2 ? [...CONDITION_FIELDS, ...CONDITION_FIELDS_V2] : CONDITION_FIELDS;
   if (!node) {
     return (
@@ -160,7 +219,14 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       </div>
       <Typography variant="caption" color="textSecondary">{b.hint}</Typography>
 
-      {node.type === "message" && <Section>{text("Mensagem")}<VarsHint /></Section>}
+      {node.type === "message" && (
+        <Section>
+          {text(d.media ? "Legenda (opcional)" : "Mensagem")}
+          <MediaField media={d.media || null} onChange={(media) => set({ media })} />
+          <Typography variant="caption" color="textSecondary">Imagem (até {MEDIA_RULES.image.max / 1048576} MB), áudio ou vídeo (até {MEDIA_RULES.video.max / 1048576} MB) ou documento (até {MEDIA_RULES.file.max / 1048576} MB). Com anexo, o texto vai como legenda.</Typography>
+          <VarsHint />
+        </Section>
+      )}
       {node.type === "links" && (
         <Section>
           {text("Mensagem")}
@@ -332,10 +398,19 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
               {stageOptions(lists.stages, d.stageId).map((s) => <MenuItem key={s.id} value={s.id} disabled={s.disabled}>{s.label}</MenuItem>)}
             </T>
           )}
-          {(d.action === "add_tag" || d.action === "remove_tag") && (
+          {(d.action === "add_tag" || d.action === "remove_tag") && !(d.action === "add_tag" && d.createTag) && (
             <T select label="Etiqueta" value={d.tagId || ""} onChange={(e) => set({ tagId: e.target.value })}>
               {lists.tags.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}</MenuItem>)}
             </T>
+          )}
+          {d.action === "add_tag" && (canCreateTags || d.createTag) && (
+            <FormControlLabel control={<Checkbox color="primary" size="small" checked={!!d.createTag} disabled={!canCreateTags} onChange={(e) => set(e.target.checked ? { createTag: true, tagId: null } : { createTag: false, tagName: "" })} />} label="Criar a etiqueta se não existir" />
+          )}
+          {d.action === "add_tag" && d.createTag && (
+            <>
+              <T label="Nome da etiqueta" value={d.tagName || ""} onChange={(e) => set({ tagName: e.target.value.slice(0, 40) })} placeholder="Ex.: Bolsista" />
+              <Typography variant="caption" color="textSecondary">Se já existir uma etiqueta com esse nome, ela é usada. Se não, é criada na primeira vez que o fluxo passar por aqui.</Typography>
+            </>
           )}
           {d.action === "set_owner" && (
             <T select label="Responsável" value={d.userId || ""} onChange={(e) => set({ userId: e.target.value || null })}>
@@ -366,12 +441,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
         </Section>
       )}
 
-      {node.type === "delay" && (
-        <Section>
-          <NumberField fullWidth size="small" variant="outlined" margin="dense" label="Esperar (minutos)" InputLabelProps={{ shrink: true }} value={d.minutes} onChange={(v) => set({ minutes: v })} />
-          <Typography variant="caption" color="textSecondary">A conversa continua sozinha depois desse tempo (conferido a cada 30 segundos). Se a pessoa escrever enquanto espera, o fluxo não responde.</Typography>
-        </Section>
-      )}
+      {node.type === "delay" && <DelayField d={d} set={set} />}
 
       {node.type === "ai" && (
         <Section>
@@ -455,7 +525,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       )}
 
       {node.type === "comment" && <Section>{text("Anotação", 4)}</Section>}
-      {node.type === "start" && <Typography variant="body2" color="textSecondary">Defina quando este fluxo começa (primeira mensagem, palavra-chave…) no botão “Quando começa” da barra de cima.</Typography>}
+      {node.type === "start" && (startPanel || <Typography variant="body2" color="textSecondary">O agente conversa a partir daqui.</Typography>)}
     </div>
   );
 };
