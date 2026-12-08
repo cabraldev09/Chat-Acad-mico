@@ -6,6 +6,7 @@ import PoloMember from "../../models/PoloMember";
 import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
 import { roleOf } from "../../helpers/Roles";
+import { isShown, mutedKindsOf } from "./Preferences";
 
 // The notification center: each notice is kept for the person until it is read (the bell, "Avisos") and also arrives live. The same
 // dedupeKey never creates a second notice for the same person (a worker that runs every minute does not fill the bell).
@@ -39,7 +40,14 @@ export const notify = async (userIds: Array<number | null | undefined>, notice: 
       const had = new Set((await Notification.findAll({ where: { userId: ids, dedupeKey: notice.dedupeKey }, attributes: ["userId"] })).map(n => n.userId));
       created = await Notification.bulkCreate(rows.filter(r => !had.has(r.userId)) as any, { ignoreDuplicates: true });
     } else created = await Notification.bulkCreate(rows as any);
-    created.filter(n => n.id).forEach(n => getIO().emit("notification", { userId: n.userId, notification: n }));
+    // a person who silenced this kind does not get it live in the bell (an urgent one always goes)
+    const silenced = new Set<number>();
+    const level = notice.level || "info";
+    if (level !== "urgent" && created.length) {
+      const people = await User.findAll({ where: { id: created.map(n => n.userId) }, attributes: ["id", "preferences"] });
+      people.forEach(u => { if (!isShown({ kind: String(clip(notice.kind, 40)), level }, mutedKindsOf(u.preferences))) silenced.add(u.id); });
+    }
+    created.filter(n => n.id && !silenced.has(n.userId)).forEach(n => getIO().emit("notification", { userId: n.userId, notification: n }));
     return created.length;
   } catch (err) {
     logger.warn(`Aviso não registrado (${notice.kind}): ${(err as Error).message}`);

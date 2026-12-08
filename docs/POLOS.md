@@ -29,6 +29,23 @@ Com as novas regras do EAD, cada polo só pode vender os cursos e os formatos pa
 Testes: `backend/tests/channels/polo-offers.test.ts` (a regra) e o cenário "o que o polo pode vender" em `backend/scripts/analytics-e2e.js`
 (polo com cursos marcados recusa a proposta de outro curso, polo sem nada marcado aceita tudo, envio recusado depois da restrição).
 
+## Universidades que o polo atende
+
+Um polo pode atender mais de uma universidade do grupo (tabela `PoloInstitutions`: `poloId`, `institutionId`).
+
+- **Onde escolher:** Polos e equipes → **Editar** no cartão do polo → "Universidades que o polo atende" (escolha múltipla, salva com o
+  polo). O campo só aparece com duas ou mais universidades ativas. Polo novo começa com a universidade padrão.
+- **Quem escolhe:** a administração (qualquer polo) e a coordenação **daquele polo** (`GET/PUT /polos/:id/institutions`, rota da gestão;
+  o controlador recusa com 403 a coordenação de outro polo).
+- **Regras:** `PUT` com `{ institutionIds: [...] }` troca a lista inteira. Pelo menos uma (`ERR_POLO_INSTITUTION_REQUIRED`): todo polo atende
+  alguma universidade, e "nenhuma" não teria significado. Cada uma precisa existir e estar ativa (`ERR_POLO_INSTITUTION_INVALID`). Polo sem
+  nada salvo responde com a universidade padrão. Código: `backend/src/services/PoloServices/Institutions.ts`.
+- **Efeito hoje:** o portal do afiliado mostra o logo da universidade quando o polo atende só uma que não seja a padrão
+  (`helpers/PortalBrand.ts`, `docs/UNIVERSIDADES.md`).
+
+Testes: `backend/tests/channels/polo-institutions.test.ts` (permissão, validação e logo do portal) e
+`frontend/src/__tests__/polo-institutions.test.js` (a escolha salva com o polo).
+
 ## Gatilhos do funil (CRM → Automatizar) e polos
 - A administração cria gatilhos para qualquer polo, inclusive sem a condição de polo. Isso não mudou.
 - A coordenação vê e altera só os gatilhos cuja condição "Do polo" é um dos seus polos. O polo é obrigatório (sem ele: 400 `ERR_AUTOMATION_POLO`; polo de fora: 403).

@@ -66,7 +66,15 @@ Roteiro: `Shared/analise/especificacoes/telas/T07-boas-vindas.md`. Com a chave d
 
 ## Sino de avisos novo (T15, chave `ui_v2_menu`)
 A lista do sino ganha duas abas (Todas e Não lidas, com a contagem; setas, Home e End trocam de aba), "Marcar todas como lidas" (desligado sem não lidos), esqueleto ao carregar, erro com tentar de novo e um texto para cada vazio (sem avisos; nenhum não lido, com "Ver todas"). Não lida é dita por texto e por ponto, nunca só pela cor. Os dados e as ações são os de sempre (`useNotices`); desligada a chave, a lista é a de sempre.
-**Ficam para depois, com a Segurança:** "Limpar" sem apagar o registro de auditoria e os ajustes por tipo de aviso (precisam de coluna e de preferência novas no servidor).
+- **Limpar lidas:** tira do sino os avisos já lidos da pessoa (`PUT /notifications/clear`). Nada é apagado: o aviso ganha `clearedAt` e fica
+  guardado como registro; os não lidos ficam. Lista e contagem ignoram os limpos.
+- **Ajustes dos avisos** (botão de engrenagem no alto da lista): um interruptor por tipo de aviso que a pessoa já recebeu, com nome em
+  português (`NOTICE_KINDS` em `backend/src/services/NotificationServices/Preferences.ts`). Desligado, o tipo some da lista e da contagem
+  e não chega ao vivo ao sino, mas continua guardado. **Urgente aparece sempre.** Fica nas preferências da própria pessoa
+  (`GET/PUT /notifications/preferences`, chave `noticesMuted` de `Users.preferences`). Carregando, vazio e erro tratados.
+- As duas rotas só mexem nos dados de quem pede. Com a chave desligada, a lista de sempre não ganha os botões, mas os tipos silenciados
+  continuam fora (o filtro é do servidor). Testes: `backend/tests/channels/notification-preferences.test.ts` e
+  `frontend/src/__tests__/notice-clear-settings.test.js`.
 
 ## Conexões novas (T02, chave `ui_v2_conexoes`)
 Roteiro: `Shared/analise/especificacoes/telas/T02-conexoes.md` (v3). Chave desligada = a tela de Conexões de sempre (com a correção de "Outros canais", que vale em qualquer caso).

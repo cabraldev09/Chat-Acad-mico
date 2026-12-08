@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useHistory } from "react-router-dom";
-import { AlertTriangle, BellRing, CheckCheck, Clock3, FileText, GraduationCap, Info, ListTodo, TrendingUp, Users, Wallet, WifiOff } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BellRing, CheckCheck, Clock3, Archive, FileText, GraduationCap, Info, ListTodo, Settings2, TrendingUp, Users, Wallet, WifiOff } from "lucide-react";
 
 import api from "../../services/api";
 import openSocket from "../../services/socket-io";
@@ -85,6 +85,11 @@ export const useNotices = () => {
     setState((s) => ({ ...s, list: (s.list || []).map((x) => ({ ...x, readAt: x.readAt || new Date().toISOString() })), unread: 0 }));
     try { await api.put("/notifications/read-all"); } catch (_) { load(); }
   };
+  // "Limpar": the read notices leave the bell (the server keeps the record); the unread ones stay
+  const clearRead = async () => {
+    setState((s) => ({ ...s, list: (s.list || []).filter((x) => !x.readAt) }));
+    try { await api.put("/notifications/clear"); } catch (_) { load(); }
+  };
   // the button of a pop-up opens the notice the same way a click on the bell does
   useEffect(() => {
     const open = (e) => {
@@ -99,7 +104,7 @@ export const useNotices = () => {
     window.addEventListener("openNotice", open);
     return () => window.removeEventListener("openNotice", open);
   }, [history]);
-  return { ...state, reload: load, markRead, markAll };
+  return { ...state, reload: load, markRead, markAll, clearRead };
 };
 
 const dayOf = (iso) => {
@@ -179,12 +184,73 @@ const NoticeListLegacy = ({ notices, onNavigate }) => {
 // empty case. The data and the actions are the same (useNotices): only the look and the semantics change. An unread notice is bold, has a dot AND
 // is read as "Não lida" (never only the color).
 const TONE = { urgent: "lost", warning: "warn", info: "info" };
+const headBtn = (on) => ({ display: "inline-flex", alignItems: "center", gap: 6, minHeight: "var(--ctl-h, 40px)", padding: "0 10px", border: 0, background: "transparent", color: on ? "var(--text-1)" : "var(--text-3)", font: "inherit", fontSize: "var(--fs-sm, 14px)", fontWeight: 600, cursor: on ? "pointer" : "default" });
 const TAB_IDS = ["todas", "naolidas"];
+
+// "Avisos" settings of the bell: one switch per kind of notice the person already received (on = shows in the bell). An urgent notice
+// always shows. Saved in the person's own preferences (PUT /notifications/preferences); the list of the bell is read again after a change.
+export const NoticeSettings = ({ onBack, onChanged }) => {
+  const [state, setState] = useState({ kinds: null, failed: false, saving: null });
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, failed: false }));
+    try {
+      const { data } = await api.get("/notifications/preferences");
+      setState({ kinds: data.kinds || [], failed: false, saving: null });
+    } catch (_) {
+      setState({ kinds: null, failed: true, saving: null });
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const toggle = async (kind) => {
+    const kinds = state.kinds || [];
+    const next = kinds.map((k) => (k.kind === kind ? { ...k, muted: !k.muted } : k));
+    setState((s) => ({ ...s, kinds: next, saving: kind }));
+    try {
+      const { data } = await api.put("/notifications/preferences", { muted: next.filter((k) => k.muted).map((k) => k.kind) });
+      setState({ kinds: data.kinds || next, failed: false, saving: null });
+      if (onChanged) onChanged();
+    } catch (_) {
+      setState((s) => ({ ...s, kinds, saving: null }));
+      noticeToast({ id: "notice-settings-error", title: "Não foi possível salvar o ajuste.", body: "Tente de novo em instantes.", level: "warning" });
+    }
+  };
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 8px", minHeight: "var(--touch-min, 44px)", borderBottom: "1px solid var(--line)" }}>
+        <button type="button" onClick={onBack}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: "var(--ctl-h, 40px)", padding: "0 10px", border: 0, background: "transparent", color: "var(--text-1)", font: "inherit", fontSize: "var(--fs-sm, 14px)", fontWeight: 600, cursor: "pointer" }}>
+          <ArrowLeft size={14} aria-hidden="true" />Voltar aos avisos
+        </button>
+      </div>
+      <div style={{ padding: "10px 14px 4px", fontSize: "var(--fs-xs, 12px)", color: "var(--text-2)" }}>Escolha o que aparece no sino. Avisos urgentes aparecem sempre.</div>
+      {state.kinds === null && !state.failed ? (
+        <div aria-busy="true" data-testid="notice-settings-loading" style={{ display: "grid", gap: 8, padding: 12 }}>{[0, 1, 2].map((i) => <Skeleton key={i} height={40} style={{ borderRadius: 10 }} />)}</div>
+      ) : state.failed ? (
+        <ErrorState compact title="Não foi possível carregar os ajustes." onRetry={load} />
+      ) : state.kinds.length === 0 ? (
+        <div role="status" style={{ padding: 16, fontSize: "var(--fs-sm, 14px)", color: "var(--text-2)" }}>Você ainda não recebeu avisos. Os tipos aparecem aqui assim que chegarem.</div>
+      ) : (
+        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {state.kinds.map((k) => (
+            <li key={k.kind} style={{ borderBottom: "1px solid var(--line)" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 12, minHeight: "var(--touch-min, 44px)", padding: "6px 14px", cursor: "pointer", fontSize: "var(--fs-sm, 14px)" }}>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{k.label}</span>
+                <input type="checkbox" role="switch" aria-checked={!k.muted} checked={!k.muted} disabled={state.saving === k.kind} onChange={() => toggle(k.kind)}
+                  style={{ width: 20, height: 20, flex: "none", accentColor: "var(--accent)", cursor: "pointer" }} />
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 const NoticeListV2 = ({ notices, onNavigate }) => {
   const history = useHistory();
   const [tab, setTab] = useState("todas");
-  const { list, unread, failed, markRead, markAll, reload } = notices;
+  const [settings, setSettings] = useState(false);
+  const { list, unread, failed, markRead, markAll, reload, clearRead } = notices;
   const onKeys = (e) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft" && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault();
@@ -195,12 +261,14 @@ const NoticeListV2 = ({ notices, onNavigate }) => {
     if (el) el.focus();
   };
 
+  if (settings) return <NoticeSettings onBack={() => setSettings(false)} onChanged={reload} />;
   if (list === null) {
     return <div aria-busy="true" data-testid="notices-loading" style={{ display: "grid", gap: 8, padding: 12 }}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={56} style={{ borderRadius: 10 }} />)}</div>;
   }
   if (failed && !list.length) return <ErrorState compact title="Não foi possível carregar os avisos." onRetry={reload} />;
 
   const shown = tab === "naolidas" ? list.filter((n) => !n.readAt) : list;
+  const hasRead = list.some((n) => n.readAt);
   const groups = ["Hoje", "Ontem", "Antes"].map((label) => ({ label, items: shown.filter((n) => dayOf(n.createdAt) === label) })).filter((g) => g.items.length);
   const tabBtn = (id, label, count) => (
     <button key={id} type="button" role="tab" id={`notice-tab-${id}`} aria-selected={tab === id} aria-controls="notice-panel" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}
@@ -215,10 +283,17 @@ const NoticeListV2 = ({ notices, onNavigate }) => {
           {tabBtn("todas", "Todas", list.length)}
           {tabBtn("naolidas", "Não lidas", unread)}
         </div>
-        <button type="button" onClick={markAll} disabled={unread === 0}
-          style={{ display: "inline-flex", alignItems: "center", gap: 6, minHeight: "var(--ctl-h, 40px)", padding: "0 10px", border: 0, background: "transparent", color: unread ? "var(--text-1)" : "var(--text-3)", font: "inherit", fontSize: "var(--fs-sm, 14px)", fontWeight: 600, cursor: unread ? "pointer" : "default" }}>
-          <CheckCheck size={14} aria-hidden="true" />Marcar todas como lidas
-        </button>
+        <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" onClick={markAll} disabled={unread === 0} style={headBtn(unread > 0)}>
+            <CheckCheck size={14} aria-hidden="true" />Marcar todas como lidas
+          </button>
+          <button type="button" onClick={clearRead} disabled={!hasRead} title="Tira do sino os avisos já lidos" style={headBtn(hasRead)}>
+            <Archive size={14} aria-hidden="true" />Limpar lidas
+          </button>
+          <button type="button" onClick={() => setSettings(true)} aria-label="Ajustes dos avisos" title="Ajustes dos avisos" style={headBtn(true)}>
+            <Settings2 size={14} aria-hidden="true" />
+          </button>
+        </span>
       </div>
       <div role="tabpanel" id="notice-panel" aria-labelledby={`notice-tab-${tab}`}>
         {list.length === 0 ? (

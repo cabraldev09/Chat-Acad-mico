@@ -1,6 +1,6 @@
-# Rotas da API (869)
+# Rotas da API (874)
 
-Públicas: 56 · logado (qualquer perfil): 390 · gestão: 255 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 56 · logado (qualquer perfil): 393 · gestão: 257 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -196,6 +196,8 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /leads/import (extraRoutes.ts): quem não é gestão só importa no próprio nome e cada linha de outra carteira é recusada (LeadController.importLeads, twinOutOfScope)
 - POST /leads/from-contact/:contactId (extraRoutes.ts): contato livre ou que a pessoa já alcança e lead de outra carteira recusado (LeadController.fromContact)
 - PUT /notifications/read-all (extraRoutes.ts): ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)
+- PUT /notifications/clear (extraRoutes.ts): ação da própria pessoa: esconde só os avisos já lidos do próprio usuário, sem apagar (NotificationController.clear)
+- PUT /notifications/preferences (extraRoutes.ts): ação da própria pessoa: os tipos de aviso que o próprio usuário silenciou (NotificationController.setPreferences)
 - PUT /notifications/:id/read (extraRoutes.ts): ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)
 - POST /lead-tasks/bulk (extraRoutes.ts): cada tarefa passa pelo escopo de leitura do lead (withLeadReadScope) e por canTouchTask, e só a gestão passa tarefas para outra pessoa (LeadController.tasksBulk)
 - PUT /lead-tasks/:taskId/routine-done (extraRoutes.ts): só tarefas da rotina (sem lead) e só a própria pessoa a quem a tarefa foi dada (LeadController.setRoutineDone)

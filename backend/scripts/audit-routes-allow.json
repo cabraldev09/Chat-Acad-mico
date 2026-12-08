@@ -36,6 +36,8 @@
   { "method": "POST", "path": "/leads/from-contact/:contactId", "reason": "contato livre ou que a pessoa já alcança e lead de outra carteira recusado (LeadController.fromContact)" },
   { "method": "PUT", "path": "/notifications/read-all", "reason": "ação da própria pessoa: só os avisos do próprio usuário (NotificationController.readAll)" },
   { "method": "PUT", "path": "/notifications/:id/read", "reason": "ação da própria pessoa: só um aviso do próprio usuário (NotificationController.read)" },
+  { "method": "PUT", "path": "/notifications/clear", "reason": "ação da própria pessoa: esconde só os avisos já lidos do próprio usuário, sem apagar (NotificationController.clear)" },
+  { "method": "PUT", "path": "/notifications/preferences", "reason": "ação da própria pessoa: os tipos de aviso que o próprio usuário silenciou (NotificationController.setPreferences)" },
   { "method": "POST", "path": "/tutoria/students/import", "reason": "só gestão e tutoria; o tutor importa para si e não toma aluno de outro tutor (TutoriaController.importStudents, ImportStudents)" },
   { "method": "POST", "path": "/tutoria/students/:leadId/conversation", "reason": "só gestão e tutoria; o tutor só abre a conversa dos seus alunos e a coordenação só dos seus polos (TutoriaController.openConversation)" },
   { "method": "POST", "path": "/proposals/preview", "reason": "não grava; o lead passa por assertLead (ProposalController.targetOf)" },

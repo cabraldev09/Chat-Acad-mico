@@ -21,6 +21,7 @@ import sequelize from "../database";
 import Course from "../models/Course";
 import PoloCourseOffer from "../models/PoloCourseOffer";
 import { OFFER_MODALITIES } from "../services/PoloServices/Offers";
+import { poloInstitutionIds, setPoloInstitutions } from "../services/PoloServices/Institutions";
 
 // the Wallet ID of the polo's Efí account stays out of every polo screen (Configurações → Pagamentos shows it masked); the code of the SIAA
 // goes only to the administrator (the others who need it read it in Boletos, only for their own polos)
@@ -193,6 +194,24 @@ export const setOffers = async (req: Request, res: Response): Promise<Response> 
   });
   logger.info(`Cursos do polo #${polo.id} atualizados: ${list.length} ofertas`);
   return offers(req, res);
+};
+
+// The universities the polo serves (a polo can serve more than one university of the group): the administration, or the coordination of
+// that polo. body of the PUT: { institutionIds: [1, 2] } — replaces the whole list; at least one, each existing and active.
+export const institutions = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(req.params.id, { attributes: ["id"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  await assertPoloTeam(req, polo.id);
+  return res.json({ poloId: polo.id, institutionIds: await poloInstitutionIds(polo.id) });
+};
+
+export const setInstitutions = async (req: Request, res: Response): Promise<Response> => {
+  const polo = await Polo.findByPk(req.params.id, { attributes: ["id"] });
+  if (!polo) throw new AppError("ERR_NO_POLO_FOUND", 404);
+  await assertPoloTeam(req, polo.id);
+  const ids = await setPoloInstitutions(polo.id, req.body?.institutionIds);
+  logger.info(`Universidades do polo #${polo.id} atualizadas: ${ids.length}`);
+  return res.json({ poloId: polo.id, institutionIds: ids });
 };
 
 export const remove = async (req: Request, res: Response): Promise<Response> => {
