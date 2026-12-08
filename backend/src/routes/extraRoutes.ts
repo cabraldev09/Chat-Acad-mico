@@ -407,6 +407,9 @@ r.put("/polos/:id/coverage", isAuth, isManager, PoloCtl.setCoverage);
 // what the polo may sell (new EAD regulation): the administration, or the coordination of that polo (checked in the controller)
 r.get("/polos/:id/offers", isAuth, isManager, PoloCtl.offers);
 r.put("/polos/:id/offers", isAuth, isManager, PoloCtl.setOffers);
+// the universities the polo serves: the administration, or the coordination of that polo (checked in the controller)
+r.get("/polos/:id/institutions", isAuth, isManager, PoloCtl.institutions);
+r.put("/polos/:id/institutions", isAuth, isManager, PoloCtl.setInstitutions);
 r.post("/polos", isAuth, isManager, PoloCtl.store);
 r.post("/polos/import", isAuth, isManager, PoloCtl.importPolos);
 r.put("/polos/:id", isAuth, isManager, PoloCtl.update);
@@ -559,6 +562,10 @@ r.post("/leads/:id/open-ticket", isAuth, canAccessLead, Lead.openTicket);
 r.get("/notifications", isAuth, Notifications.index);
 r.get("/notifications/count", isAuth, Notifications.count);
 r.put("/notifications/read-all", isAuth, Notifications.readAll);
+// "Limpar" (hides the person's own read notices, the record stays) and the kinds the person silenced (urgent ones always show)
+r.put("/notifications/clear", isAuth, Notifications.clear);
+r.get("/notifications/preferences", isAuth, Notifications.preferences);
+r.put("/notifications/preferences", isAuth, Notifications.setPreferences);
 r.put("/notifications/:id/read", isAuth, Notifications.read);
 r.get("/lead-tasks", isAuth, Lead.tasksIndex);
 // the numbers of the tabs and of the menu badge (the same filters as the list)

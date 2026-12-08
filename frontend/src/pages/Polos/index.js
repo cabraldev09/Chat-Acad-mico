@@ -22,6 +22,7 @@ import { isStrictAdmin } from "../../utils/access";
 import { ErrorState } from "../../components/ui";
 import { monthOptions } from "../../components/TeamManagement";
 import { PoloDetail, PoloNumbers } from "./PoloInsights";
+import { useUniversities } from "../../hooks/useUniversities";
 
 const FUNCTIONS = [
   { key: "comercial", label: "Comercial", hint: "Consultores que atendem candidatos e geram propostas." },
@@ -62,6 +63,24 @@ const PoloForm = ({ open, polo, polos, onClose, onSaved }) => {
   const [v, setV] = useState({ code: "", name: "", city: "", state: "", active: true, enrollsSemipresencial: false, enrollPoloId: "" });
   const [cities, setCities] = useState("");
   const [busy, setBusy] = useState(false);
+  // the universities the polo serves (only asked when the group has two or more; with one, it is that one)
+  const universities = useUniversities();
+  const choosing = universities.length > 1;
+  const [unis, setUnis] = useState({ ids: [], status: "loading" });
+  useEffect(() => {
+    if (!open) return undefined;
+    if (!polo) {
+      const fallback = universities.find((u) => u.isDefault) || universities[0];
+      setUnis({ ids: fallback ? [fallback.id] : [], status: "ok" });
+      return undefined;
+    }
+    let alive = true;
+    setUnis({ ids: [], status: "loading" });
+    api.get(`/polos/${polo.id}/institutions`)
+      .then(({ data }) => { if (alive) setUnis({ ids: (data.institutionIds || []).map(Number), status: "ok" }); })
+      .catch(() => { if (alive) setUnis({ ids: [], status: "error" }); });
+    return () => { alive = false; };
+  }, [polo, open, universities]);
   useEffect(() => {
     setV(polo ? { code: polo.code || "", name: polo.name || "", city: polo.city || "", state: polo.state || "", active: !!polo.active, enrollsSemipresencial: !!polo.enrollsSemipresencial, enrollPoloId: polo.enrollPoloId || "" } : { code: "", name: "", city: "", state: "RO", active: true, enrollsSemipresencial: false, enrollPoloId: "" });
     setCities("");
@@ -73,6 +92,7 @@ const PoloForm = ({ open, polo, polos, onClose, onSaved }) => {
     try {
       const { data: saved } = polo ? await api.put(`/polos/${polo.id}`, v) : await api.post("/polos", v);
       await api.put(`/polos/${saved.id}/coverage`, { cities: cities.split("\n").map((l) => l.trim()).filter(Boolean) });
+      if (choosing && unis.status === "ok") await api.put(`/polos/${saved.id}/institutions`, { institutionIds: unis.ids });
       toast.success(polo ? "Polo atualizado." : "Polo criado, com as filas de cada função.");
       onSaved();
       onClose();
@@ -96,6 +116,25 @@ const PoloForm = ({ open, polo, polos, onClose, onSaved }) => {
         <TextField fullWidth multiline minRows={4} variant="outlined" margin="dense" label="Cidades atendidas por este polo" value={cities} onChange={(e) => setCities(e.target.value)}
           InputLabelProps={{ shrink: true }} placeholder={"Candeias do Jamari\nItapuã do Oeste - RO"}
           helperText="Uma cidade por linha (a cidade do polo já conta). Quando a pessoa disser uma dessas cidades, o atendimento vai para a equipe comercial deste polo. Uma cidade só pode estar em um polo." />
+        {choosing && (
+          <Autocomplete
+            multiple
+            options={universities}
+            getOptionLabel={(u) => u.shortName || u.name}
+            getOptionSelected={(a, b) => a.id === b.id}
+            value={universities.filter((u) => unis.ids.includes(u.id))}
+            onChange={(e, list) => setUnis({ ids: list.map((u) => u.id), status: "ok" })}
+            disabled={unis.status === "loading"}
+            loading={unis.status === "loading"}
+            loadingText="Carregando..."
+            noOptionsText="Nenhuma universidade ativa. Cadastre em Configurações, Universidades."
+            renderInput={(params) => (
+              <TextField {...params} variant="outlined" margin="dense" label="Universidades que o polo atende"
+                error={unis.status === "error" || (unis.status === "ok" && unis.ids.length === 0)}
+                helperText={unis.status === "error" ? "Não foi possível carregar as universidades deste polo. Feche e abra de novo para alterar." : unis.ids.length === 0 && unis.status === "ok" ? "Escolha pelo menos uma." : "O portal do afiliado mostra a marca da universidade quando o polo atende só uma."} />
+            )}
+          />
+        )}
         <FormControlLabel
           control={<Switch color="primary" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} />}
           label={<span>Polo ativo <b style={{ fontSize: 12, color: v.active ? "#15803d" : "#64748b" }}>{v.active ? "• ligado" : "• desligado"}</b></span>}
@@ -115,7 +154,7 @@ const PoloForm = ({ open, polo, polos, onClose, onSaved }) => {
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" disabled={busy || v.name.trim().length < 2} onClick={save}>{busy ? <CircularProgress size={18} /> : "Salvar"}</Button>
+        <Button variant="contained" color="primary" disabled={busy || v.name.trim().length < 2 || (choosing && unis.status === "ok" && unis.ids.length === 0)} onClick={save}>{busy ? <CircularProgress size={18} /> : "Salvar"}</Button>
       </DialogActions>
     </Dialog>
   );
