@@ -399,7 +399,7 @@ const AgentStudio = () => {
     toolOn("buscar_curso") && "Buscar cursos", toolOn("listar_polos") && "Listar polos", p.simulateScholarship === true && "Estimar bolsa",
     toolOn("colocar_etiqueta") && "Colocar etiqueta", toolOn("tirar_etiqueta") && "Tirar etiqueta", toolOn("criar_lead") && "Criar lead", toolOn("atualizar_lead") && "Corrigir dados do lead",
     toolOn("mover_etapa") && "Mover de etapa", toolOn("criar_tarefa") && "Criar tarefa", toolOn("adicionar_nota") && "Adicionar nota",
-    toolOn("agendar_horario") && "Marcar ligação ou visita", toolOn("encerrar_atendimento") && "Encerrar o atendimento",
+    toolOn("agendar_horario") && "Marcar ligação, visita ou demonstração", toolOn("encerrar_atendimento") && "Encerrar o atendimento",
     (Array.isArray(v.functions) ? v.functions : []).length > 0 && `Iniciar ${v.functions.length} ${v.functions.length === 1 ? "fluxo" : "fluxos"}`,
   ].filter(Boolean);
 
@@ -816,7 +816,7 @@ const AgentStudio = () => {
                   <p className={classes.lead}>Compromissos que o agente marca com a pessoa. Cada um vira uma tarefa com data no CRM.</p>
 
                   {opt({
-                    icon: CalendarClock, title: "Marcar ligação ou visita", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("agendar_horario"), onChange: (on) => setTool("agendar_horario", on),
+                    icon: CalendarClock, title: "Marcar ligação, visita ou demonstração", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("agendar_horario"), onChange: (on) => setTool("agendar_horario", on),
                     text: "Pergunta o dia e depois o horário, uma coisa por vez, e só confirma ao lead o que ficou gravado.", open: true,
                     children: (
                       <>
