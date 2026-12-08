@@ -110,17 +110,49 @@ const uniqueName = async (base: string, except?: number): Promise<string> => {
   }
 };
 
+// the accounts the login reached (the "whatsapp_business_management" permission lists them), and the numbers of each; exactly one number is
+// needed, otherwise the person picks the number in the Meta window
+const discoverNumber = async (
+  http: typeof axios, setup: EmbeddedSignupSetup, token: string, wabaId: string, auth: any, secrets: string[]
+): Promise<{ phoneNumberId: string; wabaId: string }> => {
+  try {
+    let accounts = wabaId ? [wabaId] : [];
+    if (!accounts.length) {
+      const { data } = await http.get(`${FB_GRAPH}/debug_token`, { params: { input_token: token, access_token: `${setup.appId}|${setup.appSecret}` }, ...CALL });
+      const scopes: any[] = Array.isArray(data?.data?.granular_scopes) ? data.data.granular_scopes : [];
+      accounts = scopes.filter(g => g && g.scope === "whatsapp_business_management").flatMap(g => (Array.isArray(g.target_ids) ? g.target_ids : [])).map(String).filter(id => DIGITS.test(id));
+      accounts = Array.from(new Set(accounts)).slice(0, 10);
+    }
+    const numbers: Array<{ phoneNumberId: string; wabaId: string }> = [];
+    for (const account of accounts) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data } = await http.get(`${FB_GRAPH}/${account}/phone_numbers`, { params: { fields: "id,display_phone_number,verified_name" }, ...auth });
+      (Array.isArray(data?.data) ? data.data : []).forEach((n: any) => { if (n && DIGITS.test(String(n.id))) numbers.push({ phoneNumberId: String(n.id), wabaId: account }); });
+    }
+    if (numbers.length === 0) throw new AppError("ERR_EMBEDDED_SIGNUP_NO_NUMBER", 400);
+    if (numbers.length > 1) throw new AppError("ERR_EMBEDDED_SIGNUP_MANY_NUMBERS", 400);
+    return numbers[0];
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    logger.warn(`Cadastro Incorporado: número não descoberto (${reasonOf(err, secrets)})`);
+    if (offline(err)) throw new AppError("ERR_EMBEDDED_SIGNUP_OFFLINE", 502);
+    throw new AppError("ERR_EMBEDDED_SIGNUP_NO_NUMBER", 400);
+  }
+};
+
 export const connectEmbeddedSignup = async (req: Request, input: EmbeddedSignupInput, http = axios): Promise<EmbeddedSignupResult> => {
   const setup = await getEmbeddedSignup();
   if (!setup.ready) throw new AppError("ERR_EMBEDDED_SIGNUP_NOT_CONFIGURED", 400);
 
   const code = String(input.code ?? "").trim();
-  const phoneNumberId = String(input.phoneNumberId ?? "").trim();
-  const wabaId = String(input.wabaId ?? "").trim();
+  // a janela da Meta às vezes termina sem dizer o número (a pessoa escolheu só a conta, ou o aviso da janela não chegou): vazio é aceito e o
+  // número é descoberto com o token logo depois; preenchido, tem de ser só números
+  let phoneNumberId = String(input.phoneNumberId ?? "").trim();
+  let wabaId = String(input.wabaId ?? "").trim();
   const pin = String(input.pin ?? "").trim();
   const name = String(input.name ?? "").trim().slice(0, 80) || "WhatsApp oficial";
   if (!CODE.test(code)) throw new AppError("ERR_EMBEDDED_SIGNUP_CODE", 400);
-  if (!DIGITS.test(phoneNumberId) || !DIGITS.test(wabaId)) throw new AppError("ERR_EMBEDDED_SIGNUP_IDS", 400);
+  if ((phoneNumberId && !DIGITS.test(phoneNumberId)) || (wabaId && !DIGITS.test(wabaId))) throw new AppError("ERR_EMBEDDED_SIGNUP_IDS", 400);
   if (pin && !/^\d{6}$/.test(pin)) throw new AppError("ERR_EMBEDDED_SIGNUP_PIN", 400);
   if (name.length < 2) throw new AppError("ERR_EMBEDDED_SIGNUP_NAME", 400);
 
@@ -133,8 +165,10 @@ export const connectEmbeddedSignup = async (req: Request, input: EmbeddedSignupI
   if (polos && !(await connectionOwnerInPolos(polos, me, ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
   if (ownerId && ownerId !== me && !(await User.count({ where: { id: ownerId } as any }))) throw new AppError("ERR_NO_USER_FOUND", 404);
 
-  // o mesmo número já conectado é atualizado (nunca duplicado); se está fora do alcance de quem pede, nada muda
-  const existing = (await Whatsapp.findAll({ where: { channel: "whatsapp_cloud" } as any })).find(w => String(getConfig(w).phoneNumberId || "") === phoneNumberId) || null;
+  // o mesmo número já conectado é atualizado (nunca duplicado); se está fora do alcance de quem pede, nada muda (antes de falar com a Meta
+  // quando a janela informou o número; depois da descoberta, quando não informou)
+  const connectedAs = async (id: string) => (await Whatsapp.findAll({ where: { channel: "whatsapp_cloud" } as any })).find(w => String(getConfig(w).phoneNumberId || "") === id) || null;
+  let existing = phoneNumberId ? await connectedAs(phoneNumberId) : null;
   if (existing && !(await coordinationReachesConnection(req, existing.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
 
   // 1. o código vira o token da empresa (o login pelo SDK do navegador não tem endereço de retorno)
@@ -150,6 +184,15 @@ export const connectEmbeddedSignup = async (req: Request, input: EmbeddedSignupI
   if (!token) throw new AppError("ERR_EMBEDDED_SIGNUP_CODE_REFUSED", 400);
   const secrets = [code, token, setup.appSecret];
   const auth = { headers: { Authorization: `Bearer ${token}` }, ...CALL };
+
+  // 1b. sem o número (ou sem a conta), descobre com o token: a conta vem das permissões do login e o número tem de ser o único da conta
+  if (!phoneNumberId) {
+    const found = await discoverNumber(http, setup, token, wabaId, auth, secrets);
+    phoneNumberId = found.phoneNumberId;
+    wabaId = found.wabaId;
+    existing = await connectedAs(phoneNumberId);
+    if (existing && !(await coordinationReachesConnection(req, existing.ownerId))) throw new AppError("ERR_NO_PERMISSION", 403);
+  }
 
   // 2. o número que a pessoa escolheu, lido com esse token (confirma que o login alcança o número)
   let number: string | null = null;

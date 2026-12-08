@@ -34,7 +34,7 @@ import { isManagerRole, roleOf } from "../helpers/Roles";
 import { CampaignStep, MAX_CAMPAIGN_STEPS, cleanSteps, stepsOf } from "../helpers/CampaignText";
 import { legacyInstitutionId } from "../helpers/Institution";
 import { withInstitution } from "../services/CampaignServices/InstitutionOf";
-import { retireCampaignAgentFlow, saveCampaignAgentFlow } from "../services/CampaignServices/AgentFlow";
+import { retireCampaignAgentFlow } from "../services/CampaignServices/AgentFlow";
 
 // message/mediaUrl (the first step) stay filled for older screens and integrations
 const applySteps = async (data: any, existing?: Campaign) => {
@@ -86,10 +86,10 @@ const applyReplyNumber = async (data: any, req: Request, existing?: Campaign) =>
   if ((await institutionIdForWhatsapp(sending)) !== (await institutionIdForWhatsapp(id))) throw new AppError("ERR_CAMPAIGN_REPLY_NUMBER", 400);
 };
 
-// the AI agent that answers who replies: the campaign keeps an internal flow with one AI stage (CampaignServices/AgentFlow), rebuilt when the
-// agent, what it should do, the objective or the name change; clearing the agent drops that flow
-const applyAgent = async (data: any, req: Request, existing?: Campaign) => {
-  const { cleanAiInstructions, assertCampaignAgent, saveCampaignAgentFlow, retireCampaignAgentFlow, isCampaignAgentFlow } = await import("../services/CampaignServices/AgentFlow");
+// the AI agent that answers who replies: the agent itself answers those conversations (CampaignServices/ReplyAgent). A campaign saved before
+// kept an internal flow of one AI stage for it (CampaignServices/AgentFlow): that flow is retired when the agent changes or is cleared.
+const applyAgent = async (data: any, _req: Request, existing?: Campaign) => {
+  const { cleanAiInstructions, assertCampaignAgent, retireCampaignAgentFlow, isCampaignAgentFlow } = await import("../services/CampaignServices/AgentFlow");
   if (data.aiInstructions !== undefined) data.aiInstructions = cleanAiInstructions(data.aiInstructions);
   if (data.aiAgentId !== undefined) data.aiAgentId = Number(data.aiAgentId) > 0 ? Number(data.aiAgentId) : null;
   const agentId = data.aiAgentId !== undefined ? data.aiAgentId : existing?.aiAgentId || null;
@@ -107,14 +107,9 @@ const applyAgent = async (data: any, req: Request, existing?: Campaign) => {
   const sending = Number(data.whatsappId !== undefined ? data.whatsappId : existing?.whatsappId) || null;
   const institutionId = sending ? await institutionIdForWhatsapp(sending) : existing?.institutionId || (await institutionIdForWhatsapp(null));
   await assertCampaignAgent(agentId, institutionId);
-  data.flowId = await saveCampaignAgentFlow({
-    currentFlowId: existing?.flowId || null,
-    campaignName: data.name !== undefined ? data.name : existing?.name,
-    agentId,
-    objective: data.objective !== undefined ? data.objective : existing?.objective,
-    instructions: data.aiInstructions !== undefined ? data.aiInstructions : existing?.aiInstructions,
-    userId: Number(req.user.id) || null
-  });
+  // the agent answers, not a bot: no flow goes with it (the internal flow of an older version is retired)
+  if (existing?.flowId && (await isCampaignAgentFlow(existing.flowId))) await retireCampaignAgentFlow(existing.flowId);
+  data.flowId = null;
 };
 
 const crud = makeCrud(Campaign, {
@@ -223,7 +218,7 @@ const crud = makeCrud(Campaign, {
     await applyAgent(data, _req, existing);
     return data;
   },
-  // the internal flow of the AI agent goes with the campaign
+  // the internal flow of the AI agent of an older version goes with the campaign
   afterDelete: async (row: Campaign) => {
     if (row.aiAgentId) await retireCampaignAgentFlow(row.flowId).catch(() => undefined);
   }
@@ -390,7 +385,7 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
   const copy = await Campaign.create({
     name: `${c.name} (cópia)`.slice(0, 250),
     objective: c.objective,
-    flowId: c.flowId,
+    flowId: c.aiAgentId ? null : c.flowId,
     message: c.message,
     mediaUrl: c.mediaUrl,
     steps: c.steps,
@@ -408,11 +403,6 @@ export const duplicate = async (req: Request, res: Response): Promise<Response> 
     replyWhatsappId: c.replyWhatsappId,
     createdById: Number(req.user.id)
   } as any);
-  // the copy gets its own AI agent flow (editing one campaign never changes the other)
-  if (c.aiAgentId) {
-    const flowId = await saveCampaignAgentFlow({ currentFlowId: null, campaignName: copy.name, agentId: c.aiAgentId, objective: c.objective, instructions: c.aiInstructions, userId: Number(req.user.id) || null }).catch(() => null);
-    await copy.update({ flowId, ...(flowId ? {} : { aiAgentId: null }) } as any);
-  }
   getIO().emit("campaign", { action: "create", row: copy });
   return res.status(201).json(copy);
 };

@@ -1051,6 +1051,8 @@ const messages = {
         ERR_EMBEDDED_SIGNUP_NOT_VERIFIED: "O número ainda não foi verificado na Meta. Termine a verificação por SMS ou ligação e entre de novo.",
         ERR_EMBEDDED_SIGNUP_WAIT: "A Meta pediu para esperar antes de registrar o número de novo. Tente daqui a alguns minutos.",
         ERR_EMBEDDED_SIGNUP_REGISTER: "A Meta não registrou o número na API oficial. Confira o PIN e tente de novo.",
+        ERR_EMBEDDED_SIGNUP_NO_NUMBER: "A conta do WhatsApp Business escolhida ainda não tem número. Na janela da Meta, adicione e verifique o número e entre de novo.",
+        ERR_EMBEDDED_SIGNUP_MANY_NUMBERS: "A conta do WhatsApp Business tem mais de um número. Entre de novo e escolha o número na janela da Meta até o fim.",
         ERR_EMBEDDED_SIGNUP_OFFLINE: "Não consegui falar com a Meta agora. Tente de novo em instantes.",
         ERR_FACEBOOK_LOGIN_OFF: "O login do Facebook está desligado. A administração liga depois que a Meta aprovar as permissões das Páginas.",
         ERR_META_APP_NOT_CONFIGURED: "O app da Meta ainda não foi configurado. Peça ao administrador para cadastrar o ID e a chave do app em Conexões.",

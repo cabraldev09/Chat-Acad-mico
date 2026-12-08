@@ -23,6 +23,7 @@ import { Graph, parseGraph } from "./Graph";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
 import { startDelayOf } from "../../helpers/ReplyPace";
+import { inflight, settleInflight } from "./Inflight";
 
 // how a flow starts (first message, keyword, any message...): FlowServices/Entry
 export { parseEntry } from "./Entry";
@@ -106,9 +107,6 @@ const release = async (ticket: Ticket, step: StepResult, flow?: ChatFlow): Promi
   if (flow?.kind === "agent" && !keep) await emitTicketUpdate(ticket.id);
 };
 
-// A run is being advanced (an AI turn can take seconds): a message that arrives meanwhile waits for it instead of touching a run that
-// is not saved yet.
-const inflight = new Set<number>();
 
 const contextOf = (flow: ChatFlow): FlowContext => ({ flowId: flow.id, agentId: flow.agentId });
 
@@ -269,8 +267,10 @@ export const runAgentGraph = async (ticket: Ticket, agent: AiAgent): Promise<boo
 };
 
 // Returns true when a flow took the message (the rest of the automation must stay quiet).
-export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { keywordOnly?: boolean } = {}): Promise<boolean> => {
+export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { keywordOnly?: boolean; settled?: boolean } = {}): Promise<boolean> => {
   try {
+    // the run of this conversation is being advanced right now: wait for its block to be saved, then read it again
+    if (!opts.settled && inflight.has(ticket.id) && (await settleInflight(ticket.id))) return runFlowForTicket(ticket, body, { ...opts, settled: true });
     const active = await ChatFlowRun.findOne({ where: { ticketId: ticket.id, status: { [Op.in]: ["waiting", "delayed"] } }, order: [["id", "DESC"]] });
     if (active) {
       const flow = await ChatFlow.findByPk(active.flowId);
