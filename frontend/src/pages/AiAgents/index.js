@@ -95,8 +95,9 @@ const AiAgents = () => {
         onCreated={(made) => {
           setCreating(false);
           if (made.funnel && made.funnel.created && made.funnel.created.length) toast.success(`Colunas criadas no CRM: ${made.funnel.created.join(", ")}.`);
-          else toast.success("Agente criado. Confira o roteiro, teste e publique.");
-          history.push(`/ai-agents/blocos/${made.flowId}`);
+          else toast.success(made.flowId ? "Agente criado. Confira o roteiro, teste e publique." : "Agente criado. Confira as instruções, teste e ligue.");
+          // an agent of the simple mode has no script: its central opens
+          history.push(made.flowId ? `/ai-agents/blocos/${made.flowId}` : `/ai-agents/${made.agentId}/central`);
         }} />
       <FunnelDialog open={dialog === "funil"} onClose={() => setDialog(null)} />
       <RegulationsDialog open={dialog === "mec"} onClose={() => setDialog(null)} />

@@ -63,13 +63,12 @@ import ChatFlowStat from "../models/ChatFlowStat";
 import { AGENT_TEMPLATES, convertAgent, templateSummary } from "../services/FlowServices/AgentTemplates";
 import { COMMERCIAL_TEMPLATE_KEY, LEGACY_COMMERCIAL_TEMPLATE_KEY } from "../services/CommercialServices/Template";
 import { generateAgent } from "../services/FlowServices/GenerateAgent";
-import { defaultProvider } from "../services/AiServices/Keys";
-import { ensurePipeline } from "../services/CommercialServices/Pipeline";
 import { cleanCommercial } from "../services/CommercialServices/Config";
 import { cleanConnectionIds } from "../helpers/AgentConnections";
 import { kbDocumentBelongsToAgent } from "../services/AiServices/KnowledgeBaseScope";
 import { textOfZip } from "../services/AiServices/TrainZip";
 import { resolveAgentInstitutionId } from "../services/AiServices/AgentInstitution";
+import { MadeAgent, NewAgent, createAgentFromTemplate } from "../services/AiServices/AgentFromTemplate";
 
 // The agent's own AI key is the administrator's: while the agent has it, only the administrator changes its provider, or another provider would
 // receive that key (Anthropic's key sent to OpenAI). The same provider (another model of it) stays with the coordination; an agent without its
@@ -316,56 +315,12 @@ export const setKeys = async (req: Request, res: Response): Promise<Response> =>
 
 // ------------------------------------------------------------------ agents in blocks
 
-const DEFAULT_MODEL = "claude-haiku-5-5";
 const uid = (req: Request): number => Number(req.user.id);
 
 export const agentTemplates = async (_req: Request, res: Response): Promise<Response> => res.json(AGENT_TEMPLATES.map(templateSummary));
 
-// An agent made from a ready example: the persona, a few answers in the knowledge base and the blocks. It starts turned off (and as
-// a draft): nobody is answered until the team reviews it, publishes it and turns it on.
-interface NewAgent {
-  institutionId: number;
-  name: string;
-  persona: { systemPrompt: string; tone: string; rules: string; forbidden: string; handoffMessage: string; unknownMessage: string; assistantName?: string };
-  faq: Array<{ title: string; content: string; keywords?: string }>;
-  graph: any;
-  description: string;
-  kb?: Array<{ title: string; content: string; topic: string; keywords?: string }>;
-  // map (and create when missing) the columns of the commercial funnel
-  funnel?: boolean;
-}
-
-// the agent (turned off), its answers in the knowledge base and its blocks (a draft)
-const createAgentWithFlow = async (a: NewAgent, userId: number): Promise<{ agentId: number; flowId: number; funnel?: { created: string[]; missing: string[] } }> => {
-  const access = await defaultProvider();
-  const agent = await AiAgent.create({
-    name: a.name,
-    institutionId: a.institutionId,
-    provider: access.provider,
-    model: access.model || DEFAULT_MODEL,
-    systemPrompt: a.persona.systemPrompt,
-    handoffMessage: a.persona.handoffMessage,
-    persona: { tone: a.persona.tone, rules: a.persona.rules, forbidden: a.persona.forbidden, unknownMessage: a.persona.unknownMessage, ...(a.persona.assistantName ? { assistantName: a.persona.assistantName } : {}) },
-    active: false,
-    maxTokens: 350,
-    handoffAfterTurns: 14,
-    waitSeconds: 4,
-    learnFromTeam: true
-  } as any);
-  for (const f of a.faq) {
-    // eslint-disable-next-line no-await-in-loop
-    await addDocument({ title: f.title, content: f.content, kind: "faq", source: "texto", keywords: f.keywords, agentId: agent.id } as any);
-  }
-  for (const k of a.kb || []) {
-    // eslint-disable-next-line no-await-in-loop
-    await addDocument({ title: k.title, content: k.content, kind: "doc", source: "texto", keywords: k.keywords, topic: k.topic, agentId: agent.id } as any);
-  }
-  const flow = await ChatFlow.create({ name: a.name, kind: "agent", agentId: agent.id, entry: JSON.stringify({ type: "agent", keywords: [] }), draft: JSON.stringify(a.graph), description: a.description, createdBy: userId } as any);
-  const funnel = a.funnel ? await ensurePipeline({ create: true }) : undefined;
-  // the commercial agent also learns the national norms of the register (their status included)
-  if ((a.kb || []).some(k => k.topic === "institutional/mec")) await (await import("../services/CommercialServices/MecDefaults")).syncMecKnowledge().catch(err => logger.warn(`norms not taught to the new agent: ${err}`));
-  return { agentId: agent.id, flowId: flow.id, ...(funnel ? { funnel: { created: funnel.created, missing: funnel.missing } } : {}) };
-};
+// An agent made from a ready example (services/AiServices/AgentFromTemplate): turned off, its script as a draft
+const createAgentWithFlow = (a: NewAgent, userId: number): Promise<MadeAgent> => createAgentFromTemplate(a, userId);
 
 export const introPreview = async (req: Request, res: Response): Promise<Response> => {
   const { introText } = await import("../services/CommercialServices/Rules");
@@ -394,7 +349,7 @@ export const fromTemplate = async (req: Request, res: Response): Promise<Respons
   const assistantName = String(req.body?.assistantName || "").trim().slice(0, 40);
   const tone = String(req.body?.tone || "").trim().slice(0, 200);
   const persona = { ...(t.persona as any), ...(assistantName ? { assistantName } : {}), ...(tone ? { tone } : {}) };
-  return res.status(201).json(await createAgentWithFlow({ institutionId, name, persona, faq: t.faq, kb: t.kb, graph: t.graph, description: `Modelo: ${t.name}`, funnel }, uid(req)));
+  return res.status(201).json(await createAgentWithFlow({ institutionId, name, persona, faq: t.faq, kb: t.kb, graph: t.graph, tools: t.tools, description: `Modelo: ${t.name}`, funnel }, uid(req)));
 };
 
 // "Criar com IA": a description of the business becomes the agent, its answers and its blocks (checked and fixed by the system before

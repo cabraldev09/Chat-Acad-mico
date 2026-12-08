@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { InputAdornment, TextField, makeStyles } from "@material-ui/core";
 import { Search } from "lucide-react";
 
-export const GROUPS = ["Captação", "Atendimento", "Retomada", "Instagram"];
+export const GROUPS = ["Captação", "Atendimento", "Retomada", "Alunos", "Instagram"];
 
 const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
