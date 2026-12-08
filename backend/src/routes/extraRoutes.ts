@@ -20,9 +20,11 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import canRunFlow from "../middleware/canRunFlow";
 import * as Pipelines from "../controllers/PipelineController";
 import * as WinModel from "../controllers/WinModelController";
 import * as StageSuggestion from "../controllers/StageSuggestionController";
+import * as Pilot from "../controllers/PilotController";
 import * as StageAutomations from "../controllers/StageAutomationController";
 import * as TaskTemplates from "../controllers/TaskTemplateController";
 import * as LeadField from "../controllers/LeadFieldController";
@@ -312,6 +314,8 @@ r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
 r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
+// "Rodar automação": a published automation on a conversation or a lead, by the management or by who attends it (middleware/canRunFlow)
+r.post("/flows/:id/run", isAuth, canRunFlow, Flow.run);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);
@@ -320,6 +324,8 @@ r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
 r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
+// "Webhook recebido": a new secret address (the old one stops working)
+r.post("/automation-triggers/:id/hook-token", isAuth, isManager, Trigger.rotateHook);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);
@@ -504,6 +510,9 @@ r.post("/crm/win-model/run", isAuth, isAdmin, WinModel.run);
 r.get("/leads/:id/stage-suggestion", isAuth, canReadLead, StageSuggestion.show);
 r.post("/leads/:id/stage-suggestion/dismiss", isAuth, canAccessLead, StageSuggestion.ignore);
 r.post("/leads/:id/stage-suggestion/not-lead", isAuth, canAccessLead, StageSuggestion.notLead);
+r.get("/leads/:id/best-time", isAuth, canReadLead, Pilot.bestTime);
+r.get("/crm/pilot", isAuth, isManager, Pilot.show);
+r.put("/crm/pilot", isAuth, isManager, Pilot.save);
 r.put("/crm/settings", isAuth, isManager, Lead.putSettings);
 r.post("/crm/cadences/run", isAuth, isManager, Lead.runCadencesNow);
 r.get("/retention/config", isAuth, loadCrmPolos, Retention.getConfig);

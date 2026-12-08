@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 
 import { Arrow } from "../Shell";
 import { TOPICS } from "../topics";
+import { BrandRow } from "./Integrations";
 
 // "Recursos": one tab per area of the system (topics.js). Each tab shows the main points and a real screen with example data, and leads to
 // the page of the area. Arrow keys move between the tabs (WAI-ARIA tabs); on the phone the tabs slide sideways with the finger.
@@ -52,10 +53,11 @@ const Features = () => {
                 <li key={title}><span className="lx-ic sm" aria-hidden="true"><Icon size={16} /></span><div><b>{title}</b><span>{text}</span></div></li>
               ))}
             </ul>
+            {t.brands ? <BrandRow ids={t.brands} label={`Plataformas de ${t.title}`} size={18} /> : null}
             <a href={`/site/${t.slug}`} className="lx-link">Ver detalhes de {t.title}<Arrow /></a>
           </div>
           <div className="lx-shot" aria-hidden={t.shot ? undefined : "true"}>
-            {t.shot ? <img src={t.shot} alt={`Tela de ${t.title} com dados de exemplo`} loading="lazy" /> : <span className="lx-shot-ic"><t.Icon size={64} /></span>}
+            {t.shot ? <img src={t.shot} alt={`Tela de ${t.title} com dados de exemplo`} loading="lazy" width="1600" height="1000" /> : <span className="lx-shot-ic"><t.Icon size={64} /></span>}
           </div>
         </div>
       </div>

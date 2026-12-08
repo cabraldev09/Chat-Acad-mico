@@ -125,7 +125,7 @@ export const moveLeadStage = async (req: Request, id: any, body: any): Promise<{
     const missing = missingForStage((lead as any).customFields, stageId, await activeDefs());
     if (missing.length) throw new AppError("ERR_LEAD_FIELD_REQUIRED", 422, { fields: missing, stageId });
     const { changeStage } = await import("../services/CrmServices/LeadCore");
-    await changeStage(lead.id, stageId, null, { lostReason: b.lostReason, lostNote: b.lostNote });
+    await changeStage(lead.id, stageId, null, { lostReason: b.lostReason, lostNote: b.lostNote, byHand: true, status: 422 });
     await lead.reload();
   }
   return { id: lead.id, stageId: lead.stageId, pipelineId: (lead as any).pipelineId ?? null };

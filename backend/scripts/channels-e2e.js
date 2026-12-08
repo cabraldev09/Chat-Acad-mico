@@ -4227,6 +4227,49 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(chosenSend.data.error !== "ERR_CHOOSE_CONNECTION" && !/grupo/i.test(String(chosenSend.data.error || "")) && sql(`SELECT status FROM Tickets WHERE id=${gA}`) === "open", `group through the chosen connection ${chosenSend.status} ${JSON.stringify(chosenSend.data)}`);
       sql(`DELETE FROM Tickets WHERE contactId=${grp}`);
       sql(`DELETE FROM Whatsapps WHERE id IN (${qrA}, ${qrB})`);
+      // the send never depends on the connection marked as default: here the default is a DISCONNECTED number and I have no number of my
+      // own, and the send still goes, by the number the person already talked to, else by the only connected one; with more than one, the
+      // screen asks which. It never stops at "no default WhatsApp".
+      const defaults = sql(`SELECT COALESCE(string_agg(id::text, ','), '') FROM Whatsapps WHERE isDefault = true`);
+      const myNumber = sql(`SELECT COALESCE(whatsappId::text, '') FROM Users WHERE id = 1`);
+      sql(`UPDATE Whatsapps SET isDefault = false`);
+      const deadDefault = sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, createdAt, updatedAt) VALUES ('Padrão desconectado', 'DISCONNECTED', 'whatsapp', true, NOW(), NOW()) RETURNING id`).split("\n")[0];
+      sql(`UPDATE Users SET whatsappId = NULL WHERE id = 1`);
+      try {
+        const fresh = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Sem Padrão Grade', '5569933339471', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+        const usable = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') IN ('whatsapp', 'whatsapp_cloud') AND (ownerId IS NULL OR ownerId = 1)`));
+        const noDefault = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+        assert(noDefault.data.error !== "ERR_NO_DEF_WAPP_FOUND" && !/Padrão desconectado/.test(JSON.stringify(noDefault.data)), `the default connection decided the send ${noDefault.status} ${JSON.stringify(noDefault.data)}`);
+        assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh} AND whatsappId = ${deadDefault}`) === "0", "a conversation was opened in the disconnected default");
+        if (usable > 1) assert(noDefault.status === 409 && noDefault.data.error === "ERR_CHOOSE_CONNECTION" && noDefault.data.data.connections.length === usable, `asks which ${JSON.stringify(noDefault.data)}`);
+        else if (usable === 1) assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh}`) === "1", "no conversation opened by the only connection");
+        else assert(noDefault.status === 400 && /Conexões/.test(noDefault.data.error), `nothing connected ${JSON.stringify(noDefault.data)}`);
+        // the person already talked to the official number: the conversation opens there, without asking
+        if (cid && sql(`SELECT status FROM Whatsapps WHERE id = ${cid}`) === "CONNECTED") {
+          sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+          sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days')`);
+          const again = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+          assert(again.data.error !== "ERR_CHOOSE_CONNECTION" && again.data.error !== "ERR_NO_DEF_WAPP_FOUND", `the number of the last conversation ${again.status} ${JSON.stringify(again.data)}`);
+          assert(sql(`SELECT whatsappId FROM Tickets WHERE contactId = ${fresh} AND status <> 'closed' ORDER BY id DESC LIMIT 1`) === String(cid), "the conversation did not open in the number the person talked to");
+        }
+        // opening a conversation by hand ("+", Contatos, the card "Conversar") follows the same rule: never "no default WhatsApp", never
+        // the disconnected default; the number asked (the one a card arrived in) is used; a second open says where the first one is
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        const opened = await http.post("/tickets", { contactId: Number(fresh), status: "open" }, auth());
+        assert(opened.status === 200 && opened.data.whatsappId !== Number(deadDefault), `open a conversation without a default ${opened.status} ${JSON.stringify(opened.data).slice(0, 200)}`);
+        const again2 = await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: opened.data.whatsappId }, auth());
+        assert(again2.status === 400 && again2.data.error === "ERR_OTHER_OPEN_TICKET" && again2.data.data.ticketId === opened.data.id, `the open conversation ${again2.status} ${JSON.stringify(again2.data)}`);
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        const byCard = await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: Number(deadDefault) }, auth());
+        assert(byCard.status === 200 && byCard.data.whatsappId === Number(deadDefault), `the number asked ${byCard.status} ${JSON.stringify(byCard.data).slice(0, 200)}`);
+        assert((await http.post("/tickets", { contactId: Number(fresh), status: "open", whatsappId: 99999999 }, auth())).status === 404, "a number that does not exist");
+        sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+        sql(`DELETE FROM Contacts WHERE id = ${fresh}`);
+      } finally {
+        sql(`DELETE FROM Whatsapps WHERE id = ${deadDefault}`);
+        if (defaults) sql(`UPDATE Whatsapps SET isDefault = true WHERE id IN (${defaults})`);
+        if (myNumber) sql(`UPDATE Users SET whatsappId = ${myNumber} WHERE id = 1`);
+      }
       // the chooser lists people and groups apart (a group is never shown as a contact with a "phone number")
       const people = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "people" } })).data.contacts;
       const groupsOnly2 = (await http.get("/contacts", { ...auth(), params: { searchParam: "Grupo da Grade", kind: "groups" } })).data.contacts;
@@ -8613,6 +8656,93 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`UPDATE Leads SET poloId=NULL WHERE id IN (${warm}, ${cold})`);
       sql(`UPDATE Leads SET stageId=${lost}, lostAt=NOW() WHERE id IN (${warm}, ${cold})`);
     });
+    await test("onda 4: the best time of a lead, the map of when the leads answer and the automatic follow-up (off by default, template outside the 24 h, stops on a reply)", async () => {
+      const { execFile } = require("child_process");
+      const adminId = sql(`SELECT id FROM Users WHERE email='admin@whaticket.com'`);
+      const open = sql(`SELECT id FROM LeadStages WHERE type='open' ORDER BY position, id LIMIT 1`);
+      const tz = sql(`SELECT value FROM Settings WHERE key='appTimezone'`) || "America/Sao_Paulo";
+      const from = "5569911118801";
+      for (let i = 1; i <= 6; i += 1) await inboundCloud(from, `wamid.pilot-in-${i}`, `pergunta ${i} sobre o curso`);
+      const leadId = await waitFor(() => sql(`SELECT l.id FROM Leads l JOIN Contacts c ON c.id=l.contactId WHERE c.number='${from}'`), 8000, "the lead");
+      const t = ticketOf(from);
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=false`)) >= 6, 8000, "the six messages");
+      // the lead always wrote at 20h (company time), on the last six days, and the team answered it four days ago
+      sql(`UPDATE Tickets SET aiActive=false, userId=${adminId}, status='open' WHERE id=${t}`);
+      sql(`UPDATE Messages m SET createdAt = ((date_trunc('day', NOW() AT TIME ZONE '${tz}') - (x.rn + 4) * INTERVAL '1 day' + INTERVAL '20 hours') AT TIME ZONE '${tz}')
+             FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS rn FROM Messages WHERE ticketId=${t}) x
+            WHERE m.id = x.id AND m.fromMe = false`);
+      sql(`DELETE FROM Messages WHERE ticketId=${t} AND fromMe=true`);
+      sql(`UPDATE Leads SET stageId=${open}, ownerId=${adminId}, enrolledAt=NULL, lastInboundAt=NOW() - INTERVAL '5 days', name='Lia Piloto' WHERE id=${leadId}`);
+      sql(`UPDATE Tickets SET lastMessageFromMe=true, lastMessageAt=NOW() - INTERVAL '4 days' WHERE id=${t}`);
+
+      // the best time: its own grid (six answers), at 20h
+      const best = await http.get(`/leads/${leadId}/best-time`, auth());
+      assert(best.status === 200 && best.data.source === "lead" && best.data.window.from === 20 && /das 20h às 21h/.test(best.data.text), `best time ${JSON.stringify(best.data)}`);
+      assert((await http.get(`/leads/${leadId}/best-time`, asUser(bolixConsultantToken))).status !== 200, "a consultant of another portfolio read the best time");
+      // the dashboard shows when the leads answer
+      const day = d => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+      const att = (await http.get("/painel/atendimento", { params: { range: "custom", from: day(12), to: day(0) }, ...auth() })).data;
+      assert(Array.isArray(att.replyHeat) && att.replyHeat.length === 7 && att.replyHeat.reduce((n, row) => n + row[20], 0) >= 6, `reply heat ${JSON.stringify((att.replyHeat || []).map(r => r[20]))}`);
+
+      // the automatic follow-up: off by default, only the management reads it, only the administration turns it on
+      assert((await http.get("/crm/pilot", asUser(bolixConsultantToken))).status === 403, "a consultant read the follow-up");
+      const first = (await http.get("/crm/pilot", auth())).data;
+      assert(first.config.enabled === false && first.canEnable === true, `default ${JSON.stringify(first.config)}`);
+      // a Tuesday at 10h (company time) of next week: inside business hours, whatever the clock of the run
+      const now = sql(`SELECT to_char(((date_trunc('week', NOW() AT TIME ZONE '${tz}') + INTERVAL '8 days 10 hours') AT TIME ZONE '${tz}') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`);
+      // the channels load first, as in the server (the adapters and the services import each other)
+      const run = () => new Promise((resolve, reject) => execFile(process.execPath, ["-e", `require("reflect-metadata"); require("./dist/channels"); const db=require("./dist/database").default; require("./dist/libs/socket").initIO(require("http").createServer()); (async()=>{ require("./dist/helpers/AppTime").setAppTz("${tz}"); const {runPilot}=require("./dist/services/CrmServices/Pilot"); console.log(JSON.stringify(await runPilot(new Date("${now}")))); await new Promise(r=>setTimeout(r,1500)); })().then(()=>db.close()).then(()=>process.exit(0)).catch(e=>{console.error(e.stack);process.exit(1)});`], { cwd: ROOT, env: { ...env, LOG_LEVEL: "error" }, timeout: 60000 }, (err, stdout, stderr) => (err ? reject(new Error(`${err.message} ${stderr}`)) : resolve(JSON.parse(stdout.trim().split("\n").pop())))));
+      const pilots = () => sql(`SELECT status || ':' || step || ':' || COALESCE(stopReason, '') FROM LeadPilots WHERE leadId=${leadId} ORDER BY id`);
+      const lastWhy = () => sql(`SELECT body FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Retorno automático%' ORDER BY id DESC LIMIT 1`);
+      const saved = await http.put("/crm/pilot", { stageIds: [Number(open)], endAfterDays: 1, steps: [{ afterDays: 1, text: "Oi, {{nome}}. Conseguiu ver a minha mensagem?" }, { afterDays: "x" }] }, auth());
+      assert(saved.status === 200 && saved.data.config.steps.length === 1 && saved.data.config.enabled === false, `save ${JSON.stringify(saved.data)}`);
+      let r = await run();
+      assert(r.enrolled === 0 && r.sent === 0 && pilots() === "", `ran while off ${JSON.stringify(r)} ${pilots()}`);
+
+      // on, but the 24 h of the official number closed and the step has no template: nothing goes, the owner gets a task with the why
+      assert((await http.put("/crm/pilot", { enabled: true }, auth())).data.config.enabled === true, "turn on");
+      r = await run();
+      assert(r.enrolled === 1 && r.sent === 0 && pilots() === "done:0:janela", `closed window ${JSON.stringify(r)} ${pilots()}`);
+      const task = sql(`SELECT userId || '|' || note FROM LeadTasks WHERE leadId=${leadId} AND automationKey LIKE 'pilot:%'`);
+      assert(task.startsWith(`${adminId}|Motivo: a janela de 24 horas`), `task ${task}`);
+      assert(Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=true`)) === 0, "a message went outside the 24 h without a template");
+
+      // a template while the templates are not authorized in the settings: nothing goes, the owner is told why (it does not try again forever)
+      sql(`DELETE FROM LeadPilots WHERE leadId=${leadId}`);
+      const tpl = { name: "retorno_lead", language: "pt_BR", body: "Oi, {{1}}. Posso te ajudar com a matrícula?", keys: ["primeiro_nome"] };
+      await http.put("/crm/pilot", { steps: [{ afterDays: 1, text: "Oi, {{nome}}. Conseguiu ver a minha mensagem?", template: tpl }, { afterDays: 2, text: "", template: tpl }] }, auth());
+      const allowTemplates = sql(`SELECT value FROM Settings WHERE key='outbound_allow_templates'`) || "false";
+      await http.put("/operations/config", { outbound_allow_templates: "false" }, auth());
+      r = await run();
+      assert(r.sent === 0 && pilots() === "done:0:modelos", `templates not authorized ${JSON.stringify(r)} ${pilots()}`);
+
+      // authorized: step 1 goes as the template, with the first name, by the number of the conversation
+      sql(`DELETE FROM LeadPilots WHERE leadId=${leadId}`);
+      assert((await http.put("/operations/config", { outbound_allow_templates: "true" }, auth())).status === 200, "authorize the templates");
+      const sentBefore = graph.sent.length;
+      r = await run();
+      assert(r.enrolled === 1 && r.sent === 1 && pilots() === "active:1:", `template step ${JSON.stringify(r)} ${pilots()} ${lastWhy()}`);
+      const out = graph.sent.slice(sentBefore).find(x => x.body && x.body.type === "template");
+      assert(out && out.body.template.name === "retorno_lead" && JSON.stringify(out.body.template.components || []).includes("Lia"), `template sent ${JSON.stringify(out && out.body)}`);
+      assert(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=true AND body='Oi, Lia. Posso te ajudar com a matrícula?'`) === "1", "the message is not in the conversation");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Retorno automático: passo 1 de 2%'`)) === 1, "the step is not in the history");
+      // the next round of the same moment sends nothing (the next step is two business days away)
+      r = await run();
+      assert(r.sent === 0 && pilots() === "active:1:", `sent twice ${JSON.stringify(r)} ${pilots()}`);
+
+      // the lead answers: the sequence stops by itself
+      sql(`UPDATE LeadPilots SET startedAt = NOW() - INTERVAL '1 hour', nextDueAt = '${now}' WHERE leadId=${leadId}`);
+      await inboundCloud(from, "wamid.pilot-reply", "oi, vi sim");
+      await waitFor(() => Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=false AND body='oi, vi sim'`)) === 1, 8000, "the reply");
+      sql(`UPDATE Tickets SET aiActive=false WHERE id=${t}`);
+      r = await run();
+      assert(r.sent === 0 && pilots() === "replied:1:respondeu", `reply ${JSON.stringify(r)} ${pilots()}`);
+
+      // turned off: nothing more
+      assert((await http.put("/crm/pilot", { enabled: false }, auth())).data.config.enabled === false, "turn off");
+      await http.put("/operations/config", { outbound_allow_templates: allowTemplates }, auth());
+      sql(`UPDATE Leads SET stageId=(SELECT id FROM LeadStages WHERE type='lost' ORDER BY id LIMIT 1), lostAt=NOW() WHERE id=${leadId}`);
+    });
     await test("page of a course: public, without prices, and the form opens a lead tied to the course with the origin of the visit", async () => {
       const made = await http.post("/courses", { name: "Pedagogia Página Teste", modality: "EAD", category: "Graduação - Cruzeiro", semesters: 8, monthlyFee: 1073, active: true }, auth());
       assert(made.status === 200 || made.status === 201, `create course ${made.status} ${JSON.stringify(made.data).slice(0, 120)}`);
@@ -10664,6 +10794,10 @@ const postMeta = (id, payload, secret, badSig) => {
     await test("departamento Relacionamento: o pós-venda sai pelo número da instituição, as respostas caem na fila própria e o robô fica de fora", async () => {
       const relCfg = { phoneNumberId: "PN2", accessToken: "REL-TOKEN", appSecret: "rel-secret", verifyToken: "rel-verify" };
       const relId = await createConnection("Relacionamento Mantenedor", "whatsapp_cloud", relCfg);
+      // the queue of the department hands a waiting conversation to one of its members (round robin): the LeadSlaAlert worker does it every
+      // minute in business hours. A member made by an earlier test then got Rita's conversation at a random moment and Ana was refused (a
+      // colleague's conversation): what this test proves is the access by polo, so the rotation stays off here and comes back at the end
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const relEvent = (from, messages, name = "Aluno") => ({ object: "whatsapp_business_account", entry: [{ id: "WABA", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { phone_number_id: "PN2" }, contacts: [{ wa_id: from, profile: { name } }], messages } }] }] });
       const onRel = (from, message, name) => postMeta(relId, relEvent(from, [message], name), relCfg.appSecret);
       const textOnRel = (from, id, body, name) => onRel(from, { from, id, type: "text", text: { body } }, name);
@@ -10689,6 +10823,7 @@ const postMeta = (id, payload, secret, badSig) => {
 
       // the queue of the department exists (one for the institution) and nothing is chosen yet
       assert(sql(`SELECT COUNT(*) FROM Queues WHERE role='relacionamento' AND poloId IS NULL`) === "1", "the queue of the relationship department");
+      sql(`UPDATE Queues SET autoAssign='none' WHERE role='relacionamento'`);
       const cfg0 = (await http.get("/retention/config", auth())).data;
       assert(cfg0.relationship.whatsappId === 0, `relationship before ${JSON.stringify(cfg0.relationship)}`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 999999 }, auth())).status === 400, "an invented connection was accepted");
@@ -10775,6 +10910,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(mgmt.status !== 500, "statistics");
 
       // back to the old behaviour for the tests that follow
+      sql(`UPDATE Queues SET autoAssign='roundrobin' WHERE role='relacionamento'`);
       assert((await http.put("/retention/config", { relationshipWhatsappId: 0, nps: { templateName: "" } }, auth())).data.relationship.whatsappId === 0, "clear the number");
     });
     await test("retenção: resumo, planilhas e o tutor vê só a satisfação dos próprios alunos", async () => {

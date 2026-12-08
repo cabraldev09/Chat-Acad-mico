@@ -1,4 +1,5 @@
 import { signedFileUrl } from "../helpers/SignedFile";
+import { metaErrorLine } from "../helpers/MetaErrors";
 import Model from "./BaseModel";
 import {
   Table,
@@ -85,6 +86,17 @@ class Message extends Model<Message> {
   @Default(false)
   @Column
   starred: boolean;
+
+  // the code the Meta gave when it did not deliver this message (helpers/MetaErrors); null for the other failures
+  @Column
+  failCode: number;
+
+  // what the failure means and what to do, in Portuguese (never stored: read from the code)
+  @Column(DataType.VIRTUAL)
+  get failReason(): string | null {
+    const code = this.getDataValue("failCode");
+    return code ? metaErrorLine(code) : null;
+  }
 
   // who wrote it (helpers/MessageAuthor): a person, 0 for the system, empty when unknown
   @Column

@@ -12,6 +12,7 @@ import {
 import { format, parseISO } from "date-fns";
 import { winColor, winWhy } from "./CardKit";
 import StageSuggestionBanner from "./StageSuggestionBanner";
+import { bestTimeText, nextBestSlot } from "./bestTime";
 
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
@@ -31,13 +32,14 @@ import EnrollmentsList from "./EnrollmentsList";
 import DocumentsTab from "./DocumentsTab";
 import NotALead from "./NotALead";
 import LinkLead from "./LinkLead";
-import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials } from "./shared";
+import { ScoreRing, SourceIcon, StagePill, ago, isOverdue, burst, initials, useCrmOptions } from "./shared";
 import { onColor, tint } from "../../utils/color";
 import AiBrief from "../../components/AiBrief";
 import StudentRecord from "./StudentRecord";
 import AffiliatePicker from "./AffiliatePicker";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { putStage } from "./moveStage";
+import RunFlowButton from "../../components/RunFlowDialog";
 
 const useStyles = makeStyles((theme) => ({
   paper: { width: 500, maxWidth: "100vw", display: "flex", flexDirection: "column", borderLeft: theme.border.divider, animation: "slide-in-left .0s" },
@@ -77,22 +79,33 @@ const TYPE_ICON = {
 const TYPE_LABEL = { note: "Nota", call: "Ligação", whatsapp: "WhatsApp", email: "E-mail", visit: "Visita" };
 const TASK_LABEL = { ligar: "Ligar", whatsapp: "Enviar WhatsApp", email: "Enviar e-mail", visita: "Visita", proposta: "Enviar proposta", documentos: "Cobrar documentos", outro: "Outro" };
 
-export const LostDialog = ({ open, reasons = [], onClose, onConfirm }) => {
+// notesRequired: the reasons of loss that ask for a written note (CRM > Configurações > Campos e listas); not given, it comes from the
+// options of the CRM (the board and the card of the conversation open this dialog too)
+const LostDialogWithOptions = (props) => {
+  const { options } = useCrmOptions();
+  return <LostDialogBody {...props} notesRequired={(options && options.lostReasonsRequireNote) || []} />;
+};
+export const LostDialog = (props) => (props.notesRequired ? <LostDialogBody {...props} /> : <LostDialogWithOptions {...props} />);
+const LostDialogBody = ({ open, reasons = [], notesRequired, onClose, onConfirm }) => {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
+  const withNote = notesRequired || [];
+  const needsNote = !!reason && withNote.includes(reason);
   useEffect(() => { if (open) { setReason(""); setNote(""); } }, [open]);
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>Por que o lead foi perdido?</DialogTitle>
       <DialogContent>
-        <TextField select fullWidth variant="outlined" margin="dense" label="Motivo" value={reason} onChange={(e) => setReason(e.target.value)}>
+        <TextField id="lost-reason" select fullWidth variant="outlined" margin="dense" label="Motivo" value={reason} onChange={(e) => setReason(e.target.value)}>
           {reasons.map((r) => (<MenuItem key={r} value={r}>{r}</MenuItem>))}
         </TextField>
-        <TextField fullWidth multiline rows={3} variant="outlined" margin="dense" label="Observação (opcional)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <TextField id="lost-note" fullWidth multiline rows={3} variant="outlined" margin="dense" required={needsNote}
+          label={needsNote ? "Justificativa (obrigatória)" : "Observação (opcional)"} value={note} onChange={(e) => setNote(e.target.value)}
+          helperText={needsNote ? "Este motivo pede que você explique o que aconteceu." : undefined} />
       </DialogContent>
       <DialogActions>
         <Button variant="outlined" color="secondary" onClick={onClose}>Cancelar</Button>
-        <Button variant="contained" color="primary" disabled={!reason} onClick={() => onConfirm(reason, note)}>Marcar como perdido</Button>
+        <Button variant="contained" color="primary" disabled={!reason || (needsNote && !note.trim())} onClick={() => onConfirm(reason, note)}>Marcar como perdido</Button>
       </DialogActions>
     </Dialog>
   );
@@ -149,6 +162,14 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
   }, [leadId]);
 
   useEffect(() => { setLead(null); setDraft(null); setTab(initialTab || 0); load(); }, [leadId, load, initialTab]);
+  // Onda 4: when this lead usually answers (its own messages, else the course's, else every lead's); nothing when there is no data
+  const [best, setBest] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setBest(null);
+    if (leadId) api.get(`/leads/${leadId}/best-time`).then(({ data }) => { if (alive) setBest(data); }).catch(() => { if (alive) setBest(null); });
+    return () => { alive = false; };
+  }, [leadId]);
 
   useEffect(() => {
     if (!leadId) return undefined;
@@ -261,7 +282,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
         <>
           <EnrollDialog open={enrollOpen} lead={lead} onClose={() => setEnrollOpen(false)} onDone={() => { changed(); }} />
           {againOpen && <EnrollDialog open additional lead={lead} onClose={() => setAgainOpen(false)} onDone={() => { setAgainOpen(false); changed(); }} />}
-          <LostDialog open={lostOpen} reasons={options.lostReasons} onClose={() => setLostOpen(false)}
+          <LostDialog open={lostOpen} reasons={options.lostReasons} notesRequired={options.lostReasonsRequireNote || []} onClose={() => setLostOpen(false)}
             onConfirm={(reason, n) => { setLostOpen(false); move(lost, null, { lostReason: reason, lostNote: n }); }} />
           <div className={classes.head}>
             <div className={classes.titleRow}>
@@ -302,6 +323,9 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
 
             <StageSuggestionBanner leadId={lead.id} version={`${lead.stageId}-${lead.updatedAt}`} onChanged={changed}
               onMove={(stage, extra) => move(stage, null, extra)} />
+            {bestTimeText(best) && (
+              <div role="note" style={{ margin: "0 0 10px", fontSize: 13, opacity: 0.85 }}>{bestTimeText(best)}</div>
+            )}
 
             <div className={classes.stepper}>
               {lead.stage.type === "open" ? openStages.map((s, i) => (
@@ -342,6 +366,7 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
             <div className={classes.actions}>
               <Button size="small" variant="contained" color="primary" startIcon={<MessageSquare size={16} />} onClick={() => openChat(false)}>Abrir conversa</Button>
               {myNumber && <Button size="small" variant="outlined" color="primary" startIcon={<WhatsAppBrand size={16} />} onClick={() => openChat(true)} title={`Abre a conversa no seu WhatsApp (${myNumber.name}); a conversa do número oficial é encerrada com uma nota`}>Chamar pelo meu WhatsApp</Button>}
+              {lead.phone && <RunFlowButton leadId={lead.id} onDone={() => changed()} />}
               {lead.phone && <Button size="small" variant="outlined" startIcon={<Phone size={16} />} onClick={() => {
                 const number = `+${String(lead.phone).replace(/\D/g, "")}`;
                 (navigator.clipboard ? navigator.clipboard.writeText(number) : Promise.reject(new Error("sem área de transferência")))
@@ -434,6 +459,11 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                     <TextField size="small" variant="outlined" type="datetime-local" value={task.dueAt} onChange={(e) => setTask({ ...task, dueAt: e.target.value })} InputLabelProps={{ shrink: true }} style={{ flex: 1 }} />
                     <Button variant="contained" color="primary" size="small" onClick={addTask}>Agendar</Button>
                   </div>
+                  {nextBestSlot(best && best.window) && (
+                    <div>
+                      <Button size="small" color="primary" onClick={() => setTask({ ...task, dueAt: nextBestSlot(best.window) })}>No melhor horário</Button>
+                    </div>
+                  )}
                 </div>
                 <div style={{ marginTop: 16 }}>
                   {tasks.length === 0 && <Typography color="textSecondary" variant="body2">Nenhuma tarefa. Agende o próximo contato para não esfriar o lead.</Typography>}
