@@ -10,6 +10,10 @@ import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
+import useUiV2 from "../../hooks/useUiV2";
+import { SectionCard, StatTable, StatsPage } from "../../components/analytics/StatsPage";
+import StatTile from "../../components/ui/StatTile";
+import FilterBar from "../../components/ui/FilterBar";
 
 // Estatísticas → Site (administration only): how the public sales page (/site) is doing and the demonstration requests it brought.
 // The counting has numbers per day and origin only (backend controllers/SiteController.ts); a request is not a lead of the enrollment CRM.
@@ -69,6 +73,7 @@ const Requests = () => {
 
 const SiteStats = () => {
   const { user } = useContext(AuthContext);
+  const v2 = useUiV2("stats");
   const [days, setDays] = useState(30);
   const [stats, setStats] = useState(null);
   const [again, setAgain] = useState(0);
@@ -80,6 +85,40 @@ const SiteStats = () => {
   }, [days, again, admin]);
   if (!admin) return <Redirect to={hubHome(user)} />;
   const t = stats ? stats.totals : null;
+  if (v2) {
+    const daysSelect = (
+      <select className="ui-filterbar__select" aria-label="Período" value={String(days)} onChange={(e) => { const value = Number(e.target.value); setDays(value); }}>
+        {PERIODS.map(([d, label]) => <option key={d} value={String(d)}>{label}</option>)}
+      </select>
+    );
+    const tile = (id, label, value, hint) => <StatTile key={id} id={id} label={label} value={value} hint={hint} loading={stats === null} />;
+    return (
+      <MainContainer>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+          <StatsPage title="Site" description="Visitas da página de vendas, cliques em Solicitar demonstração e os pedidos que chegaram. Só números: o site não guarda quem visitou."
+            filter={<FilterBar label="Filtros do site">{daysSelect}</FilterBar>}
+            tiles={stats === false ? null : [
+              tile("visits", "Visitas", t ? n(t.visit) : null, `Últimos ${days} dias`),
+              tile("clicks", "Cliques em demonstração", t ? n(t.demo_click) : null, "Botões que abrem o WhatsApp"),
+              tile("sent", "Pedidos pelo formulário", t ? n(t.demo_sent) : null, `Últimos ${days} dias`),
+              tile("rate", "Pedidos por visita", t ? `${String(t.rate).replace(".", ",")}%` : null, "Pedidos sobre visitas"),
+            ]}
+            chart={stats === false ? <SectionCard title="Números do site" error="Não foi possível carregar os números do site." onRetry={() => setAgain((x) => x + 1)} /> : (
+              <SectionCard id="sources" title="De onde vieram" description="Pela origem do link (utm_source). Sem origem: direto." loading={stats === null}
+                empty={!!stats && stats.sources.length === 0} emptyTitle="Nenhuma visita no período.">
+                {stats ? (
+                  <StatTable label="Visitas por origem" cols={[{ key: "source", label: "Origem" }, { key: "visit", label: "Visitas", right: true }, { key: "click", label: "Cliques", right: true }, { key: "sent", label: "Pedidos", right: true }]}
+                    rows={stats.sources.map((s) => ({ key: s.source, source: s.source, visit: n(s.visit), click: n(s.demo_click), sent: n(s.demo_sent) }))} />
+                ) : null}
+              </SectionCard>
+            )}
+          >
+            <Requests />
+          </StatsPage>
+        </div>
+      </MainContainer>
+    );
+  }
   return (
     <MainContainer>
       <div className="gv-plain" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 2px 24px" }}>

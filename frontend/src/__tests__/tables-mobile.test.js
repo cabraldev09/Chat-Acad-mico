@@ -22,7 +22,7 @@ import { BatchPanel, MyBillets } from "../pages/Billets/Qr";
 import CollectWindows from "../pages/Billets/CollectWindows";
 import Onboarding from "../pages/Onboarding";
 import Operacao from "../pages/Retention/Operacao";
-import { ConfigPanel } from "../pages/CommercialCenter";
+import { ConfigPanel } from "../components/analytics/commercial";
 import CourseMaterials from "../pages/CourseMaterials";
 import DataRetention from "../pages/SettingsHub/DataRetention";
 import MetaCosts from "../pages/SettingsHub/MetaCosts";

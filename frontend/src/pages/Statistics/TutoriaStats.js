@@ -4,7 +4,7 @@ import { BarChart3, Clock, AlertTriangle, UserX, CheckCheck } from "lucide-react
 
 import MainContainer from "../../components/MainContainer";
 import StatsHubBar from "../../components/StatsHub";
-import { Tutoring } from "./index";
+import { Tutoring } from "../../components/analytics/tutoring";
 import TutorPanel from "../Tutoria/TutorPanel";
 import { BarsChart } from "../../components/charts";
 import { GlowPanel, GlowStat, RangePicker, rangeDates, useCycle } from "../../components/peak";
@@ -13,6 +13,10 @@ import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isManager } from "../../utils/access";
 import { hubHome } from "../../components/StatsHub";
+import useUiV2 from "../../hooks/useUiV2";
+import { SectionCard, StatsPage } from "../../components/analytics/StatsPage";
+import StatTile from "../../components/ui/StatTile";
+import FilterBar from "../../components/ui/FilterBar";
 
 
 // Estatísticas → Tutoria: the ambientação in numbers (first contact, within the deadline, late, without tutor, finished per week)
@@ -21,6 +25,7 @@ const hoursText = (h) => (h === null || h === undefined ? "—" : h < 1 ? "menos
 
 export default function TutoriaStats() {
   const history = useHistory();
+  const v2 = useUiV2("stats");
   const { user } = useContext(AuthContext);
   const manager = isManager(user);
   // the same five periods of the other statistics; the server gets the two dates
@@ -44,6 +49,35 @@ export default function TutoriaStats() {
     ...(manager ? [["noTutor", UserX, noTutor, "Alunos sem tutor", noTutor ? "Distribua para um tutor" : "Todos com tutor", noTutor ? "warn" : "good"]] : []),
   ] : [];
   if (!allowed) return <Redirect to={hubHome(user)} />;
+  if (v2) {
+    const weeks = stats ? stats.weeks.map((w) => ({ ...w, short: w.weekStart.split("-").reverse().slice(0, 2).join("/") })) : [];
+    return (
+      <MainContainer>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+          <StatsPage title={manager ? "Desempenho da tutoria" : "Meus números da tutoria"}
+            description={manager ? "A ambientação dos alunos matriculados e o trabalho de cada tutor." : "Só os seus alunos: quantos chegaram, quantos você ambientou e quanto tempo levou o primeiro contato."}
+            actions={<button type="button" className="ui-btn" onClick={() => history.push("/meus-alunos")}>Abrir os alunos</button>}
+            filter={<FilterBar period={period} onPeriod={setPeriod} cycle={cycle} />}
+            tiles={stats === false ? null : stats === null ? [0, 1, 2, 3].map((i) => <StatTile key={i} label="Carregando" loading />)
+              : kpis.map(([id, , value, label, hint]) => <StatTile key={id} id={id} label={label} value={value} hint={hint} />)}
+            chart={stats === false ? <SectionCard title="Ambientação" error="Não foi possível carregar os números da tutoria." onRetry={() => setAgain((x) => x + 1)} /> : (
+              <SectionCard title="Alunos ambientados por semana" description="Concluídos nas últimas 8 semanas." loading={stats === null}
+                empty={!!stats && !weeks.some((w) => w.done)} emptyTitle="Nenhuma ambientação concluída nessas semanas.">
+                <div role="img" aria-label={`Ambientações concluídas por semana: ${weeks.map((w) => w.done).join(", ")}`}>
+                  <BarsChart data={weeks} xKey="short" keys={[["done", "Concluídos", "won"]]} height={200} />
+                </div>
+              </SectionCard>
+            )}
+          >
+            <SectionCard title="O que pede cuidado" description="Alunos sem contato, risco de evasão, rematrículas e onde a ambientação para.">
+              <Tutoring params={tutoringParams} />
+            </SectionCard>
+            {manager && <SectionCard title="Tutores" description="O trabalho de cada tutor no período."><TutorPanel /></SectionCard>}
+          </StatsPage>
+        </div>
+      </MainContainer>
+    );
+  }
   return (
     <MainContainer>
       <div className="gv-plain" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "4px 2px 24px" }}>

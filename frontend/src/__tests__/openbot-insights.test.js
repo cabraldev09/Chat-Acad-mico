@@ -7,7 +7,7 @@ vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
 vi.mock("react-toastify", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 vi.mock("react-router-dom", () => ({ useHistory: () => ({ push: vi.fn() }), Link: ({ children }) => children }));
 
-import { OpenbotInsights } from "../pages/CommercialCenter";
+import { OpenbotInsights } from "../components/analytics/commercial";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 

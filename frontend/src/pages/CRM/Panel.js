@@ -17,7 +17,10 @@ import NotALead from "./NotALead";
 import LinkLead from "./LinkLead";
 import CostPerEnrollment from "./CostPerEnrollment";
 import "../../styles/dash.css";
-import StatsHubBar from "../../components/StatsHub";
+import StatsHubBar, { StatsNav } from "../../components/StatsHub";
+import useUiV2 from "../../hooks/useUiV2";
+import { PageHeader, SectionCard } from "../../components/ui";
+import StatTile, { deltaOf } from "../../components/ui/StatTile";
 import { InsightsCard, TeamOnline } from "../../components/Insights";
 import { Badge, CountStat, GlowPanel, GlowRank, GlowStat, SectionTitle, CompareStat, ShareStats, BarsChart, BoardHead, Switch, Funnel, ShareList, EmptyNote, Person, RangePicker, rangeDates, rangeText, useCycle } from "../../components/peak";
 import CourseSelect from "../../components/CourseSelect";
@@ -84,6 +87,8 @@ const PANEL_BLOCKS = [
 // mode "now": the Painel do CRM, what to do today (no period). mode "results": Estatísticas → Captação, the period with its charts.
 const Panel = ({ mode = "now" }) => {
   const results = mode === "results";
+  // ui_v2_stats (on by default): the header, the filters and, in Captação, the numbers with the kit of the statistics (T06)
+  const v2 = useUiV2("stats");
   const { user: me } = useContext(AuthContext);
   const canExport = !!me && me.role !== "tutor";
   const classes = useStyles();
@@ -234,30 +239,8 @@ const Panel = ({ mode = "now" }) => {
     return { key: f.id ?? f.name, name: f.name, value: results ? beyond : f.total, reach: f.type === "won" && !results ? 0 : beyond };
   });
 
-  return (
-    <MainContainer>
-      <BoardHead title={results ? "Captação e resultados" : "Painel do CRM"}
-        sub={results ? "Leads e matrículas do período escolhido, ao lado do período anterior." : "O período escolhido, o funil de agora e o que pede ação."}>
-        <RangePicker value={period} onChange={setPeriod} cycle={cycle} />
-        {!results && <Button variant="contained" disableElevation startIcon={<SlidersHorizontal size={16} />} onClick={() => setBlocksOpen(true)} style={{ background: "#fff", color: "#0b4279" }}>Blocos</Button>}
-        {canExport && results && <Button variant="contained" disableElevation startIcon={<Download size={16} />} onClick={(e) => setExportEl(e.currentTarget)} style={{ background: "#fff", color: "#0b4279" }}>Exportar</Button>}
-        <Menu anchorEl={exportEl} open={Boolean(exportEl)} onClose={() => setExportEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
-          <MenuItem onClick={() => exportReport("owner")}>Por consultor (planilha)</MenuItem>
-          <MenuItem onClick={() => exportReport("polo")}>Por polo (planilha)</MenuItem>
-        </Menu>
-      </BoardHead>
-      {results && <StatsHubBar />}
-      <Dialog open={blocksOpen} onClose={() => setBlocksOpen(false)} fullWidth maxWidth="xs" aria-labelledby="blocks-title">
-        <DialogTitle id="blocks-title">Blocos do painel</DialogTitle>
-        <DialogContent dividers style={{ display: "grid", gap: 2 }}>
-          {PANEL_BLOCKS.filter((b) => !b.manager || isManager).map((b) => (
-            <FormControlLabel key={b.key} control={<Checkbox color="primary" checked={show(b.key)} onChange={() => toggleBlock(b.key)} />} label={b.label} />
-          ))}
-          <small style={{ color: "var(--text-2, #64748b)", marginTop: 6 }}>A escolha fica salva para você, em qualquer computador.</small>
-        </DialogContent>
-        <DialogActions><Button onClick={() => setBlocksOpen(false)}>Fechar</Button></DialogActions>
-      </Dialog>
-      <div className={classes.filters}>
+  const filterFields = (
+    <>
         {/* only the management narrows the panel to one consultant: everybody else already sees what is theirs */}
         {isManager && (
           <TextField select size="small" label="Consultor" variant="outlined" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} style={{ minWidth: 150 }}>
@@ -270,8 +253,58 @@ const Panel = ({ mode = "now" }) => {
             {funnels.map((p) => (<MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>))}
           </TextField>
         )}
+    </>
+  );
+  const title = results ? "Captação e resultados" : "Painel do CRM";
+  const sub = results ? "Leads e matrículas do período escolhido, ao lado do período anterior." : "O período escolhido, o funil de agora e o que pede ação.";
+  return (
+    <MainContainer>
+      {v2 ? (
+        <div className="ui-stats ui-stats--head">
+          {results && <StatsNav />}
+          <PageHeader title={title} description={sub} spacing={0} actions={(
+            <>
+              {!results && <button type="button" className="ui-btn" onClick={() => setBlocksOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" />Blocos</button>}
+              {canExport && results && <button type="button" className="ui-btn" aria-haspopup="menu" onClick={(e) => setExportEl(e.currentTarget)}><Download size={16} aria-hidden="true" />Exportar</button>}
+            </>
+          )} />
+          <div className="ui-filterbar" role="group" aria-label="Filtros">
+            <RangePicker value={period} onChange={setPeriod} cycle={cycle} />
+            {filterFields}
+          </div>
+          <Menu anchorEl={exportEl} open={Boolean(exportEl)} onClose={() => setExportEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
+              <MenuItem onClick={() => exportReport("owner")}>Por consultor (planilha)</MenuItem>
+              <MenuItem onClick={() => exportReport("polo")}>Por polo (planilha)</MenuItem>
+          </Menu>
+        </div>
+      ) : (
+      <>
+      <BoardHead title={results ? "Captação e resultados" : "Painel do CRM"}
+        sub={results ? "Leads e matrículas do período escolhido, ao lado do período anterior." : "O período escolhido, o funil de agora e o que pede ação."}>
+        <RangePicker value={period} onChange={setPeriod} cycle={cycle} />
+        {!results && <Button variant="contained" disableElevation startIcon={<SlidersHorizontal size={16} />} onClick={() => setBlocksOpen(true)} style={{ background: "#fff", color: "#0b4279" }}>Blocos</Button>}
+        {canExport && results && <Button variant="contained" disableElevation startIcon={<Download size={16} />} onClick={(e) => setExportEl(e.currentTarget)} style={{ background: "#fff", color: "#0b4279" }}>Exportar</Button>}
+        <Menu anchorEl={exportEl} open={Boolean(exportEl)} onClose={() => setExportEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
+          <MenuItem onClick={() => exportReport("owner")}>Por consultor (planilha)</MenuItem>
+          <MenuItem onClick={() => exportReport("polo")}>Por polo (planilha)</MenuItem>
+        </Menu>
+      </BoardHead>
+      {results && <StatsHubBar />}
+      <div className={classes.filters}>
+        {filterFields}
       </div>
-
+      </>
+      )}
+      <Dialog open={blocksOpen} onClose={() => setBlocksOpen(false)} fullWidth maxWidth="xs" aria-labelledby="blocks-title">
+        <DialogTitle id="blocks-title">Blocos do painel</DialogTitle>
+        <DialogContent dividers style={{ display: "grid", gap: 2 }}>
+          {PANEL_BLOCKS.filter((b) => !b.manager || isManager).map((b) => (
+            <FormControlLabel key={b.key} control={<Checkbox color="primary" checked={show(b.key)} onChange={() => toggleBlock(b.key)} />} label={b.label} />
+          ))}
+          <small style={{ color: "var(--text-2)", marginTop: 6 }}>A escolha fica salva para você, em qualquer computador.</small>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setBlocksOpen(false)}>Fechar</Button></DialogActions>
+      </Dialog>
       <TopLoader active={loading} />
       {failed && !d && (
         <GlowCard className={classes.error} role="alert">
@@ -286,7 +319,7 @@ const Panel = ({ mode = "now" }) => {
       )}
       {d && (
         <div className={`${classes.scroll} dash-scope gv-plain`}>
-         <div className={`${classes.content} ${loading ? classes.contentBusy : ""}`} aria-busy={loading}>
+         <div className={`${classes.content} ${loading ? classes.contentBusy : ""}${v2 ? " ui-stats ui-stats--body" : ""}`} aria-busy={loading}>
 
           {/* ---- Painel do CRM: what asks for action now, the priorities and the new leads, the funnel and the people ---- */}
           {!results && (
@@ -437,8 +470,37 @@ const Panel = ({ mode = "now" }) => {
             </>
           )}
 
-          {/* ---- Captação: the period with its lines ---- */}
-          {results && (
+          {/* ---- Captação with the kit of the statistics (ui_v2_stats): the key numbers, one main chart, then the sections ---- */}
+          {results && v2 && (
+            <>
+              <div className="ui-stat-grid">
+                <StatTile id="leads" label="Leads captados" value={nf(kpi.leads)} delta={prev ? deltaOf(kpi.leads, prev.leads) : null} previousLabel={`em relação aos ${beforeLabel}`} />
+                <StatTile id="enrollments" label="Matrículas" value={nf(wonInPeriod)} delta={prev && prev.enrollments !== undefined ? deltaOf(wonInPeriod, prev.enrollments) : null} previousLabel={`em relação aos ${beforeLabel}`} />
+                <StatTile id="conversion" label="Conversão" value={pctText(kpi.conversion)} deltaSuffix=" p.p." previousLabel={`em relação aos ${beforeLabel}`}
+                  delta={prev && prev.conversion !== null && prev.conversion !== undefined ? Math.round((Number(kpi.conversion || 0) - Number(prev.conversion)) * 10) / 10 : null} />
+                <StatTile id="days" label="Tempo até a matrícula" value={kpi.avgDaysToEnroll === null || kpi.avgDaysToEnroll === undefined ? "—" : `${Number(kpi.avgDaysToEnroll).toFixed(1).replace(".", ",")} dias`} hint="Média, da entrada do lead à matrícula" />
+                <StatTile id="open" label="Em andamento" value={nf(kpi.open)} hint="Leads do período ainda no funil" />
+                <StatTile id="lost" label="Perdidos" value={nf(kpi.lost)} hint={`${pct(Number(kpi.lost), Number(kpi.leads))} dos leads do período`} />
+                {isManager && <StatTile id="unassigned" label="Sem responsável" value={nf(kpi.unassigned)} hint="Leads do período sem consultor" />}
+              </div>
+              <SectionCard id="bars" title={barsOf === "leads" ? "Leads captados por dia" : "Matrículas por dia"} description="O período escolhido, dia a dia."
+                action={<Switch label="O que mostrar" value={barsOf} onChange={setBarsOf} options={[["matriculas", "Matrículas"], ["leads", "Leads"]]} />}>
+                <BarsChart days={series.map((r) => ({ day: r.key, value: r[barsOf] || 0 }))} unit={barsOf === "leads" ? "leads" : "matrículas"} goal={barsOf === "matriculas" && unfiltered && isManager ? goal : null}
+                  emptyText={barsOf === "leads" ? "Nenhum lead no período." : "Nenhuma matrícula no período."} />
+              </SectionCard>
+              <div className="ui-stats-two">
+                <SectionCard id="funnel" title="Funil do período" description="Quem chegou a cada etapa ou passou dela.">
+                  {reached.some((f) => f.reached > 0)
+                    ? <Funnel steps={funnelSteps} valueHint="Leads que chegaram a esta etapa ou passaram dela" footer={<>Chegaram à matrícula: <b>{pct(Number(kpi.won), Number(kpi.leads))}</b> dos leads do período</>} />
+                    : <EmptyNote>Nenhum lead no período.</EmptyNote>}
+                </SectionCard>
+                <SectionCard id="modality" title="Matrículas por tipo de curso">
+                  <ShareStats items={modalityParts(d)} emptyText="Nenhuma matrícula no período." />
+                </SectionCard>
+              </div>
+            </>
+          )}
+          {results && !v2 && (
             <>
               <div className="gv-board" style={{ marginTop: 6 }}>
                 <CompareStat id="leads" title="Leads captados" beforeLabel={beforeLabel} now={kpi.leads} before={prev ? prev.leads : null} />
@@ -472,6 +534,10 @@ const Panel = ({ mode = "now" }) => {
                 {isManager && <GlowStat id="unassigned" label="Sem responsável" tone={Number(kpi.unassigned) ? "warn" : "good"} value={nf(kpi.unassigned)} hint="Leads do período sem consultor" />}
               </div>
 
+            </>
+          )}
+          {results && (
+            <>
               <SectionTitle title="De onde vêm e por que se perdem" hint="A proporção de cada canal, de cada motivo e de cada curso." style={{ marginTop: 26 }} />
 
               <div className="pk-grid-wide">

@@ -24,12 +24,13 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_automacoes` | automações: lista por grupo, resultados por bloco, gatilhos, condições e ações novas | T05 |
 | `ui_v2_agentes` | agentes de IA: duplicar e aviso ao ligar em todos os números. **Ligada por padrão**: sem linha gravada vale ligada; só `"false"` desliga. A seção Análises do editor aparece sempre | G1 a G3 |
 | `ui_v2_revenda` | área própria do dono da revenda | T16 |
+| `ui_v2_stats` | Estatísticas num lugar só (Visão geral, Comercial, Atendimento, Captação, Tutoria, Site), Painel do CRM e Meu desempenho com o mesmo esqueleto. **Ligada por padrão**: sem linha gravada vale ligada; só `"false"` desliga | T06 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**,
-menos `ui_v2_automacoes`, `ui_v2_agentes` e `ui_v2_config`, que ficam **ligadas** sem linha e só desligam com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
+menos `ui_v2_automacoes`, `ui_v2_agentes`, `ui_v2_config` e `ui_v2_stats`, que ficam **ligadas** sem linha e só desligam com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
 e `ON_BY_DEFAULT` em `useUiV2.js`).
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
-- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard, agentes, revenda }` em booleanos (nenhum outro dado de configuração).
+- **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard, agentes, revenda, stats }` em booleanos (nenhum outro dado de configuração).
   Essa resposta pode ficar até 1 minuto em cache e a empresa fica guardada no navegador: depois de ligar ou desligar, a mudança chega ao recarregar a página e em até cerca de 1 minuto.
 - **No navegador:** `company.uiV2` e `useUiV2("caixa")` (`frontend/src/hooks/useUiV2.js`) devolvem `true` ou `false`. Sem o campo (servidor antigo ou erro de rede) tudo fica desligado, menos as automações.
 - **Código:** `backend/src/helpers/UiFlags.ts` (as chaves, a validação e a leitura), `SettingController.ts` (só administrador) e `UpdateSettingService.ts` (valor).
@@ -130,6 +131,31 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - **Kit comum** (`frontend/src/components/ui`): `PageHeader` (título, uma linha, ações), `SectionCard` (cartão com borda fina e os três estados), `StatTile` (número grande em algarismos tabulares, variação contra o período anterior com tom de boa ou má notícia, linha opcional dos últimos dias), `SubNav` (abas de uma tela; no celular rola só a própria barra) e `FilterBar` (período e, com mais de um polo, o polo). `StatTile` e `FilterBar` são importados do próprio arquivo, para o gráfico não pesar no menu. `useChartTheme` (`components/charts`) lê as cores dos tokens.
 - **Cores:** as paletas dos gráficos (`COLORS`, `ACCENT`, `SHARE_PALETTE`, `BRAND`, `KPI_COLOR`) agora são tokens de `styles/ui.css` (`--brand`, `--brand-soft`, `--share-1` a `--share-7`, `--viz-*`, `--chart-cursor`), com valores próprios no tema escuro; o destaque vem da cor da empresa (`--company-brand`).
 - Testes: `frontend/src/__tests__/settings-home.test.js`, `ui-kit.test.js`, `settings-v2.test.js`, `settings-submenu.test.js` (moldura de sempre, com a chave desligada) e `tables-mobile.test.js`.
+
+## Estatísticas num lugar só (T06, chave `ui_v2_stats`, ligada por padrão)
+- **Um lugar:** `/estatisticas` com uma barra de até 6 itens no alto (`SubNav`, `StatsNav` em `components/StatsHub`): **Visão geral**, **Comercial**,
+  **Atendimento** (`/reports`), **Captação** (`/estatisticas/captacao`), **Tutoria** e **Site**. Cada item aparece só para quem já o via: a gestão
+  (administração e coordenação) vê os cinco primeiros; **Site**, só a administração; tutor e acadêmico só têm a Tutoria (um item: a barra some);
+  o consultor vai para **Meu desempenho**. As 7 abas internas e as 11 entradas da barra antiga cabem nesses itens.
+- **Endereços antigos:** `?aba=geral` e `?aba=mais` abrem a Visão geral (`mais` abre a primeira seção de "Mais relatórios");
+  `?aba=consultores|funil|polos|treinamento|disparos` abrem o Comercial com aquela seção aberta; `/reports`, `/estatisticas/captacao`,
+  `/estatisticas/tutoria` e `/estatisticas/site` continuam e marcam o item certo.
+- **Esqueleto comum** (`components/analytics/StatsPage.js`): `StatsPage` (barra, `PageHeader`, `FilterBar`, os `StatTile` com variação, um gráfico
+  principal e depois os `SectionCard`), `FoldCard` (seção que abre e fecha; fechada, não pede nada ao servidor) e `StatTable` (tabela que vira
+  cartão no celular, `pk-stack`).
+- **Visão geral:** filtro de período, polo e universidade; 6 números com variação (conversão em pontos percentuais; 1ª resposta, menor é melhor);
+  matrículas e taxa paga por semana; ranking de consultores (a linha abre o consultor) e de polos (a linha filtra o polo); "Mais relatórios" em
+  seções que abrem e fecham.
+- **Comercial:** 6 números de `/analytics/team` com `compare=1`, matrículas e conversas por dia, e as seções Onde os leads param, Consultores,
+  Funil, Polos e metas, Treinamento e Disparos. **Atendimento:** período, 4 números, atendimentos por dia, leads e fila, mensagens por hora, Equipe e
+  Canais. **Tutoria** e **Site:** o mesmo esqueleto. **Captação** e **Painel do CRM:** cabeçalho, filtros e (na Captação) números, gráfico e funil
+  com o kit; o painel continua escondendo blocos (Blocos). **Meu desempenho:** sem a barra da gestão; meta do mês no alto, o funil dele, dia a dia,
+  "O que treinar", o que fazer agora; carregando e erro tratados.
+- **Os números não mudam:** as mesmas rotas e serviços (`/analytics/team`, `/analytics/me/overview`, `/stats/overview`, `/dashboard/management`,
+  `/onboarding/stats`, `/site/stats`...). Os blocos que uma tela pegava da outra foram para `components/analytics` (`commercial.js`, `process.js`,
+  `Management.js`, `attendanceShared.js`, `tutoring.js`).
+- **Desligada** (`ui_v2_stats` = `"false"`): as telas de sempre, sem mudança.
+- Testes: `frontend/src/__tests__/stats-v2.test.js` (itens por perfil, endereços antigos, estados, tabelas, sem cor solta, chave desligada).
 
 ## Boletos limpos (T17, chave `ui_v2_boletos`, PRs 1 a 4)
 Roteiro: `Shared/analise/especificacoes/telas/T17-boletos-clean.md`. Só tela; o servidor continua decidindo o que cada pessoa vê.

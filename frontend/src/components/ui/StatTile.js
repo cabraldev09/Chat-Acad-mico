@@ -3,7 +3,7 @@ import { Line, LineChart, YAxis } from "recharts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 
 // ---- StatTile: one key number. The label, the value in big tabular numerals, the change against the previous period (green when the
-// change is good news, red when it is bad; `upIsGood={false}` for waiting time, overdue tasks or losses) and, optionally, a tiny line of
+// change is good news (`deltaSuffix` " p.p." for a rate), red when it is bad; `upIsGood={false}` for waiting time, overdue tasks or losses) and, optionally, a tiny line of
 // the last days. Colours only from the tokens of styles/ui.css (the line takes the colour of the company).
 
 // the change against the period before, in percent: null when there is nothing to compare with
@@ -15,14 +15,14 @@ export const deltaOf = (now, before) => {
   return Math.round(((a - b) / Math.abs(b)) * 100);
 };
 
-const Delta = ({ value, upIsGood, previousLabel }) => {
+const Delta = ({ value, upIsGood, previousLabel, suffix = "%" }) => {
   const v = Number(value);
   const tone = v === 0 ? "neutral" : (v > 0) === upIsGood ? "good" : "bad";
   const Icon = v > 0 ? ArrowUpRight : v < 0 ? ArrowDownRight : null;
   return (
     <span className="ui-delta" data-tone={tone} title={previousLabel}>
       {Icon ? <Icon size={12} aria-hidden="true" /> : null}
-      {v > 0 ? "+" : ""}{String(v).replace(".", ",")}%
+      {v > 0 ? "+" : ""}{String(v).replace(".", ",")}{suffix}
       <span className="sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}> {previousLabel}</span>
     </span>
   );
@@ -41,7 +41,7 @@ const Spark = ({ data }) => {
   );
 };
 
-const StatTile = ({ label, value, unit, delta, upIsGood = true, previousLabel = "em relação ao período anterior", spark, hint, loading, onClick, format, id }) => {
+const StatTile = ({ label, value, unit, delta, deltaSuffix = "%", upIsGood = true, previousLabel = "em relação ao período anterior", spark, hint, loading, onClick, format, id }) => {
   const Tag = onClick ? "button" : "div";
   const shown = format ? format(value) : typeof value === "number" ? value.toLocaleString("pt-BR") : value;
   const hasDelta = delta !== null && delta !== undefined && Number.isFinite(Number(delta));
@@ -56,7 +56,7 @@ const StatTile = ({ label, value, unit, delta, upIsGood = true, previousLabel = 
       )}
       {!loading && (hasDelta || hint) ? (
         <span className="ui-stat-tile__foot">
-          {hasDelta ? <Delta value={delta} upIsGood={upIsGood} previousLabel={previousLabel} /> : null}
+          {hasDelta ? <Delta value={delta} upIsGood={upIsGood} previousLabel={previousLabel} suffix={deltaSuffix} /> : null}
           {hint ? <span>{hint}</span> : null}
         </span>
       ) : null}
