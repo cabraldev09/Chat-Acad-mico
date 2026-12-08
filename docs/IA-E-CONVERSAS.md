@@ -11,7 +11,7 @@ no alto) leva às seções, e cada opção aparece num cartão com a explicaçã
 | Configurações | fila e conexões, espera antes de responder, mensagens consideradas, **limite de respostas** e **o que fazer ao atingir** (passar para a equipe ou encerrar), limite de tokens, **apenas atendimento atual**, **saudação automática**, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos e, no bloco **Modelo**, provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios** e chave própria | `persona.turnLimitAction`, `persona.currentOnly`, `persona.greeting`, `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics`, `persona.temperature`, `persona.understandAudio` |
 | Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, **transferir para humano** (quem assume e a mensagem), dividir mensagens, assinar, FAQ sem IA, a **cadência de retomadas** e **o que descobrir** (os campos que qualificam o lead) | `persona.register`, `persona.handoffTarget`, `persona.followUp`, `slots` |
 | Ferramentas internas | cada ação com a sua chave, em três grupos: consultar (buscar cursos, listar polos, estimar bolsa), agir no CRM (salvar os dados, **colocar** e **tirar etiqueta** só nas etiquetas escolhidas, **criar lead**, **corrigir dados do lead** só nos campos escolhidos, **mover de etapa** só para as etapas escolhidas, **criar tarefa**, **adicionar nota**) e conversa (passar para a equipe, **encerrar o atendimento sozinho**, fluxos que pode iniciar). No alto, a lista do que o agente pode fazer | `persona.tools`, `persona.toolTags`, `persona.leadFields`, `persona.toolStages`, `functions` |
-| Interações | **marcar ligação ou visita**, com o horário de atendimento que vale e quem recebe a tarefa | `persona.tools.agendar_horario` |
+| Interações | **marcar ligação, visita ou demonstração**, com o horário de atendimento que vale e quem recebe a tarefa | `persona.tools.agendar_horario` |
 | Base de conhecimento | textos, PDFs e perguntas frequentes do agente salvo | — |
 | Instruções | o texto do agente (até **15.000 caracteres**, `ERR_AI_INSTRUCTIONS_TOO_LONG`) com atalhos Persona, Objetivo, Tom, Restrições e Exemplos, e as regras e proibições | `systemPrompt`, `persona.rules`, `persona.forbidden` |
 | Análises | por período (7 ou 30 dias): conversas, mensagens enviadas, ferramentas usadas (por ferramenta), atividades no CRM, passagens à equipe, consumo (tokens e US$) e, em **Consumo e limite**, o gráfico por dia e o preço do modelo | — |
@@ -68,10 +68,10 @@ grava esses eventos; as mensagens dos roteiros comerciais e dos fluxos não entr
   (`AiServices/Observe.ts`). Uma nota por mensagem nova; nenhuma quando outro agente já responde a conversa. A leitura roda como teste
   (nenhuma ferramenta grava, nenhum fluxo começa) e conta como sugestão do copiloto, dentro do limite diário do agente.
   Nesse modo o agente fica fora de toda escolha de quem responde: conexão, fila, roteiro em blocos, campanha (`ERR_CAMPAIGN_AI_AGENT`) e retomadas.
-* **Marcar ligação ou visita** (`agendar_horario`, em Interações, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
+* **Marcar ligação, visita ou demonstração** (`agendar_horario`, em Interações, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
   O servidor lê a hora no fuso da empresa, aceita só horários dentro do horário de atendimento (Configurações → Horário e atendimento;
   sem ele ligado, vale a semana padrão: segunda a quinta das 8 h às 18 h, sexta até 17 h), de 30 minutos a 30 dias à frente
-  (`AiServices/Booking.ts`). Cria a tarefa "Ligação (ou Visita ao polo) marcada pelo agente de IA" com data, para o consultor dono
+  (`AiServices/Booking.ts`). Cria a tarefa "Ligação (ou Visita ao polo, ou Demonstração) marcada pelo agente de IA" com data (a demonstração, do agente de prospecção B2B, é uma tarefa do tipo "outro"), para o consultor dono
   do lead (`LeadTasks.kind = callback`), e só então devolve `agendado=true`: o agente só confirma o que ficou gravado. Um novo horário
   substitui o anterior marcado pelo agente (a tarefa antiga fecha como `remarcado`); sem lead no CRM, nada é marcado nem confirmado.
 * **Encerrar o atendimento sozinho** (`encerrar_atendimento`, desligada por padrão): antes, o agente só passava para a equipe quando a pessoa
@@ -249,6 +249,9 @@ Referências: [instruções e contexto na OpenAI](https://developers.openai.com/
 - **Modo simples sem curso:** as regras fixas de curso, polo e bolsa só entram no prompt quando "Buscar curso" ou "Listar polos" está
   ligada no agente. Sem texto próprio, o agente se apresenta como assistente virtual de atendimento da empresa configurada
   (`institutionName()`).
+- **Prospecção B2B** (`prospeccao_b2b`): modelo genérico para vender a empresas, só na galeria de modelos (não entra no pacote). Confere se
+  fala com quem decide, entende o cenário, apresenta pela base de conhecimento e marca uma demonstração. Sem ferramentas de curso e sem
+  a lista de cursos (`persona.catalog = false`). O uso da Ingressa para vender o sistema está em `docs/INGRESSA-VENDAS.md`.
 - Fora do pacote: boleto a vencer (não há evento de boleto nos gatilhos; o envio de boletos tem a área própria), pesquisa de satisfação
   ao finalizar (já existe a pesquisa ao finalizar por número, K10) e aniversário (o lead não tem data de nascimento).
 - Testes: `backend/tests/channels/starter-pack.test.ts`, `starter-activate.test.ts`, `starter-templates.test.ts`,
