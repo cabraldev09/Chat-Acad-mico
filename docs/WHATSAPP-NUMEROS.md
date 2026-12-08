@@ -387,6 +387,45 @@ Com a fila **ligada**:
    - **Token expirado ou permissão removida:** a conexão aparece como desconectada, com o motivo.
    - **Qualidade amarela ou vermelha:** aparece um aviso abaixo do status, em Conexões.
 
+## WhatsApp oficial em um clique (Cadastro Incorporado da Meta)
+Em vez de colar o ID do número e o token, a gestão clica em **Entrar com o Facebook** no formulário do WhatsApp oficial (tela nova e antiga de
+Conexões). O formulário manual continua em "Opções avançadas".
+
+**Como funciona**
+1. O navegador carrega o SDK do Facebook (`connect.facebook.net/pt_BR/sdk.js`) e abre o login da Meta com o `config_id` do Cadastro Incorporado.
+2. Na janela da Meta, a pessoa escolhe a empresa, a conta do WhatsApp Business (WABA) e o número (ou cadastra um novo). A janela avisa a tela
+   (mensagem `WA_EMBEDDED_SIGNUP`, evento `FINISH`) com o ID do número e da conta; o login devolve um código de uso único.
+3. A tela manda o código, os dois IDs, o nome da conexão e o PIN opcional para `POST /channels/meta/embedded-signup`. O servidor:
+   troca o código pelo token da empresa (`GET /oauth/access_token`, sem endereço de retorno), lê o número com esse token, assina a WABA no
+   webhook do app (`POST /{waba_id}/subscribed_apps`), registra o número com o PIN (`POST /{phone_number_id}/register`; número já registrado
+   segue) e cria a conexão "API Oficial" como no formulário manual, com o token lacrado e o App ID e App Secret do app do Facebook.
+4. O mesmo número conectado de novo **atualiza** a conexão (token novo), sem duplicar.
+
+**Regras:** só a gestão (`isManager`), com o mesmo teto de "Verificar" (20 por minuto e 200 por dia por pessoa). A coordenação conecta só para si
+ou para alguém dos seus polos, e não toca um número que já está em outro polo ou é da instituição (403 antes de falar com a Meta). O token e o
+código nunca voltam na resposta nem vão para o log. Os erros da Meta viram textos em português (`ERR_EMBEDDED_SIGNUP_*`).
+
+**Webhook:** o número conectado assim recebe as mensagens pelo **webhook do app** (`/webhooks/meta`, o mesmo do Instagram e das Páginas,
+com o Token de verificação do app). O sistema acha a conexão pelo ID da conta (WABA) de cada aviso.
+
+**O que o dono faz no painel da Meta (developers.facebook.com), uma vez:**
+1. No app do Facebook do sistema (o mesmo de "Entrar com o Facebook" das Páginas), adicione os produtos **WhatsApp** e **Login do Facebook para
+   Empresas** (Facebook Login for Business).
+2. Em **Login do Facebook para Empresas → Configurações**, crie uma **configuração** do tipo **WhatsApp Embedded Signup** (Cadastro Incorporado
+   do WhatsApp), com as permissões `whatsapp_business_management` e `whatsapp_business_messaging`, e copie o **ID da configuração**.
+3. Ainda em **Login do Facebook para Empresas → Configurações**: ligue **Login com o SDK do JavaScript** e adicione `app.ingressa.site` aos
+   **domínios permitidos** (e às URLs de redirecionamento OAuth válidas).
+4. Em **WhatsApp → Configuração → Webhook**, cole a **URL de callback** e o **Token de verificação** do app (mostrados em Conexões → Configurar
+   o login com o Facebook) e assine o campo `messages`.
+5. No sistema, como administrador: Conexões → WhatsApp oficial → **Configurar o login com o Facebook** (ou Conectar Página do Facebook, na tela
+   antiga): o ID e a chave secreta do app do Facebook e o **ID da configuração do Cadastro Incorporado**. Sem os três, o botão não aparece.
+6. Em **Revisão do app**, peça o **acesso avançado** a `whatsapp_business_management` e `whatsapp_business_messaging`. Até a aprovação, só
+   quem tem função no app consegue concluir o login.
+7. Para conectar números de **outras empresas** (contas do WhatsApp Business que não são da empresa dona do app), o app precisa ser um
+   **Provedor de Tecnologia** (Tech Provider) aprovado pela Meta, com a empresa verificada.
+
+Testes: `backend/tests/channels/whatsapp-embedded-signup.test.ts` e `frontend/src/__tests__/embedded-signup.test.js` (Meta simulada).
+
 ## Janela de 24h e modelos
 - Dentro de 24h desde a última mensagem do cliente, o consultor escreve livremente.
 - Fora dela, só com **modelo aprovado** pela Meta. Exemplo: "Olá {{1}}, aqui é {{2}} da Cruzeiro do Sul Virtual. Podemos continuar sua matrícula?"
