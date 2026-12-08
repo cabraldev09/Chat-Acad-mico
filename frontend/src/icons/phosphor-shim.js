@@ -207,6 +207,14 @@ import {
   X as PhX,
   XCircle as PhXCircle,
   MagnifyingGlassPlus as PhMagnifyingGlassPlus,
+  Magnet as PhMagnet,
+  Receipt as PhReceipt,
+  Bank as PhBank,
+  Coins as PhCoins,
+  Network as PhNetwork,
+  ShieldWarning as PhShieldWarning,
+  TrendDown as PhTrendDown,
+  HandHeart as PhHandHeart,
   MagnifyingGlassMinus as PhMagnifyingGlassMinus,
 } from "@phosphor-icons/react";
 
@@ -451,3 +459,12 @@ export const XOctagon = /*#__PURE__*/ make(PhXCircle, "XOctagon", "duotone");
 export const Zap = /*#__PURE__*/ make(PhLightning, "Zap", "duotone");
 
 export const Sparkles = /*#__PURE__*/ make(PhSparkle, "Sparkles", "duotone");
+// the public site (pages/Site): captação, cobrança, universidade, custo, rede de polos, número bloqueado, queda e retenção
+export const Magnet = /*#__PURE__*/ make(PhMagnet, "Magnet", "duotone");
+export const Receipt = /*#__PURE__*/ make(PhReceipt, "Receipt", "duotone");
+export const Landmark = /*#__PURE__*/ make(PhBank, "Landmark", "duotone");
+export const Coins = /*#__PURE__*/ make(PhCoins, "Coins", "duotone");
+export const Network = /*#__PURE__*/ make(PhNetwork, "Network", "duotone");
+export const ShieldAlert = /*#__PURE__*/ make(PhShieldWarning, "ShieldAlert", "duotone");
+export const TrendingDown = /*#__PURE__*/ make(PhTrendDown, "TrendingDown", "duotone");
+export const HeartHandshake = /*#__PURE__*/ make(PhHandHeart, "HeartHandshake", "duotone");

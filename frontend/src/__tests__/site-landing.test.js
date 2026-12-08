@@ -36,7 +36,7 @@ describe("página pública de vendas (/site)", () => {
   it("tem as seções na ordem da página nova, curta, e um título principal só", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "desafios", "como-funciona", "recursos", "planos", "seguranca", "perguntas", "demonstracao"]);
+    expect(ids).toEqual(["inicio", "integracoes", "desafios", "como-funciona", "recursos", "faturamento", "simulador", "para-quem", "postagens", "comparar", "assistente-ia", "planos", "seguranca", "perguntas", "demonstracao"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
@@ -124,6 +124,9 @@ describe("página pública de vendas (/site)", () => {
     fireEvent.change(field("name"), { target: { value: "Ana Souza" } });
     fireEvent.change(field("institution"), { target: { value: "Faculdade Exemplo" } });
     fireEvent.change(field("phone"), { target: { value: "69 99999-0000" } });
+    fireEvent.change(field("polos"), { target: { value: "2 a 5 polos" } });
+    // the short form: no e-mail nor long message
+    expect(field("email")).toBeNull();
     fireEvent.submit(form);
     expect(track.sendDemo).not.toHaveBeenCalled();
     expect(form.textContent).toMatch(/aceite a Política de Privacidade/);
@@ -131,7 +134,7 @@ describe("página pública de vendas (/site)", () => {
     fireEvent.click(field("consent"));
     fireEvent.submit(form);
     await waitFor(() => expect(container.querySelector("#demonstracao").textContent).toMatch(/Recebemos o seu pedido/));
-    expect(track.sendDemo).toHaveBeenCalledWith({ name: "Ana Souza", institution: "Faculdade Exemplo", phone: "69 99999-0000", email: "", message: "", consent: true, website: "" });
+    expect(track.sendDemo).toHaveBeenCalledWith({ name: "Ana Souza", institution: "Faculdade Exemplo", phone: "69 99999-0000", message: "Quantos polos: 2 a 5 polos", consent: true, website: "" });
     fireEvent.click([...container.querySelectorAll("a")].find((a) => /Solicitar demonstração/.test(a.textContent)));
     expect(track.hit).toHaveBeenCalledWith("demo_click");
   });
@@ -144,10 +147,10 @@ describe("página pública de vendas (/site)", () => {
     expect([...container.querySelectorAll('header a[href="/login"]')].some((a) => /Entrar/.test(a.textContent))).toBe(true);
   });
 
-  it("não tem emoji nem contagem regressiva, e preço só na seção de planos e nas perguntas", () => {
+  it("não tem emoji nem contagem regressiva, e preço só na seção de planos e nas perguntas (o simulador mostra só a conta com os números do visitante)", () => {
     const { container } = page();
     const copy = container.cloneNode(true);
-    copy.querySelectorAll("style, #planos, #perguntas").forEach((s) => s.remove());
+    copy.querySelectorAll("style, #planos, #perguntas, #simulador").forEach((s) => s.remove());
     const all = copy.textContent;
     expect(/(?![©®™])\p{Extended_Pictographic}/u.test(all)).toBe(false);
     expect(all).not.toMatch(/R\$\s?\d/);

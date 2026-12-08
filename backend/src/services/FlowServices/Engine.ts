@@ -4,9 +4,10 @@ import { cleanLinkButtons } from "../../helpers/LinkButtons";
 import { FlowNode, Graph, handleOf, nextNodeId } from "./Graph";
 import { cleanStage } from "./StageSpec";
 import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } from "./StepLock";
-import { FlowMedia, delaySeconds, mediaOf } from "./BlockRules";
+import { FlowMedia, delayResumeAt, mediaOf } from "./BlockRules";
+import { getAppTz } from "../../helpers/AppTime";
 
-export { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, MEDIA_KINDS, delaySeconds, mediaOf, rawDelaySeconds } from "./BlockRules";
+export { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, MEDIA_KINDS, delayResumeAt, delaySeconds, mediaOf, rawDelaySeconds } from "./BlockRules";
 export type { FlowMedia } from "./BlockRules";
 
 // The engine walks a flow. It knows nothing about WhatsApp or the database: everything it does to the outside world goes
@@ -526,9 +527,16 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         }
         break;
       }
-      case "delay":
+      case "delay": {
+        // a time to count, or a date and time in the company's timezone (one that already passed goes on at once)
+        const at = delayResumeAt(d, new Date(), getAppTz());
+        if (!at) {
+          current = go();
+          break;
+        }
         state.nodeId = node.id;
-        return done("delayed", new Date(Date.now() + delaySeconds(d) * 1000));
+        return done("delayed", at);
+      }
       case "ai":
         try {
           // eslint-disable-next-line no-await-in-loop

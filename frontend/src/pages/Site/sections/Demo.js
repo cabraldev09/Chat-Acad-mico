@@ -14,7 +14,10 @@ const ERRORS = {
   ERR_SITE_DEMO_EMAIL: "Confira o e-mail.",
   ERR_SITE_DEMO_CONSENT: "Para enviar, aceite a Política de Privacidade.",
 };
-const EMPTY = { name: "", institution: "", phone: "", email: "", message: "", consent: false, website: "" };
+const EMPTY = { name: "", institution: "", phone: "", polos: "", consent: false, website: "" };
+export const POLOS = ["1 polo", "2 a 5 polos", "6 a 10 polos", "Mais de 10 polos"];
+// the short form (nome, WhatsApp, polo, quantos polos): the number of polos goes in the message field the API already keeps
+export const demoBody = (v) => ({ name: v.name, institution: v.institution, phone: v.phone, consent: v.consent, website: v.website, message: v.polos ? `Quantos polos: ${v.polos}` : "" });
 
 const Demo = () => {
   const [v, setV] = useState(EMPTY);
@@ -36,7 +39,7 @@ const Demo = () => {
     setError("");
     setState("sending");
     try {
-      await sendDemo(v);
+      await sendDemo(demoBody(v));
       setState("sent");
     } catch (err) {
       const code = err?.response?.data?.error;
@@ -62,10 +65,9 @@ const Demo = () => {
           ) : (
             <form className="sl-form" onSubmit={submit} noValidate>
               <label>Seu nome<input name="name" value={v.name} onChange={set("name")} autoComplete="name" required maxLength={120} /></label>
-              <label>Instituição<input name="institution" value={v.institution} onChange={set("institution")} autoComplete="organization" required maxLength={160} /></label>
               <label>WhatsApp com DDD<input name="phone" value={v.phone} onChange={set("phone")} autoComplete="tel" inputMode="tel" required maxLength={20} /></label>
-              <label>E-mail (opcional)<input name="email" type="email" value={v.email} onChange={set("email")} autoComplete="email" maxLength={160} /></label>
-              <label className="wide">Quantos atendentes e quais canais você usa? (opcional)<textarea name="message" value={v.message} onChange={set("message")} rows={3} maxLength={600} /></label>
+              <label>Polo ou instituição<input name="institution" value={v.institution} onChange={set("institution")} autoComplete="organization" required maxLength={160} /></label>
+              <label>Quantos polos<select name="polos" value={v.polos} onChange={set("polos")}><option value="">Escolha</option>{POLOS.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
               <div className="sl-hp" aria-hidden="true"><label>Site<input name="website" value={v.website} onChange={set("website")} tabIndex={-1} autoComplete="off" /></label></div>
               <label className="wide sl-check"><input name="consent" type="checkbox" checked={v.consent} onChange={set("consent")} /><span>Li e aceito a <Link to="/privacidade">Política de Privacidade</Link>. Os dados servem só para o contato sobre a demonstração.</span></label>
               {error ? <p className="wide sl-form-err" role="alert">{error}</p> : null}

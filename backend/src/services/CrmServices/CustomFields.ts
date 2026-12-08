@@ -7,7 +7,7 @@ import { CRM_OPTIONS } from "./crmOptions";
 // (what the lead records, the API and the imports use) and a type that decides what a value may be. A field may be
 // required to enter some stages: moving the lead there by hand without it is refused, and the screen asks for it.
 
-export const FIELD_TYPES = ["text", "number", "date", "select", "multi", "bool", "phone", "url"] as const;
+export const FIELD_TYPES = ["text", "number", "date", "select", "multi", "bool", "phone", "url", "currency"] as const;
 export type FieldType = typeof FIELD_TYPES[number];
 export const LISTS = ["lostReasons", "sources"] as const;
 export type ListName = typeof LISTS[number];
@@ -26,6 +26,15 @@ export const codeOf = (name: string): string =>
     .replace(/^_+|_+$/g, "")
     .slice(0, 40);
 
+// "R$ 1.234,56" / "1234,56" -> 1234.56; "1.500" (thousands) -> 1500; "99.9" -> 99.9; anything else -> NaN
+const moneyOf = (raw: string): number => {
+  const s = raw.replace(/R\$/i, "").replace(/\s/g, "");
+  if (!/^\d[\d.,]*$/.test(s)) return NaN;
+  if (s.includes(",")) return /^\d{1,3}(\.\d{3})*,\d{1,2}$|^\d+,\d{1,2}$/.test(s) ? Number(s.replace(/\./g, "").replace(",", ".")) : NaN;
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, ""));
+  return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : NaN;
+};
+
 const isEmpty = (v: any): boolean => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
 // one value checked against its field; throws ERR_LEAD_FIELD_INVALID (with the field) when it does not fit
@@ -38,6 +47,12 @@ export const cleanValue = (def: { code: string; name: string; type: string; opti
       const n = typeof raw === "number" ? raw : Number(String(raw).replace(/\./g, "").replace(",", "."));
       if (!Number.isFinite(n)) throw bad();
       return n;
+    }
+    // money in reais: a number with two decimals ("R$ 1.234,56", "1234,5", "99.9" or a number); never negative
+    case "currency": {
+      const n = typeof raw === "number" ? raw : moneyOf(String(raw));
+      if (!Number.isFinite(n) || n < 0 || n > 1e12) throw bad();
+      return Math.round(n * 100) / 100;
     }
     case "date": {
       const s = String(raw).slice(0, 10);

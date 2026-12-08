@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Redirect, useParams } from "react-router-dom";
 
-import SiteShell, { useMeta } from "./Shell";
+import SiteShell, { StickyCta, useMeta } from "./Shell";
 import css from "./site.css.js";
 import { contactHref } from "./config";
 import { TOPIC_META } from "./meta";
@@ -10,6 +10,7 @@ import { TOPICS, topicOf } from "./topics";
 import { countVisit } from "./track";
 import { CompareTable, PlanCards } from "./sections/Pricing";
 import Closing from "./sections/Closing";
+import { BrandRow } from "./sections/Integrations";
 
 // The page of one subject (/site/captacao, /site/whatsapp...) and the page of the plans (/site/planos). They open from the "Recursos"
 // panel and the links of the home page with the page transition (motion.js). Same frame, colors and motion as the home page.
@@ -23,6 +24,7 @@ const Page = ({ meta, children }) => {
       <style>{css}</style>
       <Progress />
       <main className={`sl sl-page ${reduced() ? "sl-still" : ""}`}>{children}</main>
+      <StickyCta />
     </SiteShell>
   );
 };
@@ -42,7 +44,7 @@ const Faq = ({ items }) => (
 const Frame = ({ t }) => (
   <div className="sl-tp-art" aria-hidden="true">
     <div className="sl-tp-bar"><i /><i /><i /><span>{t.title}</span></div>
-    {t.shot ? <img src={t.shot} alt="" /> : (
+    {t.shot ? <img src={t.shot} alt="" width="1600" height="1000" /> : (
       <div className="sl-tp-draw">
         {t.items.map(([Icon, title, , tags]) => (
           <div key={title} className="row"><span><Icon size={18} /></span><b>{title}</b><em>{tags[0]}</em></div>
@@ -63,6 +65,7 @@ const TopicPage = ({ t }) => {
           <a href="/site#recursos" className="sl-tp-chip"><t.Icon size={16} aria-hidden="true" />{t.title}</a>
           <h1 id="tp-title">{t.h1}</h1>
           <p>{t.sub}</p>
+          {t.brands ? <BrandRow ids={t.brands} label={`Plataformas de ${t.title}`} /> : null}
           <div className="sl-tp-cta">
             <a href={contactHref(`Quero ver ${t.title} na demonstração`)} className="st-btn p lg">Solicitar demonstração</a>
             <a href="/site/planos" className="st-btn o lg">Ver os planos</a>
@@ -88,6 +91,22 @@ const TopicPage = ({ t }) => {
           </div>
         </div>
       </section>
+
+      {t.more ? (
+        <section className="sl-tp-sec" aria-labelledby="tp-shots">
+          <div className="st-wrap">
+            <h2 className="sl-tp-h2 c" id="tp-shots">Veja as telas</h2>
+            <div className="sl-tp-shots">
+              {t.more.map(([src, caption]) => (
+                <figure key={caption} className="sl-rv">
+                  <img src={src} alt={`${caption}, com dados de exemplo`} loading="lazy" width="1600" height="1000" />
+                  <figcaption>{caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="sl-tp-sec soft" aria-labelledby="tp-how">
         <div className="st-wrap">
@@ -133,11 +152,26 @@ export const TopicRoute = ({ tema: given }) => {
   return t ? <TopicPage key={t.slug} t={t} /> : <Redirect to="/site" />;
 };
 
-const PLAN_FAQ = [
+// what the setup covers: the steps of docs/IMPLANTACAO.md, done with the polo
+export const SETUP = [
+  "A chave de IA e os agentes: o comercial, que atende os leads, e o copiloto do consultor.",
+  "Os números de WhatsApp, o oficial da Meta e os por QR Code, e os outros canais em Conexões.",
+  "Os polos, as filas e o funil de matrículas.",
+  "Os cursos, as grades e os modelos de proposta.",
+  "Os usuários da equipe, cada um com o seu perfil.",
+  "O primeiro dia da equipe e um teste de campanha antes de disparar para leads.",
+];
+
+export const PLAN_FAQ = [
   ["A taxa da Meta está no valor do plano?", "Não. A taxa por conversa da API oficial do WhatsApp é cobrada pela Meta e repassada à parte."],
   ["O que a implantação inclui?", "A configuração do sistema com os seus cursos, polos, equipe e canais, paga uma vez."],
   ["Posso mudar de plano depois?", "Pode. O plano muda quando a sua operação cresce, sem perder conversas, leads ou configurações."],
   ["Como é cobrada a taxa de matrícula?", "As condições da taxa de matrícula são combinadas em contrato. Taxa que o aluno não pagou não gera cobrança."],
+  ["Consigo trazer os meus contatos?", "Consegue. Os contatos entram por planilha na tela de Contatos, e as listas de campanha são montadas a partir deles."],
+  ["E se o número for bloqueado?", "Para campanhas, use o número oficial da Meta. O número por QR Code é uma conexão não oficial: ele ganha ritmo aos poucos, tem limite diário de envios automáticos e a gestão recebe aviso perto do limite."],
+  ["Como ficam os dados e a LGPD?", "Cada perfil vê só o que precisa, as chaves dos canais ficam criptografadas e a exclusão dos dados pode ser pedida a qualquer momento. Veja a Política de Privacidade."],
+  ["O que fica no contrato?", "O plano, a implantação e as condições da taxa sobre a matrícula paga. O plano muda quando a operação cresce, sem perder conversas nem configurações."],
+  ["Como peço ajuda depois da implantação?", "O botão Ajuda, dentro do sistema, mostra a dica da tela aberta e o contato do suporte."],
 ];
 
 export const PlansPage = () => (
@@ -157,6 +191,15 @@ export const PlansPage = () => (
         <h2 className="sl-tp-h2 c" id="pl-cmp">Compare cada recurso antes de escolher</h2>
         <p className="sl-tp-lead">Os limites e os módulos de cada plano, lado a lado.</p>
         <CompareTable />
+      </div>
+    </section>
+    <section className="sl-tp-sec" aria-labelledby="pl-setup">
+      <div className="st-wrap sl-tp-faq-in">
+        <div>
+          <h2 className="sl-tp-h2" id="pl-setup">O que está incluso na implantação</h2>
+          <p className="sl-tp-faq-more">Paga uma vez, no valor de cada plano. Feita com você, na ordem em que a equipe começa a usar.</p>
+        </div>
+        <ol className="sl-tp-setup">{SETUP.map((x) => <li key={x}>{x}</li>)}</ol>
       </div>
     </section>
     <section className="sl-tp-sec" aria-labelledby="pl-faq">

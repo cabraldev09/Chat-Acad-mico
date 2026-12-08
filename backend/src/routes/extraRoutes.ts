@@ -20,6 +20,7 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import canRunFlow from "../middleware/canRunFlow";
 import * as Pipelines from "../controllers/PipelineController";
 import * as WinModel from "../controllers/WinModelController";
 import * as StageAutomations from "../controllers/StageAutomationController";
@@ -311,6 +312,8 @@ r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
 r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
+// "Rodar automação": a published automation on a conversation or a lead, by the management or by who attends it (middleware/canRunFlow)
+r.post("/flows/:id/run", isAuth, canRunFlow, Flow.run);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);
@@ -319,6 +322,8 @@ r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
 r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
+// "Webhook recebido": a new secret address (the old one stops working)
+r.post("/automation-triggers/:id/hook-token", isAuth, isManager, Trigger.rotateHook);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);
