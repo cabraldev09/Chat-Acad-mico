@@ -1,11 +1,11 @@
 import React from "react";
-import { BellOff, Hourglass, Moon } from "lucide-react";
+import { Filter, Hourglass, Moon } from "lucide-react";
 
 // What makes a polo lose enrolments, in three scenes, each with what the platform does about it. Only what the system does today.
 const PAINS = [
   [Moon, "O futuro aluno escreve às 22h e ninguém responde.", "A assistente responde na hora, só com os cursos cadastrados, e deixa o resumo pronto para o consultor."],
   [Hourglass, "O retorno combinado fica para depois.", "Cada lead tem o próximo passo e a tarefa com prazo. O que esfria aparece no painel antes de ser perdido."],
-  [BellOff, "Ninguém sabe onde a matrícula para.", "O funil mostra em que etapa cada lead está, quem atende e por que a matrícula se perdeu."],
+  [Filter, "Ninguém sabe onde a matrícula para.", "O funil mostra em que etapa cada lead está, quem atende e por que a matrícula se perdeu."],
 ];
 
 const Pains = () => (
