@@ -8,11 +8,13 @@ import { useCompany } from "../context/Company/CompanyContext";
 //
 // De onde vem a chave: `company.uiV2` (a resposta pública da empresa, GET /company/public, só com booleanos):
 //   { all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }       `all` liga todas as telas novas de uma vez
-// Sem esse campo (servidor antigo, erro de rede) tudo fica DESLIGADO: na dúvida, a tela de sempre.
+// Sem esse campo (servidor antigo, erro de rede) tudo fica DESLIGADO: na dúvida, a tela de sempre. Exceção: as telas que já viraram o
+// padrão (ON_BY_DEFAULT, hoje automações) ficam LIGADAS sem a chave; só `false` explícito as desliga (a volta atrás).
 //
 // Pré-visualização só no navegador do administrador (o dono testa antes de ligar para a equipe): ui_v2_preview no localStorage,
 // "all", "off" ou uma lista de telas separadas por vírgula ("menu,caixa"). Vale por cima da chave da empresa e só para o perfil admin.
 export const UI_V2_SCREENS = ["menu", "boasvindas", "caixa", "conexoes", "automacoes", "config", "boletos", "dashboard", "agentes", "revenda"];
+export const ON_BY_DEFAULT = ["automacoes"];
 export const PREVIEW_KEY = "ui_v2_preview";
 export const PREVIEW_EVENT = "ui-v2-preview";
 
@@ -36,7 +38,8 @@ export const resolveUiV2 = ({ flags, screen, admin, preview }) => {
     const p = previewSays(preview, screen);
     if (p !== null) return p;
   }
-  if (!flags || typeof flags !== "object") return false;
+  if (!flags || typeof flags !== "object") return ON_BY_DEFAULT.includes(screen);
+  if (ON_BY_DEFAULT.includes(screen) && flags[screen] !== false) return true;
   return flags[screen] === true || flags.all === true;
 };
 

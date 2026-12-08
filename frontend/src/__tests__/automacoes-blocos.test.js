@@ -104,3 +104,17 @@ describe("transferir", () => {
     expect(TRANSFER_LABEL.polo_coordenacao).toBe("Coordenação do polo do aluno");
   });
 });
+
+describe("lista nova de automações é o padrão", () => {
+  it("sem a chave, ou sem resposta do servidor, a tela nova aparece; false desliga; as outras telas não mudam", async () => {
+    const { resolveUiV2 } = await import("../hooks/useUiV2");
+    expect(resolveUiV2({ flags: {}, screen: "automacoes" })).toBe(true);
+    expect(resolveUiV2({ flags: undefined, screen: "automacoes" })).toBe(true);
+    expect(resolveUiV2({ flags: { automacoes: false }, screen: "automacoes" })).toBe(false);
+    expect(resolveUiV2({ flags: { automacoes: true }, screen: "automacoes" })).toBe(true);
+    expect(resolveUiV2({ flags: {}, screen: "caixa" })).toBe(false);
+    expect(resolveUiV2({ flags: undefined, screen: "menu" })).toBe(false);
+    // a pré-visualização "off" do administrador continua desligando
+    expect(resolveUiV2({ flags: {}, screen: "automacoes", admin: true, preview: "off" })).toBe(false);
+  });
+});
