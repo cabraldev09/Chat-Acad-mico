@@ -5067,7 +5067,8 @@ CREATE TABLE public."SocialPosts" (
     "updatedAt" timestamp with time zone NOT NULL,
     automation text,
     "triggerId" integer,
-    "accountId" integer
+    "accountId" integer,
+    "groupId" character varying(36)
 );
 
 
@@ -9634,6 +9635,13 @@ CREATE UNIQUE INDEX social_accounts_network_external_id ON public."SocialAccount
 
 
 --
+-- Name: social_posts_group_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX social_posts_group_id ON public."SocialPosts" USING btree ("groupId");
+
+
+--
 -- Name: social_posts_scheduled_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12179,6 +12187,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270315000001-billet-second-copy.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270316000001-whatsapp-last-attempt.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270320000001-reseller-plans.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270321000001-polo-pages-content.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

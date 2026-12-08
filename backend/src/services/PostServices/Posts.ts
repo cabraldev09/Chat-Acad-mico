@@ -26,8 +26,11 @@ export const STATUSES = ["draft", "scheduled", "publishing", "published", "faile
 export type MediaType = "image" | "video";
 export interface PostMedia { file: string; type: MediaType; name: string | null }
 
-// the Instagram limits (the strictest network today): 2,200 characters, 30 hashtags, up to 10 items in a carousel
+// the Instagram limits: 2,200 characters, 30 hashtags, up to 10 items in a carousel. The caption limit is of each network (the title of
+// a TikTok video also takes 2,200; a Page post, 63,206); the first comment, 2,200 everywhere.
 export const CAPTION_MAX = 2200;
+export const CAPTION_LIMITS: Record<string, number> = { instagram: 2200, facebook: 63206, tiktok: 2200 };
+export const captionMax = (network: string): number => CAPTION_LIMITS[network] || CAPTION_MAX;
 export const HASHTAGS_MAX = 30;
 export const MEDIA_MAX = 10;
 const IMAGE_EXT = [".jpg", ".jpeg", ".png", ".webp"];
@@ -85,7 +88,7 @@ export const normalizePost = (raw: any): PostInput => ({
   kind: String(raw?.kind || "image"),
   whatsappId: usesAccount(String(raw?.network)) ? null : id(raw?.whatsappId),
   accountId: usesAccount(String(raw?.network)) ? id(raw?.accountId) : null,
-  caption: text(raw?.caption, CAPTION_MAX),
+  caption: text(raw?.caption, captionMax(String(raw?.network || "instagram"))),
   firstComment: usesAccount(String(raw?.network)) ? null : text(raw?.firstComment, CAPTION_MAX),
   media: (Array.isArray(raw?.media) ? raw.media : [])
     .slice(0, MEDIA_MAX + 1)
@@ -115,7 +118,7 @@ const linkOf = (v: unknown): string | null => {
 export const postProblem = (p: PostInput, { schedule, now = new Date() }: { schedule: boolean; now?: Date }): string | null => {
   if (!(NETWORKS as readonly string[]).includes(p.network)) return "ERR_POST_NETWORK";
   if (!(NETWORK_KINDS[p.network] || []).includes(p.kind)) return "ERR_POST_KIND";
-  if ((p.caption || "").length > CAPTION_MAX || (p.firstComment || "").length > CAPTION_MAX) return "ERR_POST_CAPTION_LONG";
+  if ((p.caption || "").length > captionMax(p.network) || (p.firstComment || "").length > CAPTION_MAX) return "ERR_POST_CAPTION_LONG";
   if (p.network === "instagram" && hashtags(p.caption) > HASHTAGS_MAX) return "ERR_POST_HASHTAGS";
   if (p.media.length > MEDIA_MAX) return "ERR_POST_MEDIA_COUNT";
   if (p.media.some(m => !m.type)) return "ERR_POST_MEDIA_TYPE";
@@ -181,4 +184,70 @@ export const automationProblem = (a: PostAutomation | null, kind: string, networ
   if (network === "facebook" && kind === "video") return "ERR_POST_AUTOMATION_FB_VIDEO";
   if (kind === "story") return "ERR_POST_AUTOMATION_STORY";
   return commentTriggerProblem(a);
+};
+
+// ---- one publication for several networks (docs/PUBLICACOES.md): each destination is one SocialPost of its own, all with the same
+// groupId. What they share (the files, the day and time, the polo, the first comment, the automation) comes once; each destination says
+// its network, its account and its type, and may bring its own caption (and the options of its network).
+export const DESTINATIONS_MAX = 10;
+export interface Destination { id: number | null; network: string; whatsappId: number | null; accountId: number | null; kind: string | null; caption: string | null | undefined; options: any }
+
+export const normalizeDestinations = (raw: unknown): Destination[] =>
+  (Array.isArray(raw) ? raw : []).slice(0, DESTINATIONS_MAX + 1).map((d: any) => ({
+    id: id(d?.id),
+    network: String(d?.network || ""),
+    whatsappId: usesAccount(String(d?.network)) ? null : id(d?.whatsappId),
+    accountId: usesAccount(String(d?.network)) ? id(d?.accountId) : null,
+    kind: d?.kind ? String(d.kind) : null,
+    // undefined or null: the shared caption; a string (even empty): the caption of this network alone
+    caption: typeof d?.caption === "string" ? d.caption : undefined,
+    options: d?.options
+  }));
+
+// at least one destination, at most 10, all of known networks and none repeated (the same account twice would publish twice)
+export const destinationsProblem = (list: Destination[]): string | null => {
+  if (!list.length || list.length > DESTINATIONS_MAX) return "ERR_POST_DESTINATIONS";
+  if (list.some(d => !(NETWORKS as readonly string[]).includes(d.network))) return "ERR_POST_NETWORK";
+  const seen = new Set<string>();
+  for (const d of list) {
+    const account = usesAccount(d.network) ? d.accountId : d.whatsappId;
+    // a draft may still have a network without the account: once only per network
+    const key = `${d.network}:${account || "none"}`;
+    if (seen.has(key)) return "ERR_POST_DESTINATIONS";
+    seen.add(key);
+  }
+  return null;
+};
+
+// the body of one network, from the shared fields and its destination (what the rules of a single post read)
+export const destinationBody = (shared: any, d: Destination): any => ({
+  ...shared,
+  network: d.network,
+  whatsappId: d.whatsappId,
+  accountId: d.accountId,
+  kind: d.kind || shared?.kind,
+  caption: d.caption !== undefined ? d.caption : shared?.caption,
+  options: d.options !== undefined ? d.options : {},
+  // the comment automation goes only where the network has the comment trigger and the type receives comments
+  automation: AUTOMATION_NETWORKS.includes(d.network) && d.kind !== "story" && !(d.network === "facebook" && d.kind === "video") ? shared?.automation : null
+});
+
+// a post the queue holds (reserved or going out) or that already went out is not changed by an edit of its publication
+export const isLocked = (p: { status?: string | null; claimedAt?: Date | null }): boolean => ["publishing", "published"].includes(String(p.status)) || !!p.claimedAt;
+
+// the key of a publication on the screen: its group, or the post alone (posts made before the groups)
+export const groupKeyOf = (p: { id: number; groupId?: string | null }): string => p.groupId || String(p.id);
+
+// the numbers of the top of the screen, counted by publication (a post for three networks is one): scheduled (and going out), failed,
+// drafts, and published between `from` and `to` (the week on the screen)
+export const summarize = (rows: { id: number; groupId?: string | null; status: string; publishedAt?: Date | null }[], from: Date | null, to: Date | null) => {
+  const sets: Record<string, Set<string>> = { scheduled: new Set(), failed: new Set(), draft: new Set(), publishedWeek: new Set() };
+  rows.forEach(r => {
+    const k = groupKeyOf(r);
+    if (r.status === "scheduled" || r.status === "publishing") sets.scheduled.add(k);
+    else if (r.status === "failed") sets.failed.add(k);
+    else if (r.status === "draft") sets.draft.add(k);
+    else if (r.status === "published" && r.publishedAt && (!from || new Date(r.publishedAt) >= from) && (!to || new Date(r.publishedAt) < to)) sets.publishedWeek.add(k);
+  });
+  return { scheduled: sets.scheduled.size, failed: sets.failed.size, draft: sets.draft.size, publishedWeek: sets.publishedWeek.size };
 };

@@ -10,7 +10,7 @@ vi.mock("../../src/middleware/isAuth", () => ({
   default: (req: any, _res: any, next: any) => { req.user = JSON.parse(String(req.headers["x-user"] || "{}")); next(); }
 }));
 const ok = vi.hoisted(() => (_req: any, res: any) => res.json({ reached: true }));
-vi.mock("../../src/controllers/PostController", () => ({ overview: ok, limit: ok, saveSettings: ok, index: ok, show: ok, store: ok, update: ok, remove: ok, retry: ok }));
+vi.mock("../../src/controllers/PostController", () => ({ overview: ok, limit: ok, saveSettings: ok, index: ok, show: ok, store: ok, update: ok, remove: ok, retry: ok, summary: ok, updateGroup: ok, removeGroup: ok }));
 vi.mock("../../src/controllers/TiktokController", () => ({ getApp: ok, putApp: ok, authorize: ok, accounts: ok, removeAccount: ok, creator: ok }));
 
 import postRoutes from "../../src/routes/postRoutes";
@@ -32,7 +32,8 @@ const call = (role: keyof typeof who, method: "get" | "put" | "post" | "delete",
 // [method, path]: the management (administration and coordination)
 const MANAGER: Array<["get" | "put" | "post" | "delete", string]> = [
   ["get", "/posts"], ["get", "/posts/overview"], ["get", "/posts/7"], ["post", "/posts"], ["put", "/posts/7"], ["delete", "/posts/7"], ["post", "/posts/7/retry"],
-  ["get", "/posts/limit/3"], ["get", "/posts/tiktok/authorize"], ["get", "/posts/tiktok/accounts"], ["delete", "/posts/tiktok/accounts/4"], ["get", "/posts/tiktok/creator/4"]
+  ["get", "/posts/limit/3"], ["get", "/posts/tiktok/authorize"], ["get", "/posts/tiktok/accounts"], ["delete", "/posts/tiktok/accounts/4"], ["get", "/posts/tiktok/creator/4"],
+  ["get", "/posts/summary"], ["put", "/posts/groups/7"], ["delete", "/posts/groups/7"]
 ];
 // the administration alone: the switches of each network and the app of the TikTok
 const ADMIN_ONLY: Array<["get" | "put" | "post" | "delete", string]> = [["put", "/posts/settings"], ["get", "/posts/tiktok/app"], ["put", "/posts/tiktok/app"]];

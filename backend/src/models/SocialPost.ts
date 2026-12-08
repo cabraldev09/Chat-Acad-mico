@@ -30,6 +30,8 @@ export default class SocialPost extends Model<SocialPost> {
   @Column triggerId: number;
   @Column poloId: number;
   @Column createdBy: number;
+  // the posts born from the same publication (one per network), see migrations/20270322000001-social-post-groups.ts
+  @Column groupId: string;
   @CreatedAt createdAt: Date;
   @UpdatedAt updatedAt: Date;
 }

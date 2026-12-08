@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { Request, Response } from "express";
 import { Op } from "sequelize";
 
@@ -11,7 +12,10 @@ import { roleOf } from "../helpers/Roles";
 import { coordinationReachesConnection, polosOfCoordination } from "../helpers/PoloAccess";
 import { signedFileUrl } from "../helpers/SignedFile";
 import { getConfig } from "../channels/types";
-import { automationProblem, canTouch, channelOf, normalizeAutomation, normalizePost, parseJson, postProblem, postScope, PostMedia } from "../services/PostServices/Posts";
+import {
+  automationProblem, canTouch, channelOf, destinationBody, destinationsProblem, isLocked, normalizeAutomation, normalizeDestinations, normalizePost, parseJson,
+  postProblem, postScope, PostMedia, summarize
+} from "../services/PostServices/Posts";
 import { POSTS_TIKTOK_ENABLED, TIKTOK_PUBLISH_SCOPE, getTiktokApp, isTiktokAppReady, tiktokAudited, tiktokEnabled } from "../helpers/TiktokApp";
 import { tiktokOptionsProblem } from "../services/PostServices/TiktokRules";
 import { openConfig } from "../helpers/Secrets";
@@ -27,6 +31,8 @@ import { FB_LOGIN_MODE } from "../helpers/FacebookApp";
 // reaches on the Conexões screen (helpers/PoloAccess.ts).
 
 const me = (req: Request) => Number(req.user.id);
+// the posts of one publication are written together: all or none (the connection the model is registered on)
+const together = <T>(fn: (transaction: any) => Promise<T>): Promise<T> => SocialPost.sequelize!.transaction(fn);
 const scopeOf = async (req: Request) => {
   const role = roleOf(req.user);
   const polos = await polosOfCoordination(req);
@@ -38,6 +44,7 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
   const media = parseJson<PostMedia[]>(p.media, []);
   return {
     id: p.id,
+    groupId: p.groupId || null,
     network: p.network,
     kind: p.kind,
     whatsappId: p.whatsappId || null,
@@ -120,9 +127,9 @@ const checkChoices = async (req: Request, input: { network: string; whatsappId: 
   }
 };
 
-// "scheduled" asks for a post ready to go out; anything else keeps it a draft
-const fieldsFrom = async (req: Request) => {
-  const body = req.body || {};
+// "scheduled" asks for a post ready to go out; anything else keeps it a draft. `body` is the post of one network (the request itself, or
+// one destination of a publication for several networks)
+const fieldsFrom = async (req: Request, body: any = req.body || {}) => {
   const input = normalizePost(body);
   const schedule = body.status === "scheduled";
   const problem = postProblem(input, { schedule });
@@ -180,7 +187,30 @@ export const show = async (req: Request, res: Response): Promise<Response> => {
   return res.json((await viewsOf([post]))[0]);
 };
 
+// a publication for several networks: one post per destination, all checked before any is saved and saved together (groupId)
+const groupFields = async (req: Request) => {
+  const body = req.body || {};
+  const destinations = normalizeDestinations(body.destinations);
+  const problem = destinationsProblem(destinations);
+  if (problem) throw new AppError(problem, 400);
+  const out: { id: number | null; fields: any }[] = [];
+  // eslint-disable-next-line no-await-in-loop
+  for (const d of destinations) out.push({ id: d.id, fields: await fieldsFrom(req, destinationBody(body, d)) });
+  return out;
+};
+
 export const store = async (req: Request, res: Response): Promise<Response> => {
+  if (Array.isArray(req.body?.destinations)) {
+    const list = await groupFields(req);
+    const groupId = randomUUID();
+    const rows = await together(async transaction => {
+      const created: SocialPost[] = [];
+      // eslint-disable-next-line no-await-in-loop
+      for (const { fields } of list) created.push(await SocialPost.create({ ...fields, groupId, createdBy: me(req), progress: "{}" } as any, { transaction }));
+      return created;
+    });
+    return res.status(201).json({ groupId, posts: await viewsOf(rows) });
+  }
   const fields = await fieldsFrom(req);
   const post = await SocialPost.create({ ...fields, createdBy: me(req), progress: "{}" } as any);
   return res.status(201).json((await viewsOf([post]))[0]);
@@ -208,6 +238,86 @@ export const remove = async (req: Request, res: Response): Promise<Response> => 
   const gone = await SocialPost.destroy({ where: { id: post.id, claimedAt: null, status: { [Op.ne]: "publishing" } } as any });
   if (!gone) throw new AppError("ERR_POST_LOCKED", 409);
   return res.status(204).send();
+};
+
+// ---- the publication as a whole (all its networks). `key` is the groupId, or the id of a post made before the groups (a publication of one
+// network). Every post of it must be this person's to touch.
+const loadGroup = async (req: Request): Promise<SocialPost[]> => {
+  const key = String(req.params.key || "");
+  const { role, polos } = await scopeOf(req);
+  let rows: SocialPost[] = [];
+  if (/^\d+$/.test(key)) {
+    const p = await SocialPost.findByPk(Number(key));
+    rows = p && !p.groupId ? [p] : [];
+  } else if (/^[0-9a-f-]{36}$/i.test(key)) {
+    rows = await SocialPost.findAll({ where: { groupId: key } as any, order: [["id", "ASC"]] });
+  }
+  if (!rows.length || rows.some(p => !canTouch(p, role, me(req), polos))) throw new AppError("ERR_NOT_FOUND", 404);
+  return rows;
+};
+
+const conflict = () => new AppError("ERR_POST_GROUP_LOCKED", 409);
+
+// edits the networks that have not gone out: each destination with the id of one of its posts changes that post; one without id is a new
+// network; a post left out is removed. A post the queue holds or that already went out is not part of an edit: sent in it, the answer is
+// 409; left out, it stays as it is. Everything is written together and conditionally: if the queue reserved any of the others in the
+// meantime, nothing changes (409).
+export const updateGroup = async (req: Request, res: Response): Promise<Response> => {
+  const rows = await loadGroup(req);
+  const list = await groupFields(req);
+  const byId = new Map(rows.map(r => [r.id, r]));
+  for (const d of list) {
+    if (d.id && !byId.has(d.id)) throw new AppError("ERR_NOT_FOUND", 404);
+    if (d.id && isLocked(byId.get(d.id) as SocialPost)) throw conflict();
+  }
+  const kept = new Set(list.map(d => d.id).filter(Boolean));
+  const removed = rows.filter(r => !kept.has(r.id) && !isLocked(r));
+  const groupId = rows[0].groupId || randomUUID();
+  const free = { claimedAt: null, status: { [Op.notIn]: ["publishing", "published"] } };
+  await together(async transaction => {
+    for (const d of list) {
+      if (d.id) {
+        // eslint-disable-next-line no-await-in-loop
+        const [changed] = await SocialPost.update({ ...d.fields, groupId, progress: "{}" } as any, { where: { id: d.id, ...free } as any, transaction });
+        if (!changed) throw conflict();
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        await SocialPost.create({ ...d.fields, groupId, createdBy: me(req), progress: "{}" } as any, { transaction });
+      }
+    }
+    for (const r of removed) {
+      // eslint-disable-next-line no-await-in-loop
+      const gone = await SocialPost.destroy({ where: { id: r.id, ...free } as any, transaction });
+      if (!gone) throw conflict();
+    }
+    // a post of before the groups that gained networks joins the new group
+    if (!rows[0].groupId) await SocialPost.update({ groupId } as any, { where: { id: rows.map(r => r.id) } as any, transaction });
+  });
+  const fresh = await SocialPost.findAll({ where: { groupId } as any, order: [["id", "ASC"]] });
+  return res.json({ groupId, posts: await viewsOf(fresh) });
+};
+
+// removes the whole publication from the list (what went out stays on the network); a network going out right now blocks it (409), and
+// nothing is removed unless all are
+export const removeGroup = async (req: Request, res: Response): Promise<Response> => {
+  const rows = await loadGroup(req);
+  if (rows.some(r => r.status === "publishing" || (r.claimedAt && r.status !== "published"))) throw conflict();
+  await together(async transaction => {
+    const gone = await SocialPost.destroy({ where: { id: rows.map(r => r.id), [Op.or]: [{ claimedAt: null }, { status: "published" }], status: { [Op.ne]: "publishing" } } as any, transaction });
+    if (gone !== rows.length) throw conflict();
+  });
+  return res.status(204).send();
+};
+
+// the numbers of the top of the screen (by publication, in the scope of the person); `from` and `to` are the week on the screen
+export const summary = async (req: Request, res: Response): Promise<Response> => {
+  const { role, polos } = await scopeOf(req);
+  const scope = postScope(role, me(req), polos);
+  const from = req.query.from ? new Date(String(req.query.from)) : null;
+  const to = req.query.to ? new Date(String(req.query.to)) : null;
+  const ok = (d: Date | null) => (d && !Number.isNaN(d.getTime()) ? d : null);
+  const rows = await SocialPost.findAll({ where: (scope || {}) as any, attributes: ["id", "groupId", "status", "publishedAt"], limit: 5000, order: [["id", "DESC"]] });
+  return res.json(summarize(rows, ok(from), ok(to)));
 };
 
 // what the screen needs to open: the accounts it may publish on and the polos it may choose
