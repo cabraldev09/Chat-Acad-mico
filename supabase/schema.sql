@@ -367,6 +367,45 @@ ALTER SEQUENCE public."AgentMetricEvents_id_seq" OWNED BY public."AgentMetricEve
 
 
 --
+-- Name: AgentNotices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."AgentNotices" (
+    id integer NOT NULL,
+    text character varying(500) NOT NULL,
+    "poloIds" jsonb,
+    "institutionId" integer,
+    "startsAt" timestamp with time zone NOT NULL,
+    "endsAt" timestamp with time zone NOT NULL,
+    "endedAt" timestamp with time zone,
+    "endedBy" integer,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: AgentNotices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."AgentNotices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: AgentNotices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."AgentNotices_id_seq" OWNED BY public."AgentNotices".id;
+
+
+--
 -- Name: AgentTurnLogs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5960,6 +5999,13 @@ ALTER TABLE ONLY public."AgentMetricEvents" ALTER COLUMN id SET DEFAULT nextval(
 
 
 --
+-- Name: AgentNotices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices" ALTER COLUMN id SET DEFAULT nextval('public."AgentNotices_id_seq"'::regclass);
+
+
+--
 -- Name: AgentTurnLogs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6913,6 +6959,14 @@ ALTER TABLE ONLY public."Affiliates"
 
 ALTER TABLE ONLY public."AgentMetricEvents"
     ADD CONSTRAINT "AgentMetricEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: AgentNotices AgentNotices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_pkey" PRIMARY KEY (id);
 
 
 --
@@ -8294,6 +8348,13 @@ CREATE INDEX agent_metric_events_agent_id_event_created_at ON public."AgentMetri
 --
 
 CREATE UNIQUE INDEX agent_metric_once ON public."AgentMetricEvents" USING btree ("leadId", event) WHERE ((once = true) AND ("leadId" IS NOT NULL));
+
+
+--
+-- Name: agent_notices_ends_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX agent_notices_ends_at ON public."AgentNotices" USING btree ("endsAt");
 
 
 --
@@ -9969,6 +10030,30 @@ ALTER TABLE ONLY public."Affiliates"
 
 ALTER TABLE ONLY public."Affiliates"
     ADD CONSTRAINT "Affiliates_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_endedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_endedBy_fkey" FOREIGN KEY ("endedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_institutionId_fkey" FOREIGN KEY ("institutionId") REFERENCES public."Institutions"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -12198,6 +12283,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

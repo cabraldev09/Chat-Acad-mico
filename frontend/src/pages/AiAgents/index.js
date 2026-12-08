@@ -2,13 +2,14 @@ import React, { useCallback, useContext, useEffect, useState } from "react";
 import { useHistory, useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Button, Menu, MenuItem, Switch, Tooltip, makeStyles } from "@material-ui/core";
-import { AlertTriangle, ChevronDown, ChevronRight, Copy, Filter, GraduationCap, Headphones, Key, Plus, Scale, Trash2, UserCheck, Workflow } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Copy, Filter, GraduationCap, Headphones, Key, Megaphone, Plus, Scale, Trash2, UserCheck, Workflow } from "lucide-react";
 
 import IconAction from "../../components/IconAction";
 import ConfirmationModal from "../../components/ConfirmationModal";
 import FunnelDialog from "./FunnelDialog";
 import HandoffDialog from "./HandoffDialog";
 import KeysDialog from "./KeysDialog";
+import NoticesDialog from "./NoticesDialog";
 import NewAgentDialog from "./NewAgentDialog";
 import RegulationsDialog from "./RegulationsDialog";
 import ReadyToActivate from "../../components/StarterPack/ReadyToActivate";
@@ -59,7 +60,7 @@ const AiAgents = () => {
   const tr = (k, v) => i18n.t(`agentes.${k}`, { ...(v || {}), interpolation: { escapeValue: false } });
   // ?abrir=chave (from Prontidão do sistema) opens that window directly
   const { search } = useLocation();
-  const [dialog, setDialog] = useState(() => { const a = new URLSearchParams(search).get("abrir"); return ["chave", "funil", "mec", "assume"].includes(a) ? a : null; });
+  const [dialog, setDialog] = useState(() => { const a = new URLSearchParams(search).get("abrir"); return ["chave", "funil", "mec", "assume", "avisos"].includes(a) ? a : null; });
   const [menu, setMenu] = useState(null);
   const [handoff, setHandoff] = useState(null);
 
@@ -103,6 +104,7 @@ const AiAgents = () => {
       <FunnelDialog open={dialog === "funil"} onClose={() => setDialog(null)} />
       <RegulationsDialog open={dialog === "mec"} onClose={() => setDialog(null)} />
       <HandoffDialog open={dialog === "assume"} onClose={() => setDialog(null)} />
+      <NoticesDialog open={dialog === "avisos"} onClose={() => setDialog(null)} />
       {keyOwner && <KeysDialog open={dialog === "chave"} onClose={() => setDialog(null)} />}
       <ConfirmationModal title="Remover este agente?" open={!!removing} onClose={() => setRemoving(null)}
         onConfirm={async () => { try { await api.delete(`/ai-agents/${removing.id}`); load(); } catch (e) { toastError(e); } setRemoving(null); }}>
@@ -115,6 +117,7 @@ const AiAgents = () => {
           <Button variant="outlined" onClick={(e) => setMenu(e.currentTarget)} endIcon={<ChevronDown size={16} />} style={{ borderRadius: 12 }}>Configurações gerais</Button>
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
             <MenuItem onClick={() => open("assume")}><UserCheck size={16} style={{ marginRight: 10 }} />Quem assume a conversa</MenuItem>
+            <MenuItem onClick={() => open("avisos")}><Megaphone size={16} style={{ marginRight: 10 }} />Avisos gerais</MenuItem>
             <MenuItem onClick={() => open("funil")}><Filter size={16} style={{ marginRight: 10 }} />Etapas do CRM</MenuItem>
             <MenuItem onClick={() => open("mec")}><Scale size={16} style={{ marginRight: 10 }} />Regras do MEC</MenuItem>
             {keyOwner && <MenuItem onClick={() => open("chave")}><Key size={16} style={{ marginRight: 10 }} />Chave de IA</MenuItem>}

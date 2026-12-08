@@ -343,6 +343,17 @@ export const cancelAiTimer = (ticketId: number): void => {
 
 };
 
+// what the AI agent says goes polished, without repeating itself and at a human pace
+const agentSay = async (t: Ticket, raw: string): Promise<void> => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); };
+
+// the AI came back after being out of service (AiServices/Outage.ts): it answers the last message of a conversation it had handed to the team
+export const resumeAfterOutage = async (ticketId: number): Promise<void> => {
+  if (aiRunning.has(ticketId) || aiTimers.has(ticketId)) return;
+  aiRunning.add(ticketId);
+  try { await runAiForTicket(ticketId, agentSay, { afterOutage: true }); }
+  finally { aiRunning.delete(ticketId); }
+};
+
 const scheduleAi = (ticketId: number, waitSeconds: number): void => {
   const previous = aiTimers.get(ticketId);
   if (previous) clearTimeout(previous);
@@ -356,7 +367,7 @@ const scheduleAi = (ticketId: number, waitSeconds: number): void => {
       }
       aiRunning.add(ticketId);
       try {
-        await runAiForTicket(ticketId, async (t: Ticket, raw: string) => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); });
+        await runAiForTicket(ticketId, agentSay);
       } catch (err) {
         logger.error(`AI run failed: ${err}`);
         noteAutomation(ticketId, `o agente de IA falhou: ${(err as any)?.message || err}`);
