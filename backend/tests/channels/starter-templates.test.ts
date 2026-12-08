@@ -63,6 +63,8 @@ describe("modelos de automação com gatilho", () => {
       expect(validateGraph(t.graph).filter(i => i.level === "error"), key).toEqual([]);
       expect(JSON.stringify(t.graph)).not.toMatch(EMOJI);
       expect(t.entry.type).toBe("manual");
+      // the gallery shows models with more than two blocks (channels-e2e)
+      expect(t.graph.nodes.length, key).toBeGreaterThan(2);
       expect(EVENTS.find(e => e.key === t.trigger!.event && e.available), key).toBeTruthy();
     }
     expect(TEMPLATES.find(x => x.key === "confirmacao-matricula")!.trigger!.event).toBe("enrollment.confirmed");

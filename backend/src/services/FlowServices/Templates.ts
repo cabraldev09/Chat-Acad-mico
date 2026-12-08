@@ -266,9 +266,10 @@ export const TEMPLATES: FlowTemplate[] = [
     graph: build({
       nodes: [
         ["start", "start", {}],
-        ["fim", "end", { text: "Olá, {{primeiro_nome}}! Recebemos todos os seus documentos. A equipe confere e, se faltar alguma coisa, avisa você por aqui." }]
+        ["aviso", "message", { text: "Olá, {{primeiro_nome}}! Recebemos todos os seus documentos." }],
+        ["fim", "end", { text: "A equipe confere e, se faltar alguma coisa, avisa você por aqui." }]
       ],
-      links: [["start", "fim"]]
+      links: [["start", "aviso"], ["aviso", "fim"]]
     })
   },
   {
