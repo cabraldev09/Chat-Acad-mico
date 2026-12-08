@@ -14,7 +14,7 @@ export const staleSql = (l = "l", s = "s"): string =>
 // ------------------------------------------------------------------ the card of a funnel
 // the name, the score, the next step, the last contact, the owner and the warnings (queue, cooling down, paid fee…) are always on the card;
 // these are the pieces a funnel chooses, at most 4
-export const CARD_FIELDS = ["course", "source", "tags", "temperature", "proposal", "form", "city"] as const;
+export const CARD_FIELDS = ["course", "source", "tags", "temperature", "proposal", "form", "city", "chance"] as const;
 export const MAX_CARD_FIELDS = 4;
 
 export interface FunnelCard {
@@ -57,7 +57,9 @@ const FILTER_RULES: Record<string, RegExp> = {
   stale: /^1$/,
   proposal: /^viewed_no_reply$/,
   temperature: /^(hot|warm|cold)$/,
-  formPending: /^1$/
+  formPending: /^1$/,
+  // Onda 4: the leads with a high chance of enrollment (60% or more, CrmServices/WinModel)
+  chance: /^alta$/
 };
 export const FILTER_KEYS = Object.keys(FILTER_RULES);
 

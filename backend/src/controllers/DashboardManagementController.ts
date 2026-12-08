@@ -504,7 +504,7 @@ export const polosProgress = async (req: Request, res: Response): Promise<Respon
   const mine = (await PoloMember.findAll({ where: { userId: Number(req.user.id) }, attributes: ["poloId"] })).map(m => Number(m.poloId));
   const polos = ((board.rows || []) as any[]).map(r => ({
     poloId: r.poloId, name: r.name, target: r.target, done: r.done, pct: r.pct, status: r.status,
-    missing: r.missing, perDay: r.perDay, expectedPct: r.expectedPct, forecast: r.forecast
+    missing: r.missing, perDay: r.perDay, expectedPct: r.expectedPct, forecast: r.forecast, forecastWeighted: r.forecastWeighted ?? null, focus: r.focus || 0
   }));
   return res.json({ goal: board.goal || null, totals: board.totals || null, polos, mine });
 };

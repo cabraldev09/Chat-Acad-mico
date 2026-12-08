@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import Proposal from "../models/Proposal";
+import EnrollmentForm from "../models/EnrollmentForm";
 import Payment from "../models/Payment";
 import Lead from "../models/Lead";
 import Contact from "../models/Contact";
@@ -80,4 +81,52 @@ export const tickCommercialFollowUp = async (): Promise<void> => {
   } catch (err) { logger.warn(`Commercial follow-up: ${err}`); }
   finally { running = false; }
 };
-export const startCommercialFollowUp = (): void => { setInterval(tickCommercialFollowUp, 60000); };
+// Onda 4 (lead quente): the candidate began the enrollment form and stopped. After 30 minutes without saving (and within a day), the
+// owner of the lead is told once. A person who sent it, a lead won or lost, or the notices turned off (crm_hot_alerts): nothing.
+let formsBusy = false;
+export const tickStalledForms = async (): Promise<number> => {
+  if (formsBusy) return 0;
+  formsBusy = true;
+  let told = 0;
+  try {
+    const { hotAlertsEnabled } = await import("../controllers/WinModelController");
+    if (!(await hotAlertsEnabled())) return 0;
+    const now = Date.now();
+    const quietFor = Number(process.env.STALLED_FORM_MINUTES ?? 30) * 60000;
+    const forms = await EnrollmentForm.findAll({
+      where: {
+        submittedAt: null,
+        stalledNoticeAt: null,
+        progress: { [Op.gt]: 0 },
+        lastSavedAt: { [Op.lte]: new Date(now - quietFor), [Op.gte]: new Date(now - 86400000) }
+      } as any,
+      order: [["id", "ASC"]],
+      limit: 100
+    });
+    const { notify } = await import("../services/NotificationServices/Notify");
+    for (const form of forms) {
+      await form.update({ stalledNoticeAt: new Date() });
+      const lead = await Lead.findByPk(form.leadId, { attributes: ["id", "name", "ownerId", "wonAt", "lostAt"] });
+      if (!lead || lead.wonAt || lead.lostAt || !lead.ownerId) continue;
+      await notify([lead.ownerId], {
+        kind: "lead_hot",
+        level: "warning",
+        title: `${lead.name} começou a ficha de matrícula e parou`,
+        body: `Preencheu ${Math.round(Number(form.progress) || 0)}% e não enviou. Bom momento para ajudar.`,
+        link: `/crm?lead=${lead.id}`,
+        dedupeKey: `lead-hot:form:${form.id}`
+      });
+      told += 1;
+    }
+  } catch (err) {
+    logger.warn(`Fichas paradas: ${err}`);
+  } finally {
+    formsBusy = false;
+  }
+  return told;
+};
+
+export const startCommercialFollowUp = (): void => {
+  setInterval(tickCommercialFollowUp, 60000);
+  setInterval(() => { void tickStalledForms(); }, Number(process.env.STALLED_FORM_TICK_MS) || 60000);
+};

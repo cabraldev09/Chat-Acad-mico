@@ -181,6 +181,14 @@ class Lead extends Model<Lead> {
   @Column
   score: number;
 
+  // Onda 4: the chance of enrollment (0 to 100) from the daily model (CrmServices/WinModel), null while there is no valid model;
+  // winReasons: JSON list of the short sentences that weighed most
+  @Column
+  winChance: number;
+
+  @Column(DataType.TEXT)
+  winReasons: string;
+
   @Column
   lostReason: string;
 

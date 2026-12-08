@@ -112,6 +112,7 @@ const buildWhere = (q: any) => {
   if (q.stale === "1") conds.push(staleSql("x", "s"));
   if (q.proposal === "viewed_no_reply") conds.push(`EXISTS (SELECT 1 FROM Proposals p WHERE p.leadId = x.id AND p.viewedAt IS NOT NULL AND (x.lastInboundAt IS NULL OR x.lastInboundAt < p.viewedAt))`);
   if (["hot", "warm", "cold"].includes(String(q.temperature))) conds.push(`EXISTS (SELECT 1 FROM LeadCommercials c WHERE c.leadId = x.id AND c.temperature = '${q.temperature}')`);
+  if (q.chance === "alta") conds.push(`x.winChance >= 60`);
   if (q.formPending === "1") conds.push(`EXISTS (SELECT 1 FROM EnrollmentForms f WHERE f.leadId = x.id AND f.sentAt IS NOT NULL AND f.submittedAt IS NULL)`);
   if (conds.length) {
     const inner = portable(`EXISTS (SELECT 1 FROM Leads x JOIN LeadStages s ON s.id = x.stageId WHERE x.id = LEAD_ID AND s.type = 'open' AND x.wonAt IS NULL AND ${conds.join(" AND ")})`);

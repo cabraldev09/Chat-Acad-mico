@@ -54,7 +54,9 @@ export const LEADER_TASKS = [
   "startDailyRoutine",
   "startWeeklyReport",
   // Publicações: the scheduled posts of the social networks (docs/PUBLICACOES.md)
-  "startPostPublisher"
+  "startPostPublisher",
+  // Onda 4: the chance of enrollment of the open leads, once a day (CrmServices/WinModel)
+  "startWinModel"
 ] as const;
 
 export type LeaderTask = typeof LEADER_TASKS[number];

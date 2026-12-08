@@ -26,7 +26,23 @@ export const CARD_FIELDS = [
   { key: "proposal", label: "Proposta (enviada, vista)" },
   { key: "form", label: "Ficha de matrícula" },
   { key: "city", label: "Cidade" },
+  { key: "chance", label: "Chance de matrícula" },
 ];
+
+// Onda 4: the chance of enrollment of a lead (0 to 100, from the daily model) and the sentences that weighed most, in favour and against
+export const winWhy = (lead) => {
+  try {
+    const r = JSON.parse((lead && lead.winReasons) || "null");
+    return { up: Array.isArray(r && r.up) ? r.up : [], down: Array.isArray(r && r.down) ? r.down : [] };
+  } catch (e) {
+    return { up: [], down: [] };
+  }
+};
+export const winText = (lead) => {
+  const w = winWhy(lead);
+  return [w.up.length ? `A favor: ${w.up.join(", ")}` : null, w.down.length ? `Contra: ${w.down.join(", ")}` : null].filter(Boolean).join(". ");
+};
+export const winColor = (chance) => (chance >= 60 ? "var(--c-won)" : chance >= 30 ? "var(--c-warn)" : "var(--c-muted)");
 export const MAX_CARD_FIELDS = 4;
 export const DEFAULT_CARD = { fields: ["course", "tags", "source", "temperature"], photo: false, channel: false, lastMessage: false };
 export const cardOf = (raw) => (raw && Array.isArray(raw.fields) ? { ...DEFAULT_CARD, ...raw } : DEFAULT_CARD);
@@ -269,9 +285,10 @@ export const PRESET_QUEUES = [
   { id: "p-viewed", name: "Proposta vista e sem resposta", filters: { proposal: "viewed_no_reply" } },
   { id: "p-form", name: "Ficha não preenchida", filters: { formPending: "1" } },
   { id: "p-hot", name: "Quentes", filters: { temperature: "hot" } },
+  { id: "p-chance", name: "Chance alta", filters: { chance: "alta" } },
 ];
 // the filters of the board a queue keeps (the same list the server accepts, CrmServices/Stale.FILTER_KEYS)
-export const QUEUE_KEYS = ["search", "ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from", "to", "nextStep", "stale", "proposal", "temperature", "formPending"];
+export const QUEUE_KEYS = ["search", "ownerId", "courseId", "source", "affiliate", "tagId", "ready", "followUp", "from", "to", "nextStep", "stale", "proposal", "temperature", "formPending", "chance"];
 export const queueFilters = (filters) => {
   const out = {};
   QUEUE_KEYS.forEach((k) => { if (filters[k]) out[k] = String(filters[k]); });

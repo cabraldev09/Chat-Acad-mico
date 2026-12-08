@@ -231,3 +231,19 @@ Toda segunda, a partir das 9h no fuso da empresa, cada pessoa da gestão recebe 
 - saúde da carteira.
 
 O relatório traz só os números da equipe, sem dado de lead. Um reinício do servidor não manda o relatório duas vezes (`weekly_report_last`, `dedupeKey`, `idempotencyKey`). Para desligar, use `weekly_report_enabled = "false"`.
+
+## Chance de matrícula, previsão com os leads abertos e lead quente (onda 4)
+
+- **Chance de matrícula** (`CrmServices/WinModel.ts`, worker `workers/WinModel.ts`, uma vez por dia a partir das 5h no fuso da empresa):
+  - regressão logística simples, sem IA, treinada nos leads da própria instalação encerrados no último ano (matriculado = 1, perdido = 0);
+  - usa só o que se sabia antes da decisão: tempo até o primeiro contato, curso, prazo de decisão, grade, proposta enviada e vista (e quantas vezes), mensagens do lead e do consultor, dias sem resposta, temperatura e origem;
+  - a etapa fica de fora, para não entregar a resposta;
+  - só vale com 200 leads encerrados ou mais (com 20 matrículas e 20 perdas, no mínimo); antes disso, nenhum número aparece;
+  - grava `Leads.winChance` (0 a 100) e `Leads.winReasons` (as frases que mais pesaram, a favor e contra) nos leads abertos com contato nos últimos 180 dias;
+  - aparece no cartão do funil (campo "Chance de matrícula"), na ficha do lead, na fila pronta "Chance alta" (`chance=alta`, 60% ou mais) e na previsão das metas;
+  - chave `crm_win_model_enabled` (ligada); `GET|PUT /crm/win-model` (gestão), `POST /crm/win-model/run` (administração).
+- **Previsão com os leads abertos:** `GoalController.buildPoloBoard` soma, por polo, o que já foi feito com a chance dos leads abertos (`forecastWeighted`) e conta os de chance alta (`focus`); mostrada em `components/analytics/PoloProgress.js`, com o link para a fila "Chance alta". Sem modelo, fica só a previsão em linha reta de antes.
+- **Lead quente** (chave `crm_hot_alerts`, ligada; aviso do tipo `lead_hot`, que cada pessoa pode silenciar):
+  - a página pública da proposta conta as aberturas (`Proposals.viewCount`, `lastViewedAt`); a prévia de link dos aplicativos (WhatsApp, Telegram...) não conta e a recarga no mesmo minuto também não;
+  - a segunda abertura em até 1 hora avisa o dono do lead e quem fez a proposta, uma vez por dia;
+  - a ficha de matrícula começada e parada há 30 minutos (sem envio, até 24 horas) avisa o dono uma vez (`EnrollmentForms.stalledNoticeAt`, `tickStalledForms` em `workers/CommercialFollowUp.ts`).

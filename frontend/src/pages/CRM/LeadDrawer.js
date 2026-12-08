@@ -10,6 +10,7 @@ import {
   Info, Trash2, Trophy, ThumbsDown, Check, FileText, FilePlus2, Download, CopyPlus, SendHorizonal, Send, Clock,
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
+import { winColor, winWhy } from "./CardKit";
 
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
@@ -285,6 +286,18 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               <ScoreRing value={lead.score} size={38} />
               <IconButton size="small" onClick={onClose} aria-label="Fechar"><X /></IconButton>
             </div>
+
+            {/* Onda 4: the chance of enrollment, always with the why (the daily model; nothing while there is not enough history) */}
+            {lead.winChance !== null && lead.winChance !== undefined && !lead.wonAt && (() => {
+              const why = winWhy(lead);
+              return (
+                <div role="note" aria-label={`Chance de matrícula: ${lead.winChance}%`} style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", margin: "0 0 10px", fontSize: 13 }}>
+                  <b style={{ color: winColor(lead.winChance) }}>Chance de matrícula: {lead.winChance}%</b>
+                  {why.up.length > 0 && <span style={{ opacity: 0.85 }}>A favor: {why.up.join(", ")}.</span>}
+                  {why.down.length > 0 && <span style={{ opacity: 0.85 }}>Contra: {why.down.join(", ")}.</span>}
+                </div>
+              );
+            })()}
 
             <div className={classes.stepper}>
               {lead.stage.type === "open" ? openStages.map((s, i) => (

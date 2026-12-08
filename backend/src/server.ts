@@ -25,6 +25,7 @@ import { startMetaWebhookQueue } from "./services/ChannelServices/MetaWebhookQue
 import { startConsultantReview } from "./workers/ConsultantReview";
 import { startTutoringAudit } from "./workers/TutoringAudit";
 import { startRiskTasks } from "./workers/RiskTasks";
+import { startWinModel } from "./workers/WinModel";
 import { startConversationReading } from "./workers/ConversationReading";
 import { startCampaignRunner } from "./workers/CampaignRunner";
 import { startCrmReminders } from "./workers/CrmReminders";
@@ -92,7 +93,7 @@ const leaderTable: Record<LeaderTask, () => unknown> = {
   startChannelTokenRefresh, startCloudHealth, startPendingDigest, startWeeklyCoaching, startConsultantReview, startTutoringAudit, startRiskTasks,
   startConversationReading, startDataRetention, startHumanTranscription, startFollowUpAlert, startProfilePicSync, startPhoneNamesSync, startAckReconciler,
   startUnreadReconciler, startPaymentPoller, startMetaConversions, startOnboardingSla, startTaskSweep, startChatbotReminder, startFlowRunner,
-  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startBilletCollectAlerts, startDailyRoutine, startWeeklyReport, startPostPublisher
+  startOutboundWorker, startCadences, startFlowSchedules, startKbEmbeddings, startStageAutomations, startBilletQrQueue, startBilletCollectAlerts, startDailyRoutine, startWeeklyReport, startPostPublisher, startWinModel
 };
 const boot = async () => {
   if (role !== "whatsapp") await ensureRls();

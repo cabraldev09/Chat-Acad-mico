@@ -862,7 +862,9 @@ const userId = n => Number(sql(`SELECT id FROM Users WHERE email='${n}'`));
       assert(r.status === 200 && r.data.goal && Array.isArray(r.data.polos) && r.data.polos.length >= 1, `polos progress ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
       const row = r.data.polos.find(p => p.target === 10);
       assert(row && typeof row.done === "number" && typeof row.pct === "number", `the polo with a goal of 10: ${JSON.stringify(r.data.polos)}`);
-      const allowed = ["poloId", "name", "target", "done", "pct", "status", "missing", "perDay", "expectedPct", "forecast"];
+      // onda 4: the forecast with the open leads and how many of them have a high chance (numbers of the polo, never a person)
+      const allowed = ["poloId", "name", "target", "done", "pct", "status", "missing", "perDay", "expectedPct", "forecast", "forecastWeighted", "focus"];
+      assert(r.data.polos.every(p => (p.forecastWeighted === null || typeof p.forecastWeighted === "number") && typeof p.focus === "number"), "the forecast of the polo is not a number");
       assert(r.data.polos.every(p => Object.keys(p).every(k => allowed.includes(k))), `a polo card carries more than the goal: ${JSON.stringify(r.data.polos[0])}`);
       const mine = sql(`SELECT string_agg(poloId::text, ',' ORDER BY poloId) FROM PoloMembers WHERE userId = ${ids.joao}`) || "";
       assert([...r.data.mine].sort((a, b) => a - b).join(",") === mine, `the polos of the consultant: ${JSON.stringify(r.data.mine)} vs ${mine}`);
