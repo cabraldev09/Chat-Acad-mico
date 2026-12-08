@@ -15,7 +15,9 @@ export interface UiFlags { all: boolean; menu: boolean; boasvindas: boolean; cai
 // sem linha na tabela (ou com um valor estranho) a chave está DESLIGADA
 export const uiFlagsFrom = (rows: Array<{ key: string; value: string | null }>): UiFlags => {
   const on = (key: string): boolean => rows.some(r => r.key === key && r.value === "true");
-  return { all: on("ui_v2"), menu: on("ui_v2_menu"), boasvindas: on("ui_v2_boasvindas"), caixa: on("ui_v2_caixa"), conexoes: on("ui_v2_conexoes"), automacoes: on("ui_v2_automacoes"), config: on("ui_v2_config"), boletos: on("ui_v2_boletos"), dashboard: on("ui_v2_dashboard"), agentes: on("ui_v2_agentes"), revenda: on("ui_v2_revenda") };
+  // the new screen of the AI agents is the default: only the exact text "false" turns it off
+  const notOff = (key: string): boolean => !rows.some(r => r.key === key && r.value === "false");
+  return { all: on("ui_v2"), menu: on("ui_v2_menu"), boasvindas: on("ui_v2_boasvindas"), caixa: on("ui_v2_caixa"), conexoes: on("ui_v2_conexoes"), automacoes: on("ui_v2_automacoes"), config: on("ui_v2_config"), boletos: on("ui_v2_boletos"), dashboard: on("ui_v2_dashboard"), agentes: notOff("ui_v2_agentes"), revenda: on("ui_v2_revenda") };
 };
 
 // o que GET /company/public devolve (sem login): só estes booleanos, nada de outra configuração

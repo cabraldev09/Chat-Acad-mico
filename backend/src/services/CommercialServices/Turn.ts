@@ -302,9 +302,9 @@ const commercialAiTurnInner = async (d: TurnDeps): Promise<CommercialTurnResult>
   // "cumprimente" to a person already greeted)
   const stageNeeds = d.stage.fields.filter(f => f.required).map(f => (f.key === "courseName" ? "course" : f.key === "entryType" ? "entry" : f.key));
   if (!fresh && !media.length && d.input !== null && isGreeting(lastText) && !affirms(lastText, lastBot)) {
-    const smile = (d.agent.persona as any)?.emoji === true ? " 😊" : "";
+    // no emoji with the leads, even with the old "may use emojis" saved in the persona
     const next = state.slots.enrolledStudent ? null : await courseAskOrHelp(nextQuestionOf(state.slots, d.ports.config ? d.ports.config.ask : {}, undefined, scriptTexts(d)));
-    return answered(`Oi! Estou por aqui${smile}\n\n${next || "Em que posso te ajudar?"}`, null, "greeting", { intent: "greeting" });
+    return answered(`Oi! Estou por aqui\n\n${next || "Em que posso te ajudar?"}`, null, "greeting", { intent: "greeting" });
   }
   if (!fresh && d.input === null && !state.slots.enrolledStudent) {
     const next = nextQuestionOf(state.slots, d.ports.config ? d.ports.config.ask : {}, stageNeeds, scriptTexts(d));

@@ -2,7 +2,7 @@ import AiAgent from "../../models/AiAgent";
 
 // The four simple switches of "Como o agente fala" (kept in the persona of the agent). Nothing set = how the agent always behaved.
 export interface Style {
-  emoji: boolean | null; // true: may use emojis; false or null (the default): none
+  emoji: false; // the agent never uses emojis with the leads (an old "may use emojis" saved in the persona is ignored)
   limitSubjects: boolean; // only the institution's subjects
   splitMessages: boolean; // long answers go out as short messages
   signMessages: boolean; // the name of the assistant opens the answer
@@ -24,7 +24,7 @@ const REGISTER: Record<string, string> = {
 export const styleOf = (agent: Pick<AiAgent, "persona"> | null | undefined): Style => {
   const p: any = (agent && agent.persona) || {};
   return {
-    emoji: p.emoji === true ? true : p.emoji === false ? false : null,
+    emoji: false,
     limitSubjects: p.limitSubjects !== false,
     splitMessages: p.splitMessages !== false,
     signMessages: p.signMessages === true,
@@ -38,8 +38,7 @@ export const styleOf = (agent: Pick<AiAgent, "persona"> | null | undefined): Sty
 export const styleRules = (agent: Pick<AiAgent, "persona"> | null | undefined): string | null => {
   const s = styleOf(agent);
   const lines: string[] = [];
-  if (s.emoji === true) lines.push("- Pode usar emojis com naturalidade (até dois por mensagem). Esta regra vale mais que qualquer outra sobre emoji.");
-  if (s.emoji === false) lines.push("- Não use emojis. Esta regra vale mais que qualquer outra sobre emoji.");
+  lines.push("- Não use emojis. Esta regra vale mais que qualquer outra sobre emoji.");
   if (s.limitSubjects) lines.push(`- Fale apenas de assuntos da instituição (cursos, matrícula, polos, estudo, atendimento${s.allowedTopics.length ? `, e também: ${s.allowedTopics.join("; ")}` : ""}). Para qualquer outro assunto, diga com gentileza que não pode ajudar com isso e volte ao tema.`);
   else if (s.allowedTopics.length) lines.push(`- Assuntos que você pode tratar além da instituição: ${s.allowedTopics.join("; ")}.`);
   if (s.blockedTopics.length) lines.push(`- Nunca fale destes assuntos, mesmo se a pessoa insistir (diga que não pode tratar disso e volte ao atendimento): ${s.blockedTopics.join("; ")}.`);
