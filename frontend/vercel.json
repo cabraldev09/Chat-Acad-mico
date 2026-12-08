@@ -137,6 +137,39 @@
       "destination": "/site-planos.html"
     },
     {
+      "source": "/p/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "https://187-53-126-152.sslip.io/public/og/p/:slug"
+    },
+    {
+      "source": "/l/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "https://187-53-126-152.sslip.io/public/og/l/:slug"
+    },
+    {
+      "source": "/curso/:slug",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|facebookcatalog|meta-externalagent|TelegramBot|Twitterbot|LinkedInBot|Slackbot|Discordbot|SkypeUriPreview|Pinterestbot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "https://187-53-126-152.sslip.io/public/og/curso/:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

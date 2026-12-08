@@ -13,6 +13,8 @@ import path from "path";
 import { makeThrottle } from "../helpers/RateWindow";
 import { courseInstitutionWhere, institutionBySlug, runAsInstitution, type InstitutionView } from "../helpers/Institution";
 import { logoDataUri } from "../helpers/LogoFile";
+import { getPublicUrl } from "../helpers/PublicUrl";
+import { queueWebsiteLead } from "../services/MarketingServices/MetaConversions";
 
 // Public lead capture form (embed with an <iframe>) and its JSON endpoint.
 const router = express.Router();
@@ -102,10 +104,13 @@ const submit = async (req: Request, res: Response, affiliate: Affiliate | null, 
     utmSource: clip(b.utm_source),
     utmMedium: clip(b.utm_medium),
     utmCampaign: clip(b.utm_campaign),
+    fbclid: clip(b.fbclid),
     consentAt: new Date(),
     ...(affiliate ? { affiliateId: affiliate.id, ownerId: affiliate.ownerId } : {})
   });
   if (affiliate) notifyReferral(affiliate, lead, created);
+  // the Meta learns of the lead of the site (only with the API of Conversions on). The address goes without the token of the form.
+  await queueWebsiteLead(lead.id, { sourceUrl: `${getPublicUrl()}${affiliate ? `/r/${encodeURIComponent(affiliate.refCode)}` : "/leadform"}`, userAgent: req.get("user-agent") || null });
   return res.json({ message: await getSetting("crm_form_thanks", "Recebemos seus dados! Em breve um consultor entra em contato.") });
 };
 
