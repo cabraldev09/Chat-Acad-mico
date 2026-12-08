@@ -7,28 +7,68 @@ no alto) leva às seções, e cada opção aparece num cartão com a explicaçã
 
 | Seção | O que tem | Onde fica salvo |
 |---|---|---|
-| O agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, **como trabalha** (responde as pessoas ou só acompanha), cor do avatar | colunas e `persona.description`, `persona.mode`, `persona.avatarColor` |
-| Configurações | fila e conexões, espera antes de responder, mensagens consideradas, limite de respostas e de tokens, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos | `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics` |
-| Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, mensagem ao passar para a equipe, dividir mensagens, assinar, FAQ sem IA e a **cadência de retomadas** | `persona.register`, `persona.followUp` |
-| O que descobrir | os campos que qualificam o lead | `slots` |
-| Modelo | provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios**, chave própria | `persona.temperature`, `persona.understandAudio` |
-| Ferramentas e permissões | cada ação com a sua chave, em três grupos: consultar (buscar cursos, listar polos, estimar bolsa), agir no CRM (salvar os dados, **colocar etiqueta** só nas etiquetas escolhidas, **marcar ligação ou visita**) e conversa (passar para a equipe, **encerrar o atendimento sozinho**, fluxos que pode iniciar). No alto, a lista do que o agente pode fazer | `persona.tools`, `persona.toolTags`, `functions` |
-| Conhecimento, Uso | a base de conhecimento e o consumo do agente salvo | — |
+| Editar agente | nome interno, nome de apresentação, universidade, descrição, ligado/desligado, **como trabalha** (responde as pessoas ou só acompanha; neste modo, **Gravar no CRM o que perceber**), cor do avatar | colunas e `persona.description`, `persona.mode`, `persona.observeWrites`, `persona.avatarColor` |
+| Configurações | fila e conexões, espera antes de responder, mensagens consideradas, **limite de respostas** e **o que fazer ao atingir** (passar para a equipe ou encerrar), limite de tokens, **apenas atendimento atual**, **saudação automática**, assuntos (só da instituição, **também pode falar de**, **nunca fala de**), aprender com a equipe e avisos e, no bloco **Modelo**, provedor, modelo com faixa de custo e preço de referência, **temperatura** (opcional), tamanho da resposta, **entender áudios** e chave própria | `persona.turnLimitAction`, `persona.currentOnly`, `persona.greeting`, `persona.limitSubjects`, `persona.allowedTopics`, `persona.blockedTopics`, `persona.temperature`, `persona.understandAudio` |
+| Comportamentos | estilo (pelo tom de voz, formal, informal, descontraído), tom, conduzir para a matrícula, **transferir para humano** (quem assume e a mensagem), dividir mensagens, assinar, FAQ sem IA, a **cadência de retomadas** e **o que descobrir** (os campos que qualificam o lead) | `persona.register`, `persona.handoffTarget`, `persona.followUp`, `slots` |
+| Ferramentas internas | cada ação com a sua chave, em três grupos: consultar (buscar cursos, listar polos, estimar bolsa), agir no CRM (salvar os dados, **colocar** e **tirar etiqueta** só nas etiquetas escolhidas, **criar lead**, **corrigir dados do lead** só nos campos escolhidos, **mover de etapa** só para as etapas escolhidas, **criar tarefa**, **adicionar nota**) e conversa (passar para a equipe, **encerrar o atendimento sozinho**, fluxos que pode iniciar). No alto, a lista do que o agente pode fazer | `persona.tools`, `persona.toolTags`, `persona.leadFields`, `persona.toolStages`, `functions` |
+| Interações | **marcar ligação ou visita**, com o horário de atendimento que vale e quem recebe a tarefa | `persona.tools.agendar_horario` |
+| Base de conhecimento | textos, PDFs e perguntas frequentes do agente salvo | — |
 | Instruções | o texto do agente (até **15.000 caracteres**, `ERR_AI_INSTRUCTIONS_TOO_LONG`) com atalhos Persona, Objetivo, Tom, Restrições e Exemplos, e as regras e proibições | `systemPrompt`, `persona.rules`, `persona.forbidden` |
+| Análises | por período (7 ou 30 dias): conversas, mensagens enviadas, ferramentas usadas (por ferramenta), atividades no CRM, passagens à equipe, consumo (tokens e US$) e, em **Consumo e limite**, o gráfico por dia e o preço do modelo | — |
+
+Endereços antigos continuam abrindo onde o conteúdo está agora: `?aba=descobrir` abre Comportamentos, `?aba=modelo` abre
+Configurações e `?aba=uso` abre Análises. O botão **Testar**, no pé do menu, abre a conversa de teste ao lado, com o que está na tela
+naquele momento (sem salvar: o servidor aplica as mudanças só na memória, `POST /ai-agents/:id/test` com `draft`, `AiServices/Draft.ts`).
+O teste usa o modelo salvo e o testador simples, mesmo para o agente comercial.
 
 As opções novas são lidas só por `backend/src/services/AiServices/AgentOptions.ts` e `Style.ts`, e o controller as normaliza ao salvar.
 A temperatura só vai ao provedor quando foi escolhida; se o modelo a recusa (modelos de raciocínio), a chamada é refeita sem ela.
 Etiquetas: o modelo escolhe pelo nome entre as que o administrador marcou (no máximo 20). O servidor confere que existem e, no teste, não coloca nada.
-Emojis com leads continuam proibidos e a tela não oferece essa opção.
+Emojis com leads continuam proibidos e a tela não oferece essa opção: a regra vai sempre nas instruções (mesmo que um agente antigo tenha
+`persona.emoji = true`, que é ignorado) e os emojis que o modelo ainda mandar são tirados das mensagens do agente antes do envio
+(`RunAiAgent.withoutEmoji`). Mensagens da equipe e dos fluxos não passam por esse filtro.
+
+### Opções de Configurações e Comportamentos
+* **Apenas atendimento atual** (`persona.currentOnly`, desligada): o agente lê só as mensagens deste atendimento (desde `ticket.createdAt`,
+  que recomeça quando a conversa é reaberta) e não usa o resumo nem a retomada de atendimentos anteriores.
+* **Saudação automática** (`persona.greeting = { enabled, text }`, até 300 caracteres, desligada): um texto fixo enviado uma vez por
+  atendimento, antes da primeira resposta da IA, só no agente que responde (o comercial usa a apresentação dele). O envio fica registrado
+  como evento `ai_greeting` da conversa, então não se repete no mesmo atendimento.
+* **Ao atingir o limite de respostas** (`persona.turnLimitAction`): `equipe` (padrão, a passagem de sempre) ou `encerrar` (despedida e
+  encerramento com o motivo "limite"; a contagem de respostas volta a zero para a conversa não fechar de novo ao ser reaberta).
+  Nas retomadas, **Se a última não for respondida** também aceita **Encerrar o atendimento** (motivo "sem resposta").
+* **Transferir para humano** (`persona.handoffTarget`): **equipe do polo** (padrão, como em "Quem assume a conversa" na central), **uma fila**
+  (um atendente disponível dela) ou **atendentes escolhidos** (sorteia um dos escolhidos que esteja ativo e disponível). Sem fila válida ou
+  sem atendente ativo, vale a equipe do polo. Vale para as passagens do agente que responde; a tutoria e a secretaria do agente comercial
+  seguem as regras delas (`Handoff.routeToChosen`).
+
+### Ferramentas internas (CRM)
+Todas começam desligadas e o servidor confere cada regra de novo na hora de usar (`AiServices/CrmTools.ts`). Nenhuma apaga nada. No modo
+"só acompanha" nenhuma aparece para o modelo, e no teste nada é gravado (a resposta diz que foi simulado).
+* **Criar lead** (`criar_lead`): só quando a conversa ainda não tem lead; entra na primeira etapa do funil, com o dono do número como consultor.
+  Não depende da opção de criar leads automaticamente do CRM.
+* **Corrigir dados do lead** (`atualizar_lead`): troca só os campos marcados em `persona.leadFields` (nome, e-mail, cidade, estado, curso,
+  modalidade, forma de ingresso, turno). Valor inválido não é gravado e o agente pede de novo.
+* **Mover de etapa** (`mover_etapa`): só para uma etapa de `persona.toolStages`, do mesmo funil, à frente da atual, aberta e sem "matrícula"
+  no nome; nunca move lead ganho, matriculado ou perdido. A tela só oferece etapas abertas e o servidor filtra de novo ao salvar.
+* **Criar tarefa** (`criar_tarefa`) e **Adicionar nota** (`adicionar_nota`): para o consultor responsável, no histórico do lead.
+* **Tirar etiqueta** (`tirar_etiqueta`): só as etiquetas da mesma lista de **Colocar etiqueta**.
+* **Gravar no CRM o que perceber** (`persona.observeWrites`, em Editar agente, só no modo "só acompanha", desligada): depois de cada nota,
+  preenche só os campos **vazios** do lead e coloca as etiquetas da lista. Nunca troca um dado, não muda etapa nem passa a conversa. A nota
+  diz o que foi gravado.
+
+Cada uso de ferramenta fora do teste vira um evento `tool_used` (e cada mensagem enviada, `message_sent`) em `AgentMetricEvents`, que alimenta
+a seção Análises (`AiServices/AgentMetrics.ts`, `GET /ai-agents/:id/usage` devolve `activity`). Só o agente que responde no modo simples
+grava esses eventos; as mensagens dos roteiros comerciais e dos fluxos não entram na contagem de mensagens.
 
 ### Só acompanha, marcar horário e encerrar sozinho
-* **Só acompanha** (`persona.mode = "acompanha"`, em O agente): o agente nunca envia nada ao lead. Depois que a pessoa para de escrever
+* **Só acompanha** (`persona.mode = "acompanha"`, em Editar agente): o agente nunca envia nada ao lead. Depois que a pessoa para de escrever
   (20 s), ele lê a conversa, também a que alguém da equipe está atendendo, e deixa uma **nota interna** (a mesma das notas da conversa,
   `TicketNotes`, sem autor, assinada "Agente de IA") com a resposta que daria, os dados que percebeu e se uma pessoa deve assumir
   (`AiServices/Observe.ts`). Uma nota por mensagem nova; nenhuma quando outro agente já responde a conversa. A leitura roda como teste
   (nenhuma ferramenta grava, nenhum fluxo começa) e conta como sugestão do copiloto, dentro do limite diário do agente.
   Nesse modo o agente fica fora de toda escolha de quem responde: conexão, fila, roteiro em blocos, campanha (`ERR_CAMPAIGN_AI_AGENT`) e retomadas.
-* **Marcar ligação ou visita** (`agendar_horario`, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
+* **Marcar ligação ou visita** (`agendar_horario`, em Interações, desligada por padrão): o agente pergunta o dia e depois o horário, uma coisa por vez.
   O servidor lê a hora no fuso da empresa, aceita só horários dentro do horário de atendimento (Configurações → Horário e atendimento;
   sem ele ligado, vale a semana padrão: segunda a quinta das 8 h às 18 h, sexta até 17 h), de 30 minutos a 30 dias à frente
   (`AiServices/Booking.ts`). Cria a tarefa "Ligação (ou Visita ao polo) marcada pelo agente de IA" com data, para o consultor dono
@@ -51,22 +91,22 @@ Emojis com leads continuam proibidos e a tela não oferece essa opção.
 | Modelo pequeno por padrão (`claude-haiku-5-5`) e respostas de até 350 tokens | custo por resposta baixo |
 | Limite diário verificado antes de cada rodada; no máximo duas rodadas de ferramentas e uma resposta final | interrompe novas chamadas ao atingir o limite; chamadas em andamento e conversas simultâneas podem ultrapassá-lo |
 
-A aba **Consumo** mostra tokens do dia, da semana, por dia e quantas conversas foram atendidas. O custo em dólar só aparece se
-você cadastrar o preço do modelo em Configurações (`ai_price_<modelo>` = `entrada,saída` por milhão de tokens): o sistema não
-inventa preços. A estimativa inclui os testes e considera o modelo usado em cada chamada. Tarifas específicas de cache e cobranças da Meta não entram na estimativa. Os tokens de cache dos dois provedores entram na contagem; testes são cobrados, mas ficam fora do limite diário de atendimento.
+A seção **Análises** do agente mostra, por período, conversas, mensagens, ferramentas, atividades no CRM, passagens e tokens; logo
+abaixo, **Consumo e limite** mostra tokens do dia, da semana e por dia. O custo em dólar só aparece se você informar o preço do modelo
+ali mesmo, em Consumo e limite (gravado como `ai_price_<modelo>` = `entrada,saída` por milhão de tokens): o sistema não inventa preços. A estimativa inclui os testes e considera o modelo usado em cada chamada. Tarifas específicas de cache e cobranças da Meta não entram na estimativa. Os tokens de cache dos dois provedores entram na contagem; testes são cobrados, mas ficam fora do limite diário de atendimento.
 
 ### O que o agente faz sozinho
 * Responde só com o que está na base ou nas ferramentas: **buscar curso** (catálogo e mensalidade de tabela), **listar polos**,
   **simular bolsa** (estimativa, somente se habilitada pelo administrador e com percentual explicitamente informado pelo aluno) e **salvar dados do aluno** (nome, cidade, curso, modalidade, forma de ingresso, semestre).
 * Nunca afirma mensalidade fixa até o fim do curso nem regressão de bolsa (regra fixa do prompt e aviso nas ferramentas).
-* Quando os campos obrigatórios (aba Qualificação) estão preenchidos: atualiza o lead, anota o resumo no histórico da
-  conversa, cria uma tarefa para o consultor e **passa a conversa para a fila comercial do polo do aluno**, respeitando a regra de
-  distribuição da fila (rodízio ou menos ocupado).
+* Quando os campos obrigatórios (Comportamentos, O que descobrir) estão preenchidos: atualiza o lead, anota o resumo no histórico da
+  conversa, cria uma tarefa para o consultor e **passa a conversa para quem assume** (por padrão, a fila comercial do polo do aluno,
+  respeitando a regra de distribuição da fila, rodízio ou menos ocupado).
 * Quando o aluno pede uma pessoa, o assunto foge da base, o limite diário acaba ou algo falha: passa para a equipe, nunca fica mudo.
 
 ### O agente aprende com você (aba Aprendizado)
 1. Se o agente não achar a resposta, ele diz ao aluno que vai confirmar, **guarda a pergunta** e passa a conversa para a equipe.
-2. Se você preencheu **WhatsApp para receber os avisos** (aba Instruções e limites), recebe uma mensagem: "o agente não soube responder…".
+2. Se você preencheu **WhatsApp para receber os avisos** (Configurações, Aprender com a equipe), recebe uma mensagem: "o agente não soube responder…".
 3. Quando alguém da equipe responde ao aluno, a resposta vira uma **sugestão** em *Aprendizado → Para revisar* (e você recebe outro aviso no WhatsApp, até 20 por hora).
 4. Você edita e clica em **Aprovar e ensinar**. A partir daí o agente usa a resposta: como conhecimento (padrão) ou sempre com o mesmo texto.
 5. Nada é aprendido sem a sua aprovação. Também dá para ensinar direto: na aba *Testar agente*, use **Corrigir esta resposta**.
@@ -125,7 +165,7 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
 * **Conduzir para a matrícula**: habilitado por padrão. A IA responde à dúvida antes de qualificar e o sistema acrescenta uma pergunta específica quando a resposta termina sem pergunta. Ao completar a qualificação, avisa a transferência e registra o encaminhamento para a equipe.
 * **FAQ sem IA**: desligada por padrão, pois o texto pronto não é adaptado às instruções. Desligada, a FAQ correspondente serve como fonte para a resposta do modelo.
 * **Simulação de bolsa**: desligada por padrão; mesmo ligada, não confirma oferta, pagamento ou matrícula.
-* **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead ou passa para a equipe. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
+* **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead, passa para a equipe ou é encerrada. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
 * A rotina verifica candidatos a cada minuto, em lotes de 50 por agente, dentro do horário da conexão e nas primeiras **23 horas desde a última mensagem do lead** (margem antes da janela de 24 horas). Não reabre conversas com templates. A cobrança da mensagem depende da Meta e do canal; não há promessa de gratuidade.
 * Não envia retomada para contatos que recusaram mensagens, atendimentos encerrados, grupos, histórico, leads ganhos/perdidos, atendimentos assumidos por humanos ou fluxos em andamento. Uma atualização condicional evita duplicação entre workers; falha de envio não é repetida automaticamente, pois a entrega pode ter ocorrido.
 * A recusa explícita no atendimento com IA desativa a automação e registra `optOut`. Orientações comerciais ficam em **Regras do atendimento**; fatos, cursos e respostas aprovadas ficam na base de conhecimento. Abrir **Testar agente** salva as orientações atuais antes do teste.
@@ -377,7 +417,7 @@ Cada tentativa autorizada tem um registro persistido. Campanhas e agendamentos u
 
 Os limites globais são opcionais (zero = ilimitado). A administração recebe alertas ao atingir 80% e 100% dos valores configurados, considerando valores utilizados e reservados. O limite global de IA inclui atendimento, resumo e testes. Antes da chamada, o sistema reserva uma margem conservadora baseada nos bytes do pedido e no limite de saída; pedidos concorrentes não podem reservar o mesmo saldo. Ao registrar o consumo, a reserva é liberada na mesma transação. Chamadas de resultado incerto conservam a reserva até o fim do dia.
 
-Preços por modelo continuam em **Agentes de IA → Consumo**. Um orçamento em dólares depende de preços cadastrados; consumo do dia sem preço impede autorizar um novo gasto por esse orçamento. Tarifas estimadas de serviço e de templates Meta são configuradas separadamente. São estimativas de controle, sem importação ou conciliação automática das faturas. Categoria, destino, cache e tarifas reais podem diferir dos valores cadastrados. Indicadores por matrícula/qualificado comparam totais do dia, sem afirmar atribuição causal.
+Preços por modelo continuam no agente, em **Análises → Consumo e limite**. Um orçamento em dólares depende de preços cadastrados; consumo do dia sem preço impede autorizar um novo gasto por esse orçamento. Tarifas estimadas de serviço e de templates Meta são configuradas separadamente. São estimativas de controle, sem importação ou conciliação automática das faturas. Categoria, destino, cache e tarifas reais podem diferir dos valores cadastrados. Indicadores por matrícula/qualificado comparam totais do dia, sem afirmar atribuição causal.
 
 ### Anexos privados
 

@@ -33,7 +33,10 @@ import { splitIntoBlocks } from "../CommercialServices/Blocks";
 import { MEC_CORE_BLOCK } from "../CommercialServices/MecKnowledge";
 import { mecRulesOn } from "../../helpers/Company";
 import { askRules, signed, styleOf, styleRules } from "./Style";
-import { hearsAudio, observesOnly, samplingOf, toolEnabled } from "./AgentOptions";
+import { currentOnly, greetingOf, hearsAudio, observesOnly, samplingOf, toolEnabled, turnLimitActionOf } from "./AgentOptions";
+import { recordMessageSent, recordToolUse } from "./AgentMetrics";
+import { limitEmojis } from "../../helpers/Emoji";
+import TicketEvent from "../../models/TicketEvent";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { unsupportedFact } from "../CommercialServices/Guards";
 import { forChannel } from "../../helpers/ChannelText";
@@ -584,6 +587,8 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
           toolsUsed.push(call.function.name);
           // eslint-disable-next-line no-await-in-loop
           out = await runTool(call.function.name, JSON.parse(call.function.arguments || "{}"), ctx);
+          // eslint-disable-next-line no-await-in-loop
+          if (!opts.sandbox) await recordToolUse(agent.id, opts.ticket?.id, opts.leadId, call.function.name, out);
         } catch (err) { await toolFailed(String(call.function?.name || "?"), err); out = { erro: "Não foi possível consultar agora." }; }
         try { toolLog.push({ name: call.function?.name, args: JSON.parse(call.function?.arguments || "{}"), result: JSON.stringify(out).slice(0, 300) }); } catch (e) { /* the log is only for the trace */ }
         evidence.push(JSON.stringify(out));
@@ -637,6 +642,8 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
       try {
         // eslint-disable-next-line no-await-in-loop
         out = await runTool(call.name, call.input, ctx);
+        // eslint-disable-next-line no-await-in-loop
+        if (!opts.sandbox) await recordToolUse(agent.id, opts.ticket?.id, opts.leadId, call.name, out);
       } catch (err) {
         logger.warn(`AI tool ${call.name} failed: ${err}`);
         await toolFailed(String(call.name), err);
@@ -724,11 +731,13 @@ export const resumeContextOf = async (ticket: Ticket, summary?: string | null): 
   ].filter(Boolean).join("\n");
 };
 
-export const loadHistory = async (ticket: Ticket, limit: number): Promise<ChatTurn[]> => {
+// `since`: only the messages of the attendance open now ("Apenas atendimento atual"; a conversation that comes back after hours starts a new
+// attendance at Ticket.createdAt, FindOrCreateTicketService)
+export const loadHistory = async (ticket: Ticket, limit: number, since?: Date | null): Promise<ChatTurn[]> => {
   const rows = await Message.findAll({
     // a voice note may have no body at all: it counts by its file
     // a slip (ESP-021, criterion 20) never enters the context of the AI
-    where: { ticketId: ticket.id, isDeleted: false, financeBilletId: null, [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
+    where: { ticketId: ticket.id, isDeleted: false, financeBilletId: null, ...(since ? { createdAt: { [Op.gte]: since } } : {}), [Op.or]: [{ body: { [Op.ne]: "" } }, { mediaUrl: { [Op.ne]: null } }] } as any,
     order: [["createdAt", "DESC"]],
     limit
   });
@@ -798,11 +807,31 @@ export const scriptNotPublished = async (agentId: number): Promise<boolean> => {
 };
 
 // Called once the person stopped writing (see RunInboundAutomation): answers the whole burst with one reply.
-const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
+// everything the agent sends goes without emoji (the AI agent only: the other automated messages keep their own rule) and is counted
+export const withoutEmoji = (text: string): string => limitEmojis(String(text || ""), 0).trim();
+
+// the greeting of the agent (Configurações, "Saudação automática"): its first message of the conversation, once per conversation
+const greetOnce = async (ticket: Ticket, agent: AiAgent, say: Say): Promise<string | null> => {
+  const greeting = greetingOf(agent.persona);
+  if (!greeting.enabled) return null;
+  if (await TicketEvent.findOne({ where: { ticketId: ticket.id, type: "ai_greeting" } as any, attributes: ["id"] } as any)) return null;
+  // written first: a failure to send never sends it twice
+  await TicketEvent.create({ ticketId: ticket.id, type: "ai_greeting", actorId: null, note: `Saudação automática do agente "${agent.name}".` } as any);
+  await say(ticket, greeting.text);
+  return greeting.text;
+};
+
+const answerTicket = async (ticketId: number, rawSay: Say): Promise<void> => {
   const ticket = await ShowTicketService(ticketId);
   if (!ticket.aiActive || ticket.userId || ticket.status === "closed" || !robotMayTalk(ticket)) return;
   const agent = await findAgentForTicket(ticket);
   if (!agent || observesOnly(agent.persona)) return;
+  const say: Say = async (t, body) => {
+    const text = withoutEmoji(body);
+    if (!text) return;
+    await rawSay(t, text);
+    await recordMessageSent(agent.id, t.id);
+  };
   // one server at a time answers this conversation
   const { claimAi, releaseAi } = await import("../FlowServices/Claim");
   if (!(await claimAi(ticket.id))) return;
@@ -822,7 +851,9 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
       return;
     }
     if ((ticket.aiTurns || 0) >= (agent.handoffAfterTurns || 14)) {
-      await handoff(ticket, agent, "limite_turnos", say);
+      // the administrator chose to end the attendance instead of passing it to the team (Configurações)
+      if (turnLimitActionOf(agent.persona) === "encerrar") await endByAgent(ticket.id, agent, "limite de respostas automáticas atingido", "limite");
+      else await handoff(ticket, agent, "limite_turnos", say);
       return;
     }
 
@@ -835,7 +866,9 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
       if (!hearsAudio(agent.persona) || !(await transcribeMessage(v, agent.id))) unheard += 1;
     }
     const inputMessage = await Message.findOne({ where: { ticketId, fromMe: false, isDeleted: false }, order: [["createdAt", "DESC"], ["id", "DESC"]] });
-    const history = await loadHistory(ticket, 30);
+    // "Apenas atendimento atual": only this attendance is read, and the memory of the ones before (summary, return) stays out
+    const onlyNow = currentOnly(agent.persona);
+    const history = await loadHistory(ticket, 30, onlyNow ? ticket.createdAt : null);
     const last = history[history.length - 1];
     // nothing new from the person since the last answer
     if (!last || last.role !== "user") return;
@@ -859,18 +892,19 @@ const answerTicket = async (ticketId: number, say: Say): Promise<void> => {
     }
 
     // a return after a while: the summary is brought up to date first, so the agent knows where the conversation stopped
-    let resume = await resumeContextOf(ticket, ticket.aiSummary);
+    let resume = onlyNow ? null : await resumeContextOf(ticket, ticket.aiSummary);
     if (resume) {
       await refreshSummary(agent, ticket);
       await ticket.reload();
       resume = await resumeContextOf(ticket, ticket.aiSummary);
     }
+    const greeted = await greetOnce(ticket, agent, say);
     const result = await respond(agent, {
       ticket,
       history,
-      summary: ticket.aiSummary,
+      summary: onlyNow ? null : ticket.aiSummary,
       collected: ticket.aiSlots,
-      resume
+      resume: [resume, greeted ? `Você já cumprimentou a pessoa nesta conversa com a mensagem: "${greeted}". Não cumprimente nem se apresente de novo: responda direto ao que ela escreveu.` : null].filter(Boolean).join("\n\n") || null
     });
 
     const current = await ShowTicketService(ticket.id);

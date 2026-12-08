@@ -22,11 +22,11 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
 | `ui_v2_dashboard` | painel de atendimento e de atividades (`/painel`, T03) | T03 |
 | `ui_v2_automacoes` | automações: lista por grupo, resultados por bloco, gatilhos, condições e ações novas | T05 |
-| `ui_v2_agentes` | agentes de IA: duplicar, aviso ao ligar em todos os números, seção Análises | G1 a G3 |
+| `ui_v2_agentes` | agentes de IA: duplicar e aviso ao ligar em todos os números. **Ligada por padrão**: sem linha gravada vale ligada; só `"false"` desliga. A seção Análises do editor aparece sempre | G1 a G3 |
 | `ui_v2_revenda` | área própria do dono da revenda | T16 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**,
-menos `ui_v2_automacoes`, que fica **ligada** sem linha e só desliga com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
+menos `ui_v2_automacoes` e `ui_v2_agentes`, que ficam **ligadas** sem linha e só desligam com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
 e `ON_BY_DEFAULT` em `useUiV2.js`).
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
 - **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard, agentes, revenda }` em booleanos (nenhum outro dado de configuração).

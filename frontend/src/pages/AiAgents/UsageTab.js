@@ -54,7 +54,7 @@ const UsageTab = ({ agentId, model }) => {
           <LinearProgress variant="determinate" value={pct} color={pct > 85 ? "secondary" : "primary"} />
         </div>
       ) : (
-        <Typography variant="body2" color="textSecondary" gutterBottom>Sem limite diário. Defina um limite na aba Instruções e limites para evitar surpresas.</Typography>
+        <Typography variant="body2" color="textSecondary" gutterBottom>Sem limite diário. Defina um limite em Configurações, Leitura da conversa, para evitar surpresas.</Typography>
       )}
       <Typography variant="subtitle2" gutterBottom>Tokens por dia</Typography>
       {u.perDay.length === 0 ? (

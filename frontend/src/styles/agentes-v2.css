@@ -19,3 +19,10 @@
 .ag-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-lost); }
 .ag-btn { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--ctl-h); padding: 0 var(--sp-3); border-radius: var(--radius-ctl); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-strong); cursor: pointer; }
 @media (pointer: coarse) { .ag-btn { min-height: var(--touch-min); } }
+.ag-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ag-seg { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
+.ag-seg .ag-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
+.ag-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.ag-list li { display: flex; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
+.ag-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-list li span:last-child { font-variant-numeric: tabular-nums; font-weight: var(--fw-strong); flex: none; }

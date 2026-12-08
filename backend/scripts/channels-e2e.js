@@ -11101,7 +11101,12 @@ const postMeta = (id, payload, secret, badSig) => {
       const qr = (await http.post("/whatsapp", { name: "WhatsApp da Consultora Resposta", channel: "whatsapp", ownerId: me }, auth())).data;
       inDb(`
         const Contact=require("./dist/models/Contact").default, Ticket=require("./dist/models/Ticket").default, Message=require("./dist/models/Message").default;
-        const min=60000, now=Date.now();
+        // "today" is the day in the company's time zone: just after midnight, 40 minutes ago is yesterday, so the
+        // fixture shrinks its minutes to fit inside today (the test ran red at 00:38 in Porto Velho)
+        const AppTime=require("./dist/helpers/AppTime"); await AppTime.loadAppTz();
+        const hm=new Intl.DateTimeFormat("en-GB",{timeZone:AppTime.getAppTz(),hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date()).split(":").map(Number);
+        const sinceMidnight=((hm[0]%24)*3600+hm[1]*60+hm[2])*1000;
+        const min=Math.min(60000, Math.max(1000, (sinceMidnight-5000)/41)), now=Date.now();
         // answered: the client wrote twice in a row (one turn), the consultant answered 10 minutes later
         const a=await Contact.create({name:"Cliente Respondida",number:"5569955556601",channel:"whatsapp"});
         const ta=await Ticket.create({contactId:a.id,whatsappId:${qr.id},status:"open",userId:${me},segment:"sales",isGroup:false});

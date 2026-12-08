@@ -2,14 +2,16 @@ import React, { useCallback, useContext, useEffect, useMemo, useState } from "re
 import { useHistory, useLocation, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
-  Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, Slider, Switch, TextField, makeStyles,
+  Button, Checkbox, CircularProgress, Drawer, FormControlLabel, MenuItem, Slider, Switch, TextField, makeStyles,
 } from "@material-ui/core";
 import {
-  ArrowLeft, BarChart3, LineChart, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, Plus, RotateCcw, Save, Search, Settings, Tag,
-  Trash2, User, Users, Workflow, Wrench,
+  ArrowLeft, LineChart, Bell, BookOpen, Brain, Calculator, CalendarClock, Clock, Eye, FileText, History, Info, ListChecks, CheckCircle2, MapPin, MessageSquare, MoveRight, Pencil, Play, Plus, RotateCcw, Save, Search, Settings, StickyNote, Tag,
+  Trash2, User, UserPlus, Users, Workflow, Wrench, X,
 } from "lucide-react";
 import useUiV2 from "../../hooks/useUiV2";
 import AnalysesTab from "./AnalysesTab";
+import TestTab from "./TestTab";
+import { fetchAllUsers } from "../../utils/fetchAllUsers";
 import { i18n } from "../../translate/i18n";
 
 import MainContainer from "../../components/MainContainer";
@@ -86,24 +88,36 @@ export const MODES = [
   ["responde", "Responde as pessoas", "Conversa com os leads nas conexões e filas escolhidas, usando as ferramentas ligadas abaixo."],
   ["acompanha", "Só acompanha", "Não envia nada ao lead. Lê a conversa (também a que alguém da equipe atende) e deixa uma nota interna com a resposta que daria, os dados que percebeu e quando uma pessoa deve assumir."],
 ];
-// the actions that start off: the administrator turns each one on
-const OFF_BY_DEFAULT = ["colocar_etiqueta", "agendar_horario", "encerrar_atendimento"];
+// only the consultations start on: every action that changes something (CRM, task, tag, the end of the attendance) is turned on by the administrator
+const ON_BY_DEFAULT = ["buscar_curso", "listar_polos"];
 
-// the sections of the page, in the order of the menu; the old tabs of the editor (0 to 3) still open the matching section
+// the sections of the page, in the order of the menu: edit, settings, behaviors, internal tools, interactions, knowledge base, instructions, analyses
 export const SECTIONS = [
-  { key: "agente", label: "O agente", icon: User },
+  { key: "agente", label: "Editar agente", icon: User },
   { key: "configuracoes", label: "Configurações", icon: Settings },
   { key: "comportamentos", label: "Comportamentos", icon: Workflow },
-  { key: "descobrir", label: "O que descobrir", icon: ListChecks },
-  { key: "modelo", label: "Modelo", icon: Brain },
-  { key: "ferramentas", label: "Ferramentas", icon: Wrench },
-  { key: "conhecimento", label: "Conhecimento", icon: BookOpen, saved: true },
+  { key: "ferramentas", label: "Ferramentas internas", icon: Wrench },
+  { key: "interacoes", label: "Interações", icon: CalendarClock },
+  { key: "conhecimento", label: "Base de conhecimento", icon: BookOpen, saved: true },
   { key: "instrucoes", label: "Instruções", icon: FileText },
-  { key: "uso", label: "Uso", icon: BarChart3, saved: true },
+  { key: "analises", label: "Análises", icon: LineChart, saved: true },
 ];
-// G2 (ui_v2_agentes): one more section, "Análises", only with the key
-const SECTION_ANALISES = { key: "analises", label: "Análises", icon: LineChart, saved: true };
-const OLD_TAB = { 0: "agente", 1: "descobrir", 2: "ferramentas", 3: "comportamentos" };
+// the old tabs (0 to 3) and the old sections still open where their content is now
+const OLD_TAB = { 0: "agente", 1: "comportamentos", 2: "ferramentas", 3: "comportamentos" };
+const MOVED = { descobrir: "comportamentos", modelo: "configuracoes", uso: "analises" };
+export const sectionOf = (aba) => {
+  if (OLD_TAB[aba]) return OLD_TAB[aba];
+  if (MOVED[aba]) return MOVED[aba];
+  return SECTIONS.some((s) => s.key === aba) ? aba : "agente";
+};
+
+// the fields "Corrigir dados do lead" may overwrite (the server keeps the same list, AgentOptions.LEAD_FIELDS)
+export const LEAD_FIELD_CHOICES = [["nome", "Nome"], ["email", "E-mail"], ["cidade", "Cidade"], ["estado", "Estado"], ["curso", "Curso de interesse"], ["modalidade", "Modalidade"], ["forma_ingresso", "Forma de ingresso"], ["turno", "Turno"]];
+// who takes the conversation when the agent hands it over
+export const HANDOFF_TARGETS = [["polo", "Equipe do polo"], ["fila", "Uma fila"], ["atendentes", "Atendentes escolhidos"]];
+// the columns the agent may never use (the server checks it again)
+export const stageAllowed = (st) => !!st && (st.type || "open") === "open" && !/matr[ií]cul/i.test(String(st.name || ""));
+export const GREETING_MAX = 300;
 
 const useStyles = makeStyles((theme) => ({
   page: { flex: 1, display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" },
@@ -177,6 +191,8 @@ const useStyles = makeStyles((theme) => ({
   chips: { display: "flex", gap: 8, flexWrap: "wrap", margin: theme.spacing(0.5, 0, 1) },
   chip: { display: "inline-flex", alignItems: "center", gap: 6, border: `1px solid ${theme.palette.divider}`, borderRadius: 999, padding: "6px 12px", background: "transparent", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: theme.palette.text.primary, cursor: "pointer", "&:hover": { borderColor: theme.palette.primary.main, color: theme.palette.primary.main } },
   counter: { fontSize: 12.5, textAlign: "right", marginTop: 2 },
+  testHead: { display: "flex", alignItems: "center", gap: 8, padding: theme.spacing(1.5, 2), borderBottom: `1px solid ${theme.palette.divider}` },
+  testBody: { flex: 1, minHeight: 0, overflowY: "auto", padding: theme.spacing(1.5, 2) },
 }));
 
 // one option: title and explanation on the left, its switch on the right; what it needs shows below when it is on
@@ -212,7 +228,7 @@ export const stepsOf = (followUp) => {
 };
 
 // THE EDITOR OF ONE AGENT, as a page: a menu of sections on the left (on the phone, a row on top) and the section on the right. Everything is saved
-// together with "Publicar" (or kept apart with "Salvar rascunho"); "Conhecimento" and "Uso" read the saved agent, so they open after it exists.
+// together with "Publicar" (or kept apart with "Salvar rascunho"); "Base de conhecimento" and "Análises" read the saved agent, so they open after it exists.
 const AgentStudio = () => {
   const classes = useStyles();
   const history = useHistory();
@@ -223,13 +239,7 @@ const AgentStudio = () => {
   const canSetKey = isStrictAdmin(user);
 
   const uiV2Agentes = useUiV2("agentes");
-  const section = useMemo(() => {
-    const q = new URLSearchParams(location.search);
-    const aba = q.get("aba");
-    if (OLD_TAB[aba]) return OLD_TAB[aba];
-    if (aba === "analises" && uiV2Agentes) return aba;
-    return SECTIONS.some((s) => s.key === aba) ? aba : "agente";
-  }, [location.search, uiV2Agentes]);
+  const section = useMemo(() => sectionOf(new URLSearchParams(location.search).get("aba")), [location.search]);
   const go = (key) => history.replace(`${location.pathname}?aba=${key}`);
 
   const [agent, setAgent] = useState(null); // the saved agent (null while new or loading)
@@ -246,6 +256,10 @@ const AgentStudio = () => {
   const [institutions, setInstitutions] = useState([]);
   const [tags, setTags] = useState([]);
   const [providerKeys, setProviderKeys] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [stages, setStages] = useState([]);
+  const [hours, setHours] = useState({ loading: true, text: "", failed: false });
+  const [testing, setTesting] = useState(false);
 
   const load = useCallback(() => {
     if (isNew) return;
@@ -267,6 +281,9 @@ const AgentStudio = () => {
     api.get("/ai-agents/providers").then(({ data }) => setProviderKeys(data || null)).catch(() => undefined);
     api.get("/whatsapp").then(({ data }) => setConnections(Array.isArray(data) ? data : [])).catch(() => undefined);
     api.get("/tags").then(({ data }) => setTags(Array.isArray(data) ? data : (data && data.tags) || [])).catch(() => undefined);
+    fetchAllUsers().then((list) => setUsers(Array.isArray(list) ? list : [])).catch(() => undefined);
+    api.get("/lead-stages").then(({ data }) => setStages(Array.isArray(data) ? data : [])).catch(() => undefined);
+    api.get("/ai-agents/booking-hours").then(({ data }) => setHours({ loading: false, text: (data && data.hours) || "", custom: !!(data && data.custom), failed: false })).catch(() => setHours({ loading: false, text: "", failed: true }));
     api.get("/institutions").then(({ data }) => {
       const active = (Array.isArray(data) ? data : []).filter((item) => item.active !== false);
       setInstitutions(active);
@@ -286,10 +303,16 @@ const AgentStudio = () => {
   const setFollow = (patch) => setPersona("followUp", { ...(p.followUp || {}), steps, ...patch });
   const setStep = (i, patch) => setFollow({ steps: steps.map((s, k) => (k === i ? { ...s, ...patch } : s)) });
   const tools = p.tools || {};
-  const toolOn = (name) => (tools[name] === undefined ? !OFF_BY_DEFAULT.includes(name) : tools[name] === true);
+  const toolOn = (name) => (tools[name] === undefined ? ON_BY_DEFAULT.includes(name) : tools[name] === true);
   const watching = p.mode === "acompanha";
   const setTool = (name, on) => setPersona("tools", { ...tools, [name]: on });
   const toolTagIds = (Array.isArray(p.toolTags) ? p.toolTags : []).map((t) => Number(t.id));
+  const toolStageIds = (Array.isArray(p.toolStages) ? p.toolStages : []).map((t) => Number(t.id));
+  const leadFields = Array.isArray(p.leadFields) ? p.leadFields : [];
+  const greeting = p.greeting || {};
+  const target = p.handoffTarget || {};
+  const targetKind = ["fila", "atendentes"].includes(target.kind) ? target.kind : "polo";
+  const openStages = stages.filter(stageAllowed);
   const draft = (agent && agent.persona && agent.persona.draft) || null;
   const color = p.avatarColor || AVATAR_COLORS[0];
   const promptLength = String(v.systemPrompt || "").length;
@@ -300,11 +323,15 @@ const AgentStudio = () => {
     // the tags carry their name: the server keeps only those that exist, with the current name
     const saved = Array.isArray(p.toolTags) ? p.toolTags : [];
     persona.toolTags = toolTagIds.map((tid) => { const t = tags.find((x) => Number(x.id) === tid) || saved.find((x) => Number(x.id) === tid); return { id: tid, name: t ? t.name : "" }; }).filter((t) => t.name);
+    // the columns too (the server keeps only open ones that exist, never the won one)
+    const savedStages = Array.isArray(p.toolStages) ? p.toolStages : [];
+    persona.toolStages = toolStageIds.map((sid) => { const st = stages.find((x) => Number(x.id) === sid) || savedStages.find((x) => Number(x.id) === sid); return { id: sid, name: st ? st.name : "" }; }).filter((st) => st.name);
     return { ...v, persona, name: v.name.trim(), queueId: v.queueId || null, whatsappId: null, whatsappIds: Array.isArray(v.whatsappIds) ? v.whatsappIds : [], slots: v.slots };
   };
   const check = () => {
     if (!v.name.trim()) { toast.warn("Dê um nome ao agente."); go("agente"); return false; }
-    if (!String(v.model || "").trim()) { toast.warn("Escolha o modelo do agente."); go("modelo"); return false; }
+    if (!String(v.model || "").trim()) { toast.warn("Escolha o modelo do agente."); go("configuracoes"); return false; }
+    if (greeting.enabled && !String(greeting.text || "").trim()) { toast.warn("Escreva a saudação automática ou desligue a opção."); go("configuracoes"); return false; }
     if (promptLength > INSTRUCTIONS_MAX) { toast.warn("As instruções passam de 15.000 caracteres."); go("instrucoes"); return false; }
     return true;
   };
@@ -342,6 +369,8 @@ const AgentStudio = () => {
     const cur = String(v.systemPrompt || "").trimEnd();
     set("systemPrompt", `${cur}${cur ? "\n\n" : ""}## ${title}\n${guide}`);
   };
+  // "Testar": the chat of the tester with what is on the screen now (nothing is saved; the server applies it only in memory)
+  const draftOnScreen = () => { const d = payloadOf(); delete d.apiKey; return d; };
   const ping = async () => {
     setPinging(true);
     try { const { data } = await api.post(`/ai-agents/${agent.id}/ping`); toast.success(`Conexão ok: ${data.model} respondeu em ${(data.ms / 1000).toFixed(1)} s.`); } catch (err) { toastError(err); }
@@ -368,7 +397,9 @@ const AgentStudio = () => {
   const allowed = [
     "Salvar os dados do lead", "Passar para a equipe",
     toolOn("buscar_curso") && "Buscar cursos", toolOn("listar_polos") && "Listar polos", p.simulateScholarship === true && "Estimar bolsa",
-    toolOn("colocar_etiqueta") && "Colocar etiqueta", toolOn("agendar_horario") && "Marcar ligação ou visita", toolOn("encerrar_atendimento") && "Encerrar o atendimento",
+    toolOn("colocar_etiqueta") && "Colocar etiqueta", toolOn("tirar_etiqueta") && "Tirar etiqueta", toolOn("criar_lead") && "Criar lead", toolOn("atualizar_lead") && "Corrigir dados do lead",
+    toolOn("mover_etapa") && "Mover de etapa", toolOn("criar_tarefa") && "Criar tarefa", toolOn("adicionar_nota") && "Adicionar nota",
+    toolOn("agendar_horario") && "Marcar ligação ou visita", toolOn("encerrar_atendimento") && "Encerrar o atendimento",
     (Array.isArray(v.functions) ? v.functions : []).length > 0 && `Iniciar ${v.functions.length} ${v.functions.length === 1 ? "fluxo" : "fluxos"}`,
   ].filter(Boolean);
 
@@ -387,7 +418,7 @@ const AgentStudio = () => {
               </div>
             </div>
             <nav className={classes.nav} aria-label="Seções do agente">
-              {(uiV2Agentes ? [...SECTIONS, SECTION_ANALISES] : SECTIONS).map((s) => {
+              {SECTIONS.map((s) => {
                 const Icon = s.icon;
                 const off = s.saved && isNew;
                 return (
@@ -405,6 +436,7 @@ const AgentStudio = () => {
                   <Button variant="outlined" color="primary" className={classes.btn} onClick={saveDraft} disabled={saving}>Rascunho</Button>
                 </div>
               )}
+              {!isNew && <Button variant="outlined" color="primary" className={classes.btn} onClick={() => setTesting(true)} startIcon={<Play size={16} strokeWidth={LINE} />}>Testar</Button>}
               <Button variant="contained" color="primary" disableElevation className={classes.btn} onClick={save} disabled={saving}>{saving ? <CircularProgress size={18} color="inherit" /> : isNew ? "Criar agente" : "Publicar"}</Button>
             </div>
           </aside>
@@ -425,7 +457,7 @@ const AgentStudio = () => {
 
               {section === "agente" && (
                 <>
-                  <h2 className={classes.h}>O agente</h2>
+                  <h2 className={classes.h}>Editar agente</h2>
                   <p className={classes.lead}>Como o agente aparece para a equipe e para quem conversa com ele.</p>
                   <div className={classes.card}>
                     <div className={classes.grid}>
@@ -436,7 +468,7 @@ const AgentStudio = () => {
                       {institutions.map((item) => <MenuItem key={item.id} value={item.id}>{item.name}{item.isDefault ? " (padrão)" : ""}</MenuItem>)}
                     </TextField>
                     <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Descrição (só a equipe vê)" value={p.description || ""} onChange={(e) => setPersona("description", e.target.value)} inputProps={{ maxLength: 300 }} placeholder="Ex.: atende os leads de graduação EAD do Instagram e do site." />
-                    {intro && <p className={classes.hint}>Primeira mensagem de cada conversa: “{intro}”</p>}
+                    {intro && p.commercial && <p className={classes.hint}>Primeira mensagem de cada conversa: “{intro}”</p>}
                   </div>
                   {uiV2Agentes && v.active && !watching && !v.queueId && !(v.whatsappIds || []).length && <p className={classes.hint} role="note">{i18n.t("agentes.onAllHint")}</p>}
                   {opt({ title: "Agente ligado", text: !v.active ? "Desligado: as conversas ficam com a equipe." : watching ? "Acompanha as conversas das conexões e filas escolhidas em Configurações, sem responder." : "Responde as pessoas nas conexões e filas escolhidas em Configurações.", checked: !!v.active, onChange: (on) => set("active", on) })}
@@ -449,7 +481,12 @@ const AgentStudio = () => {
                             <button key={key} type="button" role="radio" aria-checked={(watching ? "acompanha" : "responde") === key} className={`${classes.segBtn} ${(watching ? "acompanha" : "responde") === key ? classes.segOn : ""}`} onClick={() => setPersona("mode", key)}>{label}</button>
                           ))}
                         </div>
-                        {watching && <p className={classes.hint}>As notas aparecem na conversa, em Notas internas, uma por mensagem nova do lead. Retomadas, fluxos, agendamentos e etiquetas ficam desligados. O consumo conta como sugestão do copiloto, dentro do limite diário do agente.</p>}
+                        {watching && <p className={classes.hint}>As notas aparecem na conversa, em Notas internas, uma por mensagem nova do lead. Retomadas, fluxos e agendamentos ficam desligados. O consumo conta como sugestão do copiloto, dentro do limite diário do agente.</p>}
+                        {watching && (
+                          <FormControlLabel style={{ marginTop: 8 }} control={<Switch color="primary" checked={p.observeWrites === true} onChange={(e) => setPersona("observeWrites", e.target.checked)} />}
+                            label="Gravar no CRM o que perceber" />
+                        )}
+                        {watching && <p className={classes.hint}>Ligado, preenche só os campos vazios do lead (nome, e-mail, cidade, curso...) e coloca as etiquetas da lista de Ferramentas internas. Nunca responde, não muda etapa nem passa a conversa.</p>}
                       </>
                     ),
                   })}
@@ -469,7 +506,7 @@ const AgentStudio = () => {
               {section === "configuracoes" && (
                 <>
                   <h2 className={classes.h}>Configurações</h2>
-                  <p className={classes.lead}>Onde o agente atende, quanto ele lê da conversa e de quais assuntos pode falar.</p>
+                  <p className={classes.lead}>Onde o agente atende, quanto ele lê da conversa, como cumprimenta, de quais assuntos pode falar e qual modelo usa.</p>
                   {opt({
                     icon: Workflow, title: "Onde atende", text: "Sem nenhuma conexão marcada, atende as conexões que não têm outro agente.", open: true,
                     children: (
@@ -491,10 +528,28 @@ const AgentStudio = () => {
                       <div className={classes.grid}>
                         <TextField type="number" variant="outlined" margin="dense" label="Esperar antes de responder (segundos)" value={v.waitSeconds} onChange={(e) => set("waitSeconds", Number(e.target.value))} inputProps={{ min: 0, max: 15 }} helperText="De 0 a 15. Várias mensagens seguidas viram uma resposta só." />
                         <TextField type="number" variant="outlined" margin="dense" label="Mensagens consideradas" value={v.maxHistory || 12} onChange={(e) => set("maxHistory", Number(e.target.value))} inputProps={{ min: 6, max: 24 }} helperText="De 6 a 24. Um resumo guarda o que veio antes." />
-                        <TextField type="number" variant="outlined" margin="dense" label="Passar para a equipe após quantas respostas" value={v.handoffAfterTurns} onChange={(e) => set("handoffAfterTurns", Number(e.target.value))} inputProps={{ min: 1, max: 100 }} />
+                        <TextField type="number" variant="outlined" margin="dense" label="Limite de respostas por atendimento" value={v.handoffAfterTurns} onChange={(e) => set("handoffAfterTurns", Number(e.target.value))} inputProps={{ min: 1, max: 100 }} />
+                        <TextField select variant="outlined" margin="dense" label="Ao atingir o limite de respostas" value={p.turnLimitAction === "encerrar" ? "encerrar" : "equipe"} onChange={(e) => setPersona("turnLimitAction", e.target.value)}
+                          helperText={p.turnLimitAction === "encerrar" ? "Despede-se e encerra. Se a pessoa voltar, a contagem recomeça." : "A conversa vai para quem assume, com um resumo."}>
+                          <MenuItem value="equipe">Passar para a equipe</MenuItem>
+                          <MenuItem value="encerrar">Encerrar o atendimento</MenuItem>
+                        </TextField>
                         <TextField type="number" variant="outlined" margin="dense" label="Limite diário de tokens (0 = sem limite)" value={v.dailyTokenCap} onChange={(e) => set("dailyTokenCap", Number(e.target.value))} helperText="Ao atingir, as conversas vão para a equipe." />
                       </div>
                     ),
+                  })}
+                  {opt({ icon: ListChecks, title: "Apenas atendimento atual", text: "Lê só as mensagens deste atendimento. Ligado, o que a pessoa disse em atendimentos anteriores e o resumo deles ficam de fora.", checked: p.currentOnly === true, onChange: (on) => setPersona("currentOnly", on) })}
+                  {opt({
+                    icon: MessageSquare, title: "Saudação automática", text: "Uma mensagem fixa enviada uma vez, na primeira resposta de cada atendimento, antes da resposta da IA.",
+                    checked: greeting.enabled === true, onChange: (on) => setPersona("greeting", { ...greeting, enabled: on }),
+                    children: greeting.enabled === true ? (
+                      <>
+                        <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Texto da saudação" value={greeting.text || ""} onChange={(e) => setPersona("greeting", { ...greeting, text: e.target.value })}
+                          inputProps={{ maxLength: GREETING_MAX }} placeholder="Olá! Aqui é a assistente de matrículas. Vou te ajudar a escolher o seu curso." error={!String(greeting.text || "").trim()} />
+                        <div className={classes.counter}>{String(greeting.text || "").length} / {GREETING_MAX} caracteres</div>
+                        <p className={classes.hint}>Sem emojis. Vale para o agente que responde. O agente comercial usa a apresentação dele.</p>
+                      </>
+                    ) : null,
                   })}
                   {opt({
                     icon: Info, title: "Falar só de assuntos da instituição", text: "Cursos, matrícula, polos e atendimento. Para outros assuntos, o agente diz que não pode ajudar e volta ao tema.",
@@ -525,110 +580,9 @@ const AgentStudio = () => {
                       </>
                     ),
                   })}
-                </>
-              )}
-
-              {section === "comportamentos" && (
-                <>
-                  <h2 className={classes.h}>Comportamento</h2>
-                  <p className={classes.lead}>O jeito de falar, quando passar para a equipe e como retomar quem parou de responder.</p>
-                  {opt({
-                    title: "Estilo de comunicação", text: "O agente nunca usa emojis com os leads.", open: true,
-                    children: (
-                      <>
-                        <div className={classes.seg} role="radiogroup" aria-label="Estilo de comunicação">
-                          {REGISTERS.map(([key, label]) => (
-                            <button key={key || "tom"} type="button" role="radio" aria-checked={(p.register || "") === key} className={`${classes.segBtn} ${(p.register || "") === key ? classes.segOn : ""}`} onClick={() => setPersona("register", key || null)}>{label}</button>
-                          ))}
-                        </div>
-                        <TextField fullWidth variant="outlined" margin="normal" label="Tom de voz" value={p.tone || ""} onChange={(e) => setPersona("tone", e.target.value)} />
-                      </>
-                    ),
-                  })}
-                  {opt({ title: "Conduzir para a matrícula", text: "Responde a dúvida e termina com um próximo passo, sem pressão.", checked: p.guideSale !== false, onChange: (on) => setPersona("guideSale", on) })}
-                  {opt({ title: "Transferir para a equipe", text: "Quando a pessoa pede um humano, o agente não sabe a resposta ou terminou de qualificar, a conversa vai para quem foi definido em “Quem assume a conversa”, na central do agente.", always: "Sempre ativo", open: true,
-                    children: <TextField fullWidth variant="outlined" margin="dense" label="Mensagem ao passar para a equipe" value={v.handoffMessage || ""} onChange={(e) => set("handoffMessage", e.target.value)} /> })}
-                  {opt({ title: "Dividir mensagens longas", text: "Respostas longas saem em mensagens curtas, como uma pessoa escreveria.", checked: p.splitMessages !== false, onChange: (on) => setPersona("splitMessages", on) })}
-                  {opt({ title: "Assinar com o nome do agente", text: "A resposta começa com o nome com que ele se apresenta.", checked: p.signMessages === true, onChange: (on) => setPersona("signMessages", on) })}
-                  {opt({ title: "Respostas prontas da FAQ", text: "Envia o texto aprovado da FAQ sem consultar a IA. Gasta menos, mas não adapta a resposta.", checked: p.readyAnswers === true, onChange: (on) => setPersona("readyAnswers", on) })}
-                  {opt({
-                    title: "Retomada automática", text: "Envia uma mensagem quando o lead para de responder. Textos fixos, sem chamar a IA.", checked: followOn, onChange: (on) => setFollow({ enabled: on }),
-                    children: (
-                      <>
-                        <div className={classes.cadHead}>
-                          <span className={classes.cadTitle}>Cadência de retomadas</span>
-                          <span className={classes.pill} style={{ color: "#0369a1", background: "rgba(6,147,227,.10)" }}>{steps.length} {steps.length === 1 ? "retomada" : "retomadas"}</span>
-                        </div>
-                        {steps.map((s, i) => {
-                          const hours = s.minutes >= 60 && s.minutes % 60 === 0;
-                          const amount = hours ? s.minutes / 60 : s.minutes;
-                          return (
-                            <div key={i} className={classes.step}>
-                              {i < steps.length - 1 && <span className={classes.stepLine} />}
-                              <span className={classes.stepNum}>{i + 1}</span>
-                              <div className={classes.stepCard}>
-                                <div className={classes.stepTop}>
-                                  <Bell size={17} strokeWidth={LINE} color="#0693e3" />
-                                  <span style={{ flex: 1 }}>Retomada {i + 1}</span>
-                                  {steps.length > 1 && <IconAction title={`Remover a retomada ${i + 1}`} onClick={() => setFollow({ steps: steps.filter((_, k) => k !== i) })}><Trash2 size={16} strokeWidth={LINE} /></IconAction>}
-                                </div>
-                                <div className={classes.wait}>
-                                  <Clock size={17} strokeWidth={LINE} />
-                                  <span>{i === 0 ? "Se não responder em" : "Se continuar sem resposta após"}</span>
-                                  <TextField type="number" variant="outlined" size="small" value={amount} onChange={(e) => { const n = Number(e.target.value); setStep(i, { minutes: hours ? n * 60 : n }); }} inputProps={{ min: 1, "aria-label": `Tempo da retomada ${i + 1}` }} style={{ width: 90 }} />
-                                  <TextField select variant="outlined" size="small" value={hours ? "h" : "m"} onChange={(e) => { const unit = e.target.value; setStep(i, { minutes: unit === "h" ? Math.max(1, Math.round(s.minutes / 60)) * 60 : s.minutes }); }} inputProps={{ "aria-label": `Unidade da retomada ${i + 1}` }} style={{ width: 120 }}>
-                                    <MenuItem value="m">minutos</MenuItem>
-                                    <MenuItem value="h">horas</MenuItem>
-                                  </TextField>
-                                </div>
-                                <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Mensagem" value={s.message} onChange={(e) => setStep(i, { message: e.target.value })} inputProps={{ maxLength: 600 }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                        <button type="button" className={classes.addStep} disabled={steps.length >= MAX_FOLLOW_UPS} onClick={() => setFollow({ steps: [...steps, { minutes: 120, message: "Ainda posso te ajudar com a sua matrícula?" }] })}>
-                          <Plus size={16} strokeWidth={LINE} />{steps.length >= MAX_FOLLOW_UPS ? "Máximo de 3 retomadas" : "Adicionar retomada"}
-                        </button>
-                        <div className={classes.lastRow}>
-                          <Info size={17} strokeWidth={LINE} />
-                          <span style={{ flex: 1 }}>Se a última não for respondida</span>
-                          <TextField select variant="outlined" size="small" value={follow.afterLast || "nada"} onChange={(e) => setFollow({ afterLast: e.target.value })} inputProps={{ "aria-label": "Se a última não for respondida" }} style={{ minWidth: 220, background: "var(--ui-surface, #fff)", borderRadius: 8 }}>
-                            <MenuItem value="nada">Aguardar o lead</MenuItem>
-                            <MenuItem value="equipe">Passar para a equipe</MenuItem>
-                          </TextField>
-                        </div>
-                        <p className={classes.hint}>Cada tempo vale de 5 minutos a 23 horas. As retomadas param quando o lead responde, pede para parar ou alguém assume, só saem nas 23 horas depois da última mensagem do lead e respeitam o horário da conexão. A Meta pode cobrar pela mensagem.</p>
-                      </>
-                    ),
-                  })}
-                </>
-              )}
-
-              {section === "descobrir" && (
-                <>
-                  <h2 className={classes.h}>O que descobrir</h2>
-                  <p className={classes.lead}>O agente conversa até descobrir os campos obrigatórios. Com todos preenchidos, o lead é atualizado e a conversa vai para a equipe do polo com um resumo.</p>
-                  <div className={classes.card}>
-                    {slots.map((s, i) => (
-                      <div key={s.key + i} className={classes.slot}>
-                        <TextField style={{ flex: 1, minWidth: 0 }} margin="dense" label="O que descobrir" value={s.label} onChange={(e) => set("slots", slots.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
-                        <FormControlLabel control={<Checkbox color="primary" checked={!!s.required} onChange={(e) => set("slots", slots.map((x, k) => (k === i ? { ...x, required: e.target.checked } : x)))} />} label="Obrigatório" />
-                        <IconAction title="Remover este campo" disabled={slots.length <= 1} onClick={() => set("slots", slots.filter((_, k) => k !== i))}><Trash2 size={16} strokeWidth={LINE} /></IconAction>
-                      </div>
-                    ))}
-                    <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                      <Button size="small" variant="outlined" startIcon={<Plus size={15} strokeWidth={LINE} />} onClick={() => set("slots", [...slots, { key: `campo_${slots.length + 1}`, label: "", required: false }])} disabled={slots.length >= 10}>Adicionar campo</Button>
-                      <Button size="small" variant="outlined" startIcon={<RotateCcw size={15} strokeWidth={LINE} />} onClick={() => set("slots", null)}>Voltar ao padrão</Button>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {section === "modelo" && (
-                <>
-                  <h2 className={classes.h}>Modelo</h2>
-                  <p className={classes.lead}>Qual IA responde e com quanta liberdade. Modelos maiores entendem melhor e custam mais.</p>
-                  {opt({
+                  <div className={classes.group}>Modelo</div>
+                  <p className={classes.hint} style={{ marginTop: -4 }}>Qual IA responde e com quanta liberdade. Modelos maiores entendem melhor e custam mais.</p>
+{opt({
                     icon: Brain, title: "Modelo de IA", text: "Preços de referência do provedor, em US$ por milhão de tokens (entrada / saída). O valor real vem da conta de vocês.", open: true,
                     children: (
                       <>
@@ -676,14 +630,128 @@ const AgentStudio = () => {
                 </>
               )}
 
+              {section === "comportamentos" && (
+                <>
+                  <h2 className={classes.h}>Comportamentos</h2>
+                  <p className={classes.lead}>O jeito de falar, para quem passar a conversa, como retomar quem parou de responder e o que descobrir.</p>
+                  {opt({
+                    title: "Estilo de comunicação", text: "O agente nunca usa emojis com os leads.", open: true,
+                    children: (
+                      <>
+                        <div className={classes.seg} role="radiogroup" aria-label="Estilo de comunicação">
+                          {REGISTERS.map(([key, label]) => (
+                            <button key={key || "tom"} type="button" role="radio" aria-checked={(p.register || "") === key} className={`${classes.segBtn} ${(p.register || "") === key ? classes.segOn : ""}`} onClick={() => setPersona("register", key || null)}>{label}</button>
+                          ))}
+                        </div>
+                        <TextField fullWidth variant="outlined" margin="normal" label="Tom de voz" value={p.tone || ""} onChange={(e) => setPersona("tone", e.target.value)} />
+                      </>
+                    ),
+                  })}
+                  {opt({ title: "Conduzir para a matrícula", text: "Responde a dúvida e termina com um próximo passo, sem pressão.", checked: p.guideSale !== false, onChange: (on) => setPersona("guideSale", on) })}
+                  {opt({ icon: Users, title: "Transferir para humano", text: "Quando a pessoa pede um humano, o agente não sabe a resposta ou terminou de qualificar.", always: "Sempre ativo", open: true,
+                    children: (
+                      <>
+                        <TextField select fullWidth variant="outlined" margin="dense" label="Quem assume a conversa" value={targetKind} onChange={(e) => setPersona("handoffTarget", { ...target, kind: e.target.value })}>
+                          {HANDOFF_TARGETS.map(([key, label]) => <MenuItem key={key} value={key}>{label}</MenuItem>)}
+                        </TextField>
+                        {targetKind === "polo" && <p className={classes.hint}>Vai para a equipe do polo do lead, como definido em “Quem assume a conversa”, na central do agente.</p>}
+                        {targetKind === "fila" && (
+                          <TextField select fullWidth variant="outlined" margin="dense" label="Fila" value={target.queueId || ""} onChange={(e) => setPersona("handoffTarget", { ...target, kind: "fila", queueId: Number(e.target.value) })}
+                            error={!target.queueId} helperText={target.queueId ? "Um atendente disponível da fila assume." : "Escolha a fila. Sem ela, vale a equipe do polo."}>
+                            {queues.map((q) => (<MenuItem key={q.id} value={q.id}>{q.name}</MenuItem>))}
+                          </TextField>
+                        )}
+                        {targetKind === "atendentes" && (
+                          <TextField select fullWidth variant="outlined" margin="dense" label="Atendentes" value={(Array.isArray(target.userIds) ? target.userIds : []).map(Number)}
+                            onChange={(e) => setPersona("handoffTarget", { ...target, kind: "atendentes", userIds: e.target.value.map(Number) })}
+                            error={!(target.userIds || []).length} helperText={(target.userIds || []).length ? "Sorteia um dos escolhidos que esteja ativo. Se nenhum estiver, vale a equipe do polo." : "Escolha ao menos um atendente."}
+                            SelectProps={{ multiple: true, renderValue: (sel) => users.filter((u) => sel.includes(Number(u.id))).map((u) => u.name).join(", ") }}>
+                            {users.map((u) => (<MenuItem key={u.id} value={Number(u.id)}><Checkbox color="primary" size="small" checked={(target.userIds || []).map(Number).includes(Number(u.id))} />{u.name}</MenuItem>))}
+                          </TextField>
+                        )}
+                        <TextField fullWidth variant="outlined" margin="dense" label="Mensagem ao passar para a equipe" value={v.handoffMessage || ""} onChange={(e) => set("handoffMessage", e.target.value)} />
+                      </>
+                    ) })}
+                  {opt({ title: "Dividir mensagens longas", text: "Respostas longas saem em mensagens curtas, como uma pessoa escreveria.", checked: p.splitMessages !== false, onChange: (on) => setPersona("splitMessages", on) })}
+                  {opt({ title: "Assinar com o nome do agente", text: "A resposta começa com o nome com que ele se apresenta.", checked: p.signMessages === true, onChange: (on) => setPersona("signMessages", on) })}
+                  {opt({ title: "Respostas prontas da FAQ", text: "Envia o texto aprovado da FAQ sem consultar a IA. Gasta menos, mas não adapta a resposta.", checked: p.readyAnswers === true, onChange: (on) => setPersona("readyAnswers", on) })}
+                  {opt({
+                    title: "Retomada automática", text: "Envia uma mensagem quando o lead para de responder. Textos fixos, sem chamar a IA.", checked: followOn, onChange: (on) => setFollow({ enabled: on }),
+                    children: (
+                      <>
+                        <div className={classes.cadHead}>
+                          <span className={classes.cadTitle}>Cadência de retomadas</span>
+                          <span className={classes.pill} style={{ color: "#0369a1", background: "rgba(6,147,227,.10)" }}>{steps.length} {steps.length === 1 ? "retomada" : "retomadas"}</span>
+                        </div>
+                        {steps.map((s, i) => {
+                          const hours = s.minutes >= 60 && s.minutes % 60 === 0;
+                          const amount = hours ? s.minutes / 60 : s.minutes;
+                          return (
+                            <div key={i} className={classes.step}>
+                              {i < steps.length - 1 && <span className={classes.stepLine} />}
+                              <span className={classes.stepNum}>{i + 1}</span>
+                              <div className={classes.stepCard}>
+                                <div className={classes.stepTop}>
+                                  <Bell size={17} strokeWidth={LINE} color="#0693e3" />
+                                  <span style={{ flex: 1 }}>Retomada {i + 1}</span>
+                                  {steps.length > 1 && <IconAction title={`Remover a retomada ${i + 1}`} onClick={() => setFollow({ steps: steps.filter((_, k) => k !== i) })}><Trash2 size={16} strokeWidth={LINE} /></IconAction>}
+                                </div>
+                                <div className={classes.wait}>
+                                  <Clock size={17} strokeWidth={LINE} />
+                                  <span>{i === 0 ? "Se não responder em" : "Se continuar sem resposta após"}</span>
+                                  <TextField type="number" variant="outlined" size="small" value={amount} onChange={(e) => { const n = Number(e.target.value); setStep(i, { minutes: hours ? n * 60 : n }); }} inputProps={{ min: 1, "aria-label": `Tempo da retomada ${i + 1}` }} style={{ width: 90 }} />
+                                  <TextField select variant="outlined" size="small" value={hours ? "h" : "m"} onChange={(e) => { const unit = e.target.value; setStep(i, { minutes: unit === "h" ? Math.max(1, Math.round(s.minutes / 60)) * 60 : s.minutes }); }} inputProps={{ "aria-label": `Unidade da retomada ${i + 1}` }} style={{ width: 120 }}>
+                                    <MenuItem value="m">minutos</MenuItem>
+                                    <MenuItem value="h">horas</MenuItem>
+                                  </TextField>
+                                </div>
+                                <TextField fullWidth multiline rows={2} variant="outlined" margin="dense" label="Mensagem" value={s.message} onChange={(e) => setStep(i, { message: e.target.value })} inputProps={{ maxLength: 600 }} />
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <button type="button" className={classes.addStep} disabled={steps.length >= MAX_FOLLOW_UPS} onClick={() => setFollow({ steps: [...steps, { minutes: 120, message: "Ainda posso te ajudar com a sua matrícula?" }] })}>
+                          <Plus size={16} strokeWidth={LINE} />{steps.length >= MAX_FOLLOW_UPS ? "Máximo de 3 retomadas" : "Adicionar retomada"}
+                        </button>
+                        <div className={classes.lastRow}>
+                          <Info size={17} strokeWidth={LINE} />
+                          <span style={{ flex: 1 }}>Se a última não for respondida</span>
+                          <TextField select variant="outlined" size="small" value={follow.afterLast || "nada"} onChange={(e) => setFollow({ afterLast: e.target.value })} inputProps={{ "aria-label": "Se a última não for respondida" }} style={{ minWidth: 220, background: "var(--ui-surface, #fff)", borderRadius: 8 }}>
+                            <MenuItem value="nada">Aguardar o lead</MenuItem>
+                            <MenuItem value="equipe">Passar para a equipe</MenuItem>
+                            <MenuItem value="encerrar">Encerrar o atendimento</MenuItem>
+                          </TextField>
+                        </div>
+                        <p className={classes.hint}>Cada tempo vale de 5 minutos a 23 horas. As retomadas param quando o lead responde, pede para parar ou alguém assume, só saem nas 23 horas depois da última mensagem do lead e respeitam o horário da conexão. A Meta pode cobrar pela mensagem.</p>
+                      </>
+                    ),
+                  })}
+                  <div className={classes.group}>O que descobrir</div>
+                  <p className={classes.hint} style={{ marginTop: -4 }}>O agente conversa até descobrir os campos obrigatórios. Com todos preenchidos, o lead é atualizado e a conversa vai para quem assume, com um resumo.</p>
+<div className={classes.card}>
+                    {slots.map((s, i) => (
+                      <div key={s.key + i} className={classes.slot}>
+                        <TextField style={{ flex: 1, minWidth: 0 }} margin="dense" label="O que descobrir" value={s.label} onChange={(e) => set("slots", slots.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))} />
+                        <FormControlLabel control={<Checkbox color="primary" checked={!!s.required} onChange={(e) => set("slots", slots.map((x, k) => (k === i ? { ...x, required: e.target.checked } : x)))} />} label="Obrigatório" />
+                        <IconAction title="Remover este campo" disabled={slots.length <= 1} onClick={() => set("slots", slots.filter((_, k) => k !== i))}><Trash2 size={16} strokeWidth={LINE} /></IconAction>
+                      </div>
+                    ))}
+                    <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                      <Button size="small" variant="outlined" startIcon={<Plus size={15} strokeWidth={LINE} />} onClick={() => set("slots", [...slots, { key: `campo_${slots.length + 1}`, label: "", required: false }])} disabled={slots.length >= 10}>Adicionar campo</Button>
+                      <Button size="small" variant="outlined" startIcon={<RotateCcw size={15} strokeWidth={LINE} />} onClick={() => set("slots", null)}>Voltar ao padrão</Button>
+                    </div>
+                  </div>
+                </>
+              )}
+
               {section === "ferramentas" && (
                 <>
-                  <h2 className={classes.h}>Ferramentas e permissões</h2>
-                  <p className={classes.lead}>Cada ação que o agente pode fazer, com a sua chave. O que estiver desligado ele não consegue fazer, mesmo que a pessoa peça. Ligue só o necessário.</p>
+                  <h2 className={classes.h}>Ferramentas internas</h2>
+                  <p className={classes.lead}>Cada ação que o agente pode fazer no sistema, com a sua chave. O que estiver desligado ele não consegue fazer, mesmo que a pessoa peça. Nenhuma ferramenta apaga dados. Ligue só o necessário.</p>
                   <div className={classes.card} aria-live="polite">
                     <div className={classes.cardTitle}>{watching ? "Neste modo o agente só lê" : "Este agente pode"}</div>
                     {watching ? (
-                      <div className={classes.cardText}>Em “Só acompanha” as consultas servem para a nota da equipe: nada é gravado no CRM, enviado, marcado ou encerrado.</div>
+                      <div className={classes.cardText}>Em “Só acompanha” as consultas servem para a nota da equipe: nada é enviado ou encerrado. O CRM só muda com “Gravar no CRM o que perceber”, em Editar agente.</div>
                     ) : (
                       <div className={classes.chips}>
                         {allowed.map((label) => <span key={label} className={classes.pill} style={{ color: "#0369a1", background: "rgba(6,147,227,.10)" }}>{label}</span>)}
@@ -706,12 +774,33 @@ const AgentStudio = () => {
                       </TextField>
                     ) : null,
                   })}
+                  {opt({ icon: Tag, title: "Tirar etiqueta do lead", text: "Só as etiquetas da lista acima. Útil para tirar uma marcação que deixou de valer.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("tirar_etiqueta"), onChange: (on) => setTool("tirar_etiqueta", on),
+                    children: !watching && toolOn("tirar_etiqueta") && !toolTagIds.length ? <p className={classes.hint}>Escolha as etiquetas em “Colocar etiqueta no lead”. A lista vale para as duas.</p> : null })}
+                  {opt({ icon: UserPlus, title: "Criar lead", text: "Cria o lead no CRM quando a conversa ainda não tem um, na primeira etapa do funil, com o consultor dono do número.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("criar_lead"), onChange: (on) => setTool("criar_lead", on) })}
                   {opt({
-                    icon: CalendarClock, title: "Marcar ligação ou visita", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("agendar_horario"), onChange: (on) => setTool("agendar_horario", on),
-                    text: "Pergunta o dia e depois o horário, uma coisa por vez, e cria uma tarefa com data para o consultor responsável pelo lead. Só aceita horários dentro do horário de atendimento (Configurações > Horário e atendimento), no fuso da empresa, e só confirma ao lead o que ficou gravado.",
+                    icon: Pencil, title: "Corrigir dados do lead", text: "Troca um dado que já estava preenchido quando a pessoa corrige (por exemplo, o e-mail). Só os campos que você escolher.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("atualizar_lead"), onChange: (on) => setTool("atualizar_lead", on),
+                    children: !watching && toolOn("atualizar_lead") ? (
+                      <TextField select fullWidth variant="outlined" margin="dense" label="Campos que o agente pode corrigir" value={leadFields} onChange={(e) => setPersona("leadFields", e.target.value)}
+                        error={!leadFields.length} helperText={leadFields.length ? "Os outros campos o agente só preenche quando estão vazios." : "Escolha ao menos um campo."}
+                        SelectProps={{ multiple: true, renderValue: (sel) => LEAD_FIELD_CHOICES.filter(([k]) => sel.includes(k)).map(([, label]) => label).join(", ") }}>
+                        {LEAD_FIELD_CHOICES.map(([k, label]) => (<MenuItem key={k} value={k}><Checkbox color="primary" size="small" checked={leadFields.includes(k)} />{label}</MenuItem>))}
+                      </TextField>
+                    ) : null,
                   })}
+                  {opt({
+                    icon: MoveRight, title: "Mover o lead de etapa", text: "Só para a frente, dentro do mesmo funil e para as etapas que você escolher. Nunca para Matriculado nem para uma etapa de ganho.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("mover_etapa"), onChange: (on) => setTool("mover_etapa", on),
+                    children: !watching && toolOn("mover_etapa") ? (
+                      <TextField select fullWidth variant="outlined" margin="dense" label="Etapas para onde o agente pode mover" value={toolStageIds} onChange={(e) => setPersona("toolStages", e.target.value.map((sid) => ({ id: Number(sid), name: (stages.find((st) => Number(st.id) === Number(sid)) || {}).name || "" })))}
+                        error={!toolStageIds.length} helperText={openStages.length ? "Até 30. A matrícula continua com a equipe." : "Nenhuma etapa aberta disponível."}
+                        SelectProps={{ multiple: true, renderValue: (sel) => openStages.filter((st) => sel.includes(Number(st.id))).map((st) => st.name).join(", ") }}>
+                        {openStages.map((st) => (<MenuItem key={st.id} value={Number(st.id)}><Checkbox color="primary" size="small" checked={toolStageIds.includes(Number(st.id))} />{st.name}</MenuItem>))}
+                      </TextField>
+                    ) : null,
+                  })}
+                  {opt({ icon: ListChecks, title: "Criar tarefa", text: "Cria uma tarefa para o consultor responsável pelo lead, por exemplo para ligar ou mandar um documento.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("criar_tarefa"), onChange: (on) => setTool("criar_tarefa", on) })}
+                  {opt({ icon: StickyNote, title: "Adicionar nota ao lead", text: "Registra no histórico do lead um resumo do que a pessoa contou.", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("adicionar_nota"), onChange: (on) => setTool("adicionar_nota", on) })}
                   <div className={classes.group}>Conversa</div>
-                  {opt({ icon: Users, title: "Passar para a equipe", text: "Quando a pessoa pede um humano, o agente não sabe a resposta ou terminou de qualificar. A mensagem e quem assume ficam em Comportamentos e na central do agente.", always: watching ? "Desligada neste modo" : "Sempre ativa" })}
+                  {opt({ icon: Users, title: "Passar para a equipe", text: "Quando a pessoa pede um humano, o agente não sabe a resposta ou terminou de qualificar. A mensagem e quem assume ficam em Comportamentos.", always: watching ? "Desligada neste modo" : "Sempre ativa" })}
                   {opt({
                     icon: CheckCircle2, title: "Encerrar o atendimento sozinho", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("encerrar_atendimento"), onChange: (on) => setTool("encerrar_atendimento", on),
                     text: "Quando a dúvida foi resolvida e a pessoa se despede, o agente responde com uma despedida curta e encerra a conversa, com o motivo no histórico e no lead. Também pode passar a conversa para a equipe por conta própria.",
@@ -721,9 +810,32 @@ const AgentStudio = () => {
                 </>
               )}
 
+              {section === "interacoes" && (
+                <>
+                  <h2 className={classes.h}>Interações</h2>
+                  <p className={classes.lead}>Compromissos que o agente marca com a pessoa. Cada um vira uma tarefa com data no CRM.</p>
+
+                  {opt({
+                    icon: CalendarClock, title: "Marcar ligação ou visita", always: watching ? "Desligada neste modo" : undefined, checked: toolOn("agendar_horario"), onChange: (on) => setTool("agendar_horario", on),
+                    text: "Pergunta o dia e depois o horário, uma coisa por vez, e só confirma ao lead o que ficou gravado.", open: true,
+                    children: (
+                      <>
+                        <div className={classes.cardTitle} style={{ fontSize: 13.5 }}>Horários aceitos</div>
+                        {hours.loading ? <div className="ui-skeleton" style={{ height: 40, borderRadius: 8, marginTop: 6 }} />
+                          : hours.failed ? <p className={classes.hint} role="alert">Não foi possível carregar o horário de atendimento.</p>
+                            : <p className={classes.hint} style={{ whiteSpace: "pre-line" }}>{hours.text || "Sem horário de atendimento definido: o agente não marca horários."}</p>}
+                        {!hours.loading && !hours.failed && <p className={classes.hint}>{hours.custom ? "Horário próprio da empresa" : "Horário padrão"}, no fuso da empresa. Para mudar, vá em Configurações do sistema, Horário e atendimento.</p>}
+                        <div className={classes.cardTitle} style={{ fontSize: 13.5, marginTop: 8 }}>Quem recebe</div>
+                        <p className={classes.hint}>O consultor responsável pelo lead recebe a tarefa com a data e a hora combinadas.</p>
+                      </>
+                    ),
+                  })}
+                </>
+              )}
+
               {section === "conhecimento" && agent && (
                 <>
-                  <h2 className={classes.h}>Conhecimento</h2>
+                  <h2 className={classes.h}>Base de conhecimento</h2>
                   <p className={classes.lead}>Textos, PDFs e perguntas frequentes que o agente usa para responder. O que entra aqui vale na hora, sem precisar publicar.</p>
                   <KbTab agentId={agent.id} />
                 </>
@@ -750,25 +862,32 @@ const AgentStudio = () => {
                 </>
               )}
 
-              {uiV2Agentes && section === "analises" && agent && (
+              {section === "analises" && agent && (
                 <>
                   <h2 className={classes.h}>{i18n.t("agentes.analises.title")}</h2>
                   <p className={classes.lead}>{i18n.t("agentes.analises.lead")}</p>
                   <AnalysesTab agentId={agent.id} />
-                </>
-              )}
-
-              {section === "uso" && agent && (
-                <>
-                  <h2 className={classes.h}>Uso</h2>
-                  <p className={classes.lead}>Conversas, tokens e gasto estimado deste agente.</p>
+                  <div className={classes.group}>Consumo e limite</div>
                   <UsageTab agentId={agent.id} model={agent.model} />
                 </>
               )}
+
             </div>
           </div>
         </div>
       </div>
+      {!isNew && agent && (
+        <Drawer anchor="right" open={testing} onClose={() => setTesting(false)} PaperProps={{ style: { width: "min(560px, 100vw)" } }}>
+          <div className={classes.testHead}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className={classes.cardTitle}>Testar o agente</div>
+              <div className={classes.cardText}>Usa o que está na tela agora, sem salvar. Nada é enviado a leads.</div>
+            </div>
+            <IconAction title="Fechar o teste" onClick={() => setTesting(false)}><X size={18} strokeWidth={LINE} /></IconAction>
+          </div>
+          <div className={classes.testBody}>{testing && <TestTab agentId={agent.id} draft={draftOnScreen()} />}</div>
+        </Drawer>
+      )}
       {!isNew && agent && <HistoryDialog open={showHistory} agentId={agent.id} onClose={() => setShowHistory(false)} onRestored={() => { setShowHistory(false); load(); }} />}
     </MainContainer>
   );
