@@ -71,3 +71,46 @@ describe("login do Facebook: o diálogo", () => {
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
   });
 });
+
+describe("login do Facebook: app da Meta da revenda", () => {
+  const RESELLER = { source: "reseller", resellerAvailable: true, appId: "111222333444555", appSecret: "", configured: true, loginEnabled: false, commentsEnabled: false, embeddedConfigId: "666777888999000", scopes: [], publicUrlIsHttps: true, redirectUri: "https://escola.ingressa.site/oauth/facebook/callback" };
+  const mount = (app) => {
+    api.get.mockImplementation((url) => (url === "/channels/facebook/status"
+      ? Promise.resolve({ data: { configured: true, enabled: false } })
+      : Promise.resolve({ data: app })));
+    render(<FacebookDialog open onClose={() => {}} canConfigure />);
+  };
+
+  it("mostra Configurado pela revenda com o id do app, sem a chave, e campos só de leitura", async () => {
+    mount(RESELLER);
+    expect(await screen.findByText("Configurado pela revenda")).toBeTruthy();
+    const id = screen.getByLabelText("ID do app (Facebook)");
+    expect(id.value).toBe("111222333444555");
+    expect(id.readOnly).toBe(true);
+    expect(screen.getByLabelText("ID da configuração do Cadastro Incorporado").readOnly).toBe(true);
+    expect(screen.queryByLabelText("Chave secreta do app (Facebook)")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Salvar app do Facebook" })).toBeNull();
+  });
+
+  it("Usar um app próprio libera os campos vazios; Voltar ao app da revenda pede confirmação e salva", async () => {
+    mount(RESELLER);
+    fireEvent.click(await screen.findByRole("button", { name: "Usar um app próprio" }));
+    const id = screen.getByLabelText("ID do app (Facebook)");
+    expect(id.readOnly).toBe(false);
+    expect(id.value).toBe("");
+    expect(screen.getByLabelText("Chave secreta do app (Facebook)").value).toBe("");
+    cleanup();
+    api.put.mockResolvedValue({ data: RESELLER });
+    mount({ ...RESELLER, source: "own", appId: "1234567890", appSecret: "••••abcd", embeddedConfigId: "" });
+    fireEvent.click(await screen.findByRole("button", { name: "Voltar ao app da revenda" }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/channels/facebook/app", { useReseller: true }));
+    expect(await screen.findByText("Configurado pela revenda")).toBeTruthy();
+  });
+
+  it("sem app da revenda no servidor, não oferece voltar a ele", async () => {
+    mount({ ...RESELLER, source: "own", resellerAvailable: false, appId: "1234567890" });
+    await screen.findByLabelText("ID do app (Facebook)");
+    expect(screen.queryByRole("button", { name: "Voltar ao app da revenda" })).toBeNull();
+    expect(screen.queryByText("Configurado pela revenda")).toBeNull();
+  });
+});

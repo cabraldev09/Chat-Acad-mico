@@ -45,7 +45,7 @@ const WHATSAPP_STEPS = [
   <>No mesmo app, adicione os produtos <b>WhatsApp</b> e <b>Login do Facebook para Empresas</b>.</>,
   <>Em <b>Login do Facebook para Empresas → Configurações</b>, crie uma configuração do tipo <b>WhatsApp Embedded Signup</b> e copie o <b>ID da configuração</b> para o campo abaixo.</>,
   <>Em <b>Login do Facebook para Empresas → Configurações</b>, adicione o domínio do sistema aos <b>domínios permitidos</b> do SDK para JavaScript.</>,
-  <>Em <b>WhatsApp → Configuração → Webhook</b>, cole a <b>URL de callback</b> e o <b>Token de verificação</b> acima e assine o campo <b>{PANEL.whatsappField}</b>.</>,
+  <>Em <b>WhatsApp → Configuração → Webhook</b>, cole a <b>URL de callback</b> e o <b>Token de verificação</b> acima e assine o campo <b>{PANEL.whatsappField}</b>. Cada número conectado pelo botão já recebe sozinho o endereço deste sistema.</>,
   <>Peça à Meta (Revisão do app) o acesso avançado a <b>whatsapp_business_management</b> e <b>whatsapp_business_messaging</b>. Para números de outras empresas, o app precisa ser um Provedor de Tecnologia aprovado.</>,
 ];
 
@@ -59,6 +59,8 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
   const [appSecret, setAppSecret] = useState("");
   const [configId, setConfigId] = useState("");
   const [busy, setBusy] = useState(false);
+  // the reseller's app (one Meta app for every client of the resale): read-only until the administrator chooses an app of their own
+  const [ownApp, setOwnApp] = useState(false);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -71,6 +73,7 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
         setAppId(a.appId || "");
         setAppSecret(a.appSecret || "");
         setConfigId(a.embeddedConfigId || "");
+        setOwnApp(false);
       }
     } catch (err) {
       setFailed(true);
@@ -100,8 +103,10 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
     try {
       const { data } = await api.put("/channels/facebook/app", patch);
       setApp(data);
+      setAppId(data.appId || "");
       setAppSecret(data.appSecret || "");
       setConfigId(data.embeddedConfigId || "");
+      setOwnApp(false);
       setInfo((i) => ({ ...(i || {}), configured: data.configured, enabled: data.loginEnabled }));
       toast.success("Configuração do Facebook salva.");
     } catch (err) {
@@ -124,8 +129,21 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
     if (ok) saveApp({ loginEnabled: value });
   };
 
+  const useOwnApp = () => {
+    setOwnApp(true);
+    setAppId("");
+    setAppSecret("");
+    setConfigId("");
+  };
+
+  const backToReseller = async () => {
+    const ok = await confirmDialog({ title: "Voltar ao app da revenda?", message: "O app próprio e o ID da configuração cadastrados aqui são apagados. As conexões já feitas continuam como estão.", confirmText: "Voltar" });
+    if (ok) saveApp({ useReseller: true });
+  };
+
   const state = facebookState(info);
   const admin = !!canConfigure;
+  const byReseller = !!app && app.source === "reseller" && !ownApp;
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
@@ -154,26 +172,48 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
               control={<Switch color="primary" checked={!!app.commentsEnabled} onChange={(e) => toggleComments(e.target.checked)} disabled={busy || !app.configured} />}
               label="Comentários da Página viram conversa no Messenger"
             />
-            <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
-              {STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}
-            </ol>
+            {byReseller && (
+              <div role="status" style={{ margin: "8px 0", padding: "8px 12px", border: "1px solid rgba(0,0,0,0.15)", borderRadius: 6 }}>
+                <Typography variant="subtitle2">Configurado pela revenda</Typography>
+                <Typography variant="body2" color="textSecondary">O app da Meta é o da revenda: nada a cadastrar aqui. A chave secreta fica só com a revenda.</Typography>
+              </div>
+            )}
+            {!byReseller && (
+              <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
+                {STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}
+              </ol>
+            )}
             {!app.publicUrlIsHttps && (
               <Typography variant="body2" color="error" gutterBottom>Atenção: o endereço público do sistema não é https. A Meta só aceita https; defina PUBLIC_URL com o endereço do servidor.</Typography>
             )}
             <Typography variant="body2" gutterBottom style={{ overflowWrap: "anywhere" }}>Permissões que o login pede agora: <b>{(app.scopes || []).join(", ")}</b></Typography>
-            <CopyField label="URL de callback do webhook" value={app.webhookUrl} />
-            <CopyField label="Token de verificação" value={app.verifyToken} />
+            {!byReseller && <CopyField label="URL de callback do webhook" value={app.webhookUrl} />}
+            {!byReseller && <CopyField label="Token de verificação" value={app.verifyToken} />}
             <CopyField label="URL de redirecionamento OAuth" value={app.redirectUri} />
-            <TextField fullWidth variant="outlined" margin="dense" label="ID do app (Facebook)" value={appId} onChange={(e) => setAppId(e.target.value)} />
-            <TextField fullWidth variant="outlined" margin="dense" label="Chave secreta do app (Facebook)" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} helperText="Guardada criptografada. Deixe como está para manter a atual." />
-            <Button variant="outlined" color="primary" onClick={() => saveApp({ appId, appSecret })} disabled={busy || !appId || !appSecret}>Salvar app do Facebook</Button>
+            <TextField fullWidth variant="outlined" margin="dense" id="fb-app-id" label="ID do app (Facebook)" value={appId} InputProps={{ readOnly: byReseller }} onChange={(e) => setAppId(e.target.value)} />
+            {byReseller ? (
+              <Button variant="outlined" color="primary" onClick={useOwnApp} disabled={busy}>Usar um app próprio</Button>
+            ) : (
+              <>
+                <TextField fullWidth variant="outlined" margin="dense" id="fb-app-secret" label="Chave secreta do app (Facebook)" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} helperText="Guardada criptografada. Deixe como está para manter a atual." />
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <Button variant="outlined" color="primary" onClick={() => saveApp({ appId, appSecret })} disabled={busy || !appId || !appSecret}>Salvar app do Facebook</Button>
+                  {ownApp && <Button variant="outlined" onClick={() => { setOwnApp(false); setAppId(app.appId || ""); setConfigId(app.embeddedConfigId || ""); }} disabled={busy}>Cancelar</Button>}
+                  {app.resellerAvailable && app.source === "own" && <Button variant="outlined" onClick={backToReseller} disabled={busy}>Voltar ao app da revenda</Button>}
+                </div>
+              </>
+            )}
 
             <Typography variant="subtitle2" style={{ marginTop: 16 }}>WhatsApp oficial em um clique (Cadastro Incorporado)</Typography>
-            <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
-              {WHATSAPP_STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}
-            </ol>
-            <TextField fullWidth variant="outlined" margin="dense" label="ID da configuração do Cadastro Incorporado" value={configId} inputProps={{ inputMode: "numeric" }} onChange={(e) => { const v = e.target.value; setConfigId(v); }} helperText="Só números. Em branco, o botão Entrar com o Facebook do WhatsApp oficial some e fica só o formulário com token." />
-            <Button variant="outlined" color="primary" onClick={() => saveApp({ embeddedConfigId: configId.trim() })} disabled={busy || (!!configId.trim() && !/^\d{6,25}$/.test(configId.trim()))}>Salvar ID da configuração</Button>
+            {byReseller ? (
+              <Typography variant="body2" color="textSecondary" gutterBottom>A revenda já configurou o Cadastro Incorporado. O webhook de cada número é configurado sozinho ao conectar.</Typography>
+            ) : (
+              <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
+                {WHATSAPP_STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}
+              </ol>
+            )}
+            <TextField fullWidth variant="outlined" margin="dense" id="fb-es-config" label="ID da configuração do Cadastro Incorporado" value={configId} InputProps={{ readOnly: byReseller }} inputProps={{ inputMode: "numeric" }} onChange={(e) => { const v = e.target.value; setConfigId(v); }} helperText={byReseller ? "Da revenda." : "Só números. Em branco, o botão Entrar com o Facebook do WhatsApp oficial some e fica só o formulário com token."} />
+            {!byReseller && <Button variant="outlined" color="primary" onClick={() => saveApp({ embeddedConfigId: configId.trim() })} disabled={busy || (!!configId.trim() && !/^\d{6,25}$/.test(configId.trim()))}>Salvar ID da configuração</Button>}
           </div>
         )}
       </DialogContent>

@@ -103,6 +103,40 @@ load_config() {
   PLATFORM_FEE_PCT=${PLATFORM_FEE_PCT:-7.82}
   PLATFORM_PAYEE_CODE=${PLATFORM_PAYEE_CODE:-}
   ALERTA_PCT=${ALERTA_PCT:-80}
+  # the reseller's Meta app (WhatsApp oficial em um clique): one app (Tech Provider) for every client; empty = each client uses its own
+  META_APP_ID=${META_APP_ID:-}
+  META_APP_SECRET=${META_APP_SECRET:-}
+  META_ES_CONFIG_ID=${META_ES_CONFIG_ID:-}
+  [ -z "$META_APP_ID" ] || [[ "$META_APP_ID" =~ ^[0-9]{6,25}$ ]] || die "META_APP_ID inválido em config.env (só números: o ID do app da Meta)"
+  [ -z "$META_ES_CONFIG_ID" ] || [[ "$META_ES_CONFIG_ID" =~ ^[0-9]{6,25}$ ]] || die "META_ES_CONFIG_ID inválido em config.env (só números: o ID da configuração do Cadastro Incorporado)"
+  # never shown, not even when it is wrong
+  [ -z "$META_APP_SECRET" ] || [[ "$META_APP_SECRET" =~ ^[A-Za-z0-9]{16,128}$ ]] || die "META_APP_SECRET inválida em config.env (a chave secreta do app da Meta: letras e números, sem espaços)"
+  # the file now holds a secret: only root reads it
+  if [ -n "$META_APP_SECRET" ] && [ "$DRY_RUN" != "1" ] && [ -f "$f" ]; then chmod 600 "$f"; fi
+  return 0
+}
+
+# sync_reseller_meta <slug>: the reseller's Meta app goes to the client's .env (600, read only by its container), or leaves it when the owner
+# cleared it in config.env; the client's own settings in the system still win over these values. The secret is written by the shell itself
+# (printf is a builtin: never in a process list) and never printed.
+META_KEYS_RE='^(META_APP_ID|META_APP_SECRET|META_ES_CONFIG_ID)='
+sync_reseller_meta() {
+  local slug=$1 f tmp
+  f="$(tenant_dir "$slug")/.env"
+  [ -f "$f" ] || return 0
+  if [ "$DRY_RUN" = "1" ]; then
+    if [ -n "$META_APP_ID" ]; then echo "[simulação] $slug: app da Meta da revenda ($META_APP_ID) no .env"; else echo "[simulação] $slug: sem app da Meta da revenda"; fi
+    return 0
+  fi
+  tmp=$(mktemp "$(tenant_dir "$slug")/.env.XXXXXX")
+  grep -vE "$META_KEYS_RE" "$f" > "$tmp" || true
+  [ -z "$META_APP_ID" ] || printf 'META_APP_ID=%s\n' "$META_APP_ID" >> "$tmp"
+  [ -z "$META_APP_SECRET" ] || printf 'META_APP_SECRET=%s\n' "$META_APP_SECRET" >> "$tmp"
+  [ -z "$META_ES_CONFIG_ID" ] || printf 'META_ES_CONFIG_ID=%s\n' "$META_ES_CONFIG_ID" >> "$tmp"
+  chmod 600 "$tmp"
+  if cmp -s "$tmp" "$f"; then rm -f "$tmp"; return 0; fi
+  mv -f "$tmp" "$f"
+  if [ -n "$META_APP_ID" ]; then log "$slug: app da Meta da revenda ($META_APP_ID) no .env"; else log "$slug: app da Meta da revenda retirado do .env"; fi
 }
 
 # how much of the server's memory is in use, in % (MemTotal - MemAvailable); 0 when it cannot tell (not Linux). MEMINFO_FILE: for the tests

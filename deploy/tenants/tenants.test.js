@@ -341,3 +341,87 @@ test("C3: cada cliente nasce com a própria senha de backup; o backup sai com el
   for (const k of [ka, kb]) assert.ok(!outs.join("\n").includes(k), "uma senha de backup apareceu na saída");
 });
 
+
+// O app da Meta da revenda (WhatsApp oficial em um clique, docs/WHATSAPP-NUMEROS.md): um só app (Tech Provider) para todos os clientes. O dono
+// põe META_APP_ID, META_APP_SECRET e META_ES_CONFIG_ID no config.env do servidor; cada cliente recebe os três no .env do seu contêiner (600),
+// ao ser criado, atualizado ou reativado. A chave secreta nunca aparece na saída nem num comando.
+const META_ID = "123456789012345";
+const META_SECRET = "0123456789abcdef0123456789abcdef";
+const META_CONFIG = "987654321098765";
+const withMeta = (t, extra = "") => fs.appendFileSync(path.join(t.tenants, "config.env"), `META_APP_ID=${META_ID}\nMETA_APP_SECRET=${META_SECRET}\nMETA_ES_CONFIG_ID=${META_CONFIG}\n${extra}`);
+const metaLines = envFile => fs.readFileSync(envFile, "utf8").split("\n").filter(l => /^META_(APP_ID|APP_SECRET|ES_CONFIG_ID)=/.test(l)).sort();
+
+test("app da Meta da revenda: o cliente novo recebe os três valores no .env (600); a chave não aparece; o config.env fica 600", () => {
+  const t = setup();
+  withMeta(t);
+  const r = t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]);
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const envFile = path.join(t.tenants, "escola-norte/.env");
+  assert.deepStrictEqual(metaLines(envFile), [`META_APP_ID=${META_ID}`, `META_APP_SECRET=${META_SECRET}`, `META_ES_CONFIG_ID=${META_CONFIG}`]);
+  assert.strictEqual(mode(envFile), "600");
+  assert.strictEqual(mode(path.join(t.tenants, "config.env")), "600", "o config.env com a chave da Meta ficou legível por outros");
+  assert.ok(!(r.stdout + r.stderr + t.dockerLog()).includes(META_SECRET), "a chave secreta da Meta apareceu na saída ou num comando");
+  // the compose.env (what docker compose reads) never carries it
+  assert.ok(!fs.readFileSync(path.join(t.tenants, "escola-norte/compose.env"), "utf8").includes(META_SECRET));
+  // again: the same file
+  const before = fs.readFileSync(envFile, "utf8");
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte"]).status, 0);
+  assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "rodar de novo mudou o .env");
+});
+
+test("app da Meta da revenda: atualizar os clientes leva os valores aos que já existiam, troca quando o dono troca e tira quando ele apaga", () => {
+  const t = setup();
+  for (const c of ["aaa-um", "bbb-dois"]) assert.strictEqual(t.sh("novo-cliente.sh", [c, "--email", "a@b.com"]).status, 0);
+  const envOf = c => path.join(t.tenants, c, ".env");
+  assert.deepStrictEqual(metaLines(envOf("aaa-um")), [], "sem o app no config.env, o cliente recebeu algo");
+  const own = secretsOf(envOf("aaa-um"));
+  withMeta(t);
+  // the simulation changes nothing
+  const dry = t.sh("atualizar-clientes.sh", ["--dry-run"], { GIT_SHA: "v2" });
+  assert.strictEqual(dry.status, 0, dry.stderr);
+  assert.deepStrictEqual(metaLines(envOf("aaa-um")), [], "a simulação mudou o .env");
+  assert.ok(!(dry.stdout + dry.stderr).includes(META_SECRET));
+  const r = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v2" });
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  for (const c of ["aaa-um", "bbb-dois"]) {
+    assert.deepStrictEqual(metaLines(envOf(c)), [`META_APP_ID=${META_ID}`, `META_APP_SECRET=${META_SECRET}`, `META_ES_CONFIG_ID=${META_CONFIG}`], c);
+    assert.strictEqual(mode(envOf(c)), "600");
+  }
+  assert.deepStrictEqual(secretsOf(envOf("aaa-um")), own, "os segredos próprios do cliente mudaram");
+  assert.ok(!(r.stdout + r.stderr + t.dockerLog()).includes(META_SECRET), "a chave secreta da Meta apareceu na saída ou num comando");
+  // the owner changes the secret: it follows; clears the app: it leaves the clients (they fall back to their own settings)
+  const cfg = path.join(t.tenants, "config.env");
+  fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(META_SECRET, "fedcba9876543210fedcba9876543210"));
+  assert.strictEqual(t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v3" }).status, 0);
+  assert.ok(metaLines(envOf("bbb-dois")).includes("META_APP_SECRET=fedcba9876543210fedcba9876543210"));
+  fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace(/^META_.*\n/gm, ""));
+  assert.strictEqual(t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v4" }).status, 0);
+  assert.deepStrictEqual(metaLines(envOf("aaa-um")), [], "o app apagado no config.env ficou no cliente");
+  assert.deepStrictEqual(secretsOf(envOf("aaa-um")), own);
+});
+
+test("app da Meta da revenda: um cliente suspenso recebe os valores ao ser reativado", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]).status, 0);
+  assert.strictEqual(t.sh("suspender-cliente.sh", ["escola-norte"]).status, 0);
+  withMeta(t);
+  const r = t.sh("reativar-cliente.sh", ["escola-norte"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(metaLines(path.join(t.tenants, "escola-norte/.env")).length, 3);
+  assert.ok(!(r.stdout + r.stderr + t.dockerLog()).includes(META_SECRET));
+});
+
+test("app da Meta da revenda: um valor inválido no config.env para o script antes de mexer no cliente, sem mostrar a chave", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]).status, 0);
+  const envFile = path.join(t.tenants, "escola-norte/.env");
+  const before = fs.readFileSync(envFile, "utf8");
+  for (const bad of ["META_APP_ID=12ab\n", "META_ES_CONFIG_ID=1x2\n", "META_APP_SECRET='a b'\n"]) {
+    fs.writeFileSync(path.join(t.tenants, "config.env"), `BASE_DOMAIN=clientes.teste.local\nMETA_APP_ID=${META_ID}\nMETA_APP_SECRET=${META_SECRET}\nMETA_ES_CONFIG_ID=${META_CONFIG}\n${bad}`);
+    const r = t.sh("atualizar-clientes.sh", [], { GIT_SHA: "v2" });
+    assert.notStrictEqual(r.status, 0, `aceitou ${bad}`);
+    assert.match(r.stderr, /META_/);
+    assert.ok(!(r.stdout + r.stderr).includes(META_SECRET));
+    assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "mexeu no cliente com um valor inválido");
+  }
+});

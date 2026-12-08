@@ -22,6 +22,8 @@ for slug in $(all_tenants); do
   if [ "${MIGRACAO:-0}" = "1" ]; then
     run "$slug: backup do banco antes da migração" bash "$HERE/backup-cliente.sh" "$slug" --so-banco || die "$slug: sem backup do banco; atualização dos clientes parada"
   fi
+  # the reseller's Meta app (config.env) reaches the clients that existed before it was set; the recreated container reads it
+  sync_reseller_meta "$slug"
   if [ "$DRY_RUN" = "1" ]; then echo "[simulação] $slug: contêiner recriado com $NEW_IMAGE (versão ${SHA:-?}) e conferido"; COUNT=$((COUNT + 1)); continue; fi
   cp "$dir/compose.env" "$dir/compose.env.anterior"
   setv "$dir/compose.env" TENANT_IMAGE "$NEW_IMAGE"; setv "$dir/compose.env" GIT_SHA "$SHA"

@@ -8,6 +8,7 @@ SLUG=""
 for a in "$@"; do case "$a" in --dry-run) DRY_RUN=1 ;; -*) die "opção desconhecida: $a" ;; *) SLUG=$a ;; esac; done
 need_slug "$SLUG"; load_config
 tenant_exists "$SLUG" || die "o cliente $SLUG não existe"
+sync_reseller_meta "$SLUG"
 run "contêiner cliente-$SLUG-api no ar" compose_tenant "$SLUG" up -d --no-build
 if [ "$DRY_RUN" != "1" ]; then
   wait_healthy "cliente-$SLUG-api" 600 || die "a API do cliente $SLUG não ficou saudável; o endereço continua 'suspenso'"
