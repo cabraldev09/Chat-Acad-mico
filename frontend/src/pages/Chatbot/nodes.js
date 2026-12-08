@@ -184,7 +184,7 @@ const summary = (type, d) => {
     }
     case "commercial": return `${COMMERCIAL_OPS[d.op] || "Escolha o que fazer"}${d.op === "sync_stage" && d.stageKey ? `: ${FUNNEL_KEYS[d.stageKey] || d.stageKey}` : ""}${d.op === "task" && d.title ? `: ${d.title}` : ""}`;
     case "flow": return d.flowId ? "Começa outro fluxo" : "Escolha o fluxo";
-    case "start": return "A conversa começa aqui";
+    case "start": return d.__summary || "A conversa começa aqui";
     default: return "";
   }
 };

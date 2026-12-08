@@ -193,7 +193,7 @@ export const FieldOpsInspector = ({ d, set }) => {
   );
 };
 
-const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
+const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPanel = null }) => {
   const uiV2 = useUiV2("automacoes");
   const { user } = useContext(AuthContext) || {};
   // only who may create tags (the management) sees "criar a etiqueta se não existir"
@@ -525,7 +525,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind }) => {
       )}
 
       {node.type === "comment" && <Section>{text("Anotação", 4)}</Section>}
-      {node.type === "start" && <Typography variant="body2" color="textSecondary">Defina quando este fluxo começa (primeira mensagem, palavra-chave…) no botão “Quando começa” da barra de cima.</Typography>}
+      {node.type === "start" && (startPanel || <Typography variant="body2" color="textSecondary">O agente conversa a partir daqui.</Typography>)}
     </div>
   );
 };
