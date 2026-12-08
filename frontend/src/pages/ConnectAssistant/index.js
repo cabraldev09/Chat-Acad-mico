@@ -31,6 +31,15 @@ const useStyles = makeStyles((theme) => ({
   muted: { color: theme.palette.text.secondary, fontSize: 13 },
   actions: { display: "flex", gap: theme.spacing(1), justifyContent: "flex-end", flexWrap: "wrap", marginTop: theme.spacing(1) },
   button: { height: 40, minWidth: 120 },
+  host: {
+    padding: theme.spacing(1, 1.5),
+    borderRadius: 8,
+    border: `2px solid ${theme.palette.primary.main}`,
+    fontWeight: 700,
+    fontSize: 18,
+    overflowWrap: "anywhere",
+    minWidth: 0,
+  },
 }));
 
 const errorText = (err) => {
@@ -108,8 +117,15 @@ const ConnectAssistant = () => {
           O assistente <b>{info.assistente}</b> quer usar o sistema com a sua conta
           {user && user.name ? <> (<b>{user.name}</b>, {roleLabel(user)})</> : null}.
         </Typography>
+        <Typography className={classes.muted}>
+          O nome acima é informado pelo próprio assistente, não verificado. Confira o endereço para onde você volta depois de permitir:
+        </Typography>
+        <div className={classes.host}>
+          <span data-testid="endereco-de-volta">{info.endereco}</span>
+          {info.local ? <Typography component="span" className={classes.muted}> (neste computador)</Typography> : null}
+        </div>
         <Typography variant="body2">
-          Depois de permitir, você volta para <b>{info.endereco}</b>{info.local ? " (neste computador)" : ""}. Só permita se foi você quem pediu a conexão agora.
+          Só permita se foi você quem pediu a conexão agora e se reconhece este endereço.
         </Typography>
         <Typography variant="subtitle2">O que ele poderá fazer</Typography>
         <ul className={classes.list}>
@@ -117,7 +133,8 @@ const ConnectAssistant = () => {
         </ul>
         <Typography className={classes.muted}>
           {(info.ferramentas || []).length} ferramentas pelo seu perfil, {changes} delas mudam dados. Ele vê e faz só o que você já vê e faz no
-          sistema. Nunca matricula, nunca apaga e nunca envia mensagem a um lead. Você pode desconectar quando quiser em Meu perfil.
+          sistema. Nunca matricula, nunca apaga e não envia mensagem a lead. Atenção: mover um lead de etapa pode disparar automações já
+          configuradas pela equipe. Para desconectar, use Meu perfil &gt; Assistentes conectados (sair do sistema não desconecta).
         </Typography>
         <div className={classes.actions}>
           <Button variant="outlined" className={classes.button} disabled={sending} onClick={() => answer(false)}>Cancelar</Button>

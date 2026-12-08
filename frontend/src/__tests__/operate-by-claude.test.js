@@ -47,7 +47,7 @@ describe("configuração do servidor MCP", () => {
     render(<OperateByClaude />);
     expect(screen.getByText("Conectar um assistente de IA")).toBeTruthy();
     expect(screen.getByText("https://api.exemplo.com.br/api/v1/mcp")).toBeTruthy();
-    expect(screen.getByText(/nunca matricula/)).toBeTruthy();
+    expect(screen.getByText(/não matricula, não apaga e não envia mensagem a lead/)).toBeTruthy();
     expect(screen.getByText(/Quais leads estão parados há 7 dias/)).toBeTruthy();
     await waitFor(() => expect(screen.getAllByText(/token com Ler leads/).length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText(/de Ana/)).toBeTruthy());
@@ -112,6 +112,13 @@ describe("tela de Permitir (/conectar-assistente)", () => {
       expect(screen.getByText("claude.ai")).toBeTruthy();
       expect(screen.getByText("Consultar leads")).toBeTruthy();
       expect(screen.getByText(/2 ferramentas pelo seu perfil, 1 delas mudam dados/)).toBeTruthy();
+      // the name is what the assistant says it is: the page says so, and the address it goes back to stands out
+      expect(screen.getByText(/informado pelo próprio assistente, não verificado/)).toBeTruthy();
+      expect(screen.getByTestId("endereco-de-volta").textContent).toBe("claude.ai");
+      // exact about messages: the assistant sends none, but moving a stage may set off the team's automations
+      expect(screen.getByText(/não envia mensagem a lead/)).toBeTruthy();
+      expect(screen.getByText(/pode disparar automações já configuradas pela equipe/)).toBeTruthy();
+      expect(screen.queryByText(/nunca envia mensagem a um lead/)).toBeNull();
       const params = apiMock.get.mock.calls[0][1].params;
       expect(params.outro).toBeUndefined();
       expect(params.client_id).toBe("mcp_1");

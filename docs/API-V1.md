@@ -163,8 +163,8 @@ Um servidor MCP (Model Context Protocol) sobre esta mesma API, para um assistent
 pedido de uma pessoa (`controllers/ApiV1McpController.ts`, `services/McpServices/`). Duas formas de entrar:
 
 1. **Com a conta da pessoa (recomendado, OAuth 2.1).** A pessoa cola o endereço `https://<API>/api/v1/mcp` no assistente; ele abre a tela
-   de entrar do sistema e a tela **Conectar <assistente>?** (`/conectar-assistente`), com o nome do assistente, o endereço para onde volta
-   e o que poderá fazer; a pessoa clica em **Permitir** ou **Cancelar**. Nenhum token é copiado. O assistente age **como a pessoa**: o
+   de entrar do sistema e a tela **Conectar <assistente>?** (`/conectar-assistente`), com o nome do assistente (avisando que é informado
+   pelo próprio assistente, não verificado), o endereço (host) para onde volta, em destaque, e o que poderá fazer; a pessoa clica em **Permitir** ou **Cancelar**. Nenhum token é copiado. O assistente age **como a pessoa**: o
    perfil e os polos dela, lidos a cada chamada (perfil trocado vale na hora; pessoa removida para na hora), e cada ação passa pela mesma
    guarda e pelo mesmo controller da rota da tela (`McpServices/RouteCall.ts`), nunca com mais acesso do que ela tem no sistema.
 2. **Com token de integração** (como antes): `Authorization: Bearer <token>`, os escopos, os polos e o limite de 120 chamadas por minuto do
@@ -180,18 +180,21 @@ Desconectar, e o mesmo passo a passo).
 |---|---|
 | `GET /.well-known/oauth-protected-resource` e `.../api/v1/mcp` | Metadados do recurso (RFC 9728): o endereço do MCP e o servidor de autorização. |
 | `GET /.well-known/oauth-authorization-server` | Metadados do servidor (RFC 8414): só `code`, PKCE só `S256`, só cliente público (`none`). |
-| `POST /oauth/register` | Registro dinâmico (RFC 7591): só cliente público; 1 a 5 endereços de volta `https` (ou `http` só em `localhost`, `127.0.0.1`, `[::1]`), sem fragmento nem usuário e senha. 10 por hora por rede e teto de 200 por dia (`MCP_OAUTH_REGISTER_RATE_MAX`, `MCP_OAUTH_REGISTER_DAILY_MAX`). |
+| `POST /oauth/register` | Registro dinâmico (RFC 7591): só cliente público; 1 a 5 endereços de volta `https` (ou `http` só em `localhost`, `127.0.0.1`, `[::1]`), sem fragmento nem usuário e senha. Limite só por rede: 10 por hora e 30 por dia (`MCP_OAUTH_REGISTER_RATE_MAX`, `MCP_OAUTH_REGISTER_IP_DAILY_MAX`); não há teto para todos (que uma rede só poderia esgotar). Cliente registrado há mais de 24 h que nunca fez uma conexão é apagado no registro seguinte. |
 | `GET /oauth/authorize` | Confere o pedido e manda a pessoa para `/conectar-assistente`. Cliente desconhecido ou endereço de volta diferente do registrado (comparação exata): página de erro, **nunca** redireciona. Sem `state`, sem PKCE `S256`, escopo ou recurso errado: volta ao assistente com `?error=`. |
 | `GET /oauth/authorize/info`, `POST /oauth/authorize/approve`, `POST /oauth/authorize/deny` | A tela de Permitir, com o login normal do sistema no cabeçalho (nunca cookie: outro site não aprova pela pessoa). Aprovar cria um código de uso único, guardado só como hash, válido por 10 minutos. |
-| `POST /oauth/token` | `authorization_code` (confere PKCE, cliente, endereço exato e recurso) e `refresh_token`. Access token de 1 hora, refresh de 30 dias, **trocado a cada uso**; reusar um refresh já trocado (ou um código já usado) derruba a conexão inteira. 30 por minuto e 20 falhas por 15 minutos por rede. |
+| `POST /oauth/token` | `authorization_code` (confere PKCE, cliente, endereço exato e recurso) e `refresh_token`. Access token de 1 hora, refresh de 30 dias, **trocado a cada uso**; reusar um refresh já trocado (ou um código já usado) derruba a conexão inteira. A conexão vale no máximo **90 dias** desde o Permitir: depois disso o refresh é recusado (`invalid_grant`) e a pessoa conecta de novo. 30 por minuto e 20 falhas por 15 minutos por rede. |
 | `POST /oauth/revoke` | RFC 7009: sempre `200`; um refresh derruba a conexão, um access token só ele. |
 | `GET /oauth/connections`, `POST /oauth/connections/:id/revoke` | "Assistentes conectados": cada pessoa as suas; o administrador (só ele) vê e desconecta as de todos com `?todos=1`. |
 
 - Tokens e códigos são aleatórios (`mcp_at_`, `mcp_rt_`, `mcp_ac_`), guardados só como SHA-256 (tabelas `McpOAuthClients`,
   `McpOAuthGrants`, `McpOAuthCodes`, `McpOAuthTokens`) e presos ao endereço do MCP (RFC 8707). Nenhum token vai para o registro; o registro
   diz só "conexão #id criada/desconectada (motivo; usuário #id)".
-- Trocar a senha ou o e-mail (pela pessoa, pela gestão ou por "esqueci a senha") desconecta todos os assistentes da pessoa. Sair do
-  sistema não desconecta (o assistente tem a conexão própria; desconecte em Meu perfil).
+- Trocar a senha ou o e-mail (pela pessoa, pela gestão ou por "esqueci a senha") desconecta todos os assistentes da pessoa e invalida os
+  códigos de autorização ainda não trocados. Em "esqueci a senha", isso acontece quando a troca é **concluída** com o link, não no pedido
+  do link (qualquer um pode pedir o link com o e-mail de outra pessoa).
+- **"Sair" do sistema não desconecta os assistentes**: o assistente tem a conexão própria. Para desconectar, use **Meu perfil >
+  Assistentes conectados > Desconectar** (o administrador também pode desconectar as de qualquer pessoa em Configurações > API e webhooks).
 - Sem token ou com token inválido, `POST /api/v1/mcp` responde `401` com `WWW-Authenticate: Bearer resource_metadata="..."` (e
   `error="invalid_token"` quando havia um token), como a especificação pede.
 - Escopos do OAuth: `mcp:read` (consultar) e `mcp:write` (agir; inclui consultar). Uma conexão só `mcp:read` não vê nenhuma ferramenta que
@@ -214,13 +217,13 @@ perfis; vendas e tutoria = admin, coordenação, consultor e tutor; gestão = ad
 | Ferramenta | Escopo do token | Perfis | O que faz |
 |---|---|---|---|
 | `buscar_lead` | `leads:read` | todos | Pelo pedaço do nome (3 letras ou mais) ou do telefone (4 dígitos ou mais), até 20, só nos leads que a pessoa vê (ou nos polos do token). Devolve id, etapa, funil, polo, curso, id do responsável, se é matriculado, datas e o link. **Nunca** nome, telefone, e-mail, CPF, endereço, anotações ou campos personalizados (`leadSummary`, lista fechada). |
-| `ver_lead` | `leads:read` | todos | O resumo acima, o nome do responsável (pessoa da equipe), as etiquetas, a próxima tarefa (título pseudonimizado) e o tipo da última atividade. |
-| `mover_etapa` | `leads:write` | vendas e tutoria | Por `etapaId` ou `chave`; perda pede `motivoPerda`. Nunca para matrícula (ganho), nunca tira um aluno do ganho. Com a conta, pela rota da tela (`canAccessLead` + `LeadController.setStage`). |
+| `ver_lead` | `leads:read` | todos | O resumo acima, o nome do responsável (pessoa da equipe), as etiquetas, a próxima tarefa (só tipo e prazo, nunca o título) e o tipo da última atividade. |
+| `mover_etapa` | `leads:write` | vendas e tutoria | Por `etapaId` ou `chave`; perda pede `motivoPerda`. Nunca para matrícula (ganho), nunca tira um aluno do ganho. Com a conta, pela rota da tela (`canAccessLead` + `LeadController.setStage`). A etapa nova pode disparar automações já configuradas pela equipe. |
 | `atribuir_responsavel` | `leads:write` | admin, coordenação, consultor | Troca o responsável, com as regras da tela (`LeadController.update`). |
 | `adicionar_etiqueta`, `remover_etiqueta` | — | vendas e tutoria | Por id ou nome exato de uma etiqueta que já existe (nunca cria). |
 | `adicionar_nota` | `notes:write` | todos | Anota no lead. |
 | `criar_tarefa` | `tasks:write` | todos | `titulo`, `prazo` (ISO), `tipo`, `responsavelId` opcional, com as regras da tela. |
-| `listar_tarefas` | `tasks:read` | todos | `minhas` (só com a conta), `atrasadas` ou `todas` as que a pessoa vê, ou as de um lead; títulos pseudonimizados. |
+| `listar_tarefas` | `tasks:read` | todos | `minhas` (só com a conta), `atrasadas` ou `todas` as que a pessoa vê, ou as de um lead; só tipo e prazo, **nunca o título** (texto livre que pode ter o nome de qualquer pessoa). |
 | `concluir_tarefa` | `tasks:write` | todos | Marca como feita; tarefa de lead fora do alcance responde "não encontrada". |
 | `listar_conversas` | `tickets:read` | todos | Contagens por situação e por fila e os ids das mais recentes (com o id do lead só quando a pessoa vê o lead). Sem nomes nem telefones. O consultor e o tutor veem só as suas; coordenação e relacionamento, as dos seus polos. |
 | `ler_conversa` | `readings:work` | todos | As últimas 40 mensagens, **pseudonimizadas pelo mesmo código da fila de leituras** (`maskedConversation`); com a conta, só se a pessoa pode abrir a conversa (`assertTicketAccess`). |
@@ -230,37 +233,39 @@ perfis; vendas e tutoria = admin, coordenação, consultor e tutor; gestão = ad
 | `ver_indicadores` | `indicators:read` | gestão | Os indicadores consolidados do período (como `GET /indicadores`), com o consultor só como código. |
 | `ver_desempenho` | — | admin, coordenação, consultor | Por pessoa da equipe: leads abertos, matrículas no período e tarefas atrasadas (o consultor só o seu). |
 | `listar_automacoes` | — | gestão | As automações das etapas (etapa, quando, ação, ligada), só os códigos, nunca o texto. |
-| `ligar_desligar_automacao` | — | gestão | Liga ou desliga, só com `confirmar: true`. |
+| `ligar_desligar_automacao` | — | gestão | **Só desliga** (`ligar: false`), com `confirmar: true`. Ligar é recusado (`ERR_MCP_TURN_ON_ON_SCREEN`): só pela tela. |
 | `criar_campanha_rascunho` | — | vendas e tutoria | Campanha como rascunho, sem data e sem envio (`Campaign.store`). |
 | `agendar_post_rascunho` | — | gestão | Publicação sempre `draft` (a fila não a publica). |
 | `listar_agentes` | — | gestão | Os agentes (nome, ligado, números, provedor, modelo, modo) e os modelos prontos. |
 | `ver_agente` | — | gestão | Instruções, tom, regras, proibido, para quem transfere, limites, ferramentas e títulos da base. **Nunca a chave do provedor.** |
 | `criar_agente` | — | gestão | De um modelo pronto (`AgentTemplates.ts`) ou em branco; nasce **desligado e sem número**. |
-| `editar_agente` | — | gestão | Instruções (até 15.000 caracteres), tom, regras, proibido, mensagem e destino da transferência, espera, limites, ferramentas (só as que o servidor deixa ligar: nenhuma matricula ou apaga) e modelo, só de provedor com chave configurada. |
-| `base_de_conhecimento` | — | gestão | `listar`, `adicionar` (texto ou pergunta e resposta, sempre do próprio agente) e `remover` (só item do próprio agente, com `confirmar: true`). |
-| `testar_agente` | — | gestão | O "Testar" da tela: devolve a resposta; não envia nada a ninguém e não muda o CRM. |
-| `publicar_e_ativar_agente` | — | gestão | O "Ativar" da tela (`POST /ai-agents/:id/activate`): publica o roteiro e liga nos números, só com `confirmar: true`; roteiro com erro devolve `ERR_FLOW_HAS_ERRORS` e os pontos. |
-| `desligar_agente` | — | gestão | Desliga, só com `confirmar: true`. |
+| `editar_agente` | — | gestão | Instruções (até 15.000 caracteres), tom, regras, proibido, mensagem e destino da transferência, espera, limites, ferramentas (só as que o servidor deixa ligar: nenhuma matricula ou apaga) e modelo, só de provedor com chave configurada. **Agente desligado:** muda direto. **Agente que atende** (ligado, ou usado por um roteiro publicado, que o faz falar mesmo desligado): a mudança vai só para o rascunho (`PUT /ai-agents/:id/draft`, somando ao rascunho que já existia) e o agente publicado continua respondendo igual; a resposta avisa que publicar é na tela do agente. Provedor, modelo e teto diário desse agente só pela tela (`ERR_MCP_AGENT_ACTIVE_SCREEN`). Destino "atendentes" da coordenação: só pessoas dos seus polos (`ERR_MCP_HANDOFF_OTHER_POLO`). |
+| `base_de_conhecimento` | — | gestão | `listar`, `adicionar` (texto ou pergunta e resposta, sempre do próprio agente; só em agente que não atende, porque a base não tem rascunho: em agente que atende, `ERR_MCP_AGENT_ACTIVE_KB`, adicione pela tela) e `remover` (só item do próprio agente, com `confirmar: true`). |
+| `testar_agente` | — | gestão | O "Testar" da tela: devolve a resposta; não envia nada a ninguém e não muda o CRM. Pede `mcp:write` (gasta tokens do provedor). |
+| `desligar_agente` | — | gestão | Desliga, só com `confirmar: true`. **Ligar e publicar agente não existe no MCP**: só na tela do agente, por uma pessoa. |
 | `ver_analises_agente` | — | gestão | Conversas, mensagens, transferências, ações no CRM, ferramentas, tokens e custo de 1 a 30 dias. |
 
-- **Nunca matricula, nunca apaga, nunca envia mensagem a lead.** Nenhuma ferramenta faz isso. Atenção: mover etapa, etiquetar,
-  transferir, ligar uma automação ou ativar um agente disparam o que o sistema já dispara quando a pessoa faz o mesmo pela tela
-  (automações e agentes podem falar com leads); por isso o assistente é instruído a confirmar antes de mudar dados.
-- **Agentes:** só a gestão, com a conta (como as rotas `/ai-agents`, `isManager`). A coordenação só edita, mexe na base, ativa ou desliga
-  agente cujos números são todos dos seus polos, e só ativa em números dos seus polos (`ERR_MCP_AGENT_OTHER_POLO`). A chave do provedor
+- **O assistente não matricula, não apaga e não envia mensagem a lead.** Nenhuma ferramenta faz isso, nem liga automação, nem liga ou
+  publica agente, nem muda o que um agente que atende responde (só o rascunho). Atenção: mover etapa, etiquetar ou transferir disparam o que o
+  sistema já dispara quando a pessoa faz o mesmo pela tela, inclusive automações já configuradas pela equipe (que podem falar com o lead);
+  por isso o assistente é instruído a confirmar antes de mudar dados.
+- **Agentes:** só a gestão, com a conta (como as rotas `/ai-agents`, `isManager`). A coordenação só edita, mexe na base ou desliga
+  agente cujos números são todos dos seus polos (`ERR_MCP_AGENT_OTHER_POLO`). A chave do provedor
   nunca é lida nem gravada pelo MCP (a saída é uma lista fechada, e o esquema recusa `apiKey`).
 - **Polos:** um lead fora do alcance responde "Lead não encontrado" (`ERR_LEAD_NOT_FOUND`), igual a um que não existe; um lead da fila
   que o consultor ainda não assumiu pede para assumir antes (`ERR_LEAD_CLAIM_FIRST`).
-- **Dados pessoais:** nada de nome, telefone, e-mail ou CPF de lead sai; a conversa e os títulos de tarefa saem pseudonimizados, como em
-  `GET /leituras` (decisão do dono, issue #201 e PR #205). Qualquer campo novo numa ferramenta passa pela mesma regra e tem teste.
+- **Dados pessoais:** nada de nome, telefone, e-mail ou CPF de lead sai; a conversa sai pseudonimizada, como em `GET /leituras` (decisão
+  do dono, issue #201 e PR #205), e o título das tarefas não sai (só tipo e prazo). Qualquer campo novo numa ferramenta passa pela mesma regra e tem teste.
 - **Registro:** cada ferramenta que muda dados grava "MCP <ferramenta> por usuário #id (ou token #id): ok ou código", nunca os argumentos.
 - **Como conectar o Claude Code:** com a conta, `claude mcp add --transport http ingressa "$API/api/v1/mcp"` e depois `/mcp` para entrar;
   com token, o mesmo com `--header "Authorization: Bearer COLE_SEU_TOKEN_AQUI"`.
 - Testes: `tests/channels/mcp-server.test.ts` (tokens: envelope, 401, escopo e polo, pseudonimização), `mcp-oauth.test.ts` (metadados,
-  registro, PKCE ausente ou errado, endereço diferente, código reusado, refresh reusado, token vencido, perfil lido a cada chamada,
-  desconectar), `mcp-user-tools.test.ts` (ferramentas por perfil, lead de outro polo, nada de dado pessoal, nunca matrícula, transferência,
-  confirmações, rascunhos), `mcp-agent-tools.test.ts` (agentes: perfil, token, polos da coordenação, confirmar, nunca a chave) e os
-  casos MCP de `npm run test:security`.
+  registro, limite por rede e limpeza de clientes sem conexão, PKCE ausente ou errado, endereço diferente, código reusado, refresh reusado,
+  prazo de 90 dias, token vencido, perfil lido a cada chamada, desconectar, senha trocada derruba códigos pendentes),
+  `mcp-user-tools.test.ts` (ferramentas por perfil, lead de outro polo, nada de dado pessoal nem título de tarefa, nunca matrícula,
+  transferência, confirmações, automação só desliga, rascunhos), `mcp-agent-tools.test.ts` (agentes: perfil, token, polos da coordenação,
+  agente ligado só no rascunho, sem ativar pelo MCP, confirmar, nunca a chave), `password-reset-mcp.test.ts` (o pedido do link não
+  desconecta; a troca concluída, sim) e os casos MCP de `npm run test:security`.
 
 ## Migração dos tokens antigos (sem parar integração)
 

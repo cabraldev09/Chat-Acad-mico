@@ -54,13 +54,6 @@ export const leadFor = async (req: Request, id: any, mode: "read" | "write"): Pr
   throw new AppError("ERR_LEAD_NOT_FOUND", 404);
 };
 
-// free text a person typed (the title of a task): the lead's name and personal data become markers, as in the readings
-const maskFree = async (text: string, names: string[]): Promise<string> => {
-  const { scrub } = await import("../AnalyticsServices/Scrub");
-  const { maskLongNumbers } = await import("../ReadingServices/Kinds");
-  return maskLongNumbers(scrub(String(text || ""), names.filter(Boolean)));
-};
-
 const STAGE = { model: LeadStage, as: "stage", attributes: ["id", "name", "type"] };
 const POLO = { model: Polo, as: "polo", attributes: ["id", "name"] };
 const COURSE = { model: Course, as: "course", attributes: ["id", "name"] };
@@ -95,7 +88,7 @@ const verLead = async (args: any, req: Request) => {
     include: [STAGE, POLO, COURSE, { model: Tag, as: "tags", attributes: ["id", "name"], through: { attributes: [] } }, { model: User, as: "owner", attributes: ["id", "name"] }]
   });
   const plain = full ? full.get({ plain: true }) : lead.get({ plain: true });
-  const next = await LeadTask.findOne({ where: { leadId: lead.id, doneAt: null } as any, attributes: ["id", "title", "type", "dueAt", "userId"], order: [["dueAt", "ASC"], ["id", "ASC"]] });
+  const next = await LeadTask.findOne({ where: { leadId: lead.id, doneAt: null } as any, attributes: ["id", "type", "dueAt", "userId"], order: [["dueAt", "ASC"], ["id", "ASC"]] });
   const last = await LeadActivity.findOne({ where: { leadId: lead.id }, attributes: ["id", "type", "createdAt"], order: [["id", "DESC"]] });
   return {
     lead: {
@@ -104,7 +97,7 @@ const verLead = async (args: any, req: Request) => {
       responsavel: plain.owner ? String(plain.owner.name || "") : null,
       etiquetas: (plain.tags || []).map((t: any) => ({ id: Number(t.id), nome: String(t.name || "") })),
       proximaTarefa: next
-        ? { id: next.id, titulo: await maskFree(next.title, [plain.name]), tipo: next.type, prazo: next.dueAt, responsavelId: next.userId || null, atrasada: new Date(next.dueAt).getTime() < Date.now() }
+        ? { id: next.id, tipo: next.type, prazo: next.dueAt, responsavelId: next.userId || null, atrasada: new Date(next.dueAt).getTime() < Date.now() }
         : null,
       ultimaAtividade: last ? { tipo: last.type, em: last.createdAt } : null
     }
@@ -190,7 +183,9 @@ const adicionarNota = async (args: any, req: Request) => {
 };
 
 // ------------------------------------------------------------------ tasks
-const taskOut = (t: any, title: string) => ({ id: t.id, leadId: t.leadId, titulo: title, tipo: t.type, prazo: t.dueAt, responsavelId: t.userId || null });
+// the title of a task is free text a person typed (it may carry the name of the lead, of a relative, of anybody): it never leaves in a
+// listing, only the type and the deadline. Only criar_tarefa answers with the title the caller itself just dictated.
+const taskOut = (t: any, title?: string) => ({ id: t.id, leadId: t.leadId, ...(title !== undefined ? { titulo: title } : {}), tipo: t.type, prazo: t.dueAt, responsavelId: t.userId || null });
 
 const criarTarefa = async (args: any, req: Request) => {
   const c = callerOf(req);
@@ -221,17 +216,13 @@ const listarTarefas = async (args: any, req: Request) => {
   if (args.leadId) where.leadId = (await leadFor(req, args.leadId, "read")).id;
   const rows = await LeadTask.findAll({
     where,
-    attributes: ["id", "leadId", "title", "type", "dueAt", "userId"],
-    include: [{ model: Lead, as: "lead", attributes: ["id", "name"], required: true, where: { [Op.and]: [{ isHistorical: false }, await leadWhere(req, "read")] } as any }],
+    attributes: ["id", "leadId", "type", "dueAt", "userId"],
+    include: [{ model: Lead, as: "lead", attributes: ["id"], required: true, where: { [Op.and]: [{ isHistorical: false }, await leadWhere(req, "read")] } as any }],
     order: [["dueAt", "ASC"], ["id", "ASC"]],
     limit: Math.min(Math.max(Number(args.limite) || 20, 1), 50)
   });
   const now = Date.now();
-  const tarefas = [];
-  for (const t of rows as any[]) {
-    // eslint-disable-next-line no-await-in-loop
-    tarefas.push({ ...taskOut(t, await maskFree(t.title, [t.lead?.name])), atrasada: new Date(t.dueAt).getTime() < now });
-  }
+  const tarefas = (rows as any[]).map(t => ({ ...taskOut(t), atrasada: new Date(t.dueAt).getTime() < now }));
   return { filtro, total: tarefas.length, tarefas };
 };
 
@@ -428,10 +419,12 @@ const listarAutomacoes = async (args: any, req: Request) => {
 };
 
 const ligarDesligarAutomacao = async (args: any, req: Request) => {
+  // turning one on makes it send to leads: only a person, on the screen. Here only off.
+  if (args.ligar !== false) throw new AppError("ERR_MCP_TURN_ON_ON_SCREEN", 422);
   if (args.confirmar !== true) throw new AppError("ERR_MCP_CONFIRM_REQUIRED", 400);
   const isManager = (await import("../../middleware/isManager")).default;
   const StageAutomations = await import("../../controllers/StageAutomationController");
-  const r = await callRoute(req, [isManager, StageAutomations.update], { params: { id: String(args.automacaoId) }, body: { active: args.ligar === true } });
+  const r = await callRoute(req, [isManager, StageAutomations.update], { params: { id: String(args.automacaoId) }, body: { active: false } });
   return { automacaoId: args.automacaoId, ativa: !!r.body?.active };
 };
 

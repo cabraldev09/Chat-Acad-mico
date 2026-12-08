@@ -51,7 +51,9 @@ const AssistantGuide = () => {
     <div>
       <Typography variant="body2" color="textSecondary">
         Conecte o Claude, o ChatGPT ou o Cursor com a sua própria conta. O assistente vê e faz só o que o seu perfil permite, nos seus polos.
-        Ele nunca matricula, nunca apaga e nunca envia mensagem a um lead. Antes de mudar algo importante, ele pede a sua confirmação.
+        Ele não matricula, não apaga e não envia mensagem a lead; mover um lead de etapa pode disparar automações já configuradas pela
+        equipe. Antes de mudar algo importante, ele pede a sua confirmação. Sair do sistema não desconecta o assistente: use Desconectar em
+        Assistentes conectados.
       </Typography>
       <Typography variant="subtitle2" className={classes.label}>Endereço do servidor</Typography>
       <CopyLine text={mcpUrl(base)} />

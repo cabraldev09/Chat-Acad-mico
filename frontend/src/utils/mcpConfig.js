@@ -49,8 +49,8 @@ export const MCP_TOOLS = [
   { name: "ver_metas", label: "Ver as metas do semestre por polo", scope: "indicators:read" },
   { name: "ver_indicadores", label: "Ver os indicadores do período", scope: "indicators:read", manager: true },
   { name: "ver_desempenho", label: "Ver o desempenho da equipe", scope: null },
-  { name: "listar_automacoes", label: "Ver, ligar e desligar automações", scope: null, manager: true },
+  { name: "listar_automacoes", label: "Ver e desligar automações (ligar só pela tela)", scope: null, manager: true },
   { name: "criar_campanha_rascunho", label: "Criar campanha como rascunho (sem envio)", scope: null },
   { name: "agendar_post_rascunho", label: "Criar publicação como rascunho", scope: null, manager: true },
-  { name: "criar_agente", label: "Criar, editar, testar e ativar agentes de IA", scope: null, manager: true },
+  { name: "criar_agente", label: "Criar, editar, testar e desligar agentes de IA (ligar só pela tela)", scope: null, manager: true },
 ];

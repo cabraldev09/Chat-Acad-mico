@@ -60,7 +60,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "ver_lead",
     title: "Ver lead",
-    description: "Mostra um lead: etapa, curso, polo, responsável, etiquetas, a próxima tarefa e a data da última atividade. Sem nome, telefone, e-mail ou CPF.",
+    description: "Mostra um lead: etapa, curso, polo, responsável, etiquetas, a próxima tarefa (tipo e prazo) e a data da última atividade. Sem nome, telefone, e-mail ou CPF.",
     scope: "leads:read",
     roles: ALL,
     inputSchema: obj({ leadId }, ["leadId"]),
@@ -69,7 +69,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "mover_etapa",
     title: "Mover lead de etapa",
-    description: "Move um lead para outra etapa do funil, pelo id da etapa ou pela chave (por exemplo proposal). Nunca matricula: a etapa de matrícula é recusada, porque a matrícula é confirmada só no sistema. Etapa de perda pede o motivo.",
+    description: "Move um lead para outra etapa do funil, pelo id da etapa ou pela chave (por exemplo proposal). Nunca matricula: a etapa de matrícula é recusada, porque a matrícula é confirmada só no sistema. Etapa de perda pede o motivo. Atenção: a etapa nova pode disparar automações já configuradas pela equipe (que podem mandar mensagem ao lead); confirme com a pessoa.",
     scope: "leads:write",
     roles: SALES_AND_TUTORING,
     inputSchema: obj({
@@ -141,7 +141,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "listar_tarefas",
     title: "Listar tarefas",
-    description: "Lista tarefas abertas: as suas (minhas), as atrasadas ou as de um lead. Com token, minhas não se aplica (use atrasadas ou leadId). Títulos com dados pessoais saem com marcadores.",
+    description: "Lista tarefas abertas: as suas (minhas), as atrasadas ou as de um lead. Com token, minhas não se aplica (use atrasadas ou leadId). Sai o tipo e o prazo, nunca o título (texto livre que pode ter nomes).",
     scope: "tasks:read",
     roles: ALL,
     inputSchema: obj({
@@ -246,12 +246,12 @@ export const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: "ligar_desligar_automacao",
-    title: "Ligar ou desligar automação",
-    description: "Liga ou desliga uma automação de etapa. Só a gestão. Confirme com a pessoa antes e mande confirmar: true; sem isso nada muda.",
+    title: "Desligar automação",
+    description: "Desliga uma automação de etapa (ligar: false). Ligar uma automação é só pela tela, por uma pessoa. Só a gestão. Confirme com a pessoa antes e mande confirmar: true; sem isso nada muda.",
     roles: MANAGERS,
     inputSchema: obj({
       automacaoId: { type: "integer", minimum: 1, description: "O id da automação (vem de listar_automacoes)." },
-      ligar: { type: "boolean", description: "true liga, false desliga." },
+      ligar: { type: "boolean", description: "Precisa ser false (desligar). Ligar só pela tela." },
       confirmar: { type: "boolean", description: "Precisa ser true: a pessoa confirmou a mudança." }
     }, ["automacaoId", "ligar", "confirmar"]),
     annotations: WRITE
@@ -302,7 +302,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "criar_agente",
     title: "Criar agente de IA",
-    description: "Cria um agente desligado e sem número, a partir de um modelo pronto (chave de listar_agentes) ou em branco. Depois teste com testar_agente e ative com publicar_e_ativar_agente.",
+    description: "Cria um agente desligado e sem número, a partir de um modelo pronto (chave de listar_agentes) ou em branco. Depois teste com testar_agente. Ligar e publicar o agente é só na tela do agente, por uma pessoa.",
     roles: MANAGERS,
     inputSchema: obj({
       nome: { type: "string", minLength: 1, maxLength: 80, description: "O nome do agente no sistema." },
@@ -316,7 +316,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "editar_agente",
     title: "Editar agente de IA",
-    description: "Muda o que o agente faz: instruções, tom, regras, o que é proibido, para quem transfere, espera, limites, ferramentas ligadas (as que o sistema permite: nenhuma matricula ou apaga) e o modelo, entre os provedores com chave configurada.",
+    description: "Muda o que o agente faz: instruções, tom, regras, o que é proibido, para quem transfere, espera, limites, ferramentas ligadas (as que o sistema permite: nenhuma matricula ou apaga) e o modelo, entre os provedores com chave configurada. Agente desligado: muda direto. Agente que atende (ligado ou usado num roteiro publicado): a mudança fica no rascunho e ele continua respondendo como antes até uma pessoa publicar na tela do agente; provedor, modelo e teto diário desse agente só pela tela.",
     roles: MANAGERS,
     inputSchema: obj({
       agenteId,
@@ -356,7 +356,7 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "base_de_conhecimento",
     title: "Base de conhecimento do agente",
-    description: "Lista, adiciona (texto ou pergunta e resposta) ou remove um item da base de conhecimento do agente. Remover só um item do próprio agente e com confirmar: true.",
+    description: "Lista, adiciona (texto ou pergunta e resposta) ou remove um item da base de conhecimento do agente. Adicionar só em agente que não atende (num agente ligado ou usado num roteiro publicado, pela tela do agente). Remover só um item do próprio agente e com confirmar: true.",
     roles: MANAGERS,
     inputSchema: obj({
       agenteId,
@@ -372,25 +372,14 @@ export const MCP_TOOLS: McpToolDef[] = [
   {
     name: "testar_agente",
     title: "Testar agente de IA",
-    description: "Faz uma pergunta ao agente no modo de teste (o mesmo Testar da tela) e devolve a resposta. Não envia nada a ninguém e não muda o CRM.",
+    description: "Faz uma pergunta ao agente no modo de teste (o mesmo Testar da tela) e devolve a resposta. Não envia nada a ninguém e não muda o CRM, mas gasta tokens do provedor de IA.",
     roles: MANAGERS,
     inputSchema: obj({
       agenteId,
       mensagem: { type: "string", minLength: 1, maxLength: 2000, description: "A mensagem de teste, como se fosse de um interessado." },
       usarRascunho: { type: "boolean", description: "true testa o rascunho ainda não publicado." }
     }, ["agenteId", "mensagem"]),
-    annotations: READ
-  },
-  {
-    name: "publicar_e_ativar_agente",
-    title: "Publicar e ativar agente",
-    description: "Publica o roteiro, liga o agente nos números escolhidos e o deixa atendendo (o mesmo Ativar da tela). Confirme com a pessoa e mande confirmar: true.",
-    roles: MANAGERS,
-    inputSchema: obj({
-      agenteId,
-      numeros: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1, maxItems: 10, description: "Os ids das conexões (números) que o agente vai atender." },
-      confirmar: { type: "boolean", description: "Precisa ser true: a pessoa confirmou." }
-    }, ["agenteId", "numeros", "confirmar"]),
+    // it spends the provider's tokens: only a connection that may act
     annotations: WRITE
   },
   {
@@ -507,6 +496,10 @@ const MESSAGES: Record<string, string> = {
   ERR_MCP_PROVIDER_NOT_CONFIGURED: "Esse provedor não tem chave configurada. Escolha um provedor configurado (a chave é cadastrada só pela administração, no sistema).",
   ERR_MCP_KB_FIELDS: "Para adicionar, informe o título e o conteúdo.",
   ERR_MCP_KB_NOT_OWN: "Item não encontrado entre os do próprio agente (um item compartilhado não é removido por aqui).",
+  ERR_MCP_AGENT_ACTIVE_SCREEN: "O agente está atendendo (ligado ou num roteiro publicado): provedor, modelo e teto diário mudam só na tela do agente. Nada foi mudado.",
+  ERR_MCP_AGENT_ACTIVE_KB: "O agente está atendendo (ligado ou num roteiro publicado): adicione à base de conhecimento pela tela do agente. Nada foi mudado.",
+  ERR_MCP_HANDOFF_OTHER_POLO: "Uma das pessoas escolhidas não é da equipe dos seus polos. Nada foi mudado.",
+  ERR_MCP_TURN_ON_ON_SCREEN: "Ligar uma automação é só pela tela, por uma pessoa. Pelo assistente, só desligar. Nada foi mudado.",
   ERR_MCP_ACTION_FAILED: "O sistema recusou a ação.",
   ERR_API_NOTHING_TO_CHANGE: "Nada para mudar: informe pelo menos um campo.",
   ERR_AI_INSTRUCTIONS_TOO_LONG: "As instruções passam de 15.000 caracteres. Encurte o texto.",

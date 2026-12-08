@@ -240,8 +240,11 @@ test('MCP com a conta: o perfil decide as ferramentas; lead de outro polo não e
   const { refusalOf, toolByName } = require('../dist/services/McpServices/Catalog');
   const user = (role, scopes = ['mcp:read', 'mcp:write']) => ({ kind: 'user', userId: 5, role, scopes, grantId: 1 });
   for (const role of ['consultor', 'tutor', 'relacionamento']) {
-    for (const name of ['criar_agente', 'publicar_e_ativar_agente', 'ligar_desligar_automacao', 'agendar_post_rascunho']) assert.equal(refusalOf(user(role), toolByName(name)), 'ERR_MCP_ROLE', `${role} ${name}`);
+    for (const name of ['criar_agente', 'desligar_agente', 'ligar_desligar_automacao', 'agendar_post_rascunho']) assert.equal(refusalOf(user(role), toolByName(name)), 'ERR_MCP_ROLE', `${role} ${name}`);
   }
+  // nothing turns an agent on or publishes it through the MCP (only on its screen); testing an agent spends tokens: it needs "mcp:write"
+  assert.equal(toolByName('publicar_e_ativar_agente'), undefined);
+  assert.equal(refusalOf(user('coordenacao', ['mcp:read']), toolByName('testar_agente')), 'ERR_MCP_READ_ONLY');
   assert.equal(refusalOf(user('relacionamento'), toolByName('transferir_conversa')), 'ERR_MCP_ROLE');
   assert.equal(refusalOf(user('coordenacao'), toolByName('criar_agente')), null);
   assert.equal(refusalOf(user('coordenacao', ['mcp:read']), toolByName('criar_agente')), 'ERR_MCP_READ_ONLY');

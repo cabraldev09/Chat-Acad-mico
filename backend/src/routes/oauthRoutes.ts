@@ -10,8 +10,10 @@ import * as McpOAuth from "../controllers/McpOAuthController";
 const r = express.Router();
 
 const ipOf = (req: express.Request): string => req.ip || "unknown";
-// the registration is open: few per hour from one network (and a cap per day in the service)
+// the registration is open: few per hour and per day from one network (never a cap for everyone, which one network could use up; the
+// clients that never connect are removed by the service after 24 hours)
 const rateLimitRegister = rateLimit({ windowMs: 3600000, max: Number(process.env.MCP_OAUTH_REGISTER_RATE_MAX || 10), key: req => `oauth-reg:${ipOf(req)}` });
+const rateLimitRegisterDay = rateLimit({ windowMs: 86400000, max: Number(process.env.MCP_OAUTH_REGISTER_IP_DAILY_MAX || 30), key: req => `oauth-reg-day:${ipOf(req)}` });
 const rateLimitAuthorize = rateLimit({ windowMs: 60000, max: 60, key: req => `oauth-authz:${ipOf(req)}` });
 const rateLimitToken = rateLimit({ windowMs: 60000, max: Number(process.env.MCP_OAUTH_TOKEN_RATE_MAX || 30), key: req => `oauth-token:${ipOf(req)}` });
 // wrong codes and tokens: few tries per network (a right one gives the place back)
@@ -22,7 +24,7 @@ const rateLimitConsent = rateLimit({ windowMs: 60000, max: 30, key: req => `oaut
 r.get("/.well-known/oauth-protected-resource", McpOAuth.resourceMetadata);
 r.get("/.well-known/oauth-protected-resource/api/v1/mcp", McpOAuth.resourceMetadata);
 r.get("/.well-known/oauth-authorization-server", McpOAuth.serverMetadata);
-r.post("/oauth/register", rateLimitRegister, McpOAuth.register);
+r.post("/oauth/register", rateLimitRegister, rateLimitRegisterDay, McpOAuth.register);
 r.get("/oauth/authorize", rateLimitAuthorize, McpOAuth.authorize);
 r.post("/oauth/token", rateLimitToken, rateLimitTokenFail, McpOAuth.token);
 r.post("/oauth/revoke", rateLimitToken, McpOAuth.revoke);

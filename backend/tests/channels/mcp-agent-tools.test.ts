@@ -3,10 +3,10 @@ import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Criar e cuidar dos agentes de IA pelo MCP (com a conta): só a gestão, pela mesma rota da tela (isManager + AiAgentController /
-// StarterPackController, aqui simulados para ver o que receberam). A coordenação só mexe em agente e número dos seus polos. A chave do
-// provedor nunca sai nem entra.
-const st = vi.hoisted(() => ({ calls: [] as Array<{ name: string; body: any; params: any; query: any }>, activateFails: false }));
+// Criar e cuidar dos agentes de IA pelo MCP (com a conta): só a gestão, pela mesma rota da tela (isManager + AiAgentController, aqui
+// simulado para ver o que recebeu). A coordenação só mexe em agente e número dos seus polos. Ligar e publicar, só na tela; agente ligado
+// muda só no rascunho. A chave do provedor nunca sai nem entra.
+const st = vi.hoisted(() => ({ calls: [] as Array<{ name: string; body: any; params: any; query: any }> }));
 const SECRET = "sk-ant-segredo-que-nunca-sai";
 const agents = vi.hoisted(() => ({ rows: {} as Record<number, any> }));
 const ctl = (name: string, answer: (req: any) => any = () => ({ ok: true }), statusOf: (req: any) => number = () => 200) =>
@@ -19,9 +19,12 @@ vi.mock("../../src/database", () => ({ default: { getDialect: () => "postgres", 
 vi.mock("../../src/helpers/AppSettings", async orig => ({ ...(await orig<any>()), getSetting: vi.fn(async (_k: string, d: string) => d) }));
 vi.mock("../../src/services/AiServices/Keys", () => ({ defaultProvider: async () => ({ provider: "anthropic", model: "claude-haiku-5-5" }) }));
 // numbers 7 and 8 belong to people of the coordination's polos; 9 to another polo
+// people 50 and 51 are of the coordination's polo (1); 99 of another
 vi.mock("../../src/helpers/PoloAccess", () => ({
   ownerOfConnection: async (id: any) => Number(id) * 10,
-  coordinationReachesConnection: async (_req: any, owner: any) => [70, 80].includes(Number(owner))
+  coordinationReachesConnection: async (_req: any, owner: any) => [70, 80].includes(Number(owner)),
+  polosOfCoordination: async (req: any) => (req.user.role === "coordenacao" ? [1] : null),
+  inTeamOfPolos: async (polos: number[], userId: number) => polos.includes(1) && [50, 51].includes(Number(userId))
 }));
 vi.mock("../../src/controllers/AiAgentController", () => ({
   index: ctl("index", () => Object.values(agents.rows)),
@@ -30,24 +33,20 @@ vi.mock("../../src/controllers/AiAgentController", () => ({
   store: ctl("store", req => ({ id: 30, ...req.body })),
   fromTemplate: ctl("fromTemplate", () => ({ agentId: 31 })),
   update: ctl("update", req => ({ id: Number(req.params.id), ...req.body }), req => (String(req.body.systemPrompt || "").length > 15000 ? 422 : 200)),
+  saveDraft: ctl("saveDraft", req => ({ draft: req.body })),
   kbList: ctl("kbList", () => [{ id: 1, title: "Calendário", kind: "doc", shared: false, chunks: 3 }, { id: 2, title: "Geral", kind: "faq", shared: true, chunks: 1 }]),
   kbAdd: ctl("kbAdd", () => ({ id: 3 })),
   kbRemove: ctl("kbRemove"),
   test: ctl("test", () => ({ text: "A matrícula abre em janeiro.", handoff: false, tools: [{ name: "consultar_base" }], tokens: 120, apiKey: SECRET })),
   usage: ctl("usage", req => ({ days: Number(req.query.days), conversations: 12, activity: { messages: 40, handoffs: 3, crmActions: 5, tools: [{ name: "agendar", count: 2 }] }, total: { input: 1000, output: 400, calls: 40 }, today: 50, cap: 0, costUsd: 0.12, perDay: [] }))
 }));
-vi.mock("../../src/controllers/StarterPackController", () => ({
-  activateAgent: ctl(
-    "activateAgent",
-    () => (st.activateFails ? { error: "ERR_FLOW_HAS_ERRORS", issues: [{ level: "error", text: "A etapa Conversa está sem objetivo." }, { level: "warning", text: "Aviso que não conta" }] } : { ok: true }),
-    () => (st.activateFails ? 422 : 200)
-  )
-}));
 
 import AiAgent from "../../src/models/AiAgent";
 import KbDocument from "../../src/models/KbDocument";
+import ChatFlow from "../../src/models/ChatFlow";
 import { handle } from "../../src/controllers/ApiV1McpController";
 import { roleOf } from "../../src/helpers/Roles";
+import { refusalOf, toolByName } from "../../src/services/McpServices/Catalog";
 import { logger } from "../../src/utils/logger";
 
 const app = express();
@@ -83,12 +82,12 @@ const agentRow = (data: any) => ({ ...data, get: () => data });
 
 beforeEach(() => {
   st.calls = [];
-  st.activateFails = false;
   agents.rows = {
     3: { id: 3, name: "Secretaria Buritis", active: false, provider: "anthropic", model: "claude-haiku-5-5", apiKey: SECRET, whatsappId: 7, whatsappIds: [7, 8], systemPrompt: "Atenda bem.", persona: { tone: "cordial", tools: {} } },
     4: { id: 4, name: "Vendas Vilhena", active: true, provider: "anthropic", model: "claude-haiku-5-5", apiKey: SECRET, whatsappId: 9, whatsappIds: [9], systemPrompt: "", persona: {} }
   };
   vi.spyOn(AiAgent, "findByPk").mockImplementation((async (id: any) => (agents.rows[Number(id)] ? agentRow(agents.rows[Number(id)]) : null)) as any);
+  vi.spyOn(ChatFlow, "findAll").mockResolvedValue([] as any);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -99,7 +98,6 @@ const AGENT_TOOLS: Array<[string, any]> = [
   ["editar_agente", { agenteId: 3, tom: "formal" }],
   ["base_de_conhecimento", { agenteId: 3, acao: "listar" }],
   ["testar_agente", { agenteId: 3, mensagem: "Quando abre a matrícula?" }],
-  ["publicar_e_ativar_agente", { agenteId: 3, numeros: [7], confirmar: true }],
   ["desligar_agente", { agenteId: 3, confirmar: true }],
   ["ver_analises_agente", { agenteId: 3 }]
 ];
@@ -179,7 +177,48 @@ describe("MCP: criar e editar", () => {
     expect(errorOf(await call(AS.coord, "editar_agente", { agenteId: 4, tom: "formal" }))).toMatch(/ERR_MCP_AGENT_OTHER_POLO/);
     // the administration: any
     out(await call(AS.admin, "editar_agente", { agenteId: 4, tom: "formal" }));
-    expect(st.calls.filter(c => c.name === "update").map(c => c.params.id)).toEqual(["3", "4"]);
+    expect(st.calls.filter(c => c.name === "update").map(c => c.params.id)).toEqual(["3"]);
+    expect(st.calls.filter(c => c.name === "saveDraft").map(c => c.params.id)).toEqual(["4"]);
+  });
+  it("agente ligado: a edição fica só no rascunho; o que o agente publicado responde não muda", async () => {
+    agents.rows[4].persona = { tone: "cordial", rules: "Antiga", draft: { systemPrompt: "Rascunho anterior", savedAt: "x", savedBy: 1 } };
+    const o = out(await call(AS.admin, "editar_agente", { agenteId: 4, tom: "formal", instrucoes: "Novas instruções." }));
+    expect(o).toMatchObject({ agenteId: 4, rascunho: true });
+    expect(o.aviso).toMatch(/rascunho/i);
+    expect(o.aviso).toMatch(/tela do agente/i);
+    expect(st.calls.filter(c => c.name === "update")).toHaveLength(0);
+    const draft = st.calls.find(c => c.name === "saveDraft") as any;
+    expect(draft.params).toEqual({ id: "4" });
+    // the previous draft is kept; the persona of the draft starts from the published one, without the draft inside
+    expect(draft.body).toMatchObject({ systemPrompt: "Novas instruções.", persona: { tone: "formal", rules: "Antiga" } });
+    expect(draft.body.persona.draft).toBeUndefined();
+    expect(draft.body.active).toBeUndefined();
+    // provider, model and daily cap are not part of a draft: on a live agent only on the screen
+    expect(errorOf(await call(AS.admin, "editar_agente", { agenteId: 4, provedor: "anthropic", modeloIa: "claude-sonnet-5" }))).toMatch(/ERR_MCP_AGENT_ACTIVE_SCREEN/);
+    expect(errorOf(await call(AS.admin, "editar_agente", { agenteId: 4, tetoDiarioTokens: 10 }))).toMatch(/ERR_MCP_AGENT_ACTIVE_SCREEN/);
+    expect(st.calls.filter(c => c.name === "update")).toHaveLength(0);
+  });
+  it("agente desligado mas usado por um roteiro publicado (etapa com IA): também só no rascunho", async () => {
+    vi.spyOn(ChatFlow, "findAll").mockResolvedValue([
+      { id: 20, agentId: null, published: JSON.stringify({ nodes: [{ id: "n1", type: "ai", data: { agentId: 3 } }], edges: [] }) }
+    ] as any);
+    const o = out(await call(AS.coord, "editar_agente", { agenteId: 3, tom: "formal" }));
+    expect(o.rascunho).toBe(true);
+    expect(st.calls.map(c => c.name)).toEqual(["saveDraft"]);
+    expect(errorOf(await call(AS.coord, "base_de_conhecimento", { agenteId: 3, acao: "adicionar", titulo: "x", conteudo: "y" }))).toMatch(/ERR_MCP_AGENT_ACTIVE_KB/);
+    // a flow of another agent does not count
+    vi.spyOn(ChatFlow, "findAll").mockResolvedValue([{ id: 21, agentId: 4, published: "{}" }] as any);
+    st.calls = [];
+    out(await call(AS.coord, "editar_agente", { agenteId: 3, tom: "formal" }));
+    expect(st.calls.map(c => c.name)).toEqual(["update"]);
+  });
+  it("transferir para atendentes: a coordenação só escolhe pessoas dos seus polos", async () => {
+    expect(errorOf(await call(AS.coord, "editar_agente", { agenteId: 3, transferirPara: { tipo: "atendentes", atendentes: [50, 99] } }))).toMatch(/ERR_MCP_HANDOFF_OTHER_POLO/);
+    expect(st.calls).toHaveLength(0);
+    out(await call(AS.coord, "editar_agente", { agenteId: 3, transferirPara: { tipo: "atendentes", atendentes: [50, 51] } }));
+    expect(st.calls[0].body.persona.handoffTarget).toEqual({ kind: "atendentes", queueId: null, userIds: [50, 51] });
+    // the administration: anyone
+    out(await call(AS.admin, "editar_agente", { agenteId: 3, transferirPara: { tipo: "atendentes", atendentes: [99] } }));
   });
 });
 
@@ -199,25 +238,26 @@ describe("MCP: base de conhecimento", () => {
     expect(out(await call(AS.coord, "base_de_conhecimento", { agenteId: 3, acao: "remover", documentoId: 1, confirmar: true }))).toEqual({ agenteId: 3, removido: 1 });
     expect(st.calls[0]).toMatchObject({ name: "kbRemove", params: { id: "3", docId: "1" } });
   });
+  it("agente ligado: adicionar à base só pela tela (a base não tem rascunho)", async () => {
+    expect(errorOf(await call(AS.admin, "base_de_conhecimento", { agenteId: 4, acao: "adicionar", titulo: "Bolsa", conteudo: "Bolsa de 90%." }))).toMatch(/ERR_MCP_AGENT_ACTIVE_KB/);
+    expect(st.calls).toHaveLength(0);
+  });
   it("coordenação não mexe na base de agente de outro polo", async () => {
     expect(errorOf(await call(AS.coord, "base_de_conhecimento", { agenteId: 4, acao: "adicionar", titulo: "x", conteudo: "y" }))).toMatch(/ERR_MCP_AGENT_OTHER_POLO/);
   });
 });
 
-describe("MCP: publicar, ativar e desligar", () => {
-  it("publicar_e_ativar_agente: confirmar obrigatório; números da coordenação só dos seus polos", async () => {
-    expect(errorOf(await call(AS.coord, "publicar_e_ativar_agente", { agenteId: 3, numeros: [7], confirmar: false }))).toMatch(/ERR_MCP_CONFIRM_REQUIRED/);
-    expect(errorOf(await call(AS.coord, "publicar_e_ativar_agente", { agenteId: 3, numeros: [9], confirmar: true }))).toMatch(/ERR_MCP_AGENT_OTHER_POLO/);
-    expect(st.calls).toHaveLength(0);
-    expect(out(await call(AS.coord, "publicar_e_ativar_agente", { agenteId: 3, numeros: [7, 8], confirmar: true }))).toEqual({ agenteId: 3, ativo: true, numeros: [7, 8] });
-    expect(st.calls[0]).toMatchObject({ name: "activateAgent", params: { id: "3" }, body: { whatsappIds: [7, 8] } });
+describe("MCP: ativar só pela tela; desligar pelo assistente", () => {
+  it("não há ferramenta que publica ou ativa agente: ativar é só na tela", async () => {
+    expect(toolByName("publicar_e_ativar_agente")).toBeUndefined();
+    const res = await call(AS.admin, "publicar_e_ativar_agente", { agenteId: 3, numeros: [7], confirmar: true });
+    expect(res.body.error.code).toBe(-32602);
+    expect(st.calls.filter(c => c.name === "activateAgent")).toHaveLength(0);
   });
-  it("roteiro com erro: devolve o erro traduzido e os pontos a corrigir", async () => {
-    st.activateFails = true;
-    const text = errorOf(await call(AS.admin, "publicar_e_ativar_agente", { agenteId: 3, numeros: [7], confirmar: true }));
-    expect(text).toMatch(/ERR_FLOW_HAS_ERRORS/);
-    expect(text).toMatch(/Pontos: A etapa Conversa está sem objetivo/);
-    expect(text).not.toMatch(/Aviso que não conta/);
+  it("testar_agente pede a permissão de agir (gasta tokens do provedor)", () => {
+    const caller = (scopes: string[]) => ({ kind: "user", userId: 6, role: "coordenacao", scopes, grantId: 1 });
+    expect(refusalOf(caller(["mcp:read"]), toolByName("testar_agente") as any)).toBe("ERR_MCP_READ_ONLY");
+    expect(refusalOf(caller(["mcp:read", "mcp:write"]), toolByName("testar_agente") as any)).toBeNull();
   });
   it("desligar_agente: confirmar obrigatório; coordenação só dos seus polos", async () => {
     expect(errorOf(await call(AS.coord, "desligar_agente", { agenteId: 4, confirmar: false }))).toMatch(/ERR_MCP_CONFIRM_REQUIRED/);

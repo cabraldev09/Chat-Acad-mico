@@ -38,7 +38,7 @@ vi.mock("../../src/models/User", () => ({ default: { findByPk: async (id: any) =
 import oauthRoutes from "../../src/routes/oauthRoutes";
 import apiV1Routes from "../../src/routes/apiV1Routes";
 import ApiToken from "../../src/models/ApiToken";
-import { sha256 } from "../../src/services/McpServices/OAuth";
+import { revokeAllOf, sha256 } from "../../src/services/McpServices/OAuth";
 
 process.env.PUBLIC_URL = "https://api.exemplo.test";
 process.env.FRONTEND_URL = "https://app.exemplo.test";
@@ -134,17 +134,31 @@ describe("OAuth do MCP: registro dinâmico", () => {
     expect((await register({ redirect_uris: [REDIRECT], token_endpoint_auth_method: "client_secret_basic" })).body.error).toBe("invalid_client_metadata");
     expect((await register({ redirect_uris: [REDIRECT], grant_types: ["client_credentials"] })).body.error).toBe("invalid_client_metadata");
   });
-  it("teto diário de registros", async () => {
+  it("sem teto global que um atacante esgote: redes diferentes continuam registrando", async () => {
     process.env.MCP_OAUTH_REGISTER_DAILY_MAX = "2";
     try {
-      await newClient();
-      await newClient();
-      const res = await register({ redirect_uris: [REDIRECT] });
-      expect(res.status).toBe(429);
-      expect(res.body.error).toBe("temporarily_unavailable");
+      for (let i = 0; i < 5; i += 1) expect((await register({ redirect_uris: [REDIRECT] })).status).toBe(201);
     } finally {
       delete process.env.MCP_OAUTH_REGISTER_DAILY_MAX;
     }
+  });
+  it("limite por rede: a mesma rede para depois de 10 registros na hora", async () => {
+    const same = "10.9.9.9";
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) statuses.push((await request(app).post("/oauth/register").set("X-Forwarded-For", same).send({ redirect_uris: [REDIRECT] })).status);
+    expect(statuses.slice(0, 10).every(s => s === 201)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+  it("cliente sem conexão há mais de 24 h some no próximo registro; com conexão, fica", async () => {
+    const idle = await newClient();
+    const used = await connect();
+    const old = new Date(Date.now() - 25 * 3600000);
+    db.tables.clients.forEach(c => { c.createdAt = old; });
+    await newClient();
+    const ids = db.tables.clients.map(c => c.clientId);
+    expect(ids).not.toContain(idle);
+    expect(ids).toContain(used.clientId);
+    expect(ids).toHaveLength(2);
   });
 });
 
@@ -279,6 +293,17 @@ describe("OAuth do MCP: refresh token", () => {
     expect((await mcp(r1.body.access_token, "ping")).status).toBe(401);
     expect((await token({ grant_type: "refresh_token", refresh_token: r1.body.refresh_token, client_id: c.clientId })).body.error).toBe("invalid_grant");
   });
+  it("prazo absoluto: 90 dias depois de conectar, o refresh é recusado", async () => {
+    const c = await connect();
+    db.tables.grants[0].createdAt = new Date(Date.now() - 91 * 86400000);
+    const res = await token({ grant_type: "refresh_token", refresh_token: c.refresh_token, client_id: c.clientId });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid_grant");
+    // before the deadline it still works
+    const d = await connect();
+    db.tables.grants[1].createdAt = new Date(Date.now() - 89 * 86400000);
+    expect((await token({ grant_type: "refresh_token", refresh_token: d.refresh_token, client_id: d.clientId })).status).toBe(200);
+  });
   it("refresh de outro cliente: recusado", async () => {
     const c = await connect();
     const other = await newClient();
@@ -335,6 +360,17 @@ describe("OAuth do MCP: revogação e Assistentes conectados", () => {
     expect((await request(app).post("/oauth/revoke").type("form").send({ token: "qualquer" })).status).toBe(200);
     expect((await request(app).post("/oauth/revoke").type("form").send({ token: c.refresh_token })).status).toBe(200);
     expect((await mcp(c.access_token, "ping")).status).toBe(401);
+  });
+  it("senha trocada (revokeAllOf): derruba as conexões e também os códigos ainda não trocados", async () => {
+    const c = await connect(5);
+    const clientId = await newClient();
+    const { verifier, challenge } = pkce();
+    const code = codeOf((await approve(clientId, challenge, 5)).body.redirectTo);
+    await revokeAllOf(5, "senha");
+    expect((await mcp(c.access_token, "ping")).status).toBe(401);
+    const res = await token({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT });
+    expect(res.body.error).toBe("invalid_grant");
+    expect(db.tables.grants.filter(g => !g.revokedAt)).toHaveLength(0);
   });
   it("cada pessoa vê e desconecta as suas; o admin vê e desconecta todas", async () => {
     const a = await connect(5);

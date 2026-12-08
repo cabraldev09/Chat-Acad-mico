@@ -95,7 +95,7 @@ const errorOf = (res: any) => {
   return res.body.result.content[0].text as string;
 };
 
-const PERSONAL = ["Maria", "Aparecida", "5569999123456", "69999123456", "maria@exemplo.com", "12345678909", "123.456.789-09"];
+const PERSONAL = ["Maria", "Aparecida", "5569999123456", "69999123456", "maria@exemplo.com", "12345678909", "123.456.789-09", "Joana Prado"];
 const noPersonal = (value: any) => {
   const s = JSON.stringify(value);
   PERSONAL.forEach(p => expect(s).not.toContain(p));
@@ -123,7 +123,7 @@ beforeEach(() => {
   vi.spyOn(Lead, "findOne").mockImplementation((async (opts: any) => LEADS.find(l => evalWhere(l, opts.where)) || null) as any);
   vi.spyOn(Lead, "findByPk").mockImplementation((async (id: any) => LEADS.find(l => l.id === Number(id)) || null) as any);
   vi.spyOn(LeadActivity, "findOne").mockResolvedValue({ id: 1, type: "note", createdAt: new Date("2026-12-01") } as any);
-  vi.spyOn(LeadTask, "findOne").mockResolvedValue({ id: 41, title: "Ligar para Maria Aparecida no 69999123456", type: "ligacao", dueAt: new Date("2026-12-01"), userId: 5 } as any);
+  vi.spyOn(LeadTask, "findOne").mockResolvedValue({ id: 41, title: "Ligar para Maria Aparecida no 69999123456 com a Joana Prado", type: "ligacao", dueAt: new Date("2026-12-01"), userId: 5 } as any);
   vi.spyOn(LeadStage, "findByPk").mockImplementation((async (id: any) => ({ 3: { id: 3, type: "open" }, 4: { id: 4, type: "open", name: "Visita" }, 5: { id: 5, type: "won" }, 6: { id: 6, type: "lost" } } as any)[Number(id)] || null) as any);
   vi.spyOn(User, "findByPk").mockResolvedValue({ id: 5 } as any);
 });
@@ -138,7 +138,8 @@ describe("MCP com a conta: as ferramentas de cada perfil", () => {
   it("gestão (admin e coordenação): tudo, inclusive automações, publicações e agentes", async () => {
     for (const who of [AS.admin, AS.coord]) {
       const t = await toolsOf(who);
-      ["ligar_desligar_automacao", "agendar_post_rascunho", "ver_indicadores", "criar_agente", "publicar_e_ativar_agente", "ver_analises_agente"].forEach(n => expect(t).toContain(n));
+      ["ligar_desligar_automacao", "agendar_post_rascunho", "ver_indicadores", "criar_agente", "desligar_agente", "ver_analises_agente"].forEach(n => expect(t).toContain(n));
+      expect(t).not.toContain("publicar_e_ativar_agente");
     }
   });
   it("relacionamento: consulta, nota e tarefa; nada de mover etapa, transferir, campanha ou agente", async () => {
@@ -154,6 +155,12 @@ describe("MCP com a conta: as ferramentas de cada perfil", () => {
     expect(t).toEqual(await toolsOf(AS.tutor));
     ["criar_agente", "ligar_desligar_automacao", "ver_indicadores", "atribuir_responsavel"].forEach(n => expect(t).not.toContain(n));
   });
+  it("as instruções dizem o exato: o assistente não envia mensagem a lead; mover etapa pode disparar automações da equipe", async () => {
+    const text = (await rpc(AS.consultor, "initialize", { protocolVersion: "2025-06-18" })).body.result.instructions as string;
+    expect(text).toMatch(/não envia mensagem a lead/);
+    expect(text).toMatch(/mover etapa .*pode disparar automações já configuradas pela equipe/i);
+    expect(text).not.toMatch(/Nenhuma ferramenta matricula, apaga ou envia mensagem a lead/);
+  });
   it("conexão só de leitura: ferramenta que altera é recusada", async () => {
     expect(errorOf(await call(`${AS.coord}:ro`, "adicionar_nota", { leadId: 7, texto: "x" }))).toMatch(/ERR_MCP_READ_ONLY/);
     expect(calls.list).toHaveLength(0);
@@ -164,7 +171,9 @@ describe("MCP com a conta: leads", () => {
   it("ver_lead: o resumo, a etiqueta, o responsável e a próxima tarefa com os dados pessoais escondidos", async () => {
     const o = out(await call(AS.coord, "ver_lead", { leadId: 7 }));
     expect(o.lead).toMatchObject({ id: 7, etiquetas: [{ id: 2, nome: "Quente" }], responsavel: "Consultora Ana", ultimaAtividade: { tipo: "note" } });
-    expect(o.lead.proximaTarefa.titulo).toMatch(/\[NOME\]/);
+    // the title is free text (it may carry the name of anybody): only the type and the deadline leave
+    expect(o.lead.proximaTarefa).toMatchObject({ id: 41, tipo: "ligacao", responsavelId: 5 });
+    expect(o.lead.proximaTarefa.titulo).toBeUndefined();
     noPersonal(o);
   });
   it("lead de outro polo: responde como se não existisse", async () => {
@@ -204,7 +213,7 @@ describe("MCP com a conta: leads", () => {
 describe("MCP com a conta: tarefas", () => {
   it("listar_tarefas: só leads ao alcance, títulos sem dados pessoais", async () => {
     const spy = vi.spyOn(LeadTask, "findAll").mockResolvedValue([
-      { id: 41, leadId: 7, title: "Mandar proposta para Maria Aparecida (maria@exemplo.com, CPF 123.456.789-09)", type: "outro", dueAt: new Date("2026-12-01"), userId: 6, lead: { name: "Maria Aparecida Souza" } }
+      { id: 41, leadId: 7, title: "Mandar proposta para Maria Aparecida (maria@exemplo.com, CPF 123.456.789-09) e avisar a Joana Prado", type: "outro", dueAt: new Date("2026-12-01"), userId: 6, lead: { name: "Maria Aparecida Souza" } }
     ] as any);
     const o = out(await call(AS.coord, "listar_tarefas", {}));
     expect(o.filtro).toBe("minhas");
@@ -212,7 +221,8 @@ describe("MCP com a conta: tarefas", () => {
     const include = (spy.mock.calls[0][0] as any).include[0];
     expect(include.required).toBe(true);
     expect(include.where[Op.and]).toContainEqual({ poloId: { [Op.in]: [1] } });
-    expect(o.tarefas[0]).toMatchObject({ id: 41, leadId: 7, atrasada: true });
+    expect(o.tarefas[0]).toMatchObject({ id: 41, leadId: 7, tipo: "outro", atrasada: true });
+    expect(o.tarefas[0].titulo).toBeUndefined();
     noPersonal(o);
   });
   it("concluir_tarefa de lead fora do alcance: tarefa não encontrada", async () => {
@@ -254,7 +264,13 @@ describe("MCP com a conta: automações, campanhas e publicações", () => {
     expect(o.automacoes[0]).toEqual({ id: 2, etapaId: 3, etapa: "Proposta", quando: "enter", esperaMinutos: 60, acao: "send_template", ativa: true, esperando: 0 });
     noPersonal(o);
   });
-  it("ligar_desligar_automacao: só com confirmar true", async () => {
+  it("ligar_desligar_automacao: ligar é recusado (só pela tela); nada chega à rota", async () => {
+    const text = errorOf(await call(AS.admin, "ligar_desligar_automacao", { automacaoId: 2, ligar: true, confirmar: true }));
+    expect(text).toMatch(/ERR_MCP_TURN_ON_ON_SCREEN/);
+    expect(text).toMatch(/pela tela/);
+    expect(calls.list).toHaveLength(0);
+  });
+  it("ligar_desligar_automacao: desligar só com confirmar true", async () => {
     expect(errorOf(await call(AS.coord, "ligar_desligar_automacao", { automacaoId: 2, ligar: false, confirmar: false }))).toMatch(/ERR_MCP_CONFIRM_REQUIRED/);
     expect(calls.list).toHaveLength(0);
     expect(out(await call(AS.coord, "ligar_desligar_automacao", { automacaoId: 2, ligar: false, confirmar: true }))).toEqual({ automacaoId: 2, ativa: false });

@@ -104,7 +104,7 @@ describe("MCP: o envelope JSON-RPC", () => {
     const res = await rpc("wt_leitura", "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "teste", version: "1" } }, 1);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "ingressa-crm" } } });
-    expect(res.body.result.instructions).toMatch(/Nenhuma ferramenta matricula/);
+    expect(res.body.result.instructions).toMatch(/não matricula, não apaga e não envia mensagem a lead/);
     expect((await rpc("wt_leitura", "initialize", { protocolVersion: "1999-01-01" })).body.result.protocolVersion).toBe("2025-06-18");
   });
   it("notificação: 202 sem corpo; ping: resultado vazio", async () => {

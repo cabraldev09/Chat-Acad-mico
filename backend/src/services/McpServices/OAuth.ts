@@ -26,8 +26,11 @@ const CODE_PREFIX = "mcp_ac_";
 export const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_MS = 30 * 86400000;
 const CODE_TTL_MS = 10 * 60000;
-// clients registered in 24 hours (all of them): the registration is open (the spec asks it), this keeps it from filling the table
-export const registerDailyMax = (): number => Number(process.env.MCP_OAUTH_REGISTER_DAILY_MAX || 200);
+// a connection lasts at most this long from the "Permitir", however often its refresh token is renewed (then the person connects again)
+export const GRANT_MAX_MS = 90 * 86400000;
+// the registration is open (the spec asks it): a limit per network in the route (routes/oauthRoutes), never a cap for everyone that an
+// attacker could use up; a client that made no connection in 24 hours is removed at the next registration, so the table does not fill
+const IDLE_CLIENT_MS = 86400000;
 const MAX_REDIRECTS = 5;
 
 export const sha256 = (v: string): string => createHash("sha256").update(String(v)).digest("hex");
@@ -92,6 +95,16 @@ const scopesFrom = (raw: any): string[] | null => {
 };
 export const scopeLabels = (scopes: string[]) => scopes.map(key => ({ key, label: OAUTH_SCOPES[key] || key }));
 
+// the clients registered more than 24 hours ago that never made a connection (a revoked one still counts: its record stays)
+const removeIdleClients = async (): Promise<void> => {
+  const old = await McpOAuthClient.findAll({ where: { createdAt: { [Op.lt]: new Date(Date.now() - IDLE_CLIENT_MS) } } as any, attributes: ["id"], limit: 500 });
+  if (!old.length) return;
+  const ids = old.map(c => c.id);
+  const used = new Set((await McpOAuthGrant.findAll({ where: { clientId: { [Op.in]: ids } } as any, attributes: ["clientId"] })).map(g => g.clientId));
+  const idle = ids.filter(id => !used.has(id));
+  if (idle.length) await McpOAuthClient.destroy({ where: { id: { [Op.in]: idle } } as any });
+};
+
 // ------------------------------------------------------------------ RFC 7591: dynamic registration (public clients only)
 export const registerClient = async (body: any) => {
   const b = body && typeof body === "object" ? body : {};
@@ -108,8 +121,7 @@ export const registerClient = async (body: any) => {
   const responses: string[] = Array.isArray(b.response_types) ? b.response_types.map(String) : ["code"];
   if (responses.some(r => r !== "code")) throw new OAuthError("invalid_client_metadata", "response_types aceito: code.");
   if (b.scope !== undefined && !scopesFrom(b.scope)) throw new OAuthError("invalid_client_metadata", "Escopos aceitos: mcp:read e mcp:write.");
-  const recent = await McpOAuthClient.count({ where: { createdAt: { [Op.gte]: new Date(Date.now() - 86400000) } } as any });
-  if (recent >= registerDailyMax()) throw new OAuthError("temporarily_unavailable", "Muitos registros hoje. Tente amanhã.", 429);
+  await removeIdleClients().catch(() => undefined);
   // the name is what the client says it is: shown on the consent page as given, with the address it goes back to beside it
   const name = String(b.client_name || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || "Assistente sem nome";
   const client = await McpOAuthClient.create({ clientId: `mcp_${randomBytes(16).toString("hex")}`, name, redirectUris: uris } as any);
@@ -243,6 +255,11 @@ export const refresh = async (b: any) => {
   const row = await McpOAuthToken.findOne({ where: { tokenHash: sha256(raw), kind: "refresh" } });
   const grant = row ? await McpOAuthGrant.findByPk(row.grantId) : null;
   if (!row || !grant || grant.revokedAt || grant.clientId !== client.id) throw badGrant();
+  // the absolute deadline of the connection: no renewal after 90 days
+  if (Date.now() - new Date(grant.createdAt).getTime() > GRANT_MAX_MS) {
+    await revokeGrant(grant, "prazo", null);
+    throw badGrant();
+  }
   if (row.usedAt) {
     // reuse of a rotated refresh token: someone else has a copy. The whole connection falls (the person connects again).
     await revokeGrant(grant, "reuso", null);
@@ -322,8 +339,9 @@ export const revokeConnection = async (id: number, actor: { id: number; isAdmin:
   return true;
 };
 
-// a changed password (or e-mail) ends the connections of the person, as it ends the sessions
+// a changed password (or e-mail) ends the connections of the person, as it ends the sessions, and the codes not exchanged yet
 export const revokeAllOf = async (userId: number, reason: string): Promise<void> => {
+  await McpOAuthCode.update({ usedAt: new Date() } as any, { where: { userId, usedAt: null } as any });
   const grants = await McpOAuthGrant.findAll({ where: { userId, revokedAt: null } as any });
   for (const g of grants) await revokeGrant(g, reason, userId); // eslint-disable-line no-await-in-loop
 };

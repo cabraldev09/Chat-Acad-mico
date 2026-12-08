@@ -8,16 +8,17 @@ import { OPTIONAL_TOOLS, agentModeOf, handoffTargetOf, toolEnabled } from "../Ai
 import { callRoute } from "./RouteCall";
 
 // The MCP tools of the AI agents (Agentes de IA): only with a person's account and only the management (the same isManager of the routes
-// /ai-agents). Each one runs THROUGH THE ROUTE OF THE SCREEN (isManager + AiAgentController / StarterPackController), so every rule of the
+// /ai-agents). Each one runs THROUGH THE ROUTE OF THE SCREEN (isManager + AiAgentController), so every rule of the
 // app holds: the 15.000 characters of the instructions, the tools the server allows (none enrolls or deletes), the key of the provider that
-// only the administrator touches. On top of that, narrower than the screen: the coordination changes, turns on or off only an agent whose
-// numbers are all of its polos (helpers/PoloAccess), and activates it only on numbers of its polos.
+// only the administrator touches. On top of that, narrower than the screen: the coordination changes or turns off only an agent whose
+// numbers are all of its polos (helpers/PoloAccess) and hands its conversations only to people of its polos. Nothing here makes new
+// content reach a lead: an agent is never turned on or published here (only on its screen), and a change to an agent that is on goes to
+// its draft (the published version keeps answering until a person publishes it on the screen).
 // The keys of the providers are never read nor written here: what leaves is built from closed lists (never apiKey).
 
 const loadRoutes = async () => ({
   isManager: (await import("../../middleware/isManager")).default,
-  Ai: await import("../../controllers/AiAgentController"),
-  StarterPack: await import("../../controllers/StarterPackController")
+  Ai: await import("../../controllers/AiAgentController")
 });
 
 const numbersOf = (a: any): number[] => [...new Set([...(Array.isArray(a.whatsappIds) ? a.whatsappIds : []), a.whatsappId].map(Number).filter(n => Number.isInteger(n) && n > 0))];
@@ -95,6 +96,30 @@ const verAgente = async (args: any, req: Request) => {
   };
 };
 
+// does what this agent says reach leads now? On, or used by a published flow (the agent of a flow or of an AI stage talks even with the
+// agent off: FlowServices/Runner, agentForTicketInstitution). Then a change goes only to its draft.
+const answersLeads = async (agent: AiAgent): Promise<boolean> => {
+  if (agent.active) return true;
+  const { default: ChatFlow } = await import("../../models/ChatFlow");
+  const { parseGraph } = await import("../FlowServices/Graph");
+  const flows = await ChatFlow.findAll({ where: { status: "published" }, attributes: ["id", "agentId", "published"] });
+  return flows.some(f => Number(f.agentId) === agent.id || parseGraph(f.published).nodes.some(n => Number((n.data as any)?.agentId) === agent.id));
+};
+
+const CREATED_NOTICE = "Criado desligado e sem número. Teste com testar_agente; para ligar, ative na tela do agente.";
+const DRAFT_NOTICE = "O agente está atendendo (ligado ou num roteiro publicado): a mudança ficou no rascunho e ele continua respondendo como antes. Para valer, revise e publique na tela do agente.";
+
+// the coordination hands the conversations of an agent only to people of its polos (the administration: anyone)
+const assertHandoffPeople = async (req: Request, ids: number[]): Promise<void> => {
+  if (roleOf(req.user as any) !== "coordenacao" || !ids.length) return;
+  const { polosOfCoordination, inTeamOfPolos } = await import("../../helpers/PoloAccess");
+  const polos = (await polosOfCoordination(req)) || [];
+  for (const id of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await inTeamOfPolos(polos, id))) throw new AppError("ERR_MCP_HANDOFF_OTHER_POLO", 403);
+  }
+};
+
 const criarAgente = async (args: any, req: Request) => {
   const { isManager, Ai } = await loadRoutes();
   if (args.modeloDeAgente) {
@@ -103,7 +128,7 @@ const criarAgente = async (args: any, req: Request) => {
     });
     const id = Number(r.body?.agentId) || null;
     if (id && args.instrucoes) await callRoute(req, [isManager, Ai.update], { params: { id: String(id) }, body: { systemPrompt: args.instrucoes } });
-    return { agenteId: id, ativo: false, numeros: [], aviso: "Criado desligado e sem número. Teste com testar_agente e ative com publicar_e_ativar_agente." };
+    return { agenteId: id, ativo: false, numeros: [], aviso: CREATED_NOTICE };
   }
   // blank: the provider that has a key, turned off, no number (as the ready pack does)
   const { defaultProvider } = await import("../AiServices/Keys");
@@ -114,12 +139,23 @@ const criarAgente = async (args: any, req: Request) => {
       persona: { ...(args.nomeDoAssistente ? { assistantName: args.nomeDoAssistente } : {}), ...(args.tom ? { tone: args.tom } : {}) }
     }
   });
-  return { agenteId: r.body?.id ?? null, ativo: false, numeros: [], aviso: "Criado desligado e sem número. Teste com testar_agente e ative com publicar_e_ativar_agente." };
+  return { agenteId: r.body?.id ?? null, ativo: false, numeros: [], aviso: CREATED_NOTICE };
 };
 
 const editarAgente = async (args: any, req: Request) => {
   const agent = await agentToChange(req, args.agenteId);
+  // an agent that answers leads: the change goes to its draft. Provider, model and daily cap are not part of a draft: only on the screen.
+  const live = await answersLeads(agent);
+  if (live && (args.provedor !== undefined || args.modeloIa !== undefined || args.tetoDiarioTokens !== undefined)) throw new AppError("ERR_MCP_AGENT_ACTIVE_SCREEN", 422);
+  if (args.transferirPara !== undefined && args.transferirPara.tipo === "atendentes") {
+    await assertHandoffPeople(req, Array.isArray(args.transferirPara.atendentes) ? args.transferirPara.atendentes : []);
+  }
   const { isManager, Ai } = await loadRoutes();
+  const published: Record<string, any> = { ...((agent.persona as any) || {}) };
+  const previousDraft: Record<string, any> = live && published.draft && typeof published.draft === "object" ? published.draft : {};
+  if (live) delete published.draft;
+  // the persona the change starts from: the draft's when there is one (an agent that is on), else the current one
+  const basePersona: Record<string, any> = previousDraft.persona && typeof previousDraft.persona === "object" ? previousDraft.persona : published;
   const body: Record<string, any> = {};
   if (args.nome !== undefined) body.name = args.nome;
   if (args.instrucoes !== undefined) body.systemPrompt = args.instrucoes;
@@ -148,14 +184,20 @@ const editarAgente = async (args: any, req: Request) => {
     personaChanges.handoffTarget = { kind: t.tipo, queueId: t.filaId ?? null, userIds: Array.isArray(t.atendentes) ? t.atendentes : [] };
   }
   if (args.ferramentas !== undefined) {
-    const current = (agent.persona as any) || {};
+    const current = basePersona;
     // only the tools the server lets the administrator switch (OPTIONAL_TOOLS: none enrolls, none deletes); the others are refused by the schema
     personaChanges.tools = { ...Object.fromEntries(OPTIONAL_TOOLS.map(n => [n, toolEnabled(current, n)])), ...args.ferramentas };
   }
-  if (Object.keys(personaChanges).length) body.persona = { ...((agent.persona as any) || {}), ...personaChanges };
+  if (Object.keys(personaChanges).length) body.persona = { ...basePersona, ...personaChanges };
   if (!Object.keys(body).length) throw new AppError("ERR_API_NOTHING_TO_CHANGE", 400);
+  const alterado = Object.keys(args).filter(k => k !== "agenteId");
+  if (live) {
+    // the "Rascunho" of the screen (PUT /ai-agents/:id/draft): what was already in the draft stays, the new fields on top
+    await callRoute(req, [isManager, Ai.saveDraft], { params: { id: String(agent.id) }, body: { ...previousDraft, ...body } });
+    return { agenteId: agent.id, alterado, rascunho: true, aviso: DRAFT_NOTICE };
+  }
   await callRoute(req, [isManager, Ai.update], { params: { id: String(agent.id) }, body });
-  return { agenteId: agent.id, alterado: Object.keys(args).filter(k => k !== "agenteId") };
+  return { agenteId: agent.id, alterado };
 };
 
 const baseDeConhecimento = async (args: any, req: Request) => {
@@ -169,6 +211,8 @@ const baseDeConhecimento = async (args: any, req: Request) => {
   }
   if (acao === "adicionar") {
     if (!args.titulo || !args.conteudo) throw new AppError("ERR_MCP_KB_FIELDS", 422);
+    // the knowledge base has no draft: what is added is read by the agent at once. On an agent that is on, only on the screen.
+    if (await answersLeads(agent)) throw new AppError("ERR_MCP_AGENT_ACTIVE_KB", 422);
     // always the agent's own item (never "shared" with every agent)
     const r = await callRoute(req, [isManager, Ai.kbAdd], { params, body: { title: args.titulo, content: args.conteudo, kind: args.tipo === "faq" ? "faq" : "doc" } });
     return { agenteId: agent.id, itemId: r.body?.id ?? null };
@@ -195,16 +239,6 @@ const testarAgente = async (args: any, req: Request) => {
     ferramentas: (Array.isArray(b.tools) ? b.tools : []).map((t: any) => String(t?.name || t || "")).filter(Boolean),
     tokens: Number(b.tokens || 0)
   };
-};
-
-const publicarEAtivar = async (args: any, req: Request) => {
-  if (args.confirmar !== true) throw new AppError("ERR_MCP_CONFIRM_REQUIRED", 400);
-  const agent = await agentToChange(req, args.agenteId);
-  await assertNumbers(req, args.numeros);
-  const { isManager, StarterPack } = await loadRoutes();
-  // a script that does not pass the publication answers 422 ERR_FLOW_HAS_ERRORS with the points to fix (callRoute turns it into the error)
-  await callRoute(req, [isManager, StarterPack.activateAgent], { params: { id: String(agent.id) }, body: { whatsappIds: args.numeros } });
-  return { agenteId: agent.id, ativo: true, numeros: args.numeros };
 };
 
 const desligarAgente = async (args: any, req: Request) => {
@@ -244,7 +278,6 @@ export const AGENT_RUNNERS: Record<string, (args: any, req: Request) => Promise<
   editar_agente: editarAgente,
   base_de_conhecimento: baseDeConhecimento,
   testar_agente: testarAgente,
-  publicar_e_ativar_agente: publicarEAtivar,
   desligar_agente: desligarAgente,
   ver_analises_agente: verAnalisesAgente
 };
