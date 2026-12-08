@@ -36,8 +36,8 @@ html:has(.st-root),html:has(.st-root) body,html:has(.st-root) #root{overflow-x:c
 .st-skip:focus{top:12px}
 
 .st-head{position:sticky;top:0;z-index:100;padding:12px 0 0;view-transition-name:site-head}
-.st-nav{--ingressa-ink:var(--h-fff);position:relative;display:flex;align-items:center;gap:28px;height:68px;padding:0 10px 0 22px;border-radius:22px;background:rgba(9,15,29,.88);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid rgba(255,255,255,.08);box-shadow:0 18px 40px -18px rgba(6,11,22,.55);transition:height .3s var(--ease),background .3s,box-shadow .3s,border-color .3s}
-.st-head.scrolled .st-nav,.st-head.open .st-nav,.st-head.mega .st-nav{height:60px;background:rgba(9,15,29,.94);box-shadow:0 22px 44px -18px rgba(6,11,22,.6)}
+.st-nav{--ingressa-ink:var(--h-fff);position:relative;display:flex;align-items:center;gap:28px;height:68px;padding:0 10px 0 22px;border-radius:22px;background:var(--h-090f1d);border:1px solid rgba(255,255,255,.08);box-shadow:0 18px 40px -18px rgba(6,11,22,.55);transition:height .3s var(--ease),background .3s,box-shadow .3s,border-color .3s}
+.st-head.scrolled .st-nav,.st-head.open .st-nav,.st-head.mega .st-nav{height:60px;background:var(--h-090f1d);box-shadow:0 22px 44px -18px rgba(6,11,22,.6)}
 .st-brand{display:flex;align-items:center;gap:10px;flex:none;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;color:var(--ink)}
 .st-mark{width:36px;height:36px;border-radius:11px;background:var(--brand);display:grid;place-items:center;box-shadow:0 4px 14px rgba(11,66,121,.35);overflow:hidden;flex:none}.st-mark svg{display:block;width:100%;height:100%}.st-foot .st-mark{box-shadow:0 0 0 1px rgba(255,255,255,.25)}
 .st-links{display:flex;align-items:center;gap:22px;flex:1;justify-content:center}
@@ -143,6 +143,18 @@ html:has(.st-root),html:has(.st-root) body,html:has(.st-root) #root{overflow-x:c
 .sl-vt .sl-page,.sl-page.sl-still{animation:none}
 .sl-arrive h1,.sl-arrive h2{animation:slArrive 1.1s cubic-bezier(.22,1,.36,1)}
 @keyframes slArrive{0%{opacity:.35;transform:translateY(14px)}100%{opacity:1;transform:none}}
+/* the call that follows the phone: after the opening, a bar at the bottom with the demonstration and, when there is a number, WhatsApp */
+.st-sticky{display:none}
+@media(max-width:720px){
+  .st-sticky{position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;gap:8px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--h-090f1d);border-top:1px solid rgba(255,255,255,.1);transform:translateY(110%);transition:transform .25s var(--ease)}
+  .st-sticky.on{transform:none}
+  .st-sticky a{flex:1;min-height:46px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;font:600 14px/1 var(--body);white-space:nowrap;min-width:0}
+  .st-sticky .go{background:var(--h-2f5bff);color:var(--h-fff)}
+  .st-sticky .wa{flex:0 0 auto;padding:0 14px;border:1px solid rgba(255,255,255,.25);color:var(--h-fff)}
+  .st-root:has(.st-sticky) .st-foot{padding-bottom:96px}
+  .st-root:has(.st-sticky) .sl-wa{display:none}
+}
+@media(prefers-reduced-motion:reduce){.st-sticky{transition:none}}
 @media(prefers-reduced-motion:reduce){.sl-arrive h1,.sl-arrive h2,.sl-page,.st-mega:not([hidden]),.st-mega-prev>*{animation:none}.st-nav{transition:none}.st-btn,.st-burger span{transition:none}.st-btn:hover{transform:none}}
 `;
 
@@ -176,6 +188,27 @@ const useScrolled = () => {
     return () => window.removeEventListener("scroll", f);
   }, []);
   return on;
+};
+
+// the bar of the phone: it appears once the opening is behind and leaves while the demonstration form is on screen
+export const StickyCta = () => {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const f = () => {
+      const demo = document.getElementById("demonstracao");
+      const atDemo = demo ? demo.getBoundingClientRect().top < window.innerHeight : false;
+      setOn(window.scrollY > 560 && !atDemo);
+    };
+    f();
+    window.addEventListener("scroll", f, { passive: true });
+    return () => window.removeEventListener("scroll", f);
+  }, []);
+  return (
+    <div className={`st-sticky ${on ? "on" : ""}`} aria-hidden={on ? undefined : "true"}>
+      <a href={contactHref()} className="go" tabIndex={on ? 0 : -1}>Solicitar demonstração</a>
+      <a href="/site#demonstracao" className="wa" tabIndex={on ? 0 : -1}>Deixar meus dados</a>
+    </div>
+  );
 };
 
 const LINKS = [["/site#como-funciona", "Como funciona"], ["/site#planos", "Planos"], ["/site#perguntas", "Perguntas"]];
@@ -315,7 +348,7 @@ const SiteShell = ({ children }) => {
             <div className="st-foot-brand">
               <Link to="/site" className="st-brand"><IngressaLogo height={34} /></Link>
               {SITE.company ? <p><strong>{SITE.company}</strong>{SITE.cnpj ? <><br />CNPJ {SITE.cnpj}</> : null}</p> : null}
-              <p>Plataforma de atendimento e matrículas para mantenedores de polo de faculdade EAD e semipresencial: WhatsApp, Instagram, Messenger e Telegram, funil de matrículas, metas do polo e assistente virtual.</p>
+              <p>Plataforma de atendimento e matrículas para mantenedores de polo de faculdade EAD e semipresencial: WhatsApp, Instagram, Messenger e Telegram, funil de matrículas, cobrança, tutoria, postagens nas redes, metas do polo e assistente virtual.</p>
               <SocialLinks />
               {hasContact ? <p><strong>Contato:</strong> <a href={contactHref("Contato")}>{SITE.email || "Falar no WhatsApp"}</a></p> : null}
             </div>
@@ -325,6 +358,8 @@ const SiteShell = ({ children }) => {
                 <ul>
                   {TOPICS.map((x) => <li key={x.slug}><a href={`/site/${x.slug}`}>{x.title}</a></li>)}
                   <li><a href="/site/planos">Planos</a></li>
+                  <li><a href="/site#faturamento">Onde o polo perde dinheiro</a></li>
+                  <li><a href="/site#simulador">Simulador</a></li>
                   <li><a href="/site#seguranca">Segurança</a></li>
                   <li><a href="/site#perguntas">Perguntas frequentes</a></li>
                 </ul>
@@ -348,7 +383,7 @@ const SiteShell = ({ children }) => {
           </div>
           <div className="st-foot-bot">
             <span>© {new Date().getFullYear()} {SITE.company || SITE.name}. Todos os direitos reservados.</span>
-            <span className="st-foot-note"><MetaLogo height={11} style={{ display: "block", margin: "0 0 6px auto" }} className="st-meta" />WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta.</span>
+            <span className="st-foot-note"><MetaLogo height={11} style={{ display: "block", margin: "0 0 6px auto" }} className="st-meta" />WhatsApp, Instagram e Messenger são marcas da Meta Platforms, Inc.; a {SITE.name} é um produto independente, sem vínculo com a Meta. Marcas citadas pertencem aos seus donos.</span>
           </div>
         </div>
       </footer>
