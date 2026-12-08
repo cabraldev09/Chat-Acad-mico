@@ -39,8 +39,9 @@ export const detractorAction = async (lead: Pick<Lead, "id" | "name" | "poloId">
     { where: { id: ticket.id, userId: { [Op.is]: null } } as any }
   );
   if (!changed) return;
-  const queue = poloId ? await Queue.findOne({ where: { poloId, role: "coordenacao" } as any }) : null;
-  if (queue && queue.id !== ticket.queueId) {
+  // a conversation already in a queue (e.g. Relacionamento) stays with that team; only one without a queue goes to the polo
+  const queue = poloId && !ticket.queueId ? await Queue.findOne({ where: { poloId, role: "coordenacao" } as any }) : null;
+  if (queue) {
     await UpdateTicketService({ ticketData: { queueId: queue.id, status: "pending" }, ticketId: ticket.id } as any).catch(err => logger.warn(`NPS: ticket ${ticket.id} not moved: ${err}`));
   }
   await TicketEvent.create({

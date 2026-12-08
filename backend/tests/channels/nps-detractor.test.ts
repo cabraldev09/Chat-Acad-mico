@@ -48,6 +48,13 @@ describe("NPS baixo vira ação", () => {
     expect(events).toHaveBeenCalledWith(expect.objectContaining({ ticketId: 9, type: "handoff" }));
   });
 
+  it("conversa já numa fila (ex.: Relacionamento): passa para a equipe sem sair da fila dela", async () => {
+    ticket = { id: 9, userId: null, status: "pending", queueId: 55 };
+    await detractorAction(lead, { contactId: 70, whatsappId: 2, score: 3, surveyId: 36 });
+    expect(ticketUpdate).toHaveBeenCalled();
+    expect(updateTicket).not.toHaveBeenCalled();
+  });
+
   it("sem coordenação no polo: a administração é avisada", async () => {
     coordination = [];
     await detractorAction(lead, { contactId: 70, whatsappId: 2, score: 0, surveyId: 34 });
