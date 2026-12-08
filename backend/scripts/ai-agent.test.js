@@ -173,6 +173,25 @@ for (const provider of ['openai', 'anthropic']) {
     assert.equal(h.calls.length, 1);
   });
 }
+test('simple mode: course, polo and scholarship rules only with the course or polo tools on; the identity comes from the company', async () => {
+  const ask = async persona => {
+    const h = harness(); h.agent.persona = { ...h.agent.persona, ...persona }; h.agent.systemPrompt = '';
+    h.state.responses.push(h.response('Posso ajudar com os documentos.'));
+    await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'Preciso de uma declaração' }] });
+    return JSON.stringify(h.calls[0].body);
+  };
+  const off = await ask({ tools: { buscar_curso: false, listar_polos: false } });
+  assert.doesNotMatch(off, /preços, cursos e polos/);
+  assert.doesNotMatch(off, /regressão de bolsa/);
+  assert.doesNotMatch(off, /assistente de matrículas de uma instituição de ensino superior/);
+  assert.match(off, /Cruzeiro do Sul Virtual/);
+  assert.match(off, /Nunca invente valores, datas ou condições/);
+  const on = await ask({});
+  assert.match(on, /preços, cursos e polos/);
+  assert.match(on, /regressão de bolsa/);
+  const polosOnly = await ask({ tools: { buscar_curso: false, listar_polos: true } });
+  assert.match(polosOnly, /preços, cursos e polos/);
+});
 test('data left from an earlier attendance does not hand over on the first message, and the question is kept', async () => {
   const h = harness(); h.state.responses.push(h.response('Que bom te ver de novo! Quer continuar de onde paramos?'));
   const r = await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'Oi' }], collected: { nome: 'Ana', curso: 'Direito' } });

@@ -227,6 +227,33 @@ Referências: [instruções e contexto na OpenAI](https://developers.openai.com/
       (lead e consultor) viram marcadores, mas nomes de terceiros (parentes, empregador), endereços e números falados por extenso
       podem passar.
 
+### Pacote pronto e "Ativar" em um passo
+
+- **O que vem pronto** (`SystemServices/StarterPack.ts`): quatro agentes do modo simples (Atendimento geral, Secretaria e documentos,
+  Recuperação de lead parado, Pós-venda do aluno; `FlowServices/AgentTemplates.ts`) e três automações (Confirmação de matrícula,
+  Documentos recebidos e Follow-up de lead parado; `FlowServices/Templates.ts`), cada automação com o gatilho do seu evento. Textos
+  genéricos, sem emoji, sem valor, bolsa ou prazo. Ferramentas só no necessário: secretaria e pós-venda não usam curso nem polo; nenhuma
+  ferramenta que mexe no CRM vem ligada.
+- **Quando instala:** no início do contêiner (`scripts/bootstrap-production.js`) e logo depois de salvar a empresa. Pula enquanto a empresa
+  não tem nome ou não há instituição. Instala **uma vez**: a configuração `starter_pack_installed` guarda cada modelo já instalado, e o
+  que o cliente apagar não volta.
+- **Tudo nasce desligado:** agentes desligados e sem número, fluxos em rascunho e gatilhos desligados. Nada disso conta no "Comece aqui"
+  (que conta agentes ligados e fluxos publicados).
+- **Ativar** (`POST /ai-agents/:id/activate {whatsappIds}` e `POST /flows/:id/activate {whatsappId}`, só gestão;
+  `FlowServices/Activate.ts`): grava o número, publica o roteiro com as mesmas regras do Publicar (`FlowServices/Publish.ts`) e liga o
+  agente ou o fluxo e os gatilhos dele. Roteiro com erro: 422 com os pontos a corrigir e nada gravado. Sem chave de IA:
+  `ERR_AI_KEY_REQUIRED` ("Cadastre a chave de IA em Configurações antes de ativar o agente."); um agente criado antes da chave passa ao
+  provedor que tem chave. Sem número: `ERR_ACTIVATE_CONNECTION_REQUIRED`.
+- **Na tela:** Agentes de IA e Automações (aba Fluxos) mostram "Pronto para ativar" (`GET /starter-pack`) com o botão Ativar, que abre uma
+  janela pedindo só o número (o agente aceita mais de um). No assistente de implantação, ligar um agente passa pelo mesmo Ativar.
+- **Modo simples sem curso:** as regras fixas de curso, polo e bolsa só entram no prompt quando "Buscar curso" ou "Listar polos" está
+  ligada no agente. Sem texto próprio, o agente se apresenta como assistente virtual de atendimento da empresa configurada
+  (`institutionName()`).
+- Fora do pacote: boleto a vencer (não há evento de boleto nos gatilhos; o envio de boletos tem a área própria), pesquisa de satisfação
+  ao finalizar (já existe a pesquisa ao finalizar por número, K10) e aniversário (o lead não tem data de nascimento).
+- Testes: `backend/tests/channels/starter-pack.test.ts`, `starter-activate.test.ts`, `starter-templates.test.ts`,
+  `scripts/ai-agent.test.js` (modo simples) e `frontend/src/__tests__/pronto-para-ativar.test.js`.
+
 ## Chatbot de menus
 Além de submenu, texto, fila, atendente, IA e encerrar, há passos que **seguem o fluxo**: *perguntar e guardar a resposta*,
 *perguntar o polo e enviar à equipe dele*, *mover o lead de etapa*, *etiquetar* e *avisar outro sistema (webhook)*. O botão

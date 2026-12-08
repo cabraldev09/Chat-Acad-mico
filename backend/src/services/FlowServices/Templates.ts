@@ -40,7 +40,7 @@ export const build = (spec: { nodes: Array<[string, string, any]>; links: Array<
 };
 
 // the groups of the gallery, in the order they are shown
-export const TEMPLATE_GROUPS = ["Captação", "Atendimento", "Retomada", "Instagram"] as const;
+export const TEMPLATE_GROUPS = ["Captação", "Atendimento", "Retomada", "Alunos", "Instagram"] as const;
 
 export interface FlowTemplate {
   key: string;
@@ -49,6 +49,8 @@ export interface FlowTemplate {
   description: string;
   entry: { type: string; keywords?: string[] };
   graph: Graph;
+  // a flow that only makes sense after an event (services/FlowServices/Events): the trigger made with it, turned off until it is activated
+  trigger?: { event: string; config?: Record<string, any> };
 }
 
 export const TEMPLATES: FlowTemplate[] = [
@@ -183,6 +185,7 @@ export const TEMPLATES: FlowTemplate[] = [
     name: "Follow-up de lead parado",
     description: "Para o gatilho “Lead parado”: retoma a conversa de quem parou de responder, com botões para continuar, adiar ou falar com um consultor.",
     entry: { type: "manual" },
+    trigger: { event: "lead.idle", config: { days: 3 } },
     // built when used: the texts carry the name of the institution of the installation
     get graph() {
       return build({
@@ -225,6 +228,48 @@ export const TEMPLATES: FlowTemplate[] = [
         ["depois", "end", { text: "Sem problema! Me avise por aqui quando estiver pronto(a)." }]
       ],
       links: [["start", "aviso"], ["aviso", "humano", "o1"], ["aviso", "depois", "o2"]]
+    })
+  },
+  {
+    key: "confirmacao-matricula",
+    group: "Alunos",
+    name: "Confirmação de matrícula",
+    description: "Para o gatilho “Matrícula confirmada”: dá as boas-vindas a quem acabou de se matricular e chama a tutoria do polo para quem tem dúvida sobre os primeiros passos.",
+    entry: { type: "manual" },
+    trigger: { event: "enrollment.confirmed" },
+    // built when used: the texts carry the name of the institution of the installation
+    get graph() {
+      return build({
+        nodes: [
+          ["start", "start", {}],
+          ["oi", "buttons", {
+            text: `Olá, {{primeiro_nome}}! Sua matrícula na ${institutionName()} foi confirmada. Seja bem-vindo(a). Ficou alguma dúvida sobre os primeiros passos?`,
+            options: [
+              { id: "o1", label: "Tenho uma dúvida" },
+              { id: "o2", label: "Está tudo certo" }
+            ]
+          }],
+          ["duvida", "transfer", { to: "polo_tutoria", text: "Certo. Vou chamar a equipe do seu polo para te ajudar." }],
+          ["fim", "end", { text: "Que ótimo. Quando precisar, é só chamar por aqui." }]
+        ],
+        links: [["start", "oi"], ["oi", "duvida", "o1"], ["oi", "fim", "o2"], ["oi", "duvida", "other"]]
+      });
+    }
+  },
+  {
+    key: "documentos-completos",
+    group: "Alunos",
+    name: "Documentos recebidos",
+    description: "Para o gatilho “Documentos do aluno completos”: avisa que todos os documentos chegaram e que a equipe confere e responde por aqui se faltar alguma coisa.",
+    entry: { type: "manual" },
+    trigger: { event: "documents.complete" },
+    graph: build({
+      nodes: [
+        ["start", "start", {}],
+        ["aviso", "message", { text: "Olá, {{primeiro_nome}}! Recebemos todos os seus documentos." }],
+        ["fim", "end", { text: "A equipe confere e, se faltar alguma coisa, avisa você por aqui." }]
+      ],
+      links: [["start", "aviso"], ["aviso", "fim"]]
     })
   },
   {

@@ -7,6 +7,7 @@ import siteRoutes from "./siteRoutes";
 import billetRoutes from "./billetRoutes";
 import catalogRoutes from "./catalogRoutes";
 import postRoutes from "./postRoutes";
+import starterPackRoutes from "./starterPackRoutes";
 import { Router } from "express";
 
 import userRoutes from "./userRoutes";
@@ -67,6 +68,7 @@ routes.use(quickAnswerRoutes);
 routes.use("/api/messages", apiRoutes);
 routes.use("/api/v1", apiV1Routes);
 routes.use(resellerRoutes);
+routes.use(starterPackRoutes);
 routes.use(extraRoutes);
 
 export default routes;

@@ -192,9 +192,12 @@ const staticPrompt = (agent: AiAgent, stage?: StageData, training = "", catalog 
       .filter(Boolean)
       .join("\n\n");
   }
+  // the rules about courses, polos and scholarships only where the agent may look them up (an agent of the secretary or of the after-sale
+  // does not talk about them); the identity without a text of its own is the one of the company of the installation
+  const courses = toolEnabled(p, "buscar_curso") || toolEnabled(p, "listar_polos");
   const parts = [
     agent.systemPrompt ||
-      "Você é um assistente de matrículas de uma instituição de ensino superior. Atenda de forma humana, curta e objetiva.",
+      `Você é o assistente virtual de atendimento da ${institutionName()}. Atenda de forma humana, curta e objetiva.`,
     p.tone ? `Tom de voz: ${p.tone}` : null,
     p.rules ? `Regras do atendimento:\n${p.rules}` : null,
     p.forbidden ? `Nunca faça isto:\n${p.forbidden}` : null,
@@ -210,8 +213,8 @@ const staticPrompt = (agent: AiAgent, stage?: StageData, training = "", catalog 
       "- Responda primeiro o que foi perguntado e só então faça UMA pergunta. Nunca faça uma pergunta e, na mesma mensagem, responda por conta própria ou passe para a equipe: pergunte e espere a resposta.",
       "- Se a pessoa voltar depois de um tempo ou mandar só um cumprimento ou a mesma mensagem repetida, não estranhe e nunca diga que uma mensagem não chegou: retome de onde a conversa parou.",
       "- Linhas entre colchetes no histórico, como [Nova conversa em ...] e [áudio] \"...\", são notas do sistema: use o que dizem (a data da volta, o que a pessoa falou no áudio), nunca as repita nem as cite.",
-      "- Use as ferramentas para preços, cursos e polos. Nunca invente valores, datas ou condições.",
-      "- Nunca diga que a mensalidade é fixa até o fim do curso nem fale em regressão de bolsa: valores e bolsa dependem da proposta oficial feita por um consultor.",
+      courses ? "- Use as ferramentas para preços, cursos e polos. Nunca invente valores, datas ou condições." : "- Nunca invente valores, datas ou condições.",
+      courses ? "- Nunca diga que a mensalidade é fixa até o fim do curso nem fale em regressão de bolsa: valores e bolsa dependem da proposta oficial feita por um consultor." : "",
       "- Quando o aluno informar um dado novo (nome, cidade, curso...), chame salvar_lead.",
       "- Quando salvar_lead devolver completo=true, agradeça e avise que um consultor da equipe continua o atendimento.",
       `- Se o aluno pedir para falar com uma pessoa ou o assunto exigir um humano, responda APENAS com ${HANDOFF_MARKER}.`,

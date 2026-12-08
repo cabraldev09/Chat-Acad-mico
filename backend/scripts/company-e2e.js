@@ -249,6 +249,41 @@ let backend;
       assert((await status()).team.invited === 0, "an invite stays pending after the password was created");
     });
 
+    await test("the ready pack: installed once the company has a name, all turned off, never again (not even what the client deleted)", async () => {
+      // the company was named above: the pack goes in, in the background
+      let installed = "";
+      for (let i = 0; i < 40 && !installed; i++) {
+        installed = psql(DB, `SELECT value FROM "Settings" WHERE key = 'starter_pack_installed'`);
+        if (Object.keys(JSON.parse(installed || "{}")).length < 7) { installed = ""; await new Promise(r => setTimeout(r, 250)); }
+      }
+      assert(installed, "the ready pack was not installed after the company was named");
+      const ids = JSON.parse(installed);
+      const agentIds = Object.keys(ids).filter(k => k.startsWith("agent:")).map(k => ids[k]);
+      const flowIds = Object.keys(ids).filter(k => k.startsWith("flow:")).map(k => ids[k]);
+      assert(agentIds.length === 4 && flowIds.length === 3, `pack: ${installed}`);
+      assert(psql(DB, `SELECT COUNT(*) FROM "AiAgents" WHERE id IN (${agentIds}) AND active = false AND "whatsappId" IS NULL AND "whatsappIds" IS NULL`) === "4", "an agent of the pack was born on or with a number");
+      assert(psql(DB, `SELECT COUNT(*) FROM "ChatFlows" WHERE id IN (${flowIds}) AND status = 'draft' AND "whatsappId" IS NULL`) === "3", "a flow of the pack was born published");
+      assert(psql(DB, `SELECT COUNT(*) FROM "AutomationTriggers" WHERE "flowId" IN (${flowIds}) AND active = false`) === "3", "the triggers of the pack");
+      assert(psql(DB, `SELECT COUNT(*) FROM "AutomationTriggers" WHERE "flowId" IN (${flowIds}) AND active = true`) === "0", "a trigger of the pack was born on");
+      noMention("ready pack", psql(DB, `SELECT COALESCE(string_agg(COALESCE("systemPrompt", '') || ' ' || name, ' '), '') FROM "AiAgents" WHERE id IN (${agentIds})`));
+      const ready = (await http.get("/starter-pack", as(admin))).data;
+      assert(ready.agents.length === 4 && ready.flows.length === 3, `ready to activate: ${JSON.stringify(ready)}`);
+      assert((await http.get("/starter-pack", as(consultor))).status === 403, "a consultant sees the pack");
+      // nothing of it counts in "Comece aqui"
+      const steps = (await http.get("/system/getting-started", as(admin))).data.steps || [];
+      const counted = key => (steps.find(x => x.key === key) || {}).count;
+      assert(counted("agente") === 0 && counted("fluxo") === 0, `the pack counts in Comece aqui: ${JSON.stringify(steps.filter(x => ["agente", "fluxo"].includes(x.key)))}`);
+      // the client deletes an agent and a flow; a new start (and a new save of the company) brings nothing back
+      assert((await http.delete(`/ai-agents/${agentIds[0]}`, as(admin))).status === 200, "delete an agent of the pack");
+      assert((await http.delete(`/flows/${flowIds[0]}`, as(admin))).status === 200, "delete a flow of the pack");
+      const before = psql(DB, `SELECT (SELECT COUNT(*) FROM "AiAgents") || '/' || (SELECT COUNT(*) FROM "ChatFlows") || '/' || (SELECT COUNT(*) FROM "AutomationTriggers")`);
+      execFileSync("node", ["scripts/bootstrap-production.js"], { cwd: ROOT, env: baseEnv(DB), stdio: "ignore" });
+      await http.put("/company", { footer: "Cursos a distância" }, as(admin));
+      await new Promise(r => setTimeout(r, 1000));
+      const after = psql(DB, `SELECT (SELECT COUNT(*) FROM "AiAgents") || '/' || (SELECT COUNT(*) FROM "ChatFlows") || '/' || (SELECT COUNT(*) FROM "AutomationTriggers")`);
+      assert(after === before, `the pack came back: ${before} -> ${after}`);
+    });
+
     await test("the invite: single use, expires, a new one cancels the old; nobody enters before creating the password", async () => {
       const r = await http.post("/invites", { name: "Tutora Teste", email: "tutora@x.com", role: "tutor", poloId: poloA }, as(admin));
       assert(r.status === 201, `invite ${r.status}`);

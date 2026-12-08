@@ -11,6 +11,7 @@ import HandoffDialog from "./HandoffDialog";
 import KeysDialog from "./KeysDialog";
 import NewAgentDialog from "./NewAgentDialog";
 import RegulationsDialog from "./RegulationsDialog";
+import ReadyToActivate from "../../components/StarterPack/ReadyToActivate";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import MainHeaderButtonsWrapper from "../../components/MainHeaderButtonsWrapper";
@@ -95,8 +96,9 @@ const AiAgents = () => {
         onCreated={(made) => {
           setCreating(false);
           if (made.funnel && made.funnel.created && made.funnel.created.length) toast.success(`Colunas criadas no CRM: ${made.funnel.created.join(", ")}.`);
-          else toast.success("Agente criado. Confira o roteiro, teste e publique.");
-          history.push(`/ai-agents/blocos/${made.flowId}`);
+          else toast.success(made.flowId ? "Agente criado. Confira o roteiro, teste e publique." : "Agente criado. Confira as instruções, teste e ligue.");
+          // an agent of the simple mode has no script: its central opens
+          history.push(made.flowId ? `/ai-agents/blocos/${made.flowId}` : `/ai-agents/${made.agentId}/central`);
         }} />
       <FunnelDialog open={dialog === "funil"} onClose={() => setDialog(null)} />
       <RegulationsDialog open={dialog === "mec"} onClose={() => setDialog(null)} />
@@ -132,6 +134,8 @@ const AiAgents = () => {
             <Button size="small" variant="outlined" onClick={() => setDialog("assume")} style={{ borderRadius: 10 }}>Ver</Button>
           </div>
         )}
+
+        <ReadyToActivate kind="agent" onActivated={load} onOpen={(it) => history.push(`/ai-agents/${it.id}/central`)} />
 
         {agents && agents.length === 0 && (
           <div className={classes.empty}>

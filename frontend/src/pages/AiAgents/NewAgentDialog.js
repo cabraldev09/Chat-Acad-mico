@@ -195,7 +195,7 @@ const NewAgentDialog = ({ open, onClose, onCreated, onManual }) => {
                     <span className={classes.cardIcon}><Icon size={20} /></span>
                     <span className={classes.cardName}>{t.name}</span>
                     <span className={classes.cardText}>{t.description}</span>
-                    <span className={classes.meta}>{t.stages} etapa{t.stages === 1 ? "" : "s"} com IA · {t.blocks} blocos</span>
+                    <span className={classes.meta}>{t.simple ? "Modo simples: instruções, regras e respostas prontas" : `${t.stages} etapa${t.stages === 1 ? "" : "s"} com IA · ${t.blocks} blocos`}</span>
                   </button>
                 );
               })}

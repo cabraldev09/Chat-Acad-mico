@@ -758,6 +758,8 @@ const messages = {
         ERR_AI_INSTRUCTIONS_TOO_LONG: "As instruções passam de 15.000 caracteres. Encurte o texto.",
         ERR_AI_SLOTS_INVALID: "Informe até 10 campos, com nomes preenchidos e identificadores únicos.",
         ERR_AI_NO_API_KEY: "Falta a chave de API. Informe-a no agente ou na página Agentes de IA.",
+        ERR_AI_KEY_REQUIRED: "Cadastre a chave de IA em Configurações antes de ativar o agente.",
+        ERR_ACTIVATE_CONNECTION_REQUIRED: "Escolha o número que vai atender.",
         ERR_AI_NO_AGENT: "Nenhum agente de IA ligado atende esta conversa.",
         ERR_AI_SUGGEST_FAILED: "O agente de IA não conseguiu sugerir uma resposta agora. Tente de novo.",
         ERR_AI_SUPERVISOR_UNAVAILABLE: "Configure um agente OpenAI ativo para gerar o feedback gerencial.",
