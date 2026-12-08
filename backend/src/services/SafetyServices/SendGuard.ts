@@ -337,7 +337,8 @@ export const onDisconnected = (whatsappId: number, reason: string): void => {
 
 // ---------------------------------------------------------------- opt-out
 
-const OPT_OUT = ["sair", "parar", "stop", "cancelar", "descadastrar", "remover", "nao quero receber"];
+// "nao tenho interesse" is also the refusal button of a prospecting template; "numero errado": the message reached the wrong person
+const OPT_OUT = ["sair", "parar", "stop", "cancelar", "descadastrar", "remover", "nao quero receber", "nao tenho interesse", "numero errado"];
 const OPT_IN = ["voltar", "reativar"];
 
 const normalize = (text: string): string =>
