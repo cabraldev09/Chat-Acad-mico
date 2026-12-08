@@ -730,7 +730,7 @@ main.sl{overflow-x:clip!important;overflow-y:visible}
 .sl-sky-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px);background-size:56px 56px;-webkit-mask-image:radial-gradient(70% 60% at 50% 30%,var(--h-000),transparent 78%);mask-image:radial-gradient(70% 60% at 50% 30%,var(--h-000),transparent 78%)}
 .sl-sky-glow{position:absolute;inset:0;background:radial-gradient(520px circle at var(--mx,50%) var(--my,25%),rgba(110,150,255,.16),transparent 62%)}
 .sl-prog{position:fixed;left:0;right:0;top:0;height:3px;z-index:130;pointer-events:none}
-.sl-prog i{display:block;height:100%;transform:scaleX(0);transform-origin:0 50%;background:linear-gradient(90deg,var(--h-2f6bff),var(--h-22d3ee),var(--h-8b5cf6))}
+.sl-prog i{display:block;height:100%;transform:scaleX(0);transform-origin:0 50%;background:var(--h-2f6bff)}
 .sl .st-btn.p{position:relative;overflow:hidden}
 .sl .st-btn.p::after{content:"";position:absolute;top:0;bottom:0;left:0;width:34%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);transform:translateX(-120%) skewX(-20deg);pointer-events:none}
 .sl .st-btn.p:hover::after{animation:sl-shine .8s var(--ease)}

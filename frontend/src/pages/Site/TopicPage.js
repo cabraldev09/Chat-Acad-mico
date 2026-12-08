@@ -60,7 +60,7 @@ const TopicPage = ({ t }) => {
       <section className="sl-tp-hero dk" aria-labelledby="tp-title" onMouseMove={spot}>
         <Sky />
         <div className="st-wrap sl-tp-hero-in">
-          <a href="/site#plataforma" className="sl-tp-chip"><t.Icon size={16} aria-hidden="true" />{t.title}</a>
+          <a href="/site#recursos" className="sl-tp-chip"><t.Icon size={16} aria-hidden="true" />{t.title}</a>
           <h1 id="tp-title">{t.h1}</h1>
           <p>{t.sub}</p>
           <div className="sl-tp-cta">

@@ -1,11 +1,14 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import { CompanyContext } from "../context/Company/CompanyContext";
 import Landing from "../pages/Site/Landing";
 import * as track from "../pages/Site/track";
+import { TOPICS } from "../pages/Site/topics";
+import { PLANS } from "../pages/Site/pricing";
+import landingCss from "../pages/Site/landing.css.js";
 
 // the page talks to the API only through track.js: the visits, the clicks and the form are checked here without a network
 vi.mock("../pages/Site/track", () => ({ countVisit: vi.fn(), hit: vi.fn(), sendDemo: vi.fn(() => Promise.resolve({ data: { ok: true } })) }));
@@ -24,122 +27,91 @@ const page = () => render(
   </MemoryRouter>
 );
 
-const activeStep = (c) => (c.querySelector('#como-funciona [aria-current="step"]') || {}).textContent || "";
-
 beforeEach(() => { setMotion(false); window.scrollTo = () => {}; Element.prototype.scrollTo = function scrollTo() {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+const text = (el) => (el ? el.textContent : "");
+
 describe("página pública de vendas (/site)", () => {
-  it("os cartões dos canais abrem e fecham com o botão +", () => {
-    const { container } = page();
-    const card = container.querySelector("#recursos .sl-big");
-    const btn = card.querySelector(".sl-plus");
-    expect(btn.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(btn);
-    expect(btn.getAttribute("aria-expanded")).toBe("true");
-    expect(card.querySelector(".sl-big-more").hidden).toBe(false);
-    expect(card.querySelector(".sl-big-more a").textContent).toBe("Ver na demonstração");
-    fireEvent.click(btn);
-    expect(card.querySelector(".sl-big-more").hidden).toBe(true);
-  });
-
-  it("a linha dos canais é decoração e o título diz o que ela mostra", () => {
-    const { container } = page();
-    expect(container.querySelector(".sl-orbit-mini").getAttribute("aria-hidden")).toBe("true");
-    expect(container.querySelector("#integracoes h2").textContent).toMatch(/visão, ritmo e controle/);
-  });
-
-  it("a faixa azul mostra o funil com os quatro recursos e a imagem com texto alternativo", () => {
-    const { container } = page();
-    const sec = container.querySelector("#funil");
-    expect(sec.querySelector("h2").textContent).toMatch(/Todo o funil, em um único lugar/);
-    expect(sec.querySelectorAll(".sl-fun-list li")).toHaveLength(4);
-    expect(sec.querySelector(".sl-fun-shot img").getAttribute("alt")).toMatch(/CRM/);
-    expect(sec.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
-  });
-
-  it("tem as seções na ordem da página nova", () => {
+  it("tem as seções na ordem da página nova, curta, e um título principal só", () => {
     const { container } = page();
     const ids = [...container.querySelectorAll("main section[id]")].map((s) => s.id);
-    expect(ids).toEqual(["inicio", "integracoes", "diferenciais", "analises", "recursos", "automacoes", "postagens", "plataforma", "assistente", "funil", "produto", "na-pratica", "como-funciona", "precos", "demonstracao", "seguranca", "comecar", "perguntas"]);
+    expect(ids).toEqual(["inicio", "desafios", "como-funciona", "recursos", "planos", "seguranca", "perguntas", "demonstracao"]);
     expect(container.querySelectorAll("h1")).toHaveLength(1);
   });
 
-  it("fala com o mantenedor de polo e usa o nome Plataforma Ingressa, sem o nome antigo", () => {
+  it("o topo tem uma promessa, a demonstração como chamada principal e o caminho para os planos", () => {
     const { container } = page();
-    const text = container.textContent;
-    expect(container.querySelector("#plataforma").textContent).toMatch(/mantém um polo de EAD e semipresencial/);
-    expect(container.querySelector("#inicio").textContent).toMatch(/Plataforma Ingressa para polos de EAD e semipresencial/);
-    expect(container.querySelector("footer").textContent).toMatch(/mantenedores de polo de faculdade EAD e semipresencial/);
-    expect(text).not.toMatch(/Chat Acadêmico/);
+    const hero = container.querySelector("#inicio");
+    expect(text(hero.querySelector("h1"))).toMatch(/atende e matricula pelo WhatsApp/);
+    const [main, second] = hero.querySelectorAll(".lx-cta a");
+    expect(main.textContent).toMatch(/Solicitar demonstração/);
+    expect(main.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/5569999990000\?text=/);
+    expect(second.getAttribute("href")).toBe("#planos");
+    expect(text(hero)).toMatch(/Plataforma Ingressa para polos de EAD e semipresencial/);
+    // the service running is decoration and says it is an example
+    expect(hero.querySelector(".sl-hv").getAttribute("aria-hidden")).toBe("true");
+    expect(text(hero.querySelector(".sl-hv"))).toMatch(/exemplo ilustrativo/);
   });
 
-  it("mostra ao mantenedor tudo o que o sistema tem, em grupos", () => {
+  it("os desafios e os passos dizem só o que o sistema faz hoje", () => {
     const { container } = page();
-    const about = container.querySelector("#plataforma").textContent;
-    for (const t of ["Captação e comercial", "Números de WhatsApp", "Cobrança", "Alunos e tutoria", "Gestão do polo", "IA que qualifica o lead", "Do oficial para o QR Code", "Taxa de matrícula automática", "Retenção", "Rematrícula", "IA que observa o time"]) expect(about).toContain(t);
+    expect(container.querySelectorAll("#desafios li")).toHaveLength(3);
+    const steps = [...container.querySelectorAll("#como-funciona li h3")].map((h) => h.textContent);
+    expect(steps).toEqual(["Conecte os canais", "Ensine e teste a assistente", "O consultor fecha na conversa", "A gestão acompanha"]);
   });
 
-  it("a seção do mantenedor é interativa: escolher um grupo e um recurso mostra o detalhe", () => {
+  it("os recursos ficam em abas: clique e setas trocam a área, e cada uma leva à sua página", () => {
     const { container } = page();
-    const about = container.querySelector("#plataforma");
-    const tab = Array.from(about.querySelectorAll('[role="tab"]')).find((b) => b.textContent.includes("Cobrança"));
-    fireEvent.click(tab);
-    expect(tab.getAttribute("aria-selected")).toBe("true");
-    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Taxa de matrícula automática");
-    const btn = Array.from(about.querySelectorAll(".sl-ax-list button")).find((b) => b.textContent.includes("Boletos dos alunos"));
-    fireEvent.click(btn);
-    expect(about.querySelector(".sl-ax-card h3").textContent).toBe("Boletos dos alunos");
+    const sec = container.querySelector("#recursos");
+    const tabs = [...sec.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((t) => t.textContent)).toEqual(TOPICS.map((t) => t.title));
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    expect(tabs.filter((t) => t.tabIndex === 0)).toHaveLength(1);
+    fireEvent.click(tabs[2]);
+    let panel = sec.querySelector('[role="tabpanel"]');
+    expect(panel.getAttribute("aria-labelledby")).toBe(`tab-${TOPICS[2].slug}`);
+    expect(text(panel.querySelector("h3"))).toBe(TOPICS[2].h1);
+    expect(panel.querySelector("a.lx-link").getAttribute("href")).toBe(`/site/${TOPICS[2].slug}`);
+    fireEvent.keyDown(tabs[2], { key: "ArrowRight" });
+    expect(tabs[3].getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tabs[3]);
+    fireEvent.keyDown(tabs[3], { key: "End" });
+    fireEvent.keyDown(tabs[4], { key: "ArrowRight" });
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+    panel = sec.querySelector('[role="tabpanel"]');
+    expect(panel.querySelector("img").getAttribute("alt")).toMatch(/dados de exemplo/);
   });
 
-  it("a taxa de matrícula mostra só a conta do consultor e a do polo, sem citar a taxa da plataforma", () => {
+  it("os planos mostram os valores de pricing.js, com o Polo recomendado, a implantação e a taxa da Meta à parte", () => {
     const { container } = page();
-    const fee = container.querySelector(".sl-fee").textContent;
-    expect(fee).toContain("Conta do consultor");
-    expect(fee).toContain("Conta do polo");
-    expect(fee).not.toMatch(/Conta da instituição/);
-    expect(fee).not.toMatch(/7,82/);
-    expect(container.querySelector("#diferenciais").textContent).toMatch(/polo decide se repassa um valor ao consultor/);
+    const sec = container.querySelector("#planos");
+    PLANS.forEach((p) => {
+      expect(text(sec)).toContain(p.price);
+      expect(text(sec)).toContain(`Implantação de R$ ${p.setup}, uma vez`);
+    });
+    expect(sec.querySelectorAll(".lx-badge")).toHaveLength(1);
+    expect(text(sec.querySelector(".sl-pr.hot h3"))).toMatch(/^Polo/);
+    expect(text(sec)).toMatch(/taxa da Meta .* repassada à parte/i);
+    expect(sec.querySelector('a[href="/site/planos"]')).toBeTruthy();
   });
 
-  it("destaca os diferenciais que o sistema tem de verdade: proposta, previsão até o fim do curso, taxa com repasse e grades", () => {
+  it("as perguntas respondem as dúvidas de quem vai contratar, uma aberta por vez", () => {
     const { container } = page();
-    const dif = container.querySelector("#diferenciais");
-    const titles = [...dif.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(titles).toHaveLength(4);
-    expect(titles[0]).toMatch(/proposta/i);
-    expect(titles[1]).toMatch(/fim do curso/i);
-    expect(titles[2]).toMatch(/taxa de matrícula/i);
-    expect(titles[3]).toMatch(/grade/i);
-    // the split goes to the consultant's own account and the rest to the polo's
-    expect(dif.textContent).toMatch(/conta do consultor/i);
-    expect(dif.textContent).toMatch(/conta do polo/i);
-    expect(dif.textContent).not.toMatch(/conta da instituição/i);
-    expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
-    const faq = [...container.querySelectorAll("#perguntas button")].map((b) => b.textContent);
-    expect(faq.some((q) => /taxa de matrícula/i.test(q))).toBe(true);
-    expect(faq.some((q) => /quanto o aluno vai pagar/i.test(q))).toBe(true);
+    const qs = [...container.querySelectorAll("#perguntas button")];
+    const labels = qs.map((b) => b.textContent);
+    ["Quanto custa?", "O que a implantação inclui?", "Posso usar o número de WhatsApp que já tenho?", "A assistente virtual inventa informação?", "Preciso trocar o sistema acadêmico da instituição?", "O sistema prevê quando o aluno se forma?"].forEach((q) => expect(labels).toContain(q));
+    expect(new Set(labels).size).toBe(labels.length);
+    fireEvent.click(qs[3]);
+    expect(qs[3].getAttribute("aria-expanded")).toBe("true");
+    expect(qs.filter((b) => b.getAttribute("aria-expanded") === "true")).toHaveLength(1);
   });
 
-  it("a galeria mostra a tela real da proposta, com dados de exemplo", () => {
+  it("fala com o mantenedor de polo, usa o nome Plataforma Ingressa e mostra a logo nova", () => {
     const { container } = page();
-    const tabs = [...container.querySelectorAll("#produto [role=tab]")].map((t) => t.textContent);
-    expect(tabs[1]).toMatch(/^Proposta/);
-    const img = [...container.querySelectorAll("#produto img")].find((i) => /proposta/i.test(i.getAttribute("alt")));
-    expect(img).toBeTruthy();
-    fireEvent.click(container.querySelectorAll("#produto [role=tab]")[1]);
-    expect(container.querySelector("#produto .sl-gal-cap").textContent).toMatch(/dados de exemplo/i);
-  });
-
-  it("o leitor de tela lê o texto dos diferenciais, não as cenas desenhadas nem os cartões repetidos da faixa", () => {
-    const { container } = page();
-    const dif = container.querySelector("#diferenciais");
-    const scenes = [...dif.querySelectorAll(".sl-dif-vis")];
-    expect(scenes).toHaveLength(4);
-    scenes.forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
-    // the strips that only repeat words are hidden from the reader, and the copy of the examples that closes the loop too
-    expect(container.querySelector("#integracoes .sl-marq").getAttribute("aria-hidden")).toBe("true");
-    expect(container.querySelector("#na-pratica .sl-tst-copy").getAttribute("aria-hidden")).toBe("true");
+    expect(text(container.querySelector("footer"))).toMatch(/mantenedores de polo de faculdade EAD e semipresencial/);
+    expect(text(container)).not.toMatch(/Chat Acadêmico/);
+    expect(container.querySelector('header [role="img"][aria-label="Ingressa"]')).toBeTruthy();
   });
 
   it("o pedido de demonstração vai pelo formulário, com o aceite da privacidade, e a página conta a visita e o clique", async () => {
@@ -147,13 +119,11 @@ describe("página pública de vendas (/site)", () => {
     expect(track.countVisit).toHaveBeenCalled();
     const form = container.querySelector("#demonstracao form");
     const field = (name) => form.querySelector(`[name="${name}"]`);
-    // the field hidden from people (robots fill it) is out of sight and out of the keyboard
     expect(field("website").closest("[aria-hidden='true']")).toBeTruthy();
     expect(field("website").getAttribute("tabindex")).toBe("-1");
     fireEvent.change(field("name"), { target: { value: "Ana Souza" } });
     fireEvent.change(field("institution"), { target: { value: "Faculdade Exemplo" } });
     fireEvent.change(field("phone"), { target: { value: "69 99999-0000" } });
-    // without the agreement it does not send
     fireEvent.submit(form);
     expect(track.sendDemo).not.toHaveBeenCalled();
     expect(form.textContent).toMatch(/aceite a Política de Privacidade/);
@@ -162,40 +132,31 @@ describe("página pública de vendas (/site)", () => {
     fireEvent.submit(form);
     await waitFor(() => expect(container.querySelector("#demonstracao").textContent).toMatch(/Recebemos o seu pedido/));
     expect(track.sendDemo).toHaveBeenCalledWith({ name: "Ana Souza", institution: "Faculdade Exemplo", phone: "69 99999-0000", email: "", message: "", consent: true, website: "" });
-    // a click on any "Solicitar demonstração" counts
     fireEvent.click([...container.querySelectorAll("a")].find((a) => /Solicitar demonstração/.test(a.textContent)));
     expect(track.hit).toHaveBeenCalledWith("demo_click");
   });
 
   it("os botões de demonstração levam ao contato da empresa, e há o caminho para quem já tem acesso", () => {
     const { container } = page();
-    const demo = [...container.querySelectorAll("a")].filter((a) => /Solicitar demonstração/.test(a.textContent));
+    const demo = [...container.querySelectorAll("a")].filter((a) => /Solicitar demonstração|Prefiro chamar no WhatsApp/.test(a.textContent));
     expect(demo.length).toBeGreaterThanOrEqual(3);
     demo.forEach((a) => expect(a.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/5569999990000\?text=/));
-    expect([...container.querySelectorAll('a[href="/login"]')].some((a) => /Já tenho acesso/.test(a.textContent))).toBe(true);
+    expect([...container.querySelectorAll('header a[href="/login"]')].some((a) => /Entrar/.test(a.textContent))).toBe(true);
   });
 
   it("não tem emoji nem contagem regressiva, e preço só na seção de planos e nas perguntas", () => {
     const { container } = page();
-    // what the person reads (the CSS in <style> is not text of the page); the prices of docs/PLANOS.md live only in the plans and the FAQ
     const copy = container.cloneNode(true);
-    copy.querySelectorAll("style, #precos, #perguntas").forEach((s) => s.remove());
-    const text = copy.textContent;
-    // © ® ™ are typography, not emoji
-    expect(/(?![©®™])\p{Extended_Pictographic}/u.test(text)).toBe(false);
-    expect(text).not.toMatch(/R\$\s?\d/);
-    expect(text).not.toMatch(/\b\d{1,2}:\d{2}:\d{2}\b|termina em|últimas horas|contagem regressiva/i);
+    copy.querySelectorAll("style, #planos, #perguntas").forEach((s) => s.remove());
+    const all = copy.textContent;
+    expect(/(?![©®™])\p{Extended_Pictographic}/u.test(all)).toBe(false);
+    expect(all).not.toMatch(/R\$\s?\d/);
+    expect(all).not.toMatch(/\b\d{1,2}:\d{2}:\d{2}\b|termina em|últimas horas|contagem regressiva|garantia de/i);
   });
 
-  it("os passos de Como funciona avançam sozinhos, e o mouse leva a barra até o passo", () => {
-    vi.useFakeTimers();
+  it("nenhum depoimento ou logo aparece sem autorização registrada", () => {
     const { container } = page();
-    expect(activeStep(container)).toMatch(/Conecte seus canais/);
-    act(() => { vi.advanceTimersByTime(6000); });
-    expect(activeStep(container)).toMatch(/Ensine a assistente/);
-    const last = [...container.querySelectorAll("#como-funciona button")].find((b) => /Acompanhe e melhore/.test(b.textContent));
-    fireEvent.mouseEnter(last);
-    expect(activeStep(container)).toMatch(/Acompanhe e melhore/);
+    expect(container.querySelector("#prova")).toBeNull();
   });
 
   it("os blocos que aparecem ao rolar não ficam escondidos quando a empresa chega depois (primeira visita, sem cache)", () => {
@@ -214,12 +175,12 @@ describe("página pública de vendas (/site)", () => {
     });
   });
 
-  it("com movimento reduzido nada anda sozinho e a página avisa o CSS", () => {
+  it("com movimento reduzido a página avisa o CSS, e o estilo para as animações e o aperto dos botões", () => {
     setMotion(true);
-    vi.useFakeTimers();
     const { container } = page();
     expect(container.querySelector("main").classList.contains("sl-still")).toBe(true);
-    act(() => { vi.advanceTimersByTime(30000); });
-    expect(activeStep(container)).toMatch(/Conecte seus canais/);
+    expect(landingCss).toMatch(/prefers-reduced-motion:reduce\)\{\.lx-panel\{animation:none\}/);
+    // every button answers the touch at once
+    expect(landingCss).toMatch(/\.lx-btn:active\{transform:scale\(\.97\)\}/);
   });
 });

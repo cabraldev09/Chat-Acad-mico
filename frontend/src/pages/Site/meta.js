@@ -3,10 +3,10 @@
 // (login, the enrolment form a lead receives) keep index.html, with no advertising of the product in their preview.
 
 export const SITE_META = {
-  title: "Plataforma Ingressa — atendimento e matrículas para polos de EAD e semipresencial",
-  description: "A plataforma do mantenedor de polo: WhatsApp, Instagram, Messenger e Telegram numa caixa de entrada, funil de matrículas, metas do polo e uma assistente virtual que atende 24 horas e passa para o consultor certo.",
+  title: "Plataforma Ingressa: seu polo atende e matricula pelo WhatsApp",
+  description: "Para polos de EAD e semipresencial: a assistente virtual responde a qualquer hora e passa ao consultor com o resumo, que envia a grade, a proposta de bolsa e a taxa de matrícula com Pix na conversa. Planos a partir de R$ 497 por mês.",
   image: "/site-og.jpg",
-  imageAlt: "Plataforma Ingressa: atendimento, proposta de bolsa e matrícula pelo WhatsApp",
+  imageAlt: "Plataforma Ingressa: seu polo atende e matricula pelo WhatsApp, a qualquer hora",
 };
 
 // the pages of each subject (/site/captacao...) and of the plans: their own title and description in the link preview (vite.config.js

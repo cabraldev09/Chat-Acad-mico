@@ -68,11 +68,12 @@ describe("site: menu Recursos", () => {
     expect(container.querySelector(".st-mega-prev h3").textContent).toBe(TOPICS[4].title);
   });
 
-  it("os links antigos do topo continuam (diferenciais e análises) e há o link dos planos", () => {
+  it("o topo leva a Como funciona, Planos e Perguntas, que existem na página", () => {
     const { container } = app("/site");
-    expect(container.querySelector('header a[href="/site#diferenciais"]')).toBeTruthy();
-    expect(container.querySelector('header a[href="/site#analises"]')).toBeTruthy();
-    expect(container.querySelector('header a[href="/site/planos"]')).toBeTruthy();
+    ["como-funciona", "planos", "perguntas"].forEach((id) => {
+      expect(container.querySelector(`header a[href="/site#${id}"]`)).toBeTruthy();
+      expect(container.querySelector(`main #${id}`)).toBeTruthy();
+    });
   });
 });
 
@@ -91,12 +92,12 @@ describe("site: páginas por assunto", () => {
 
   it("assunto que não existe volta para o site", () => {
     const { container } = app("/site/nao-existe");
-    expect(container.querySelector("#plataforma")).toBeTruthy();
+    expect(container.querySelector("#recursos")).toBeTruthy();
   });
 
   it("as abas da página inicial levam à página do assunto", () => {
     const { container } = app("/site");
-    const link = container.querySelector("#plataforma .sl-ax-card a.sl-ax-more");
+    const link = container.querySelector("#recursos [role=tabpanel] a.lx-link");
     expect(link.getAttribute("href")).toBe("/site/captacao");
   });
 
@@ -154,8 +155,10 @@ describe("site: planos", () => {
 
   it("a página inicial mostra os cartões e leva à comparação completa", () => {
     const { container } = app("/site");
-    const sec = container.querySelector("#precos");
+    const sec = container.querySelector("#planos");
     expect(sec.querySelectorAll(".sl-pr").length).toBe(PLANS.length);
+    // one plan only is recommended: the Polo
+    expect([...sec.querySelectorAll(".sl-pr.hot h3")].map((h) => h.textContent)).toEqual(["PoloRecomendado"]);
     expect(sec.querySelector('a[href="/site/planos"]')).toBeTruthy();
     expect(container.querySelector("#contratacao")).toBeNull();
   });
@@ -197,14 +200,10 @@ describe("site: painel fechado de verdade", () => {
 });
 
 describe("site: faixas noturnas", () => {
-  it("o topo, os canais e o fechamento têm o céu com as luzes, e a página tem a linha de progresso", () => {
+  it("o topo é escuro, sem luzes nem céu animado, e a página tem a linha de progresso", () => {
     const { container } = app("/site");
-    ["#inicio", "#recursos", "#comecar"].forEach((id) => {
-      const sec = container.querySelector(id);
-      expect(sec.querySelector(".sl-sky")).toBeTruthy();
-      expect(sec.querySelector(".sl-sky").getAttribute("aria-hidden")).toBe("true");
-    });
     expect(container.querySelector("#inicio").className).toContain("dk");
+    expect(container.querySelector("#inicio .sl-sky")).toBeNull();
     expect(container.querySelector(".sl-prog")).toBeTruthy();
   });
 
@@ -220,47 +219,6 @@ describe("site: faixas noturnas", () => {
 });
 
 describe("site: destaques da página inteira escura", () => {
-  it("as análises falam da segunda graduação, da transferência, do Portal do Aluno e de como isso soma na retenção", () => {
-    const { container } = app("/site");
-    const text = container.querySelector("#analises").textContent;
-    expect(text).toMatch(/segunda graduação/i);
-    expect(text).toMatch(/transferência/i);
-    expect(text).toMatch(/Portal do Aluno/);
-    expect(text).toMatch(/soma na retenção/i);
-    expect(container.querySelectorAll("#analises .sl-keep-g li").length).toBe(4);
-  });
-
-  it("as automações mostram tudo e filtram por área", () => {
-    const { container } = app("/site");
-    const sec = container.querySelector("#automacoes");
-    const titles = () => [...sec.querySelectorAll(".sl-au-c h3")].map((h) => h.textContent);
-    expect(titles().length).toBe(9);
-    ["Página de captação que cai direto no CRM", "Proposta personalizada até o fim do curso", "Follow-up e recuperação de lead", "Avisos de provas, atividades e em massa", "Cobrança automatizada e mais renda para o polo e o consultor", "Metas que dão propósito ao time", "Gestão dos polos", "Cursos mais vendidos", "Origem dos leads"].forEach((t) => expect(titles()).toContain(t));
-    sec.querySelectorAll(".sl-au-c").forEach((c) => expect(c.querySelector(".sl-au-vis .sl-au-scn")).toBeTruthy());
-    const gestao = [...sec.querySelectorAll(".sl-au-tabs button")].find((b) => b.textContent === "Gestão");
-    fireEvent.click(gestao);
-    expect(gestao.getAttribute("aria-pressed")).toBe("true");
-    expect(titles()).toEqual(["Metas que dão propósito ao time", "Gestão dos polos", "Cursos mais vendidos", "Origem dos leads"]);
-    sec.querySelectorAll(".sl-au-scn").forEach((s) => expect(s.getAttribute("aria-hidden")).toBe("true"));
-  });
-
-  it("as postagens automáticas têm a sua seção, com o Instagram e o Facebook", () => {
-    const { container } = app("/site");
-    const sec = container.querySelector("#postagens");
-    expect(sec.querySelector("h2").textContent).toMatch(/Postagens automáticas/);
-    expect(sec.querySelector('img[alt="Instagram"], [aria-label="Instagram"]') || sec.innerHTML.match(/Instagram/)).toBeTruthy();
-    expect(sec.textContent).toMatch(/Facebook/);
-    expect(sec.querySelector(".sl-so-vis").getAttribute("aria-hidden")).toBe("true");
-    expect(sec.querySelector(".sl-so-vis").textContent).toMatch(/Exemplo ilustrativo/);
-  });
-
-  it("os textos novos não têm emoji nem valor em reais", () => {
-    const { container } = app("/site");
-    const text = ["#automacoes", "#postagens", "#analises"].map((id) => container.querySelector(id).textContent).join(" ");
-    expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
-    expect(text).not.toMatch(/R\$\s?\d/);
-  });
-
   it("a página inteira fica escura só no modo noite, e os quadros desenhados continuam claros", () => {
     const src = readFileSync(join(here, "../pages/Site/site.css.js"), "utf8");
     expect(src).toContain(".sl-night main.sl{--ink:var(--h-fff);");

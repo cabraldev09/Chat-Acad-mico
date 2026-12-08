@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { sendDemo } from "../track";
+import { Arrow } from "../Shell";
+import { SITE, contactHref, hasContact } from "../config";
 
 // The demonstration form: the request goes to the administration's own list (Estatísticas → Site), never to the enrollment CRM. A hidden
 // field catches robots; the agreement with the privacy policy is required (LGPD).
@@ -43,11 +45,13 @@ const Demo = () => {
     }
   };
   return (
-    <section id="demonstracao" className="sl-demo">
+    <section id="demonstracao" className="sl-demo lx-close dk">
       <div className="st-wrap sl-demo-g">
-        <div className="sl-rv">
-          <h2 className="sl-h2">Veja o sistema com os seus cursos e os seus polos</h2>
-          <p className="sl-sub">Deixe o contato e a equipe chama você no WhatsApp para marcar a demonstração.</p>
+        <div className="sl-rv lx-close-copy">
+          <p className="lx-eyebrow">Demonstração</p>
+          <h2 className="lx-h2">Veja o atendimento do seu polo funcionando</h2>
+          <p className="lx-sub">Deixe o contato e a equipe chama você no WhatsApp para marcar a demonstração com os seus cursos e os seus polos.</p>
+          {hasContact && SITE.whatsapp ? <a href={contactHref()} className="lx-btn primary">Prefiro chamar no WhatsApp<Arrow /></a> : null}
         </div>
         <div className="sl-rv">
           {state === "sent" ? (
@@ -65,7 +69,7 @@ const Demo = () => {
               <div className="sl-hp" aria-hidden="true"><label>Site<input name="website" value={v.website} onChange={set("website")} tabIndex={-1} autoComplete="off" /></label></div>
               <label className="wide sl-check"><input name="consent" type="checkbox" checked={v.consent} onChange={set("consent")} /><span>Li e aceito a <Link to="/privacidade">Política de Privacidade</Link>. Os dados servem só para o contato sobre a demonstração.</span></label>
               {error ? <p className="wide sl-form-err" role="alert">{error}</p> : null}
-              <button type="submit" className="wide st-btn p sl-shine" disabled={state === "sending"}>{state === "sending" ? "Enviando..." : "Pedir demonstração"}</button>
+              <button type="submit" className="wide lx-btn primary" disabled={state === "sending"}>{state === "sending" ? "Enviando..." : "Pedir demonstração"}</button>
             </form>
           )}
         </div>
