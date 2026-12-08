@@ -20,6 +20,7 @@ import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import { isRelationshipConnection } from "../RelationshipServices/Relationship";
+import { detractorAction } from "./NpsDetractor";
 
 // Satisfaction survey (NPS) by WhatsApp: "from 0 to 10, how much would you recommend us?". The student answers with the
 // number; right after, the next message is taken as the reason. Nine and ten are promoters, seven and eight are neutral, zero to
@@ -280,6 +281,8 @@ export const captureNpsAnswer = async (contactId: number, body: string, whatsapp
       if (owner) {
         await LeadTask.create({ leadId: lead.id, userId: owner, type: "whatsapp", title: `Falar com o aluno que deu nota ${score} na pesquisa de satisfação`, dueAt: new Date(Date.now() + 86400000) } as any);
       }
+      // the coordination of the polo is warned in the bell and the open conversation with nobody attending goes to the team (NpsDetractor)
+      await detractorAction(lead, { contactId, whatsappId, score, surveyId: survey.id }).catch(err => logger.warn(`NPS detractor action failed: ${(err as Error).message}`));
     } else {
       await setLabel(lead, DETRACTOR_LABEL, false);
       await closeRelationshipTicket(contactId, whatsappId, survey.kind === CLOSE_KIND);

@@ -42,6 +42,7 @@ import * as ApiToken from "../controllers/ApiTokenController";
 import * as OpenbotInsight from "../controllers/OpenbotInsightController";
 import * as Ai from "../controllers/AiAgentController";
 import * as Commercial from "../controllers/CommercialController";
+import * as AgentNotices from "../controllers/AgentNoticeController";
 import * as Mec from "../controllers/MecController";
 import * as Chatbot from "../controllers/ChatbotController";
 import * as Schedule from "../controllers/ScheduleController";
@@ -237,6 +238,13 @@ r.get("/ai-agents/:id/improve", isAuth, isManager, Commercial.improve);
 r.get("/ai-agents/:id/central", isAuth, isManager, Commercial.central);
 r.get("/ai-handoff", isAuth, isManager, Commercial.handoffShow);
 r.put("/ai-handoff", isAuth, isManager, Commercial.handoffSave);
+// Agentes de IA > Avisos gerais: the administration and the coordination (only for its polos, checked in the service); the bar of the inbox reads
+// the notices valid now for the polos of the person. The red banner of "IA fora do ar" is for the management only.
+r.get("/agent-notices", isAuth, isManager, AgentNotices.index);
+r.post("/agent-notices", isAuth, isManager, AgentNotices.store);
+r.put("/agent-notices/:id/end", isAuth, isManager, AgentNotices.end);
+r.get("/agent-notices/active", isAuth, AgentNotices.active);
+r.get("/ai-outage", isAuth, isManager, AgentNotices.outage);
 r.get("/leads/:id/commercial", isAuth, canAccessLead, Commercial.leadCommercial);
 r.get("/tickets/:ticketId/commercial", isAuth, canReadTicket, Commercial.ticketCommercial);
 r.post("/ai-agents/from-template", isAuth, isManager, Ai.fromTemplate);
