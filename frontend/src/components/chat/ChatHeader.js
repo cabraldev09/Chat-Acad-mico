@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
-import { Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList, FileText } from "lucide-react";
+import { Pin, PinOff, Archive, ArchiveRestore, Bell, BellOff, BellRing, Check, Undo2, CheckCircle2, UserCheck, RotateCcw, Bot, Search, Tag, MoreVertical, CalendarClock, Shuffle, Repeat2, Trash2, ClipboardList, FileText, CheckCheck, Sparkles } from "lucide-react";
 import { toast } from "react-toastify";
 import { useHistory } from "react-router-dom";
 import { makeStyles } from "@material-ui/core/styles";
@@ -32,6 +32,7 @@ import { wa } from "./chatTheme";
 import { typingText } from "../../utils/typingStore";
 import { SOUND_CHOICES, getContactSound, setContactSound, getSoundMode, onSoundPrefsChange } from "../../utils/soundPrefs";
 import { confirmDialog } from "../ConfirmDialog";
+import { dismissReply } from "../../utils/quickActions";
 
 const useStyles = makeStyles((theme) => {
   const c = wa(theme);
@@ -116,6 +117,11 @@ const useStyles = makeStyles((theme) => {
     summaryLine: { margin: "0 0 6px", lineHeight: 1.45 },
     summaryMuted: { color: c.textSecondary, margin: 0, lineHeight: 1.45 },
     summaryRetry: { border: 0, background: "transparent", color: c.accent, fontWeight: 600, cursor: "pointer", font: "inherit", padding: 0, marginTop: 6 },
+    // K10: the summary written by the AI from the messages, which can be kept as an internal note
+    summaryAi: { marginTop: 12, paddingTop: 12, borderTop: `1px solid ${c.divider}` },
+    summaryList: { margin: "0 0 6px", paddingLeft: 18, lineHeight: 1.45 },
+    summaryActs: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 },
+    summaryBtn: { display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 12px", borderRadius: 8, border: `1px solid ${c.divider}`, background: "transparent", color: c.text, font: "inherit", fontWeight: 600, fontSize: 13, cursor: "pointer", "&:disabled": { opacity: 0.6, cursor: "default" } },
   };
 });
 
@@ -171,8 +177,41 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
       setSummary("error");
     }
   };
+  // K10: the summary the AI writes from the messages (the copilot summary, POST /tickets/:id/copilot/brief), kept as an internal note on request
+  const [aiBrief, setAiBrief] = useState(null); // null | "loading" | { error } | { brief, note }
+  const [savingNote, setSavingNote] = useState(false);
+  useEffect(() => { setAiBrief(null); }, [ticket.id]);
+  const loadAiBrief = async () => {
+    setAiBrief("loading");
+    try {
+      const { data } = await api.post(`/tickets/${ticket.id}/copilot/brief`);
+      setAiBrief({ brief: (data && data.brief) || null, note: (data && data.note) || "" });
+    } catch (err) {
+      const code = err && err.response && err.response.data && err.response.data.error;
+      setAiBrief({ error: code === "ERR_COPILOT_DISABLED" ? "O resumo pela IA está desligado para esta conexão (Configurações do copiloto)." : "Não foi possível resumir agora." });
+    }
+  };
+  const briefText = (b) => [
+    `Resumo da IA: ${b.resumo}`,
+    b.interesse ? `Interesse: ${b.interesse}` : null,
+    b.pendencias && b.pendencias.length ? `Pendências: ${b.pendencias.join("; ")}` : null,
+    b.objecoes && b.objecoes.length ? `Objeções: ${b.objecoes.join("; ")}` : null,
+    b.proximoPasso ? `Próximo passo: ${b.proximoPasso}` : null,
+  ].filter(Boolean).join("\n").slice(0, 2000);
+  const saveBriefNote = async () => {
+    if (!aiBrief || !aiBrief.brief) return;
+    setSavingNote(true);
+    try {
+      await api.post(`/tickets/${ticket.id}/notes`, { body: briefText(aiBrief.brief) });
+      toast.success("Resumo salvo como nota interna. Só a equipe vê.");
+      setSummaryEl(null);
+    } catch (err) {
+      toastError(err);
+    }
+    setSavingNote(false);
+  };
   // on a narrow panel it is an item of "Mais ações" and the balloon opens under that button
-  const openSummary = (anchor) => { setSummaryEl(anchor); loadSummary(); };
+  const openSummary = (anchor) => { setSummaryEl(anchor); if (!tutoring) loadSummary(); };
   const menuItem = (icon, label, onClick, hint, danger) => (
     <MenuItem key={label} className={`${classes.menuItem} ${danger ? classes.danger : ""}`} onClick={() => { setMoreEl(null); onClick(); }}>
       <span className={classes.menuIcon}>{icon}</span>
@@ -297,13 +336,17 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
     setLoading(true);
     try {
       // taking the conversation is a claim decided by the server (it refuses when someone else already has it); the rest is a plain update
+      let npsSent = false;
       if (status === "open" && userId) await api.post(`/tickets/${ticket.id}/claim`);
-      else await api.put(`/tickets/${ticket.id}`, { status, userId: userId || null });
+      else {
+        const { data } = await api.put(`/tickets/${ticket.id}`, { status, userId: userId || null });
+        npsSent = !!(data && data.npsSent);
+      }
       toast.success(
         {
           open: ticket.status === "closed" ? "Atendimento reaberto. A conversa voltou para você." : "Você assumiu o atendimento.",
           pending: "Conversa devolvida à fila. Outro atendente pode assumir.",
-          closed: "Atendimento finalizado. Se o contato escrever de novo, a conversa reabre.",
+          closed: npsSent ? "Atendimento finalizado. A pesquisa de satisfação foi enviada ao contato." : "Atendimento finalizado. Se o contato escrever de novo, a conversa reabre.",
         }[status]
       );
       history.push(status === "open" ? `/tickets/${ticket.id}` : "/tickets");
@@ -341,8 +384,12 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
   // whose conversations go straight to the owner (the server refuses it with ERR_AI_PERSONAL_NUMBER)
   const personalLine = !!(ticket.whatsapp && ticket.whatsapp.ownerId && !ticket.whatsapp.aiFirst);
   const canQualify = !tutoring && !ticket.aiActive && !personalLine;
-  // the summary comes from what the agent kept about the lead: no lead in groups, team chats and the tutoring of students
-  const canSummarize = !plain && !tutoring && !ticket.isHistorical;
+  // "Resumir": the AI summary of the messages for every conversation with a client; the lines the agent kept about the lead only outside
+  // the tutoring (no lead there). Not in groups, team chats and the copied history.
+  const canSummarize = !plain && !ticket.isHistorical;
+  // K10 "Marcar como respondida": the last message is the client's and needs no answer (an "ok", a thank you); it comes back if they write again
+  const canMarkAnswered = !plain && ["open", "pending"].includes(ticket.status) && ticket.lastMessageFromMe === false && !!ticket.lastMessageId && ticket.replyDismissedMessageId !== ticket.lastMessageId;
+  const markAnswered = () => dismissReply(ticket.id);
   const SHORT = { "IA qualificar o lead": "IA qualificar", "Aceitar atendimento": "Aceitar", "Devolver à fila": "Devolver", "Finalizar atendimento": "Finalizar", "Reabrir atendimento": "Reabrir" };
   const button = (label, onClick, primary, icon, hint) => (
     <Tooltip title={hint || ""}>
@@ -411,7 +458,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
         {ticket.id && canSummarize && (
           <>
             {!compact && (
-              <Tooltip title="Resumir: o que a IA já sabe deste lead">
+              <Tooltip title="Resumir a conversa">
                 <IconButton className={classes.icon} aria-label="Resumir a conversa" aria-haspopup="dialog" onClick={(e) => openSummary(e.currentTarget)}>
                   <FileText size={20} />
                 </IconButton>
@@ -419,7 +466,7 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
             )}
             <Popover open={Boolean(summaryEl)} anchorEl={summaryEl} onClose={() => setSummaryEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} PaperProps={{ className: classes.summary, role: "dialog", "aria-label": "Resumo da conversa" }}>
               <div className={classes.summaryHead}>Resumo da conversa</div>
-              {summary === "loading" || summary === null ? (
+              {tutoring ? null : summary === "loading" || summary === null ? (
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}><CircularProgress size={16} /> <span className={classes.summaryMuted}>Montando o resumo…</span></div>
               ) : summary === "error" ? (
                 <>
@@ -434,6 +481,36 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
                   {summary.why && <p className={classes.summaryMuted}>Passada à equipe: {summary.why}</p>}
                 </>
               )}
+              <div className={classes.summaryAi} style={tutoring ? { marginTop: 0, paddingTop: 0, borderTop: 0 } : undefined}>
+                {aiBrief === null ? (
+                  <>
+                    <p className={classes.summaryMuted}>A IA lê as mensagens e escreve o resumo, as pendências e o próximo passo. Os dados pessoais vão mascarados.</p>
+                    <div className={classes.summaryActs}>
+                      <button type="button" className={classes.summaryBtn} onClick={loadAiBrief}><Sparkles size={15} aria-hidden="true" />Resumir com IA</button>
+                    </div>
+                  </>
+                ) : aiBrief === "loading" ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }} role="status"><CircularProgress size={16} /> <span className={classes.summaryMuted}>A IA está lendo a conversa…</span></div>
+                ) : aiBrief.error || !aiBrief.brief ? (
+                  <>
+                    <p className={classes.summaryMuted}>{aiBrief.error || aiBrief.note || "A IA não conseguiu resumir esta conversa."}</p>
+                    <button type="button" className={classes.summaryRetry} onClick={loadAiBrief}>Tentar novamente</button>
+                  </>
+                ) : (
+                  <>
+                    <p className={classes.summaryLine}>{aiBrief.brief.resumo}</p>
+                    {aiBrief.brief.pendencias && aiBrief.brief.pendencias.length > 0 && (
+                      <ul className={classes.summaryList} aria-label="Pendências">{aiBrief.brief.pendencias.map((x) => <li key={x}>{x}</li>)}</ul>
+                    )}
+                    {aiBrief.brief.proximoPasso && <p className={classes.summaryLine}><b>Próximo passo:</b> {aiBrief.brief.proximoPasso}</p>}
+                    <div className={classes.summaryActs}>
+                      <button type="button" className={classes.summaryBtn} onClick={saveBriefNote} disabled={savingNote}>
+                        {savingNote ? <CircularProgress size={14} /> : <ClipboardList size={15} aria-hidden="true" />}Salvar como nota interna
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </Popover>
           </>
         )}
@@ -460,12 +537,13 @@ const ChatHeader = ({ contact: contactProp, ticket, onOpenInfo, onToggleSearch, 
               </IconButton>
             </Tooltip>
             <Menu anchorEl={moreEl} open={Boolean(moreEl)} onClose={() => setMoreEl(null)} getContentAnchorEl={null} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} PaperProps={{ className: classes.menu }}>
-              {compact && <ListSubheader disableSticky className={classes.menuHead}>Atendimento</ListSubheader>}
+              {(compact || canMarkAnswered) && <ListSubheader disableSticky className={classes.menuHead}>Atendimento</ListSubheader>}
               {compact && menuItem(<Search size={18} />, "Buscar na conversa", () => onToggleSearch && onToggleSearch(), "Procura uma palavra nas mensagens")}
               {compact && !plain && canQualify && ["pending", "open"].includes(ticket.status) && menuItem(<Bot size={18} />, "IA qualificar o lead", () => setAi(true), "A IA continua a qualificação e devolve a conversa para você")}
               {compact && !plain && ticket.status === "open" && menuItem(<Undo2 size={18} />, "Devolver à fila", () => setStatus("pending", null), "Volta para Aguardando, para outro atendente assumir")}
+              {canMarkAnswered && menuItem(<CheckCheck size={18} />, "Marcar como respondida", markAnswered, "A última mensagem não precisa de resposta; volta se o cliente escrever")}
               <ListSubheader disableSticky className={classes.menuHead}>Organizar</ListSubheader>
-              {compact && canSummarize && menuItem(<FileText size={18} />, "Resumir", () => openSummary(moreRef.current), "O que a IA já sabe deste lead")}
+              {compact && canSummarize && menuItem(<FileText size={18} />, "Resumir", () => openSummary(moreRef.current), "O resumo da IA, que pode virar nota interna")}
               {compact && menuItem(<Tag size={18} />, "Etiquetas", () => setTagsOpen(true), (ticket.tags || []).length ? `${ticket.tags.length} na conversa` : "Marque o assunto da conversa")}
               {menuItem(pinned ? <PinOff size={18} /> : <Pin size={18} />, pinned ? "Desafixar" : "Fixar no topo", togglePin, pinned ? "Volta para a ordem normal da lista" : "Fica sempre no começo da lista")}
               {menuItem(archived ? <ArchiveRestore size={18} /> : <Archive size={18} />, archived ? "Desarquivar" : "Arquivar", toggleArchive, archived ? "Volta para a lista de conversas" : "Sai da lista e volta se o contato escrever")}

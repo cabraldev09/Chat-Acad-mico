@@ -8413,6 +8413,73 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(!/Rematrícula pendente/.test(labelsOf(ana.leadId)), "the label stayed after the window closed");
       await http.put("/retention/config", { nps: { enabled: false } }, auth());
     });
+    await test("K10: Marcar como respondida, and the satisfaction survey when a conversation is finalized (per number, answered without robots)", async () => {
+      const from = "5511910009901";
+      await inboundCloud(from, "wamid.k10-1", "oi, quero saber da matrícula");
+      const t = await waitFor(() => ticketOf(from), 8000, "the ticket");
+      const leadId = await waitFor(() => sql(`SELECT l.id FROM Leads l JOIN Contacts c ON c.id=l.contactId WHERE c.number='${from}'`), 8000, "the lead");
+      const contactId = sql(`SELECT contactId FROM Tickets WHERE id=${t}`);
+      sql(`UPDATE Tickets SET aiActive=false, userId=1, status='open' WHERE id=${t}`);
+      const fromMe = () => Number(sql(`SELECT COUNT(*) FROM Messages WHERE ticketId=${t} AND fromMe=true`));
+      const said = text => Number(sql(`SELECT COUNT(*) FROM Messages m JOIN Tickets x ON x.id=m.ticketId WHERE x.contactId=${contactId} AND m.fromMe=true AND m.body LIKE '%${text}%'`));
+
+      // "Marcar como respondida": the last message of the client leaves "Responder agora" until they write again
+      assert((await http.post(`/tickets/${t}/reply-dismiss`, {}, auth())).status === 200, "reply-dismiss");
+      assert(sql(`SELECT COUNT(*) FROM Tickets WHERE id=${t} AND replyDismissedMessageId = lastMessageId`) === "1", "the conversation was not marked as answered");
+
+      // off by default: finalizing sends nothing
+      let closed = await http.put(`/tickets/${t}`, { status: "closed", userId: 1 }, auth());
+      assert(closed.status === 200 && !closed.data.npsSent, `closed without the survey ${JSON.stringify(closed.data.npsSent)}`);
+      assert(sql(`SELECT COUNT(*) FROM NpsSurveys WHERE leadId=${leadId}`) === "0", "a survey went while it was off");
+
+      // the management turns it on in the number (the queues of the number stay as they are); a consultant cannot
+      const w = (await http.get(`/whatsapp/${cid}`, auth())).data;
+      const queueIds = (w.queues || []).map(q => q.id);
+      const before = sql(`SELECT COUNT(*) FROM WhatsappQueues WHERE whatsappId=${cid}`);
+      await http.put(`/whatsapp/${cid}`, { npsOnClose: true }, asUser(bolixConsultantToken));
+      assert(sql(`SELECT COUNT(*) FROM Whatsapps WHERE id=${cid} AND npsOnClose=true`) === "0", "a consultant turned the survey on");
+      const on = await http.put(`/whatsapp/${cid}`, { name: w.name, greetingMessage: w.greetingMessage, queueIds, npsOnClose: true }, auth());
+      assert(on.status === 200 && on.data.npsOnClose === true, `turn on ${on.status} ${JSON.stringify(on.data && on.data.npsOnClose)}`);
+      assert(sql(`SELECT COUNT(*) FROM WhatsappQueues WHERE whatsappId=${cid}`) === before, "the queues of the number changed");
+
+      // the client writes again, the attendant finalizes: the survey goes, by the same number, as the last thing
+      await inboundCloud(from, "wamid.k10-2", "obrigado pela ajuda");
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${t}`) !== "closed", 8000, "the conversation reopened");
+      sql(`UPDATE Tickets SET aiActive=false, userId=1, status='open' WHERE id=${t}`);
+      closed = await http.put(`/tickets/${t}`, { status: "closed", userId: 1 }, auth());
+      assert(closed.status === 200 && closed.data.npsSent === true, `survey on close ${JSON.stringify(closed.data.npsSent)}`);
+      assert(sql(`SELECT kind || ':' || status || ':' || whatsappId FROM NpsSurveys WHERE leadId=${leadId}`) === `close:sent:${cid}`, "the survey of the close was not recorded");
+      await waitFor(() => said("0 a 10") === 1, 12000, "the survey message");
+
+      // the score reopens the conversation only to be read: no robot answers, the thanks goes and it closes again
+      const sentBefore = fromMe();
+      await inboundCloud(from, "wamid.k10-3", "9");
+      await waitFor(() => sql(`SELECT score FROM NpsSurveys WHERE leadId=${leadId} AND status='answered'`) === "9", 8000, "the score");
+      await waitFor(() => said("Obrigado pela nota") >= 1, 12000, "the thanks");
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${t}`) === "closed", 8000, "the conversation did not close again after the score");
+      await new Promise(r => setTimeout(r, 2500));
+      assert(fromMe() - sentBefore === 1, `a robot answered the score (${fromMe() - sentBefore} messages)`);
+      // the reason, right after: kept in the survey and the lead, and the conversation stays closed
+      await inboundCloud(from, "wamid.k10-4", "Atendimento rápido e claro");
+      await waitFor(() => sql(`SELECT comment FROM NpsSurveys WHERE leadId=${leadId}`) === "Atendimento rápido e claro", 8000, "the reason");
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${t}`) === "closed", 8000, "the conversation did not close again after the reason");
+      await new Promise(r => setTimeout(r, 2000));
+      assert(fromMe() - sentBefore === 1, "a robot answered the reason");
+      assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE '%Nota na pesquisa de satisfação: 9%'`)) === 1, "the score is not in the history of the lead");
+
+      // never twice in 20 days
+      await inboundCloud(from, "wamid.k10-5", "mais uma dúvida");
+      await waitFor(() => sql(`SELECT status FROM Tickets WHERE id=${t}`) !== "closed", 8000, "reopened again");
+      sql(`UPDATE Tickets SET aiActive=false, userId=1, status='open' WHERE id=${t}`);
+      closed = await http.put(`/tickets/${t}`, { status: "closed", userId: 1 }, auth());
+      assert(closed.status === 200 && !closed.data.npsSent, "the survey went twice in 20 days");
+
+      // the numbers: the answer counts in the summary, under its own moment
+      const sum = (await http.get("/retention/nps", auth())).data;
+      const k = (sum.byKind || []).find(x => x.kind === "close");
+      assert(k && k.answered === 1 && k.avg === 9, `summary of the close ${JSON.stringify(sum.byKind)}`);
+      await http.put(`/whatsapp/${cid}`, { name: w.name, greetingMessage: w.greetingMessage, queueIds, npsOnClose: false }, auth());
+    });
     await test("page of a course: public, without prices, and the form opens a lead tied to the course with the origin of the visit", async () => {
       const made = await http.post("/courses", { name: "Pedagogia Página Teste", modality: "EAD", category: "Graduação - Cruzeiro", semesters: 8, monthlyFee: 1073, active: true }, auth());
       assert(made.status === 200 || made.status === 201, `create course ${made.status} ${JSON.stringify(made.data).slice(0, 120)}`);

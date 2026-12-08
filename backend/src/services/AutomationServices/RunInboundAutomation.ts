@@ -477,6 +477,11 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       );
       return;
     }
+    // the answer to the satisfaction survey sent when the conversation was finalized: read by the system (CrmServices/Nps), no robot answers it
+    if (await import("../CrmServices/Nps").then(m => m.answeringCloseSurvey(ticket.contactId, ticket.whatsappId, body)).catch(() => false)) {
+      trace(ticket, "a pessoa está respondendo a pesquisa de satisfação enviada ao finalizar: nenhum robô responde, o sistema registra a nota");
+      return;
+    }
     // an agent in "só acompanha" reads the conversation after the person stops writing and leaves a note for the team, also when a person
     // of the team is the one answering; it never sends anything (AiServices/Observe.ts)
     if (ticket.status !== "closed") import("../AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));

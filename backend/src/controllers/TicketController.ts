@@ -1,3 +1,4 @@
+import { sendCloseSurvey } from "../services/CrmServices/Nps";
 import { hasContactAccessOrFree } from "../middleware/canAccessContact";
 import { maskQueueTicket, queueContactIds } from "../helpers/LeadQueue";
 import { ticketPoloSql, ticketPolosOf } from "../helpers/TicketPoloScope";
@@ -424,7 +425,7 @@ export const update = async (
     }
   }
 
-  let { ticket } = await UpdateTicketService({
+  let { ticket, oldStatus } = await UpdateTicketService({
     ticketData: changes,
     ticketId,
     actorId: Number(req.user.id),
@@ -456,6 +457,11 @@ export const update = async (
         ticket,
         automated: true
       });
+    }
+    // K10: the satisfaction survey of this number, when it is on (after the farewell, so it is the last thing the contact reads)
+    if (oldStatus !== "closed" && whatsapp.npsOnClose) {
+      const npsSent = await sendCloseSurvey(ticket.id);
+      return res.status(200).json({ ...ticket.toJSON(), npsSent });
     }
   }
 

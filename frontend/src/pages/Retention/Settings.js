@@ -24,7 +24,7 @@ const useStyles = makeStyles((theme) => {
   };
 });
 
-const KIND = { onboarding: "Após a ambientação", d30: "30 dias de matrícula", d90: "90 dias de matrícula" };
+const KIND = { onboarding: "Após a ambientação", d30: "30 dias de matrícula", d90: "90 dias de matrícula", close: "Ao finalizar a conversa" };
 
 // the configuration of the retention, loaded once and saved by pieces
 export const useRetentionConfig = () => {
@@ -105,6 +105,7 @@ export const NpsBlock = ({ c, setC, save, bare }) => {
           <FormControlLabel key={k} control={<Checkbox color="primary" checked={c.nps.moments.includes(k)} onChange={(e) => save({ nps: { moments: e.target.checked ? [...c.nps.moments, k] : c.nps.moments.filter((m) => m !== k) } })} />} label={KIND[k]} />
         ))}
       </div>
+      <Typography className={classes.hint} gutterBottom>Ao finalizar a conversa: ligue em Conexões, em cada número (por exemplo, só no da tutoria). Usa esta mesma pergunta.</Typography>
       <FormControlLabel control={<Switch color="primary" checked={c.nps.buttons !== false} onChange={(e) => save({ nps: { buttons: e.target.checked } })} />}
         label="Botões no WhatsApp (API oficial): o aluno toca em vez de digitar" />
       <div className={classes.preview}>
