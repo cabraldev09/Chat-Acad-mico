@@ -292,6 +292,25 @@ const startAnthropicMock = () => {
       if (/não tenho o histórico/i.test(said2)) return turn("Sem problema!", { intent: "other", tem_historico: false }, [{ type: "tool_use", id: `toolu_x${anthropic.requests.length}`, name: "escolher_resultado", input: { resultado: "sem_historico" } }]);
       return turn("Claro! Pode me contar mais?", { intent: "other" });
     }
+    // the AI agent of a campaign (CampaignServices/ReplyAgent): the agent itself answers, with its tools and the brief of the campaign
+    if (/Esta conversa começou com a resposta da pessoa a uma campanha/.test(systemText)) {
+      anthropic.campaignBrief = [...(anthropic.campaignBrief || []), `${systemText}\nFERRAMENTAS: ${(req.body.tools || []).map(t => t.name).join(",")}`];
+      if (result) {
+        const out = JSON.parse(result.content);
+        if (out.agendado) return text(`Combinado, a demonstração ficou para ${out.quando}.`);
+        if (out.ok) return text("Anotado. Hoje vocês atendem os interessados pelo WhatsApp?");
+        return text(`Não consegui: ${out.erro || out.aviso || "sem detalhe"}`);
+      }
+      const asked = typeof last.content === "string" ? last.content : "";
+      if (/demonstração na/i.test(asked)) {
+        // the next Wednesday at 10:00 (at least two days ahead, always inside the standard week)
+        const day = new Date(Date.now() + 2 * 86400000);
+        while (day.getUTCDay() !== 3) day.setUTCDate(day.getUTCDate() + 1);
+        return tool("agendar_horario", { tipo: "demonstracao", dia: day.toISOString().slice(0, 10), hora: "10:00", observacao: "Demonstração e2e" });
+      }
+      if (/anota/i.test(asked)) return tool("adicionar_nota", { texto: "Mantém 3 polos e atende pelo WhatsApp." });
+      return text("Que bom que você respondeu. Você é quem decide sobre o atendimento dos polos?");
+    }
     if (result) {
       const out = JSON.parse(result.content);
       if (inStage && out.valor_invalido) return text("Pode me passar o e-mail completo, por favor?");
@@ -303,11 +322,6 @@ const startAnthropicMock = () => {
       return text("Anotado!");
     }
     const said = typeof last.content === "string" ? last.content : "";
-    // the AI agent of a campaign (CampaignServices/AgentFlow): the stage carries the objective of the campaign and what the agent should do
-    if (/Etapa atual: Resposta da campanha/.test(systemText)) {
-      anthropic.campaignStage = [...(anthropic.campaignStage || []), systemText];
-      return text("Que bom que você respondeu. Você ainda pensa em estudar com a gente?");
-    }
     if (inStage) {
       if (/A conversa desta etapa está começando/.test(said)) return text("Olá! Sou o assistente desta etapa. Como posso ajudar?");
       if (/email ruim/i.test(said)) return tool("salvar_lead", { nome: "Paulo Mendes", email: "paulo" });
@@ -8940,36 +8954,106 @@ const postMeta = (id, payload, secret, badSig) => {
         sql(`UPDATE Whatsapps SET ownerId=${qrOwner ? qrOwner : "NULL"}, status='${qrStatus}', pairingPhone=${qrPhone ? `'${qrPhone}'` : "NULL"} WHERE id=${qr}`);
       }
     });
-    await test("a campaign answered by an AI agent: the agent and what it should do become a hidden flow of the campaign, and who replies is answered by the agent with the objective of the campaign", async () => {
+    await test("a campaign answered by an AI agent: the agent itself answers who replies, with the objective and what the campaign asked; a hidden flow of an older version is retired", async () => {
       const list = (await http.post("/contact-lists", { name: "Lista IA da campanha e2e" }, auth())).data;
       const base = { objective: "Saber se a pessoa ainda quer estudar", name: "Campanha com agente e2e", contactListId: list.id, whatsappId: cid, message: "Olá" };
       const bad = await http.post("/campaigns", { ...base, aiAgentId: 999999 }, auth());
       assert(bad.status === 400 && bad.data.error === "ERR_CAMPAIGN_AI_AGENT", `an unknown agent was accepted ${bad.status} ${JSON.stringify(bad.data)}`);
       const made = await http.post("/campaigns", { ...base, aiAgentId: aiId, aiInstructions: "Pergunte se a pessoa ainda quer estudar e qual curso." }, auth());
-      assert(made.status === 201 && made.data.aiAgentId === aiId && made.data.flowId, `the campaign with an agent ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
+      // no bot goes with it: the agent answers by itself
+      assert(made.status === 201 && made.data.aiAgentId === aiId && made.data.flowId === null, `the campaign with an agent ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
       const camp = made.data;
       try {
-        assert(sql(`SELECT kind||'|'||status FROM ChatFlows WHERE id=${camp.flowId}`) === "campaign|published", "the hidden flow of the agent is not published");
-        assert(!(await http.get("/flows", auth())).data.some(f => f.id === camp.flowId) && !(await http.get("/flows/published", auth())).data.some(f => f.id === camp.flowId), "the hidden flow of the campaign shows among the flows");
         assert((await http.get("/campaigns/ai-agents", asUser(agentToken))).data.some(a => a.id === aiId), "a consultant does not see the agents a campaign can use");
-        // the internal flow of one campaign is never the bot of another
-        assert((await http.post("/campaigns", { ...base, flowId: camp.flowId }, auth())).status === 400, "another campaign used the hidden flow of the agent");
         const answered = "5569987650121";
         sql(`INSERT INTO CampaignShippings (campaignId, number, name, status, sentAt, stepsDone, createdAt, updatedAt) VALUES (${camp.id}, '${answered}', 'Paula Agente', 'sent', NOW() - INTERVAL '1 hour', 1, NOW(), NOW())`);
         const before = graph.sent.length;
-        const asked = (anthropic.campaignStage || []).length;
+        const asked = (anthropic.campaignBrief || []).length;
         await inboundCloud(answered, "wamid.camp-ai-1", "oi, recebi a mensagem de vocês");
         await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.to === answered && /Que bom que você respondeu/.test(JSON.stringify(x.body))), 25000, "the answer of the agent of the campaign");
-        const prompt = (anthropic.campaignStage || []).slice(asked).join("\n");
-        assert(/Saber se a pessoa ainda quer estudar/.test(prompt) && /Pergunte se a pessoa ainda quer estudar e qual curso\./.test(prompt), `the stage did not carry the objective and the instructions: ${prompt.slice(0, 300)}`);
-        assert(Number(sql(`SELECT COUNT(*) FROM ChatFlowRuns r JOIN Tickets t ON t.id=r.ticketId JOIN Contacts c ON c.id=t.contactId WHERE c.number='${answered}' AND r.flowId=${camp.flowId}`)) === 1, "the run of the agent of the campaign");
-        // what it should do changes the same hidden flow; clearing the agent drops it
+        const prompt = (anthropic.campaignBrief || []).slice(asked).join("\n");
+        assert(/Saber se a pessoa ainda quer estudar/.test(prompt) && /Pergunte se a pessoa ainda quer estudar e qual curso\./.test(prompt), `the prompt did not carry the objective and the instructions: ${prompt.slice(0, 300)}`);
+        const t = ticketOf(answered);
+        assert(sql(`SELECT campaignId FROM Tickets WHERE id=${t}`) === String(camp.id) && sql(`SELECT (campaignUntil > NOW() + INTERVAL '6 days')::text FROM Tickets WHERE id=${t}`) === "true", "the conversation was not marked with the campaign for 7 days");
+        assert(Number(sql(`SELECT COUNT(*) FROM ChatFlowRuns WHERE ticketId=${t}`)) === 0, "a flow ran for the reply of the campaign");
+        // what it should do changes the next answer
         const edited = await http.put(`/campaigns/${camp.id}`, { aiInstructions: "Ofereça a bolsa de retorno." }, auth());
-        assert(edited.status === 200 && edited.data.flowId === camp.flowId && /Ofereça a bolsa de retorno/.test(sql(`SELECT published FROM ChatFlows WHERE id=${camp.flowId}`)), `editing the instructions ${edited.status} ${JSON.stringify(edited.data).slice(0, 200)}`);
+        assert(edited.status === 200 && edited.data.flowId === null && edited.data.aiInstructions === "Ofereça a bolsa de retorno.", `editing the instructions ${edited.status} ${JSON.stringify(edited.data).slice(0, 200)}`);
+        const asked2 = (anthropic.campaignBrief || []).length;
+        await inboundCloud(answered, "wamid.camp-ai-2", "e como funciona?");
+        await waitFor(() => (anthropic.campaignBrief || []).slice(asked2).some(x => /Ofereça a bolsa de retorno/.test(x)), 20000, "the new instructions in the prompt");
+        // a campaign saved by the older version kept a hidden flow of one AI stage: editing it retires that flow and leaves the agent
+        const legacy = Number(sql(`INSERT INTO ChatFlows (name, kind, status, entry, draft, published, version, createdAt, updatedAt) VALUES ('Campanha: antiga e2e', 'campaign', 'published', '{"type":"manual","keywords":[]}', '{"nodes":[],"edges":[]}', '{"nodes":[],"edges":[]}', 1, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        sql(`UPDATE Campaigns SET flowId=${legacy} WHERE id=${camp.id}`);
+        const moved = await http.put(`/campaigns/${camp.id}`, { aiInstructions: "Pergunte qual curso." }, auth());
+        assert(moved.status === 200 && moved.data.flowId === null && moved.data.aiAgentId === aiId, `the old hidden flow stayed on the campaign ${JSON.stringify(moved.data).slice(0, 200)}`);
+        assert(sql(`SELECT status FROM ChatFlows WHERE id=${legacy}`) === "draft", "the old hidden flow stayed published");
       } finally {
         const cleared = await http.put(`/campaigns/${camp.id}`, { aiAgentId: null }, auth());
-        assert(cleared.status === 200 && cleared.data.flowId === null && cleared.data.aiAgentId === null, `clearing the agent ${cleared.status} ${JSON.stringify(cleared.data).slice(0, 200)}`);
-        assert(sql(`SELECT status FROM ChatFlows WHERE id=${camp.flowId}`) === "draft", "the hidden flow stayed published after the agent was cleared");
+        assert(cleared.status === 200 && cleared.data.flowId === null && cleared.data.aiAgentId === null && cleared.data.aiInstructions === null, `clearing the agent ${cleared.status} ${JSON.stringify(cleared.data).slice(0, 200)}`);
+      }
+    });
+    await test("a campaign with the agent of prospecting: it answers only the conversations of the campaign (not turned on for the number), with its tools (a note, a demonstration booked), never out of the window, and not after \"não tenho interesse\"", async () => {
+      const inst = sql(`SELECT COALESCE(institutionId::text,'NULL') FROM Whatsapps WHERE id=${cid}`);
+      const other = Number(sql(`INSERT INTO Whatsapps (name, status, channel, isDefault, institutionId, createdAt, updatedAt) VALUES ('Outro número da prospecção e2e', 'DISCONNECTED', 'whatsapp', false, ${inst}, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+      const prospect = (await http.post("/ai-agents", { name: "Prospecção e2e", provider: "anthropic", model: "claude-haiku-5-5", apiKey: "sk-ant-test", whatsappIds: [other], waitSeconds: 1, dailyTokenCap: 100000, handoffAfterTurns: 14, systemPrompt: "Você prospecta mantenedores de polos (agente de prospecção e2e).", persona: { catalog: false, tools: { agendar_horario: true, adicionar_nota: true, encerrar_atendimento: true, buscar_curso: false, listar_polos: false } } }, auth())).data.id;
+      assert(prospect, "the agent of prospecting was not created");
+      await http.put(`/ai-agents/${prospect}`, { active: true }, auth());
+      const list = (await http.post("/contact-lists", { name: "Lista prospecção e2e" }, auth())).data;
+      const made = await http.post("/campaigns", { objective: "Marcar uma demonstração com quem mantém polos", name: "Prospecção e2e", contactListId: list.id, whatsappId: cid, message: "Olá", aiAgentId: prospect, aiInstructions: "Confira se fala com quem decide." }, auth());
+      assert(made.status === 201 && made.data.flowId === null, `the campaign of prospecting ${made.status} ${JSON.stringify(made.data).slice(0, 200)}`);
+      const camp = made.data;
+      const [lead, late, leaving, stranger] = ["5569987650141", "5569987650142", "5569987650143", "5569987650144"];
+      const ship = (n, ago) => sql(`INSERT INTO CampaignShippings (campaignId, number, name, status, sentAt, stepsDone, createdAt, updatedAt) VALUES (${camp.id}, '${n}', 'Mantenedor e2e', 'sent', NOW() - INTERVAL '${ago}', 1, NOW(), NOW())`);
+      ship(lead, "1 hour"); ship(late, "9 days"); ship(leaving, "1 hour");
+      // every call to the model as the agent of prospecting (with or without the brief of the campaign)
+      const toProspect = since => anthropic.requests.slice(since).filter(x => /agente de prospecção e2e/.test(JSON.stringify(x.system || "")));
+      try {
+        // the reply: the agent of the campaign answers with its own prompt, its tools and the brief of the campaign
+        let before = graph.sent.length;
+        let asked = (anthropic.campaignBrief || []).length;
+        const calls0 = anthropic.requests.length;
+        await inboundCloud(lead, "wamid.prosp-1", "oi, quero saber mais");
+        await waitFor(() => graph.sent.slice(before).some(x => x.body && x.body.to === lead && /Você é quem decide/.test(JSON.stringify(x.body))), 25000, "the answer of the agent of prospecting");
+        const first = (anthropic.campaignBrief || []).slice(asked).filter(x => /agente de prospecção e2e/.test(x)).join("\n");
+        assert(toProspect(calls0).length >= 1, "the agent of prospecting was not called");
+        assert(/Confira se fala com quem decide/.test(first) && /Marcar uma demonstração com quem mantém polos/.test(first), `the brief of the campaign is not in the prompt: ${first.slice(0, 300)}`);
+        assert(/FERRAMENTAS: .*agendar_horario/.test(first) && /adicionar_nota/.test(first) && /encerrar_atendimento/.test(first), `the tools of the agent are missing: ${first.slice(-200)}`);
+        const t = ticketOf(lead);
+        const contactId = Number(sql(`SELECT contactId FROM Tickets WHERE id=${t}`));
+        let leadId = Number(sql(`SELECT COALESCE(MAX(id), 0) FROM Leads WHERE contactId=${contactId}`));
+        if (!leadId) leadId = Number(sql(`INSERT INTO Leads (name, phone, contactId, source, stageId, isHistorical, createdAt, updatedAt) VALUES ('Mantenedor e2e', '${lead}', ${contactId}, 'Campanha', (SELECT id FROM LeadStages WHERE type='open' ORDER BY position LIMIT 1), false, NOW(), NOW()) RETURNING id`).split("\n")[0]);
+        // its tools write in the CRM: a note, then a demonstration (a task for the owner of the lead)
+        await inboundCloud(lead, "wamid.prosp-2", "anota aí: temos 3 polos");
+        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadId} AND body LIKE 'Agente de IA: Mantém 3 polos%'`)) === 1, 25000, "the note of the agent of the campaign");
+        await inboundCloud(lead, "wamid.prosp-3", "pode ser uma demonstração na quarta às 10");
+        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId} AND title LIKE 'Demonstração marcada pelo agente de IA%' AND doneAt IS NULL`)) === 1, 25000, "the demonstration booked by the agent of the campaign");
+        await waitFor(() => graph.sent.some(x => x.body && x.body.to === lead && /a demonstração ficou para/.test(JSON.stringify(x.body))), 15000, "the confirmation of the demonstration");
+        // somebody else on the same number, who got no campaign: the agent of prospecting stays out
+        asked = anthropic.requests.length;
+        await inboundCloud(stranger, "wamid.prosp-4", "oi, quero saber mais");
+        await waitFor(() => !!ticketOf(stranger), 10000, "the conversation of somebody without campaign");
+        await sleep(4000);
+        assert(sql(`SELECT COALESCE(campaignId::text, '-') FROM Tickets WHERE id=${ticketOf(stranger)}`) === "-" && !toProspect(asked).length, "the agent of prospecting answered somebody who got no campaign");
+        // out of the window (the campaign reached them 9 days ago): never the agent of the campaign
+        await inboundCloud(late, "wamid.prosp-5", "oi, quero saber mais");
+        await waitFor(() => !!ticketOf(late), 10000, "the late reply");
+        await sleep(4000);
+        assert(sql(`SELECT COALESCE(campaignId::text, '-') FROM Tickets WHERE id=${ticketOf(late)}`) === "-" && !toProspect(asked).length, "the agent of the campaign answered out of the window");
+        // "não tenho interesse": the person leaves the campaigns, gets the confirmation, and the agent does not answer
+        before = graph.sent.length;
+        await inboundCloud(leaving, "wamid.prosp-6", "Não tenho interesse");
+        await waitFor(() => sql(`SELECT COALESCE(optOut::text, 'false') FROM Contacts WHERE number='${leaving}'`) === "true", 15000, "the opt-out of who does not want it");
+        await sleep(4000);
+        assert(!graph.sent.slice(before).some(x => x.body && x.body.to === leaving && /Você é quem decide/.test(JSON.stringify(x.body))) && !toProspect(asked).length, "the agent answered who asked to leave");
+        assert(sql(`SELECT COALESCE(campaignId::text, '-') FROM Tickets WHERE id=${ticketOf(leaving)}`) === "-", "the conversation of who left was marked for the agent");
+      } finally {
+        await http.put(`/campaigns/${camp.id}`, { aiAgentId: null }, auth());
+        await http.put(`/ai-agents/${prospect}`, { active: false }, auth());
+        sql(`UPDATE Tickets SET campaignId=NULL, campaignUntil=NULL WHERE campaignId=${camp.id}`);
+        // the leads of this check leave the base (the triage list of a later test shows only the 200 oldest open leads)
+        for (const id of sql("SELECT id FROM Leads WHERE phone IN ('5569987650141','5569987650142','5569987650143','5569987650144')").split("\n").filter(Boolean)) await http.delete(`/leads/${id}`, auth());
+        assert(sql("SELECT COUNT(*) FROM Leads WHERE phone IN ('5569987650141','5569987650142','5569987650143','5569987650144')") === "0", "the leads of the campaign of prospecting were not removed");
       }
     });
     await test("a campaign that answers on another number: who replies on the official number is told there, the conversation moves to the QR Code number (the agent of the campaign talks there), once per send; an official number is refused for the replies", async () => {
@@ -8983,13 +9067,13 @@ const postMeta = (id, payload, secret, badSig) => {
       const same = await http.post("/campaigns", { ...base, whatsappId: qr, replyWhatsappId: qr }, auth());
       assert(same.status === 400 && same.data.error === "ERR_CAMPAIGN_REPLY_SAME", `the sending number was accepted for the replies ${same.status}`);
       const made = await http.post("/campaigns", { ...base, whatsappId: cid, replyWhatsappId: qr, aiAgentId: aiId, aiInstructions: "Pergunte o que faltou para terminar a matrícula." }, auth());
-      assert(made.status === 201 && made.data.replyWhatsappId === qr && made.data.flowId, `the campaign with a number for the replies ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
+      assert(made.status === 201 && made.data.replyWhatsappId === qr && made.data.aiAgentId === aiId, `the campaign with a number for the replies ${made.status} ${JSON.stringify(made.data).slice(0, 300)}`);
       const camp = made.data;
       try {
         const from = "5569987650131";
         sql(`INSERT INTO CampaignShippings (campaignId, number, name, status, sentAt, stepsDone, createdAt, updatedAt) VALUES (${camp.id}, '${from}', 'Rita Respostas', 'sent', NOW() - INTERVAL '1 hour', 1, NOW(), NOW())`);
         const before = graph.sent.length;
-        const asked = (anthropic.campaignStage || []).length;
+        const asked = (anthropic.campaignBrief || []).length;
         await inboundCloud(from, "wamid.camp-qr-1", "oi, quero terminar a matrícula");
         await waitFor(() => { const t = ticketOf(from); return t && sql(`SELECT whatsappId FROM Tickets WHERE id=${t}`) === String(qr); }, 25000, "the conversation to move to the number of the replies");
         const t = ticketOf(from);
@@ -8997,9 +9081,9 @@ const postMeta = (id, payload, secret, badSig) => {
         assert(Number(sql(`SELECT COUNT(*) FROM TicketEvents WHERE ticketId=${t} AND type='transfer' AND note LIKE '%QR Respostas e2e%'`)) >= 1, "the move was not written down");
         // the first message of the other number goes through the usual send (here the QR Code session does not exist, so it is refused by the provider)
         await waitFor(() => Number(sql(`SELECT COUNT(*) FROM OutboundDeliveries WHERE ticketId=${t} AND whatsappId=${qr}`)) >= 1, 15000, "the first message of the number of the replies");
-        // the AI agent of the campaign talks on the new number, with the instructions
-        await waitFor(() => Number(sql(`SELECT COUNT(*) FROM ChatFlowRuns WHERE ticketId=${t} AND flowId=${camp.flowId}`)) === 1, 20000, "the agent of the campaign on the number of the replies");
-        await waitFor(() => (anthropic.campaignStage || []).slice(asked).some(s => /Pergunte o que faltou para terminar a matrícula/.test(s)), 20000, "the agent of the campaign asked");
+        // the AI agent of the campaign answers on the new number what the person wrote before the move, with the instructions
+        await waitFor(() => sql(`SELECT COALESCE(campaignId::text, '-') FROM Tickets WHERE id=${t}`) === String(camp.id), 20000, "the conversation on the number of the replies marked for the agent of the campaign");
+        await waitFor(() => (anthropic.campaignBrief || []).slice(asked).some(s => /Pergunte o que faltou para terminar a matrícula/.test(s)), 20000, "the agent of the campaign asked");
         // nothing else answered on the official number
         assert(!graph.sent.slice(before).some(x => x.body && x.body.to === from && x.body.type === "text" && !/Vamos continuar a conversa/.test(x.body.text.body)), "a robot of the official number answered too");
         // once per send: another message on the official number stays there

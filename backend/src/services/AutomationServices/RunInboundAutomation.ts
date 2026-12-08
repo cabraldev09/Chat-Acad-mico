@@ -14,7 +14,7 @@ import ShowTicketService from "../TicketServices/ShowTicketService";
 import UpdateTicketService from "../TicketServices/UpdateTicketService";
 import ShowWhatsAppService from "../WhatsappService/ShowWhatsAppService";
 import SendWhatsAppMessage from "../WbotServices/SendWhatsAppMessage";
-import { commercialAgentForTicket, findAgentForTicket, findDedicatedAgent, runAiForTicket } from "../AiServices/RunAiAgent";
+import { AiRunOptions, campaignAgentOf, commercialAgentForTicket, findAgentForTicket, findDedicatedAgent, runAiForTicket } from "../AiServices/RunAiAgent";
 import { runAgentGraph } from "../FlowServices/Runner";
 import { noteAutomation } from "./AutomationTrace";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
@@ -343,7 +343,7 @@ export const cancelAiTimer = (ticketId: number): void => {
 
 };
 
-const scheduleAi = (ticketId: number, waitSeconds: number): void => {
+const scheduleAi = (ticketId: number, waitSeconds: number, opts: AiRunOptions = {}): void => {
   const previous = aiTimers.get(ticketId);
   if (previous) clearTimeout(previous);
   aiTimers.set(
@@ -351,12 +351,12 @@ const scheduleAi = (ticketId: number, waitSeconds: number): void => {
     setTimeout(async () => {
       aiTimers.delete(ticketId);
       if (aiRunning.has(ticketId)) {
-        scheduleAi(ticketId, 1);
+        scheduleAi(ticketId, 1, opts);
         return;
       }
       aiRunning.add(ticketId);
       try {
-        await runAiForTicket(ticketId, async (t: Ticket, raw: string) => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); });
+        await runAiForTicket(ticketId, async (t: Ticket, raw: string) => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); }, opts);
       } catch (err) {
         logger.error(`AI run failed: ${err}`);
         noteAutomation(ticketId, `o agente de IA falhou: ${(err as any)?.message || err}`);
@@ -386,7 +386,7 @@ const folderFirst = async (ticket: Ticket, body: string): Promise<boolean> => {
   }
 };
 
-const runAi = async (ticket: Ticket): Promise<boolean> => {
+const runAi = async (ticket: Ticket, opts: AiRunOptions = {}): Promise<boolean> => {
   if (!ticket.aiActive) {
     trace(ticket, "agente de IA não entra: a conversa já saiu do agente (aiActive desligado, por exemplo depois de uma transferência)");
     return false;
@@ -410,8 +410,24 @@ const runAi = async (ticket: Ticket): Promise<boolean> => {
   }
   const wait = await startDelayOf(ticket, agent.waitSeconds);
   trace(ticket, `agente "${agent.name}" sem roteiro publicado: responde pelo modo simples em ${wait}s`);
-  scheduleAi(ticket.id, wait);
+  scheduleAi(ticket.id, wait, opts);
   return true;
+};
+
+// A conversation that answers a campaign with an AI agent (CampaignServices/ReplyAgent): that agent answers it at any hour, with its tools,
+// options, limits and costs, ahead of the flows that start on any message, the old menu and the agent of the number. Only a flow the person
+// asked for by keyword, or the script of the agent already going on, comes first. Once the agent passed the conversation to the team
+// (aiActive off) the usual service of the number follows.
+const runCampaignAgent = async (ticket: Ticket, body: string, opts: AiRunOptions = {}): Promise<boolean> => {
+  if (!ticket.aiActive) return false;
+  const found = await campaignAgentOf(ticket).catch(() => null);
+  if (!found) return false;
+  if (await runFlowForTicket(ticket, body, { keywordOnly: true })) {
+    trace(ticket, `conversa da campanha "${found.campaign.name}": o roteiro em andamento ou um fluxo por palavra-chave respondeu`);
+    return true;
+  }
+  trace(ticket, `a pessoa respondeu à campanha "${found.campaign.name}": o agente "${found.agent.name}", escolhido na campanha, responde`);
+  return runAi(ticket, opts);
 };
 
 // Reminder for people who left the bot hanging at a menu or question (see workers/ChatbotReminder)
@@ -507,7 +523,9 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
     if (moved) {
       trace(ticket, `a pessoa respondeu a uma campanha que atende em outro número: a conversa passou para a conexão ${moved.campaign.replyWhatsappId}`);
       const there = await ShowTicketService(moved.ticketId);
-      if (await runCampaignFlow(there, body)) trace(there, "o bot ou agente de IA da campanha começou no número das respostas");
+      if (await runCampaignFlow(there)) trace(there, "o bot da campanha começou no número das respostas");
+      // the agent answers the message that came before the move (the notices of the move came after it)
+      else if (await runCampaignAgent(there, body, { answerLast: true })) trace(there, "o agente de IA da campanha responde no número das respostas");
       return;
     }
     // Instagram: the answer to the private message of a comment starts the flow of that trigger; a story mention with its own trigger is
@@ -524,10 +542,12 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
       }
     }
     // the answer to a campaign with a bot: that bot qualifies the person (at any hour, ahead of the agent of the number)
-    if (await runCampaignFlow(ticket, body)) {
+    if (await runCampaignFlow(ticket)) {
       trace(ticket, "a pessoa respondeu a uma campanha com bot: o bot da campanha começou");
       return;
     }
+    // the answer to a campaign with an AI agent (now or in the days before): the agent of the campaign answers
+    if (await runCampaignAgent(ticket, body)) return;
 
     const whatsapp = await ShowWhatsAppService(ticket.whatsappId);
 
