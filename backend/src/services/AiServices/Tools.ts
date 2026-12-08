@@ -14,7 +14,8 @@ import { isPg } from "../../helpers/sqlDialect";
 import { addActivity } from "../CrmServices/LeadCore";
 import { norm } from "./Kb";
 import { policyOf } from "./Policy";
-import { observesOnly, toolEnabled, toolTagsOf } from "./AgentOptions";
+import { LEAD_FIELDS, leadFieldsOf, observesOnly, toolEnabled, toolStagesOf, toolTagsOf } from "./AgentOptions";
+import { addNoteTool, createLeadTool, createTaskTool, moveStageTool, removeTagTool, updateLeadTool } from "./CrmTools";
 import LeadTask from "../../models/LeadTask";
 import { getBusinessConfig } from "../../helpers/BusinessTime";
 import { getAppTz } from "../../helpers/AppTime";
@@ -137,6 +138,50 @@ const functionTools = (agent: AiAgent) =>
     input_schema: { type: "object", properties: {} }
   }));
 
+// the internal tools that write in the CRM (Ferramentas internas): each one only when the administrator turned it on, and never for an agent
+// that only follows the conversations. The rules are checked again when the tool runs (CrmTools.ts).
+const WON_NAME = /matr[ií]cul/i;
+const crmToolDefs = (agent: AiAgent): any[] => {
+  const p = agent.persona;
+  if (observesOnly(p)) return [];
+  const on = (name: any) => toolEnabled(p, name);
+  const tags = toolTagsOf(p);
+  const stages = toolStagesOf(p).filter(s => !WON_NAME.test(s.name));
+  const fields = leadFieldsOf(p);
+  return [
+    on("criar_lead") ? {
+      name: "criar_lead",
+      description: "Cria no CRM o lead desta conversa, na primeira etapa do funil. Use só quando a pessoa mostrar interesse em estudar e a conversa ainda não tiver lead.",
+      input_schema: { type: "object", properties: { nome: { type: "string", description: "O nome que a pessoa disse, se disse." } } }
+    } : null,
+    on("atualizar_lead") && fields.length ? {
+      name: "atualizar_lead",
+      description: "Corrige no lead um dado que a pessoa informou de novo ou corrigiu, mesmo que o campo já esteja preenchido. Use só o que a pessoa disse.",
+      input_schema: { type: "object", properties: fields.reduce((acc: any, f) => ({ ...acc, [f]: { type: "string", description: LEAD_FIELDS[f].label } }), {}) }
+    } : null,
+    on("mover_etapa") && stages.length ? {
+      name: "mover_etapa",
+      description: "Avança o lead para uma etapa do funil quando a conversa chegar nela. Nunca volta etapas e nunca marca matrícula.",
+      input_schema: { type: "object", properties: { etapa: { type: "string", enum: stages.map(s => s.name) } }, required: ["etapa"] }
+    } : null,
+    on("criar_tarefa") ? {
+      name: "criar_tarefa",
+      description: "Cria uma tarefa para o responsável pelo lead (por exemplo: enviar um documento, retornar uma dúvida). Não prometa prazo à pessoa.",
+      input_schema: { type: "object", properties: { titulo: { type: "string", description: "O que a equipe precisa fazer, em poucas palavras." }, prazo_horas: { type: "number", description: "Em quantas horas, de 1 a 168. Padrão: 24." }, observacao: { type: "string" } }, required: ["titulo"] }
+    } : null,
+    on("adicionar_nota") ? {
+      name: "adicionar_nota",
+      description: "Deixa uma nota interna no lead com algo importante que a pessoa disse (a pessoa não vê).",
+      input_schema: { type: "object", properties: { texto: { type: "string", description: "A nota, em uma ou duas frases." } }, required: ["texto"] }
+    } : null,
+    on("tirar_etiqueta") && tags.length ? {
+      name: "tirar_etiqueta",
+      description: "Tira uma etiqueta do lead quando a situação descrita por ela deixou de ser verdadeira pelo que a pessoa disse.",
+      input_schema: { type: "object", properties: { etiqueta: { type: "string", enum: tags.map(t => t.name) } }, required: ["etiqueta"] }
+    } : null
+  ].filter(Boolean);
+};
+
 export const toolDefs = (agent: AiAgent) => [
   {
     name: "buscar_curso",
@@ -207,6 +252,7 @@ export const toolDefs = (agent: AiAgent) => [
       required: ["resultado"]
     }
   }] : []),
+  ...crmToolDefs(agent),
   ...functionTools(agent)
 ].filter(t => (t.name !== "simular_bolsa" || policyOf(agent.persona).simulateScholarship)
   && (!["buscar_curso", "listar_polos"].includes(t.name) || toolEnabled(agent.persona, t.name as any)));
@@ -345,6 +391,12 @@ export const runTool = async (name: string, input: any, ctx: Ctx): Promise<any> 
   // the commercial agent's tools answer from the academic data (no table prices); they come before the classic tools of the same name
   if (ctx.stage && ctx.stage.hooks.includes("commercial") && ctx.academic && (ACADEMIC_TOOLS as readonly string[]).includes(name)) return runAcademicTool(name, input, ctx.academic);
   if (name === "agendar_horario") return book(input, ctx);
+  if (name === "criar_lead") return createLeadTool(input, ctx);
+  if (name === "atualizar_lead") return updateLeadTool(input, ctx);
+  if (name === "mover_etapa") return moveStageTool(input, ctx);
+  if (name === "criar_tarefa") return createTaskTool(input, ctx);
+  if (name === "adicionar_nota") return addNoteTool(input, ctx);
+  if (name === "tirar_etiqueta") return removeTagTool(input, ctx);
   if (name === "encerrar_atendimento") {
     const chosen = String(input.resultado || "");
     if (chosen !== "resolvido" && chosen !== "equipe") return { erro: "Resultado inválido: use resolvido ou equipe." };

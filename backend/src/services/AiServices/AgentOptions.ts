@@ -4,10 +4,26 @@
 export const INSTRUCTIONS_MAX = 15000;
 
 // tools the administrator may turn off; salvar_lead is the agent's own job (qualifying) and stays always on. The actions that change
-// something outside the conversation (a tag, a task with a date, the end of the attendance) start off: the administrator turns each one on.
-export const OPTIONAL_TOOLS = ["buscar_curso", "listar_polos", "colocar_etiqueta", "agendar_horario", "encerrar_atendimento"] as const;
+// something outside the conversation (a lead, a column, a tag, a task, a note, the end of the attendance) start off: the administrator turns
+// each one on. No tool deletes anything.
+export const OPTIONAL_TOOLS = [
+  "buscar_curso", "listar_polos", "colocar_etiqueta", "tirar_etiqueta", "agendar_horario", "encerrar_atendimento",
+  "criar_lead", "atualizar_lead", "mover_etapa", "criar_tarefa", "adicionar_nota"
+] as const;
 export type OptionalTool = typeof OPTIONAL_TOOLS[number];
-const OFF_BY_DEFAULT: OptionalTool[] = ["colocar_etiqueta", "agendar_horario", "encerrar_atendimento"];
+const ON_BY_DEFAULT: OptionalTool[] = ["buscar_curso", "listar_polos"];
+
+// the fields of the lead atualizar_lead may overwrite (only the ones the administrator chose; salvar_lead keeps filling only empty fields)
+export const LEAD_FIELDS: Record<string, { label: string; column: string }> = {
+  nome: { label: "Nome", column: "name" },
+  email: { label: "E-mail", column: "email" },
+  cidade: { label: "Cidade", column: "city" },
+  estado: { label: "Estado", column: "state" },
+  curso: { label: "Curso de interesse", column: "courseId" },
+  modalidade: { label: "Modalidade", column: "modality" },
+  forma_ingresso: { label: "Forma de ingresso", column: "admissionType" },
+  turno: { label: "Turno", column: "shift" }
+};
 
 // "responde": the agent talks to the people of its connections (the default). "acompanha": it only reads the conversations and leaves a
 // note with a suggestion for the team; it never sends anything to the lead, books nothing, ends nothing and starts no flow.
@@ -29,7 +45,7 @@ export const hearsAudio = (persona: any): boolean => persona?.understandAudio !=
 
 export const toolEnabled = (persona: any, name: OptionalTool): boolean => {
   const set = persona?.tools && typeof persona.tools === "object" ? persona.tools[name] : undefined;
-  return set === undefined ? !OFF_BY_DEFAULT.includes(name) : set === true;
+  return set === undefined ? ON_BY_DEFAULT.includes(name) : set === true;
 };
 
 export const toolTagsOf = (persona: any): ToolTag[] =>
@@ -37,6 +53,44 @@ export const toolTagsOf = (persona: any): ToolTag[] =>
     .map((t: any) => ({ id: Number(t?.id), name: String(t?.name || "").trim().slice(0, 60) }))
     .filter((t: ToolTag) => Number.isInteger(t.id) && t.id > 0 && t.name)
     .slice(0, 20);
+
+// the columns mover_etapa may put the lead in (the controller keeps only open columns that exist, with their current name)
+export const toolStagesOf = (persona: any): ToolTag[] =>
+  (Array.isArray(persona?.toolStages) ? persona.toolStages : [])
+    .map((t: any) => ({ id: Number(t?.id), name: String(t?.name || "").trim().slice(0, 60) }))
+    .filter((t: ToolTag) => Number.isInteger(t.id) && t.id > 0 && t.name)
+    .slice(0, 30);
+
+export const leadFieldsOf = (persona: any): string[] =>
+  [...new Set<string>((Array.isArray(persona?.leadFields) ? persona.leadFields : []).map((f: any) => String(f)))]
+    .filter(f => Object.prototype.hasOwnProperty.call(LEAD_FIELDS, f));
+
+// "Apenas atendimento atual": the agent reads only the messages of the attendance that is open now (never the summary of the ones before)
+export const currentOnly = (persona: any): boolean => persona?.currentOnly === true;
+
+// the first message of each attendance, sent by the agent before its answer (simple mode); turned on only with a text
+export const GREETING_MAX = 300;
+export const greetingOf = (persona: any): { enabled: boolean; text: string } => {
+  const text = String(persona?.greeting?.text || "").trim().slice(0, GREETING_MAX);
+  return { enabled: persona?.greeting?.enabled === true && !!text, text: persona?.greeting?.enabled === true && !text ? "" : text };
+};
+
+// what happens when the agent reaches its limit of answers: the team takes it (the default) or the attendance ends
+export const turnLimitActionOf = (persona: any): "equipe" | "encerrar" => (persona?.turnLimitAction === "encerrar" ? "encerrar" : "equipe");
+
+// who takes the conversation when the agent hands it over: the polo's team (the default), a queue, or one of some attendants
+export interface HandoffTarget { kind: "polo" | "fila" | "atendentes"; queueId: number | null; userIds: number[] }
+export const handoffTargetOf = (persona: any): HandoffTarget => {
+  const t = persona?.handoffTarget || {};
+  const queueId = Number(t.queueId);
+  const userIds = [...new Set((Array.isArray(t.userIds) ? t.userIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, 50) as number[];
+  if (t.kind === "fila" && Number.isInteger(queueId) && queueId > 0) return { kind: "fila", queueId, userIds: [] };
+  if (t.kind === "atendentes" && userIds.length) return { kind: "atendentes", queueId: null, userIds };
+  return { kind: "polo", queueId: null, userIds: [] };
+};
+
+// "Só acompanha" + "Gravar no CRM o que perceber": the empty fields of the lead and the allowed tags are written; nothing is ever sent
+export const observeWritesOf = (persona: any): boolean => persona?.observeWrites === true;
 
 // the sampling part of a request: nothing when the administrator never set it, so each model keeps its own default
 export const samplingOf = (persona: any): { temperature?: number } => {
@@ -48,5 +102,9 @@ export const samplingOf = (persona: any): { temperature?: number } => {
 export const normalizeOptions = (persona: any): Record<string, any> => {
   const tools: Record<string, boolean> = {};
   OPTIONAL_TOOLS.forEach(name => { tools[name] = toolEnabled(persona, name); });
-  return { temperature: temperatureOf(persona), understandAudio: hearsAudio(persona), tools, toolTags: toolTagsOf(persona), mode: agentModeOf(persona) };
+  return {
+    temperature: temperatureOf(persona), understandAudio: hearsAudio(persona), tools, toolTags: toolTagsOf(persona), mode: agentModeOf(persona),
+    toolStages: toolStagesOf(persona), leadFields: leadFieldsOf(persona), currentOnly: currentOnly(persona), greeting: greetingOf(persona),
+    turnLimitAction: turnLimitActionOf(persona), handoffTarget: handoffTargetOf(persona), observeWrites: observeWritesOf(persona)
+  };
 };

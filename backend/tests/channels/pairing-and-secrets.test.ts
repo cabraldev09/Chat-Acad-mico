@@ -130,11 +130,14 @@ describe("style of the agent and its history", () => {
   it("styleOf keeps the old behaviour when nothing is set and reads the four switches", async () => {
     const { styleOf, styleRules, signed } = await import("../../src/services/AiServices/Style");
     const none: any = { persona: {}, name: "Comercial" };
-    expect(styleOf(none)).toEqual({ emoji: null, limitSubjects: true, splitMessages: true, signMessages: false, register: null, allowedTopics: [], blockedTopics: [] });
+    expect(styleOf(none)).toEqual({ emoji: false, limitSubjects: true, splitMessages: true, signMessages: false, register: null, allowedTopics: [], blockedTopics: [] });
     expect(styleRules(none)).toMatch(/apenas de assuntos da instituição/);
     const on: any = { persona: { emoji: true, limitSubjects: false, splitMessages: false, signMessages: true, assistantName: "Bia" }, name: "Comercial" };
-    expect(styleOf(on)).toMatchObject({ emoji: true, limitSubjects: false, splitMessages: false, signMessages: true });
-    expect(styleRules(on)).toMatch(/Pode usar emojis/);
+    // emojis are never used with leads, even with the old switch on
+    expect(styleOf(on)).toMatchObject({ emoji: false, limitSubjects: false, splitMessages: false, signMessages: true });
+    expect(styleRules(on)).toMatch(/Não use emojis/);
+    expect(styleRules(on)).not.toMatch(/Pode usar emojis/);
+    expect(styleRules(none)).toMatch(/Não use emojis/);
     expect(styleRules(on)).not.toMatch(/apenas de assuntos/);
     expect(signed("Olá!", on)).toBe("*Bia:*\nOlá!");
     expect(signed("Olá!", none)).toBe("Olá!");

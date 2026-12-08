@@ -1,8 +1,8 @@
 import React, { useContext, useMemo, useRef, useState } from "react";
-import { useHistory } from "react-router-dom";
+import { Link, useHistory } from "react-router-dom";
 import { toast } from "react-toastify";
 import { Menu, MenuItem } from "@material-ui/core";
-import { AlertTriangle, CheckCircle2, Copy, Download, FileInput, MoreVertical, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Download, FileInput, MessageSquare, MoreVertical, Pencil, Plus, RefreshCw, Trash2, Workflow, Zap } from "lucide-react";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
@@ -85,7 +85,7 @@ export const readExport = (text, connectionIds = []) => {
 
 const fileName = (name) => `${fold(name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "automacao"}.json`;
 
-const ENTRY = { first_message: "Primeira mensagem", keyword: "Palavra-chave", any: "Qualquer primeira mensagem", manual: "Só por gatilho" };
+const ENTRY = { first_message: "Primeira mensagem", keyword: "Palavra-chave", any: "Primeira mensagem", any_message: "Qualquer mensagem", manual: "Por gatilho ou à mão" };
 
 const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
   const history = useHistory();
@@ -179,6 +179,16 @@ const FlowsV2 = ({ rows, failed, onRetry, reload, onNew }) => {
         ))}
       </nav>
       <div className="au-main">
+        <div className="au-start">
+          {[["blank", Plus, "startBlank"], ["template", Workflow, "startTemplate"], ["ai", MessageSquare, "startAi"]].map(([mode, Icon, key]) => (
+            <button key={mode} type="button" className="au-start-card" onClick={() => onNew(group === ALL || group === NONE ? "" : group, mode)}>
+              <Icon size={18} aria-hidden="true" /><span><b>{t(key)}</b><span className="au-start-text">{t(`${key}Text`)}</span></span>
+            </button>
+          ))}
+          <Link className="au-start-card" to="/crm/automatizar">
+            <Zap size={18} aria-hidden="true" /><span><b>{t("funnel")}</b><span className="au-start-text">{t("funnelText")}</span></span>
+          </Link>
+        </div>
         <div className="au-tools">
           <input className="au-input" type="search" aria-label={t("search")} placeholder={t("search")} value={query} onChange={(e) => { const v = e.target.value; setQuery(v); }} />
           <select className="au-select" aria-label={t("groups")} value={group} onChange={(e) => { const v = e.target.value; setGroup(v); }}>

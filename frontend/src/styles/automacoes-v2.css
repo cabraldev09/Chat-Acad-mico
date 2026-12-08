@@ -38,3 +38,11 @@
 .au-note { margin: 0; padding: var(--sp-4) var(--sp-3); text-align: center; font-size: var(--fs-sm); color: var(--text-2); border: 1px dashed var(--line-strong); border-radius: var(--radius-card); }
 .au-error { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--fs-sm); color: var(--ink-lost); }
 .au-skel { display: block; height: 64px; border-radius: var(--radius-card); background: var(--track); }
+/* the shortcuts on top: create, from a model, by AI, and the automations of the funnel */
+.au-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-2); }
+.au-start-card { display: flex; gap: var(--sp-2); align-items: flex-start; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--sp-3); color: var(--text-1); font: inherit; font-size: var(--fs-sm); cursor: pointer; text-decoration: none; min-width: 0; }
+.au-start-card:hover { border-color: var(--accent); }
+.au-start-card svg { flex: none; margin-top: 2px; color: var(--accent-strong); }
+.au-start-card b { display: block; font-weight: var(--fw-strong); }
+.au-start-text { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-2); }
+@media (max-width: 599px) { .au-start { grid-template-columns: minmax(0, 1fr); } .au-start-card { padding: var(--sp-2) var(--sp-3); } }

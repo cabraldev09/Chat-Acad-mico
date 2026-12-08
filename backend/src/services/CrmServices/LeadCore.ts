@@ -461,7 +461,7 @@ export const stampArrival = async (lead: Lead, opts: { imported?: boolean; again
 };
 
 // the owner of the WhatsApp by QR Code the person wrote to: the lead of that number is theirs (not the round robin's)
-const numberOwnerOf = async (contactId: number): Promise<number | null> => {
+export const numberOwnerOf = async (contactId: number): Promise<number | null> => {
   const [row] = (await sequelize.query(
     `SELECT w."ownerId" FROM "Tickets" t JOIN "Whatsapps" w ON w.id = t."whatsappId" JOIN "Users" u ON u.id = w."ownerId"
       WHERE t."contactId" = :contactId AND t."isGroup" = false AND w.channel = 'whatsapp' AND w."ownerId" IS NOT NULL AND COALESCE(w."aiFirst", false) = false ORDER BY t."updatedAt" DESC LIMIT 1`,

@@ -4,6 +4,10 @@ import { cleanLinkButtons } from "../../helpers/LinkButtons";
 import { FlowNode, Graph, handleOf, nextNodeId } from "./Graph";
 import { cleanStage } from "./StageSpec";
 import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } from "./StepLock";
+import { FlowMedia, delaySeconds, mediaOf } from "./BlockRules";
+
+export { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, MEDIA_KINDS, delaySeconds, mediaOf, rawDelaySeconds } from "./BlockRules";
+export type { FlowMedia } from "./BlockRules";
 
 // The engine walks a flow. It knows nothing about WhatsApp or the database: everything it does to the outside world goes
 // through `Effects`. The same engine runs a real conversation (effects that send and save) and the simulator on screen
@@ -16,6 +20,8 @@ export interface Effects {
   say(text: string, choices?: { question: string; options: Array<{ id: string; label: string }> }, links?: Array<{ label: string; url: string }>): Promise<void | SayResult>;
   // what the AI wrote: sent as short bubbles, one after the other, like a person
   sayBlocks?(text: string, max?: number): Promise<void>;
+  // the block "Mensagem" with a file (image, audio, video or document): the text goes as its caption; same returns as `say`
+  sayMedia?(media: FlowMedia, caption: string): Promise<void | SayResult>;
   // the value a condition looks at ("lead.course", "tag", "hours", "channel", "message"...)
   readField(field: string): Promise<string>;
   // an answer to a question: saved on the lead when the field is one of its own
@@ -221,7 +227,10 @@ const number = (s: string): number => Number(String(s).replace(/\./g, "").replac
 
 const conditionHolds = async (c: any, vars: Record<string, any>, fx: Effects): Promise<boolean> => {
   const field = String(c.field || "");
-  const left = normalize(field.startsWith("var:") ? String(vars[field.slice(4)] ?? "") : await fx.readField(field));
+  // "Última mensagem da pessoa": what the person wrote in this run (the message that started it or the last answer), else the last
+  // message of the conversation (a run started by a trigger)
+  const raw = field.startsWith("var:") ? String(vars[field.slice(4)] ?? "") : field === "message" && typeof vars.__last === "string" && vars.__last !== "" ? vars.__last : await fx.readField(field);
+  const left = normalize(raw);
   const right = normalize(String(c.value ?? ""));
   switch (c.op) {
     case "eq": return left === right;
@@ -417,6 +426,8 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
   const path: string[] = [];
   const outcomes: Outcome[] = [];
   let current = startId;
+  // the message that started the run is "the last message of the person" for the conditions
+  if (state.pending && state.vars.__last === undefined) state.vars.__last = state.pending;
   const done = (status: StepResult["status"], resumeAt?: Date): StepResult => ({ status, state, path, resumeAt, outcomes });
   // a block that threw: counted as an error (by its type, never the message of the exception); the step goes on by "se der erro" when the
   // block has that exit connected, else the error goes up as before (the run stops)
@@ -443,8 +454,9 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         current = go();
         break;
       case "message": {
+        const media = mediaOf(d.media);
         // eslint-disable-next-line no-await-in-loop
-        const o = sayOutcome(node.id, await fx.say(render(d.text, state.vars, who)));
+        const o = sayOutcome(node.id, media && fx.sayMedia ? await fx.sayMedia(media, render(d.text, state.vars, who)) : await fx.say(render(d.text, state.vars, who)));
         outcomes.push(o);
         current = o.kind === "error" ? go("error") || go() : go();
         break;
@@ -516,7 +528,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
       }
       case "delay":
         state.nodeId = node.id;
-        return done("delayed", new Date(Date.now() + Math.max(1, Number(d.minutes) || 1) * 60000));
+        return done("delayed", new Date(Date.now() + delaySeconds(d) * 1000));
       case "ai":
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -624,7 +636,8 @@ export const resume = async (graph: Graph, state: RunState, input: string, fx: E
   if (!node) return { status: "done", state, path: [] };
   const d = node.data || {};
   const who = fx.who();
-  state.vars.__last = input;
+  // the end of a wait is not a message of the person: the last one stays for the conditions
+  if (node.type !== "delay") state.vars.__last = input;
 
   if (node.type === "delay") return advance(graph, nextNodeId(graph, node.id), state, fx);
 

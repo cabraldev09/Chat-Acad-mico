@@ -23,6 +23,21 @@ export const TRACKED: Array<[string, string]> = [
   ["whatsappIds", "Conexões"]
 ];
 
+// the options kept inside the persona that the history names by themselves (any other change of the persona is "Como fala")
+export const PERSONA_TRACKED: Array<[string, string]> = [
+  ["greeting", "Saudação automática"],
+  ["currentOnly", "Apenas atendimento atual"],
+  ["turnLimitAction", "Ao atingir o limite de respostas"],
+  ["handoffTarget", "Quem assume ao transferir"],
+  ["tools", "Ferramentas internas"],
+  ["toolTags", "Etiquetas que o agente pode usar"],
+  ["toolStages", "Etapas para onde o agente pode mover"],
+  ["leadFields", "Campos que o agente pode corrigir"],
+  ["observeWrites", "Gravar no CRM o que perceber"],
+  ["mode", "Como o agente trabalha"]
+];
+const PERSONA_KEYS = new Set(PERSONA_TRACKED.map(([k]) => k));
+
 const KEYS = TRACKED.map(([k]) => k);
 const MAX_PER_AGENT = 60;
 
@@ -34,8 +49,19 @@ export const snapshotOf = (agent: any): Record<string, any> => {
 const same = (a: any, b: any): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // the labels of what differs between two snapshots
-export const changedLabels = (before: Record<string, any>, after: Record<string, any>): string[] =>
-  TRACKED.filter(([k]) => !same(before[k], after[k])).map(([, label]) => label);
+export const changedLabels = (before: Record<string, any>, after: Record<string, any>): string[] => {
+  const out: string[] = [];
+  TRACKED.forEach(([k, label]) => {
+    if (same(before[k], after[k])) return;
+    if (k !== "persona") { out.push(label); return; }
+    const a = (before.persona && typeof before.persona === "object" ? before.persona : {}) as Record<string, any>;
+    const b = (after.persona && typeof after.persona === "object" ? after.persona : {}) as Record<string, any>;
+    PERSONA_TRACKED.forEach(([pk, pl]) => { if (!same(a[pk], b[pk])) out.push(pl); });
+    const rest = (p: Record<string, any>) => Object.fromEntries(Object.keys(p).filter(x => !PERSONA_KEYS.has(x) && x !== "draft").sort().map(x => [x, p[x]]));
+    if (!same(rest(a), rest(b))) out.push(label);
+  });
+  return out;
+};
 
 // kept after a change (the first change also keeps how the agent was before it, so the beginning can be restored)
 export const recordRevision = async (agentId: number, before: Record<string, any>, after: Record<string, any>, userId: number | null, note?: string): Promise<void> => {

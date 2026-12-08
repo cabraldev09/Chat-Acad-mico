@@ -85,7 +85,8 @@ const CasesPanel = ({ agentId, refreshKey }) => {
 };
 
 // Talks to the agent exactly like a student would, without sending anything on WhatsApp or changing any record.
-const TestTab = ({ agentId, flowId, commercial, hasDraft = false }) => {
+// draft: what is on the editor screen now, applied by the server only in memory (the "Testar" drawer of the editor)
+const TestTab = ({ agentId, flowId, commercial, hasDraft = false, draft = null }) => {
   const classes = useStyles();
   const chat = useSimChat();
   const [turns, setTurns] = useState([]);
@@ -179,7 +180,7 @@ const TestTab = ({ agentId, flowId, commercial, hasDraft = false }) => {
         const slots = (data.state && data.state.vars && data.state.vars.__commercial && data.state.vars.__commercial.state && data.state.vars.__commercial.state.slots) || {};
         setCollected(Object.fromEntries([["nome", slots.leadName], ["curso", slots.courseName], ["cidade", slots.city], ["ingresso", slots.entryType && slots.entryType !== "unknown" ? slots.entryType : ""], ["curso pedido que não oferecemos", slots.unofferedCourse]].filter(([, v]) => v)));
       } else {
-        const { data } = await api.post(`/ai-agents/${agentId}/test`, { messages: next.map(({ role, content: c }) => ({ role, content: c })), collected, useDraft: hasDraft && useDraft });
+        const { data } = await api.post(`/ai-agents/${agentId}/test`, { messages: next.map(({ role, content: c }) => ({ role, content: c })), collected, ...(draft ? { draft } : { useDraft: hasDraft && useDraft }) });
         setCollected(data.collected || {});
         setTurns([...next, { role: "assistant", content: data.text || "(sem resposta)", question: content, sources: data.sources || [], meta: `${(data.tools || []).map((t) => TOOL[t] || t).join(", ")}${data.tools?.length ? " · " : ""}${data.tokens.input + data.tokens.output} tokens` }]);
       }
@@ -197,7 +198,7 @@ const TestTab = ({ agentId, flowId, commercial, hasDraft = false }) => {
       <Typography variant="caption" color="textSecondary" display="block" style={{ marginBottom: 8 }}>
         O uso entra no consumo, mas não conta no limite diário.
       </Typography>
-      {hasDraft && (
+      {hasDraft && !draft && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, marginBottom: 8, cursor: "pointer" }}>
           <input type="checkbox" checked={useDraft} onChange={(e) => { setUseDraft(e.target.checked); setTurns([]); setCollected({}); setSim(null); setSteps([]); }} />
           Usar o rascunho (as mudanças ainda não publicadas)

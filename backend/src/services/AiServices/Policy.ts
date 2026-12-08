@@ -23,7 +23,7 @@ export const followUpOf = (persona: any = {}) => {
     message: steps[0].message,
     steps,
     // after the last retake without an answer: "nada" (the conversation waits) or "equipe" (a person takes it)
-    afterLast: f.afterLast === "equipe" ? "equipe" : "nada"
+    afterLast: f.afterLast === "equipe" || f.afterLast === "encerrar" ? f.afterLast : "nada"
   };
 };
 

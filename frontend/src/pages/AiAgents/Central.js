@@ -136,7 +136,7 @@ const Central = () => {
   const waiting = d.questions.filter((q) => q.status !== "para_revisar").slice(0, 4);
 
   const settings = [
-    { key: "jeito", icon: MessageSquare, name: "Editar o agente", text: "Configurações, comportamentos e retomadas, modelo, ferramentas e instruções.", run: () => edit("agente") },
+    { key: "jeito", icon: MessageSquare, name: "Editar o agente", text: "Configurações e modelo, comportamentos e retomadas, ferramentas internas, interações e instruções.", run: () => edit("agente") },
     { key: "descobrir", icon: ListChecks, name: "O que descobrir do cliente", text: "Os dados que o agente pergunta para qualificar quem chega.", run: () => edit("descobrir") },
     { key: "acoes", icon: Workflow, name: "Ações automáticas", text: "Fluxos que o agente pode iniciar sozinho durante a conversa.", run: () => edit("ferramentas") },
     ...(d.flow ? [{ key: "roteiro", icon: Workflow, name: "Roteiro da conversa", text: `O desenho em blocos (${d.flow.status === "published" ? `publicado, versão ${d.flow.version}` : "em edição"}).`, run: () => history.push(`/ai-agents/blocos/${d.flow.id}`) }] : []),
@@ -147,7 +147,7 @@ const Central = () => {
       { key: "mec", icon: Scale, name: "Regras do MEC", text: "Como cada curso é oferecido, pela Portaria 378/2025, com ajuste por área ou curso.", run: () => setDialog({ name: "mec" }) },
     ] : []),
     { key: "historico", icon: History, name: "Histórico de alterações", text: "O que mudou no agente, quem mudou e quando. Dá para voltar a uma versão anterior.", run: () => setDialog({ name: "history" }) },
-    { key: "chave", icon: Key, name: "Chave de IA", text: "A chave usada pelo agente para responder (Claude ou GPT).", run: () => setDialog({ name: "chave" }) },
+    { key: "chave", icon: Key, name: "Chave de IA", text: "A chave usada pelo agente para responder (Claude, GPT ou Gemini).", run: () => setDialog({ name: "chave" }) },
   ];
 
   const tabLabels = { roteiro: "1. Roteiro", cursos: "2. Cursos e regras", testar: "3. Testar e ensinar", mais: "Mais" };

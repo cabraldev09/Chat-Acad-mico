@@ -204,6 +204,8 @@ r.delete("/api-tokens/:id", isAuth, isSystemAdmin, ApiToken.remove);
 // AI agents
 r.get("/ai-agents", isAuth, isManager, Ai.index);
 r.get("/ai-agents/providers", isAuth, isManager, Ai.providers);
+// Interações: the working hours the agent offers when it books a call or a visit
+r.get("/ai-agents/booking-hours", isAuth, isManager, Ai.bookingHours);
 r.post("/ai-agents", isAuth, isManager, Ai.store);
 r.put("/ai-agents/:id", isAuth, isManager, Ai.update);
 r.delete("/ai-agents/:id", isAuth, isManager, Ai.remove);
