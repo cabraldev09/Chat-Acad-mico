@@ -109,7 +109,7 @@ Completa: mensalidade, implantação, usuário extra e os limites (atrás da cha
 (`ResellerPlans`), com o registro de quem mudou o quê (`ResellerPlanLogs`). Enquanto nada é salvo valem os números da tabela do site (e o
 `PLAN_LIMITS`). "Sob medida" só na Gestão Completa. A taxa do sistema **não** entra aqui: fica no contrato.
 `GET /public/planos` (sem login, só leitura, cache de 1 minuto) devolve nome, preços e limites, para o site; só responde onde há dono da
-revenda configurado. **Os ambientes dos clientes têm banco próprio:** os limites salvos ainda não chegam a eles sozinhos (entra no B3).
+revenda configurado. **Os ambientes dos clientes têm banco próprio:** os limites salvos chegam a eles pelo botão "Aplicar aos clientes deste plano" (um pedido por cliente: `PLAN_LIMITS` no `.env` dele e um reinício rápido, um por vez). Para mudar o plano de um cliente: Revenda › o cliente › Ações › "Trocar o plano" (`deploy/tenants/trocar-plano.sh`).
 
 ## Padrão das áreas pelo plano da instalação (`INSTALL_PLAN`)
 

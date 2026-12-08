@@ -32,6 +32,7 @@ ao criar o `config.env`. Para desligar o cron depois, apague `/etc/cron.d/chat-a
 | `deploy/tenants/backup-cliente.sh <cliente>\|--todos [--so-banco] [--testar]` | banco e arquivos do cliente em `/opt/backups/clientes/<cliente>`, sempre criptografados com a **senha própria do cliente** (`<cliente>/backup.env`, ESP-019 C3); com `BACKUP_RCLONE_REMOTE`, também em `clientes/<cliente>/backups` fora do servidor; `--testar` restaura num banco descartável |
 | `deploy/tenants/atualizar-clientes.sh` | põe os clientes na imagem da operação, um por vez; um que falha volta ao que rodava e **para a rodada** (os seguintes continuam como estavam) |
 | `echo "$URL" \| deploy/tenants/mover-para-supabase.sh <cliente> [--testar]` | muda o banco do cliente para um banco só dele fora do servidor (veja abaixo); a conexão vem pela entrada padrão |
+| `echo '{"users":8}' \| deploy/tenants/trocar-plano.sh <cliente> <plano>` | outro plano (`PLANO`/`INSTALL_PLAN` e `PLAN_LIMITS` do `.env`, limites conferidos item por item) e reinício só desse cliente; se não subir, volta. É o que o botão "Trocar o plano" e "Aplicar aos clientes deste plano" do painel pedem |
 | `deploy/tenants/capacidade.sh [--json]` | memória e CPU de cada contêiner; alerta acima de 80% da memória do servidor (`HEALTHCHECK_URL_CAPACITY`) |
 | `deploy/tenants/processar-pedidos.sh` | executa os pedidos dos botões do painel (cron, a cada minuto) |
 
