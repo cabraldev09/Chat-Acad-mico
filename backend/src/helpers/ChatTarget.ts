@@ -8,7 +8,6 @@ import User from "../models/User";
 import Whatsapp from "../models/Whatsapp";
 import ActivateForSending from "../services/TicketServices/ActivateForSending";
 import CreateTicketService from "../services/TicketServices/CreateTicketService";
-import GetDefaultWhatsApp from "./GetDefaultWhatsApp";
 
 // "Send this to a contact": the person picked a contact (or a conversation) and the answer is the conversation to write in. Shared by
 // every screen that sends something ready-made (grades, the commercial proposal).
@@ -29,7 +28,7 @@ const connectionView = (w: Whatsapp) => ({ id: w.id, name: w.name, channel: w.ch
 
 // the connections a person may start a conversation from: the institution's and their own (never a colleague's personal number)
 const sendableConnections = async (me: number): Promise<Whatsapp[]> => {
-  const rows = await Whatsapp.findAll({ attributes: ["id", "name", "channel", "status", "ownerId"], order: [["name", "ASC"]] });
+  const rows = await Whatsapp.findAll({ attributes: ["id", "name", "channel", "status", "ownerId", "isDefault"], order: [["name", "ASC"]] });
   return rows.filter(w => !w.ownerId || w.ownerId === me);
 };
 
@@ -63,32 +62,48 @@ const groupTicket = async (contact: Contact, wanted: number | null, me: number):
   return ticket.id;
 };
 
-// the channels a connection can reach this person by: a WhatsApp number by a QR Code or the official API, the others by their own channel
+// the channels a connection can reach this person by: a WhatsApp number by a QR Code or the official API, the others by their own channel;
+// a group only by a QR Code number (the official API does not write to groups)
 const reaches = (contact: Contact, w: Whatsapp): boolean => {
   const c = contact.channel || "whatsapp";
   const ch = w.channel || "whatsapp";
+  if (contact.isGroup) return ch === "whatsapp";
   return c === "whatsapp" ? ch === "whatsapp" || ch === "whatsapp_cloud" : ch === c;
 };
 
-// with no connection chosen: the person's default (their own number, or the one marked as default). When none is marked, the send does
-// not stop at "no default WhatsApp": it goes by the number this person already talked to, else by my own number, else by the only
-// connected one; with more than one, the screen asks which.
-const defaultTarget = async (contact: Contact, me: number): Promise<Whatsapp> => {
-  try {
-    return await GetDefaultWhatsApp(me);
-  } catch (err) {
-    if ((err as AppError)?.message !== "ERR_NO_DEF_WAPP_FOUND") throw err;
-  }
-  const usable = (await sendableConnections(me)).filter(w => w.status === "CONNECTED" && reaches(contact, w));
-  if (!usable.length) throw new AppError("Nenhuma conexão de WhatsApp está conectada para enviar a esta pessoa. Confira a página de Conexões.", 400);
+// The connection to write to a person in when nobody chose one. It never depends on a connection marked as default (a missing or
+// disconnected default used to stop every send with "no default WhatsApp"): it picks among the connections that are CONNECTED, can reach
+// this person and that I may use, in this order: the number the person already talked to; my own number; the one marked as default; the
+// only one. With more than one left, `ask` makes the screen ask which (the grade, the proposal); without it (opening a conversation by
+// hand) the official number is taken, else the first by name.
+export const pickConnection = async (contact: Contact, me: number, ask = true): Promise<Whatsapp> => {
+  const reachable = (await sendableConnections(me)).filter(w => reaches(contact, w));
+  const connected = reachable.filter(w => w.status === "CONNECTED");
+  // opening a conversation by hand (to read it, or to write when the number comes back) does not need the number online right now
+  const usable = connected.length || ask ? connected : reachable;
+  if (!usable.length) throw new AppError("Nenhuma conexão de WhatsApp está conectada para falar com esta pessoa. Confira a página de Conexões.", 400);
   const last = await Ticket.findOne({
-    where: { contactId: contact.id, isGroup: false, whatsappId: { [Op.in]: usable.map(w => w.id) } } as any,
+    where: { contactId: contact.id, whatsappId: { [Op.in]: usable.map(w => w.id) } } as any,
     order: [["updatedAt", "DESC"]],
     attributes: ["whatsappId"]
   });
-  const chosen = (last && usable.find(w => w.id === last.whatsappId)) || usable.find(w => w.ownerId === me) || (usable.length === 1 ? usable[0] : null);
+  const mine = await User.findByPk(me, { attributes: ["id", "whatsappId"] });
+  const chosen =
+    (last && usable.find(w => w.id === last.whatsappId)) ||
+    usable.find(w => w.id === (mine as any)?.whatsappId || w.ownerId === me) ||
+    usable.find(w => w.isDefault) ||
+    (usable.length === 1 ? usable[0] : null);
   if (chosen) return chosen;
+  if (!ask) return usable.find(w => w.channel === "whatsapp_cloud") || usable[0];
   throw new AppError(CHOOSE_CONNECTION, 409, { message: `Escolha por qual número enviar para ${contact.name}.`, connections: usable.map(connectionView) });
+};
+
+// a connection chosen on the screen (the number a contact card arrived in): it must exist; a colleague's own number only for the management
+export const usableConnection = async (whatsappId: number, me: number, manager: boolean): Promise<Whatsapp> => {
+  const w = await Whatsapp.findByPk(whatsappId);
+  if (!w) throw new AppError("ERR_NO_WAPP_FOUND", 404);
+  if (w.ownerId && w.ownerId !== me && !manager) throw new AppError("ERR_NO_PERMISSION", 403);
+  return w;
 };
 
 const personTicket = async (contact: Contact, wanted: number | null, me: number): Promise<number> => {
@@ -103,7 +118,7 @@ const personTicket = async (contact: Contact, wanted: number | null, me: number)
   const own = pool.find(t => t.userId === me) || pool.find(t => usable(t) && t.segment !== "onboarding");
   if (own) return own.id;
 
-  const target = wanted ? await Whatsapp.findByPk(wanted) : await defaultTarget(contact, me);
+  const target = wanted ? await Whatsapp.findByPk(wanted) : await pickConnection(contact, me);
   if (!target) throw new AppError("Conexão não encontrada.", 404);
   const busy = open.find(t => t.whatsappId === target.id);
   if (busy) {
