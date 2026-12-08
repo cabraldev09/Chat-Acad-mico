@@ -32,6 +32,9 @@ contactRoutes.put("/contacts/:contactId/no-reply", isAuth, canAccessContact, Con
 contactRoutes.put("/contacts/:contactId/staff", isAuth, canAccessContact, ContactController.setStaff);
 contactRoutes.put("/contacts/:contactId/relation", isAuth, canAccessContact, ContactController.setRelation);
 contactRoutes.put("/contacts/:contactId/community", isAuth, canAccessContact, ContactController.setCommunity);
+// spam: the management (in the contacts it sees) or the attendant of a conversation of the contact (ContactServices/BlockContact.assertMayBlock)
+contactRoutes.put("/contacts/:contactId/block", isAuth, canAccessContact, ContactController.block);
+contactRoutes.put("/contacts/:contactId/unblock", isAuth, canAccessContact, ContactController.unblock);
 
 contactRoutes.delete("/contacts/:contactId", isAuth, isSystemAdmin, canAccessContact, ContactController.remove);
 // LGPD (art. 18): export and erase everything about a person, at their request; the administrator only
