@@ -6178,17 +6178,25 @@ const postMeta = (id, payload, secret, badSig) => {
       assert((await http.get("/prospeccao", auth())).status === 404, "the area exists outside Ingressa Vendas");
       assert((await http.post("/prospeccao/preparar", {}, auth())).status === 404, "the preparation runs outside Ingressa Vendas");
       assert((await http.get("/company/public")).data.prospeccao === false, "the menu flag is on");
-      // the funnel filter of a campaign list: only the leads of that funnel
+      // the funnel filter of a campaign list: only the leads of that funnel (a new funnel comes with its starter columns)
       const fp = (await http.post("/crm/pipelines", { name: "Funil Lista E2E" }, auth())).data.id;
-      const col = (await http.post("/lead-stages", { name: "Novo da lista", type: "open", pipelineId: fp }, auth())).data;
-      const a = await mkLead("Lead Lista Funil", "5511933358101");
-      assert((await http.put(`/leads/${a.id}/stage`, { stageId: col.id }, auth())).status === 200, "move to the funnel refused");
-      const count = async body => (await http.post("/contact-lists/from-leads", { ...body, dryRun: true }, auth())).data.count;
-      assert(await count({ pipelineId: fp }) === 1, "the funnel filter did not keep only its leads");
-      assert(await count({}) > 1, "without the filter the other leads are gone");
-      await http.delete(`/leads/${a.id}`, auth());
-      sql(`UPDATE Leads SET stageId=NULL WHERE stageId=${col.id}`);
-      await http.delete(`/crm/pipelines/${fp}`, auth());
+      assert(fp, "funnel not created");
+      let a = null;
+      try {
+        const col = (await http.get("/lead-stages", { params: { pipelineId: fp }, ...auth() })).data.filter(c => c.type === "open").sort((x, y) => x.position - y.position)[0];
+        a = await mkLead("Lead Lista Funil", "5511933358101");
+        const moved = await http.put(`/leads/${a.id}/stage`, { stageId: col.id }, auth());
+        assert(moved.status === 200, `move to the funnel refused: ${moved.status} ${JSON.stringify(moved.data).slice(0, 160)}`);
+        const count = async body => (await http.post("/contact-lists/from-leads", { ...body, dryRun: true }, auth())).data.count;
+        assert(await count({ pipelineId: fp }) === 1, "the funnel filter did not keep only its leads");
+        assert(await count({}) > 1, "without the filter the other leads are gone");
+      } finally {
+        // clean up even when it fails: the columns of this funnel would change the order of the columns the other tests read
+        if (a) await http.delete(`/leads/${a.id}`, auth());
+        sql(`UPDATE Leads SET stageId=NULL WHERE stageId IN (SELECT id FROM LeadStages WHERE pipelineId=${fp})`);
+        await http.delete(`/crm/pipelines/${fp}`, auth());
+      }
+      assert(sql(`SELECT COUNT(*) FROM LeadStages WHERE pipelineId=${fp}`) === "0", "the funnel of the test was not removed");
     });
     await test("G-08: the error log of the screens, the copilot's process and the academic rules are the administration's; the coordination still reads the process and the rules", async () => {
       const tok = (await http.post("/auth/login", { email: "coord-gatilho-a@x.com", password: "senha123" })).data.token;
