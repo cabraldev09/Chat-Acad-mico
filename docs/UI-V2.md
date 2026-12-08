@@ -16,7 +16,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2` | liga todas as telas novas de uma vez | 1 |
 | `ui_v2_menu` | menu lateral agrupado e busca de tela | 2 |
 | `ui_v2_boasvindas` | boas-vindas (primeiros passos) | T07 |
-| `ui_v2_config` | moldura das Configurações | T06b |
+| `ui_v2_config` | Configurações: página inicial e moldura nova. **Ligada por padrão** desde a T06: sem linha gravada vale ligada; só `"false"` desliga | T06b, T06 |
 | `ui_v2_boletos` | tela de Boletos limpa | T17 |
 | `ui_v2_caixa` | caixa de atendimento em 3 colunas | 4 |
 | `ui_v2_conexoes` | conexões: catálogo de canais, formulário curto, QR na mesma janela | T02 |
@@ -26,7 +26,7 @@ menu, o atendimento (caixa), o painel, as conexões, as automações e as config
 | `ui_v2_revenda` | área própria do dono da revenda | T16 |
 
 **Como funciona.** Cada chave é uma configuração da empresa com o valor `"true"` ou `"false"`. Sem linha gravada, está **desligada**,
-menos `ui_v2_automacoes` e `ui_v2_agentes`, que ficam **ligadas** sem linha e só desligam com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
+menos `ui_v2_automacoes`, `ui_v2_agentes` e `ui_v2_config`, que ficam **ligadas** sem linha e só desligam com `"false"` (`UI_FLAGS_ON_BY_DEFAULT` em `helpers/UiFlags.ts`
 e `ON_BY_DEFAULT` em `useUiV2.js`).
 - **Quem altera:** só o administrador do sistema (`PUT /settings/:chave`, tela de Configurações). Coordenação e consultor recebem 403; sem login, 401. Qualquer valor que não seja exatamente `"true"` ou `"false"` dá 400 (`ERR_INVALID_SETTING`) e não grava.
 - **Quem lê:** todo mundo, sem login, em `GET /company/public`, que devolve só `uiV2: { all, menu, boasvindas, caixa, conexoes, automacoes, config, boletos, dashboard, agentes, revenda }` em booleanos (nenhum outro dado de configuração).
@@ -117,8 +117,19 @@ Roteiro: `Shared/analise/especificacoes/telas/T06b-configuracoes-layout.md`. Mud
 - À direita, a página com título e descrição; as listas que já eram páginas próprias (Usuários, Polos, Filas, Etiquetas, listas do CRM, API e webhooks) mantêm o próprio título e os próprios botões.
 - **Meu perfil:** nome, e-mail, perfil de acesso, a janela de sempre para editar nome, telefone e senha, e o tema.
 - **Revenda:** "Clientes da revenda" sai da lista e vira o atalho **Revenda**, só para o dono da revenda (o endereço continua o mesmo; a área própria é a T16).
-- Celular: a lista é a primeira tela; a página abre inteira com Voltar.
+- Celular: a página inicial (T06) é a primeira tela; a página abre inteira com Voltar.
 - Ainda não: `/configuracoes` continua só da gestão (os demais perfis seguem editando o perfil pelo menu da conta) e não há foto de perfil.
+
+## Configurações: página inicial e kit comum (T06, chave `ui_v2_config`, ligada por padrão)
+- **Página inicial** (`/configuracoes` sem `?secao=`, `pages/SettingsHub/Home.js`): busca (pelo nome, pela descrição e pelas palavras de cada grupo, sem acento), um cartão por seção com ícone, uma frase, como ela está agora e a lista dos grupos que a pessoa pode abrir, e o bloco **Pendências** (o que a Prontidão diz que falta, obrigatório primeiro, com o botão que leva ao lugar de corrigir). O estado de cada cartão reaproveita o que as telas já pedem: `GET /system/readiness`, as conexões (WhatsApp) e, só para o administrador, `GET /company/plan` (usuários do plano). Carregando, erro com "Tentar de novo" e busca sem resultado tratados.
+- **Quem vê:** os mesmos grupos de sempre (`groups.js`, `visibleGroups`). A coordenação nunca vê cartão, grupo ou botão de pendência que leve a uma página só do administrador.
+- **Moldura:** a lista à esquerda começa por **Visão geral** (volta à página inicial); seções que abrem e fecham, com o título em letras normais; a página aberta fica marcada na cor da empresa. No celular, a página inicial é a lista e cada grupo abre inteiro com **Voltar**.
+- **Arquivos:** `index.js` (estado e endereço), `groups.js` (grupos, seções, quem vê, busca e nomes antigos), `GroupPage.js` (o conteúdo de cada grupo), `sections.js` (as páginas pequenas), `Home.js` e `FrameV2.js`.
+- **Grupos de um assunto só:** "Modelos" virou **Envio fora das 24 horas** (`envio`) e **Modelos da Meta** (`modelos`); "Captação" virou **Formulário de captação** (`formularios`), **Páginas dos polos** (`paginas`), **Página de aproveitamento** (`aproveitamento`) e **Anúncios da Meta** (`anuncios`, estes dois só do administrador). Os endereços antigos continuam: `?secao=captacao` vai para `?secao=formularios`; `meta`, `custos` e `operacao` para `limites`; um grupo que não existe ou que o perfil não abre cai na página inicial.
+- **Cada seção** usa `PageHeader` e `SectionCard` (carregando, vazio e erro embutidos). Prontidão, Custos da Meta e Modelos da Meta ganharam carregando e erro; as tabelas de Retenção de dados, Custos da Meta, Revenda e Backup do catálogo viram cartões no celular (`pk-stack`, o mesmo que `ResponsiveTable` faz para as tabelas do Material UI).
+- **Kit comum** (`frontend/src/components/ui`): `PageHeader` (título, uma linha, ações), `SectionCard` (cartão com borda fina e os três estados), `StatTile` (número grande em algarismos tabulares, variação contra o período anterior com tom de boa ou má notícia, linha opcional dos últimos dias), `SubNav` (abas de uma tela; no celular rola só a própria barra) e `FilterBar` (período e, com mais de um polo, o polo). `StatTile` e `FilterBar` são importados do próprio arquivo, para o gráfico não pesar no menu. `useChartTheme` (`components/charts`) lê as cores dos tokens.
+- **Cores:** as paletas dos gráficos (`COLORS`, `ACCENT`, `SHARE_PALETTE`, `BRAND`, `KPI_COLOR`) agora são tokens de `styles/ui.css` (`--brand`, `--brand-soft`, `--share-1` a `--share-7`, `--viz-*`, `--chart-cursor`), com valores próprios no tema escuro; o destaque vem da cor da empresa (`--company-brand`).
+- Testes: `frontend/src/__tests__/settings-home.test.js`, `ui-kit.test.js`, `settings-v2.test.js`, `settings-submenu.test.js` (moldura de sempre, com a chave desligada) e `tables-mobile.test.js`.
 
 ## Boletos limpos (T17, chave `ui_v2_boletos`, PRs 1 a 4)
 Roteiro: `Shared/analise/especificacoes/telas/T17-boletos-clean.md`. Só tela; o servidor continua decidindo o que cada pessoa vê.

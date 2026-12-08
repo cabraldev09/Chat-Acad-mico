@@ -13,7 +13,7 @@ export const validUiFlagValue = (value: unknown): boolean => value === "true" ||
 export interface UiFlags { all: boolean; menu: boolean; boasvindas: boolean; caixa: boolean; conexoes: boolean; automacoes: boolean; config: boolean; boletos: boolean; dashboard: boolean; agentes: boolean; revenda: boolean }
 
 // as chaves que já viraram o padrão: ligadas sem linha na tabela; só o valor "false" desliga (a volta atrás)
-export const UI_FLAGS_ON_BY_DEFAULT = ["ui_v2_automacoes", "ui_v2_agentes"];
+export const UI_FLAGS_ON_BY_DEFAULT = ["ui_v2_automacoes", "ui_v2_agentes", "ui_v2_config"];
 
 // sem linha na tabela (ou com um valor estranho) a chave está DESLIGADA, menos as de UI_FLAGS_ON_BY_DEFAULT (ligadas)
 export const uiFlagsFrom = (rows: Array<{ key: string; value: string | null }>): UiFlags => {

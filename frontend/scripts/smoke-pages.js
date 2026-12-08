@@ -88,7 +88,9 @@ const ROUTES = [
   "/configuracoes", "/comece-aqui", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos", "/instagram/comentarios",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
+// /configuracoes itself (the start page of the settings, T06) is in the list of routes above; "captacao" stays as the old name (it moves
+// to "formularios"), the groups split from it and from "modelos" (T06) are swept by their own names
+const SETTINGS_GROUPS = ["prontidao", "plano", "empresa", "rotina", "revenda", "telas", "envio", "formularios", "paginas", "aproveitamento", "anuncios", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
 const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)

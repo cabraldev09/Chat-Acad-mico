@@ -26,6 +26,8 @@ import { ConfigPanel } from "../pages/CommercialCenter";
 import CourseMaterials from "../pages/CourseMaterials";
 import DataRetention from "../pages/SettingsHub/DataRetention";
 import MetaCosts from "../pages/SettingsHub/MetaCosts";
+import Reseller from "../pages/SettingsHub/Reseller";
+import { Summary as CatalogSummary } from "../pages/SettingsHub/CatalogBackup";
 import SiteStats from "../pages/Statistics/SiteStats";
 import TutorPanel from "../pages/Tutoria/TutorPanel";
 
@@ -132,6 +134,18 @@ describe("tabelas no celular: cada linha vira um cartão", () => {
       "/data-retention": { conversationDays: 0, audioDays: 0, suggested: { conversationDays: 730, audioDays: 180 }, limits: { min: 30, max: 3650 }, runs: [{ id: 1, startedAt: "2027-03-10T12:00:00Z", finishedAt: "2027-03-10T12:01:00Z", mode: "simulation", audioFiles: 1, conversations: 2, conversationMessages: 3, filesDeleted: 0, error: null }] },
     });
     expectStacked(await tableNear("Simulação"));
+  });
+
+  it("Revenda: um cartão por cliente, cada número com o nome da coluna", async () => {
+    mount(<Reseller />, {
+      "/revenda/clientes": { ativo: true, pedidos: [], clientes: [{ cliente: "cliente-exemplo", dominio: "cliente-exemplo.exemplo.test", plano: "Polo", estado: "ativo", saude: "ok", metricas: { polos: 2, usuarios: 5, conexoes: 2, conexoesLigadas: 1, mensagensNoMes: 120, iaTokensNoMes: 3000, versao: "1.0" } }] },
+    });
+    expectStacked(await tableNear("cliente-exemplo"));
+  });
+
+  it("Cópia do catálogo: o resumo da importação vira cartões no celular", () => {
+    render(<CatalogSummary data={{ dryRun: true, tables: { Courses: { created: 3, skipped: 1, errors: [] } }, files: { copied: 0, skipped: 0 } }} />);
+    expectStacked(screen.getByText("Já existem").closest("table"));
   });
 
   it("Custos da Meta: tarifas e gasto por categoria e por número", async () => {

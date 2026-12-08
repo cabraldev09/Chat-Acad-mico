@@ -27,7 +27,7 @@ const useStyles = makeStyles((theme) => ({
   head: { display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", minWidth: 0 },
   name: { fontWeight: 700, fontSize: 15, overflowWrap: "anywhere" },
   tag: { fontSize: 11.5, fontWeight: 700, borderRadius: 999, padding: "2px 8px" },
-  on: { background: "rgba(22,163,74,.12)", color: "#16a34a" },
+  on: { background: "color-mix(in srgb, var(--c-won) var(--tint), transparent)", color: "var(--ink-won)" },
   off: { background: theme.palette.action.hover, color: theme.palette.text.secondary },
   url: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minWidth: 0 },
   mono: { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12.5, background: theme.palette.action.hover, borderRadius: 8, padding: "6px 10px", wordBreak: "break-all", flex: "1 1 220px", minWidth: 0 },
@@ -484,8 +484,8 @@ const PoloPages = () => {
 
   const title = "Páginas dos polos";
   const sub = "A página de captura (/p/...) e a página de links para a bio (/l/...) de cada polo. Quem se cadastra vira lead do polo, com a origem Página de captura e o UTM do link.";
-  if (failed && !data) return <SetCard title={title} sub={sub}><ErrorState compact title="Não foi possível carregar as páginas." onRetry={load} /></SetCard>;
-  if (!data) return <SetCard title={title} sub={sub}><BrandLoader size={28} /></SetCard>;
+  if (failed && !data) return <SetCard title={title} sub={sub} error="Não foi possível carregar as páginas." onRetry={load} />;
+  if (!data) return <SetCard title={title} sub={sub} loading />;
   const origin = window.location.origin;
   return (
     <SetCard title={title} sub={sub} right={<Button variant="contained" color="primary" size="small" disabled={!data.polos.length} onClick={() => setEditing({})}>Nova página</Button>}>
@@ -513,7 +513,7 @@ const PoloPages = () => {
             <Button size="small" variant="outlined" onClick={() => setLinksOf(p)}>Links</Button>
             <Button size="small" variant="outlined" onClick={() => setSentOf(p)}>Cadastros</Button>
             <Button size="small" onClick={() => toggle(p, "captureEnabled", !p.captureEnabled)}>{p.captureEnabled ? "Tirar captura do ar" : "Pôr captura no ar"}</Button>
-            <Button size="small" onClick={() => remove(p)} style={{ color: "#dc2626" }}>Apagar</Button>
+            <Button size="small" onClick={() => remove(p)} style={{ color: "var(--ink-lost)" }}>Apagar</Button>
           </div>
         </div>
       ))}
