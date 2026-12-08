@@ -49,13 +49,16 @@ function harness(provider = 'openai', model = 'test-model') {
   const slots = () => [{ key: 'nome', label: 'Nome', required: true }, { key: 'curso', label: 'Curso', required: true }];
   const missing = (_a, c) => slots().filter(s => !c?.[s.key]);
   const tools = {
-    slotsOf: slots, missingSlots: missing,
+    slotsOf: slots, missingSlots: missing, bookingHoursLine: async () => 'Horário de atendimento: segunda a sexta, 08:00 às 18:00.',
     toolDefs: () => [{ name: 'salvar_lead', description: 'Salvar', input_schema: { type: 'object', properties: {} } }],
     runTool: async (_name, input, ctx) => { state.toolRuns++; Object.assign(ctx.collected, input); Object.assign(ticket.aiSlots, input); if (state.flow) ctx.flowStarted = true; return { completo: !missing(agent, ctx.collected).length }; }
   };
   const service = isolated('services/AiServices/RunAiAgent.js', {
     axios: { post: async (url, body, config) => { calls.push({ url, body, config }); const next = state.responses.shift(); if (next instanceof Error) throw next; if (!next) throw new Error('Unexpected API call'); return { data: next }; } },
-    '../../models/AiAgent': { findAll: async () => [agent] },
+    '../../models/AiAgent': { findAll: async () => [agent], findByPk: async id => (state.agents || []).find(a => a.id === Number(id)) || (Number(id) === agent.id ? agent : null) },
+    '../../helpers/SecretSettings': { getSecretSetting: async () => '' },
+    '../CampaignServices/ReplyAgent': { replyCampaignOf: async () => state.campaign || null, campaignBrief: c => `Esta conversa começou com a resposta da pessoa a uma campanha.\nObjetivo da campanha: ${c.objective}\n${c.aiInstructions}` },
+    '../FlowServices/AgentInstitution': { sameAgentInstitution: () => true },
     '../../models/ChatFlow': { findAll: async () => state.flows || [] },
     '../../models/Message': { findOne: async () => state.latest, findAll: async () => [...state.history].reverse() },
     '../../models/Ticket': { findByPk: async () => ticket },
@@ -95,6 +98,54 @@ function harness(provider = 'openai', model = 'test-model') {
   return { agent, ticket, inbound, state, calls, sent, handoffs, usages, ends, service, response, toolCall, say: async (_ticket, body) => { sent.push(body); } };
 }
 
+// A campaign that chose an AI agent: that agent answers the conversations that answered the campaign (in its window), with its own tools,
+// limits and options and the instructions of the campaign, even when it is not turned on for that number (CampaignServices/ReplyAgent).
+const campaignHarness = () => {
+  const h = harness('anthropic');
+  const prospect = { ...h.agent, id: 2, name: 'Prospecção B2B', active: true, whatsappIds: [99], systemPrompt: 'Você prospecta mantenedores de polos.', persona: { tools: { agendar_horario: true, adicionar_nota: true } } };
+  h.state.agents = [prospect];
+  h.state.campaign = { id: 5, name: 'Mantenedores', aiAgentId: 2, objective: 'Marcar uma demonstração', aiInstructions: 'Confira se fala com quem decide.' };
+  return { ...h, prospect };
+};
+test('campaign: the agent chosen by the campaign answers the conversation of the campaign, even off its number', async () => {
+  const h = campaignHarness();
+  assert.equal((await h.service.findAgentForTicket(h.ticket)).id, 2);
+  h.state.responses.push(h.response('Você é a pessoa que decide sobre o sistema dos polos?'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 1, `no call to the model: sent ${JSON.stringify(h.sent)}, handoffs ${JSON.stringify(h.handoffs)}`);
+  const prompt = JSON.stringify(h.calls[0].body);
+  assert.match(prompt, /Você prospecta mantenedores de polos/);
+  assert.match(prompt, /Objetivo da campanha: Marcar uma demonstração/);
+  assert.match(prompt, /Confira se fala com quem decide/);
+  assert.deepEqual(h.sent, ['Você é a pessoa que decide sobre o sistema dos polos?']);
+  assert.deepEqual(h.handoffs, []);
+});
+test('campaign: without a campaign in its window, or with the agent turned off, the agent of the number answers as before', async () => {
+  const h = campaignHarness();
+  h.state.campaign = null;
+  assert.equal((await h.service.findAgentForTicket(h.ticket)).id, 1);
+  h.state.responses.push(h.response('Posso ajudar com os cursos.'));
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.doesNotMatch(JSON.stringify(h.calls[0].body), /Objetivo da campanha|prospecta mantenedores/);
+  const off = campaignHarness(); off.prospect.active = false;
+  assert.equal((await off.service.findAgentForTicket(off.ticket)).id, 1);
+});
+test('campaign: the brief goes only to the agent of the campaign, never to another agent of the same conversation', async () => {
+  const h = campaignHarness();
+  h.state.responses.push(h.response('Olá.'));
+  await h.service.respond(h.agent, { ticket: h.ticket, history: [{ role: 'user', content: 'oi' }] });
+  assert.doesNotMatch(JSON.stringify(h.calls[0].body), /Objetivo da campanha/);
+});
+test('campaign: no API key for the agent of the campaign: the person is told and the team takes the conversation', async () => {
+  const h = campaignHarness(); h.prospect.apiKey = '';
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 1); assert.deepEqual(h.handoffs, ['ia_indisponivel']);
+});
+test('campaign: "não tenho interesse" to the agent of the campaign stops the automation without the model', async () => {
+  const h = campaignHarness(); h.inbound.body = 'Não tenho interesse.';
+  await h.service.runAiForTicket(h.ticket.id, h.say);
+  assert.equal(h.calls.length, 0); assert.equal(h.sent.length, 0); assert.equal(h.ticket.contact.optOut, true); assert.equal(h.ticket.aiActive, false);
+});
 test('economical defaults require explicit admin activation of follow-up, FAQ and scholarships', () => {
   const p = policy.policyOf(null);
   assert.equal(p.followUp.enabled, false);

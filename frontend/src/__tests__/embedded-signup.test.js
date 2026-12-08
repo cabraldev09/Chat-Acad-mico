@@ -81,6 +81,31 @@ describe("Conectar canal: WhatsApp oficial", () => {
     expect(screen.queryByText("URL de callback")).toBeNull();
   });
 
+  it("FINISH só com a conta (sem o número): manda assim mesmo, e o servidor descobre o número", async () => {
+    mount(READY);
+    fireEvent.click(await screen.findByRole("button", { name: "Entrar com o Facebook" }));
+    api.post.mockResolvedValue({ data: { id: 32, name: "WhatsApp oficial", number: "+55 69 90000-0000", created: true, registered: false } });
+    act(() => { window.dispatchEvent(meta({ event: "FINISH_ONLY_WABA", data: { waba_id: "2220002220002" } })); });
+    await act(async () => { fbCallback({ authResponse: { code: "AQcodigoFICTICIO" } }); });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/channels/meta/embedded-signup", { code: "AQcodigoFICTICIO", phoneNumberId: "", wabaId: "2220002220002", name: "WhatsApp oficial" }));
+    expect(screen.queryByText(/não informou o número/)).toBeNull();
+  });
+
+  it("o código chegou e o aviso da janela não: depois de alguns segundos manda sem os ids", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mount(READY);
+      fireEvent.click(await screen.findByRole("button", { name: "Entrar com o Facebook" }));
+      api.post.mockResolvedValue({ data: { id: 33, name: "WhatsApp oficial", number: null, created: true, registered: false } });
+      await act(async () => { fbCallback({ authResponse: { code: "AQcodigoFICTICIO" } }); });
+      expect(api.post).not.toHaveBeenCalled();
+      await act(async () => { vi.advanceTimersByTime(4000); });
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith("/channels/meta/embedded-signup", { code: "AQcodigoFICTICIO", phoneNumberId: "", wabaId: "", name: "WhatsApp oficial" }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("CANCEL: mostra o aviso em português e nada vai ao servidor", async () => {
     mount(READY);
     fireEvent.click(await screen.findByRole("button", { name: "Entrar com o Facebook" }));

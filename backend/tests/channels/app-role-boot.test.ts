@@ -21,7 +21,9 @@ const TODAY = [
   // the chance of enrollment, once a day (onda 4)
   "startWinModel",
   // the agent asks once and ends the attendance of a person who went quiet (Configurações do agente)
-  "startAiIdleClose"
+  "startAiIdleClose",
+  // IA fora do ar: the check every 5 minutes while the AI is out of service
+  "startAiOutageCheck"
 ];
 
 const recorder = () => {

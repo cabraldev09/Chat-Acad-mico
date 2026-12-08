@@ -162,6 +162,41 @@ describe("Cadastro Incorporado: conectar o número", () => {
     expect(conns).toHaveLength(0);
   });
 
+  it("a janela da Meta não informou o número (só a conta): o número único da conta é descoberto com o token e a conexão é criada", async () => {
+    graph = ok({ "GET 2220002220002/phone_numbers": { data: [{ id: "1110001110001", display_phone_number: "+55 69 90000-0000", verified_name: "Ingressa" }] } });
+    const out = await connectEmbeddedSignup(req(1), input({ phoneNumberId: "" }));
+    expect(out).toMatchObject({ created: true, number: "+55 11 90000-0000" });
+    expect(getConfig(conns[0]).phoneNumberId).toBe("1110001110001");
+    expect(getConfig(conns[0]).wabaId).toBe("2220002220002");
+  });
+
+  it("a janela não informou nem a conta: a conta vem das permissões do login (debug_token) e o número único dela é usado", async () => {
+    graph = ok({
+      "GET debug_token": (params: any) => {
+        expect(params.input_token).toBe(TOKEN);
+        expect(params.access_token).toBe("1234567890|segredo-do-app-fb");
+        return { data: { granular_scopes: [{ scope: "business_management", target_ids: ["999"] }, { scope: "whatsapp_business_management", target_ids: ["2220002220002"] }] } };
+      },
+      "GET 2220002220002/phone_numbers": { data: [{ id: "1110001110001" }] }
+    });
+    const out = await connectEmbeddedSignup(req(1), input({ phoneNumberId: "", wabaId: "" }));
+    expect(out.created).toBe(true);
+    expect(getConfig(conns[0]).phoneNumberId).toBe("1110001110001");
+    expect(getConfig(conns[0]).wabaId).toBe("2220002220002");
+    // o segredo do app não vai para o log
+    expect(logs.join(" ")).not.toContain("segredo-do-app-fb");
+  });
+
+  it("conta sem número ou com vários números: pede para escolher o número na janela, sem criar nada", async () => {
+    graph = ok({ "GET 2220002220002/phone_numbers": { data: [] } });
+    await expect(connectEmbeddedSignup(req(1), input({ phoneNumberId: "" }))).rejects.toMatchObject({ message: "ERR_EMBEDDED_SIGNUP_NO_NUMBER", statusCode: 400 });
+    graph = ok({ "GET 2220002220002/phone_numbers": { data: [{ id: "1110001110001" }, { id: "3330003330003" }] } });
+    await expect(connectEmbeddedSignup(req(1), input({ phoneNumberId: "" }))).rejects.toMatchObject({ message: "ERR_EMBEDDED_SIGNUP_MANY_NUMBERS", statusCode: 400 });
+    graph = ok({ "GET debug_token": { data: { granular_scopes: [] } } });
+    await expect(connectEmbeddedSignup(req(1), input({ phoneNumberId: "", wabaId: "" }))).rejects.toMatchObject({ message: "ERR_EMBEDDED_SIGNUP_NO_NUMBER", statusCode: 400 });
+    expect(conns).toHaveLength(0);
+  });
+
   it("erros do registro viram códigos próprios; número já registrado segue", async () => {
     const reg = (error: Record<string, any>) => ok({ "POST 1110001110001/register": fail(400, error) });
     graph = reg({ code: 133005, message: "Two step verification PIN Mismatch" });

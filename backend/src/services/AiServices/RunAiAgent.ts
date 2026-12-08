@@ -11,6 +11,7 @@ import Lead from "../../models/Lead";
 import LeadStage from "../../models/LeadStage";
 
 import AiAgent from "../../models/AiAgent";
+import Campaign from "../../models/Campaign";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import { getSetting } from "../../helpers/AppSettings";
@@ -52,6 +53,9 @@ import { sameAgentInstitution } from "../FlowServices/AgentInstitution";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
 import { faqReplyText, runFaqAction } from "./FaqAction";
 import { handleOffense } from "./Offense";
+import { noteAiFailure } from "./Outage";
+import { activeNoticesForTicket, noticesBlock } from "./AgentNotices";
+import { campaignBrief, replyCampaignOf } from "../CampaignServices/ReplyAgent";
 
 export const HANDOFF_MARKER = "[HANDOFF]";
 // the agent found nothing about a fact of the institution: the question is kept for the owner to teach
@@ -83,7 +87,18 @@ export const agentForTicketInstitution = async (ticket: Ticket, agentId: number)
   return sameAgentInstitution(agent.institutionId, ticketInstitutionId, legacyId) ? agent : null;
 };
 
+// the conversation answered a campaign that chose an AI agent, inside its time (CampaignServices/ReplyAgent): that agent answers it, even
+// when it is not turned on for this number. Off ("Desligado") or of another university, it does not.
+export const campaignAgentOf = async (ticket: Ticket): Promise<{ agent: AiAgent; campaign: Campaign } | null> => {
+  const campaign = await replyCampaignOf(ticket).catch(() => null);
+  if (!campaign) return null;
+  const agent = await agentForTicketInstitution(ticket, campaign.aiAgentId);
+  return agent && agent.active !== false ? { agent, campaign } : null;
+};
+
 export const findAgentForTicket = async (ticket: Ticket): Promise<AiAgent | null> => {
+  const fromCampaign = await campaignAgentOf(ticket);
+  if (fromCampaign) return fromCampaign.agent;
   const agents = await activeAgentsForTicket(ticket);
   // most specific match first: queue, then connection, then global
   const byQueue = agents.find(a => a.queueId && ticket.queueId && a.queueId === ticket.queueId);
@@ -513,8 +528,15 @@ const respondOnce = async (agent: AiAgent, opts: RespondOptions): Promise<AiResu
   const booking = !stage && toolEnabled(agent.persona, "agendar_horario") && !observesOnly(agent.persona)
     ? [todayLine(), await bookingHoursLine().catch(() => ""), "Para marcar uma ligação, visita ou demonstração: pergunte uma pergunta por vez (primeiro o dia, depois o horário) e só confirme depois que agendar_horario devolver agendado=true."].filter(Boolean).join("\n")
     : null;
+  // Agentes de IA > Avisos gerais: only the ones valid now for the polo of this conversation
+  const notices = opts.ticket ? noticesBlock(await activeNoticesForTicket(opts.ticket as any).catch(() => [] as string[])) : null;
+  // the conversation answers a campaign of this agent: the objective and what the campaign asked for (never in the tester or the copilot)
+  const fromCampaign = opts.ticket && !opts.sandbox && !opts.usageKind ? await campaignAgentOf(opts.ticket).catch(() => null) : null;
+  const campaignText = fromCampaign && fromCampaign.agent.id === agent.id ? campaignBrief(fromCampaign.campaign) : null;
   const dynamicText = [
+    campaignText,
     opts.resume || null,
+    notices,
     columnGuide,
     booking,
     commercial
@@ -827,7 +849,13 @@ const greetOnce = async (ticket: Ticket, agent: AiAgent, say: Say): Promise<stri
   return greeting.text;
 };
 
-const answerTicket = async (ticketId: number, rawSay: Say): Promise<void> => {
+// answerLast: the person's last message is answered even with automatic notices after it (the conversation of a campaign that moved to the
+// number of the replies: the notice of the move and the first message of the other number came after what the person wrote).
+// afterOutage: the AI came back after being out of service (Outage.ts) and answers the last message of the person, which was handed to the
+// team with the notice that a colleague would continue (that notice does not count as an answer)
+export interface AiRunOptions { answerLast?: boolean; afterOutage?: boolean }
+
+const answerTicket = async (ticketId: number, rawSay: Say, opts: AiRunOptions = {}): Promise<void> => {
   const ticket = await ShowTicketService(ticketId);
   if (!ticket.aiActive || ticket.userId || ticket.status === "closed" || !robotMayTalk(ticket)) return;
   const agent = await findAgentForTicket(ticket);
@@ -875,6 +903,8 @@ const answerTicket = async (ticketId: number, rawSay: Say): Promise<void> => {
     // "Apenas atendimento atual": only this attendance is read, and the memory of the ones before (summary, return) stays out
     const onlyNow = currentOnly(agent.persona);
     const history = await loadHistory(ticket, 30, onlyNow ? ticket.createdAt : null);
+    if (opts.afterOutage) while (history.length && history[history.length - 1].role !== "user") history.pop();
+    else if (opts.answerLast) while (history.length && history[history.length - 1].role === "assistant") history.pop();
     const last = history[history.length - 1];
     // nothing new from the person since the last answer
     if (!last || last.role !== "user") return;
@@ -916,7 +946,7 @@ const answerTicket = async (ticketId: number, rawSay: Say): Promise<void> => {
       history,
       summary: onlyNow ? null : ticket.aiSummary,
       collected: ticket.aiSlots,
-      resume: [resume, offense.rule, greeted ? `Você já cumprimentou a pessoa nesta conversa com a mensagem: "${greeted}". Não cumprimente nem se apresente de novo: responda direto ao que ela escreveu.` : null].filter(Boolean).join("\n\n") || null
+      resume: [resume, offense.rule, opts.afterOutage ? "A IA ficou fora do ar por um tempo e a pessoa foi avisada de que a equipe continuaria. Ninguém respondeu ainda: retome agora respondendo à última mensagem dela, sem cumprimentar de novo e sem falar da falha." : null, greeted ? `Você já cumprimentou a pessoa nesta conversa com a mensagem: "${greeted}". Não cumprimente nem se apresente de novo: responda direto ao que ela escreveu.` : null].filter(Boolean).join("\n\n") || null
     });
 
     const current = await ShowTicketService(ticket.id);
@@ -966,11 +996,14 @@ const answerTicket = async (ticketId: number, rawSay: Say): Promise<void> => {
     // never go silent: the person is told a colleague continues, a person takes over and the owner of the agent knows why
     const status = Number(err?.response?.status || 0);
     const why = /NO_API_KEY/.test(String(err?.message)) ? "a chave de API não está cadastrada" : status === 401 || status === 403 ? "o provedor recusou a chave de API" : status === 429 ? "o limite ou o saldo do provedor acabou" : status >= 500 ? "o provedor de IA está fora do ar" : "erro técnico";
+    // no key, a refused key, no credit or the provider down stop every conversation: the system keeps the state "IA indisponível" (banner of
+    // the management, check every 5 minutes) and these conversations go back to the AI when it answers again, if nobody took them (Outage.ts)
+    const outage = await noteAiFailure(agent, err).catch(() => null);
     await notifyOwner(agent, `⚠️ O agente *${agent.name}* não conseguiu responder uma conversa porque ${why}. A conversa foi para a equipe.`).catch(() => undefined);
-    await handoff(ticket, agent, "sem_resposta", say, false).catch(() => ticket.update({ aiActive: false }));
+    await handoff(ticket, agent, outage ? "ia_indisponivel" : "sem_resposta", say, false).catch(() => ticket.update({ aiActive: false }));
   } finally {
     await releaseAi(ticket.id);
   }
 };
 
-export const runAiForTicket = (ticketId: number, say: Say): Promise<void> => withReactiveReply(() => answerTicket(ticketId, say));
+export const runAiForTicket = (ticketId: number, say: Say, opts: AiRunOptions = {}): Promise<void> => withReactiveReply(() => answerTicket(ticketId, say, opts));
