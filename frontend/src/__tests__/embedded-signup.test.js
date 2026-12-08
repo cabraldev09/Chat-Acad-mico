@@ -99,6 +99,26 @@ describe("Conectar canal: WhatsApp oficial", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/PIN não confere/);
   });
 
+  it("configurado mas sem o ID da configuração: avisa em português e não abre a janela da Meta", async () => {
+    mount({ ...READY, configId: "" });
+    fireEvent.click(await screen.findByRole("button", { name: "Entrar com o Facebook" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Falta o ID da configuração/);
+    expect(window.FB.login).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("ID da configuração com letras: não abre a janela da Meta", async () => {
+    mount({ ...READY, configId: "abc" });
+    fireEvent.click(await screen.findByRole("button", { name: "Entrar com o Facebook" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/configuração/);
+    expect(window.FB.login).not.toHaveBeenCalled();
+  });
+
+  it("já configurado: quem administra ainda acha o botão para editar o app e o ID da configuração", async () => {
+    mount(READY);
+    expect(await screen.findByRole("button", { name: "Editar o app e o ID da configuração" })).toBeTruthy();
+  });
+
   it("sem configuração: sem botão, com o aviso do que falta, e o formulário de token na frente", async () => {
     mount(OFF);
     expect(await screen.findByTestId("cx-es-off")).toBeTruthy();
