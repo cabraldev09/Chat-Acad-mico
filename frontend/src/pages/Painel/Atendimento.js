@@ -49,6 +49,9 @@ const Atendimento = ({ data, state }) => {
       <Block id="heat" title={t("att.heat")} hint={t("att.heatHint")} state={blockState} empty={nothing}>
         <Heatmap grid={d.heat || []} />
       </Block>
+      <Block id="reply-heat" title={t("att.replyHeat")} hint={t("att.replyHeatHint")} state={blockState} empty={!loading && !state.error && !(d.replyHeat || []).some((row) => row.some((n) => n > 0))}>
+        <Heatmap grid={d.replyHeat || []} label="att.replyHeat" peakKey="att.replyHeatPeak" />
+      </Block>
 
       <Block id="reply-by-day" title={t("att.replyByDay")} hint={t("att.replyByDayHint")} state={blockState} empty={!loading && !state.error && !(d.replyByDay || []).some((r) => r.avgReplySeconds !== null)}>
         <DayBars rows={d.replyByDay || []} pick={(r) => minutesOf(r.avgReplySeconds)} format={minutesText} label={t("att.replyByDay")} />
