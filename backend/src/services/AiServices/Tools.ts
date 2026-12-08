@@ -140,7 +140,7 @@ const functionTools = (agent: AiAgent) =>
 
 // the internal tools that write in the CRM (Ferramentas internas): each one only when the administrator turned it on, and never for an agent
 // that only follows the conversations. The rules are checked again when the tool runs (CrmTools.ts).
-const WON_NAME = /matricul/i;
+const WON_NAME = /matr[ií]cul/i;
 const crmToolDefs = (agent: AiAgent): any[] => {
   const p = agent.persona;
   if (observesOnly(p)) return [];

@@ -138,7 +138,7 @@ const crud = makeCrud(AiAgent, {
       // the columns mover_etapa may use: open columns that exist, with their current name; never a won ("Matriculado") nor a lost one
       const stageIds = toolStagesOf(data.persona).map(t => t.id);
       const stages = stageIds.length ? await LeadStage.findAll({ where: { id: stageIds }, attributes: ["id", "name", "type"] }) : [];
-      data.persona.toolStages = stages.filter(st => st.type === "open" && !/matricul/i.test(String(st.name))).map(st => ({ id: st.id, name: String(st.name).trim().slice(0, 60) })).filter(st => st.name);
+      data.persona.toolStages = stages.filter(st => st.type === "open" && !/matr[ií]cul/i.test(String(st.name))).map(st => ({ id: st.id, name: String(st.name).trim().slice(0, 60) })).filter(st => st.name);
     }
     if (data.systemPrompt !== undefined && data.systemPrompt !== null && String(data.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
     if (data.slots !== undefined && data.slots !== null) {

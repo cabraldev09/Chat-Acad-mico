@@ -358,7 +358,8 @@ function crmHarness(state = {}) {
     2: { id: 2, name: 'Qualificado', type: 'open', position: 2, pipelineId: 1 },
     3: { id: 3, name: 'Proposta', type: 'open', position: 3, pipelineId: 1 },
     4: { id: 4, name: 'Matriculado', type: 'won', position: 9, pipelineId: 1 },
-    5: { id: 5, name: 'Pós: Novo', type: 'open', position: 1, pipelineId: 2 }
+    5: { id: 5, name: 'Pós: Novo', type: 'open', position: 1, pipelineId: 2 },
+    6: { id: 6, name: 'Matrícula em andamento', type: 'open', position: 4, pipelineId: 1 }
   };
   const lead = state.lead === undefined ? { id: 7, contactId: 20, ownerId: 5, stageId: 2, name: 'Ana', email: 'velho@x.com', city: 'Porto Velho', poloId: 3, poloSource: 'manual' } : state.lead;
   if (lead) lead.update = async patch => { Object.assign(lead, patch); log.updates.push(patch); };
@@ -470,10 +471,11 @@ test('atualizar_lead: overwrites only the fields the administrator chose', async
 });
 
 test('mover_etapa: only to a chosen column, only forward, never to the won column (checked on the server)', async () => {
-  const persona = { tools: { mover_etapa: true }, toolStages: [{ id: 1, name: 'Novo' }, { id: 3, name: 'Proposta' }, { id: 4, name: 'Matriculado' }, { id: 5, name: 'Pós: Novo' }] };
+  const persona = { tools: { mover_etapa: true }, toolStages: [{ id: 1, name: 'Novo' }, { id: 3, name: 'Proposta' }, { id: 4, name: 'Matriculado' }, { id: 5, name: 'Pós: Novo' }, { id: 6, name: 'Matrícula em andamento' }] };
   const ok = crmHarness();
   const def = ok.tools.toolDefs({ persona, slots: null, functions: [] }).find(t => t.name === 'mover_etapa');
   assert.ok(!def.input_schema.properties.etapa.enum.includes('Matriculado'));
+  assert.ok(!def.input_schema.properties.etapa.enum.includes('Matrícula em andamento'));
   assert.equal((await ok.tools.runTool('mover_etapa', { etapa: 'Proposta' }, ok.ctx(persona))).movido, true);
   assert.deepEqual(ok.log.stages, [{ leadId: 7, stageId: 3 }]);
   const back = crmHarness();
@@ -486,7 +488,9 @@ test('mover_etapa: only to a chosen column, only forward, never to the won colum
   assert.equal((await free.tools.runTool('mover_etapa', { etapa: 'Qualificado' }, free.ctx(persona))).movido, false);
   const student = crmHarness({ enrolled: true });
   assert.equal((await student.tools.runTool('mover_etapa', { etapa: 'Proposta' }, student.ctx(persona))).movido, false);
-  for (const h of [back, won, other, free, student]) assert.equal(h.log.stages.length, 0);
+  const accent = crmHarness();
+  assert.equal((await accent.tools.runTool('mover_etapa', { etapa: 'Matrícula em andamento' }, accent.ctx(persona))).movido, false);
+  for (const h of [back, won, other, free, student, accent]) assert.equal(h.log.stages.length, 0);
 });
 
 test('criar_tarefa, adicionar_nota and tirar_etiqueta write once, for the lead of the conversation', async () => {

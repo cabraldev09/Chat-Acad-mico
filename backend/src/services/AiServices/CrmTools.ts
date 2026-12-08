@@ -109,7 +109,7 @@ export const updateLeadTool = async (input: any, ctx: CrmCtx): Promise<any> => {
   return { atualizado: changed, ...(invalid.length ? { valor_invalido: invalid, aviso: "Peça o dado de novo, no formato certo." } : {}) };
 };
 
-const WON_NAME = /matricul/i;
+const WON_NAME = /matr[ií]cul/i;
 
 // mover_etapa: to a column of the list, of the same funnel, ahead of the current one; never the won column nor a lost one
 export const moveStageTool = async (input: any, ctx: CrmCtx): Promise<any> => {
