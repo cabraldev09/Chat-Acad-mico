@@ -4740,6 +4740,28 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(acts() === actsBefore && sql(`SELECT COALESCE(city,'') FROM Leads WHERE id=${theirs.id}`) === "", "a colleague's lead was written");
       const imported = (await http.post("/leads/import", { items: [{ name: "Curioso", phone: "5569977710003" }] }, me)).data;
       assert(imported.updated === 0 && imported.skipped === 1 && acts() === actsBefore, `the import touched a colleague's lead: ${JSON.stringify(imported)}`);
+      // a base of companies: only the management marks the legal basis that lets the campaign send (CrmServices/LeadImport)
+      assert((await http.post("/leads/import", { items: [{ name: "Empresa Sem Base", phone: "5569977710011" }], legalBasis: "legitimo_interesse" }, me)).status === 403, "a consultant marked the legal basis of an import");
+      assert(sql("SELECT COUNT(*) FROM Leads WHERE phone LIKE '%77710011'") === "0", "the refused import wrote a lead");
+      assert((await http.post("/leads/import", { items: [{ name: "X", phone: "5569977710012" }], legalBasis: "qualquer" }, auth())).status === 400, "an unknown legal basis was accepted");
+      const instField = (await http.post("/crm/lead-fields", { name: "Instituição B2B", code: "instituicao_b2b", type: "text" }, auth())).data;
+      const polosField = (await http.post("/crm/lead-fields", { name: "Polos B2B", code: "polos_b2b", type: "number" }, auth())).data;
+      sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, optOut, createdAt, updatedAt) VALUES ('Saiu B2B', '5569977710013', '', false, 'person', 'whatsapp', true, NOW(), NOW())`);
+      const b2b = await http.post("/leads/import", {
+        legalBasis: "legitimo_interesse",
+        items: [
+          { name: "Mantenedora Um", phone: "5569977710014", customFields: { instituicao_b2b: "Rede Um", polos_b2b: "4" } },
+          { name: "Saiu B2B", phone: "5569977710013", customFields: { instituicao_b2b: "Rede Dois" } },
+          { name: "Numero Ruim", phone: "5569977710015", customFields: { polos_b2b: "muitos" } }
+        ]
+      }, auth());
+      assert(b2b.status === 200 && b2b.data.created === 2 && b2b.data.skipped === 1 && b2b.data.consent.recorded === 1 && b2b.data.consent.optOut === 1, `B2B import: ${b2b.status} ${JSON.stringify(b2b.data)}`);
+      const fields = JSON.parse(sql(`SELECT customFields FROM Leads WHERE phone LIKE '%77710014'`) || "{}");
+      assert(fields.instituicao_b2b === "Rede Um" && fields.polos_b2b === 4, `custom fields of the import: ${JSON.stringify(fields)}`);
+      assert(sql(`SELECT consentSource FROM Contacts WHERE number LIKE '%77710014'`) === "import_interesse", "the legal basis was not written on the contact");
+      assert(sql(`SELECT optOut FROM Contacts WHERE number='5569977710013'`) === "1" && sql(`SELECT COALESCE(consentSource, '-') FROM Contacts WHERE number='5569977710013'`) === "-", "the import overwrote an opt-out");
+      await http.delete(`/crm/lead-fields/${instField.id}`, auth()).catch(() => undefined);
+      await http.delete(`/crm/lead-fields/${polosField.id}`, auth()).catch(() => undefined);
       assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${mine.id}`)) === owner.id, "the lead changed hands");
       // the management may reassign
       assert((await http.put(`/leads/${mine.id}`, { ownerId: other.id }, auth())).status === 200, "management cannot reassign a lead");
