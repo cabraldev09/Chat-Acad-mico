@@ -32,7 +32,7 @@ vi.mock("../../src/models/MetaConversionEvent", () => ({
 }));
 
 import {
-  backoffMs, buildConversionEvent, capiReady, eventIdFor, metaEmail, metaPhone, queueConversion, sha256
+  backoffMs, buildConversionEvent, capiReady, eventIdFor, fbcOf, metaEmail, metaPhone, queueConversion, queueWebsiteLead, sha256
 } from "../../src/services/MarketingServices/MetaConversions";
 
 const hex = (v: string) => createHash("sha256").update(v).digest("hex");
@@ -121,5 +121,90 @@ describe("fila", () => {
     secrets.meta_capi_token = "EAAB-token-de-teste-123456";
     expect(await queueConversion("Purchase", 8)).toBeNull();
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe("lead dos formulários do site (action_source website)", () => {
+  const on = () => {
+    settings.meta_capi_enabled = "true";
+    settings.meta_capi_dataset_id = "123456789";
+    secrets.meta_capi_token = "EAAB-token-de-teste-123456";
+  };
+  const page = { sourceUrl: "https://app.exemplo.test/p/polo-centro", userAgent: "Mozilla/5.0 (iPhone) Safari/604.1" };
+
+  beforeEach(() => {
+    rows.length = 0;
+    Object.keys(settings).forEach(k => delete settings[k]);
+    Object.keys(secrets).forEach(k => delete secrets[k]);
+    leads[20] = { id: 20, phone: "5569999990020", email: "bia@exemplo.com", consentAt: new Date(), ctwaClid: null, fbclid: "IwAR0abc123" };
+    leads[21] = { id: 21, phone: "5569999990021", email: null, consentAt: null, ctwaClid: null, fbclid: "IwAR0abc123" };
+    leads[22] = { id: 22, phone: "5569999990022", email: null, consentAt: new Date(), ctwaClid: null, fbclid: null };
+  });
+
+  it("monta o evento do site: action_source website, endereço da página, fbc e navegador, sem ctwa nem canal de mensagem", () => {
+    const e = buildConversionEvent({
+      eventName: "Lead", eventId: "lead-20", eventTime: new Date("2026-12-01T12:00:00Z"), source: "website", sourceUrl: page.sourceUrl,
+      userAgent: page.userAgent, fbc: "fb.1.1796126400000.IwAR0abc123", phone: "5569999990020", consent: true
+    });
+    expect(e).toMatchObject({ event_name: "Lead", event_id: "lead-20", action_source: "website", event_source_url: page.sourceUrl });
+    expect(e.user_data).toMatchObject({ fbc: "fb.1.1796126400000.IwAR0abc123", client_user_agent: page.userAgent, ph: [hex("5569999990020")] });
+    expect(e.messaging_channel).toBeUndefined();
+    expect(e.user_data.ctwa_clid).toBeUndefined();
+    expect(e.user_data.client_ip_address).toBeUndefined();
+    expect(fbcOf("IwAR0abc123", 1796126400000)).toBe("fb.1.1796126400000.IwAR0abc123");
+    expect(fbcOf(null, 1)).toBeNull();
+  });
+
+  it("CAPI ligada e consentimento: entra um Lead do site com fbc e o endereço da página", async () => {
+    on();
+    const row = await queueWebsiteLead(20, page);
+    expect(row).toBeTruthy();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ eventId: "lead-20", eventName: "Lead", leadId: 20, status: "pending" });
+    const payload = JSON.parse(rows[0].payload);
+    expect(payload.action_source).toBe("website");
+    expect(payload.event_source_url).toBe(page.sourceUrl);
+    expect(payload.user_data.fbc).toMatch(/^fb\.1\.\d{13}\.IwAR0abc123$/);
+    expect(payload.user_data.client_user_agent).toBe(page.userAgent);
+    expect(payload.user_data.ph).toEqual([hex("5569999990020")]);
+    expect(rows[0].payload).not.toContain("5569999990020");
+    expect(rows[0].payload).not.toContain("exemplo.com\"");
+  });
+
+  it("sem fbclid ainda vai, com o telefone em hash, sem fbc", async () => {
+    on();
+    await queueWebsiteLead(22, page);
+    const payload = JSON.parse(rows[0].payload);
+    expect(payload.user_data.fbc).toBeUndefined();
+    expect(payload.user_data.ph).toEqual([hex("5569999990022")]);
+  });
+
+  it("sem consentimento, ou com a CAPI desligada, nada entra na fila", async () => {
+    expect(await queueWebsiteLead(20, page)).toBeNull();
+    on();
+    expect(await queueWebsiteLead(21, page)).toBeNull();
+    expect(rows).toHaveLength(0);
+  });
+
+  it("nunca duplica: o mesmo lead de novo, ou um lead que já teve o evento do anúncio, fica com um só", async () => {
+    on();
+    const first = await queueWebsiteLead(20, page);
+    const second = await queueWebsiteLead(20, { ...page, sourceUrl: "https://app.exemplo.test/curso/11-pedagogia" });
+    expect(second).toBe(first);
+    leads[7] = { id: 7, phone: "5569999990000", email: null, consentAt: new Date(), ctwaClid: base.ctwaClid, fbclid: "IwAR0x" };
+    await queueConversion("Lead", 7);
+    await queueWebsiteLead(7, page);
+    expect(rows.map(r => r.eventId)).toEqual(["lead-20", "lead-7"]);
+    expect(JSON.parse(rows[1].payload).action_source).toBe("business_messaging");
+  });
+
+  it("o caminho do anúncio (ctwa) continua igual", async () => {
+    on();
+    leads[7] = { id: 7, phone: "5569999990000", email: null, consentAt: null, ctwaClid: base.ctwaClid, fbclid: "IwAR0x" };
+    await queueConversion("Lead", 7);
+    const payload = JSON.parse(rows[0].payload);
+    expect(payload).toMatchObject({ action_source: "business_messaging", messaging_channel: "whatsapp", user_data: { ctwa_clid: base.ctwaClid } });
+    expect(payload.event_source_url).toBeUndefined();
+    expect(payload.user_data.fbc).toBeUndefined();
   });
 });

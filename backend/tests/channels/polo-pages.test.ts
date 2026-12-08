@@ -11,7 +11,7 @@ const uploadDir = vi.hoisted(() => {
   return d;
 });
 
-const { db, matches, withRowMethods, modelOf, upsertLead, sendApprovedTemplate } = vi.hoisted(() => {
+const { db, matches, withRowMethods, modelOf, upsertLead, sendApprovedTemplate, queueWebsiteLead } = vi.hoisted(() => {
 // Sequelize operators are global symbols (Symbol.for)
 const OP_IN = Symbol.for("in");
 const OP_GTE = Symbol.for("gte");
@@ -99,7 +99,8 @@ const upsertLead = vi.fn(async (input: any) => {
   return { lead, created: true };
 });
 const sendApprovedTemplate = vi.fn(async (..._args: any[]) => "sent");
-return { db, matches, withRowMethods, modelOf, upsertLead, sendApprovedTemplate };
+const queueWebsiteLead = vi.fn(async (..._args: any[]) => null);
+return { db, matches, withRowMethods, modelOf, upsertLead, sendApprovedTemplate, queueWebsiteLead };
 });
 
 vi.mock("../../src/models/Polo", () => modelOf("polos"));
@@ -123,11 +124,12 @@ vi.mock("../../src/helpers/Institution", () => ({
 }));
 
 vi.mock("../../src/services/CrmServices/LeadCore", () => ({ upsertLead: (input: any) => upsertLead(input) }));
+vi.mock("../../src/services/MarketingServices/MetaConversions", () => ({ queueWebsiteLead: (...a: any[]) => (queueWebsiteLead as any)(...a) }));
 vi.mock("../../src/services/MarketingServices/WelcomeTemplate", () => ({ sendApprovedTemplate: (...a: any[]) => (sendApprovedTemplate as any)(...a) }));
 
 import {
   CAPTURE_SOURCE, MAX_COVER_BYTES, PHONE_DAILY_MAX, allowedPolos, cleanLinkUrl, countClick, countVisit, coverFileOf, createPage, hrefOf, listPages,
-  listSubmissions, phoneHash, publicCapture, publicLinks, removeCover, saveCover, saveLinks, slugify, submitCapture, updatePage, validSlug
+  listSubmissions, pagePreview, phoneHash, publicCapture, publicLinks, removeCover, saveCover, saveLinks, slugify, submitCapture, updatePage, validSlug
 } from "../../src/services/MarketingServices/PoloPages";
 import publicRoutes from "../../src/routes/poloPagePublicRoutes";
 
@@ -146,6 +148,7 @@ beforeEach(() => {
   db.users.push({ id: 40, role: "consultor" }, { id: 41, role: "tutor" }, { id: 42, role: "consultor" });
   upsertLead.mockClear();
   sendApprovedTemplate.mockClear();
+  queueWebsiteLead.mockClear();
 });
 
 describe("página de captura do polo: o envio público", () => {
@@ -456,5 +459,42 @@ describe("origem da visita: UTMs novos", () => {
     page({ slug: "polo-centro", poloId: 1, title: "Centro" });
     await submitCapture("polo-centro", { ...ok, utm_content: "video-1", utm_term: "pedagogia ead", fbclid: "f".repeat(300), gclid: "g-123" } as any);
     expect(upsertLead.mock.calls[0][0]).toMatchObject({ utmContent: "video-1", utmTerm: "pedagogia ead", fbclid: "f".repeat(120), gclid: "g-123" });
+  });
+});
+
+describe("evento Lead da Meta (API de Conversões) pela página de captura", () => {
+  it("cada envio aceito pede o Lead do site com o endereço público da página e o navegador; recusado, nada", async () => {
+    process.env.FRONTEND_URL = "https://app.exemplo.test/,https://outro.exemplo.test";
+    page({ slug: "polo-centro", poloId: 1, title: "Página" });
+    await submitCapture("polo-centro", { ...ok, consent: false });
+    expect(queueWebsiteLead).not.toHaveBeenCalled();
+    await submitCapture("polo-centro", ok, { userAgent: "Mozilla/5.0 Teste" });
+    expect(queueWebsiteLead).toHaveBeenCalledTimes(1);
+    expect(queueWebsiteLead.mock.calls[0]).toEqual([db.leads[0].id, { sourceUrl: "https://app.exemplo.test/p/polo-centro", userAgent: "Mozilla/5.0 Teste" }]);
+    delete process.env.FRONTEND_URL;
+  });
+
+  it("a rota pública passa o navegador (user agent) e nunca o IP", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Página" });
+    const app = express();
+    app.use("/public/polo-pages", publicRoutes);
+    const res = await request(app).post("/public/polo-pages/polo-centro/captura").set("User-Agent", "Navegador/1.0").send(ok);
+    expect(res.status).toBe(200);
+    const [, pageInfo] = queueWebsiteLead.mock.calls[0] as any[];
+    expect(pageInfo.userAgent).toBe("Navegador/1.0");
+    expect(JSON.stringify(pageInfo)).not.toMatch(/127\.0\.0\.1|::1|ffff/);
+  });
+});
+
+describe("prévia de link (pagePreview)", () => {
+  it("só da parte no ar e de polo ativo; traz título, polo, cidade e a capa", async () => {
+    page({ slug: "polo-centro", poloId: 1, title: "Graduação", intro: "Venha", captureEnabled: true, linksEnabled: false, coverUrl: "polo-cover-1-0123456789abcdef.png" });
+    page({ slug: "polo-fechado", poloId: 3, title: "Fechado" });
+    const p = await pagePreview("polo-centro", "capture");
+    expect(p).toMatchObject({ title: "Graduação", intro: "Venha", polo: { name: "Polo Centro", city: "Porto Velho", state: "RO" } });
+    expect(p!.coverPath).toMatch(/^\/public\/polo-pages\/polo-centro\/capa\?v=[0-9a-f]{12}$/);
+    expect(await pagePreview("polo-centro", "links")).toBeNull();
+    expect(await pagePreview("polo-fechado", "capture")).toBeNull();
+    expect(await pagePreview("../x", "capture")).toBeNull();
   });
 });

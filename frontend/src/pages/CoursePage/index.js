@@ -49,7 +49,7 @@ const css = `
 `;
 
 // The public page of a course, for the site and the ads. It shows the course (never a price) and takes the contact of whoever
-// is interested; the origin of the visit (utm_source, utm_medium, utm_campaign in the address) goes along with the lead.
+// is interested; the origin of the visit (the utm_* of the address, fbclid and gclid) goes along with the lead.
 const CoursePage = ({ match }) => {
   const { company } = useCompany();
   // read inside the loader without making it run again when the brand arrives
@@ -86,7 +86,7 @@ const CoursePage = ({ match }) => {
     setError("");
     const q = new URLSearchParams(window.location.search);
     const utm = {};
-    ["utm_source", "utm_medium", "utm_campaign"].forEach((k) => { if (q.get(k)) utm[k] = q.get(k); });
+    ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid"].forEach((k) => { if (q.get(k)) utm[k] = q.get(k); });
     try {
       const { data: r } = await http.post(`/public/courses/${slug}/lead`, { ...form, ...utm });
       setDone(r.message || data.thanks);

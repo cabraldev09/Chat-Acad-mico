@@ -10,6 +10,7 @@ import { startOfTodayApp } from "../../helpers/AppTime";
 import { courseInstitutionWhere, institutionById, runAsInstitution, type InstitutionView } from "../../helpers/Institution";
 import { logoDataUri } from "../../helpers/LogoFile";
 import { normalizePhone } from "../../helpers/Phone";
+import { getFrontendUrl } from "../../helpers/PublicUrl";
 import Course from "../../models/Course";
 import Lead from "../../models/Lead";
 import Polo from "../../models/Polo";
@@ -515,6 +516,20 @@ export const publicLinks = async (slug: string) => {
   };
 };
 
+// what a link preview shows of a page (WhatsApp, Facebook, Instagram, Telegram...): see MarketingServices/PublicPagePreview. Null: off or unknown.
+export const pagePreview = async (slug: string, part: "capture" | "links") => {
+  const found = await publicPageOf(slug, part);
+  if (!found) return null;
+  const { page, polo, inst } = found;
+  return {
+    title: page.title,
+    intro: page.intro || "",
+    polo: { name: polo.name, city: polo.city || null, state: polo.state || null },
+    coverPath: coverPathOf(page),
+    institution: inst
+  };
+};
+
 // one click of a link: only the counter goes up (nothing about the person is kept)
 export const countClick = async (slug: string, linkId: unknown): Promise<boolean> => {
   if (!validSlug(slug) || !Number(linkId)) return false;
@@ -571,7 +586,8 @@ export interface CaptureResult { status: number; message?: string; error?: strin
 const clip = (v: unknown, n = 120): string | undefined => (v ? String(v).trim().slice(0, n) || undefined : undefined);
 
 // After the route limited the requests of the address (IP): the checks, the daily caps, the lead, the record and the optional welcome.
-export const submitCapture = async (slug: string, body: CaptureInput): Promise<CaptureResult> => {
+// `visit.userAgent`: the browser of the person, only for the Lead event of the Meta (MetaConversions.queueWebsiteLead); never stored.
+export const submitCapture = async (slug: string, body: CaptureInput, visit: { userAgent?: string | null } = {}): Promise<CaptureResult> => {
   const found = await publicPageOf(slug, "capture");
   if (!found) return { status: 404, error: "Página indisponível" };
   const { page, polo, inst } = found;
@@ -626,5 +642,8 @@ export const submitCapture = async (slug: string, body: CaptureInput): Promise<C
     welcome = await sendApprovedTemplate(lead, await officialNumberOf(polo.id), page.welcomeTemplate, page.welcomeLanguage || "pt_BR", "Página de captura");
   }
   await PoloPageSubmission.create({ pageId: page.id, leadId: lead.id, phoneHash: hash, created, welcome } as any);
+  // the Meta learns of the lead of the site (only with the API of Conversions on; the consent was given just above)
+  const { queueWebsiteLead } = await import("./MetaConversions");
+  await queueWebsiteLead(lead.id, { sourceUrl: `${getFrontendUrl()}/p/${page.slug}`, userAgent: visit.userAgent });
   return { status: 200, message: THANKS, leadId: lead.id };
 };

@@ -19,6 +19,11 @@ import { logger } from "../../utils/logger";
 // What goes out: the click id of the ad (ctwa_clid) and, only when the person gave consent (Lead.consentAt), the phone and the e-mail as
 // SHA-256 of the normalized value, as the Meta asks. Never a name, a CPF or a raw phone. The event_id ("enroll-<lead>", "lead-<lead>") is
 // unique in the queue, so the same event is never sent twice; the Meta also deduplicates by it.
+//
+// The forms of the site (the capture page of a polo /p/<endereço>, the page of a course /curso/<curso>, the form /leadform) send a "Lead"
+// too, as a WEBSITE event (queueWebsiteLead): action_source "website", the address of the page, the fbc made from the fbclid of the visit
+// (when the person came from a Facebook/Instagram ad) and the browser (user agent). Never the IP address. Only with the consent of the form;
+// the event_id is the same "lead-<lead>" of the ad path, so a lead never has two Lead events.
 
 export const CAPI_ENABLED = "meta_capi_enabled";
 export const CAPI_DATASET = "meta_capi_dataset_id";
@@ -52,7 +57,13 @@ export interface ConversionInput {
   eventName: ConversionName;
   eventId: string;
   eventTime: Date;
-  ctwaClid: string;
+  // "messaging" (default): a person of a Click-to-WhatsApp ad; "website": a form of the site
+  source?: "messaging" | "website";
+  ctwaClid?: string | null;
+  // website only: the public address of the page, the fbc cookie value and the browser of the person
+  sourceUrl?: string | null;
+  fbc?: string | null;
+  userAgent?: string | null;
   phone?: string | null;
   email?: string | null;
   consent: boolean;
@@ -60,24 +71,40 @@ export interface ConversionInput {
   wabaId?: string | null;
 }
 
+// the fbc the Meta reads ("fb.1.<milliseconds>.<fbclid>"), from the fbclid the visit brought; none without it
+export const fbcOf = (fbclid: string | null | undefined, ms: number): string | null => {
+  const id = String(fbclid || "").trim();
+  return id ? `fb.1.${Math.floor(ms)}.${id}` : null;
+};
+
 // The event as the Meta reads it (pure). The phone and the e-mail go only with consent, and only hashed.
 export const buildConversionEvent = (i: ConversionInput): Record<string, any> => {
-  const user: Record<string, any> = { ctwa_clid: i.ctwaClid };
-  if (i.wabaId) user.whatsapp_business_account_id = String(i.wabaId);
+  const website = i.source === "website";
+  const user: Record<string, any> = {};
+  if (website) {
+    if (i.fbc) user.fbc = i.fbc;
+    if (i.userAgent) user.client_user_agent = String(i.userAgent).slice(0, 400);
+  } else {
+    user.ctwa_clid = i.ctwaClid;
+    if (i.wabaId) user.whatsapp_business_account_id = String(i.wabaId);
+  }
   if (i.consent) {
     const ph = metaPhone(i.phone);
     const em = metaEmail(i.email);
     if (ph) user.ph = [sha256(ph)];
     if (em) user.em = [sha256(em)];
   }
-  const event: Record<string, any> = {
-    event_name: i.eventName,
-    event_time: Math.floor(i.eventTime.getTime() / 1000),
-    event_id: i.eventId,
-    action_source: "business_messaging",
-    messaging_channel: "whatsapp",
-    user_data: user
-  };
+  const event: Record<string, any> = website
+    ? { event_name: i.eventName, event_time: Math.floor(i.eventTime.getTime() / 1000), event_id: i.eventId, action_source: "website", user_data: user }
+    : {
+      event_name: i.eventName,
+      event_time: Math.floor(i.eventTime.getTime() / 1000),
+      event_id: i.eventId,
+      action_source: "business_messaging",
+      messaging_channel: "whatsapp",
+      user_data: user
+    };
+  if (website && i.sourceUrl) event.event_source_url = i.sourceUrl;
   if (i.eventName === "Purchase") event.custom_data = { currency: "BRL", value: Math.round(Number(i.value || 0) * 100) / 100 };
   return event;
 };
@@ -130,18 +157,46 @@ export const queueConversion = async (eventName: ConversionName, leadId: number)
     const payload = buildConversionEvent({
       eventName, eventId, eventTime: new Date(), ctwaClid: lead.ctwaClid, phone: lead.phone, email: lead.email, consent: !!lead.consentAt, value, wabaId: await wabaIdOf()
     });
-    let row: MetaConversionEvent;
-    try {
-      row = await MetaConversionEvent.create({ eventId, eventName, leadId: lead.id, payload: JSON.stringify(payload), value, status: "pending", attempts: 0, nextAttemptAt: new Date() } as any);
-    } catch (err) {
-      // two calls at the same time: the unique event_id keeps one
-      if ((err as any)?.name === "SequelizeUniqueConstraintError") return MetaConversionEvent.findOne({ where: { eventId } });
-      throw err;
-    }
-    afterCommit(() => { processMetaConversions().catch(e => logger.warn(`Meta conversions: ${e.message}`)); });
-    return row;
+    return await insertEvent(eventId, eventName, lead.id, payload, value);
   } catch (err) {
     logger.warn(`Meta conversion of lead ${leadId} not queued: ${(err as Error).message}`);
+    return null;
+  }
+};
+
+// one row of the queue (the unique event_id keeps one when two calls come at the same time); the worker sends it after the commit
+const insertEvent = async (eventId: string, eventName: ConversionName, leadId: number, payload: Record<string, any>, value: number | null): Promise<MetaConversionEvent | null> => {
+  let row: MetaConversionEvent;
+  try {
+    row = await MetaConversionEvent.create({ eventId, eventName, leadId, payload: JSON.stringify(payload), value, status: "pending", attempts: 0, nextAttemptAt: new Date() } as any);
+  } catch (err) {
+    if ((err as any)?.name === "SequelizeUniqueConstraintError") return MetaConversionEvent.findOne({ where: { eventId } });
+    throw err;
+  }
+  afterCommit(() => { processMetaConversions().catch(e => logger.warn(`Meta conversions: ${e.message}`)); });
+  return row;
+};
+
+export interface WebsitePage { sourceUrl: string; userAgent?: string | null }
+
+// The "Lead" of a form of the site (see the top of the file). Nothing while switched off or without the consent of the person (Lead.consentAt);
+// a lead that already has its Lead event (from the ad or from another form) keeps that one. Never throws: the form never fails here.
+export const queueWebsiteLead = async (leadId: number, page: WebsitePage): Promise<MetaConversionEvent | null> => {
+  try {
+    if (!capiReady(await readCapiConfig())) return null;
+    const lead = await Lead.findByPk(leadId, { attributes: ["id", "phone", "email", "consentAt", "fbclid"] });
+    if (!lead || !lead.consentAt) return null;
+    const eventId = eventIdFor("Lead", lead.id);
+    const existing = await MetaConversionEvent.findOne({ where: { eventId } });
+    if (existing) return existing;
+    const now = new Date();
+    const payload = buildConversionEvent({
+      eventName: "Lead", eventId, eventTime: now, source: "website", sourceUrl: page.sourceUrl, userAgent: page.userAgent || null,
+      fbc: fbcOf(lead.fbclid, now.getTime()), phone: lead.phone, email: lead.email, consent: true
+    });
+    return await insertEvent(eventId, "Lead", lead.id, payload, null);
+  } catch (err) {
+    logger.warn(`Meta website lead of lead ${leadId} not queued: ${(err as Error).message}`);
     return null;
   }
 };

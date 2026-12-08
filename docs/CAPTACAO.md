@@ -19,6 +19,15 @@ aprendem a buscar quem matricula, e não só quem manda mensagem.
 - **Para onde:** `POST {GRAPH}/{código do conjunto de dados}/events`, com `action_source: "business_messaging"`,
   `messaging_channel: "whatsapp"`, `user_data.ctwa_clid` e a conta do WhatsApp Business do número oficial, quando houver.
   O endereço base é o mesmo do resto da integração com a Meta (`GRAPH_API_URL`, que o teste ponta a ponta simula).
+- **Lead dos formulários do site** (`queueWebsiteLead`): a página de captura do polo (`/p/<endereço>`), a página do curso
+  (`/curso/<curso>`), o `/leadform` e o link de indicação (`/r/<código>`) também mandam o `Lead`, com `action_source: "website"`:
+  - `event_source_url`: o endereço público da página (`FRONTEND_URL` para `/p` e `/curso`; o endereço da API para `/leadform`,
+    sem o token do formulário);
+  - `user_data.fbc`: `fb.1.<milissegundos>.<fbclid>`, quando a visita veio de um anúncio do Facebook/Instagram (`Leads.fbclid`);
+  - `user_data.client_user_agent`: o navegador da pessoa. O IP nunca vai e nunca é guardado;
+  - telefone e e-mail só em hash, e só com o aceite do formulário (`Lead.consentAt`). Sem aceite, nada entra na fila.
+  - O `event_id` é o mesmo `lead-<lead>`: um lead que já teve o `Lead` (do anúncio ou de outro formulário) não ganha outro.
+  - O caminho do anúncio de clique para o WhatsApp não mudou.
 - **Valor:** a taxa paga (`Payments` do lead, tipo `matricula`); sem pagamento, a última proposta; em reais (`BRL`).
 - **Nunca duas vezes:** cada evento tem um `event_id` fixo (`enroll-<lead>`, `lead-<lead>`), único na fila. A Meta também
   descarta repetidos pelo mesmo código.
@@ -118,7 +127,9 @@ de outro polo; nada vai para serviços externos.
 ## Testes
 
 - Unitários (pasta `backend`, `npx vitest run`):
-  - `tests/channels/meta-conversions.test.ts`: montagem do evento, hash, consentimento e fila sem repetir;
+  - `tests/channels/meta-conversions.test.ts`: montagem do evento, hash, consentimento e fila sem repetir, inclusive o `Lead` do site
+    (`website`, `fbc`, sem aceite ou desligado nada entra);
+  - `tests/channels/site-lead-meta.test.ts`: página do curso, `/leadform` e indicação pedem o `Lead` do site com o endereço certo;
   - `tests/channels/lead-magnet.test.ts`: conferência do PDF, hash do telefone e começo desligado;
   - `tests/channels/polo-pages.test.ts`: polo certo, sem contato duplicado, campo escondido, limite, aceite obrigatório, curso do polo,
     boas-vindas desligada, links seguros, cliques e o que a coordenação vê.
