@@ -375,7 +375,9 @@ export const changeStage = async (
   leadId: number | string,
   stageId: number,
   actorId?: number | null,
-  extra: { lostReason?: string; lostNote?: string } = {}
+  // byHand: a person moves it (the screen, the API): the reason of loss that asks for a note and the tasks the column requires are checked
+  // (CrmServices/StageRules); the automations of the system move it without them
+  extra: { lostReason?: string; lostNote?: string; byHand?: boolean; status?: number } = {}
 ): Promise<Lead> => {
   const lead = await Lead.findByPk(leadId);
   if (!lead) throw new Error("ERR_LEAD_NOT_FOUND");
@@ -383,6 +385,10 @@ export const changeStage = async (
   if (!to) throw new Error("ERR_STAGE_NOT_FOUND");
   if (from && from.id === to.id) return (await loadLead(lead.id)) as Lead;
   if (to.type === "lost" && !extra.lostReason) throw new Error("ERR_LOST_REASON_REQUIRED");
+  if (extra.byHand) {
+    const { assertManualStageEntry } = await import("./StageRules");
+    await assertManualStageEntry(lead.id, to, extra, extra.status);
+  }
 
   const patch: any = { stageId: to.id };
   // a column of another funnel takes the lead to that funnel

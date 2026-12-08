@@ -1,6 +1,6 @@
-# Rotas da API (886)
+# Rotas da API (889)
 
-Públicas: 56 · logado (qualquer perfil): 393 · gestão: 269 · admin: 136 · internas (porta interna, só com o segredo): 8
+Públicas: 57 · logado (qualquer perfil): 394 · gestão: 270 · admin: 136 · internas (porta interna, só com o segredo): 8
 
 ## Quem vê quais leads no CRM (middleware/scope.ts)
 
@@ -115,6 +115,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /:token/files/:kind (enrollmentFormPublicRoutes.ts)
 - DELETE /:token/files/:kind (enrollmentFormPublicRoutes.ts)
 - POST /:token/submit (enrollmentFormPublicRoutes.ts)
+- POST /:token (flowHookPublicRoutes.ts)
 - GET /_aluna.webp (leadFormRoutes.ts)
 - GET /:token (leadFormRoutes.ts)
 - GET /:token/u/:slug (leadFormRoutes.ts)
@@ -246,6 +247,7 @@ só dos itens acima e das outras áreas da coordenação (análises, alunos do p
 - POST /affiliate-campaigns/:id/release → affiliateStaff
 - PUT /tickets/:ticketId/tags → canWriteTicket
 - PUT /contacts/:contactId/tags → canAccessContact
+- POST /flows/:id/run → canRunFlow
 - POST /campaigns → salesStaff
 - POST /campaigns/preflight → salesStaff
 - PUT /campaigns/:id → salesStaff, ownCampaign, campaignVisible

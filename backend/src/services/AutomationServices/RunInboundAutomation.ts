@@ -485,6 +485,12 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
     // an agent in "só acompanha" reads the conversation after the person stops writing and leaves a note for the team, also when a person
     // of the team is the one answering; it never sends anything (AiServices/Observe.ts)
     if (ticket.status !== "closed") import("../AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));
+    // "Rodar automação": the automation a person ran by hand on the conversation they attend receives the answer it is waiting for
+    if (ticket.status !== "closed" && ticket.userId && (await import("../FlowServices/Runner").then(m => m.manualRunOf(ticket.id, ticket.userId)).catch(() => false))) {
+      trace(ticket, `a automação que o atendente ${ticket.userId} rodou nesta conversa recebe a resposta`);
+      await runFlowForTicket(ticket, body);
+      return;
+    }
     if (ticket.status === "closed" || ticket.userId) {
       trace(ticket, ticket.userId ? `ninguém do automático responde: a conversa está com o atendente ${ticket.userId}` : "conversa fechada");
       return;

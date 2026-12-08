@@ -828,7 +828,9 @@ CREATE TABLE public."AutomationTriggers" (
     "lastRunAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "hookTokenHash" character varying(64),
+    "hookTokenAt" timestamp with time zone
 );
 
 
@@ -2455,7 +2457,8 @@ CREATE TABLE public."CrmListItems" (
     active boolean DEFAULT true NOT NULL,
     system boolean DEFAULT false NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "requireNote" boolean DEFAULT false NOT NULL
 );
 
 
@@ -3374,7 +3377,8 @@ CREATE TABLE public."LeadStages" (
     "updatedAt" timestamp with time zone NOT NULL,
     "pipelineId" integer,
     guide text,
-    "staleDays" integer
+    "staleDays" integer,
+    "requiredTaskTypes" jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
 
@@ -12198,6 +12202,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270322000001-notification-cleared.
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270329000001-flow-run-hook-and-stage-rules.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

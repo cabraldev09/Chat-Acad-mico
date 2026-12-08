@@ -304,6 +304,16 @@ Não há bloco de código (JavaScript) nos fluxos, por segurança. A paleta lemb
   O cartão de início mostra o resumo ("Quando: Etiqueta colocada (Bolsista)").
 - **Espera**: em segundos, minutos, horas ou dias (de 5 segundos a 30 dias). Grava `seconds`; fluxos antigos com `minutes` continuam
   iguais. O worker confere as esperas a cada 5 segundos.
+  "Como esperar → Até uma data e hora" (`mode: "until"`, `date` e `time`) espera até o dia e horário escolhidos, no fuso da empresa
+  (`BlockRules.delayResumeAt`). Uma data que já passou segue na hora. O cartão mostra "Espera até dd/mm/aaaa às HH:MM".
+- **Rodar automação na mão** (`POST /flows/:id/run` com `{ticketId}` ou `{leadId}`, `FlowServices/ManualRun.ts`): o botão
+  "Rodar automação" fica na ficha do contato da conversa e na ficha do lead, e lista os fluxos publicados. Podem usar admin,
+  coordenação, consultor e tutor, só em conversas e leads que já podem ver (`middleware/canRunFlow.ts`).
+  - Pelo lead, o sistema acha ou cria a conversa e a abre em nome de quem clicou.
+  - Não roda em grupo, em quem pediu para sair, em conversa com outro fluxo em andamento, nem, na API oficial, fora das
+    24 horas quando o primeiro bloco envia texto livre.
+  - Como quem clicou já atende a conversa, o fluxo envia mesmo assim (`vars.__manualBy`): a regra "conversa com atendente, o robô
+    não fala" só é pulada para a pessoa que rodou.
 - **Anexo na mensagem**: imagem (até 5 MB), áudio e vídeo (até 16 MB) ou arquivo (até 30 MB), enviados pelo envio de mídia de
   sempre, com o texto como legenda. No simulador aparece "[Imagem: nome]".
 - **Condição "Mensagem"**: compara com a última mensagem da pessoa (no simulador, a resposta digitada).
@@ -331,6 +341,16 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   - **Uma vez por lead a cada 24 horas** por gatilho, marcado no banco (`LeadReminderLogs`, chave `trigger:<id>`).
   - **Sem laço:** um fluxo iniciado por um gatilho que muda a etapa ou a etiqueta não dispara o mesmo gatilho de novo, e no máximo
     dois gatilhos desse tipo podem se encadear (`FlowServices/TriggerSchedule.ts`).
+
+* **Webhook recebido** (`webhook.received`, `FlowServices/FlowHook.ts`): outro sistema chama
+  `POST /public/flow-hooks/<endereço>` com JSON (até 64 KB) que traz o telefone (`phone`, `telefone`, `whatsapp` ou `celular`) e, se quiser,
+  `name`, `email` e `baseLegal`.
+  - O endereço aparece **uma vez**, ao salvar o gatilho ou em "Gerar novo endereço" (o antigo para de valer). O banco guarda só o
+    hash (`AutomationTriggers.hookTokenHash`), e o log mascara o endereço.
+  - O lead é criado ou atualizado com origem "Webhook". Sem base legal no corpo nem consentimento anterior, nada é enviado.
+  - Responde `202` com `started` e, quando não roda, `reason` (`sem_base_legal`, `pediu_para_sair`, `fora_da_janela`,
+    `automacao_em_andamento`, `nao_iniciada`). Endereço errado ou gatilho pausado: `404`; fluxo despublicado: `409`.
+  - Os campos do corpo viram variáveis `{{webhook.campo}}` (até 50, 500 caracteres cada).
 
 ### Instagram: comentários e menções em story
 `services/ChannelServices/InstagramComments.ts`, eventos `instagram.comment` e `instagram.story_mention` em `FlowServices/Events.ts`.
