@@ -19,7 +19,9 @@ const TODAY = [
   "startWeeklyReport",
   "startPostPublisher",
   // the chance of enrollment, once a day (onda 4)
-  "startWinModel"
+  "startWinModel",
+  // the agent asks once and ends the attendance of a person who went quiet (Configurações do agente)
+  "startAiIdleClose"
 ];
 
 const recorder = () => {
