@@ -168,6 +168,22 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
 * **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead, passa para a equipe ou é encerrada. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
 * A rotina verifica candidatos a cada minuto, em lotes de 50 por agente, dentro do horário da conexão e nas primeiras **23 horas desde a última mensagem do lead** (margem antes da janela de 24 horas). Não reabre conversas com templates. A cobrança da mensagem depende da Meta e do canal; não há promessa de gratuidade.
 * Não envia retomada para contatos que recusaram mensagens, atendimentos encerrados, grupos, histórico, leads ganhos/perdidos, atendimentos assumidos por humanos ou fluxos em andamento. Uma atualização condicional evita duplicação entre workers; falha de envio não é repetida automaticamente, pois a entrega pode ter ocorrido.
+* **Ação ao responder da FAQ** (`AiServices/FaqAction.ts`, colunas `KbDocuments.faqAction` e `faqSector`): cada pergunta frequente
+  escolhe o que acontece depois da resposta pronta (só com **FAQ sem IA** ligada). **Responder e continuar** (padrão, como antes);
+  **Passar para a equipe** (motivo `faq`; com **Setor** Secretaria, Financeiro, Comercial ou Tutoria, vai para a fila da conexão cujo nome
+  tem o setor; sem essa fila, o destino de sempre); **Encerrar o atendimento** (`endByAgent`, que nunca fecha a conversa de um atendente).
+  Só a ação Responder ganha o próximo passo da venda no fim do texto.
+* **Limite de ofensas** (Comportamentos, `persona.offenseLimit`, padrão 2, 0 desliga; `AiServices/Offense.ts`): lista curta de palavrões e
+  insultos em português, por palavra inteira, sem acento. `Tickets.aiOffenses` guarda só a contagem da conversa, nunca o texto. Antes do
+  limite a IA responde normalmente e o prompt ganha uma linha pedindo respeito e foco no assunto; no limite a conversa vai para a equipe
+  (motivo `ofensas`) e o agente para.
+* **Encerrar quando a pessoa some** (Configurações, `persona.idleClose`, desligado por padrão; `workers/AiIdleClose.ts`): X minutos (padrão
+  10, mínimo 3) depois da última mensagem do agente sem resposta, pergunta **uma vez por conversa** "Posso ajudar em mais alguma coisa?"
+  (`Tickets.aiIdleAskedAt`); Y minutos depois (padrão 30) sem resposta, encerra com `endByAgent` (motivo "a pessoa não respondeu à pergunta
+  final"; a pesquisa de satisfação vai se a conexão a envia ao encerrar). Se a pessoa respondeu no meio, não pergunta de novo: encerra Y
+  minutos depois da última resposta do agente. Nunca com atendente, IA desligada, conversa fechada, etapa de roteiro esperando a pessoa ou
+  boleto recente; e nunca junto com a **Retomada automática** (ligar um desliga o outro na tela, e o servidor ignora o encerrar quando a
+  retomada está ligada). No pacote pronto, vem ligado só no Atendimento geral e na Secretaria; agentes que já existem não mudam.
 * A recusa explícita no atendimento com IA desativa a automação e registra `optOut`. Orientações comerciais ficam em **Regras do atendimento**; fatos, cursos e respostas aprovadas ficam na base de conhecimento. Abrir **Testar agente** salva as orientações atuais antes do teste.
 
 ### Verificação antes de usar com leads reais
@@ -487,6 +503,29 @@ Em qualquer modo, a lista de cursos ofertados (com o formato de cada um) vai ao 
 trocada antes de chegar à pessoa (`CommercialServices/InventedCourse.ts`). Curso que deixou de ser ofertado é desligado em Cursos e
 materiais (coluna Oferta) ou em Configurações do CRM, aba Cursos.
 
+
+## IA fora do ar, avisos gerais e NPS baixo
+
+**IA fora do ar** (`AiServices/Outage.ts`). Quando o agente não responde por um motivo que para todas as conversas (chave não cadastrada,
+chave recusada com 401/403, saldo acabado com 429 de cota, provedor com 5xx ou fora de alcance), o sistema guarda o estado na configuração
+`ai_outage` (início, motivo e provedor) e a conversa vai para a equipe com o motivo `ia_indisponivel`. Erro de uma conversa só (pedido
+estranho, limite diário do agente, 429 de muitas chamadas) não marca o estado e segue com `sem_resposta`. A administração e a coordenação
+veem uma faixa vermelha no topo de todas as telas ("A IA não está respondendo: motivo. As conversas estão indo para a equipe."), lida de
+`GET /ai-outage` e do aviso ao vivo `aiOutage`. A cada 5 minutos, enquanto o estado existe, uma chamada mínima ao provedor do agente que
+falhou testa se ele voltou (dentro dos limites de gasto: com o limite atingido, o teste espera). Quando responde, o estado é limpo, a gestão
+recebe "A IA voltou a responder" no sino e as conversas passadas à equipe com `ia_indisponivel` depois do início, ainda abertas e **sem
+atendente**, voltam para a IA, que responde a última mensagem da pessoa. Conversa com atendente nunca volta.
+
+**Avisos gerais** (Agentes de IA > Configurações gerais > Avisos gerais; tabela `AgentNotices`). Um aviso curto (até 500 caracteres) para
+alguns polos ou todos, por no máximo 72 horas. O agente recebe os avisos válidos agora para o polo da conversa (pela fila ou pelo lead; sem
+os dois, pelos polos do dono do número) na parte do prompt que muda, com a regra de usar só quando a pessoa perguntar. A Caixa mostra os
+avisos valendo para os polos de quem está atendendo numa faixa fina no topo da lista. A administração cria para qualquer polo; a coordenação
+só para os seus polos e só encerra os avisos dos seus polos. Rotas: `GET/POST /agent-notices`, `PUT /agent-notices/:id/end` (gestão) e
+`GET /agent-notices/active` (qualquer perfil, só os avisos dos seus polos).
+
+**NPS baixo vira ação** (`CrmServices/NpsDetractor.ts`). Nota de 0 a 6, além da tarefa do tutor e da etiqueta "Detrator NPS", avisa no sino
+a coordenação do polo do aluno (sem coordenação no polo, a administração). Se a conversa ainda está aberta e sem atendente, ela passa para a
+equipe com o motivo `nps_baixo`: o robô para e a fila da secretaria do polo recebe a conversa, quando existe.
 
 ## Tutoria: auditoria de pendências, sem venda
 
