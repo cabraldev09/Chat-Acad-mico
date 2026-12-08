@@ -45,8 +45,11 @@ import { respond } from "../services/AiServices/RunAiAgent";
 import { priceOf, tokensToday } from "../services/AiServices/Usage";
 import { cacheFactorsOf } from "../services/AiServices/Prices";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
-import { INSTRUCTIONS_MAX, normalizeOptions, toolTagsOf } from "../services/AiServices/AgentOptions";
+import { INSTRUCTIONS_MAX, normalizeOptions, toolStagesOf, toolTagsOf } from "../services/AiServices/AgentOptions";
+import { applyDraft, draftPatchOf } from "../services/AiServices/Draft";
+import { activityOf } from "../services/AiServices/AgentMetrics";
 import Tag from "../models/Tag";
+import LeadStage from "../models/LeadStage";
 import { DEFAULT_SLOTS } from "../services/AiServices/Tools";
 
 import { isUrlSafe, safeRequest } from "../helpers/SafeUrl";
@@ -130,6 +133,10 @@ const crud = makeCrud(AiAgent, {
       const wanted = toolTagsOf(data.persona).map(t => t.id);
       const tags = wanted.length ? await Tag.findAll({ where: { id: wanted }, attributes: ["id", "name"] }) : [];
       data.persona.toolTags = tags.map(t => ({ id: t.id, name: String(t.name).trim().slice(0, 60) })).filter(t => t.name);
+      // the columns mover_etapa may use: open columns that exist, with their current name; never a won ("Matriculado") nor a lost one
+      const stageIds = toolStagesOf(data.persona).map(t => t.id);
+      const stages = stageIds.length ? await LeadStage.findAll({ where: { id: stageIds }, attributes: ["id", "name", "type"] }) : [];
+      data.persona.toolStages = stages.filter(st => st.type === "open" && !/matricul/i.test(String(st.name))).map(st => ({ id: st.id, name: String(st.name).trim().slice(0, 60) })).filter(st => st.name);
     }
     if (data.systemPrompt !== undefined && data.systemPrompt !== null && String(data.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
     if (data.slots !== undefined && data.slots !== null) {
@@ -582,14 +589,9 @@ export const kbFromUrl = async (req: Request, res: Response): Promise<Response> 
 // "Testar agente": the same brain without WhatsApp. Nothing is written except the usage (not counted against the daily limit).
 // The draft of the agent: changes kept apart (in persona.draft) while the published version keeps answering the leads. "Testar" can use
 // it; publishing is the normal save, which replaces the persona and so clears the draft (and records the history).
-const DRAFT_KEYS = ["name", "systemPrompt", "handoffMessage", "persona", "slots", "functions", "maxTokens", "handoffAfterTurns", "waitSeconds"];
 export const saveDraft = async (req: Request, res: Response): Promise<Response> => {
   const agent = await loadAgent(req.params.id);
-  const draft: Record<string, any> = {};
-  DRAFT_KEYS.forEach(k => { if (req.body && req.body[k] !== undefined) draft[k] = req.body[k]; });
-  if (draft.persona && typeof draft.persona === "object") { draft.persona = { ...draft.persona }; delete draft.persona.draft; }
-  if (JSON.stringify(draft).length > 200000) throw new AppError("ERR_AI_PERSONA_INVALID");
-  if (draft.systemPrompt !== undefined && draft.systemPrompt !== null && String(draft.systemPrompt).length > INSTRUCTIONS_MAX) throw new AppError("ERR_AI_INSTRUCTIONS_TOO_LONG");
+  const draft = draftPatchOf(req.body);
   const persona = { ...((agent.persona as any) || {}), draft: { ...draft, savedAt: new Date().toISOString(), savedBy: Number(req.user.id) || null } };
   await agent.update({ persona } as any);
   return res.json({ draft: persona.draft });
@@ -604,17 +606,14 @@ export const discardDraft = async (req: Request, res: Response): Promise<Respons
 // the agent as the draft would make it, only in memory (never saved); also used by the flow simulator
 export const withDraft = (agent: AiAgent): AiAgent => {
   const draft = (agent.persona as any)?.draft;
-  if (!draft) return agent;
-  const patch: Record<string, any> = {};
-  DRAFT_KEYS.forEach(k => { if (draft[k] !== undefined) patch[k] = draft[k]; });
-  if (patch.persona) patch.persona = { ...patch.persona, ...policyOf(patch.persona), ...normalizeOptions(patch.persona) };
-  agent.set(patch as any);
-  return agent;
+  return draft ? applyDraft(agent, draft) : agent;
 };
 
 export const test = async (req: Request, res: Response): Promise<Response> => {
   const loaded = await loadAgent(req.params.id);
-  const agent = req.body?.useDraft ? withDraft(loaded) : loaded;
+  // "Testar" in the editor sends what is on the screen (not saved yet): it is applied only in memory, like a draft
+  const onScreen = req.body?.draft && typeof req.body.draft === "object" && !Array.isArray(req.body.draft) ? req.body.draft : null;
+  const agent = onScreen ? applyDraft(loaded, onScreen) : req.body?.useDraft ? withDraft(loaded) : loaded;
   const history = (Array.isArray(req.body?.messages) ? req.body.messages : [])
     .filter((m: any) => m && ["user", "assistant"].includes(m.role) && String(m.content || "").trim())
     .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 2000) }));
@@ -702,6 +701,8 @@ export const usage = async (req: Request, res: Response): Promise<Response> => {
     },
     conversations: answered,
     perDay: perDay.map(d => ({ day: d.day, input: Number(d.input), output: Number(d.output), calls: Number(d.calls) })),
+    // what the agent did in the period: messages sent, tools used (by name), activities in the CRM and hand-overs to the team
+    activity: await activityOf(agent.id, since).catch(() => ({ messages: 0, tools: [], crmActions: 0, handoffs: 0 })),
     // only when the administrator typed the price of this model in Settings
     costUsd: costUsd === null ? null : Math.round(costUsd * 10000) / 10000
 
