@@ -17,6 +17,7 @@ r.get("/revenda/clientes", isAuth, isSystemAdmin, isResellerOwner, Reseller.clie
 r.post("/revenda/clientes", isAuth, isSystemAdmin, isResellerOwner, Reseller.create);
 r.post("/revenda/clientes/:cliente/suspender", isAuth, isSystemAdmin, isResellerOwner, Reseller.suspend);
 r.post("/revenda/clientes/:cliente/reativar", isAuth, isSystemAdmin, isResellerOwner, Reseller.reactivate);
+r.post("/revenda/clientes/:cliente/plano", isAuth, isSystemAdmin, isResellerOwner, Reseller.changePlan);
 // ESP-018: the billing of the clients (monthly fee + the platform's fees), only the owner of the resale (isResellerOwner)
 r.get("/revenda/clientes/:cliente/cobranca", isAuth, isSystemAdmin, isResellerOwner, Reseller.billingShow);
 r.put("/revenda/clientes/:cliente/cobranca", isAuth, isSystemAdmin, isResellerOwner, Reseller.billingSave);
@@ -29,4 +30,5 @@ r.put("/revenda/aviso-atraso", isAuth, isSystemAdmin, isResellerOwner, Reseller.
 // "Planos e preços": the owner of the resale edits (anyone reads the prices at /public/planos: routes/plansPublicRoutes)
 r.get("/revenda/planos", isAuth, isSystemAdmin, isResellerOwner, Plans.index);
 r.put("/revenda/planos/:id", isAuth, isSystemAdmin, isResellerOwner, Plans.update);
+r.post("/revenda/planos/:id/aplicar", isAuth, isSystemAdmin, isResellerOwner, Reseller.applyPlan);
 export default r;

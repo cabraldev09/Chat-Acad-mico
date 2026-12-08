@@ -62,3 +62,16 @@ describe("Planos e preços", () => {
     expect(src).toContain('{current.id === "revenda" && system && uiV2 && <PlanPricing />}');
   });
 });
+
+describe("aplicar o plano aos clientes (R2)", () => {
+  it("só aparece em plano salvo, pede confirmação e vira pedido para os clientes do plano", async () => {
+    const saved = { ...DATA, plans: [plan("captacao", "Captação", { saved: true }), plan("polo", "Polo")] };
+    api.get.mockImplementation(() => Promise.resolve({ data: saved }));
+    api.post.mockResolvedValue({ data: { pedidos: 2, aviso: "Pedidos registrados para 2 cliente(s)" } });
+    render(<PlanPricing />);
+    const box = await screen.findByRole("group", { name: "Captação" });
+    expect(within(screen.getByRole("group", { name: "Polo" })).queryByText("Aplicar aos clientes deste plano")).toBeNull();
+    fireEvent.click(within(box).getByText("Aplicar aos clientes deste plano"));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/revenda/planos/captacao/aplicar"));
+  });
+});

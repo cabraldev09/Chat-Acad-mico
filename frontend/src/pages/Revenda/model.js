@@ -1,5 +1,6 @@
 // T16: o que a área da revenda diz sobre cada cliente (sem tela, testado à parte)
-const PLANS = { basico: "Básico", completo: "Completo" };
+const PLANS = { basico: "Básico", completo: "Completo", captacao: "Captação", polo: "Polo", rede: "Rede", gestao: "Gestão Completa" };
+export const PLAN_OPTIONS = Object.entries(PLANS);
 export const planName = (p) => PLANS[p] || p || "—";
 
 export const situationOf = (c) => {
@@ -9,7 +10,7 @@ export const situationOf = (c) => {
 };
 
 // o pedido ainda sem resultado de um cliente (o servidor executa em até um minuto)
-const ACTIONS = { criar: "criação", suspender: "suspensão", reativar: "reativação" };
+const ACTIONS = { criar: "criação", suspender: "suspensão", reativar: "reativação", plano: "troca de plano" };
 export const pendingOf = (pedidos, cliente) => (pedidos || []).find((p) => p.cliente === cliente && !p.resultado) || null;
 export const pendingText = (p) => (p ? `Pedido de ${ACTIONS[p.acao] || p.acao} em andamento` : "");
 

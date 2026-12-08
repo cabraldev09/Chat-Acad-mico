@@ -5,9 +5,9 @@ import { Link, useParams } from "react-router-dom";
 import { ErrorState } from "../../components/ui";
 import BrandLoader from "../../components/BrandLoader";
 import { BillingForm, WalletLine } from "../SettingsHub/ResellerBilling";
-import { askChange } from "./actions";
+import { askChange, askPlan } from "./actions";
 import { copyDialog } from "../../components/ConfirmDialog";
-import { brl, dbText, monthLabel, number, pendingOf, pendingText, planName, secretNameOf, situationOf } from "./model";
+import { PLAN_OPTIONS, brl, dbText, monthLabel, number, pendingOf, pendingText, planName, secretNameOf, situationOf } from "./model";
 import useResellerData from "./useResellerData";
 
 const TABS = [["resumo", "Resumo"], ["banco", "Banco"], ["cobranca", "Cobrança"], ["acoes", "Ações"]];
@@ -53,6 +53,7 @@ const ClientDetail = () => {
   const { cliente } = useParams();
   const { data, error, billing, mes, load } = useResellerData();
   const [tab, setTab] = useState("resumo");
+  const [newPlan, setNewPlan] = useState("");
 
   if (error) return <ErrorState onRetry={load} />;
   if (!data) return <ul className="rv-skels" aria-busy="true" aria-label="Carregando o cliente"><li /><li /></ul>;
@@ -121,7 +122,21 @@ const ClientDetail = () => {
       )}
 
       {tab === "acoes" && (
-        <section className="rv-card" role="tabpanel">
+        <div role="tabpanel">
+        <section className="rv-card">
+          <h3>Plano</h3>
+          <p className="rv-note">Hoje: {planName(c.plano)}. Os limites vêm do que você salvou em Planos e preços. O sistema do cliente reinicia em cerca de um minuto.</p>
+          <div className="rv-filters">
+            <label className="rv-field">Novo plano
+              <select value={newPlan} onChange={(e) => setNewPlan(e.target.value)} disabled={!!pending}>
+                <option value="">Escolha</option>
+                {PLAN_OPTIONS.filter(([id]) => id !== c.plano).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="rv-btn rv-btn--primary rv-btn--end" disabled={!newPlan || !!pending} onClick={() => askPlan(c.cliente, newPlan, planName(newPlan), () => { setNewPlan(""); load(); })}>Trocar o plano</button>
+          </div>
+        </section>
+        <section className="rv-card">
           {c.estado === "suspenso" ? (
             <>
               <p className="rv-note">O endereço do cliente mostra "Ambiente suspenso". Nada foi apagado.</p>
@@ -134,6 +149,7 @@ const ClientDetail = () => {
             </>
           )}
         </section>
+        </div>
       )}
     </>
   );

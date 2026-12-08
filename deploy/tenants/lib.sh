@@ -275,6 +275,15 @@ set_panel_db() {
   publish_panel_entry "$slug"
 }
 
+# the plan of the client in its panel line
+set_panel_plan() {
+  local slug=$1 plan=$2 own="$TENANTS_ROOT/$1/painel.json"
+  [ "$DRY_RUN" = "1" ] && { echo "[simulação] painel: plano de $slug -> $plan"; return 0; }
+  [ -f "$own" ] || return 0
+  sed -i.bak -E "s/\"plano\":\"[a-z]+\"/\"plano\":\"$plan\"/" "$own" && rm -f "$own.bak"
+  publish_panel_entry "$slug"
+}
+
 # every client, in name order (only the folders with a .env)
 all_tenants() {
   [ -d "$TENANTS_ROOT" ] || return 0

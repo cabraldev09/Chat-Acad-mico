@@ -129,8 +129,21 @@ export const probe = async (entry: PanelEntry, fetcher: typeof fetch = fetch, ti
   }
 };
 
-export type RequestAction = "criar" | "suspender" | "reativar";
-export interface PanelRequest { acao: RequestAction; cliente: string; email?: string; nome?: string; plano?: string; por: string }
+export type RequestAction = "criar" | "suspender" | "reativar" | "plano";
+export interface PanelRequest { acao: RequestAction; cliente: string; email?: string; nome?: string; plano?: string; limites?: Record<string, number | null> | null; por: string }
+
+// the limits a request carries to a client's .env (PLAN_LIMITS): only the known numbers, whole, or null (no limit)
+const LIMIT_KEYS = ["users", "polos", "qr", "official", "aiCredits"];
+export const cleanLimits = (v: unknown): Record<string, number | null> | null => {
+  if (!v || typeof v !== "object") return null;
+  const out: Record<string, number | null> = {};
+  for (const k of LIMIT_KEYS) {
+    const n = (v as any)[k];
+    if (n === null) out[k] = null;
+    else if (Number.isInteger(n) && n >= 0 && n <= 99999999) out[k] = n;
+  }
+  return Object.keys(out).length ? out : null;
+};
 
 const clean = (v: unknown, max: number): string => String(v ?? "").replace(/["\\\n\r\t]/g, "").trim().slice(0, max);
 
@@ -145,10 +158,13 @@ export const writeRequest = async (req: PanelRequest, dir = panelDir()): Promise
     if (!/^[^@\s"]+@[^@\s"]+\.[^@\s"]+$/.test(String(req.email || ""))) throw new AppError("ERR_RESELLER_EMAIL", 400);
     if (!PLANS.includes(String(req.plano))) throw new AppError("ERR_RESELLER_PLAN", 400);
   } else if (!exists) throw new AppError("ERR_RESELLER_NOT_FOUND", 404);
+  if (req.acao === "plano" && !PLANS.includes(String(req.plano))) throw new AppError("ERR_RESELLER_PLAN", 400);
+  const limites = req.acao === "plano" ? cleanLimits(req.limites) : null;
   const body = {
     acao: req.acao,
     cliente: req.cliente,
     ...(req.acao === "criar" ? { email: clean(req.email, 120), nome: clean(req.nome, 80) || "Administrador", plano: req.plano } : {}),
+    ...(req.acao === "plano" ? { plano: req.plano, ...(limites ? { limites } : {}) } : {}),
     por: clean(req.por, 120),
     pedidoEm: new Date().toISOString()
   };
