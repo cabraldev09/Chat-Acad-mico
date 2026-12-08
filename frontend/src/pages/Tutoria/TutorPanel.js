@@ -43,24 +43,24 @@ export default function TutorPanel() {
       </div>
       {!data ? <BrandLoader size={28} /> : (
         <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }} className="pk-stack">
             <thead><tr>{["Tutor", "Alunos", "Contatados", "Ambientação concluída", "1º contato (mediana)", "Sem 1º contato", "Atrasados", "Sem contato", "Chamados", "Não lidas"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={r.tutorId ?? "none"}>
-                  <td style={{ ...cell, fontWeight: 700 }}>{r.name}</td>
-                  <td style={cell}>{r.students}</td>
-                  <td style={cell}>{r.contacted}</td>
-                  <td style={cell}><b style={{ color: rateColor(r.doneRate) }}>{r.doneRate === null ? "—" : `${r.doneRate}%`}</b> <span style={{ color: "var(--text-2)" }}>({r.done}/{r.enrolled})</span></td>
-                  <td style={cell}>{hours(r.firstContactMedianHours)}</td>
-                  <td style={{ ...cell, color: r.noContactYet ? "#b91c1c" : undefined }}>{r.noContactYet}</td>
-                  <td style={{ ...cell, color: r.late ? "#b91c1c" : undefined }}>{r.late}</td>
-                  <td style={{ ...cell, color: r.idle ? "#b45309" : undefined }}>{r.idle}</td>
-                  <td style={cell}>{r.calls}</td>
-                  <td style={cell}>{r.unread}</td>
+                  <td style={{ ...cell, fontWeight: 700 }} data-main="1">{r.name}</td>
+                  <td style={cell} data-label="Alunos">{r.students}</td>
+                  <td style={cell} data-label="Contatados">{r.contacted}</td>
+                  <td style={cell} data-label="Ambientação concluída"><b style={{ color: rateColor(r.doneRate) }}>{r.doneRate === null ? "—" : `${r.doneRate}%`}</b> <span style={{ color: "var(--text-2)" }}>({r.done}/{r.enrolled})</span></td>
+                  <td style={cell} data-label="1º contato (mediana)">{hours(r.firstContactMedianHours)}</td>
+                  <td style={{ ...cell, color: r.noContactYet ? "var(--c-lost)" : undefined }} data-label="Sem 1º contato">{r.noContactYet}</td>
+                  <td style={{ ...cell, color: r.late ? "var(--c-lost)" : undefined }} data-label="Atrasados">{r.late}</td>
+                  <td style={{ ...cell, color: r.idle ? "var(--c-warn)" : undefined }} data-label="Sem contato">{r.idle}</td>
+                  <td style={cell} data-label="Chamados">{r.calls}</td>
+                  <td style={cell} data-label="Não lidas">{r.unread}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={10} style={{ ...cell, color: "var(--text-2)" }}>Nenhum aluno no período.</td></tr>}
+              {!rows.length && <tr><td colSpan={10} style={{ ...cell, color: "var(--text-2)" }} data-main="1">Nenhum aluno no período.</td></tr>}
             </tbody>
           </table>
         </div>
