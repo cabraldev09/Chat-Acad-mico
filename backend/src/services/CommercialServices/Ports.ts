@@ -28,6 +28,9 @@ export interface CommercialPorts {
   detect?: (text: string) => Promise<Record<string, any>>;
   stageKeyNow(): Promise<StageKey | null>;
   moveStage(key: StageKey, reason: string): Promise<boolean>;
+  // the agent's own move, through the one rule of the funnel (CrmServices/StageJudge): moves only what the facts prove and suggests the
+  // rest to the owner; answers the column it really moved to (null: nothing moved). The simulator has none (it uses moveStage).
+  judgeStage?(key: StageKey, reason: string): Promise<StageKey | null>;
   // the first message of the system to the person, and the person's message
   markContact(direction: "in" | "out"): Promise<void>;
   task(dedupeKey: string, title: string, dueAt: Date, type?: string): Promise<boolean>;
@@ -91,6 +94,30 @@ export const dbPorts = (lead: Lead, state: CommercialState, ctx: { agentId?: num
       } catch (err) {
         logger.warn(`Commercial move to ${key} failed: ${(err as Error).message}`);
         return false;
+      }
+    },
+    async judgeStage(key, reason) {
+      if (OFFICIAL_ONLY.includes(key)) {
+        audit.push({ kind: "crm", text: `“${STAGE_SPECS[key].name}” só muda com a matrícula confirmada pelo sistema: o agente não move para lá.` });
+        return null;
+      }
+      try {
+        const { applyJudgement, provenFloorOf } = await import("../CrmServices/StageSuggestions");
+        const floor = await provenFloorOf({ leadId: lead.id, slots: state.slots, agentWrote: true });
+        const res = await applyJudgement(lead.id, { target: key, floor, certainty: null, source: "agente", reason, lostReason: key === "no_interest" ? lostReasonOf(state.slots) : null });
+        if (res.suggested) {
+          const name = STAGE_SPECS[res.suggested as StageKey]?.name || res.suggested;
+          audit.push({ kind: "crm", text: `Sugeriu à equipe mover para “${name}” (${res.why})` });
+        }
+        if (!res.moved) return null;
+        const moved = res.moved as StageKey;
+        await addActivity(lead.id, null, "system", `Agente de IA moveu o lead para “${STAGE_SPECS[moved]?.name || moved}”: ${reason}`);
+        state.stageKey = moved;
+        audit.push({ kind: "crm", text: `Moveu para “${STAGE_SPECS[moved]?.name || moved}” (${reason})` });
+        return moved;
+      } catch (err) {
+        logger.warn(`Commercial move to ${key} failed: ${(err as Error).message}`);
+        return null;
       }
     },
     async markContact(direction) {

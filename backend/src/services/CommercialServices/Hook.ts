@@ -217,9 +217,16 @@ export const commercialTurn = async (ports: CommercialPorts, input: TurnInput): 
   // 5) the funnel
   const target = targetStageKey(s, { intent, replied: input.replied, firstContactSent: input.firstContactSent, human, followUp, noInterest });
   if (input.firstContactSent) await ports.markContact("out");
-  let moved = false;
-  if (target && canAutoMove(crmBefore, target)) moved = await ports.moveStage(target as StageKey, STAGE_SPECS[target as StageKey] ? `${intent || "andamento do atendimento"}` : "andamento do atendimento");
-  const crmAfter = moved ? (target as StageKey) : crmBefore;
+  let movedTo: StageKey | null = null;
+  const moveWhy = intent ? `${intent}` : "andamento do atendimento";
+  if (target && ports.judgeStage) {
+    // the real CRM: the one rule of the funnel decides (moves what is proven, suggests the rest to the owner)
+    movedTo = await ports.judgeStage(target as StageKey, moveWhy);
+  } else if (target && canAutoMove(crmBefore, target) && await ports.moveStage(target as StageKey, moveWhy)) {
+    movedTo = target as StageKey;
+  }
+  const moved = !!movedTo;
+  const crmAfter = movedTo || crmBefore;
   if (moved) reasons.push(`CRM: o lead foi para a coluna ${crmAfter} (${intent ? intentLabel(intent) : "andamento do atendimento"}).`);
   if (crmAfter) s.stageKey = crmAfter;
 

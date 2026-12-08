@@ -141,7 +141,12 @@ const auditAnswer = (text) => {
   return { pendencias: [], resolvidas: [], ideia: "" };
 };
 // the readings of conversations (services/ReadingServices): the copied conversation is classified by what it says; a finished sale gets codes
+// the model answers with its certainty and the proof (StageJudge): "alta" in these scenarios, unless the scenario says otherwise
 const readingAnswer = (system, text) => {
+  const a = readingAnswerOf(system, text);
+  return a && "situacao" in a && !("certeza" in a) ? { ...a, certeza: "alta", evidencia: "O que a conversa mostra" } : a;
+};
+const readingAnswerOf = (system, text) => {
   anthropic.readings = (anthropic.readings || 0) + 1;
   anthropic.readingTexts = [...(anthropic.readingTexts || []), String(text)];
   if (/por que as vendas acontecem/.test(system)) return { resultado: "perdeu", motivo: "Preço / mensalidade", objecoes: ["preco"], o_que_funcionou: ["rapidez"], faltou: ["proposta_no_dia"] };
@@ -7366,9 +7371,12 @@ const postMeta = (id, payload, secret, badSig) => {
       await inboundCloud(N, "wamid.com-n4", "e outra pergunta");
       await waitFor(() => texts(mk).some(x => /Resposta devagar/.test(x)) && texts(mk).some(x => /Pode me contar mais/.test(x)), 45000, "both messages were answered");
 
-      // O) a conversation nobody continues is closed after a while: the lead goes to "Sem resposta" with a task, once
+      // O) a conversation nobody continues is closed after a while: "Sem resposta" is suggested to the owner (the one rule of the funnel:
+      // a pause is a person's decision), with a task to retake the contact, once; the lead stays where it was
+      const stageBefore = leadStage(L);
       sql(`UPDATE ChatFlowRuns SET updatedAt = now() - interval '10 days' WHERE ticketId=${ticketOf(L)} AND status='waiting'`);
-      await waitFor(() => /^done/.test(runOf(L)) && leadStage(L) === stageName("no_response"), 40000, "the stopped conversation was closed");
+      await waitFor(() => /^done/.test(runOf(L)) && sql(`SELECT COUNT(*) FROM StageSuggestions s JOIN LeadStages st ON st.id = s.toStageId WHERE s.leadId=${leadId(L)} AND s.status='pending' AND s.source='agente' AND st.name='${stageName("no_response")}'`) === "1", 40000, "the stopped conversation was closed");
+      assert(leadStage(L) === stageBefore, `the AI moved the lead by itself to ${leadStage(L)}`);
       // the worker moves the column first and creates the task right after: wait for it instead of looking in between
       await waitFor(() => Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(L)} AND title LIKE 'Retomar contato: o lead parou%'`)) >= 1, 8000, "the task for the lead that stopped answering");
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${leadId(L)} AND title LIKE 'Retomar contato: o lead parou%'`)) === 1, "no task for the lead that stopped answering");
@@ -12018,17 +12026,25 @@ const postMeta = (id, payload, secret, badSig) => {
       // the reading never rewrites the dates the lead already has (the audit of #205): Ana keeps the day she was created
       assert(Number(sql(`SELECT EXTRACT(EPOCH FROM (NOW() - createdAt)) FROM Leads WHERE id=${leadA}`)) < 86400, "the reading rewrote the createdAt of a lead");
       assert(Number(sql(`SELECT COUNT(*) FROM LeadActivities WHERE leadId=${leadA} AND body LIKE 'Leitura do WhatsApp:%'`)) === 1, "the consultant has no summary");
-      // the reading NEVER enrolls: Bia wrote "meu RGM é 7654321" (anyone can write that) and goes to "Matrícula a confirmar", with the RGM only
-      // as a suggestion in the task; no RGM saved, no wonAt or enrolledAt, nothing in Matrículas
+      // the reading NEVER enrolls: Bia wrote "meu RGM é 7654321" (anyone can write that). The move to "Matrícula a confirmar" is a suggestion
+      // the owner confirms (the one rule of the funnel), the RGM only a suggestion in the task; no RGM saved, no wonAt or enrolledAt
+      const pendingTo = lid => sql(`SELECT CONCAT(st.name,'|',COALESCE(s.lostReason,''),'|',s.source) FROM StageSuggestions s JOIN LeadStages st ON st.id = s.toStageId WHERE s.leadId=${lid} AND s.status='pending'`);
       const b = leadOf(B.c);
-      assert(b[1] === "Matrícula a confirmar" && b[2] === "open" && b[3] === "" && b[4] === "0", `Bia ${b}`);
+      assert(b[1] !== "Matrícula a confirmar" && b[2] === "open" && b[3] === "" && b[4] === "0", `Bia ${b}`);
+      assert(pendingTo(b[0]) === "Matrícula a confirmar||leitura", `Bia's suggestion ${pendingTo(b[0])}`);
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE id=${b[0]} AND (wonAt IS NOT NULL OR enrolledAt IS NOT NULL OR rgm IS NOT NULL)`) === "0", "the reading enrolled Bia");
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${b[0]} AND automationKey='confirm-enroll-${b[0]}' AND title LIKE '%7654321%'`)) === 1, "the suggested RGM is not in the task");
       const c = leadOf(C.c);
-      assert(c[1] === "Matrícula a confirmar" && c[4] === "0", `Caio ${c}`);
+      assert(c[1] !== "Matrícula a confirmar" && c[4] === "0" && pendingTo(c[0]) === "Matrícula a confirmar||leitura", `Caio ${c} ${pendingTo(c[0])}`);
       assert(Number(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${c[0]} AND automationKey='confirm-enroll-${c[0]}' AND userId=${u.id}`)) === 1, "no task to confirm the enrollment");
+      // who gave up: a suggestion to lose the lead, with the reason; the lead stays open until the owner confirms
       const d = leadOf(D.c);
-      assert(d[2] === "lost" && d[6] === "Preço / mensalidade", `Dani ${d}`);
+      assert(d[2] === "open" && pendingTo(d[0]).startsWith(`${sql(`SELECT name FROM LeadStages WHERE type='lost' ORDER BY id LIMIT 1`)}|Preço / mensalidade|`), `Dani ${d} ${pendingTo(d[0])}`);
+      // the owner confirms it: the lead is lost with that reason, and the suggestion counts as accepted
+      const lostStage = sql(`SELECT toStageId FROM StageSuggestions WHERE leadId=${d[0]} AND status='pending'`);
+      assert((await http.put(`/leads/${d[0]}/stage`, { stageId: Number(lostStage), lostReason: "Preço / mensalidade" }, asUser(uTok))).status === 200, "the owner could not confirm the loss");
+      assert(leadOf(D.c)[2] === "lost" && leadOf(D.c)[6] === "Preço / mensalidade", `Dani after the confirmation ${leadOf(D.c)}`);
+      assert(sql(`SELECT status FROM StageSuggestions WHERE leadId=${d[0]} ORDER BY id DESC LIMIT 1`) === "accepted", "the suggestion was not accepted");
       assert(sql(`SELECT COUNT(*) FROM Leads WHERE contactId=${E.c} AND isHistorical=false`) === "0", "a friend became a lead");
       assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${Old.t}`) === "0", "a conversation of 120 days was read");
       // Bia: the RGM, the day it was said and nothing written as enrolled (only the suggestion)
@@ -12040,7 +12056,7 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(/1 qualificado\b/.test(noticeTitle) && /1 pronto para follow-up/.test(noticeTitle) && /1 esquecido\b/.test(noticeTitle) && /1 perdido\b/.test(noticeTitle) && /2 matrículas a confirmar/.test(noticeTitle), `notice ${noticeTitle}`);
       // "Não é matrícula": Caio back to the funnel, the suggestion cleared
       assert((await http.post(`/leads/${c[0]}/not-enrollment`, {}, asUser(uTok))).status === 200, "not an enrollment");
-      assert(leadOf(C.c)[1] !== "Matrícula a confirmar", "Caio is still to confirm");
+      assert(leadOf(C.c)[1] !== "Matrícula a confirmar" && pendingTo(c[0]) === "", "Caio is still to confirm");
       assert(sql(`SELECT COUNT(*) FROM LeadTasks WHERE leadId=${c[0]} AND automationKey='confirm-enroll-${c[0]}' AND doneAt IS NULL`) === "0", "the task to confirm stayed open after Não é matrícula");
       await http.post("/users", { name: "Outro Consultor Leitura", email: "leitura2@x.com", password: "senha123", role: "consultor" }, auth());
       const otherTok = (await http.post("/auth/login", { email: "leitura2@x.com", password: "senha123" })).data.token;
@@ -12126,6 +12142,44 @@ const postMeta = (id, payload, secret, badSig) => {
       const cfg = (await http.get("/readings/settings", auth())).data;
       assert(cfg.summary.byWho.openbot >= 1, `summary ${JSON.stringify(cfg.summary)}`);
       await http.put("/readings/settings", { provider: "sistema" }, auth());
+    });
+    await test("the one rule of the funnel: a reading never reopens a lost lead by itself (a suggestion only the owner sees), Ignorar makes it go away and it does not come back for the same column", async () => {
+      const u2 = (await http.post("/users", { name: "Consultora Juiz", email: "juiz@x.com", password: "senha123", role: "consultor" }, auth())).data;
+      const u2Tok = (await http.post("/auth/login", { email: "juiz@x.com", password: "senha123" })).data.token;
+      await http.post("/users", { name: "Outra Consultora Juiz", email: "juiz2@x.com", password: "senha123", role: "consultor" }, auth());
+      const otherTok = (await http.post("/auth/login", { email: "juiz2@x.com", password: "senha123" })).data.token;
+      const qr = (await http.post("/whatsapp", { name: "WhatsApp do Juiz", channel: "whatsapp", ownerId: u2.id }, auth())).data;
+      sql(`UPDATE Whatsapps SET historyImportedAt=NOW(), historyMode='days', historyDays=90, historyAiReading=true WHERE id=${qr.id}`);
+      const c = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Lara Perdida Juiz', '5569955559301', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
+      const t = sql(`INSERT INTO Tickets (status, contactId, whatsappId, userId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, closedAt, createdAt, updatedAt) VALUES ('closed', ${c}, ${qr.id}, ${u2.id}, 0, false, 'sales', true, 'ok', NOW() - INTERVAL '5 days', NOW(), NOW(), NOW()) RETURNING id`).split("\n")[0];
+      [[false, "Oi, quero saber de Pedagogia"], [true, "Claro, te mando a grade"], [false, "Me manda a proposta"]].forEach(([fromMe, body], i) => sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('jz-${t}-${i}', ${t}, ${c}, '${body}', ${fromMe}, true, 'chat', 1, NOW() - INTERVAL '5 days' + ${i} * INTERVAL '1 minute', NOW())`));
+      const lostStage = sql(`SELECT id FROM LeadStages WHERE type='lost' ORDER BY id LIMIT 1`);
+      const lead = sql(`INSERT INTO Leads (name, phone, stageId, contactId, ownerId, source, isHistorical, lostAt, lostReason, firstContactAt, createdAt, updatedAt) VALUES ('Lara Perdida Juiz', '5569955559301', ${lostStage}, ${c}, ${u2.id}, 'WhatsApp', false, NOW() - INTERVAL '1 day', 'Outro', NOW() - INTERVAL '5 days', NOW() - INTERVAL '6 days', NOW()) RETURNING id`).split("\n")[0];
+      assert((await http.post("/readings/run", {}, auth())).status === 200, "the reading round");
+      assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${t} AND status='feita'`) === "1", "the conversation was not read");
+      // still lost: the AI never reopens it; the owner gets a suggestion to bring it back, with the reason
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${lead}`) === lostStage, "the reading reopened a lost lead by itself");
+      const sug = await http.get(`/leads/${lead}/stage-suggestion`, asUser(u2Tok));
+      assert(sug.status === 200 && sug.data.suggestion && sug.data.suggestion.to && sug.data.suggestion.to.type === "open" && /perdido/.test(sug.data.suggestion.reason) && sug.data.suggestion.source === "leitura", `the suggestion ${JSON.stringify(sug.data)}`);
+      assert(sql(`SELECT COUNT(*) FROM Notifications WHERE userId=${u2.id} AND kind='stage_suggestion'`) === "1", "the owner was not told");
+      // another consultant neither sees nor ignores it
+      assert((await http.get(`/leads/${lead}/stage-suggestion`, asUser(otherTok))).status !== 200, "another consultant read the suggestion");
+      assert((await http.post(`/leads/${lead}/stage-suggestion/dismiss`, {}, asUser(otherTok))).status !== 200, "another consultant ignored the suggestion");
+      // Ignorar: it goes away, in the history
+      assert((await http.post(`/leads/${lead}/stage-suggestion/dismiss`, {}, asUser(u2Tok))).status === 200, "ignore");
+      assert((await http.get(`/leads/${lead}/stage-suggestion`, asUser(u2Tok))).data.suggestion === null, "the ignored suggestion is still there");
+      // the lead writes again: the conversation is read again (not only once), and the same suggestion does not come back for 7 days
+      sql(`UPDATE ConversationReadings SET createdAt = NOW() - INTERVAL '4 days' WHERE ticketId=${t}`);
+      sql(`INSERT INTO Messages (id, ticketId, contactId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('jz-${t}-9', ${t}, ${c}, 'Ainda tenho interesse', false, true, 'chat', 1, NOW() - INTERVAL '2 days', NOW())`);
+      sql(`UPDATE Tickets SET lastMessageAt = NOW() - INTERVAL '2 days' WHERE id=${t}`);
+      await http.post("/readings/run", {}, auth());
+      assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${t} AND kind='importacao' AND status='feita'`) === "2", "the conversation was not read again after the lead wrote");
+      assert(sql(`SELECT stageId FROM Leads WHERE id=${lead}`) === lostStage, "the second reading reopened the lead");
+      assert(sql(`SELECT COUNT(*) FROM StageSuggestions WHERE leadId=${lead} AND status='pending'`) === "0", "the ignored suggestion came back");
+      // a third round with nothing new reads nothing again
+      await http.post("/readings/run", {}, auth());
+      assert(sql(`SELECT COUNT(*) FROM ConversationReadings WHERE ticketId=${t} AND kind='importacao'`) === "2", "the same conversation was read with nothing new");
+      sql(`UPDATE Leads SET isHistorical=true WHERE id=${lead}`);
     });
     await test("Diagnóstico da carteira: what the reading found on each number, only for whom it belongs to, and corrections in batch (stage, Não é lead, back to the funnel)", async () => {
       const uTok = (await http.post("/auth/login", { email: "leitura@x.com", password: "senha123" })).data.token;

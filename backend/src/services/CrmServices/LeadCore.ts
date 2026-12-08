@@ -393,6 +393,8 @@ export const changeStage = async (
   else if (to.type === "lost") Object.assign(patch, { lostAt: new Date(), wonAt: null, lostReason: extra.lostReason, lostNote: extra.lostNote || null, nextFollowUpAt: null });
   else Object.assign(patch, { wonAt: null, lostAt: null, lostReason: null, lostNote: null });
   await lead.update(patch);
+  // the AI's pending suggestion for this lead (StageJudge): accepted when a person moved it there, else it no longer applies
+  await import("./StageSuggestions").then(m => m.closeOnMove(lead.id, to.id, actorId)).catch(() => undefined);
 
   if (patch.pipelineId) {
     const Pipeline = (await import("../../models/Pipeline")).default;

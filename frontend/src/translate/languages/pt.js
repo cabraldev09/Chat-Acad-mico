@@ -1086,6 +1086,7 @@ const messages = {
         ERR_RESELLER_BILLING_OFF: "A cobrança dos clientes está desligada neste servidor.",
         ERR_RESELLER_NOT_LATE: "Esta fatura não está atrasada o bastante para suspender o cliente.",
         ERR_LEAD_NOT_FOUND: "Lead não encontrado.",
+        ERR_SUGGESTION_NOT_FOUND: "Esta sugestão já foi resolvida.",
         ERR_READING_NOT_FOUND: "Leitura não encontrada.",
         ERR_READING_DONE: "Esta leitura já foi feita.",
         ERR_READING_NOT_CLAIMED: "Esta leitura não está reservada para este token, ou a reserva venceu. Pegue de novo em GET /api/v1/leituras.",

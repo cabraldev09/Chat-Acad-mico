@@ -1,6 +1,5 @@
 import { Op } from "sequelize";
 import Lead from "../../models/Lead";
-import LeadStage from "../../models/LeadStage";
 import LeadTask from "../../models/LeadTask";
 import Ticket from "../../models/Ticket";
 import TicketEvent from "../../models/TicketEvent";
@@ -10,7 +9,7 @@ import Queue from "../../models/Queue";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { HandoffTarget, handoffTargetOf } from "./AgentOptions";
 import { eligibleForAssignment } from "../AutomationServices/AssignmentPolicy";
-import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { addActivity } from "../CrmServices/LeadCore";
 import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 import { logger } from "../../utils/logger";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
@@ -106,10 +105,10 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
     const commercial = await briefIfCommercial(ticketId, lead).catch(() => false);
     // never a student nor a won lead back to "Qualificado" (an imported student has the enrollment and no wonAt)
     if (complete && !commercial && !lead.wonAt && !lead.lostAt && !(await isWonOrEnrolled(lead.id))) {
-      // the "Qualificado" column of the lead's funnel
-      const { stagesOf } = await import("../CrmServices/Pipelines");
-      const stage = await LeadStage.findOne({ where: { [Op.and]: [await stagesOf(lead.pipelineId), { name: "Qualificado" }] } as any });
-      if (stage && lead.stageId !== stage.id) await changeStage(lead.id, stage.id, null).catch(() => undefined);
+      // every data the agent asks was given: "Qualificado", through the one rule of the funnel (CrmServices/StageJudge): only forward
+      // (never back from "Proposta"), the filled data being the proof
+      const { applyJudgement } = await import("../CrmServices/StageSuggestions");
+      await applyJudgement(lead.id, { target: "qualified", floor: "qualified", certainty: null, source: "repasse", reason: "A IA coletou todos os dados do atendimento." }).catch(() => undefined);
     }
   }
 

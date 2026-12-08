@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { winColor, winWhy } from "./CardKit";
+import StageSuggestionBanner from "./StageSuggestionBanner";
 
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
@@ -298,6 +299,9 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                 </div>
               );
             })()}
+
+            <StageSuggestionBanner leadId={lead.id} version={`${lead.stageId}-${lead.updatedAt}`} onChanged={changed}
+              onMove={(stage, extra) => move(stage, null, extra)} />
 
             <div className={classes.stepper}>
               {lead.stage.type === "open" ? openStages.map((s, i) => (
