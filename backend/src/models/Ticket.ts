@@ -117,6 +117,14 @@ class Ticket extends Model<Ticket> {
   @Column
   aiActive: boolean;
 
+  // the campaign this conversation answered, when the campaign chose an AI agent: that agent answers it until campaignUntil
+  // (CampaignServices/ReplyAgent)
+  @Column
+  campaignId: number;
+
+  @Column
+  campaignUntil: Date;
+
   @Column
   outOfHoursSentAt: Date;
 
