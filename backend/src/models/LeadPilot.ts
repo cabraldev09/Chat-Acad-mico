@@ -1,7 +1,7 @@
 import Model from "./BaseModel";
 import { Table, Column, DataType, CreatedAt, UpdatedAt, PrimaryKey, AutoIncrement, AllowNull, Default } from "sequelize-typescript";
 
-// one run of the automatic follow-up on a lead (see the migration 20270326000001-lead-pilots)
+// one run of the automatic follow-up on a lead (see the migration 20270327000001-lead-pilots)
 @Table
 class LeadPilot extends Model<LeadPilot> {
   @PrimaryKey

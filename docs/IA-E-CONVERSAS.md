@@ -227,6 +227,20 @@ Referências: [instruções e contexto na OpenAI](https://developers.openai.com/
       (lead e consultor) viram marcadores, mas nomes de terceiros (parentes, empregador), endereços e números falados por extenso
       podem passar.
 
+### Agente escolhido numa campanha
+Em Campanhas, no passo Envio, **Quem atende as respostas › Um agente de IA** entrega ao próprio agente as conversas de quem respondeu à
+campanha nos 7 dias seguintes ao envio (`CampaignServices/ReplyAgent.ts`, `FlowServices/CampaignFlow.ts`). A primeira resposta marca a
+conversa (`Tickets.campaignId`, `Tickets.campaignUntil` = 7 dias depois da resposta) e, enquanto a marca vale, esse agente é o agente da
+conversa (`findAgentForTicket`), mesmo sem estar ligado naquele número: responde pelo caminho de sempre (`RunAiAgent.ts` ou o roteiro em
+blocos dele), com as ferramentas, opções, base de conhecimento, limites e custos dele. O objetivo da campanha e "O que ele deve fazer" entram
+na parte variável do prompt, só nessas conversas e só para esse agente (nunca no teste nem no copiloto). As outras conversas do número
+seguem o atendimento de sempre.
+Ele responde a qualquer hora, na frente do agente do número, dos fluxos que começam em qualquer mensagem e do menu antigo; só um fluxo por
+palavra-chave ou o roteiro dele em andamento vêm antes. Não entra quando: a resposta chegou depois dos 7 dias do envio, a pessoa pediu para
+sair (SAIR, "não tenho interesse": só a confirmação vai), alguém da equipe já escreveu depois do envio, a conversa está com um atendente,
+o agente passou para a equipe (`aiActive` desligado), está desligado ou saiu da campanha. Sem chave de IA, a pessoa é avisada e a equipe
+assume, como em qualquer conversa do agente.
+
 ### Pacote pronto e "Ativar" em um passo
 
 - **O que vem pronto** (`SystemServices/StarterPack.ts`): quatro agentes do modo simples (Atendimento geral, Secretaria e documentos,
