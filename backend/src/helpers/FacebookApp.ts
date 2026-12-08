@@ -23,12 +23,35 @@ export const FB_LOGIN_SCOPES = ["pages_show_list", "pages_messaging", "pages_man
 // what a Page sends to the app webhook
 export const FB_WEBHOOK_FIELDS = ["messages", "messaging_postbacks", "message_reactions", "message_reads"];
 
-export interface FacebookApp { appId: string; appSecret: string }
+// "own": registered by the administrator of this installation; "reseller": the reseller's app (environment); "none": no app
+export type FacebookAppSource = "own" | "reseller" | "none";
+export interface FacebookApp { appId: string; appSecret: string; source?: FacebookAppSource }
 
-export const getFacebookApp = async (): Promise<FacebookApp> => ({
-  appId: (await getSetting("facebook_app_id", "")).trim(),
-  appSecret: (await getSecretSetting("facebook_app_secret", "")).trim()
-});
+// The reseller's app (WhatsApp oficial em um clique for every client, docs/WHATSAPP-NUMEROS.md): ONE Meta app (Tech Provider) for every
+// installation of the resale, set once on the server (deploy/tenants/config.env reaches each client's .env; the operation's own .env).
+// Read at each call (a client updated with new values needs no other step). A malformed id is ignored, never sent to the Meta.
+const ID = /^\d{6,25}$/;
+export const resellerMetaApp = (): { appId: string; appSecret: string; configId: string } => {
+  const appId = String(process.env.META_APP_ID || "").trim();
+  const configId = String(process.env.META_ES_CONFIG_ID || "").trim();
+  return { appId: ID.test(appId) ? appId : "", appSecret: String(process.env.META_APP_SECRET || "").trim(), configId: ID.test(configId) ? configId : "" };
+};
+
+// The app of this installation: its own (the administrator typed an App ID) wins; without one, the reseller's. Never mixed: the secret and
+// the Embedded Signup configuration of one app do not work with the id of the other.
+export const getFacebookApp = async (): Promise<FacebookApp> => {
+  const appId = (await getSetting("facebook_app_id", "")).trim();
+  if (appId) return { appId, appSecret: (await getSecretSetting("facebook_app_secret", "")).trim(), source: "own" };
+  const reseller = resellerMetaApp();
+  if (reseller.appId && reseller.appSecret) return { appId: reseller.appId, appSecret: reseller.appSecret, source: "reseller" };
+  return { appId: "", appSecret: "", source: "none" };
+};
+
+// back to the reseller's app: the own id, secret and Embedded Signup configuration are cleared
+export const clearOwnFacebookApp = async (): Promise<void> => {
+  await setSetting("facebook_app_id", "");
+  await setSecretSetting("facebook_app_secret", "");
+};
 
 export const isFacebookAppReady = (app: FacebookApp): boolean => !!(app.appId && app.appSecret);
 

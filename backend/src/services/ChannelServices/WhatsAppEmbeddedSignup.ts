@@ -9,7 +9,8 @@ import { getConfig } from "../../channels/types";
 import { getSetting, setSetting } from "../../helpers/AppSettings";
 import { sealConfig } from "../../helpers/Secrets";
 import { connectionOwnerInPolos, coordinationReachesConnection, polosOfCoordination } from "../../helpers/PoloAccess";
-import { FB_GRAPH, getFacebookApp } from "../../helpers/FacebookApp";
+import { FB_GRAPH, FacebookAppSource, getFacebookApp, resellerMetaApp } from "../../helpers/FacebookApp";
+import { appWebhookUrl, getMetaApp, saveMetaApp } from "../../helpers/MetaApp";
 import CreateWhatsAppService from "../WhatsappService/CreateWhatsAppService";
 import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
@@ -29,12 +30,28 @@ const DIGITS = /^\d{6,25}$/;
 const CODE = /^[A-Za-z0-9._#-]{10,2048}$/;
 const CALL = { timeout: 20000, maxRedirects: 0 };
 
-export interface EmbeddedSignupSetup { appId: string; appSecret: string; configId: string; ready: boolean }
+export interface EmbeddedSignupSetup { appId: string; appSecret: string; configId: string; ready: boolean; source?: FacebookAppSource }
 
+// the configuration belongs to the app: the reseller's app goes with the reseller's configuration, the own app with the one saved here
 export const getEmbeddedSignup = async (): Promise<EmbeddedSignupSetup> => {
   const app = await getFacebookApp();
-  const configId = String(await getSetting(EMBEDDED_CONFIG_KEY, "")).trim();
+  const configId = app.source === "reseller" ? resellerMetaApp().configId : String(await getSetting(EMBEDDED_CONFIG_KEY, "")).trim();
   return { ...app, configId, ready: !!(app.appId && app.appSecret && configId) };
+};
+
+// The account of the number sends its notices to THIS installation (each client of the resale has its own address, but the reseller's app has
+// only one webhook): the Graph API takes, per WhatsApp Business account, an address of its own (override_callback_uri) and its verify token.
+// It is the app webhook of this installation (/webhooks/meta), checked by its verify token (generated once, kept sealed) and by the secret
+// of the app. The Meta takes only https: without it (a test machine), the account goes to the webhook of the app, as before.
+const webhookOverride = async (): Promise<{ override_callback_uri: string; verify_token: string } | null> => {
+  const url = appWebhookUrl();
+  if (!url.startsWith("https://")) return null;
+  let { verifyToken } = await getMetaApp();
+  if (!verifyToken) {
+    await saveMetaApp({});
+    ({ verifyToken } = await getMetaApp());
+  }
+  return verifyToken ? { override_callback_uri: url, verify_token: verifyToken } : null;
 };
 
 export const saveEmbeddedConfigId = async (value: unknown): Promise<void> => {
@@ -51,8 +68,8 @@ export const embeddedSignupStatus = async () => {
   if (!s.appSecret) missing.push("chave secreta do app do Facebook");
   if (!s.configId) missing.push("ID da configuração do Cadastro Incorporado");
   return s.ready
-    ? { configured: true, appId: s.appId, configId: s.configId, version: EMBEDDED_SDK_VERSION, missing }
-    : { configured: false, missing };
+    ? { configured: true, appId: s.appId, configId: s.configId, version: EMBEDDED_SDK_VERSION, source: s.source, missing }
+    : { configured: false, source: s.source, missing };
 };
 
 // a razão da Meta para o log: curta e sem nenhum segredo (o token e o código são tirados do texto, se aparecerem)
@@ -148,9 +165,11 @@ export const connectEmbeddedSignup = async (req: Request, input: EmbeddedSignupI
     throw new AppError("ERR_EMBEDDED_SIGNUP_NUMBER", 400);
   }
 
-  // 3. a conta do WhatsApp Business manda as mensagens ao webhook do app
+  // 3. a conta do WhatsApp Business manda as mensagens ao webhook desta instalação (o verify token nunca vai para o log)
   try {
-    await http.post(`${FB_GRAPH}/${wabaId}/subscribed_apps`, null, auth);
+    const override = await webhookOverride();
+    if (override) secrets.push(override.verify_token);
+    await http.post(`${FB_GRAPH}/${wabaId}/subscribed_apps`, override, auth);
   } catch (err) {
     logger.warn(`Cadastro Incorporado: conta ${wabaId} não assinou o webhook (${reasonOf(err, secrets)})`);
     if (offline(err)) throw new AppError("ERR_EMBEDDED_SIGNUP_OFFLINE", 502);

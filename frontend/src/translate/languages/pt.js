@@ -1003,6 +1003,7 @@ const messages = {
         ERR_META_TEMPLATES_REFUSED: "A Meta recusou a consulta dos modelos. Confira o token da conexão da API oficial em Conexões (pode ter vencido ou estar sem permissão).",
         ERR_META_TEMPLATES_UNAVAILABLE: "Não foi possível consultar os modelos na Meta agora. Tente de novo em alguns minutos.",
         ERR_FACEBOOK_APP_ID: "O ID do app do Facebook tem só números (copie em developers.facebook.com > seu app > Configurações do app > Básico).",
+        ERR_FACEBOOK_RESELLER_APP_MISSING: "Não há app da Meta da revenda neste servidor. Cadastre o app próprio ou peça à revenda para configurar.",
         ERR_FACEBOOK_APP_NOT_CONFIGURED: "O app do Facebook ainda não foi cadastrado. Peça ao administrador para fazer a configuração em Conexões > Conectar Página do Facebook.",
         ERR_TIKTOK_OFF: "A publicação no TikTok está desligada. A administração liga em Publicações.",
         ERR_TIKTOK_APP_NOT_CONFIGURED: "O app do TikTok ainda não foi cadastrado. A administração cadastra em Publicações > Contas do TikTok.",

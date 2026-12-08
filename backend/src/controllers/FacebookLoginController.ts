@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import AppError from "../errors/AppError";
 import { roleOf } from "../helpers/Roles";
 import { isMasked, maskSecret } from "../helpers/Secrets";
-import { getSetting, setSetting } from "../helpers/AppSettings";
+import { setSetting } from "../helpers/AppSettings";
 import { appWebhookUrl, getMetaApp, readState, saveMetaApp } from "../helpers/MetaApp";
 import {
   FB_LOGIN_ENABLED,
@@ -12,12 +12,14 @@ import {
   facebookScopes,
   facebookWebhookFields,
   getFacebookApp,
+  clearOwnFacebookApp,
   isFacebookAppReady,
+  resellerMetaApp,
   saveFacebookApp
 } from "../helpers/FacebookApp";
 import { connectFacebookPages, facebookAuthorizeUrl, fbReason } from "../services/ChannelServices/FacebookPages";
 import { FB_COMMENTS_ENABLED, facebookCommentsEnabled } from "../services/ChannelServices/FacebookComments";
-import { EMBEDDED_CONFIG_KEY, saveEmbeddedConfigId } from "../services/ChannelServices/WhatsAppEmbeddedSignup";
+import { EMBEDDED_CONFIG_KEY, getEmbeddedSignup, saveEmbeddedConfigId } from "../services/ChannelServices/WhatsAppEmbeddedSignup";
 import { frontBase } from "../services/MailServices/Notify";
 import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
@@ -33,9 +35,14 @@ const appView = async () => {
     await saveMetaApp({});
     meta = await getMetaApp();
   }
+  const reseller = resellerMetaApp();
   return {
     appId: app.appId,
-    appSecret: maskSecret(app.appSecret) || "",
+    // the reseller's secret is never shown, not even masked (only the reseller changes it, on the server)
+    appSecret: app.source === "own" ? maskSecret(app.appSecret) || "" : "",
+    // "reseller": configured by the reseller (fields read-only until the administrator chooses an app of their own)
+    source: app.source || "own",
+    resellerAvailable: !!(reseller.appId && reseller.appSecret),
     configured: isFacebookAppReady(app),
     loginEnabled: await facebookLoginEnabled(),
     // the comments of the Page become Messenger conversations (asks pages_read_engagement, pages_manage_engagement and the "feed" field)
@@ -47,14 +54,22 @@ const appView = async () => {
     webhookFields: await facebookWebhookFields(),
     publicUrlIsHttps: facebookRedirectUri().startsWith("https://"),
     // WhatsApp oficial em um clique (Cadastro Incorporado): o ID da configuração de login "WhatsApp Embedded Signup" deste mesmo app
-    embeddedConfigId: String(await getSetting(EMBEDDED_CONFIG_KEY, "")).trim()
+    embeddedConfigId: (await getEmbeddedSignup()).configId
   };
 };
 
 export const getApp = async (_req: Request, res: Response): Promise<Response> => res.json(await appView());
 
 export const putApp = async (req: Request, res: Response): Promise<Response> => {
-  const { appId, appSecret, loginEnabled, commentsEnabled, embeddedConfigId } = req.body || {};
+  const { appId, appSecret, loginEnabled, commentsEnabled, embeddedConfigId, useReseller } = req.body || {};
+  // back to the reseller's app: the own app and its Embedded Signup configuration are cleared
+  if (useReseller === true) {
+    const reseller = resellerMetaApp();
+    if (!reseller.appId || !reseller.appSecret) throw new AppError("ERR_FACEBOOK_RESELLER_APP_MISSING", 400);
+    await clearOwnFacebookApp();
+    await setSetting(EMBEDDED_CONFIG_KEY, "");
+    return res.json(await appView());
+  }
   if (appId !== undefined && appId !== "" && !/^\d{6,25}$/.test(String(appId).trim())) throw new AppError("ERR_FACEBOOK_APP_ID", 400);
   // checked (and saved) before the app: a wrong id changes nothing
   if (embeddedConfigId !== undefined) await saveEmbeddedConfigId(embeddedConfigId);

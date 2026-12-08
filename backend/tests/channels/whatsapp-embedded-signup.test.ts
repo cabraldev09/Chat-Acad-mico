@@ -85,7 +85,7 @@ beforeEach(() => {
 describe("Cadastro Incorporado: configuração", () => {
   it("sem o ID da configuração (ou sem o app), fica desligado e diz o que falta, sem chamar a Meta", async () => {
     delete settings[EMBEDDED_CONFIG_KEY];
-    expect(await embeddedSignupStatus()).toEqual({ configured: false, missing: ["ID da configuração do Cadastro Incorporado"] });
+    expect(await embeddedSignupStatus()).toEqual({ configured: false, source: "own", missing: ["ID da configuração do Cadastro Incorporado"] });
     await expect(connectEmbeddedSignup(req(1), input())).rejects.toMatchObject({ message: "ERR_EMBEDDED_SIGNUP_NOT_CONFIGURED", statusCode: 400 });
     delete settings.facebook_app_secret;
     settings[EMBEDDED_CONFIG_KEY] = "987654321098";
