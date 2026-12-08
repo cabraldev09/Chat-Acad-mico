@@ -7033,7 +7033,8 @@ const postMeta = (id, payload, secret, badSig) => {
       const OI2 = "5511920000232";
       await say(OI2, "wamid.com-oi1", "oi", t => t.some(x => /Qual curso/.test(x)), "OI2 opening");
       const llmOi = anthropic.requests.length;
-      out = await say(OI2, "wamid.com-oi2", "oi", t => t.some(x => /Estou por aqui/.test(x)), "OI2 second hello");
+      // the reply may go in two parts (the hello, then the question): wait for the question too
+      out = await say(OI2, "wamid.com-oi2", "oi", t => t.some(x => /Estou por aqui/.test(x)) && t.some(x => /\?\s*$/.test(x.trim())), "OI2 second hello");
       assert(out.some(x => /Qual curso|Qual dessas áreas combina mais/.test(x)) && !out.some(x => /assistente virtual/.test(x)), `the second hello presented again or asked nothing: ${out}`);
       assert(out.filter(x => /\?\s*$/.test(x.trim())).length === 1, `the second hello must end with one question: ${out}`);
       assert(anthropic.requests.length === llmOi, "the second hello went to the model");
