@@ -41,9 +41,9 @@ const Detail = ({ id, onClose }) => {
       <div className={classes.hint}>Avisos enviados: {w.alertCount}. {w.emailFailed ? "Aviso por e-mail não saiu para alguém: confira o e-mail do sistema." : ""}</div>
       {w.log.length === 0 ? <div className={classes.hint}>Nenhum aviso enviado ainda.</div> : (
         <div className={classes.tableWrap}>
-          <table className={classes.table}>
+          <table className={`${classes.table} pk-stack`}>
             <thead><tr><th className={classes.cell}>Quando</th><th className={classes.cell}>Motivo</th><th className={classes.cell}>Por onde</th><th className={classes.cell}>Para</th><th className={classes.cell}>Resultado</th></tr></thead>
-            <tbody>{w.log.map((l) => <tr key={l.id}><td className={classes.cell}>{when(l.sentAt)}</td><td className={classes.cell}>{KIND[l.kind] || l.kind}</td><td className={classes.cell}>{l.channel === "sino" ? "Sino" : "E-mail"}</td><td className={classes.cell}>{l.recipient}</td><td className={classes.cell}>{RESULT[l.result] || l.result}</td></tr>)}</tbody>
+            <tbody>{w.log.map((l) => <tr key={l.id}><td className={classes.cell} data-label="Quando">{when(l.sentAt)}</td><td className={classes.cell} data-label="Motivo">{KIND[l.kind] || l.kind}</td><td className={classes.cell} data-label="Por onde">{l.channel === "sino" ? "Sino" : "E-mail"}</td><td className={classes.cell} data-label="Para">{l.recipient}</td><td className={classes.cell} data-label="Resultado">{RESULT[l.result] || l.result}</td></tr>)}</tbody>
           </table>
         </div>
       )}

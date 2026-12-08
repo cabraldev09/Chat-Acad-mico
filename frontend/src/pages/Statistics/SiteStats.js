@@ -106,12 +106,12 @@ const SiteStats = () => {
             <div style={{ marginBottom: 16 }}>
               <GlowPanel id="sources" title="De onde vieram" sub="Pela origem do link (utm_source). Sem origem: direto." empty={stats.sources.length === 0} emptyText="Nenhuma visita no período.">
                 <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }} className="pk-stack">
                     <thead><tr style={{ textAlign: "left", opacity: 0.75 }}><th style={{ padding: "6px 8px" }}>Origem</th><th style={{ padding: "6px 8px" }}>Visitas</th><th style={{ padding: "6px 8px" }}>Cliques</th><th style={{ padding: "6px 8px" }}>Pedidos</th></tr></thead>
                     <tbody>
                       {stats.sources.map((s) => (
                         <tr key={s.source} style={{ borderTop: "1px solid rgba(128,128,128,.18)" }}>
-                          <td style={{ padding: "8px", fontWeight: 600 }}>{s.source}</td><td style={{ padding: "8px" }}>{n(s.visit)}</td><td style={{ padding: "8px" }}>{n(s.demo_click)}</td><td style={{ padding: "8px" }}>{n(s.demo_sent)}</td>
+                          <td style={{ padding: "8px", fontWeight: 600 }} data-main="1">{s.source}</td><td style={{ padding: "8px" }} data-label="Visitas">{n(s.visit)}</td><td style={{ padding: "8px" }} data-label="Cliques">{n(s.demo_click)}</td><td style={{ padding: "8px" }} data-label="Pedidos">{n(s.demo_sent)}</td>
                         </tr>
                       ))}
                     </tbody>

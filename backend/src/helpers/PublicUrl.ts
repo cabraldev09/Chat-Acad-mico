@@ -7,3 +7,7 @@ export const getPublicUrl = (): string => {
   const port = process.env.PROXY_PORT;
   return port ? `${base}:${port}` : base;
 };
+
+// The public address of the screens and of the public pages of the site (/p/<endereço>, /curso/<curso>): the first FRONTEND_URL.
+export const getFrontendUrl = (): string =>
+  String(process.env.FRONTEND_URL || "").split(",")[0].trim().replace(/\/+$/, "") || "http://localhost:3000";

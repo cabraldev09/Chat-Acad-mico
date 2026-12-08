@@ -63,6 +63,8 @@ digitadas de novo e os documentos das fichas ficam perdidos. Guarde o `.env` ant
 9. **Configurações de fora** (cada uma aponta para o endereço novo):
    - `deploy/vps/known_hosts`: a linha do servidor novo (o instalador mostra);
    - Vercel: `VITE_BACKEND_URL=https://ENDERECO-NOVO/` (com a barra) e Redeploy;
+   - `frontend/vercel.json`: o endereço da API na Content-Security-Policy e nas três regras de prévia de link (`/p`, `/l`, `/curso`,
+     veja `docs/POLOS.md`), num PR;
    - Meta (WhatsApp > Configuração): `https://ENDERECO-NOVO/webhooks/meta/<id da conexão>`;
    - Resend > Webhooks: `https://ENDERECO-NOVO/webhooks/resend`;
    - Efí: o webhook de pagamentos, se estiver configurado no painel.

@@ -11,7 +11,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -28,6 +27,7 @@ import PlayArrow from "@material-ui/icons/PlayArrow";
 import { format, parseISO } from "date-fns";
 
 import CrudPage from "../../components/CrudPage";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import MainContainer from "../../components/MainContainer";
 import MainHeader from "../../components/MainHeader";
 import Title from "../../components/Title";
@@ -65,7 +65,7 @@ export const usageText = (usage) => {
 const EXPIRY_OPTIONS = [30, 90, 180, 365];
 const day = (d) => (d ? format(parseISO(d), "dd/MM/yy") : "—");
 
-const ApiTokens = () => {
+export const ApiTokens = () => {
   const classes = useStyles();
   const [tokens, setTokens] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -158,7 +158,7 @@ const ApiTokens = () => {
       ) : !tokens.length ? (
         <Typography variant="body2" color="textSecondary" style={{ marginTop: 12 }}>Nenhum token criado.</Typography>
       ) : (
-      <div style={{ overflowX: "auto" }}><Table size="small">
+      <div style={{ overflowX: "auto" }}><ResponsiveTable>
         <TableHead>
           <TableRow>
             <TableCell>Nome</TableCell>
@@ -177,11 +177,11 @@ const ApiTokens = () => {
                 {t.name}
                 {t.legacy && <Chip size="small" label="antigo" style={{ marginLeft: 6 }} title="Criado antes das permissões: tem acesso total. Recomendado trocar por um token com só o que a integração usa." />}
               </TableCell>
-              <TableCell style={{ fontFamily: "monospace" }}>{t.tokenPrefix ? `${t.tokenPrefix}…` : "—"}</TableCell>
-              <TableCell>{(t.scopes || []).map(labelOf).join(", ") || "—"}</TableCell>
-              <TableCell>{Array.isArray(t.poloIds) ? t.poloIds.map(poloName).join(", ") : "Todos"}</TableCell>
-              <TableCell>{t.expiresAt ? (t.expired ? <span style={{ color: "#b91c1c" }}>Venceu em {day(t.expiresAt)}</span> : day(t.expiresAt)) : "Sem validade"}</TableCell>
-              <TableCell>
+              <TableCell data-label="Token" style={{ fontFamily: "monospace" }}>{t.tokenPrefix ? `${t.tokenPrefix}…` : "—"}</TableCell>
+              <TableCell data-label="Pode">{(t.scopes || []).map(labelOf).join(", ") || "—"}</TableCell>
+              <TableCell data-label="Polos">{Array.isArray(t.poloIds) ? t.poloIds.map(poloName).join(", ") : "Todos"}</TableCell>
+              <TableCell data-label="Validade">{t.expiresAt ? (t.expired ? <span style={{ color: "var(--c-lost)" }}>Venceu em {day(t.expiresAt)}</span> : day(t.expiresAt)) : "Sem validade"}</TableCell>
+              <TableCell data-label="Último uso">
                 {t.lastUsedAt ? format(parseISO(t.lastUsedAt), "dd/MM/yy HH:mm") : "—"}
                 {usageText(t.usage) && <div style={{ fontSize: 12, opacity: 0.75, maxWidth: 260, overflowWrap: "anywhere" }} title="As rotas que este token chamou: mostram qual integração depende dele.">Usado em: {usageText(t.usage)}</div>}
               </TableCell>
@@ -191,7 +191,7 @@ const ApiTokens = () => {
             </TableRow>
           ))}
         </TableBody>
-      </Table></div>
+      </ResponsiveTable></div>
       )}
       <Divider style={{ margin: "16px 0" }} />
       <Typography variant="subtitle2">Endpoints</Typography>

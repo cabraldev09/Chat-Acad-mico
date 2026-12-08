@@ -66,7 +66,7 @@ export default function MetaCosts({ onLimits }) {
   const failing = (data?.accounts || []).filter((a) => !a.ok);
   const paid = data ? data.volume - data.freeVolume : 0;
   return (
-    <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 16, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <div className="ui-tabs" role="tablist" aria-label="Período" style={{ marginLeft: 0 }}>
           {PERIODS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={period === k} className={`ui-tabs__btn${period === k ? " is-on" : ""}`} onClick={() => setPeriod(k)}>{l}</button>)}
@@ -106,17 +106,17 @@ export default function MetaCosts({ onLimits }) {
                 {data.pricing.rules.map((r) => <li key={r}>{r}</li>)}
               </ul>
               <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse" }} className="pk-stack">
                   <thead><tr><th style={th}>Categoria</th><th style={th}>Tarifa por modelo ({data.pricing.country})</th><th style={th}>Modelos no período</th><th style={th}>Cobrado</th></tr></thead>
                   <tbody>
                     {data.pricing.rates.map((r) => {
                       const real = (data.byCategory || []).find((c) => String(c.category).toUpperCase() === r.category);
                       return (
                         <tr key={r.category}>
-                          <td style={cell}><b>{r.label}</b><div style={{ fontSize: 12, color: "var(--text-2)", whiteSpace: "normal" }}>{r.note}</div></td>
-                          <td style={cell}>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(r.usd)}</td>
-                          <td style={cell}>{real ? real.volume.toLocaleString("pt-BR") : 0}</td>
-                          <td style={{ ...cell, fontWeight: 700 }}>{money(real ? real.cost : 0)}</td>
+                          <td style={cell} data-main="1"><b>{r.label}</b><div style={{ fontSize: 12, color: "var(--text-2)", whiteSpace: "normal" }}>{r.note}</div></td>
+                          <td style={cell} data-label={`Tarifa por modelo (${data.pricing.country})`}>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(r.usd)}</td>
+                          <td style={cell} data-label="Modelos no período">{real ? real.volume.toLocaleString("pt-BR") : 0}</td>
+                          <td style={{ ...cell, fontWeight: 700 }} data-label="Cobrado">{money(real ? real.cost : 0)}</td>
                         </tr>
                       );
                     })}
@@ -151,11 +151,11 @@ export default function MetaCosts({ onLimits }) {
               <div key={title} style={card}>
                 <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 8 }}>{title}</div>
                 <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse" }} className="pk-stack">
                     <thead><tr><th style={th}>{title === "Por número" ? "Número" : "Tipo"}</th><th style={th}>{title === "Por número" ? "Mensagens" : "Modelos"}</th><th style={th}>Gasto</th></tr></thead>
                     <tbody>
-                      {rows.map(([k, l, v, c]) => <tr key={k}><td style={{ ...cell, overflowWrap: "anywhere" }}>{l}</td><td style={cell}>{v.toLocaleString("pt-BR")}</td><td style={{ ...cell, fontWeight: 700 }}>{money(c)}</td></tr>)}
-                      {!rows.length && <tr><td colSpan={3} style={{ ...cell, color: "var(--text-2)" }}>Nada no período.</td></tr>}
+                      {rows.map(([k, l, v, c]) => <tr key={k}><td style={{ ...cell, overflowWrap: "anywhere" }} data-main="1">{l}</td><td style={cell} data-label={title === "Por número" ? "Mensagens" : "Modelos"}>{v.toLocaleString("pt-BR")}</td><td style={{ ...cell, fontWeight: 700 }} data-label="Gasto">{money(c)}</td></tr>)}
+                      {!rows.length && <tr><td colSpan={3} style={{ ...cell, color: "var(--text-2)" }} data-main="1">Nada no período.</td></tr>}
                     </tbody>
                   </table>
                 </div>

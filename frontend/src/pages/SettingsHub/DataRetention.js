@@ -67,9 +67,9 @@ const Simulation = ({ data }) => {
           <div style={hint}>Só áudios já transcritos (o texto fica). {n(audio.withoutTranscript)} áudios sem transcrição ficam como estão.</div>
           {audio.byPolo.length === 0 ? <div style={hint}>Nada seria apagado.</div> : (
             <div style={{ overflowX: "auto" }}>
-              <table style={table}>
+              <table style={table} className="pk-stack">
                 <thead><tr><th style={cell}>Polo</th><th style={num}>Apagados</th><th style={num}>Sem transcrição (ficam)</th></tr></thead>
-                <tbody>{audio.byPolo.map((r) => <tr key={`a-${r.poloId || 0}`}><td style={cell}>{r.polo}</td><td style={num}>{n(r.files)}</td><td style={num}>{n(r.withoutTranscript)}</td></tr>)}</tbody>
+                <tbody>{audio.byPolo.map((r) => <tr key={`a-${r.poloId || 0}`}><td style={cell} data-main="1">{r.polo}</td><td style={num} data-label="Apagados">{n(r.files)}</td><td style={num} data-label="Sem transcrição (ficam)">{n(r.withoutTranscript)}</td></tr>)}</tbody>
               </table>
             </div>
           )}
@@ -82,10 +82,10 @@ const Simulation = ({ data }) => {
           <div style={hint}>Ficam de fora: {n(conversations.kept.openElsewhere)} conversas de contatos com outro atendimento aberto e {n(conversations.kept.pendingEnrollment)} de leads com matrícula esperando confirmação.</div>
           {conversations.byPolo.length === 0 ? <div style={hint}>Nada seria apagado.</div> : (
             <div style={{ overflowX: "auto" }}>
-              <table style={table}>
+              <table style={table} className="pk-stack">
                 <thead><tr><th style={cell}>Polo</th><th style={num}>Conversas</th><th style={num}>Mensagens</th>{Object.values(TYPE).map((label) => <th key={label} style={num}>{label}</th>)}</tr></thead>
                 <tbody>{conversations.byPolo.map((r) => (
-                  <tr key={`c-${r.poloId || 0}`}><td style={cell}>{r.polo}</td><td style={num}>{n(r.conversations)}</td><td style={num}>{n(r.messages)}</td>{Object.keys(TYPE).map((k) => <td key={k} style={num}>{n(r[k])}</td>)}</tr>
+                  <tr key={`c-${r.poloId || 0}`}><td style={cell} data-main="1">{r.polo}</td><td style={num} data-label="Conversas">{n(r.conversations)}</td><td style={num} data-label="Mensagens">{n(r.messages)}</td>{Object.entries(TYPE).map(([k, label]) => <td key={k} style={num} data-label={label}>{n(r[k])}</td>)}</tr>
                 ))}</tbody>
               </table>
             </div>
@@ -152,17 +152,17 @@ export default function DataRetention() {
         <Typography style={{ fontWeight: 700 }}>Execuções</Typography>
         {data.runs.length === 0 ? <div style={hint}>Nenhuma execução nem simulação ainda.</div> : (
           <div style={{ overflowX: "auto" }}>
-            <table style={table}>
+            <table style={table} className="pk-stack">
               <thead><tr><th style={cell}>Quando</th><th style={cell}>Tipo</th><th style={num}>Áudios</th><th style={num}>Conversas</th><th style={num}>Mensagens</th><th style={num}>Arquivos apagados</th><th style={cell}>Situação</th></tr></thead>
               <tbody>{data.runs.map((r) => (
                 <tr key={r.id}>
-                  <td style={cell}>{when(r.startedAt)}</td>
-                  <td style={cell}>{r.mode === "simulation" ? "Simulação" : "Execução"}</td>
-                  <td style={num}>{n(r.audioFiles)}</td>
-                  <td style={num}>{n(r.conversations)}</td>
-                  <td style={num}>{n(r.conversationMessages)}</td>
-                  <td style={num}>{r.mode === "simulation" ? "-" : n(r.filesDeleted)}</td>
-                  <td style={cell}>{r.error ? "Com erro (tenta de novo)" : r.finishedAt ? "Concluída" : "Em andamento"}</td>
+                  <td style={cell} data-label="Quando">{when(r.startedAt)}</td>
+                  <td style={cell} data-label="Tipo">{r.mode === "simulation" ? "Simulação" : "Execução"}</td>
+                  <td style={num} data-label="Áudios">{n(r.audioFiles)}</td>
+                  <td style={num} data-label="Conversas">{n(r.conversations)}</td>
+                  <td style={num} data-label="Mensagens">{n(r.conversationMessages)}</td>
+                  <td style={num} data-label="Arquivos apagados">{r.mode === "simulation" ? "-" : n(r.filesDeleted)}</td>
+                  <td style={cell} data-label="Situação">{r.error ? "Com erro (tenta de novo)" : r.finishedAt ? "Concluída" : "Em andamento"}</td>
                 </tr>
               ))}</tbody>
             </table>
