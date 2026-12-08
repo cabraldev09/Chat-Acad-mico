@@ -4762,6 +4762,9 @@ const postMeta = (id, payload, secret, badSig) => {
       assert(sql(`SELECT optOut FROM Contacts WHERE number='5569977710013'`) === "1" && sql(`SELECT COALESCE(consentSource, '-') FROM Contacts WHERE number='5569977710013'`) === "-", "the import overwrote an opt-out");
       await http.delete(`/crm/lead-fields/${instField.id}`, auth()).catch(() => undefined);
       await http.delete(`/crm/lead-fields/${polosField.id}`, auth()).catch(() => undefined);
+      // the leads of this check leave the base (the triage list of a later test shows only the 200 oldest open leads)
+      for (const id of sql("SELECT id FROM Leads WHERE phone LIKE '%7771001_'").split("\n").filter(Boolean)) await http.delete(`/leads/${id}`, auth());
+      assert(sql("SELECT COUNT(*) FROM Leads WHERE phone LIKE '%7771001_'") === "0", "the leads of the B2B import were not removed");
       assert(Number(sql(`SELECT ownerId FROM Leads WHERE id=${mine.id}`)) === owner.id, "the lead changed hands");
       // the management may reassign
       assert((await http.put(`/leads/${mine.id}`, { ownerId: other.id }, auth())).status === 200, "management cannot reassign a lead");
