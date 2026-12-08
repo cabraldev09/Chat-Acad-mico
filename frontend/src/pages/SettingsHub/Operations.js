@@ -36,6 +36,7 @@ const PRICE_FIELDS = [
 const AUTOMATION_FIELDS = [
   ["ai_vision_max_pages", "IA: páginas lidas de um PDF sem texto"],
   ["flow_datetime_max_leads", "Gatilho Data e hora: leads por vez"],
+  ["flow_reactivation_daily_max", "Gatilhos de reativação: leads por dia"],
 ];
 
 const has = (o, k) => o && Object.prototype.hasOwnProperty.call(o, k);

@@ -8,6 +8,7 @@ export const FLOW_ERROR_CODES = [
   "ERR_TRANSFER_FAILED", // the conversation could not be handed over
   "ERR_AI_FAILED", // the AI block could not start
   "ERR_FLOW_FAILED", // another block failed
+  "ERR_TEMPLATE_FAILED", // the approved template did not go out (not the official number, opted out, no consent, refused)
   "ERR_DESCONHECIDO"
 ] as const;
 export const FLOW_WARNING_CODES = ["WARN_HUMAN_ATTENDING"] as const;

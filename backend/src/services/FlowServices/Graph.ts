@@ -2,7 +2,7 @@ import { isLinkUrl } from "../../helpers/LinkButtons";
 import { isMasked, maskSecret, unmaskPasted } from "../../helpers/Secrets";
 // The shape of a flow and the rules a flow must obey before it can talk to people.
 import { FIXED_EXITS, cleanStage } from "./StageSpec";
-import { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, mediaOf, rawDelaySeconds } from "./BlockRules";
+import { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, mediaOf, mediaUrlProblem, rawDelaySeconds, validWindow } from "./BlockRules";
 
 export interface FlowNode {
   id: string;
@@ -31,7 +31,7 @@ export interface Issue {
 export const WAITING = ["buttons", "ask", "delay", "polo", "stage"];
 // blocks that end the conversation inside the flow
 export const TERMINAL = ["end", "ai", "transfer", "flow"];
-export const NODE_TYPES = ["start", "message", "links", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "setfield", "random", "goto", "end", "comment"];
+export const NODE_TYPES = ["start", "message", "links", "buttons", "ask", "polo", "condition", "crm", "delay", "ai", "stage", "flow", "commercial", "transfer", "webhook", "setfield", "random", "goto", "end", "comment", "template", "loop"];
 // what the block "Estado comercial" can do (see CommercialServices)
 export const COMMERCIAL_OPS = ["ensure_lead", "sync_stage", "task", "note", "handoff_brief", "start_analysis"] as const;
 
@@ -55,7 +55,9 @@ export const TITLE: Record<string, string> = {
   random: "Teste A/B",
   goto: "Ir para",
   end: "Fim",
-  comment: "Comentário"
+  comment: "Comentário",
+  template: "Modelo aprovado",
+  loop: "Repetir para cada item"
 };
 
 export const parseGraph = (raw: any): Graph => {
@@ -149,6 +151,26 @@ export const restoreGraphSecrets = (incoming: Graph, stored: Graph): Graph => ({
   })
 });
 
+// The first block that talks to the person, looking past the blocks that say nothing and lead to one next block: when it is the approved
+// template, the flow can reach a person outside the 24 hours of the official API (the template opens the conversation).
+const SILENT = ["start", "comment", "crm", "setfield"];
+export const firstActionIsTemplate = (graph: Graph): boolean => {
+  const byId = new Map(graph.nodes.map(n => [n.id, n]));
+  const start = graph.nodes.find(n => n.type === "start");
+  let id: string | null = start ? start.id : null;
+  const seen = new Set<string>();
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const node = byId.get(id);
+    if (!node) return false;
+    if (node.type === "template") return true;
+    if (!SILENT.includes(node.type)) return false;
+    const edge = graph.edges.find(e => e.source === node.id && (e.sourceHandle || "out") === "out");
+    id = edge ? edge.target : null;
+  }
+  return false;
+};
+
 export const handleOf = (e: FlowEdge): string => e.sourceHandle || "out";
 
 export const nextNodeId = (graph: Graph, nodeId: string, handle = "out"): string | null => {
@@ -206,6 +228,18 @@ export const exitsOf = (node: FlowNode): Array<{ handle: string; required: boole
         ...clean.outcomes.map(o => ({ handle: o.id, required: true, label: `saída “${o.label || o.id}”` }))
       ];
     }
+    // the approved template: "enviado" goes on; "falhou" (not the official number, opted out, no consent, refused by the Meta) is optional
+    case "template":
+      return [
+        { handle: "sent", required: true, label: "saída “enviado”" },
+        { handle: "failed", required: false, label: "saída “falhou”" }
+      ];
+    // the body runs once per item and comes back to the block; "terminou" goes on after the last one
+    case "loop":
+      return [
+        { handle: "each", required: true, label: "saída “para cada item”" },
+        { handle: "done", required: true, label: "saída “terminou”" }
+      ];
     case "random":
       return (d.branches || []).map((b: any) => ({ handle: String(b.id), required: true, label: `ramo “${b.label || "?"}”` }));
     default:
@@ -273,6 +307,18 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
     // a message with a file may go without text (the text is its caption)
     if (["message", "buttons", "ask", "polo"].includes(n.type) && !String(d.text || "").trim() && !(n.type === "message" && mediaOf(d.media))) err(`${title}: escreva o texto da mensagem.`, n.id);
     if (n.type === "message" && d.media && !mediaOf(d.media)) err(`${title}: o anexo não é válido. Envie o arquivo de novo.`, n.id);
+    if (n.type === "message" && String(d.mediaUrl || "").trim()) {
+      const problem = mediaUrlProblem(d.mediaUrl, d.mediaKind);
+      if (problem) err(`${title}: ${problem}`, n.id);
+    }
+    if (n.type === "template") {
+      if (!String(d.name || "").trim()) err(`${title}: escolha o modelo aprovado.`, n.id);
+      if (Array.isArray(d.params) && d.params.length > 10) err(`${title}: no máximo 10 variáveis.`, n.id);
+    }
+    if (n.type === "loop") {
+      if (!KEY.test(keyOf(d.list))) err(`${title}: informe a variável com a lista.`, n.id);
+      if (!KEY.test(keyOf(d.saveTo || "item")) || keyOf(d.saveTo).startsWith("__")) err(`${title}: informe onde guardar cada item (letras, números e _).`, n.id);
+    }
     if (n.type === "links") {
       if (!String(d.text || "").trim()) err(`${title}: escreva o texto da mensagem.`, n.id);
       const buttons = (Array.isArray(d.buttons) ? d.buttons : []).filter((b: any) => b && (String(b.label || "").trim() || String(b.url || "").trim()));
@@ -302,6 +348,7 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
       const namedTag = d.action === "add_tag" && d.createTag === true && !!String(d.tagName || "").trim();
       if ((d.action === "add_tag" || d.action === "remove_tag") && !d.tagId && !namedTag) err(`${title}: escolha a etiqueta.`, n.id);
       if (d.action === "create_task" && !String(d.title || "").trim()) err(`${title}: escreva o título da tarefa.`, n.id);
+      if (d.action === "create_task" && d.assignee === "user" && !(Number(d.userId) > 0)) err(`${title}: escolha quem faz a tarefa.`, n.id);
       if (d.action === "add_note" && !String(d.text || "").trim()) err(`${title}: escreva a nota.`, n.id);
       if (d.action === "set_institution" && !(Number(d.institutionId) > 0)) err(`${title}: escolha a universidade.`, n.id);
       if (d.action === "notify_team" && d.audience === "user" && !(Number(d.userId) > 0)) err(`${title}: escolha quem recebe o aviso.`, n.id);
@@ -319,6 +366,7 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
       if (!(seconds > 0)) err(`${title}: informe quanto tempo esperar.`, n.id);
       else if (seconds < DELAY_MIN_SECONDS) err(`${title}: espere pelo menos 5 segundos.`, n.id);
       else if (seconds > DELAY_MAX_SECONDS) err(`${title}: espere no máximo 30 dias.`, n.id);
+      if (d.window && (d.window.from || d.window.to) && !validWindow(d.window)) err(`${title}: a janela de horário precisa de início e fim, com o início antes do fim.`, n.id);
     }
     if (n.type === "goto" && !byId.has(String(d.target || ""))) err(`${title}: escolha para qual bloco voltar.`, n.id);
     if (n.type === "random" && (d.branches || []).length < 2) err(`${title}: precisa de pelo menos 2 ramos.`, n.id);
@@ -380,7 +428,8 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
   let loop = false;
   const dfs = (id: string) => {
     const node = byId.get(id);
-    if (!node || WAITING.includes(node.type) || TERMINAL.includes(node.type)) return;
+    // a repetition goes around at most 50 times by itself: its body coming back to it is not an endless cycle
+    if (!node || WAITING.includes(node.type) || TERMINAL.includes(node.type) || node.type === "loop") return;
     if (state.get(id) === 1) {
       loop = true;
       return;

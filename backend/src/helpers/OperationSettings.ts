@@ -16,7 +16,9 @@ export const OPERATION_DEFAULTS: Record<string, string> = {
   qr_auto_daily_cap: "300",
   // the pages of a PDF without text read as pictures by the AI (knowledge base and curricular analysis), and the leads reached by one run
   // of a "Data e hora" trigger (0 goes back to the default)
-  ai_vision_max_pages: "6", flow_datetime_max_leads: "200"
+  ai_vision_max_pages: "6", flow_datetime_max_leads: "200",
+  // the leads the reactivation triggers ("perdido há N dias", "sem resposta há N dias na etapa") may reach in a day, together
+  flow_reactivation_daily_max: "100"
 };
 // only the administration reads and changes these (money and the limits that protect the numbers)
 export const FINANCIAL_KEYS = Object.keys(OPERATION_DEFAULTS).filter(k => k.startsWith("ai_") || k.startsWith("outbound_") || k === "qr_auto_daily_cap");

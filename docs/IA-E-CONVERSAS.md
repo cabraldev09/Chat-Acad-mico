@@ -325,6 +325,29 @@ Não há bloco de código (JavaScript) nos fluxos, por segurança. A paleta lemb
 - **Colocar etiqueta**: "Criar a etiqueta se não existir" (só para quem pode criar etiquetas) cria pelo nome na hora de rodar.
 - **Ligar e desligar no editor**: o mesmo botão da lista (publicar e despublicar, com as mesmas confirmações).
 
+### Alcançar o lead fora das 24 horas e outros blocos
+- **Modelo aprovado** (`FlowServices/TemplateBlock.ts`): escolhe um modelo aprovado da Meta (a lista vem da mesma leitura das campanhas,
+  `GET /campaigns/templates`) e preenche cada `{{n}}` com texto e campos do fluxo (vazio vira "-"). Sai pelo número oficial da conversa,
+  pelo mesmo envio das campanhas (chave "modelos liberados", orçamento e teto do mês). Mesmas travas das campanhas: quem pediu para sair e
+  quem não tem consentimento não recebem. Número por QR Code, recusa da Meta ou uma pessoa atendendo dentro das 24 horas: segue pela saída
+  "Falhou", com o motivo em `{{modelo_motivo}}` e no histórico da automação. O bloco conta `ERR_TEMPLATE_FAILED`.
+- **Primeiro bloco = modelo:** quando o primeiro bloco que fala é o Modelo aprovado (passando por Início, Comentário, Ação no CRM e
+  Atualizar campo), o gatilho Data e hora e os gatilhos de lead não deixam de fora quem está fora das 24 horas (`Graph.firstActionIsTemplate`).
+- **Campos personalizados do lead** (`cf_<código>`, de Configurações do CRM): Pergunta aberta guarda neles, Atualizar campo define, limpa,
+  soma e acrescenta, e a Condição lê (`lead.cf_<código>`). O valor passa pela validação do tipo do campo; o que não cabe fica só no fluxo.
+- **Condições novas:** "A última mensagem tem anexo" e "O lead existe no CRM".
+- **Variáveis novas:** `{{responsavel}}` (primeiro nome do responsável), `{{telefone}}`, `{{email}}` e `{{data_hoje}}` (fuso da empresa).
+  São lidas na hora e não ficam guardadas na execução. Uma resposta da pessoa com o mesmo nome vale mais. (Conversas não têm protocolo,
+  então não há `{{protocolo}}`.)
+- **Criar tarefa:** tipo, prioridade e quem faz (o responsável pelo lead, uma pessoa ou ninguém).
+- **Anexo de um endereço** (bloco Mensagem, `FlowServices/RemoteMedia.ts`): só `https`, variáveis só depois do domínio, endereço público
+  (a mesma proteção do bloco API, conferida de novo na conexão, sem redirecionamento), tipo e tamanho do anexo escolhido. O log guarda só o
+  domínio.
+- **Espera com horário:** "Continuar só dentro de um horário" (por exemplo 9h às 11h, fuso da empresa). Se o tempo acabar fora do horário,
+  a conversa continua no próximo horário, num momento sorteado dentro dele.
+- **Repetir para cada item:** lê uma lista de uma variável (JSON ou separada por vírgula, ponto e vírgula ou linha), até 50 itens. A saída
+  "Para cada item" leva aos blocos que usam `{{item}}` e `{{item_numero}}` e volta ao bloco; "Terminou" segue depois do último.
+
 ## Gatilhos dos fluxos
 **Menu → Chatbot e fluxos → aba Gatilhos.** Um gatilho liga um acontecimento a um fluxo publicado, que roda na conversa aberta (ou aguardando)
 da pessoa. A aba lista todos os gatilhos; "Abrir na automação" abre o editor com o bloco de início selecionado, e "Novo gatilho"
@@ -339,7 +362,16 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   - cada lead passa pelas mesmas travas das mensagens automáticas da retenção: quem pediu para sair fica de fora; nos números por
     QR Code valem o modo seguro, o teto diário e o intervalo entre envios; na API oficial, quem está fora das 24 horas fica de fora
     (o fluxo envia texto livre). Conversa no meio de outro fluxo não é interrompida;
+  - na API oficial, um fluxo cujo primeiro bloco é um Modelo aprovado alcança também quem está fora das 24 horas;
   - no máximo `flow_datetime_max_leads` leads por vez (200). `runCount` soma os leads alcançados.
+* **Lead parado, Lead perdido há alguns dias e Sem resposta há alguns dias na etapa** (`CrmServices/Cadences.ts`, `FlowServices/LeadTicket.ts`):
+  - abrem ou reabrem a conversa do lead (o número do histórico dele, senão o padrão), como "Rodar automação", só depois de conferir que o
+    lead pode ser alcançado (saída, janela de 24 horas com a exceção do modelo, teto do QR Code). Conversa no meio de outro fluxo fica de fora;
+  - o lembrete (`LeadReminderLogs`) só é gravado depois que o fluxo começou. Quem não foi alcançado fica marcado como tentado
+    (`tried:...`) e só é procurado de novo no dia seguinte;
+  - perdido: uma vez por perda, do dia marcado até 7 dias depois; sem resposta na etapa: contado da entrada na etapa ou da última mensagem
+    do lead, uma vez por silêncio;
+  - os dois de reativação juntos alcançam no máximo `flow_reactivation_daily_max` leads por dia (100, em Configurações, Limites e orçamento).
 * **Campo do lead mudou:** a etapa mudou (de uma etapa e/ou para uma etapa), uma etiqueta foi colocada no lead (pela ficha ou por um
   fluxo) ou o curso mudou (para um curso).
   - **Uma vez por lead a cada 24 horas** por gatilho, marcado no banco (`LeadReminderLogs`, chave `trigger:<id>`).

@@ -133,7 +133,7 @@ const Builder = () => {
   const uiV2 = useUiV2("automacoes");
   const [statsFailed, setStatsFailed] = useState(false);
   const [path, setPath] = useState([]);
-  const [lists, setLists] = useState({ stages: [], tags: [], queues: [], users: [], polos: [], agents: [], flows: [], funnel: {}, institutions: [] });
+  const [lists, setLists] = useState({ stages: [], tags: [], queues: [], users: [], polos: [], agents: [], flows: [], funnel: {}, institutions: [], leadFields: [] });
   const [versionsOpen, setVersionsOpen] = useState(false);
   const wrapper = useRef(null);
   const [rf, setRf] = useState(null);
@@ -186,6 +186,8 @@ const Builder = () => {
     api.get("/institutions").then(({ data }) => setLists((l) => ({ ...l, institutions: (Array.isArray(data) ? data : []).filter((i) => i.active !== false) }))).catch(() => undefined);
     fetchAllUsersPage().then(({ data }) => setLists((l) => ({ ...l, users: data.users || [] }))).catch(() => undefined);
     api.get("/polos").then(({ data }) => setLists((l) => ({ ...l, polos: Array.isArray(data) ? data : data.polos || [] }))).catch(() => undefined);
+    // the custom fields of the lead: the blocks Pergunta, Atualizar campo and Condição read and write them
+    api.get("/crm/lead-fields").then(({ data }) => setLists((l) => ({ ...l, leadFields: (Array.isArray(data) ? data : []).filter((f) => f.active !== false) }))).catch(() => undefined);
   }, [id, apply, history]);
 
   const graphNow = useCallback(() => toApi(nodes, edges), [nodes, edges]);
@@ -400,7 +402,7 @@ const Builder = () => {
             <Tab className={classes.tab} label="Execuções" />
           </Tabs>
           <div className={classes.sideBody}>
-            {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={lists} nodes={nodes} flowId={id} kind={kind}
+            {tab === 0 && <Inspector node={picked} update={updateNode} remove={removeNode} lists={{ ...lists, connections: whatsApps || [] }} nodes={nodes} flowId={id} kind={kind}
               startPanel={kind !== "agent" ? <StartTrigger key={flow.id} flow={flow} autoNew={startParam === "novo"} onSaved={(patch) => setFlow((f) => ({ ...f, ...patch, graph: undefined }))} onSummary={setStartSummary} /> : null} />}
             {tab === 1 && (
               issues.length === 0 ? (

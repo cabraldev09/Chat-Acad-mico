@@ -1,8 +1,9 @@
 import React, { useEffect } from "react";
 import { Handle, Position, useUpdateNodeInternals } from "react-flow-renderer";
 import { i18n } from "../../translate/i18n";
+import { flowBlockColors } from "../../theme/palette";
 import {
-  AlertTriangle, Bot, CheckCircle2, CornerDownRight, Database, Flag, GitBranch, Link2, ListChecks, MapPin, MessageSquare, Pencil, Play, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow, XCircle,
+  AlertTriangle, BadgeCheck, Bot, CheckCircle2, CornerDownRight, Database, Flag, GitBranch, Link2, ListChecks, MapPin, MessageSquare, Pencil, Play, Repeat2, Shuffle, Target, StickyNote, TextCursorInput, Timer, TrendingUp, UserCog, Webhook, Workflow, XCircle,
 } from "lucide-react";
 
 // The blocks of a flow: what each one is called, how it looks and what it starts with.
@@ -27,13 +28,15 @@ export const BLOCKS = {
   goto: { title: "Ir para", icon: CornerDownRight, color: "#64748b", hint: "Volta para outro bloco." },
   end: { title: "Fim", icon: Flag, color: "#475569", hint: "Encerra o fluxo (e pode finalizar a conversa)." },
   comment: { title: "Comentário", icon: StickyNote, color: "#ca8a04", hint: "Anotação para a equipe. Não aparece para ninguém." },
+  template: { title: "Modelo aprovado", icon: BadgeCheck, color: flowBlockColors.template, hint: "Envia um modelo aprovado pela Meta. É a única mensagem que chega a quem não escreveu nas últimas 24 horas." },
+  loop: { title: "Repetir para cada item", icon: Repeat2, color: flowBlockColors.loop, hint: "Passa pelos itens de uma lista (até 50), um de cada vez." },
 };
 
 // the blocks offered on the board: the agents are drawn with the same blocks as the chatbot, plus the steps of the commercial journey
 export const paletteFor = (kind) => [
-  ["Conversa", ["message", "links", "buttons", "ask", "polo"]],
+  ["Conversa", ["message", "links", "buttons", "ask", "polo", "template"]],
   ["Inteligência artificial", kind === "agent" ? ["stage", "flow"] : ["stage", "ai", "flow"]],
-  ["Lógica", ["condition", "setfield", "random", "delay", "goto"]],
+  ["Lógica", ["condition", "setfield", "random", "delay", "loop", "goto"]],
   ["CRM e equipe", kind === "agent" ? ["commercial", "crm", "transfer"] : ["crm", "transfer"]],
   ["Integração", ["webhook", "end", "comment"]],
 ];
@@ -132,6 +135,8 @@ export const defaultData = (type) => {
     case "commercial": return { op: "sync_stage", stageKey: "in_service", title: "", reason: "" };
     case "flow": return { flowId: null };
     case "comment": return { text: "" };
+    case "template": return { whatsappId: null, name: "", language: "pt_BR", body: "", params: [] };
+    case "loop": return { list: "", saveTo: "item" };
     default: return {};
   }
 };
@@ -157,6 +162,7 @@ export const TRANSFER_LABEL = TRANSFER;
 const summary = (type, d) => {
   switch (type) {
     case "message":
+      if (d.mediaUrl && !(d.media && d.media.url)) return `${(MEDIA_RULES[d.mediaKind] || MEDIA_RULES.file).label} do endereço${d.text ? `\n${d.text}` : ""}`;
       if (d.media && d.media.url) return `${(MEDIA_RULES[d.media.kind] || MEDIA_RULES.file).label}: ${d.media.name || "anexo"}${d.text ? `\n${d.text}` : ""}`;
       return d.text || "Escreva a mensagem";
     case "ask": case "ai": case "end": case "comment":
@@ -167,7 +173,9 @@ const summary = (type, d) => {
       return `${d.text || "Escreva a mensagem"}${named.length ? `\n${named.join(" · ")}` : ""}`;
     }
     case "crm": return ACTIONS[d.action] || ACTIONS_V2[d.action] || "Escolha a ação";
-    case "delay": return delaySecondsOf(d) ? `Espera ${durationText(delaySecondsOf(d))}` : "Escolha quanto tempo esperar";
+    case "delay": return delaySecondsOf(d) ? `Espera ${durationText(delaySecondsOf(d))}${d.window && d.window.from && d.window.to ? `, das ${d.window.from} às ${d.window.to}` : ""}` : "Escolha quanto tempo esperar";
+    case "template": return d.name ? `Modelo: ${d.name}` : "Escolha o modelo aprovado";
+    case "loop": return d.list ? `Para cada item de {{${d.list}}}` : "Informe a lista";
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
     case "webhook": return d.url ? `${String(d.method || "POST").toUpperCase()} ${d.url}` : "Informe o endereço";
     case "setfield": {
@@ -290,6 +298,18 @@ const FlowNode = ({ id, type, data, selected }) => {
         <>
           <Exit id="out" label={i18n.t("automacoes.exitOk")} />
           <Exit id="error" label={i18n.t("automacoes.exitError")} muted />
+        </>
+      )}
+      {type === "template" && (
+        <>
+          <Exit id="sent" label="Enviado" />
+          <Exit id="failed" label="Falhou" muted />
+        </>
+      )}
+      {type === "loop" && (
+        <>
+          <Exit id="each" label="Para cada item" />
+          <Exit id="done" label="Terminou" muted />
         </>
       )}
       {type === "ai" && data.__errorExit && <Exit id="error" label={i18n.t("automacoes.exitError")} muted />}
