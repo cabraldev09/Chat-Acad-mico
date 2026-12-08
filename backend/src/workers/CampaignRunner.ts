@@ -132,9 +132,11 @@ const processOne = async (campaign: Campaign): Promise<void> => {
       // later messages of a sequence go to someone we already wrote to: only the opt-out is re-checked
       const block = index === 0
         ? await checkCampaignSend(whatsapp, known)
-        : known?.optOut
-          ? { kind: "contact" as const, reason: "Contato pediu para não receber mais mensagens durante a sequência." }
-          : null;
+        : known?.blockedAt
+          ? { kind: "contact" as const, reason: "Contato bloqueado pela equipe durante a sequência." }
+          : known?.optOut
+            ? { kind: "contact" as const, reason: "Contato pediu para não receber mais mensagens durante a sequência." }
+            : null;
       if (block?.kind === "daily") {
         // keep everything pending and look again in an hour
         state.nextAt = Date.now() + 60 * 60 * 1000;

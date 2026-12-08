@@ -168,6 +168,22 @@ Na aba *Base de conhecimento*, **Testar uma pergunta** mostra quais trechos o ag
 * **Retomadas**: o administrador ativa e monta uma cadência de **até 3 retomadas**, cada uma com o seu tempo (5 a 1.380 minutos, contados da última mensagem enviada) e o seu texto (até 600 caracteres), sem chamada à IA. Em **Se a última não for respondida** escolhe se a conversa fica aguardando o lead, passa para a equipe ou é encerrada. `Tickets.botReminderCount` guarda quantas já saíram; a próxima mensagem do lead zera a contagem e libera a cadência de novo. Um agente salvo antes da cadência continua com uma retomada só (`followUp.minutes` e `followUp.message`).
 * A rotina verifica candidatos a cada minuto, em lotes de 50 por agente, dentro do horário da conexão e nas primeiras **23 horas desde a última mensagem do lead** (margem antes da janela de 24 horas). Não reabre conversas com templates. A cobrança da mensagem depende da Meta e do canal; não há promessa de gratuidade.
 * Não envia retomada para contatos que recusaram mensagens, atendimentos encerrados, grupos, histórico, leads ganhos/perdidos, atendimentos assumidos por humanos ou fluxos em andamento. Uma atualização condicional evita duplicação entre workers; falha de envio não é repetida automaticamente, pois a entrega pode ter ocorrido.
+* **Ação ao responder da FAQ** (`AiServices/FaqAction.ts`, colunas `KbDocuments.faqAction` e `faqSector`): cada pergunta frequente
+  escolhe o que acontece depois da resposta pronta (só com **FAQ sem IA** ligada). **Responder e continuar** (padrão, como antes);
+  **Passar para a equipe** (motivo `faq`; com **Setor** Secretaria, Financeiro, Comercial ou Tutoria, vai para a fila da conexão cujo nome
+  tem o setor; sem essa fila, o destino de sempre); **Encerrar o atendimento** (`endByAgent`, que nunca fecha a conversa de um atendente).
+  Só a ação Responder ganha o próximo passo da venda no fim do texto.
+* **Limite de ofensas** (Comportamentos, `persona.offenseLimit`, padrão 2, 0 desliga; `AiServices/Offense.ts`): lista curta de palavrões e
+  insultos em português, por palavra inteira, sem acento. `Tickets.aiOffenses` guarda só a contagem da conversa, nunca o texto. Antes do
+  limite a IA responde normalmente e o prompt ganha uma linha pedindo respeito e foco no assunto; no limite a conversa vai para a equipe
+  (motivo `ofensas`) e o agente para.
+* **Encerrar quando a pessoa some** (Configurações, `persona.idleClose`, desligado por padrão; `workers/AiIdleClose.ts`): X minutos (padrão
+  10, mínimo 3) depois da última mensagem do agente sem resposta, pergunta **uma vez por conversa** "Posso ajudar em mais alguma coisa?"
+  (`Tickets.aiIdleAskedAt`); Y minutos depois (padrão 30) sem resposta, encerra com `endByAgent` (motivo "a pessoa não respondeu à pergunta
+  final"; a pesquisa de satisfação vai se a conexão a envia ao encerrar). Se a pessoa respondeu no meio, não pergunta de novo: encerra Y
+  minutos depois da última resposta do agente. Nunca com atendente, IA desligada, conversa fechada, etapa de roteiro esperando a pessoa ou
+  boleto recente; e nunca junto com a **Retomada automática** (ligar um desliga o outro na tela, e o servidor ignora o encerrar quando a
+  retomada está ligada). No pacote pronto, vem ligado só no Atendimento geral e na Secretaria; agentes que já existem não mudam.
 * A recusa explícita no atendimento com IA desativa a automação e registra `optOut`. Orientações comerciais ficam em **Regras do atendimento**; fatos, cursos e respostas aprovadas ficam na base de conhecimento. Abrir **Testar agente** salva as orientações atuais antes do teste.
 
 ### Verificação antes de usar com leads reais
@@ -318,6 +334,16 @@ Não há bloco de código (JavaScript) nos fluxos, por segurança. A paleta lemb
   O cartão de início mostra o resumo ("Quando: Etiqueta colocada (Bolsista)").
 - **Espera**: em segundos, minutos, horas ou dias (de 5 segundos a 30 dias). Grava `seconds`; fluxos antigos com `minutes` continuam
   iguais. O worker confere as esperas a cada 5 segundos.
+  "Como esperar → Até uma data e hora" (`mode: "until"`, `date` e `time`) espera até o dia e horário escolhidos, no fuso da empresa
+  (`BlockRules.delayResumeAt`). Uma data que já passou segue na hora. O cartão mostra "Espera até dd/mm/aaaa às HH:MM".
+- **Rodar automação na mão** (`POST /flows/:id/run` com `{ticketId}` ou `{leadId}`, `FlowServices/ManualRun.ts`): o botão
+  "Rodar automação" fica na ficha do contato da conversa e na ficha do lead, e lista os fluxos publicados. Podem usar admin,
+  coordenação, consultor e tutor, só em conversas e leads que já podem ver (`middleware/canRunFlow.ts`).
+  - Pelo lead, o sistema acha ou cria a conversa e a abre em nome de quem clicou.
+  - Não roda em grupo, em quem pediu para sair, em conversa com outro fluxo em andamento, nem, na API oficial, fora das
+    24 horas quando o primeiro bloco envia texto livre.
+  - Como quem clicou já atende a conversa, o fluxo envia mesmo assim (`vars.__manualBy`): a regra "conversa com atendente, o robô
+    não fala" só é pulada para a pessoa que rodou.
 - **Anexo na mensagem**: imagem (até 5 MB), áudio e vídeo (até 16 MB) ou arquivo (até 30 MB), enviados pelo envio de mídia de
   sempre, com o texto como legenda. No simulador aparece "[Imagem: nome]".
 - **Condição "Mensagem"**: compara com a última mensagem da pessoa (no simulador, a resposta digitada).
@@ -345,6 +371,16 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   - **Uma vez por lead a cada 24 horas** por gatilho, marcado no banco (`LeadReminderLogs`, chave `trigger:<id>`).
   - **Sem laço:** um fluxo iniciado por um gatilho que muda a etapa ou a etiqueta não dispara o mesmo gatilho de novo, e no máximo
     dois gatilhos desse tipo podem se encadear (`FlowServices/TriggerSchedule.ts`).
+
+* **Webhook recebido** (`webhook.received`, `FlowServices/FlowHook.ts`): outro sistema chama
+  `POST /public/flow-hooks/<endereço>` com JSON (até 64 KB) que traz o telefone (`phone`, `telefone`, `whatsapp` ou `celular`) e, se quiser,
+  `name`, `email` e `baseLegal`.
+  - O endereço aparece **uma vez**, ao salvar o gatilho ou em "Gerar novo endereço" (o antigo para de valer). O banco guarda só o
+    hash (`AutomationTriggers.hookTokenHash`), e o log mascara o endereço.
+  - O lead é criado ou atualizado com origem "Webhook". Sem base legal no corpo nem consentimento anterior, nada é enviado.
+  - Responde `202` com `started` e, quando não roda, `reason` (`sem_base_legal`, `pediu_para_sair`, `fora_da_janela`,
+    `automacao_em_andamento`, `nao_iniciada`). Endereço errado ou gatilho pausado: `404`; fluxo despublicado: `409`.
+  - Os campos do corpo viram variáveis `{{webhook.campo}}` (até 50, 500 caracteres cada).
 
 ### Instagram: comentários e menções em story
 `services/ChannelServices/InstagramComments.ts`, eventos `instagram.comment` e `instagram.story_mention` em `FlowServices/Events.ts`.
@@ -410,6 +446,21 @@ antiga, no botão "Sem automação". Além dos acontecimentos de contato, CRM, e
   é apagado) e depois de quantos dias o conteúdo das conversas encerradas e paradas é apagado. Conversa aberta, de contato com outro
   atendimento aberto ou de lead com matrícula esperando confirmação nunca é tocada. Ligar exige uma simulação recente. A conversa mostra "Conteúdo apagado pela política de retenção" no lugar. Regras e proteções em
   `BANCO-DE-DADOS.md` (Backup, teste de restauração e limpeza).
+
+### Mensagem com falha, contato bloqueado e resposta rápida com arquivo
+* **Tentar de novo**: a mensagem da equipe que não chegou (ícone vermelho) mostra o motivo e o botão "Tentar de novo", que envia o
+  mesmo texto ou arquivo como uma mensagem nova (`POST /messages/:id/retry`, pelo mesmo envio de sempre). Só quem pode enviar na
+  conversa; cada falha é reenviada uma vez. No WhatsApp oficial, fora das 24 horas, é recusado com o aviso de usar um modelo.
+* **Erros da Meta em português**: os códigos mais comuns do WhatsApp oficial (24 horas, número sem WhatsApp, Meta escolheu não
+  entregar, tipo não aceito, problemas de modelo, muitas mensagens ao mesmo número, número não registrado, pagamento, país) viram
+  uma frase curta com o que fazer, na bolha e na nota da conversa (`backend/src/helpers/MetaErrors.ts`). Código desconhecido mostra
+  o texto da Meta.
+* **Bloquear contato** (spam), no menu da conversa, com confirmação: a gestão (nos contatos que vê) ou o atendente da conversa.
+  As mensagens do contato continuam guardadas, mas não abrem nem reabrem conversa, não contam como não lidas, não avisam ninguém e
+  não acionam fluxo, chatbot, IA nem webhook (`InboundServices/BlockedInbound.ts`). Ao bloquear, a conversa sai da caixa e a IA
+  desliga. Campanhas pulam o contato. "Desbloquear" fica no menu da conversa e no painel do contato.
+* **Resposta rápida com arquivo**: imagem, áudio, vídeo ou PDF de até 16 MB (o tipo é conferido pelo conteúdo). Ao inserir com "/",
+  o arquivo abre na prévia com o texto como legenda, e sai pelo "Enviar" de sempre. As permissões das respostas rápidas não mudam.
 
 ### "Digitando…" e reações por canal
 | Canal | Atendente → contato: digitando | Contato → atendente: digitando | Reações (enviar) | Reações (receber) |
@@ -487,6 +538,29 @@ Em qualquer modo, a lista de cursos ofertados (com o formato de cada um) vai ao 
 trocada antes de chegar à pessoa (`CommercialServices/InventedCourse.ts`). Curso que deixou de ser ofertado é desligado em Cursos e
 materiais (coluna Oferta) ou em Configurações do CRM, aba Cursos.
 
+
+## IA fora do ar, avisos gerais e NPS baixo
+
+**IA fora do ar** (`AiServices/Outage.ts`). Quando o agente não responde por um motivo que para todas as conversas (chave não cadastrada,
+chave recusada com 401/403, saldo acabado com 429 de cota, provedor com 5xx ou fora de alcance), o sistema guarda o estado na configuração
+`ai_outage` (início, motivo e provedor) e a conversa vai para a equipe com o motivo `ia_indisponivel`. Erro de uma conversa só (pedido
+estranho, limite diário do agente, 429 de muitas chamadas) não marca o estado e segue com `sem_resposta`. A administração e a coordenação
+veem uma faixa vermelha no topo de todas as telas ("A IA não está respondendo: motivo. As conversas estão indo para a equipe."), lida de
+`GET /ai-outage` e do aviso ao vivo `aiOutage`. A cada 5 minutos, enquanto o estado existe, uma chamada mínima ao provedor do agente que
+falhou testa se ele voltou (dentro dos limites de gasto: com o limite atingido, o teste espera). Quando responde, o estado é limpo, a gestão
+recebe "A IA voltou a responder" no sino e as conversas passadas à equipe com `ia_indisponivel` depois do início, ainda abertas e **sem
+atendente**, voltam para a IA, que responde a última mensagem da pessoa. Conversa com atendente nunca volta.
+
+**Avisos gerais** (Agentes de IA > Configurações gerais > Avisos gerais; tabela `AgentNotices`). Um aviso curto (até 500 caracteres) para
+alguns polos ou todos, por no máximo 72 horas. O agente recebe os avisos válidos agora para o polo da conversa (pela fila ou pelo lead; sem
+os dois, pelos polos do dono do número) na parte do prompt que muda, com a regra de usar só quando a pessoa perguntar. A Caixa mostra os
+avisos valendo para os polos de quem está atendendo numa faixa fina no topo da lista. A administração cria para qualquer polo; a coordenação
+só para os seus polos e só encerra os avisos dos seus polos. Rotas: `GET/POST /agent-notices`, `PUT /agent-notices/:id/end` (gestão) e
+`GET /agent-notices/active` (qualquer perfil, só os avisos dos seus polos).
+
+**NPS baixo vira ação** (`CrmServices/NpsDetractor.ts`). Nota de 0 a 6, além da tarefa do tutor e da etiqueta "Detrator NPS", avisa no sino
+a coordenação do polo do aluno (sem coordenação no polo, a administração). Se a conversa ainda está aberta e sem atendente, ela passa para a
+equipe com o motivo `nps_baixo`: o robô para e a fila da secretaria do polo recebe a conversa, quando existe.
 
 ## Tutoria: auditoria de pendências, sem venda
 

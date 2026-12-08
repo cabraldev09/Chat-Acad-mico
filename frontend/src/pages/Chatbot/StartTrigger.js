@@ -70,6 +70,47 @@ export const AdLink = ({ keyword }) => {
   );
 };
 
+// "Webhook recebido": the secret address another system posts to. Only its hash is kept on the server, so the full address shows only
+// right after it is made (when the trigger is saved, or with "Gerar novo endereço", which stops the old one)
+export const HOOK_EVENT = "webhook.received";
+export const HookAddress = ({ trigger, url, onNew }) => {
+  const [busy, setBusy] = useState(false);
+  const ready = trigger.hook && trigger.hook.ready;
+  const made = ready && trigger.hook.createdAt ? new Date(trigger.hook.createdAt).toLocaleDateString("pt-BR") : "";
+  const generate = async () => {
+    if (ready && !(await confirmDialog({ title: "Gerar um novo endereço?", message: "O endereço atual para de funcionar na hora. Atualize o outro sistema com o novo.", confirmText: "Gerar novo endereço" }))) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/automation-triggers/${trigger.id}/hook-token`);
+      onNew(data && data.hookUrl);
+      toast.success("Endereço novo gerado. Copie agora: ele não aparece de novo.");
+    } catch (e) { toastError(e); }
+    setBusy(false);
+  };
+  const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject(new Error("x")))
+    .then(() => toast.success("Endereço copiado."))
+    .catch(() => toast.error("Não foi possível copiar. Selecione o endereço e copie."));
+  return (
+    <div style={{ display: "grid", gap: 6, padding: "8px 10px", borderRadius: 10, border: "1px solid var(--border, rgba(127,140,160,.3))", minWidth: 0 }}>
+      <div style={{ fontWeight: 600, fontSize: 13 }}>Endereço do webhook</div>
+      {url ? (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+          <code style={{ fontSize: 12, overflowWrap: "anywhere", flex: "1 1 180px", minWidth: 0 }}>{url}</code>
+          <Button size="small" variant="outlined" onClick={copy}>Copiar</Button>
+        </div>
+      ) : (
+        <Typography variant="caption" color="textSecondary">
+          {ready ? `Endereço gerado em ${made}. Por segurança, ele só aparece quando é gerado. Se perdeu, gere um novo.` : "Ainda sem endereço. Gere um para o outro sistema usar."}
+        </Typography>
+      )}
+      <Typography variant="caption" color="textSecondary">
+        Envie um POST com JSON: {"{"}"phone": "11999990000", "nome": "Ana", "baseLegal": "consentimento"{"}"}. Outros campos viram {"{{webhook.campo}}"}. Sem base legal, o lead é criado e nenhuma mensagem sai.
+      </Typography>
+      <div><Button size="small" variant="outlined" startIcon={<RefreshCw size={14} />} disabled={busy} onClick={generate}>Gerar novo endereço</Button></div>
+    </div>
+  );
+};
+
 // one trigger of this automation being created or edited: the event and its filters
 const TriggerForm = ({ trigger, events, lists, busy, onSave, onCancel }) => {
   const [event, setEvent] = useState(trigger ? trigger.event : "");
@@ -100,6 +141,8 @@ const StartTrigger = ({ flow, onSaved, onSummary, autoNew = false }) => {
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(autoNew ? {} : null); // null | {} (new) | trigger
   const [busy, setBusy] = useState(false);
+  // the addresses of the webhook triggers made in this visit (the server shows each one once)
+  const [hookUrls, setHookUrls] = useState({});
 
   const load = useCallback(() => {
     setFailed(false);
@@ -138,8 +181,10 @@ const StartTrigger = ({ flow, onSaved, onSummary, autoNew = false }) => {
   const saveTrigger = async (def, config) => {
     setBusy(true);
     try {
-      if (editing && editing.id) await api.put(`/automation-triggers/${editing.id}`, { event: def.key, config });
-      else await api.post("/automation-triggers", { name: def.label, event: def.key, flowId: flow.id, config });
+      const { data } = editing && editing.id
+        ? await api.put(`/automation-triggers/${editing.id}`, { event: def.key, config })
+        : await api.post("/automation-triggers", { name: def.label, event: def.key, flowId: flow.id, config });
+      if (data && data.hookUrl) setHookUrls((cur) => ({ ...cur, [data.id]: data.hookUrl }));
       toast.success("Gatilho salvo.");
       setEditing(null);
       await load();
@@ -209,11 +254,14 @@ const StartTrigger = ({ flow, onSaved, onSummary, autoNew = false }) => {
       {(triggers || []).map((t) => (editing && editing.id === t.id ? (
         <TriggerForm key={t.id} trigger={t} events={offered} lists={lists} busy={busy} onSave={saveTrigger} onCancel={() => setEditing(null)} />
       ) : (
-        <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid rgba(127,140,160,.3)", borderRadius: 10, padding: "4px 6px", minWidth: 0 }}>
+        <div key={t.id} style={{ display: "grid", gap: 6, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid rgba(127,140,160,.3)", borderRadius: 10, padding: "4px 6px", minWidth: 0 }}>
           <Switch size="small" color="primary" checked={!!t.active} onChange={() => toggle(t)} inputProps={{ "aria-label": `${t.active ? "Pausar" : "Ligar"} o gatilho ${t.name}` }} />
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, overflowWrap: "anywhere", opacity: t.active ? 1 : 0.6 }}>{triggerSummary(t, events, lists)}</span>
           <IconButton size="small" aria-label={`Editar o gatilho ${t.name}`} onClick={() => setEditing(t)}><Pencil size={15} /></IconButton>
           <IconButton size="small" aria-label={`Excluir o gatilho ${t.name}`} onClick={() => remove(t)}><Trash2 size={15} /></IconButton>
+        </div>
+        {t.event === HOOK_EVENT && <HookAddress trigger={t} url={hookUrls[t.id]} onNew={(u) => { setHookUrls((cur) => ({ ...cur, [t.id]: u })); load(); }} />}
         </div>
       )))}
       {editing && !editing.id && <TriggerForm events={offered} lists={lists} busy={busy} onSave={saveTrigger} onCancel={() => setEditing(null)} />}

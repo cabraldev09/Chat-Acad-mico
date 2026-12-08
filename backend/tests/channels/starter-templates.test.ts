@@ -39,6 +39,13 @@ describe("modelos de agente do modo simples", () => {
     }
   });
 
+  it("encerrar quando a pessoa some vem ligado só no atendimento geral e na secretaria", () => {
+    const idle = (key: string) => (AGENT_TEMPLATES.find(x => x.key === key)!.persona as any).idleClose;
+    expect(idle("atendimento_geral")).toEqual({ enabled: true, askMinutes: 10, closeMinutes: 30 });
+    expect(idle("secretaria_documentos")).toEqual({ enabled: true, askMinutes: 10, closeMinutes: 30 });
+    for (const t of AGENT_TEMPLATES.filter(x => !["atendimento_geral", "secretaria_documentos"].includes(x.key))) expect(idle(t.key), t.key).toBeUndefined();
+  });
+
   it("ferramentas ligadas só no necessário: secretaria e pós-venda não falam de curso nem de polo", () => {
     const tools = (key: string) => AGENT_TEMPLATES.find(x => x.key === key)!.tools || {};
     expect(tools("secretaria_documentos")).toEqual({});

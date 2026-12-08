@@ -98,6 +98,27 @@ export const samplingOf = (persona: any): { temperature?: number } => {
   return t === null ? {} : { temperature: t };
 };
 
+// "Passar para a equipe depois de N ofensas" (Comportamentos): 2 by default, 0 turns the handoff off (the agent still answers with respect)
+export const OFFENSE_LIMIT_DEFAULT = 2;
+export const offenseLimitOf = (persona: any): number => {
+  const raw = persona?.offenseLimit;
+  const n = Number(raw);
+  if (raw === undefined || raw === null || raw === "" || !Number.isFinite(n)) return OFFENSE_LIMIT_DEFAULT;
+  return Math.min(10, Math.max(0, Math.floor(n)));
+};
+
+// "Encerrar quando a pessoa some" (Configurações): off by default. X minutes after the last message of the agent with no answer it asks once
+// "Posso ajudar em mais alguma coisa?" and Y minutes later ends the attendance (workers/AiIdleClose). Never together with the retakes
+// ("Retomada automática"): with them on, this stays off.
+export const idleCloseOf = (persona: any): { enabled: boolean; askMinutes: number; closeMinutes: number } => {
+  const i = persona?.idleClose || {};
+  const minutes = (value: unknown, fallback: number, min: number): number => {
+    const n = Number(value);
+    return value === undefined || value === null || value === "" || !Number.isFinite(n) ? fallback : Math.min(1380, Math.max(min, Math.floor(n)));
+  };
+  return { enabled: i.enabled === true && persona?.followUp?.enabled !== true, askMinutes: minutes(i.askMinutes, 10, 3), closeMinutes: minutes(i.closeMinutes, 30, 3) };
+};
+
 // what the controller keeps of these options when the agent is saved
 export const normalizeOptions = (persona: any): Record<string, any> => {
   const tools: Record<string, boolean> = {};
@@ -105,6 +126,7 @@ export const normalizeOptions = (persona: any): Record<string, any> => {
   return {
     temperature: temperatureOf(persona), understandAudio: hearsAudio(persona), tools, toolTags: toolTagsOf(persona), mode: agentModeOf(persona),
     toolStages: toolStagesOf(persona), leadFields: leadFieldsOf(persona), currentOnly: currentOnly(persona), greeting: greetingOf(persona),
-    turnLimitAction: turnLimitActionOf(persona), handoffTarget: handoffTargetOf(persona), observeWrites: observeWritesOf(persona)
+    turnLimitAction: turnLimitActionOf(persona), handoffTarget: handoffTargetOf(persona), observeWrites: observeWritesOf(persona),
+    offenseLimit: offenseLimitOf(persona), idleClose: idleCloseOf(persona)
   };
 };

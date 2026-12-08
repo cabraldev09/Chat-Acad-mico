@@ -207,12 +207,21 @@ export const welcome = async (req: Request, res: Response): Promise<Response> =>
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const { contactId, status }: TicketData = req.body;
   // the conversation is opened for the person who asks, never for somebody else (managers may assign it); and only on a contact the person may reach
-  const asked = Number((req.body as any).userId);
-  const userId = isManagerRole(roleOf(req.user)) && Number.isInteger(asked) && asked > 0 ? asked : Number(req.user.id);
+  const askedUser = Number((req.body as any).userId);
+  const userId = isManagerRole(roleOf(req.user)) && Number.isInteger(askedUser) && askedUser > 0 ? askedUser : Number(req.user.id);
   if (!Number.isInteger(Number(contactId)) || Number(contactId) <= 0) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
   if (!(await hasContactAccessOrFree(req, Number(contactId)))) throw new AppError("ERR_NO_PERMISSION", 403);
 
-  const ticket = await CreateTicketService({ contactId, status, userId });
+  // the number to open it in: the one asked (the number a contact card arrived in), else chosen like every other send (the number the
+  // person talked to, my own, the default, the only one), never stopping at "no default WhatsApp"
+  const { pickConnection, usableConnection } = await import("../helpers/ChatTarget");
+  const contact = await Contact.findByPk(Number(contactId), { attributes: ["id", "name", "channel", "isGroup"] });
+  if (!contact) throw new AppError("ERR_NO_CONTACT_FOUND", 404);
+  const asked = Number((req.body as any).whatsappId);
+  const target = Number.isInteger(asked) && asked > 0
+    ? await usableConnection(asked, Number(req.user.id), isManagerRole(roleOf(req.user)))
+    : await pickConnection(contact, Number(req.user.id), false);
+  const ticket = await CreateTicketService({ contactId, status, userId, whatsappId: target.id });
   // a contact opened by hand on a QR Code number: its conversation on the phone comes with it (silently), instead of an empty one
   const { copyChatFromPhone } = await import("../services/WbotServices/ChatHistoryFromPhone");
   await copyChatFromPhone(ticket.id, "first", 8000).catch(() => 0);

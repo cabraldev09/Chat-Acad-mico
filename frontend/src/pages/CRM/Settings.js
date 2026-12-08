@@ -26,6 +26,7 @@ import { fetchAllUsersPage } from "../../utils/fetchAllUsers";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import Funnels from "./Funnels";
 import FieldsAndLists from "./FieldsAndLists";
+import { RequiredTasksField, requiredTasksText } from "./CustomFields";
 import { useCompany } from "../../context/Company/CompanyContext";
 import BrandLoader from "../../components/BrandLoader";
 
@@ -649,6 +650,7 @@ const CrmSettings = ({ only }) => {
               { name: "color", label: "Cor", type: "color", default: "#0693E3", required: true },
               { name: "staleDays", label: "Dias até esfriar", type: "number", default: "",
                 helper: "Sem contato por esses dias e sem tarefa marcada, o cartão avisa que o lead está parado. Vazio: 3 dias. 0: a etapa não esfria." },
+              { name: "requiredTaskTypes", type: "custom", default: [], render: (value, setValue) => <RequiredTasksField value={value} onChange={setValue} /> },
               ...(funnels.length > 1 ? [{ name: "pipelineId", label: "Funil", type: "select", required: true, default: (funnels.find((f) => f.isDefault) || funnels[0]).id,
                 helper: "Uma etapa com leads fica no funil dela.", options: funnels.map((f) => ({ value: f.id, label: f.name })) }] : []),
             ]}
@@ -656,6 +658,7 @@ const CrmSettings = ({ only }) => {
               { header: "Ordem", field: "position" },
               { header: "Etapa", render: (r) => (<span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: r.color }} />{r.name}</span>) },
               { header: "Tipo", render: (r) => ({ open: "Em andamento", won: "Matriculado", lost: "Perdido" }[r.type]) },
+              { header: "Exige tarefa", render: (r) => requiredTasksText(r.requiredTaskTypes) || "-" },
               { header: "Esfria em", render: (r) => (r.type !== "open" ? "-" : Number(r.staleDays) === 0 && r.staleDays !== null && r.staleDays !== undefined ? "Não esfria" : `${r.staleDays || 3} dias`) },
               ...(funnels.length > 1 ? [{ header: "Funil", render: (r) => (funnels.find((f) => f.id === Number(r.pipelineId)) || funnels.find((f) => f.isDefault) || {}).name }] : []),
             ]}

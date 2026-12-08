@@ -24,6 +24,7 @@ import { AuthContext } from "../context/Auth/AuthContext";
 import BackdropLoading from "../components/BackdropLoading";
 import CrmReminders from "../components/CrmReminders";
 import ConnectionAlert from "../components/ConnectionAlert";
+import AiOutageBanner from "../components/AiOutageBanner";
 import TaskAlert from "../components/TaskAlert";
 import { Notices } from "../components/Notices";
 import { i18n } from "../translate/i18n";
@@ -280,6 +281,7 @@ const LoggedInLayout = ({ children }) => {
           {/* the notices of the top take room: the screens below subtract it (var(--alerts-h)) so nothing ends up under the fold, like the box where the message is typed */}
           <div ref={setAlertsEl}>
             <Notices>
+              <AiOutageBanner />
               <ConnectionAlert />
               <TaskAlert />
             </Notices>

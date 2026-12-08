@@ -343,6 +343,17 @@ export const cancelAiTimer = (ticketId: number): void => {
 
 };
 
+// what the AI agent says goes polished, without repeating itself and at a human pace
+const agentSay = async (t: Ticket, raw: string): Promise<void> => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); };
+
+// the AI came back after being out of service (AiServices/Outage.ts): it answers the last message of a conversation it had handed to the team
+export const resumeAfterOutage = async (ticketId: number): Promise<void> => {
+  if (aiRunning.has(ticketId) || aiTimers.has(ticketId)) return;
+  aiRunning.add(ticketId);
+  try { await runAiForTicket(ticketId, agentSay, { afterOutage: true }); }
+  finally { aiRunning.delete(ticketId); }
+};
+
 const scheduleAi = (ticketId: number, waitSeconds: number, opts: AiRunOptions = {}): void => {
   const previous = aiTimers.get(ticketId);
   if (previous) clearTimeout(previous);
@@ -356,7 +367,7 @@ const scheduleAi = (ticketId: number, waitSeconds: number, opts: AiRunOptions = 
       }
       aiRunning.add(ticketId);
       try {
-        await runAiForTicket(ticketId, async (t: Ticket, raw: string) => { const body = await withoutRepeats(t.id, polishReply(raw)); if (!body || (await repeatsHandoff(t.id, body))) return undefined as any; await paceBeforeSend(t, body); return say(t, body); }, opts);
+        await runAiForTicket(ticketId, agentSay, opts);
       } catch (err) {
         logger.error(`AI run failed: ${err}`);
         noteAutomation(ticketId, `o agente de IA falhou: ${(err as any)?.message || err}`);
@@ -501,6 +512,12 @@ const RunInboundAutomation = async ({ ticketId, body }: Input): Promise<void> =>
     // an agent in "só acompanha" reads the conversation after the person stops writing and leaves a note for the team, also when a person
     // of the team is the one answering; it never sends anything (AiServices/Observe.ts)
     if (ticket.status !== "closed") import("../AiServices/Observe").then(m => m.observeLater(ticket.id)).catch(err => logger.warn(`AI observer not scheduled: ${err}`));
+    // "Rodar automação": the automation a person ran by hand on the conversation they attend receives the answer it is waiting for
+    if (ticket.status !== "closed" && ticket.userId && (await import("../FlowServices/Runner").then(m => m.manualRunOf(ticket.id, ticket.userId)).catch(() => false))) {
+      trace(ticket, `a automação que o atendente ${ticket.userId} rodou nesta conversa recebe a resposta`);
+      await runFlowForTicket(ticket, body);
+      return;
+    }
     if (ticket.status === "closed" || ticket.userId) {
       trace(ticket, ticket.userId ? `ninguém do automático responde: a conversa está com o atendente ${ticket.userId}` : "conversa fechada");
       return;

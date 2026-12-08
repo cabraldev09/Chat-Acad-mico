@@ -20,6 +20,7 @@ import * as Preferences from "../controllers/PreferencesController";
 import canManageWhatsapp, { canUseInstagramConnection, connectionInScope } from "../middleware/canManageWhatsapp";
 import isAdmin from "../middleware/isAdmin";
 import isManager from "../middleware/isManager";
+import canRunFlow from "../middleware/canRunFlow";
 import * as Pipelines from "../controllers/PipelineController";
 import * as WinModel from "../controllers/WinModelController";
 import * as Pilot from "../controllers/PilotController";
@@ -42,6 +43,7 @@ import * as ApiToken from "../controllers/ApiTokenController";
 import * as OpenbotInsight from "../controllers/OpenbotInsightController";
 import * as Ai from "../controllers/AiAgentController";
 import * as Commercial from "../controllers/CommercialController";
+import * as AgentNotices from "../controllers/AgentNoticeController";
 import * as Mec from "../controllers/MecController";
 import * as Chatbot from "../controllers/ChatbotController";
 import * as Schedule from "../controllers/ScheduleController";
@@ -237,6 +239,13 @@ r.get("/ai-agents/:id/improve", isAuth, isManager, Commercial.improve);
 r.get("/ai-agents/:id/central", isAuth, isManager, Commercial.central);
 r.get("/ai-handoff", isAuth, isManager, Commercial.handoffShow);
 r.put("/ai-handoff", isAuth, isManager, Commercial.handoffSave);
+// Agentes de IA > Avisos gerais: the administration and the coordination (only for its polos, checked in the service); the bar of the inbox reads
+// the notices valid now for the polos of the person. The red banner of "IA fora do ar" is for the management only.
+r.get("/agent-notices", isAuth, isManager, AgentNotices.index);
+r.post("/agent-notices", isAuth, isManager, AgentNotices.store);
+r.put("/agent-notices/:id/end", isAuth, isManager, AgentNotices.end);
+r.get("/agent-notices/active", isAuth, AgentNotices.active);
+r.get("/ai-outage", isAuth, isManager, AgentNotices.outage);
 r.get("/leads/:id/commercial", isAuth, canAccessLead, Commercial.leadCommercial);
 r.get("/tickets/:ticketId/commercial", isAuth, canReadTicket, Commercial.ticketCommercial);
 r.post("/ai-agents/from-template", isAuth, isManager, Ai.fromTemplate);
@@ -304,6 +313,8 @@ r.post("/flows/:id/duplicate", isAuth, isManager, Flow.duplicate);
 r.post("/flows/:id/simulate", isAuth, isManager, Flow.simulate);
 r.get("/flows/:id/stats", isAuth, isManager, Flow.stats);
 r.get("/flows/:id/runs", isAuth, isManager, Flow.runs);
+// "Rodar automação": a published automation on a conversation or a lead, by the management or by who attends it (middleware/canRunFlow)
+r.post("/flows/:id/run", isAuth, canRunFlow, Flow.run);
 
 // triggers ("Gatilhos"): when something happens, run a flow
 r.get("/automation-events", isAuth, isManager, Trigger.catalog);
@@ -312,6 +323,8 @@ r.post("/automation-triggers", isAuth, isManager, Trigger.store);
 r.put("/automation-triggers/:id", isAuth, isManager, Trigger.update);
 r.delete("/automation-triggers/:id", isAuth, isManager, Trigger.remove);
 r.get("/automation-triggers/:id/comment-runs", isAuth, isManager, Trigger.commentRuns);
+// "Webhook recebido": a new secret address (the old one stops working)
+r.post("/automation-triggers/:id/hook-token", isAuth, isManager, Trigger.rotateHook);
 
 // chatbot flow
 r.get("/chatbot-nodes", isAuth, isManager, Chatbot.index);

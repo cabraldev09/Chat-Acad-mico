@@ -2,7 +2,7 @@ import { isLinkUrl } from "../../helpers/LinkButtons";
 import { isMasked, maskSecret, unmaskPasted } from "../../helpers/Secrets";
 // The shape of a flow and the rules a flow must obey before it can talk to people.
 import { FIXED_EXITS, cleanStage } from "./StageSpec";
-import { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, mediaOf, rawDelaySeconds } from "./BlockRules";
+import { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, isUntilDelay, mediaOf, rawDelaySeconds, untilProblem } from "./BlockRules";
 
 export interface FlowNode {
   id: string;
@@ -314,7 +314,11 @@ export const validateGraph = (graph: Graph, ctx: { hasAiAgent?: boolean; kind?: 
     }
     if (n.type === "webhook") apiIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
     if (n.type === "setfield") fieldOpIssues(d).forEach(t => err(`${title}: ${t}`, n.id));
-    if (n.type === "delay") {
+    if (n.type === "delay" && isUntilDelay(d)) {
+      const problem = untilProblem(d);
+      if (problem === "date") err(`${title}: escolha a data.`, n.id);
+      if (problem === "time") err(`${title}: escolha o horário.`, n.id);
+    } else if (n.type === "delay") {
       const seconds = rawDelaySeconds(d);
       if (!(seconds > 0)) err(`${title}: informe quanto tempo esperar.`, n.id);
       else if (seconds < DELAY_MIN_SECONDS) err(`${title}: espere pelo menos 5 segundos.`, n.id);

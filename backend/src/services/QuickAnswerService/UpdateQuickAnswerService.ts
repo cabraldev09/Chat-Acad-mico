@@ -19,7 +19,7 @@ const UpdateQuickAnswerService = async ({
 
   const quickAnswer = await QuickAnswer.findOne({
     where: { id: quickAnswerId },
-    attributes: ["id", "shortcut", "message"]
+    attributes: ["id", "shortcut", "message", "mediaType", "mediaName", "mediaPath", "userId"]
   });
 
   if (!quickAnswer) {
@@ -31,7 +31,7 @@ const UpdateQuickAnswerService = async ({
   });
 
   await quickAnswer.reload({
-    attributes: ["id", "shortcut", "message"]
+    attributes: ["id", "shortcut", "message", "mediaType", "mediaName", "mediaPath", "userId"]
   });
 
   return quickAnswer;

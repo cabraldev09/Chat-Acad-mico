@@ -36,6 +36,14 @@ class KbDocument extends Model<KbDocument> {
   @Column
   courseId: number;
 
+  // only for a FAQ answered without the AI: what happens after the answer (responder | transferir | encerrar; empty = responder) and the
+  // sector that receives the conversation when it is passed on (Secretaria, Financeiro, Comercial, Tutoria; see AiServices/FaqAction)
+  @Column
+  faqAction: string;
+
+  @Column
+  faqSector: string;
+
   @AllowNull(false)
   @Column(DataType.TEXT({ length: "long" }))
   content: string;
