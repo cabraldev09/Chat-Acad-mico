@@ -146,21 +146,39 @@ export const MediaField = ({ media, onChange }) => {
   );
 };
 
-// the block "Espera": a number and a unit (seconds, minutes, hours or days)
+// the block "Espera": a number and a unit (seconds, minutes, hours or days), or until a date and time (in the company's timezone)
 const DelayField = ({ d, set }) => {
   const { value, unit } = delayParts(d);
   const seconds = delaySecondsOf(d);
-  const problem = !seconds ? "Informe quanto tempo esperar." : seconds < DELAY_MIN ? "Espere pelo menos 5 segundos." : seconds > DELAY_MAX ? "Espere no máximo 30 dias." : "";
+  const until = d.mode === "until";
+  const problem = until
+    ? (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || "") ? "Escolha a data." : !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time || "") ? "Escolha o horário." : "")
+    : !seconds ? "Informe quanto tempo esperar." : seconds < DELAY_MIN ? "Espere pelo menos 5 segundos." : seconds > DELAY_MAX ? "Espere no máximo 30 dias." : "";
   return (
     <Section>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
-        <NumberField fullWidth size="small" variant="outlined" margin="dense" label="Esperar" InputLabelProps={{ shrink: true }} value={value || ""} onChange={(v) => set(delayPatch(v, unit))} />
-        <T select label="Unidade" value={unit} onChange={(e) => set(delayPatch(value, e.target.value))}>
-          {DELAY_UNITS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
-        </T>
-      </div>
+      <T select id="delay-mode" label="Como esperar" value={until ? "until" : "duration"} onChange={(e) => { const v = e.target.value; set(v === "until" ? { mode: "until", date: d.date || "", time: d.time || "09:00" } : { mode: "duration" }); }}>
+        <MenuItem value="duration">Por um tempo</MenuItem>
+        <MenuItem value="until">Até uma data e hora</MenuItem>
+      </T>
+      {until ? (
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+          <T id="delay-date" type="date" label="Data" value={d.date || ""} onChange={(e) => { const v = e.target.value; set({ date: v }); }} />
+          <T id="delay-time" type="time" label="Horário" value={d.time || ""} onChange={(e) => { const v = e.target.value; set({ time: v }); }} />
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+          <NumberField fullWidth size="small" variant="outlined" margin="dense" label="Esperar" InputLabelProps={{ shrink: true }} value={value || ""} onChange={(v) => set(delayPatch(v, unit))} />
+          <T select label="Unidade" value={unit} onChange={(e) => set(delayPatch(value, e.target.value))}>
+            {DELAY_UNITS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+          </T>
+        </div>
+      )}
       {problem && <Typography variant="caption" color="error">{problem}</Typography>}
-      <Typography variant="caption" color="textSecondary">A conversa continua sozinha depois desse tempo (de 5 segundos a 30 dias, conferido a cada 5 segundos). Se a pessoa escrever enquanto espera, o fluxo não responde.</Typography>
+      <Typography variant="caption" color="textSecondary">
+        {until
+          ? "A conversa continua sozinha na data e no horário escolhidos, no fuso da empresa. Se a data já passou, continua na hora. Se a pessoa escrever enquanto espera, o fluxo não responde."
+          : "A conversa continua sozinha depois desse tempo (de 5 segundos a 30 dias, conferido a cada 5 segundos). Se a pessoa escrever enquanto espera, o fluxo não responde."}
+      </Typography>
     </Section>
   );
 };

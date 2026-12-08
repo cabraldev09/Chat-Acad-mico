@@ -31,6 +31,15 @@
     ao funil, apaga a sugestão e fecha a tarefa. A leitura nunca matricula ninguém.
   - Quando uma tarefa muda de mãos (a varredura de 5 min ou a gestão), a nova pessoa recebe o aviso e o lembrete volta a valer para ela.
 
+### Regras de etapa e de perda no CRM (`CrmServices/StageRules.ts`)
+- **Etapa que exige tarefa** (`LeadStages.requiredTaskTypes`, CRM → Configurações → Etapas, coluna "Exige tarefa"): o lead só entra
+  na etapa se tiver uma tarefa concluída de um dos tipos escolhidos ("qualquer tarefa" aceita todas). Tarefa cancelada não conta.
+  Falta: `400 ERR_STAGE_TASK_REQUIRED` (na API v1, `422`), e a tela diz quais tarefas faltam.
+- **Motivo de perda com justificativa** (`CrmListItems.requireNote`, Campos e listas → Motivos de perda → "Pede justificativa"):
+  ao perder com esse motivo, a nota é obrigatória (`ERR_LOST_NOTE_REQUIRED`).
+- As duas regras valem só para quem move na mão (tela e API v1). Fluxos, gatilhos e o agente de IA não são barrados.
+- **Campo personalizado "Moeda (R$)"** (`currency`): guarda número com 2 casas, nunca negativo.
+
 ## Rotina diária e tarefas padrão (`TaskTemplates`)
 - Configurações > Rotina e tarefas padrão (só a gestão; rotas `/task-templates`). Cada tarefa da rotina tem título, anotação, tipo, prioridade, horário e quem recebe:
   os perfis escolhidos (só nos polos marcados, se houver), todos dos polos marcados quando não há perfil, e as pessoas escolhidas. A coordenação só usa os seus polos e

@@ -9,6 +9,7 @@ import { COMMENT_EVENT, commentActionsOf, commentTriggerProblem } from "../servi
 import { FB_COMMENT_EVENT } from "../services/ChannelServices/FacebookComments";
 import Whatsapp from "../models/Whatsapp";
 import { cleanLinkButtons } from "../helpers/LinkButtons";
+import { HOOK_EVENT, hashHookToken, hookUrl, newHookToken } from "../services/FlowServices/FlowHook";
 
 const clip = (v: any, n: number): string => String(v || "").trim().slice(0, n);
 
@@ -34,8 +35,17 @@ const present = async (t: AutomationTrigger) => {
     flowName: flow?.name || null,
     flowPublished: flow?.status === "published",
     runCount: t.runCount,
-    lastRunAt: t.lastRunAt
+    lastRunAt: t.lastRunAt,
+    // "Webhook recebido": whether it has an address and when it was made (the address itself is shown only when it is made)
+    ...(t.event === HOOK_EVENT ? { hook: { ready: !!t.hookTokenHash, createdAt: t.hookTokenAt || null } } : {})
   };
+};
+
+// a new secret address for the trigger: only its hash is kept; the old address stops working at once
+const makeHook = async (t: AutomationTrigger): Promise<string> => {
+  const token = newHookToken();
+  await t.update({ hookTokenHash: hashHookToken(token), hookTokenAt: new Date() } as any);
+  return hookUrl(token);
 };
 
 // only the filters the event offers are kept, in the shape each one expects; a filter that depends on another one ("Dia" only when the
@@ -119,7 +129,9 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   const config = configFor(event.key, b.config);
   await checkConfig(event.key, config);
   const t = await AutomationTrigger.create({ name, event: event.key, config: JSON.stringify(config), flowId: b.flowId ? Number(b.flowId) : null, active: b.active !== false, createdBy: Number(req.user.id) } as any);
-  return res.status(201).json(await present(t));
+  // "Webhook recebido" is born with its address (shown this once)
+  const url = event.key === HOOK_EVENT ? await makeHook(t) : null;
+  return res.status(201).json({ ...(await present(t)), ...(url ? { hookUrl: url } : {}) });
 };
 
 export const update = async (req: Request, res: Response): Promise<Response> => {
@@ -152,7 +164,19 @@ export const update = async (req: Request, res: Response): Promise<Response> => 
   if (finalEvent?.noFlow && (patch.flowId !== undefined ? patch.flowId : t.flowId)) throw new AppError("ERR_TRIGGER_NO_FLOW", 400);
   if (!(patch.flowId !== undefined ? patch.flowId : t.flowId) && !finalEvent?.flowOptional) throw new AppError("ERR_NOT_FOUND", 404);
   await t.update(patch);
-  return res.json(await present(t));
+  // turned into "Webhook recebido" now: it gets its address (shown this once); turned into another event: the address is dropped
+  let url: string | null = null;
+  if (t.event === HOOK_EVENT && !t.hookTokenHash) url = await makeHook(t);
+  if (t.event !== HOOK_EVENT && t.hookTokenHash) await t.update({ hookTokenHash: null, hookTokenAt: null } as any);
+  return res.json({ ...(await present(t)), ...(url ? { hookUrl: url } : {}) });
+};
+
+// "Gerar novo endereço" (POST /automation-triggers/:id/hook-token): the management makes a new secret address for the webhook trigger
+export const rotateHook = async (req: Request, res: Response): Promise<Response> => {
+  const t = await AutomationTrigger.findByPk(req.params.id);
+  if (!t || t.event !== HOOK_EVENT) throw new AppError("ERR_NOT_FOUND", 404);
+  const url = await makeHook(t);
+  return res.json({ ...(await present(t)), hookUrl: url });
 };
 
 export const remove = async (req: Request, res: Response): Promise<Response> => {

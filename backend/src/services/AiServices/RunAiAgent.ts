@@ -51,6 +51,8 @@ import { todayLine } from "../CommercialServices/Hours";
 import { maskNamedPerson, maskPii } from "./ChatExport";
 import { sameAgentInstitution } from "../FlowServices/AgentInstitution";
 import { TUTORIA_SEGMENTS } from "../ChannelServices/ConnectionTeam";
+import { faqReplyText, runFaqAction } from "./FaqAction";
+import { handleOffense } from "./Offense";
 import { noteAiFailure } from "./Outage";
 import { activeNoticesForTicket, noticesBlock } from "./AgentNotices";
 import { campaignBrief, replyCampaignOf } from "../CampaignServices/ReplyAgent";
@@ -917,11 +919,17 @@ const answerTicket = async (ticketId: number, rawSay: Say, opts: AiRunOptions = 
     if (wantsToStop(last.content)) { await ticket.contact.update({ optOut: true, optOutAt: new Date() }); await ticket.update({ aiActive: false }); return; }
     if (/\b(humano|atendente|consultor|falar com (?:uma )?pessoa|pessoa real)\b/i.test(last.content)) { await handoff(ticket, agent, "pedido", say); return; }
 
-    // an FAQ with a ready answer needs no model at all
+    // offensive words: counted (only the number); at the limit of the agent a person continues, before it the AI answers with respect
+    const offense = await handleOffense(ticket, agent.persona, last.content);
+    if (offense.reached) { await handoff(ticket, agent, "ofensas", say); return; }
+
+    // an FAQ with a ready answer needs no model at all; its action may pass the conversation on or end it right after (FaqAction)
     const faq = await matchFaq(agent.id, last.content);
     if (faq && policyOf(agent.persona).readyAnswers) {
-      for (const block of splitIntoBlocks(withNextStep(faq.content, missingSlots(agent, ticket.aiSlots), policyOf(agent.persona).guideSale))) await say(ticket, block);
+      const text = faqReplyText(faq, content => withNextStep(content, missingSlots(agent, ticket.aiSlots), policyOf(agent.persona).guideSale));
+      for (const block of splitIntoBlocks(text)) await say(ticket, block);
       await ticket.update({ aiTurns: (ticket.aiTurns || 0) + 1 });
+      await runFaqAction(ticket, agent, faq, { handoff: handoffToHuman, end: endByAgent });
       return;
     }
 
@@ -938,7 +946,7 @@ const answerTicket = async (ticketId: number, rawSay: Say, opts: AiRunOptions = 
       history,
       summary: onlyNow ? null : ticket.aiSummary,
       collected: ticket.aiSlots,
-      resume: [resume, opts.afterOutage ? "A IA ficou fora do ar por um tempo e a pessoa foi avisada de que a equipe continuaria. Ninguém respondeu ainda: retome agora respondendo à última mensagem dela, sem cumprimentar de novo e sem falar da falha." : null, greeted ? `Você já cumprimentou a pessoa nesta conversa com a mensagem: "${greeted}". Não cumprimente nem se apresente de novo: responda direto ao que ela escreveu.` : null].filter(Boolean).join("\n\n") || null
+      resume: [resume, offense.rule, opts.afterOutage ? "A IA ficou fora do ar por um tempo e a pessoa foi avisada de que a equipe continuaria. Ninguém respondeu ainda: retome agora respondendo à última mensagem dela, sem cumprimentar de novo e sem falar da falha." : null, greeted ? `Você já cumprimentou a pessoa nesta conversa com a mensagem: "${greeted}". Não cumprimente nem se apresente de novo: responda direto ao que ela escreveu.` : null].filter(Boolean).join("\n\n") || null
     });
 
     const current = await ShowTicketService(ticket.id);
