@@ -40,6 +40,15 @@ const STEPS = [
   <>Peça à Meta (Revisão do app) as permissões listadas abaixo. Até a aprovação, só quem tem função no app consegue entrar.</>,
 ];
 
+// the WhatsApp Embedded Signup ("Cadastro Incorporado") of the same app (docs/WHATSAPP-NUMEROS.md)
+const WHATSAPP_STEPS = [
+  <>No mesmo app, adicione os produtos <b>WhatsApp</b> e <b>Login do Facebook para Empresas</b>.</>,
+  <>Em <b>Login do Facebook para Empresas → Configurações</b>, crie uma configuração do tipo <b>WhatsApp Embedded Signup</b> e copie o <b>ID da configuração</b> para o campo abaixo.</>,
+  <>Em <b>Login do Facebook para Empresas → Configurações</b>, adicione o domínio do sistema aos <b>domínios permitidos</b> do SDK para JavaScript.</>,
+  <>Em <b>WhatsApp → Configuração → Webhook</b>, cole a <b>URL de callback</b> e o <b>Token de verificação</b> acima e assine o campo <b>messages</b>.</>,
+  <>Peça à Meta (Revisão do app) o acesso avançado a <b>whatsapp_business_management</b> e <b>whatsapp_business_messaging</b>. Para números de outras empresas, o app precisa ser um Provedor de Tecnologia aprovado.</>,
+];
+
 // "Entrar com o Facebook": the management connects Pages (each becomes a Messenger connection); the administrator registers the app and
 // turns the login on. The Messenger by pasted token (Outros canais) keeps working.
 const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
@@ -48,6 +57,7 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
   const [app, setApp] = useState(null);
   const [appId, setAppId] = useState("");
   const [appSecret, setAppSecret] = useState("");
+  const [configId, setConfigId] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -60,6 +70,7 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
         setApp(a);
         setAppId(a.appId || "");
         setAppSecret(a.appSecret || "");
+        setConfigId(a.embeddedConfigId || "");
       }
     } catch (err) {
       setFailed(true);
@@ -90,6 +101,7 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
       const { data } = await api.put("/channels/facebook/app", patch);
       setApp(data);
       setAppSecret(data.appSecret || "");
+      setConfigId(data.embeddedConfigId || "");
       setInfo((i) => ({ ...(i || {}), configured: data.configured, enabled: data.loginEnabled }));
       toast.success("Configuração do Facebook salva.");
     } catch (err) {
@@ -155,6 +167,13 @@ const FacebookDialog = ({ open, onClose, canConfigure, whatsApp }) => {
             <TextField fullWidth variant="outlined" margin="dense" label="ID do app (Facebook)" value={appId} onChange={(e) => setAppId(e.target.value)} />
             <TextField fullWidth variant="outlined" margin="dense" label="Chave secreta do app (Facebook)" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} helperText="Guardada criptografada. Deixe como está para manter a atual." />
             <Button variant="outlined" color="primary" onClick={() => saveApp({ appId, appSecret })} disabled={busy || !appId || !appSecret}>Salvar app do Facebook</Button>
+
+            <Typography variant="subtitle2" style={{ marginTop: 16 }}>WhatsApp oficial em um clique (Cadastro Incorporado)</Typography>
+            <ol style={{ paddingLeft: 20, margin: "8px 0 12px", fontSize: 13.5, lineHeight: 1.55 }}>
+              {WHATSAPP_STEPS.map((s, i) => <li key={i} style={{ marginBottom: 4 }}>{s}</li>)}
+            </ol>
+            <TextField fullWidth variant="outlined" margin="dense" label="ID da configuração do Cadastro Incorporado" value={configId} inputProps={{ inputMode: "numeric" }} onChange={(e) => { const v = e.target.value; setConfigId(v); }} helperText="Só números. Em branco, o botão Entrar com o Facebook do WhatsApp oficial some e fica só o formulário com token." />
+            <Button variant="outlined" color="primary" onClick={() => saveApp({ embeddedConfigId: configId.trim() })} disabled={busy || (!!configId.trim() && !/^\d{6,25}$/.test(configId.trim()))}>Salvar ID da configuração</Button>
           </div>
         )}
       </DialogContent>
