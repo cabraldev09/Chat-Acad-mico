@@ -67,6 +67,9 @@ interface NewDoc {
   // the subject of the document ("institutional/tutoring", "courses/12/overview") and the course it is about
   topic?: string | null;
   courseId?: number | null;
+  // a FAQ only: what happens after the ready answer and the sector that receives it (AiServices/FaqAction)
+  faqAction?: string | null;
+  faqSector?: string | null;
 }
 
 export const indexDocument = async (doc: KbDocument): Promise<number> => {
@@ -90,7 +93,9 @@ export const addDocument = async (input: NewDoc): Promise<KbDocument> => {
     keywords: input.keywords || null,
     agentId: input.agentId || null,
     topic: input.topic ? String(input.topic).slice(0, 80) : null,
-    courseId: input.courseId || null
+    courseId: input.courseId || null,
+    faqAction: input.faqAction || null,
+    faqSector: input.faqSector || null
   } as any);
   await indexDocument(doc);
   return doc;
