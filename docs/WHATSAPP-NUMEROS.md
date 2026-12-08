@@ -399,6 +399,10 @@ Conexões). O formulário manual continua em "Opções avançadas".
    troca o código pelo token da empresa (`GET /oauth/access_token`, sem endereço de retorno), lê o número com esse token, assina a WABA no
    webhook do app (`POST /{waba_id}/subscribed_apps`), registra o número com o PIN (`POST /{phone_number_id}/register`; número já registrado
    segue) e cria a conexão "API Oficial" como no formulário manual, com o token lacrado e o App ID e App Secret do app do Facebook.
+   **Sem o número no aviso** (evento `FINISH_ONLY_WABA`, ou o aviso da janela não chegou em 3 segundos): a tela manda o código assim mesmo e o
+   servidor descobre o número com o token: a conta vem do aviso ou das permissões do login (`GET /debug_token`, escopo
+   `whatsapp_business_management`) e o número é o único da conta (`GET /{waba_id}/phone_numbers`). Conta sem número:
+   `ERR_EMBEDDED_SIGNUP_NO_NUMBER`; com mais de um: `ERR_EMBEDDED_SIGNUP_MANY_NUMBERS` (a pessoa entra de novo e escolhe o número na janela).
 4. O mesmo número conectado de novo **atualiza** a conexão (token novo), sem duplicar.
 
 **Regras:** só a gestão (`isManager`), com o mesmo teto de "Verificar" (20 por minuto e 200 por dia por pessoa). A coordenação conecta só para si

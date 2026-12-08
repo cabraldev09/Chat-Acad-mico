@@ -42,11 +42,13 @@ export const loginOptions = (configId) => ({
   extras: { setup: {}, featureType: "", sessionInfoVersion: "3" },
 });
 
+// how long the code waits for the notice of the Meta window (the number and the account) before going alone
+export const NOTICE_WAIT_MS = 3000;
+
 export const SIGNUP_TEXT = {
   cancel: "O login foi cancelado antes do fim. Quando quiser, clique em Entrar com o Facebook de novo.",
   error: "A Meta não concluiu o cadastro do número. Tente de novo.",
   sdk: "Não consegui abrir o login do Facebook. Confira a internet e se o navegador bloqueia a janela do Facebook, e tente de novo.",
-  incomplete: "O Facebook não informou o número escolhido. Entre de novo e termine todos os passos da janela.",
   pin: "O código PIN tem 6 números. Deixe em branco se não usa a confirmação em duas etapas.",
   name: "Dê um nome à conexão.",
   noConfig: "Falta o ID da configuração do Cadastro Incorporado da Meta. Peça a quem administra o sistema para preencher esse campo em Configurar o login com o Facebook e tente de novo.",
@@ -118,15 +120,18 @@ export const useEmbeddedSignup = (active, onConnected) => {
     if (status && status.configured) loadFacebookSdk(status.appId, status.version).catch(() => undefined);
   }, [status]);
 
-  const send = useCallback(async () => {
+  // sends when the code and the notice of the window are both here; without the notice (or with the account only), it sends after a few
+  // seconds with what it has, and the server finds the number of the account with the token (force)
+  const send = useCallback(async (force = false) => {
     const p = pending.current;
-    if (!p || !p.code || !p.session) return;
+    if (!p || !p.code || (!p.session && !force)) return;
     pending.current = null;
-    if (!p.session.phoneNumberId || !p.session.wabaId) { setState("error"); setMessage(SIGNUP_TEXT.incomplete); return; }
+    if (p.timer) clearTimeout(p.timer);
+    const session = p.session || { phoneNumberId: "", wabaId: "" };
     setState("saving");
     try {
       const { data } = await api.post("/channels/meta/embedded-signup", {
-        code: p.code, phoneNumberId: p.session.phoneNumberId, wabaId: p.session.wabaId, name: p.name, ...(p.pin ? { pin: p.pin } : {}),
+        code: p.code, phoneNumberId: session.phoneNumberId || "", wabaId: session.wabaId || "", name: p.name, ...(p.pin ? { pin: p.pin } : {}),
       });
       setResult(data);
       setState("done");
@@ -179,7 +184,8 @@ export const useEmbeddedSignup = (active, onConnected) => {
         return;
       }
       pending.current.code = code;
-      send();
+      if (pending.current.session) { send(); return; }
+      pending.current.timer = setTimeout(() => send(true), NOTICE_WAIT_MS);
     }, loginOptions(String(status.configId).trim()));
     if (window.FB && window.FB.__esReady) { open(window.FB); return; }
     loadFacebookSdk(status.appId, status.version).then(open).catch(() => { pending.current = null; setState("error"); setMessage(SIGNUP_TEXT.sdk); });
