@@ -2,7 +2,8 @@ import React from "react";
 import symbolColor from "../../assets/ingressa-symbol.svg";
 import symbolWhite from "../../assets/ingressa-symbol-white.svg";
 
-// The brand of the platform (Ingressa): the speech bubble with the arrow going up (the conversation that becomes enrolment) and the amber dot.
+// The brand of the platform (Ingressa): a doorway (the way in, "ingressar") that forms an "i", with a small amber speech bubble as its dot
+// (the conversation that leads in).
 // tone="color": blue symbol, navy text (light surfaces); tone="white": white symbol and text (dark surfaces).
 // The navy of the text can be changed by a surface with --ingressa-ink (the login in the dark theme uses white).
 // text={false}: only the symbol. The text is Sora Bold, loaded by index.html (and by the site page).

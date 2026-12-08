@@ -9,30 +9,21 @@ import { SITE_META } from "./meta";
 import { Progress, reduced, useReveal } from "./motion";
 import { countVisit, hit } from "./track";
 import Hero from "./sections/Hero";
-import About from "./sections/About";
-import Assistant from "./sections/Assistant";
-import Integrations from "./sections/Integrations";
-import Differentials from "./sections/Differentials";
-import Analyses from "./sections/Analyses";
-import Resources from "./sections/Resources";
-import Funnel from "./sections/Funnel";
-import Gallery from "./sections/Gallery";
-import Proof from "./sections/Proof";
-import Practice from "./sections/Practice";
+import Pains from "./sections/Pains";
 import How from "./sections/How";
+import Features from "./sections/Features";
+import Proof from "./sections/Proof";
 import Pricing from "./sections/Pricing";
-import Automations from "./sections/Automations";
-import Social from "./sections/Social";
-import { PlansPage, TopicRoute } from "./TopicPage";
-import Demo from "./sections/Demo";
 import Security from "./sections/Security";
-import Closing from "./sections/Closing";
 import Faq from "./sections/Faq";
+import Demo from "./sections/Demo";
+import { PlansPage, TopicRoute } from "./TopicPage";
+import landingCss from "./landing.css.js";
 
-// The public sales page. Its structure and motion follow a modern product landing page: an opening with the title that rises and the
-// service running, a dark band about the assistant, a strip of what is connected, wide bands for each differential, the cards of the
-// channels and parts, the system from the inside, examples that pass by, the steps as cards, the plans, the form, security, a dark
-// closing band and the questions. The motion runs only on screen and stops for reduced motion.
+// The public sales page, short and in the order a polo owner decides: the promise with the service running, what makes a polo lose
+// enrolments, how it works, what the system has (one tab per area, each leading to its page), the plans with the values, security, the
+// questions before buying and the demonstration. One main call everywhere: the demonstration. The motion runs only on screen and stops
+// for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
 
 const Landing = () => {
@@ -61,27 +52,18 @@ const Landing = () => {
   return (
     <SiteShell>
       <style>{css}</style>
+      <style>{landingCss}</style>
       <Progress />
-      <main className={`sl sl-page ${reduced() ? "sl-still" : ""}`}>
+      <main className={`sl lx sl-page ${reduced() ? "sl-still" : ""}`}>
         <Hero />
-        <Integrations />
-        <Differentials />
-        <Analyses />
-        <Resources />
-        <Automations />
-        <Social />
-        <About />
-        <Assistant />
-        <Funnel />
-        <Gallery />
-        <Proof />
-        <Practice />
+        <Pains />
         <How />
+        <Features />
+        <Proof />
         <Pricing />
-        <Demo />
         <Security />
-        <Closing />
         <Faq />
+        <Demo />
       </main>
       {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer a Plataforma Ingressa")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
     </SiteShell>

@@ -6,13 +6,13 @@ import { contactHref } from "../config";
 import { spot, useInView } from "../motion";
 import { COMPARE, FULL, NOTES, PLANS } from "../pricing";
 
-// "Planos": four cards side by side, the middle one highlighted and the managed plan dark (the price table of the reference). Values, limits and features come from pricing.js (docs/PLANOS.md). The home page links to /site/planos, which adds the
+// "Planos": four cards side by side, the recommended one (Polo) marked and the managed plan dark. Values, limits and features come from pricing.js (docs/PLANOS.md). The home page links to /site/planos, which adds the
 // table that compares every plan line by line.
 
 const Plan = ({ p }) => (
   <article className={`sl-pr ${p.featured ? "hot" : ""}`} onMouseMove={spot} aria-labelledby={`pr-${p.id}`}>
     <div className="sl-pr-in">
-      <h3 id={`pr-${p.id}`}>{p.name}</h3>
+      <h3 id={`pr-${p.id}`}>{p.name}{p.featured ? <span className="lx-badge">Recomendado</span> : null}</h3>
       <p className="sl-pr-for">{p.for}</p>
       <p className="sl-pr-price"><small>R$</small><b>{p.price}</b><span>/mês</span></p>
       <p className="sl-pr-setup">Implantação de R$ {p.setup}, uma vez</p>
@@ -75,12 +75,13 @@ export const CompareTable = () => (
 const Pricing = () => {
   const [ref, on] = useInView(0.15);
   return (
-    <section id="precos" className={`sl-prs sl-loop ${on ? "on" : ""}`} ref={ref}>
+    <section id="planos" className={`sl-prs lx-sec sl-loop ${on ? "on" : ""}`} ref={ref}>
       <div className="st-wrap">
-        <div className="sl-head sl-rv">
-          <h2 className="sl-h2">Um plano para cada tamanho de polo</h2>
-          <p className="sl-sub">O que muda é o tamanho da equipe, os polos, os números e os módulos. A implantação inclui a configuração com os seus cursos e polos.</p>
-        </div>
+        <header className="lx-head sl-rv">
+          <p className="lx-eyebrow">Planos e valores</p>
+          <h2 className="lx-h2">Um plano para cada tamanho de polo</h2>
+          <p className="lx-sub">O que muda é o tamanho da equipe, os polos, os números e os módulos. A implantação é paga uma vez e inclui a configuração com os seus cursos e polos.</p>
+        </header>
         <PlanCards />
         <p className="sl-pr-all sl-rv"><a href="/site/planos" className="st-btn o">Comparar todos os recursos</a></p>
       </div>

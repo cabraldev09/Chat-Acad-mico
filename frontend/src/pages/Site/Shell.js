@@ -25,6 +25,9 @@ ${siteColors}
 --ease:cubic-bezier(.22,.61,.36,1);--display:"Schibsted Grotesk","Instrument Sans",system-ui,sans-serif;--body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
 min-height:100vh;background:var(--h-fff);color:var(--text);font-family:var(--body);-webkit-font-smoothing:antialiased;line-height:1.6;overflow-x:clip}
 .st-root *{box-sizing:border-box}
+/* app.css cuts the sideways overflow of html, body and #root with "hidden", which turns body into a scroll box and stops the header from
+   staying on top. On the site the cut is "clip": nothing passes the width and the header stays. */
+html:has(.st-root),html:has(.st-root) body,html:has(.st-root) #root{overflow-x:clip}
 .st-root a{color:inherit;text-decoration:none}
 .st-root :focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:4px}
 .st-wrap{width:min(1200px,100%);margin:0 auto;padding:0 24px}
@@ -175,7 +178,7 @@ const useScrolled = () => {
   return on;
 };
 
-const LINKS = [["/site#diferenciais", "Diferenciais"], ["/site#analises", "Análises"], ["/site/planos", "Planos"], ["/site#perguntas", "Perguntas"]];
+const LINKS = [["/site#como-funciona", "Como funciona"], ["/site#planos", "Planos"], ["/site#perguntas", "Perguntas"]];
 
 // a link that changes the page inside the site: /site, /site/<page>, with or without #section
 const SITE_LINK = /^\/site(\/[\w-]+)?(#[\w-]+)?$/;

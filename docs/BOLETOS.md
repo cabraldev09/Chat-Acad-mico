@@ -231,7 +231,7 @@ Pontos de atenção:
 - aviso no sino e por e-mail sem dado pessoal no texto (use `NotificationServices/Notify.ts` e `managerIdsOfPolos`);
 - molde de tarefa diária: `workers/ConsultantReview.ts` (horário, data da última execução, só no processo líder);
 - o que falta para começar: endereço do SIAA, um usuário de teste só de leitura e capturas da tela de pagamento (com nomes e CPFs borrados).
-- depois de pronto, atualizar a seção "Cobrança" do site (`Site/sections/About.js`) com a conferência de pagamento.
+- depois de pronto, atualizar a seção "Cobrança" do site (`Site/topics.js`, assunto "cobranca") com a conferência de pagamento.
 
 ## Janelas de coleta no SIAA e aviso do 2º fator (ESP-024, parte E)
 O CRM **não acessa o SIAA**. Esta parte só combina com o dono uma **janela** (um polo, até 2 h) e **pede a aprovação do acesso no autenticador do

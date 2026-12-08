@@ -12,11 +12,12 @@ const ITEMS = [
 ];
 
 const Security = () => (
-  <section id="seguranca" className="sl-sec-sec">
+  <section id="seguranca" className="sl-sec-sec lx-sec lx-soft">
     <div className="st-wrap">
-      <div className="sl-rv sl-head">
-        <h2 className="sl-h2">Seus dados, suas regras, desde o primeiro dia</h2>
-      </div>
+      <header className="lx-head sl-rv">
+        <p className="lx-eyebrow">Segurança e LGPD</p>
+        <h2 className="lx-h2">Seus dados, suas regras, desde o primeiro dia</h2>
+      </header>
       <div className="sl-sec-g">
         {ITEMS.map(([Icon, t, d]) => (
           <article key={t} className="sl-card sl-card-flat sl-rv" onMouseMove={spot}>

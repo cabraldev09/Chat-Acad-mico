@@ -30,6 +30,7 @@ export const PLANS = [
   {
     id: "profissional",
     name: "Polo",
+    featured: true,
     for: "Para o polo com equipe de consultores e campanhas.",
     price: "997",
     setup: "1.997",
