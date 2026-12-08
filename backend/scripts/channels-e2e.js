@@ -9021,6 +9021,9 @@ const postMeta = (id, payload, secret, badSig) => {
         await http.put(`/campaigns/${camp.id}`, { aiAgentId: null }, auth());
         await http.put(`/ai-agents/${prospect}`, { active: false }, auth());
         sql(`UPDATE Tickets SET campaignId=NULL, campaignUntil=NULL WHERE campaignId=${camp.id}`);
+        // the leads of this check leave the base (the triage list of a later test shows only the 200 oldest open leads)
+        for (const id of sql("SELECT id FROM Leads WHERE phone IN ('5569987650141','5569987650142','5569987650143','5569987650144')").split("\n").filter(Boolean)) await http.delete(`/leads/${id}`, auth());
+        assert(sql("SELECT COUNT(*) FROM Leads WHERE phone IN ('5569987650141','5569987650142','5569987650143','5569987650144')") === "0", "the leads of the campaign of prospecting were not removed");
       }
     });
     await test("a campaign that answers on another number: who replies on the official number is told there, the conversation moves to the QR Code number (the agent of the campaign talks there), once per send; an official number is refused for the replies", async () => {
