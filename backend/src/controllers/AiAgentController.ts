@@ -47,6 +47,8 @@ import { cacheFactorsOf } from "../services/AiServices/Prices";
 import { boundedInt, policyOf } from "../services/AiServices/Policy";
 import { INSTRUCTIONS_MAX, normalizeOptions, toolStagesOf, toolTagsOf } from "../services/AiServices/AgentOptions";
 import { applyDraft, draftPatchOf } from "../services/AiServices/Draft";
+import { hoursText } from "../services/AiServices/Booking";
+import { getBusinessConfig } from "../helpers/BusinessTime";
 import { activityOf } from "../services/AiServices/AgentMetrics";
 import Tag from "../models/Tag";
 import LeadStage from "../models/LeadStage";
@@ -279,6 +281,13 @@ export const getKeys = async (_req: Request, res: Response): Promise<Response> =
     // the administrator key of the OpenAI organization: only to read the real costs (Configurações → Custos), never to answer
     openaiAdmin: maskSecret(await getSecretSetting("ai_openai_admin_key")) || ""
   });
+
+// Interações: the working hours the agent offers when it books a call or a visit (Configurações → Horário e atendimento; without them, the
+// standard week), in the words it uses with the lead
+export const bookingHours = async (_req: Request, res: Response): Promise<Response> => {
+  const config = await getBusinessConfig().catch(() => null);
+  return res.json({ hours: hoursText(config), custom: !!(config && config.enabled) });
+};
 
 // which providers have a general key saved (only yes or no, never the key): the agent settings list the Gemini models only when it has one
 export const providers = async (_req: Request, res: Response): Promise<Response> =>
