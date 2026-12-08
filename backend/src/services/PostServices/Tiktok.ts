@@ -42,7 +42,7 @@ const PROCESSING_MAX_MS = 30 * 60000;
 const SINGLE_CHUNK_MAX = 64 * 1024 * 1024;
 const CHUNK = 10 * 1024 * 1024;
 const CHECK = "Confira no TikTok (no perfil da conta) se o vídeo saiu antes de tentar de novo.";
-const RECONNECT = "Entre de novo com a conta em Publicações > Contas do TikTok.";
+const RECONNECT = "Entre de novo com a conta em Publicações > Contas.";
 
 const clean = (s: unknown): string => String(s || "").replace(/(access_token|refresh_token|token)=[^&\s]+/gi, "$1=…").slice(0, 300);
 
@@ -140,7 +140,7 @@ const saveConfig = async (account: SocialAccount, cfg: TiktokConfig): Promise<vo
 // a new access token from the refresh token; refused (revoked, expired): the account is disconnected and the person logs in again
 const refresh = async (account: SocialAccount, cfg: TiktokConfig, now: Date): Promise<TiktokConfig> => {
   const app = await getTiktokApp();
-  if (!isTiktokAppReady(app)) throw new PublishError("O app do TikTok não está configurado (Publicações > Contas do TikTok).", { retry: false });
+  if (!isTiktokAppReady(app)) throw new PublishError("O app do TikTok não está configurado (Publicações > Contas).", { retry: false });
   let d: any;
   try {
     d = (await axios.post(`${TIKTOK_API}/v2/oauth/token/`, form({

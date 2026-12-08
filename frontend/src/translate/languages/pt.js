@@ -1005,7 +1005,7 @@ const messages = {
         ERR_FACEBOOK_APP_ID: "O ID do app do Facebook tem só números (copie em developers.facebook.com > seu app > Configurações do app > Básico).",
         ERR_FACEBOOK_APP_NOT_CONFIGURED: "O app do Facebook ainda não foi cadastrado. Peça ao administrador para fazer a configuração em Conexões > Conectar Página do Facebook.",
         ERR_TIKTOK_OFF: "A publicação no TikTok está desligada. A administração liga em Publicações.",
-        ERR_TIKTOK_APP_NOT_CONFIGURED: "O app do TikTok ainda não foi cadastrado. A administração cadastra em Publicações > Contas do TikTok.",
+        ERR_TIKTOK_APP_NOT_CONFIGURED: "O app do TikTok ainda não foi cadastrado. A administração cadastra em Publicações > Contas.",
         ERR_TIKTOK_CLIENT_KEY: "A chave do cliente (client key) do TikTok não parece certa. Copie de novo do painel de desenvolvedores do TikTok.",
         ERR_TIKTOK_CREATOR: "Não foi possível consultar a conta no TikTok agora. Tente de novo ou use Entrar de novo na conta.",
         ERR_TIKTOK_LIMIT: "O TikTok diz que a conta chegou ao limite por agora. Tente mais tarde.",
