@@ -1102,6 +1102,7 @@ const messages = {
         ERR_RESELLER_BILLING_OFF: "A cobrança dos clientes está desligada neste servidor.",
         ERR_RESELLER_NOT_LATE: "Esta fatura não está atrasada o bastante para suspender o cliente.",
         ERR_LEAD_NOT_FOUND: "Lead não encontrado.",
+        ERR_SUGGESTION_NOT_FOUND: "Esta sugestão já foi resolvida.",
         ERR_PILOT_ADMIN_ONLY: "Só a administração liga ou desliga o retorno automático, porque ele manda mensagens a leads de verdade.",
         ERR_PILOT_NO_STEPS: "Cadastre ao menos um passo antes de ligar o retorno automático.",
         ERR_READING_NOT_FOUND: "Leitura não encontrada.",
