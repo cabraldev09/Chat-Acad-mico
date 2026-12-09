@@ -81,14 +81,19 @@ const ROLES = {
 // every address of the private area (parameters filled with something that exists or does not)
 const ROUTES = [
   "/tickets", "/contacts", "/connections", "/quickAnswers", "/schedules", "/reports", "/ambientacao",
-  "/estatisticas", "/estatisticas?aba=mais", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
+  "/estatisticas", "/estatisticas?aba=mais", "/estatisticas?aba=geral", "/estatisticas?aba=comercial", "/estatisticas?aba=consultores", "/estatisticas?aba=funil",
+  "/estatisticas?aba=polos", "/estatisticas?aba=treinamento", "/estatisticas?aba=disparos", "/meu-desempenho", "/estatisticas/tutoria", "/meus-alunos", "/crm/matriculas",
   "/crm", "/crm/painel", "/crm/tarefas", "/crm/comissoes", "/crm/metas-polos", "/crm/metas",
   "/afiliados", "/afiliados?aba=materiais", "/afiliados?aba=campanhas", "/afiliados?aba=bonificacoes", "/afiliados?aba=regras",
   "/cursos", "/campaigns", "/publicacoes", "/chatbot", "/ai-agents", "/crm/propostas", "/estatisticas/captacao", "/estatisticas/site",
   "/configuracoes", "/comece-aqui", "/crm/retencao",
   "/grades", "/analise-curricular", "/analise-academica", "/alunos", "/boletos", "/instagram/comentarios",
 ];
-const SETTINGS_GROUPS = ["prontidao", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
+// Estatísticas (ui_v2_stats, T06): every item of the bar on top (Visão geral, Comercial, Atendimento = /reports, Captação, Tutoria, Site) and
+// every old address of the tabs (?aba=...), which now open a section of Visão geral or of Comercial
+// /configuracoes itself (the start page of the settings, T06) is in the list of routes above; "captacao" stays as the old name (it moves
+// to "formularios"), the groups split from it and from "modelos" (T06) are swept by their own names
+const SETTINGS_GROUPS = ["prontidao", "plano", "empresa", "rotina", "revenda", "telas", "envio", "formularios", "paginas", "aproveitamento", "anuncios", "modelos", "copiloto", "entregas", "limites", "geral", "horario", "atendimento", "tutoria", "calendario", "captacao", "pagamentos", "usuarios", "polos", "filas", "etiquetas", "etapas", "funis", "cursos", "universidades", "propostas", "campos", "integracoes", "regras", "email", "retencao", "erros", "backup", "boletos"];
 const STUDENT_PASS = "aluno-varredura-1234";
 
 // what the sweep itself created, erased at the end (the screens may still create a few things while forms are typed in)

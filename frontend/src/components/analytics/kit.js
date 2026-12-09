@@ -15,7 +15,8 @@ import "../../styles/dash.css";
 // Shared by the management center and the consultant's own screen: same tokens, same cards, same period filter, same live refresh.
 // Nothing here computes a number: every figure comes from /analytics (one service, one set of definitions).
 
-export const BRAND = { blue: "#0B4279", cerulean: "#0693E3", gorse: "#FEF84C" };
+// the colours of the brand, from the tokens of styles/ui.css: blue follows the colour of the company (--brand-solid, a background under white text)
+export const BRAND = { blue: "var(--brand-solid)", cerulean: "var(--c-leads)", gorse: "var(--c-gorse)" };
 
 export const useKit = makeStyles((theme) => ({
   page: { padding: theme.spacing(3), maxWidth: 1480, margin: "0 auto", [theme.breakpoints.down("xs")]: { padding: theme.spacing(1.5) } },
@@ -30,7 +31,7 @@ export const useKit = makeStyles((theme) => ({
   // side by side cards have the same height: no gap under the shorter one
   cols: { display: "grid", gap: theme.spacing(2), gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", alignItems: "stretch" },
   kpi: { background: "var(--card-bg)", border: "1px solid var(--card-line)", borderRadius: 14, padding: "14px 16px", minWidth: 0, position: "relative", boxShadow: "var(--card-shadow)", transition: "border-color .15s ease", "&:hover": { borderColor: "var(--line-strong)" } },
-  kpiIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none", width: 28, height: 28, borderRadius: 8, color: "var(--tone, var(--text-2))", background: "color-mix(in srgb, var(--tone, #64748b) 12%, transparent)" },
+  kpiIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none", width: 28, height: 28, borderRadius: 8, color: "var(--tone, var(--text-2))", background: "color-mix(in srgb, var(--tone, var(--c-muted)) 12%, transparent)" },
   kpiLabel: { fontSize: 12.5, fontWeight: 550, color: "var(--text-2)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 28 },
   grid4: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(4, minmax(0, 1fr))", [theme.breakpoints.down("sm")]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }, [theme.breakpoints.down("xs")]: { gridTemplateColumns: "1fr" } },
   grid5: { display: "grid", gap: theme.spacing(1.5), gridTemplateColumns: "repeat(5, minmax(0, 1fr))", [theme.breakpoints.down("md")]: { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }, [theme.breakpoints.down("xs")]: { gridTemplateColumns: "1fr" } },
@@ -44,7 +45,7 @@ export const useKit = makeStyles((theme) => ({
   bar: { height: 6, borderRadius: 999, background: "var(--track)", overflow: "hidden" },
   fill: { height: "100%", borderRadius: 999, background: "var(--c-leads)", transition: "width .5s cubic-bezier(.2,.8,.2,1)" },
   btn: { border: "1px solid var(--line)", background: "var(--surface)", color: "inherit", borderRadius: "var(--radius-ctl)", padding: "6px 12px", fontFamily: "inherit", fontSize: 13, fontWeight: 550, cursor: "pointer", "&:hover": { background: "var(--surface-2)", borderColor: "var(--line-strong)" } },
-  btnPrimary: { border: 0, background: "var(--c-brand)", color: "#fff", borderRadius: "var(--radius-ctl)", padding: "7px 14px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", "&:disabled": { opacity: 0.6, cursor: "default" } },
+  btnPrimary: { border: 0, background: "var(--c-brand)", color: "var(--surface)", borderRadius: "var(--radius-ctl)", padding: "7px 14px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", "&:disabled": { opacity: 0.6, cursor: "default" } },
   row: { display: "flex", alignItems: "center", gap: 10, width: "100%", border: 0, background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: 13.5, padding: "8px 0", borderTop: "1px solid var(--line)", textAlign: "left", cursor: "pointer", "&:first-of-type": { borderTop: 0 } },
   input: { border: "1px solid var(--line)", background: "var(--surface)", color: "inherit", borderRadius: "var(--radius-ctl)", padding: "5px 8px", fontFamily: "inherit", fontSize: 13, minWidth: 0 },
   live: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-2)" },
@@ -52,9 +53,9 @@ export const useKit = makeStyles((theme) => ({
 
 // what each indicator means, in one sentence, shown under the number (the ⓘ has the complete definition from the server)
 export const KPI_COLOR = {
-  messagesSent: "#0693E3", attendances: "#0B4279", peopleContacted: "#0693E3", reactivated: "#14b8a6", leadsWorked: "#8b5cf6", pendingReply: "#d97706",
-  inProgress: "#0693E3", tasksOpen: "#6366f1", tasksOverdue: "#dc2626", tasksDone: "#16a34a", followUpsDue: "#f97316",
-  proposalsSent: "#8b5cf6", proposalsViewed: "#14b8a6", enrollments: "#16a34a", conversion: "#8b5cf6",
+  messagesSent: "var(--c-leads)", attendances: "var(--brand)", peopleContacted: "var(--c-leads)", reactivated: "var(--share-3)", leadsWorked: "var(--share-4)", pendingReply: "var(--c-warn)",
+  inProgress: "var(--c-leads)", tasksOpen: "var(--c-indigo)", tasksOverdue: "var(--c-lost)", tasksDone: "var(--c-won)", followUpsDue: "var(--c-tangerine)",
+  proposalsSent: "var(--share-4)", proposalsViewed: "var(--share-3)", enrollments: "var(--c-won)", conversion: "var(--share-4)",
 };
 
 // one icon per indicator: read the card before reading the label
@@ -206,7 +207,7 @@ export const Kpi = ({ k, value, def, hint, tone }) => {
   const help = SHORT[k] || (def && def.description) || "";
   return (
     <MuiTooltip title={help} enterDelay={0} leaveDelay={0} placement="top" arrow disableHoverListener={!help}>
-      <div className={c.kpi} data-kpi={k} style={{ cursor: help ? "help" : undefined, "--tone": tone || KPI_COLOR[k] || "#0693E3" }}>
+      <div className={c.kpi} data-kpi={k} style={{ cursor: help ? "help" : undefined, "--tone": tone || KPI_COLOR[k] || "var(--c-leads)" }}>
         <div className={c.kpiLabel}>
           <span>{(def && def.label) || k}</span>
           <span className={c.kpiIcon} aria-hidden="true">{(() => { const I = KPI_ICON[k] || Target; return <I size={17} />; })()}</span>
@@ -232,9 +233,9 @@ export const BlockTitle = ({ icon, title, help }) => {
 };
 
 export const PRESENCE = {
-  active: { label: "Ativo agora", color: "#16a34a" },
-  idle: { label: "No horário, sem atividade", color: "#d97706" },
-  off: { label: "Fora do horário", color: "#94a3b8" },
+  active: { label: "Ativo agora", color: "var(--c-won)" },
+  idle: { label: "No horário, sem atividade", color: "var(--c-warn)" },
+  off: { label: "Fora do horário", color: "var(--share-7)" },
 };
 
 export const PresenceDot = ({ state }) => {

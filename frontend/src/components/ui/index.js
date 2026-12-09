@@ -3,17 +3,53 @@ import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 
 import NumberTicker from "../NumberTicker";
 
-// ---- PageHeader: the title of a screen, one line saying what it is for, and the actions on the right
-export const PageHeader = ({ title, subtitle, actions, children }) => (
-  <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
-    <div style={{ minWidth: 0 }}>
-      <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.2 }}>{title}</h1>
-      {subtitle ? <div style={{ marginTop: 4, fontSize: 13.5, color: "var(--text-2)", maxWidth: 720 }}>{subtitle}</div> : null}
-      {children}
-    </div>
-    {actions ? <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>{actions}</div> : null}
-  </div>
-);
+// ---- PageHeader: the title of a screen, one line saying what it is for, and the actions on the right.
+// `description` (or the older `subtitle`) is the one line; `level` is the heading level (1 on a page of its own, 2 inside a frame that
+// already has an h1). The actions keep the height of the fields (--ctl-h): a field and a button side by side line up.
+export const PageHeader = ({ title, description, subtitle, actions, level = 1, children, className, spacing = 20 }) => {
+  const H = `h${Math.min(6, Math.max(1, level))}`;
+  const text = description || subtitle;
+  return (
+    <header className={`ui-page-header${className ? ` ${className}` : ""}`} style={spacing ? { marginBottom: spacing } : undefined}>
+      <div className="ui-page-header__text">
+        <H className="ui-page-header__title">{title}</H>
+        {text ? <p className="ui-page-header__desc">{text}</p> : null}
+        {children}
+      </div>
+      {actions ? <div className="ui-page-header__actions">{actions}</div> : null}
+    </header>
+  );
+};
+
+// ---- SectionCard: one block of a page (a card with a thin border, no shadow): title, one line, an action on the right, and the
+// three states built in. loading draws the shape of what comes (Skeleton), error says so with "Tentar de novo" (ErrorState, onRetry),
+// empty says why there is nothing (EmptyState). Without any of them, the children.
+export const SectionCard = ({ title, description, action, loading, error, onRetry, errorText, empty, emptyTitle = "Nada por aqui ainda.", emptyText, emptyAction, children, id, className, style, "aria-label": ariaLabel }) => {
+  const heading = title ? <h3 className="ui-section-card__title">{title}</h3> : null;
+  let body = children;
+  if (error) body = <ErrorState compact title={typeof error === "string" ? error : "Não foi possível carregar."} text={errorText} onRetry={onRetry} />;
+  else if (loading) {
+    body = (
+      <div style={{ display: "grid", gap: 10 }} aria-busy="true" aria-label="Carregando">
+        {[88, 72, 56].map((w) => <Skeleton key={w} width={`${w}%`} height={14} />)}
+      </div>
+    );
+  } else if (empty) body = <EmptyState title={emptyTitle} text={emptyText} action={emptyAction} />;
+  return (
+    <section id={id} className={`ui-section-card${className ? ` ${className}` : ""}`} style={style} aria-label={ariaLabel || (typeof title === "string" ? title : undefined)}>
+      {(title || description || action) && (
+        <div className="ui-section-card__head">
+          <div className="ui-section-card__text">
+            {heading}
+            {description ? <p className="ui-section-card__desc">{description}</p> : null}
+          </div>
+          {action ? <div className="ui-section-card__action">{action}</div> : null}
+        </div>
+      )}
+      {body !== undefined && body !== null && body !== false ? <div className="ui-section-card__body">{body}</div> : null}
+    </section>
+  );
+};
 
 // ---- Section: a titled block (a card) with an optional action; `flat` leaves the card out
 export const Section = ({ title, hint, icon, action, flat, children, style }) => (
@@ -110,3 +146,7 @@ export const Segmented = ({ items, value, onChange, label = "Seções" }) => {
     </div>
   );
 };
+
+export { default as SubNav } from "./SubNav";
+// StatTile (recharts) and FilterBar (the period picker of the boards) are imported from their own files
+// ("components/ui/StatTile", "components/ui/FilterBar"): this barrel is loaded by the menu and stays light.

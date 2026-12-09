@@ -15,7 +15,8 @@ vi.mock("../services/socket-io", () => ({ default: () => ({ on: vi.fn(), off: vi
 vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
 vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(true)), promptDialog: vi.fn(() => Promise.resolve("x")) }));
-vi.mock("../context/Company/CompanyContext", () => ({ useCompany: () => ({ company: { name: "Exemplo" }, refresh: vi.fn() }) }));
+// a moldura de sempre (a nova é o padrão desde a T06 e tem os próprios testes em settings-v2): a chave desligada de propósito
+vi.mock("../context/Company/CompanyContext", () => ({ useCompany: () => ({ company: { name: "Exemplo", uiV2: { config: false } }, refresh: vi.fn() }) }));
 // the embedded pages: a stand-in that says whether it was drawn inside the panel
 const stub = vi.hoisted(() => (name) => async () => {
   const R = await import("react");

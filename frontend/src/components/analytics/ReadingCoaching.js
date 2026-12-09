@@ -29,7 +29,7 @@ const TRANSFER_RATES = [
 
 const dec = (v) => (v === null || v === undefined ? "-" : String(v).replace(".", ","));
 const pctText = (r) => (!r || r.pct === null || r.pct === undefined ? "-" : `${dec(r.pct)}%`);
-const noteColor = (v) => (v === null || v === undefined ? "var(--pk-line, #dfe3ea)" : v >= 7 ? "var(--pk-good, #15803d)" : v >= 5 ? "var(--pk-warn, #b45309)" : "var(--pk-bad, #dc2626)");
+const noteColor = (v) => (v === null || v === undefined ? "var(--pk-line, var(--line))" : v >= 7 ? "var(--pk-good, var(--ink-won))" : v >= 5 ? "var(--pk-warn, var(--ink-warn))" : "var(--pk-bad, var(--ink-lost))");
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: appTz() });
 
 // the window of the block: the last 90 days (what the copy of the phone brings) or the period chosen on the screen
@@ -52,7 +52,7 @@ const Bars = ({ notes }) => (
       return (
         <div key={k} title={hint} style={{ display: "grid", gridTemplateColumns: "minmax(78px, 110px) minmax(0, 1fr) 36px", gap: 10, alignItems: "center", fontSize: 13.5 }}>
           <span style={{ minWidth: 0 }}>{label}</span>
-          <span aria-hidden="true" style={{ height: 8, borderRadius: 999, background: "var(--track, #eef1f5)", overflow: "hidden" }}>
+          <span aria-hidden="true" style={{ height: 8, borderRadius: 999, background: "var(--track)", overflow: "hidden" }}>
             <span style={{ display: "block", height: "100%", width: `${Math.max(0, Math.min(10, Number(s.avg) || 0)) * 10}%`, borderRadius: 999, background: noteColor(s.avg) }} />
           </span>
           <b style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }} aria-label={s.avg === null ? `${label}: sem nota` : `${label}: ${dec(s.avg)} de 10`}>{dec(s.avg)}</b>
@@ -76,9 +76,9 @@ const Facts = ({ c }) => {
     <dl style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))", gap: 12, margin: 0 }}>
       {rows.map(([label, value, hint]) => (
         <div key={label} style={{ minWidth: 0 }}>
-          <dt style={{ fontSize: 12.5, color: "var(--pk-ink-2, #5b6676)" }}>{label}</dt>
+          <dt style={{ fontSize: 12.5, color: "var(--pk-ink-2, var(--text-2))" }}>{label}</dt>
           <dd style={{ margin: "2px 0 0", fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{value}</dd>
-          {hint ? <dd style={{ margin: 0, fontSize: 12, color: "var(--pk-ink-2, #5b6676)" }}>{hint}</dd> : null}
+          {hint ? <dd style={{ margin: 0, fontSize: 12, color: "var(--pk-ink-2, var(--text-2))" }}>{hint}</dd> : null}
         </div>
       ))}
     </dl>
@@ -102,7 +102,7 @@ const Improve = ({ items, limit = 3 }) => (!items || !items.length ? <EmptyNote>
     {items.slice(0, limit).map((it) => (
       <li key={it.code} style={{ minWidth: 0 }}>
         <b>{it.label}</b> <span className="pk-hint" style={{ fontSize: 12 }}>em {num(it.n)} {it.n === 1 ? "conversa" : "conversas"}</span>
-        <div style={{ fontSize: 13, color: "var(--pk-ink-2, #5b6676)", marginTop: 2, overflowWrap: "anywhere" }}>{it.how}</div>
+        <div style={{ fontSize: 13, color: "var(--pk-ink-2, var(--text-2))", marginTop: 2, overflowWrap: "anywhere" }}>{it.how}</div>
         <LeadLinks ids={it.leadIds} />
       </li>
     ))}
@@ -114,7 +114,7 @@ const WhyNot = ({ items }) => (!items || !items.length ? <EmptyNote>Todas as con
     {items.slice(0, 5).map((w) => (
       <li key={w.reason} style={{ minWidth: 0 }}>
         <span style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><b style={{ minWidth: 0, overflowWrap: "anywhere" }}>{w.reason}</b><span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 650 }}>{num(w.n)}</span></span>
-        {(w.examples || []).map((x) => <div key={x} style={{ fontSize: 13, color: "var(--pk-ink-2, #5b6676)", marginTop: 2, overflowWrap: "anywhere" }}>{x}</div>)}
+        {(w.examples || []).map((x) => <div key={x} style={{ fontSize: 13, color: "var(--pk-ink-2, var(--text-2))", marginTop: 2, overflowWrap: "anywhere" }}>{x}</div>)}
         <LeadLinks ids={w.leadIds} />
       </li>
     ))}
@@ -235,7 +235,7 @@ export const TeamReadingCoaching = ({ params }) => {
                   </thead>
                   <tbody>
                     {sorted.map((c) => (
-                      <tr key={c.userId} data-click="1" onClick={() => show(c.userId)} aria-selected={open === c.userId ? "true" : undefined}>
+                      <tr key={c.userId} data-click="1" tabIndex={0} onClick={() => show(c.userId)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(c.userId); } }} aria-selected={open === c.userId ? "true" : undefined}>
                         <td data-main="1" style={{ whiteSpace: "nowrap", fontWeight: 600 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Person name={c.name} size={28} />{c.name}</span></td>
                         {COLUMNS.map((x) => (
                           <td key={x.key} className="r" data-label={x.label}>
