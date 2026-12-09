@@ -419,6 +419,13 @@ details > :not(summary) { box-sizing: border-box; }
 .rv-tab[aria-selected="true"] { color: var(--text-1); border-bottom-color: var(--accent-strong); }
 .rv-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-1); }
 .rv-row > span { color: var(--text-2); }
+.pp-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-1); }
+.pp-check { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+.pp-check svg { flex: none; }
+.pp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--sp-2); }
+.pp-stat { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-2); }
+.pp-stat b { font-size: var(--fs-lg); color: var(--text-1); }
+.pp-stat span { font-size: var(--fs-xs); color: var(--text-2); }
 .rv-steps { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-1); }
 .rv-steps b { color: var(--text-1); }
 .rv-steps code, .rv-card code { font-size: var(--fs-xs); padding: 1px 6px; border-radius: var(--radius-ctl); background: var(--surface-2); overflow-wrap: anywhere; }

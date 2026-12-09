@@ -74,6 +74,7 @@ const CrmProposals = lazy(() => import("../pages/CRM/Proposals"));
 const CrmCommissions = lazy(() => import("../pages/CRM/Commissions"));
 const Billets = lazy(() => import("../pages/Billets"));
 const Revenda = lazy(() => import("../pages/Revenda"));
+const Prospect = lazy(() => import("../pages/Prospect"));
 const InstagramComments = lazy(() => import("../pages/InstagramComments"));
 const Goals = lazy(() => import("../pages/Goals"));
 const PoloGoals = lazy(() => import("../pages/PoloGoals"));
@@ -191,6 +192,8 @@ const Routes = () => {
                 <Route exact path="/boletos" component={Billets} isPrivate />
                 {/* T16: the area of the owner of the resale (the server checks it on every call) */}
                 <Route path="/revenda" component={Revenda} isPrivate systemAdminOnly />
+                {/* the installation Ingressa Vendas: the keepers of polos (the server answers 404 anywhere else) */}
+                <Route exact path="/prospeccao" component={Prospect} isPrivate managerOnly />
                 <Route exact path="/instagram/comentarios" component={InstagramComments} isPrivate />
                 <Route exact path="/ambientacao" component={Onboarding} isPrivate />
                 <Route exact path="/meus-alunos" component={Tutoria} isPrivate academicOnly />
