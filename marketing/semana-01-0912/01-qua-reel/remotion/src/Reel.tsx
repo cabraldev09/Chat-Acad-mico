@@ -107,7 +107,7 @@ const Inbox = () => (
       <Bubble who="i" d={70}>O do Centro.</Bubble>
       <LI d={100}><Av t="CA" bg={C.navy} fg="#fff" s={56} /><div>Responsável: Carla<Sm>Resumo entregue pelo assistente</Sm></div></LI>
     </Panel>
-    <Toast d={96} av={<Av t="16h" bg={C.amber} fg={C.navy} />} title="Próximo passo" sub="Enviar proposta, hoje" style={{left: 200, top: 1290}} />
+    <Toast d={96} av={<Av t="16h" bg={C.amber} fg={C.navy} />} title="Próximo passo" sub="Enviar proposta, hoje" style={{left: 200, top: 1250}} />
   </Scene>
 );
 const Proposta = () => (
@@ -188,6 +188,6 @@ export const Reel: React.FC = () => (
         <Sequence from={S(0.3)}><Audio src={staticFile(`voz/${SCENES[i][0]}.mp3`)} /></Sequence>
       </Sequence>
     ))}
-    <div style={{position: 'absolute', left: 60, bottom: 500, fontSize: 26, fontWeight: 600, color: '#C9D6F8', opacity: 0.85}}>Tela ilustrativa · dados fictícios</div>
+    <div style={{position: 'absolute', left: 60, bottom: 485, fontSize: 26, fontWeight: 600, color: '#C9D6F8', opacity: 0.85}}>Tela ilustrativa · dados fictícios</div>
   </AbsoluteFill>
 );
