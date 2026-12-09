@@ -8,6 +8,7 @@ import {
 import { WhatsAppBrand } from "../../icons/brands";
 import agent from "../../assets/site/agent.webp";
 import inbox from "../../assets/site/inbox.webp";
+import connections from "../../assets/site/connections.webp";
 import crm from "../../assets/site/crm.webp";
 import flows from "../../assets/site/flows.webp";
 import proposal from "../../assets/site/proposal.webp";
@@ -59,8 +60,8 @@ export const TOPICS = [
     title: "Números de WhatsApp",
     line: "Número oficial da Meta, WhatsApp por QR Code e os outros canais.",
     Icon: WhatsAppGlyph,
-    shot: inbox,
-    more: [[flows, "Fluxos e gatilhos de atendimento"]],
+    shot: connections,
+    more: [[inbox, "Uma caixa de entrada para os dois números"], [flows, "Fluxo de atendimento montado em blocos"]],
     brands: ["whatsapp", "instagram", "messenger", "telegram"],
     h1: "O número oficial e o QR Code trabalhando juntos",
     sub: "Dispare pelo número oficial da Meta e continue a conversa no WhatsApp do polo, com o histórico inteiro, na mesma caixa de entrada.",
@@ -83,26 +84,28 @@ export const TOPICS = [
   {
     slug: "cobranca",
     title: "Cobrança",
-    line: "Taxa de matrícula com Pix e boletos dos alunos.",
+    line: "Os boletos das mensalidades, tirados do SIAA e enviados ao aluno pelo WhatsApp, e a taxa de matrícula com Pix.",
     Icon: Receipt,
     shot: billets,
     more: [[proposal, "A taxa sai da proposta, dentro da conversa"]],
     brands: ["pix"],
-    h1: "A taxa de matrícula cobrada dentro da conversa",
-    sub: "O consultor gera a cobrança com Pix pela plataforma, o polo decide o repasse e os boletos dos alunos saem por WhatsApp, conferidos antes do envio.",
+    h1: "As mensalidades do SIAA chegam ao aluno pelo WhatsApp",
+    sub: "O sistema lê os boletos das mensalidades que a instituição emite no SIAA, confere cada um com o aluno e envia pelo WhatsApp. A taxa de matrícula sai com Pix dentro da própria conversa.",
     items: [
+      [FileText, "Boletos das mensalidades, do SIAA ao aluno", "O sistema lê a relação e os PDFs dos boletos das mensalidades emitidos no SIAA, liga cada boleto ao aluno certo e envia pelo WhatsApp do tutor, depois da sua aprovação.", ["Mensalidades do SIAA", "Conferência aluno a aluno", "Envio pelo WhatsApp"]],
       [QrCode, "Taxa de matrícula com Pix", "O consultor gera o boleto com Pix; se o polo repassar um valor, ele cai na hora na conta do consultor.", ["Boleto com Pix", "Divisão automática", "O polo decide o repasse"]],
       [CircleDollarSign, "Taxa acompanhada até o pagamento", "A tarefa de cobrança fica aberta até a taxa ser paga e fecha sozinha quando o pagamento cai.", ["Tarefa de cobrança", "Fecha sozinha", "Sem planilha"]],
-      [FileText, "Boletos dos alunos", "Envio dos boletos de cada polo, por WhatsApp, com conferência antes de sair.", ["Por polo", "Por WhatsApp", "Conferência antes de sair"]],
     ],
     steps: [
-      ["O consultor gera a cobrança", "A taxa da proposta vira um boleto com Pix, pronto para enviar ao aluno."],
-      ["O polo decide o repasse", "Se houver repasse ao consultor, o valor cai na conta dele quando o aluno paga."],
-      ["Os boletos dos alunos saem por polo", "A equipe confere a lista e envia por WhatsApp."],
+      ["Os boletos saem do SIAA", "A relação e os PDFs das mensalidades de cada polo entram no sistema, que liga cada boleto ao aluno."],
+      ["Você confere e aprova", "A lista do mês aparece por polo, com o que falta ajustar. Nada é enviado sem a sua aprovação."],
+      ["O aluno recebe pelo WhatsApp", "Cada boleto sai pelo WhatsApp do tutor do aluno, numa fila espaçada."],
     ],
     faq: [
+      ["De onde vêm os boletos das mensalidades?", "Do SIAA. A instituição emite os boletos lá, e o sistema lê a relação e os PDFs de cada polo para enviar ao aluno."],
+      ["Algum boleto sai sem conferência?", "Não. Os boletos do mês só saem depois que o lote de cada polo é aprovado."],
       ["Taxa que o aluno não pagou gera cobrança da plataforma?", "Não. A plataforma só cobra sobre a taxa de matrícula paga."],
-      ["O consultor precisa sair da conversa para cobrar?", "Não. A cobrança é gerada e enviada no próprio atendimento."],
+      ["O consultor precisa sair da conversa para cobrar a taxa?", "Não. A cobrança é gerada e enviada no próprio atendimento."],
     ],
   },
   {

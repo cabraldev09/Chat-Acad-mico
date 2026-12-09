@@ -24,7 +24,6 @@ const Closing = () => (
           <AppLink to="/login" className="st-btn lg sl-btn-line">Já tenho acesso</AppLink>
         </div>
       </div>
-      <span className="sl-band-art b" aria-hidden="true" />
     </div>
   </section>
 );

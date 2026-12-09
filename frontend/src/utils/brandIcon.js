@@ -20,8 +20,11 @@ export const brandIconSvg = (color = "#0B4279", { maskable = false } = {}) => {
 export const iconColor = (color) => (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(color || "")) ? color : "#0B4279");
 
 // puts the icon of the company color on the tab (the PNG and ICO links stay for old browsers)
+// the public pages of the platform (the site, privacy, terms) keep the icon of the platform, not the color of a company
+const PUBLIC_SITE = /^\/(site|privacidade|termos|exclusao-de-dados)(\/|$)/;
 export const applyBrandIcon = (color) => {
   try {
+    if (PUBLIC_SITE.test(window.location.pathname)) return;
     const href = `data:image/svg+xml,${encodeURIComponent(brandIconSvg(iconColor(color)))}`;
     let link = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
     if (!link) {
