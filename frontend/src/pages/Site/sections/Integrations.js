@@ -37,7 +37,7 @@ const GROUPS = [
   ["Conversas na mesma caixa", ["whatsapp", "instagram", "messenger", "telegram"], "WhatsApp oficial da Meta e por QR Code."],
   ["Postagens agendadas", ["instagram", "facebook", "tiktok"], "Feed, carrossel, Reels, Stories e vídeo."],
   ["IA da assistente", ["openai", "gemini", "claude"], "Com a chave da sua conta em cada provedor."],
-  ["Cobrança", ["pix"], "Taxa de matrícula com Pix e boleto pela Efí."],
+  ["Cobrança", ["pix"], "Mensalidades do SIAA pelo WhatsApp e taxa de matrícula com Pix pela Efí."],
 ];
 
 // "Integra com": right under the opening, the platforms grouped by what the polo does with each one

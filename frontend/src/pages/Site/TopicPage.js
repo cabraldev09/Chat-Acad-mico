@@ -96,10 +96,13 @@ const TopicPage = ({ t }) => {
         <section className="sl-tp-sec" aria-labelledby="tp-shots">
           <div className="st-wrap">
             <h2 className="sl-tp-h2 c" id="tp-shots">Veja as telas</h2>
-            <div className="sl-tp-shots">
+            <div className={`sl-tp-shots n${t.more.length}`}>
               {t.more.map(([src, caption]) => (
                 <figure key={caption} className="sl-rv">
-                  <img src={src} alt={`${caption}, com dados de exemplo`} loading="lazy" width="1600" height="1000" />
+                  <div className="sl-tp-win">
+                    <div className="sl-tp-bar" aria-hidden="true"><i /><i /><i /></div>
+                    <img src={src} alt={`${caption}, com dados de exemplo`} loading="lazy" width="1600" height="1000" />
+                  </div>
                   <figcaption>{caption}</figcaption>
                 </figure>
               ))}

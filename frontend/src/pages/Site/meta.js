@@ -14,7 +14,7 @@ export const SITE_META = {
 export const TOPIC_META = {
   captacao: { title: "Captação e comercial | Plataforma Ingressa", description: "A assistente virtual atende a qualquer hora, o consultor recebe o lead com o resumo da conversa e envia a grade e a proposta de bolsa sem sair do atendimento." },
   whatsapp: { title: "Números de WhatsApp | Plataforma Ingressa", description: "O número oficial da Meta e o WhatsApp por QR Code na mesma caixa de entrada, com a conversa seguindo de um número para o outro com o histórico." },
-  cobranca: { title: "Cobrança | Plataforma Ingressa", description: "A taxa de matrícula com Pix gerada pelo consultor dentro da conversa, o repasse decidido pelo polo e os boletos dos alunos enviados por WhatsApp." },
+  cobranca: { title: "Cobrança | Plataforma Ingressa", description: "Os boletos das mensalidades emitidos no SIAA, conferidos e enviados ao aluno pelo WhatsApp, e a taxa de matrícula com Pix gerada dentro da conversa." },
   alunos: { title: "Alunos e tutoria | Plataforma Ingressa", description: "Ambientação em etapas, aviso ao tutor de quem está se afastando, rematrícula e lembretes de atividade e prova pelo número da tutoria." },
   gestao: { title: "Gestão do polo | Plataforma Ingressa", description: "Meta e ritmo de cada polo, fila e desempenho de cada consultor e a leitura das conversas pela IA, num painel só." },
   redes: { title: "Redes sociais | Plataforma Ingressa", description: "Postagens agendadas no Instagram, na Página do Facebook e no TikTok, com legenda por rede, primeiro comentário e comentário que vira conversa." },

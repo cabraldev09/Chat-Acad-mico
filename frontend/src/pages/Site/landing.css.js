@@ -4,7 +4,7 @@
 // can be changed in the middle of their motion. Reduced motion: nothing moves. The colors are the variables of the site (siteColors), so
 // the night mode (.sl-night) changes them in one place.
 export default `
-.lx{--lx-blue:var(--h-2f5bff);--lx-blue-hi:var(--h-2548d6);--lx-card:var(--h-fff);--lx-line:var(--border);--lx-spring:cubic-bezier(.22,1,.36,1)}
+.lx{--lx-blue:var(--h-2f5bff);--lx-fill:var(--h-2f5bff);--lx-blue-hi:var(--h-2548d6);--lx-card:var(--h-fff);--lx-line:var(--border);--lx-spring:cubic-bezier(.22,1,.36,1)}
 .sl-night .lx{--lx-card:rgba(255,255,255,.04);--lx-line:rgba(255,255,255,.12);--lx-blue:var(--h-3b82f6)}
 .lx-sec{padding:96px 0;scroll-margin-top:80px}
 .lx-soft{background:var(--bg-softer)}
@@ -20,7 +20,7 @@ export default `
 /* buttons: flat, the same height side by side, instant answer to the touch */
 .lx-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:999px;border:1px solid transparent;font:600 16px/1 var(--body);white-space:nowrap;cursor:pointer;transition:transform .1s ease-out,background-color .2s,border-color .2s,color .2s;-webkit-tap-highlight-color:transparent}
 .lx-btn:active{transform:scale(.97)}
-.lx-btn.primary{background:var(--lx-blue);color:var(--h-fff)!important}
+.lx-btn.primary{background:var(--lx-fill);color:var(--h-fff)!important}
 .lx-btn.primary:hover{background:var(--lx-blue-hi)}
 .lx-btn.ghost{border-color:var(--border-2);color:var(--ink)}
 .lx-btn.ghost:hover{border-color:var(--ink)}
@@ -75,7 +75,7 @@ export default `
 .lx-tab{flex:none;scroll-snap-align:start;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--lx-line);background:var(--lx-card);font:600 15px/1 var(--body);color:var(--text);cursor:pointer;transition:transform .1s ease-out,background-color .2s,color .2s,border-color .2s}
 .lx-tab:hover{color:var(--ink);border-color:var(--border-2)}
 .lx-tab:active{transform:scale(.97)}
-.lx-tab[aria-selected="true"]{background:var(--lx-blue);border-color:var(--lx-blue);color:var(--h-fff)}
+.lx-tab[aria-selected="true"]{background:var(--lx-fill);border-color:var(--lx-fill);color:var(--h-fff)}
 @media(max-width:900px){.lx-tabs{justify-content:flex-start;margin-left:-16px;margin-right:-16px;padding:4px 16px}}
 .lx-panel{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:48px;align-items:center;padding:32px;border-radius:24px;background:var(--lx-card);border:1px solid var(--lx-line);animation:lx-in .45s var(--lx-spring) both}
 @keyframes lx-in{from{opacity:0;transform:translateY(8px)}}
@@ -92,13 +92,13 @@ export default `
 
 /* plans: the recommended one with a plain blue border, no rainbow */
 .lx .sl-prs{background:var(--bg-softer)}
-.lx .sl-pr.hot{background:var(--lx-blue);animation:none;box-shadow:none}
+.lx .sl-pr.hot{background:var(--lx-fill);animation:none;box-shadow:none}
 .lx .sl-pr:hover,.lx .sl-pr-full:hover{transform:none}
 .lx .sl-pr::after{display:none}
 .lx .sl-pr-intro{font-style:normal}
 .lx .sl-pr h3{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.lx-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:var(--lx-blue);color:var(--h-fff);font:600 12px/1.2 var(--body);letter-spacing:0}
-.lx .sl-pr .st-btn.p,.lx .sl-pr-full .st-btn.p{background:var(--lx-blue);box-shadow:none}
+.lx-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:var(--lx-fill);color:var(--h-fff);font:600 12px/1.2 var(--body);letter-spacing:0}
+.lx .sl-pr .st-btn.p,.lx .sl-pr-full .st-btn.p{background:var(--lx-fill);box-shadow:none}
 .lx .sl-pr .st-btn.p:hover,.lx .sl-pr-full .st-btn.p:hover{background:var(--lx-blue-hi);filter:none;transform:none}
 
 /* security and questions */
@@ -153,7 +153,7 @@ export default `
 .lx-levers ul{list-style:none;margin:0 0 28px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 .lx-levers li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 14px;align-items:start}
 .lx-lever-ic{grid-row:span 2;position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--brand-soft);color:var(--lx-blue)}
-.lx-lever-ic .dir{position:absolute;right:-6px;bottom:-6px;padding:2px;width:20px;height:20px;border-radius:50%;background:var(--lx-blue);color:var(--h-fff)}
+.lx-lever-ic .dir{position:absolute;right:-6px;bottom:-6px;padding:2px;width:20px;height:20px;border-radius:50%;background:var(--lx-fill);color:var(--h-fff)}
 .lx-levers b{font:700 16px/1.3 var(--display);color:var(--ink)}
 .lx-levers li>span:last-child{font-size:14.5px;line-height:1.5;color:var(--text)}
 .lx-levers-cta{display:flex;flex-wrap:wrap;gap:12px}
@@ -226,7 +226,7 @@ export default `
 .lx-mcp-safe{display:flex;align-items:center;gap:8px;margin:20px 0 0;font-size:14.5px;font-weight:600;color:var(--ink)}
 .lx-mcp-safe svg{color:var(--lx-blue);flex:none}
 .lx-mcp-asks{list-style:none;margin:0;padding:24px;display:grid;gap:12px;border-radius:24px;background:var(--bg-softer);border:1px solid var(--lx-line)}
-.lx-mcp-asks li{justify-self:end;max-width:92%;padding:12px 16px;border-radius:16px 16px 4px 16px;background:var(--lx-blue);color:var(--h-fff);font-size:15px;line-height:1.45}
+.lx-mcp-asks li{justify-self:end;max-width:92%;padding:12px 16px;border-radius:16px 16px 4px 16px;background:var(--lx-fill);color:var(--h-fff);font-size:15px;line-height:1.45}
 @media(max-width:900px){.lx-mcp{grid-template-columns:minmax(0,1fr);gap:24px}}
 
 @media(prefers-reduced-motion:reduce){.lx-panel{animation:none}.lx-btn,.lx-tab,.st-btn{transition:none}.lx-btn:active,.lx-tab:active,.st-btn:active{transform:none!important}}
