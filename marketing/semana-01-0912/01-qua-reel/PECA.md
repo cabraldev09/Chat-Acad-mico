@@ -20,16 +20,16 @@ Obs.: o `hookscore.py` da skill ig-reel foi calibrado para inglês e deu nota ba
 | 0:31-0:35 | "Veja a Ingressa funcionando. Link na bio." | Logo ingressa, "Veja funcionando.", botão "Link na bio." |
 Loop: a abertura fala em "21h47" e o fecho volta ao "funcionando", fechando a cena do começo.
 
-## Direção visual
-Mesmo sistema do carrossel: Sora ExtraBold com palavra-chave em marca-texto, cartões de produto com avisos flutuantes, fundo navy com brilho azul, logo oficial no fecho. Áreas seguras do Instagram: nada acima de y=230 nem abaixo de y=1440, texto fora dos 230 px da direita. Nota "Tela ilustrativa · dados fictícios" fixa.
+## Direção visual (versão 3)
+Estilo de social media de produto: título gigante e apertado (Inter ExtraBold) com uma palavra de destaque em azul ou em marca-texto que se desenha; cenas que alternam fundo escuro (navy com brilho azul) e claro (papel com textura leve); janelas de app com barra de mensagem digitada, cursor que clica, interruptores e passos numerados; cabeçalho com @ingressa_site e logo oficial, rodapé com a editoria. Princípios inspirados em carrosséis de social media de referência, sem copiar texto, cores ou marca. Áreas seguras do Instagram: nada acima de y=230 nem abaixo de y=1440, texto fora dos 230 px da direita. Nota "ilustrativo" nas janelas.
 
 ## Voz e áudio
 Locução gerada com o VoiceStudio instalado no seu Mac (voz de preset "Portuguese Explainer", `voz/gerar.sh`). Eu não consigo ouvir o áudio: confirme o tom ao assistir. A voz "Vitor" (clone) já existe no app e não foi usada, porque clone só com permissão do dono. Música: não incluí. Se quiser trilha em alta, escolha dentro do Instagram na hora de publicar (licenciamento).
 
 ## Arquivos (no seu Mac, pasta `~/Desktop/Ingressa-Marketing/marketing/semana-01-0912/01-qua-reel/`)
 - `reel-qua-0912-final.mp4` (H.264/AAC, 1080x1920, 35,1 s, normalizado para cerca de -16 LUFS). Vídeo sem normalizar: `reel-qua-0912.mp4`.
-- `capa-qua-0912.png` (capa 1080x1920).
-- Projeto editável: `remotion/` (`npm run render`). Vozes: `voz/*.mp3`.
+- `capa-qua-0912.png` (capa 1080x1920). Versão anterior do Reel: `reel-qua-0912-v2-antigo.mp4` e `capa-qua-0912-v2-antiga.png`.
+- Projeto editável: `remotion/` (`npm run render`, composição `ReelQua`). Vozes: `voz/*.mp3`.
 No repositório estão o projeto Remotion, o roteiro de voz e esta ficha. MP4 e MP3 não foram commitados.
 
 ## Legenda
