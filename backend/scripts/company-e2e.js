@@ -408,7 +408,7 @@ let backend;
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
       assert((await http.get("/company", as(consultor))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(consultor))).status === 403, "a consultant changed the company");
       const pub = await http.get("/company/public");
-      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "socialFacebook", "socialInstagram", "socialLinkedin", "supportEmail", "supportPhone", "timezone", "uiV2"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "prospeccao", "socialFacebook", "socialInstagram", "socialLinkedin", "supportEmail", "supportPhone", "timezone", "uiV2"]), `public fields: ${Object.keys(pub.data)}`);
       assert(pub.data.legacy === false && pub.data.mecRules === false, "a new installation is marked as the current operation, or with its educational content on");
     });
 
