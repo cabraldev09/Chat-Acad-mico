@@ -269,6 +269,14 @@ const useStyles = makeStyles((theme) => {
       "& $media": { margin: 0 },
       "& $text": { padding: "5px 6px 6px 7px" },
     },
+    // a document (a PDF, a sheet, any file) with or without a caption: the bubble is as wide as the card of the file (as on WhatsApp), so a long
+    // caption wraps under the file instead of stretching the bubble across the screen
+    fileBubble: {
+      width: 344,
+      maxWidth: "100%",
+      boxSizing: "border-box",
+      "& $text": { overflowWrap: "anywhere" },
+    },
     // the menu arrow over a picture: white on a soft shade, not a patch of the bubble color
     chevronOnMedia: {
       top: 6, right: 6, color: "#fff", background: "radial-gradient(rgba(0,0,0,.38), rgba(0,0,0,0) 72%) !important",
@@ -887,7 +895,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
           if (v.indexOf("FN") !== -1) contact = values[i + 1];
         });
       });
-      return <VcardPreview vcard={m.body} contact={contact} numbers={numbers[0]?.number} meta={meta} fromMe={m.fromMe} />;
+      return <VcardPreview vcard={m.body} contact={contact} numbers={numbers[0]?.number} meta={meta} fromMe={m.fromMe} ticketId={m.ticketId || ticketId} />;
     }
     if (m.mediaType === "image") {
       const sticker = /\.webp(\?|$)/i.test(m.mediaUrl || "");
@@ -1013,6 +1021,8 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
     const mapText = isMap && !!(m.body.split("|")[2] || "").trim();
     // pictures, videos and maps fill the bubble edge to edge (as on WhatsApp)
     const visual = live && !isSticker && ((!!m.mediaUrl && (m.mediaType === "image" || m.mediaType === "video")) || isMap);
+    // a file shown as a card (FileCard): a document, not a picture, a video, an audio, a contact or a map
+    const isFile = live && !!m.mediaUrl && !m.financeBilletId && !["image", "video", "audio", "vcard", "location"].includes(m.mediaType);
     const header = (groupIn && newSender) || (m.isForwarded && !m.isDeleted) || !!m.quotedMsg;
     // the time over the picture (no caption), inside the player or the card (audio, contact, map with a name), or after the content
     const overTime = visual && (isMap ? !mapText : mediaOnly);
@@ -1058,6 +1068,7 @@ const MessagesList = ({ ticketId, isGroup, channel, searchTerm = "", matchIndex 
             newSender && !isSticker && (mine ? classes.tailedOut : classes.tailedIn),
             isSticker && classes.sticker,
             visual && classes.mediaBubble,
+            isFile && classes.fileBubble,
             rx.length > 0 && classes.withReactions,
             isMatch && classes.match,
             isActive && classes.matchActive

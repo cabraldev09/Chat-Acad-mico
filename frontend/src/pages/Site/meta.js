@@ -17,7 +17,27 @@ export const TOPIC_META = {
   cobranca: { title: "Cobrança | Plataforma Ingressa", description: "A taxa de matrícula com Pix gerada pelo consultor dentro da conversa, o repasse decidido pelo polo e os boletos dos alunos enviados por WhatsApp." },
   alunos: { title: "Alunos e tutoria | Plataforma Ingressa", description: "Ambientação em etapas, aviso ao tutor de quem está se afastando, rematrícula e lembretes de atividade e prova pelo número da tutoria." },
   gestao: { title: "Gestão do polo | Plataforma Ingressa", description: "Meta e ritmo de cada polo, fila e desempenho de cada consultor e a leitura das conversas pela IA, num painel só." },
+  redes: { title: "Redes sociais | Plataforma Ingressa", description: "Postagens agendadas no Instagram, na Página do Facebook e no TikTok, com legenda por rede, primeiro comentário e comentário que vira conversa." },
   planos: { title: "Planos e valores | Plataforma Ingressa", description: "Os planos da Plataforma Ingressa para polos de EAD e semipresencial: usuários, polos, números de WhatsApp e IA de cada um, lado a lado." },
+};
+
+// what the search engines read about the product (schema.org SoftwareApplication): name, kind, the lowest monthly price of the plans
+// (pricing.js, docs/PLANOS.md) and the page. No rating, review or client is ever written here.
+export const jsonLd = (base, meta = SITE_META, path = "/site") => {
+  const root = String(base || "").replace(/\/+$/, "");
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Plataforma Ingressa",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    inLanguage: "pt-BR",
+    description: meta.description,
+    offers: { "@type": "Offer", price: "497.00", priceCurrency: "BRL", description: "Plano Captação, por mês. Implantação à parte." },
+  };
+  if (root) data.url = `${root}${path}`;
+  // "<" never closes the script tag
+  return JSON.stringify(data).replace(/</g, "\\u003c");
 };
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -42,6 +62,7 @@ export const siteHtml = (html, base, meta = SITE_META, path = "/site") => {
     `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${esc(meta.imageAlt || SITE_META.imageAlt)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
+    `<script type="application/ld+json">${jsonLd(base, meta, path)}</script>`,
   ].filter(Boolean).join("\n    ");
   return html.replace(/<title>[\s\S]*?<\/title>/, `<title>${title}</title>\n    ${tags}`);
 };

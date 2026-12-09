@@ -247,3 +247,41 @@ O relatório traz só os números da equipe, sem dado de lead. Um reinício do s
   - a página pública da proposta conta as aberturas (`Proposals.viewCount`, `lastViewedAt`); a prévia de link dos aplicativos (WhatsApp, Telegram...) não conta e a recarga no mesmo minuto também não;
   - a segunda abertura em até 1 hora avisa o dono do lead e quem fez a proposta, uma vez por dia;
   - a ficha de matrícula começada e parada há 30 minutos (sem envio, até 24 horas) avisa o dono uma vez (`EnrollmentForms.stalledNoticeAt`, `tickStalledForms` em `workers/CommercialFollowUp.ts`).
+
+## Melhor horário e retorno automático (onda 4)
+
+### Melhor horário (`AnalyticsServices/ReplyHours.ts`)
+- Uma grade dia da semana × hora (fuso da empresa) das mensagens que os leads escreveram nos últimos 90 dias. Só entram pessoas
+  do CRM; grupo, equipe e contato pessoal ficam de fora.
+- Para um lead, vale a grade dele quando ele escreveu 5 vezes ou mais. Senão vale a do curso (30 mensagens ou mais), e senão a de
+  todos os leads. Sem dados, não aparece nada.
+- A janela são as duas horas seguidas com mais respostas. Os dias são os que têm pelo menos 60% do dia mais movimentado (até três);
+  cinco dias ou mais assim viram "qualquer dia".
+- Onde aparece:
+  - **ficha do lead:** "Costuma responder: terça e quinta, das 19h às 21h" (`GET /leads/:id/best-time`, quem pode ler o lead);
+  - **nova tarefa:** o atalho "No melhor horário" preenche a próxima vez que a janela começa;
+  - **Painel › Atendimento:** o mapa "Quando os leads respondem" (`replyHeat` em `GET /painel/atendimento`, com o mesmo escopo e
+    o mesmo período dos outros blocos).
+
+### Retorno automático (`CrmServices/Pilot.ts`, configuração `crm_pilot`)
+- **Desligado por padrão.** Ele manda mensagens a leads de verdade, por isso só a administração liga e desliga. A gestão escreve
+  os passos (`GET`/`PUT /crm/pilot`).
+- **Quem entra:** lead de uma das etapas abertas escolhidas (vazio = todas), com consultor responsável, que não é aluno. A última
+  mensagem da conversa precisa ser da equipe, há pelo menos os dias úteis do primeiro passo. O lead também não pode ter um retorno
+  em andamento nem ter tido um desde a última vez que escreveu.
+- **Passos:** até 5. Cada um sai depois de N dias úteis, no horário em que o lead costuma responder dentro do horário comercial (o
+  da empresa; sem ele, a semana padrão). Um passo que esperou um dia inteiro por esse horário sai no próximo horário comercial.
+- **Envio:** sempre pelo número da conversa, pelas mesmas travas das outras mensagens automáticas (`assertCanSend`: descadastro,
+  modo seguro e teto diário do QR Code, 24 horas do número oficial). Fora das 24 horas do número oficial só sai o modelo aprovado
+  do passo.
+- **Para sozinho quando:**
+  - o lead responde;
+  - uma pessoa escreve na conversa;
+  - o lead é ganho, perdido ou matriculado;
+  - o lead pede para não receber.
+  Desligar para todos os retornos em andamento.
+- **Fim:** quando os passos acabam (ou um passo não pode sair, como fora das 24 horas sem modelo), o consultor recebe a tarefa
+  "Retorno automático terminou: retomar o contato", com o motivo e o resumo da conversa. Cada passo e cada parada ficam no
+  histórico do lead.
+- **Onde fica:** tabela `LeadPilots` (um retorno ativo por lead, garantido por índice). Roda a cada 10 minutos junto das
+  cadências (`workers/Cadences.ts`), no máximo 30 mensagens por rodada.

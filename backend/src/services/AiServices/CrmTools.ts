@@ -12,7 +12,7 @@ import Ticket from "../../models/Ticket";
 import { isPg } from "../../helpers/sqlDialect";
 import { courseInstitutionWhere, institutionFor } from "../../helpers/Institution";
 import { fire } from "../../helpers/Fire";
-import { addActivity, changeStage, numberOwnerOf, stampArrival, upsertLead } from "../CrmServices/LeadCore";
+import { addActivity, numberOwnerOf, stampArrival, upsertLead } from "../CrmServices/LeadCore";
 import { channelSource } from "../CrmServices/crmOptions";
 import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 import { pipelineOfStage } from "../CrmServices/Pipelines";
@@ -125,9 +125,22 @@ export const moveStageTool = async (input: any, ctx: CrmCtx): Promise<any> => {
     if (Number(await pipelineOfStage(from)) !== Number(await pipelineOfStage(to))) return { movido: false, aviso: "O agente só move o lead dentro do mesmo funil." };
     if (Number(to.position) <= Number(from.position)) return { movido: false, aviso: "O agente só avança o lead no funil, nunca volta." };
   }
-  await changeStage(lead.id, to.id, null);
-  await addActivity(lead.id, null, "system", `Agente de IA "${ctx.agent.name}" moveu o lead para "${to.name}".`).catch(() => undefined);
-  return { movido: true, etapa: to.name };
+  // the one rule of the funnel (CrmServices/StageJudge): the agent's word moves the lead only when the facts prove the column; otherwise
+  // its owner gets a suggestion to confirm (a column outside the commercial map is always a suggestion)
+  const { applyJudgement, provenFloorOf, suggest } = await import("../CrmServices/StageSuggestions");
+  const { effectiveMap, keyOfStage } = await import("../CommercialServices/Pipeline");
+  const key = keyOfStage(await effectiveMap(lead.pipelineId), to.id);
+  if (!key) {
+    await suggest(lead, { toStageId: to.id, source: "ferramenta", reason: `O agente "${ctx.agent.name}" indica mover para "${to.name}".` });
+    return { movido: false, sugerido: true, aviso: "A mudança de etapa foi sugerida ao consultor, que confirma." };
+  }
+  const floor = await provenFloorOf({ leadId: lead.id, ticketId: ctx.ticket.id, agentWrote: true });
+  const res = await applyJudgement(lead.id, { target: key, floor, certainty: null, source: "ferramenta", reason: `O agente "${ctx.agent.name}" indica mover para "${to.name}".` });
+  if (res.moved) {
+    await addActivity(lead.id, null, "system", `Agente de IA "${ctx.agent.name}" moveu o lead para "${to.name}".`).catch(() => undefined);
+    return { movido: true, etapa: to.name };
+  }
+  return { movido: false, sugerido: !!res.suggested, aviso: res.suggested ? "A mudança de etapa foi sugerida ao consultor, que confirma." : "O lead fica onde está." };
 };
 
 // criar_tarefa: a task for the owner of the lead (the same title open for this conversation is not created twice)

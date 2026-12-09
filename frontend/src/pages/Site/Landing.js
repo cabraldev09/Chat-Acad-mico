@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 
-import SiteShell, { useMeta } from "./Shell";
+import SiteShell, { StickyCta, useMeta } from "./Shell";
 import { SITE, contactHref } from "./config";
 import { WhatsAppBrand } from "../../icons/brands";
 import css from "./site.css.js";
@@ -17,12 +17,20 @@ import Pricing from "./sections/Pricing";
 import Security from "./sections/Security";
 import Faq from "./sections/Faq";
 import Demo from "./sections/Demo";
+import Integrations from "./sections/Integrations";
+import Revenue from "./sections/Revenue";
+import Calculator from "./sections/Calculator";
+import Audience from "./sections/Audience";
+import Posts from "./sections/Posts";
+import Compare from "./sections/Compare";
+import Mcp from "./sections/Mcp";
 import { PlansPage, TopicRoute } from "./TopicPage";
 import landingCss from "./landing.css.js";
 
-// The public sales page, short and in the order a polo owner decides: the promise with the service running, what makes a polo lose
-// enrolments, how it works, what the system has (one tab per area, each leading to its page), the plans with the values, security, the
-// questions before buying and the demonstration. One main call everywhere: the demonstration. The motion runs only on screen and stops
+// The public sales page, in the order a polo owner decides: the promise with the service running, the platforms it connects to, what makes
+// a polo lose enrolments, how it works, what the system has (one tab per area, each leading to its page), where the polo loses money and
+// how the system fixes it (with the visitor's own simulation), who it is for, the scheduled posts, the comparison with the usual way, the
+// AI assistant over MCP, the plans with the values, security, the questions before buying and the demonstration. One main call everywhere: the demonstration. The motion runs only on screen and stops
 // for reduced motion.
 // Nothing here is a claim the product cannot keep: no invented clients, numbers, prices, deadlines or testimonials.
 
@@ -56,16 +64,24 @@ const Landing = () => {
       <Progress />
       <main className={`sl lx sl-page ${reduced() ? "sl-still" : ""}`}>
         <Hero />
+        <Integrations />
         <Pains />
         <How />
         <Features />
+        <Revenue />
+        <Calculator />
+        <Audience />
+        <Posts />
+        <Compare />
+        <Mcp />
         <Proof />
         <Pricing />
         <Security />
         <Faq />
         <Demo />
       </main>
-      {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer a Plataforma Ingressa")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} /></a> : null}
+      {SITE.whatsapp ? <a className="sl-wa" href={contactHref("Quero conhecer a Plataforma Ingressa")} aria-label="Falar no WhatsApp"><WhatsAppBrand size={28} aria-hidden="true" /></a> : null}
+      <StickyCta />
     </SiteShell>
   );
 };

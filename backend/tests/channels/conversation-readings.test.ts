@@ -8,10 +8,16 @@ describe("leitura das conversas: o que a resposta do modelo pode dizer", () => {
     expect(a).toMatchObject({ isLead: true, situation: "em_andamento", course: "Pedagogia", stage: "proposal", objection: "preco", next: "Mandar a proposta" });
     expect(a.summary).not.toMatch(/123\.456/);
   });
-  it("códigos desconhecidos viram o padrão e a etapa só vale para quem está em andamento", () => {
+  it("códigos desconhecidos não viram etapa: a resposta fica sem certeza e nada no funil se move", () => {
     const a = parseImportAnswer("```json\n{\"e_lead\":true,\"situacao\":\"sumiu\",\"etapa\":\"enrolled\",\"objecao\":\"xyz\"}\n```");
     expect(a.situation).toBe("em_andamento");
-    expect(a.stage).toBe("in_service");
+    expect(a.stage).toBe(null);
+    expect(a.certainty).toBe("baixa");
+    // a known situation with the certainty and the proof the model gave
+    const sure = parseImportAnswer(JSON.stringify({ e_lead: true, situacao: "em_andamento", etapa: "qualified", certeza: "alta", evidencia: "O consultor enviou a grade de Pedagogia" }));
+    expect(sure).toMatchObject({ stage: "qualified", certainty: "alta", evidence: "O consultor enviou a grade de Pedagogia" });
+    // without a certainty, it is low (never moves a lead)
+    expect(parseImportAnswer(JSON.stringify({ e_lead: true, situacao: "em_andamento", etapa: "qualified" })).certainty).toBe("baixa");
     expect(a.objection).toBe(null);
     expect(parseImportAnswer(JSON.stringify({ e_lead: true, situacao: "desistiu", etapa: "proposal" })).stage).toBe(null);
     expect(parseImportAnswer(JSON.stringify({ e_lead: false })).isLead).toBe(false);

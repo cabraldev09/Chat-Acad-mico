@@ -223,6 +223,19 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
   const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
   heat.forEach(h => { if (grid[num(h.dow)] && num(h.hour) >= 0 && num(h.hour) < 24) grid[num(h.dow)][num(h.hour)] = num(h.n); });
 
+  // onda 4: when the leads answer (the messages they wrote in the period, in the conversations of the scope, only people of the CRM)
+  const mlocal = `(m.createdAt AT TIME ZONE '${tz}')`;
+  const replyRows = await q(
+    `SELECT CAST(EXTRACT(DOW FROM ${mlocal}) AS INTEGER) AS dow, CAST(EXTRACT(HOUR FROM ${mlocal}) AS INTEGER) AS hour, COUNT(*) AS n
+     FROM Messages m JOIN Tickets t ON t.id = m.ticketId
+     WHERE m.createdAt BETWEEN :from AND :to AND m.fromMe = false AND m.isDeleted = false AND ${BASE} AND ${SCOPE}
+       AND EXISTS (SELECT 1 FROM Leads rl WHERE rl.contactId = t.contactId)
+     GROUP BY 1, 2`,
+    rep
+  );
+  const replyGrid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+  replyRows.forEach(h => { if (replyGrid[num(h.dow)] && num(h.hour) >= 0 && num(h.hour) < 24) replyGrid[num(h.dow)][num(h.hour)] = num(h.n); });
+
   const now = Date.now();
   const isTrue = (v: any): boolean => v === true || v === 1 || v === "t" || v === "true";
   const sortRows = <T extends { started: number; name: string }>(list: T[]): T[] => list.sort((a, b) => b.started - a.started || a.name.localeCompare(b.name, "pt-BR"));
@@ -236,6 +249,7 @@ export const attendance = async (viewer: Viewer, query: any): Promise<any> => {
     perDay: days.map(d => ({ day: d, started: perDay.get(d)!.started, avgStartSeconds: avg(perDay.get(d)!.startSum, perDay.get(d)!.startN) })),
     replyByDay: days.map(d => ({ day: d, avgReplySeconds: replyDay.has(d) ? avg(replyDay.get(d)!.sum, replyDay.get(d)!.n) : null })),
     heat: grid,
+    replyHeat: replyGrid,
     byQueue: sortRows([...byQueue.values()].map(a => ({ id: a.id, name: a.name, ...out(a) }))),
     byUser: sortRows([...byUser.values()].map(a => ({ id: a.id, name: a.name, ...out(a) }))),
     byConnection: sortRows([...byConnection.values()]),

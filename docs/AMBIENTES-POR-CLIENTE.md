@@ -7,7 +7,7 @@ banco, arquivos, senhas e endereço próprios. Nada aqui é multiempresa: dois c
 | O quê | Operação atual | Cada cliente |
 |---|---|---|
 | Código e imagem | `/opt/chat-academico`, imagem `chat-academico-api:vps` | a mesma imagem |
-| Banco | Supabase ou o `db` de `docker-compose.localdb.yml` | o seu banco `cli_<cliente>` no contêiner `chat-clientes-db` (só o usuário dele conecta) |
+| Banco | Supabase ou o `db` de `docker-compose.localdb.yml` | o seu banco `cli_<cliente>` no contêiner `chat-clientes-db` (só o usuário dele conecta), ou **um projeto do Supabase só dele** (veja "Banco próprio de cada cliente") |
 | Arquivos e sessões do WhatsApp | volume `chat-academico-data` | volume `cliente-<cliente>-data` |
 | Segredos | `deploy/vps/.env` | `/opt/chat-academico-clientes/<cliente>/.env` (600, nunca impressos) |
 | Endereço | `API_DOMAIN` | `<cliente>.<BASE_DOMAIN>` (DNS curinga), no mesmo Caddy |
@@ -31,6 +31,7 @@ ao criar o `config.env`. Para desligar o cron depois, apague `/etc/cron.d/chat-a
 | `deploy/tenants/reativar-cliente.sh <cliente>` | volta como estava |
 | `deploy/tenants/backup-cliente.sh <cliente>\|--todos [--so-banco] [--testar]` | banco e arquivos do cliente em `/opt/backups/clientes/<cliente>`, sempre criptografados com a **senha própria do cliente** (`<cliente>/backup.env`, ESP-019 C3); com `BACKUP_RCLONE_REMOTE`, também em `clientes/<cliente>/backups` fora do servidor; `--testar` restaura num banco descartável |
 | `deploy/tenants/atualizar-clientes.sh` | põe os clientes na imagem da operação, um por vez; um que falha volta ao que rodava e **para a rodada** (os seguintes continuam como estavam) |
+| `echo "$URL" \| deploy/tenants/mover-para-supabase.sh <cliente> [--testar]` | muda o banco do cliente para um banco só dele fora do servidor (veja abaixo); a conexão vem pela entrada padrão |
 | `deploy/tenants/capacidade.sh [--json]` | memória e CPU de cada contêiner; alerta acima de 80% da memória do servidor (`HEALTHCHECK_URL_CAPACITY`) |
 | `deploy/tenants/processar-pedidos.sh` | executa os pedidos dos botões do painel (cron, a cada minuto) |
 
@@ -115,6 +116,34 @@ salva não for o dono (`ERR_RESELLER_OWNER_ACCOUNT`, Segurança S-R3). Ponha na 
 - **Criar**, **Suspender** e **Reativar** viram pedidos (`painel/pedidos`) que o servidor executa em até um minuto: a API da operação nunca
   mexe no Docker do servidor.
 
+## Banco próprio de cada cliente (Supabase)
+Decisão do dono (08/12/2026): cada conta com o seu Supabase, para não pesar o banco do servidor. O dono cria o projeto e informa a conexão;
+os clientes que já existem mudam um por um, por um botão (o workflow).
+
+**A conexão nunca passa pelo chat, pela tela, pela API nem pelos campos do workflow.** O caminho é sempre este:
+1. **Projeto.** No Supabase, um projeto só para o cliente (região São Paulo; PostgreSQL 16 ou mais novo).
+2. **Secret.** Em Connect, a conexão do **Session pooler** (host `...pooler.supabase.com`, porta **5432**), já com a senha. No GitHub do
+   sistema, em Settings > Secrets and variables > Actions, um secret com o nome `CLIENTE_DB_<CLIENTE>` (maiúsculas e `_` no lugar do `-`:
+   `escola-norte` usa `CLIENTE_DB_ESCOLA_NORTE`). O painel da revenda mostra o nome certo, com botão de copiar (aba Banco do cliente).
+3. **Workflow** "Banco próprio do cliente (Supabase)" (`.github/workflows/cliente-supabase.yml`), com o nome do cliente:
+   - `testar`: conecta, confere a versão e que o banco está vazio. Não muda nada.
+   - `mover`: um cliente que já existe. Faz o backup, deixa o cliente "suspenso" por alguns minutos (ninguém escreve durante a cópia),
+     copia o banco (`pg_dump` no contêiner compartilhado, `pg_restore` no banco novo **numa transação só**), confere as linhas de
+     `Contacts`, `Tickets`, `Messages`, `Leads` e `Users`, troca o `.env` (`DATABASE_URL`, `DATABASE_URL_POOL` na porta 6543 e `DB_SSL=true`,
+     sem os `DB_*`) e volta. **Se algo falha**, o `.env` volta, o banco novo é esvaziado (ele estava vazio no começo) e o cliente volta ao
+     banco do servidor como estava. O banco antigo (`cli_<cliente>`) fica no servidor, sem uso, até o dono apagar.
+   - `criar`: um cliente novo já com o banco no Supabase (`novo-cliente.sh --banco-url-stdin`): nenhum banco no contêiner compartilhado.
+
+O workflow lê o secret, mascara e entrega ao servidor pela entrada padrão do script (nunca num argumento). No servidor, a conexão fica só no
+`.env` do cliente (600); o `pg_dump`/`psql` de fora do servidor rodam num contêiner descartável com a conexão num arquivo de ambiente
+(`pg_remote` em `lib.sh`), nunca na lista de processos. O painel só recebe "servidor" ou "supabase:<host>".
+
+Recusas, antes de mexer no cliente: a conexão direta `db.<ref>.supabase.co` (só IPv6; o servidor não tem IPv6), a porta 6543 (o Transaction
+pooler não roda as migrações), PostgreSQL mais antigo que o do servidor e um banco com tabelas (um projeto por cliente).
+
+Depois da mudança: o backup de toda noite (`backup-cliente.sh`) lê o banco novo (com o mesmo teste de restauração), a atualização roda as
+migrações nele ao subir o contêiner, e `capacidade.sh` diz quantos clientes ainda usam o banco do servidor.
+
 ## Telas: uma build para todos
 `VITE_TENANT_HOST_SUFFIX=.app.exemplo.com.br` e `VITE_BACKEND_URL_TEMPLATE=https://{cliente}.clientes.exemplo.com.br/`: as telas abertas em
 `escola.app.exemplo.com.br` falam com a API do cliente `escola`; qualquer outro endereço usa `VITE_BACKEND_URL` (a operação). O `FRONTEND_URL`
@@ -141,4 +170,7 @@ cada contêiner é `TENANT_MEM`, 1,5 GB por padrão, que cabe 2 a 3 números). S
   seguidos pelo `update.sh`, pela linha do painel nem pelo cron dos pedidos).
 - `deploy/tenants/e2e.sh` (CI, Docker de verdade): operação + 2 clientes; isolamento de dados, login e banco; painel; pedido de suspensão;
   atualização nos 3 ambientes e com imagem quebrada; backup com restauração; memória com e sem QR; nenhum segredo nas saídas; outro
-  administrador não usa o painel nem troca a senha ou o e-mail do dono.
+  administrador não usa o painel nem troca a senha ou o e-mail do dono; um cliente muda para um banco só dele (um PostgreSQL 17 no lugar do
+  Supabase), volta ao ar com os dados, faz backup pelo banco novo, e um banco que já tem dados é recusado; a senha não aparece nas saídas.
+- `tenants.test.js` também cobre a mudança de banco: conexão errada, direta, na 6543, de versão antiga ou com tabelas é recusada antes de
+  mexer no cliente; uma cópia que falha ou com contagens diferentes volta tudo; um cliente novo pode nascer no Supabase.

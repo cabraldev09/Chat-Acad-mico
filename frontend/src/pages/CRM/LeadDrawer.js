@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { winColor, winWhy } from "./CardKit";
+import StageSuggestionBanner from "./StageSuggestionBanner";
+import { bestTimeText, nextBestSlot } from "./bestTime";
 
 import EnrollDialog from "./EnrollDialog";
 import IconAction from "../../components/IconAction";
@@ -160,6 +162,14 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
   }, [leadId]);
 
   useEffect(() => { setLead(null); setDraft(null); setTab(initialTab || 0); load(); }, [leadId, load, initialTab]);
+  // Onda 4: when this lead usually answers (its own messages, else the course's, else every lead's); nothing when there is no data
+  const [best, setBest] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setBest(null);
+    if (leadId) api.get(`/leads/${leadId}/best-time`).then(({ data }) => { if (alive) setBest(data); }).catch(() => { if (alive) setBest(null); });
+    return () => { alive = false; };
+  }, [leadId]);
 
   useEffect(() => {
     if (!leadId) return undefined;
@@ -311,6 +321,12 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               );
             })()}
 
+            <StageSuggestionBanner leadId={lead.id} version={`${lead.stageId}-${lead.updatedAt}`} onChanged={changed}
+              onMove={(stage, extra) => move(stage, null, extra)} />
+            {bestTimeText(best) && (
+              <div role="note" style={{ margin: "0 0 10px", fontSize: 13, opacity: 0.85 }}>{bestTimeText(best)}</div>
+            )}
+
             <div className={classes.stepper}>
               {lead.stage.type === "open" ? openStages.map((s, i) => (
                 <button type="button" key={s.id} onClick={() => move(s)}
@@ -443,6 +459,11 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
                     <TextField size="small" variant="outlined" type="datetime-local" value={task.dueAt} onChange={(e) => setTask({ ...task, dueAt: e.target.value })} InputLabelProps={{ shrink: true }} style={{ flex: 1 }} />
                     <Button variant="contained" color="primary" size="small" onClick={addTask}>Agendar</Button>
                   </div>
+                  {nextBestSlot(best && best.window) && (
+                    <div>
+                      <Button size="small" color="primary" onClick={() => setTask({ ...task, dueAt: nextBestSlot(best.window) })}>No melhor horário</Button>
+                    </div>
+                  )}
                 </div>
                 <div style={{ marginTop: 16 }}>
                   {tasks.length === 0 && <Typography color="textSecondary" variant="body2">Nenhuma tarefa. Agende o próximo contato para não esfriar o lead.</Typography>}

@@ -1,0 +1,119 @@
+name: Banco próprio do cliente (Supabase)
+
+# Cada cliente da revenda com o seu banco, num projeto do Supabase só dele, para não pesar o banco do servidor (deploy/tenants).
+# A conexão do banco NUNCA passa por aqui como texto: o dono cria o projeto no Supabase e guarda a conexão (Connect > Session pooler,
+# porta 5432) como secret do repositório com o nome CLIENTE_DB_<CLIENTE> (letras maiúsculas e "_" no lugar do "-"; ex.: o cliente
+# escola-norte usa CLIENTE_DB_ESCOLA_NORTE). Este workflow só recebe o nome do cliente, lê o secret e o entrega ao servidor pela
+# entrada padrão do script (nunca num argumento nem no log). O que aparece aqui são os passos e as contagens de linhas.
+#   testar: confere a conexão (conecta, versão, banco vazio) e não muda nada
+#   mover:  muda um cliente que já existe (backup, alguns minutos "suspenso", cópia, conferência das contagens e volta;
+#           se falhar, volta como estava). O banco antigo fica no servidor até o dono apagar.
+#   criar:  cria um cliente novo já com o banco no Supabase (e-mail do administrador e plano abaixo)
+on:
+  workflow_dispatch:
+    inputs:
+      cliente:
+        description: "nome curto do cliente (ex.: escola-norte)"
+        required: true
+        type: string
+      acao:
+        description: "testar = só conferir; mover = mudar um cliente que já existe; criar = cliente novo já no Supabase"
+        required: true
+        default: "testar"
+        type: choice
+        options: ["testar", "mover", "criar"]
+      email:
+        description: "só para criar: e-mail do administrador do cliente"
+        required: false
+        type: string
+      nome:
+        description: "só para criar: nome do administrador"
+        required: false
+        default: "Administrador"
+        type: string
+      plano:
+        description: "só para criar: plano"
+        required: false
+        default: "basico"
+        type: choice
+        options: ["basico", "completo", "captacao", "polo", "rede", "gestao"]
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  banco:
+    runs-on: ubuntu-latest
+    env:
+      VPS_KNOWN_HOSTS: deploy/vps/known_hosts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Confere o pedido
+        env:
+          CLIENTE: ${{ inputs.cliente }}
+          ACAO: ${{ inputs.acao }}
+          EMAIL: ${{ inputs.email }}
+          NOME: ${{ inputs.nome }}
+        run: |
+          [[ "$CLIENTE" =~ ^[a-z][a-z0-9-]{2,29}$ && "$CLIENTE" != *- ]] || { echo "::error::Nome de cliente inválido (letras minúsculas, números e hífen)"; exit 1; }
+          if [ "$ACAO" = "criar" ]; then
+            [[ "$EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "::error::Informe o e-mail do administrador para criar"; exit 1; }
+            [ -n "$NOME" ] && [ "${#NOME}" -le 80 ] && [[ "$NOME" != *$'\n'* ]] || { echo "::error::Nome do administrador inválido"; exit 1; }
+          fi
+          NAME="CLIENTE_DB_$(printf '%s' "$CLIENTE" | tr 'a-z-' 'A-Z_')"
+          echo "SECRET_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "Cliente: $CLIENTE · ação: $ACAO · conexão lida do secret $NAME"
+      - name: Lê a conexão do secret (mascarada)
+        env:
+          ALL: ${{ toJSON(secrets) }}
+        run: |
+          URL=$(printf '%s' "$ALL" | jq -r --arg k "$SECRET_NAME" '.[$k] // empty')
+          if [ -z "$URL" ]; then
+            echo "::error::Falta o secret $SECRET_NAME. Crie em Settings > Secrets and variables > Actions > New repository secret, com a conexão do Session pooler do projeto do Supabase."
+            exit 1
+          fi
+          echo "::add-mask::$URL"
+          umask 077; printf '%s\n' "$URL" > "$RUNNER_TEMP/banco.url"
+          echo "Conexão encontrada (não é mostrada)."
+      - name: Prepara o SSH e confere a identidade do servidor
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          VPS_HOST=$(grep -v '^#' "$VPS_KNOWN_HOSTS" | awk 'NF{print $1; exit}'); echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
+          install -m 700 -d ~/.ssh
+          body=$(printf '%s' "$KEY" | grep -v '^-----' | tr -d ' \r\n\t')
+          { echo "-----BEGIN OPENSSH PRIVATE KEY-----"; printf '%s' "$body" | fold -w 70; echo; echo "-----END OPENSSH PRIVATE KEY-----"; } > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          grep -v '^#' deploy/vps/known_hosts > ~/.ssh/known_hosts
+          want=$(awk '{print $3}' ~/.ssh/known_hosts)
+          seen=$(ssh-keyscan -T 15 -t ed25519 "$VPS_HOST" 2>/dev/null | awk '$2=="ssh-ed25519"{print $3}')
+          [ -n "$seen" ] && [ "$seen" = "$want" ] || { echo "::error::A chave do servidor não confere"; exit 1; }
+      - name: Executa no servidor (a conexão vai pela entrada padrão)
+        env:
+          CLIENTE: ${{ inputs.cliente }}
+          ACAO: ${{ inputs.acao }}
+          EMAIL: ${{ inputs.email }}
+          NOME: ${{ inputs.nome }}
+          PLANO: ${{ inputs.plano }}
+        run: |
+          T=/opt/chat-academico/deploy/tenants
+          case "$ACAO" in
+            testar) CMD="bash $T/mover-para-supabase.sh $(printf '%q' "$CLIENTE") --testar" ;;
+            mover)  CMD="bash $T/mover-para-supabase.sh $(printf '%q' "$CLIENTE")" ;;
+            criar)  CMD="bash $T/novo-cliente.sh $(printf '%q' "$CLIENTE") --email $(printf '%q' "$EMAIL") --nome $(printf '%q' "$NOME") --plano $(printf '%q' "$PLANO") --banco-url-stdin" ;;
+          esac
+          set +e
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ConnectTimeout=20 root@"$VPS_HOST" "$CMD" < "$RUNNER_TEMP/banco.url" 2>&1 \
+            | grep -viE 'password|senha=|secret|token|postgres(ql)?://'
+          rc=${PIPESTATUS[0]}
+          rm -f "$RUNNER_TEMP/banco.url"
+          [ "$rc" = 0 ] || { echo "::error::Não terminou (veja as linhas acima). Na mudança, o cliente volta ao banco do servidor como estava."; exit "$rc"; }
+          case "$ACAO" in
+            testar) echo "Teste OK: rode de novo com acao = mover (cliente que já existe) ou criar (cliente novo)." ;;
+            mover)  echo "Pronto: o cliente usa o banco do Supabase. O banco antigo continua no servidor até você conferir o cliente." ;;
+            criar)  echo "Pronto: cliente criado com o banco no Supabase; o convite do administrador foi por e-mail." ;;
+          esac

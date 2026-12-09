@@ -53,6 +53,26 @@ Testes: `backend/tests/channels/polo-institutions.test.ts` (permissão, validaç
 - Na execução, um gatilho criado pela coordenação nunca alcança lead de outro polo: nem ao entrar na etapa, nem em "Aplicar aos que já estão", nem numa execução já agendada. "Passar para" alguém de fora da equipe do polo do lead é pulado, e o rodízio usa só a equipe desse polo.
 - Isso vale também para gatilhos antigos da coordenação sem polo: o limite vem dos polos de quem criou o gatilho.
 
+## Pacote de automações do funil (pronto, ligado)
+Decisão do dono (08/12): cada instalação já vem com tarefas automáticas para o lead que fica parado numa etapa-chave. São gatilhos comuns
+da grade CRM → Automatizar (`CrmServices/FunnelPack.ts`), criados pelo primeiro administrador, **só com tarefas** (nada vai para o lead e
+nada muda de etapa sozinho):
+
+| Etapa | Depois de | Tarefa para o responsável |
+|---|---|---|
+| Qualificado | 2 dias | Enviar a proposta (alta) |
+| Pronto para proposta | 2 dias | Enviar a proposta (alta) |
+| Aguardando histórico | 3 dias | Cobrar o histórico |
+| Matrícula em andamento | 2 dias | Concluir a matrícula (alta) |
+| Sem resposta | 7 dias | Última tentativa antes de encerrar |
+| Em atendimento | 5 dias | Definir o próximo passo |
+
+- Instalado uma vez por funil, na subida e a cada hora (um funil novo recebe as etapas que reconhecer). Um gatilho apagado ou desligado
+  pela gestão não volta (os funis já atendidos ficam na configuração `crm_funnel_pack`).
+- O tempo conta da última entrada na etapa; se o lead sai antes, nada é criado. Os leads que já estavam na etapa quando o pacote foi
+  instalado não recebem tarefa (para eles existe "Aplicar aos que já estão", com a prévia).
+- Lead sem responsável: a execução é pulada, com o motivo no histórico da automação.
+
 ## Páginas do polo (captura e links)
 
 Ficam em **Configurações > Captação > Páginas dos polos**. A administração cuida das páginas de todos os polos; a coordenação, só das

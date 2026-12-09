@@ -7,6 +7,7 @@ import { BadgeCheck, MessageCircle, ShieldCheck, Users } from "lucide-react";
 import { toast } from "react-toastify";
 
 import api from "../../services/api";
+import { openConversation } from "../../utils/openConversation";
 import toastError from "../../errors/toastError";
 import { wa } from "../chat/chatTheme";
 import { AuthContext } from "../../context/Auth/AuthContext";
@@ -75,7 +76,7 @@ const GroupInfo = () => {
         const { data: found } = await api.post("/contact", { name: p.name || phoneText(p.number), number: p.number, email: "" });
         contactId = found.id;
       }
-      const { data: ticket } = await api.post("/tickets", { contactId, userId: user && user.id, status: "open" });
+      const ticket = { id: await openConversation({ contactId, userId: user && user.id }) };
       history.push(`/tickets/${ticket.id}`);
     } catch (err) {
       toastError(err);

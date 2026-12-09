@@ -402,9 +402,9 @@ const css = `
 .sl-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;background:var(--h-fff);border:1px solid var(--border);border-radius:var(--radius-lg);padding:26px;box-shadow:var(--shadow-card)}
 .sl-form label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--navy);min-width:0}
 .sl-form .wide{grid-column:1/-1}
-.sl-form input:not([type=checkbox]),.sl-form textarea{width:100%;font:inherit;font-weight:400;font-size:15px;color:var(--ink);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;background:var(--h-fff);transition:border-color .2s,box-shadow .2s}
+.sl-form input:not([type=checkbox]),.sl-form textarea,.sl-form select{width:100%;font:inherit;font-weight:400;font-size:15px;color:var(--ink);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;background:var(--h-fff);transition:border-color .2s,box-shadow .2s}
 .sl-form textarea{resize:vertical;min-height:84px}
-.sl-form input:focus,.sl-form textarea:focus{outline:none;border-color:var(--brand-hi);box-shadow:0 0 0 3px rgba(11,66,121,.18)}
+.sl-form input:focus,.sl-form textarea:focus,.sl-form select:focus{outline:none;border-color:var(--brand-hi);box-shadow:0 0 0 3px rgba(11,66,121,.18)}
 .sl-check{display:flex!important;align-items:flex-start;gap:10px!important;font-weight:400!important;color:var(--text)!important}
 .sl-check input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--brand);flex:none}
 .sl-check a{color:var(--brand-2);text-decoration:underline}
@@ -958,7 +958,7 @@ main.sl{overflow-x:clip!important;overflow-y:visible}
 .sl-night main.sl .sl-cmp tr.grp th{background:var(--h-111a38);color:var(--h-fff)}
 .sl-night main.sl .sl-cmp td.hot{background:rgba(47,107,255,.1)}
 .sl-night main.sl .sl-cmp :is(td,th){border-color:rgba(255,255,255,.08)}
-.sl-night main.sl .sl-form input:not([type=checkbox]),.sl-night main.sl .sl-form textarea{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.16);color:var(--h-fff)}
+.sl-night main.sl .sl-form input:not([type=checkbox]),.sl-night main.sl .sl-form textarea,.sl-night main.sl .sl-form select{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.16);color:var(--h-fff)}
 .sl-night main.sl .sl-form input::placeholder,.sl-night main.sl .sl-form textarea::placeholder{color:var(--h-7d8aa6)}
 .sl-night main.sl .sl-dif-txt p{color:var(--h-aebbd6)}
 .sl-night main.sl .sl-dif-n{color:var(--h-7dd3fc)}
@@ -1098,6 +1098,19 @@ main.sl{overflow-x:clip!important;overflow-y:visible}
 .sl-night main.sl .sl-tc-b p.z{background:rgba(255,255,255,.06)}
 .sl-night main.sl .sl-tc-av::after{border-color:var(--h-0b1222)}
 @media(max-width:760px){.sl-tst-head{flex-direction:column;align-items:flex-start}.sl-tc{flex-basis:290px;width:290px}}
+/* the real logos of the platforms the system connects to (sections/Integrations.js): logo and name, in each brand's color */
+.sl-brands{list-style:none;margin:0 0 24px;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.sl-brand{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:0 12px 0 10px;border-radius:999px;border:1px solid var(--border);background:var(--bg-softer);font:600 13.5px/1 var(--body);color:var(--ink);white-space:nowrap}
+.sl-brand svg{flex:none;display:block}
+.sl-tp-hero .sl-brands{justify-content:center;margin:0 0 24px}
+/* the other screens of a subject */
+.sl-tp-shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:24px;margin-top:32px}
+.sl-tp-shots figure{margin:0}
+.sl-tp-shots img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top left;border-radius:16px;border:1px solid var(--border);background:var(--bg-soft)}
+.sl-tp-shots figcaption{margin-top:10px;font-size:14.5px;color:var(--text)}
+/* what the setup covers (plans page) */
+.sl-tp-setup{margin:0;padding:0 0 0 22px;display:grid;gap:12px;font-size:16px;line-height:1.55;color:var(--text)}
+.sl-tp-setup li::marker{color:var(--brand);font-weight:700}
 `;
 
 export default css;
