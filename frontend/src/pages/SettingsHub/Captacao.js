@@ -5,12 +5,10 @@ import { Copy, ExternalLink } from "lucide-react";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import { ErrorState } from "../../components/ui";
 import { SetCard, Fields, SaveBar } from "./ui";
-import BrandLoader from "../../components/BrandLoader";
 
-// Configurações > Captação, the administrator's part: the Meta Conversions API (built switched off) and the public page
-// "Descubra quantas matérias você aproveita" (/aproveitamento, also off until the owner turns it on).
+// Configurações > Captação, the administrator's pages: Anúncios da Meta (the Meta Conversions API, built switched off) and Página de
+// aproveitamento ("Descubra quantas matérias você aproveita", /aproveitamento, also off until the owner turns it on). Each is a page of its own.
 const useStyles = makeStyles((theme) => ({
   hint: { fontSize: 12.5, color: theme.palette.text.secondary, lineHeight: 1.5 },
   row: { display: "flex", gap: theme.spacing(1), alignItems: "center", flexWrap: "wrap" },
@@ -19,16 +17,16 @@ const useStyles = makeStyles((theme) => ({
   list: { display: "grid", gap: 0, minWidth: 0 },
   event: { display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 0", borderTop: theme.border ? theme.border.divider : "1px solid rgba(0,0,0,.08)", flexWrap: "wrap", minWidth: 0 },
   mono: { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12.5, wordBreak: "break-all" },
-  err: { fontSize: 12.5, color: "#dc2626", wordBreak: "break-word", flexBasis: "100%" },
+  err: { fontSize: 12.5, color: "var(--ink-lost)", wordBreak: "break-word", flexBasis: "100%" },
   link: { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12.5, background: theme.palette.action.hover, borderRadius: 8, padding: "8px 10px", wordBreak: "break-all", flex: "1 1 240px", minWidth: 0 },
 }));
 
 const STATUS = {
-  sent: { label: "Enviado", color: "#16a34a" },
-  pending: { label: "Na fila", color: "#f59e0b" },
-  sending: { label: "Enviando", color: "#0693e3" },
-  failed: { label: "Falhou", color: "#dc2626" },
-  expired: { label: "Expirou", color: "#6b7280" },
+  sent: { label: "Enviado", color: "var(--c-won)" },
+  pending: { label: "Na fila", color: "var(--c-warn)" },
+  sending: { label: "Enviando", color: "var(--c-leads)" },
+  failed: { label: "Falhou", color: "var(--c-lost)" },
+  expired: { label: "Expirou", color: "var(--c-muted)" },
 };
 const when = (d) => (d ? new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 const brl = (v) => (v === null || v === undefined ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
@@ -46,7 +44,7 @@ const useLoad = (url) => {
   return { data, setData, failed, load };
 };
 
-const MetaConversions = () => {
+export const MetaConversions = () => {
   const c = useStyles();
   const { data, setData, failed, load } = useLoad("/capture/meta-capi");
   const [dataset, setDataset] = useState(null);
@@ -55,8 +53,8 @@ const MetaConversions = () => {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (failed && !data) return <SetCard title="Avisar a Meta das matrículas"><ErrorState compact title="Não foi possível carregar." onRetry={load} /></SetCard>;
-  if (!data) return <SetCard title="Avisar a Meta das matrículas"><BrandLoader size={28} /></SetCard>;
+  if (failed && !data) return <SetCard title="Avisar a Meta das matrículas" error="Não foi possível carregar." onRetry={load} />;
+  if (!data) return <SetCard title="Avisar a Meta das matrículas" loading />;
   const datasetValue = dataset === null ? data.datasetId || "" : dataset;
   const dirty = datasetValue.trim() !== (data.datasetId || "") || !!token.trim();
   const put = async (body, ok) => {
@@ -82,9 +80,9 @@ const MetaConversions = () => {
     } catch (e) { toastError(e); }
     setBusy(false);
   };
-  const state = data.ready ? { label: "Ligado: as matrículas vão para a Meta", color: "#16a34a" }
-    : data.enabled ? { label: "Ligado, mas falta o código ou o token: nada é enviado", color: "#f59e0b" }
-    : { label: "Desligado: nada é enviado", color: "#6b7280" };
+  const state = data.ready ? { label: "Ligado: as matrículas vão para a Meta", color: "var(--c-won)" }
+    : data.enabled ? { label: "Ligado, mas falta o código ou o token: nada é enviado", color: "var(--c-warn)" }
+    : { label: "Desligado: nada é enviado", color: "var(--c-muted)" };
   return (
     <SetCard
       title="Avisar a Meta das matrículas"
@@ -119,7 +117,7 @@ const MetaConversions = () => {
       ) : (
         <div className={c.list}>
           {data.events.map((e) => {
-            const s = STATUS[e.status] || { label: e.status, color: "#6b7280" };
+            const s = STATUS[e.status] || { label: e.status, color: "var(--c-muted)" };
             return (
               <div key={e.id} className={c.event}>
                 <span className={c.status} style={{ minWidth: 92 }}><span className={c.dot} style={{ background: s.color }} />{s.label}</span>
@@ -138,14 +136,14 @@ const MetaConversions = () => {
   );
 };
 
-const Aproveitamento = () => {
+export const Aproveitamento = () => {
   const c = useStyles();
   const { data, setData, failed, load } = useLoad("/capture/aproveitamento");
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  if (failed && !data) return <SetCard title="Página de aproveitamento de disciplinas"><ErrorState compact title="Não foi possível carregar." onRetry={load} /></SetCard>;
-  if (!data) return <SetCard title="Página de aproveitamento de disciplinas"><BrandLoader size={28} /></SetCard>;
+  if (failed && !data) return <SetCard title="Página de aproveitamento de disciplinas" error="Não foi possível carregar." onRetry={load} />;
+  if (!data) return <SetCard title="Página de aproveitamento de disciplinas" loading />;
   const f = form || { dailyCap: String(data.dailyCap), template: data.template || "", templateLanguage: data.templateLanguage || "pt_BR" };
   const dirty = f.dailyCap !== String(data.dailyCap) || f.template !== (data.template || "") || f.templateLanguage !== (data.templateLanguage || "pt_BR");
   const set = (k) => (e) => { const v = e.target.value; setForm((cur) => ({ ...(cur || f), [k]: v })); };

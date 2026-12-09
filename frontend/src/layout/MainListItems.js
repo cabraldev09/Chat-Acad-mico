@@ -33,6 +33,7 @@ import WalletIcon from "lucide-react/dist/esm/icons/wallet";
 import GoalIcon from "lucide-react/dist/esm/icons/goal";
 import SlidersIcon from "lucide-react/dist/esm/icons/sliders-horizontal";
 import StoreIcon from "lucide-react/dist/esm/icons/store";
+import BriefcaseIcon from "lucide-react/dist/esm/icons/briefcase";
 import GraduationCapIcon from "lucide-react/dist/esm/icons/graduation-cap";
 import CoursesIcon from "lucide-react/dist/esm/icons/book-open";
 import FileSearchIcon from "lucide-react/dist/esm/icons/file-search";
@@ -426,6 +427,8 @@ const MainListItems = (props) => {
           <ListItemLink to="/crm/painel" primary="Painel do CRM" icon={<LayoutDashboardIcon className="ico" />} collapsed={collapsed} adornment={myTasks.triage > 0 && <span className={classes.countBadge} style={myTasks.triageLate > 0 ? { background: "#dc2626", color: "#fff" } : undefined} title="Leads novos para conferir até o fim do dia">{myTasks.triage}</span>} />
         </>
       )}
+      {/* the installation Ingressa Vendas (INSTALL_KIND=ingressa_vendas): the keepers of polos and the agent that contacts them */}
+      {isManager(user) && company && company.prospeccao && <ListItemLink to="/prospeccao" primary="Prospecção" icon={<BriefcaseIcon className="ico" />} collapsed={collapsed} />}
       {<ListItemLink to="/crm/tarefas" primary="Tarefas" icon={<ListTodoIcon className="ico" />} collapsed={collapsed} adornment={tasksBadge} />}
       {/* proposals of a scholarship for someone who is not a lead of yours (a colleague's lead, a simulation) */}
       {["admin", "coordenacao", "consultor"].includes(user.profile === "admin" ? "admin" : user.role || "consultor") && (

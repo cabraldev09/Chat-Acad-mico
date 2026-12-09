@@ -585,3 +585,13 @@ test("banco próprio: um cliente novo já nasce no Supabase (--banco-url-stdin),
   assert.strictEqual(s.status, 0, s.stderr);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-oeste.json"), "utf8")).banco, "servidor");
 });
+
+test("--tipo ingressa_vendas: a instalação de prospecção nasce com INSTALL_KIND; outro tipo é recusado", () => {
+  const t = setup();
+  assert.notStrictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "outra"]).status, 0);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "vendas-a")), "criou com um tipo inválido");
+  assert.strictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "ingressa_vendas"]).status, 0);
+  assert.match(fs.readFileSync(path.join(t.tenants, "vendas-a/.env"), "utf8"), /^INSTALL_KIND=ingressa_vendas$/m);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-x", "--email", "a@b.com"]).status, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(t.tenants, "escola-x/.env"), "utf8"), /INSTALL_KIND/);
+});

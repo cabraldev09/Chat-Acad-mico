@@ -15,10 +15,10 @@ vi.mock("recharts", () => {
   const ChartPart = () => null;
   return { Bar: ChartPart, BarChart: ChartPart, CartesianGrid: ChartPart, Cell: ChartPart, ReferenceLine: ChartPart, ResponsiveContainer: ChartPart, Tooltip: ChartPart, XAxis: ChartPart, YAxis: ChartPart };
 });
-vi.mock("../pages/Reports/shared", () => ({ useShared: () => ({ panel: "painel", title: "titulo", sub: "resumo", stack: "pilha" }), Insights: () => null, SlaBar: () => null, hm: value => String(value) }));
+vi.mock("../components/analytics/attendanceShared", () => ({ useShared: () => ({ panel: "painel", title: "titulo", sub: "resumo", stack: "pilha" }), Insights: () => null, SlaBar: () => null, hm: value => String(value) }));
 
 import api from "../services/api";
-import { ManagementFeedback } from "../pages/Reports/Management";
+import { ManagementFeedback } from "../components/analytics/Management";
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 

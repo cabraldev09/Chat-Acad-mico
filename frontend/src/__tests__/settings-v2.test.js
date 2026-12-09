@@ -5,7 +5,8 @@ import { Router } from "react-router-dom";
 import { createMemoryHistory } from "history";
 import { ThemeProvider, createTheme } from "@material-ui/core/styles";
 
-// Moldura nova das Configurações (ESP-025, T06b), atrás da chave ui_v2_config. Dados fictícios.
+// Moldura nova das Configurações (ESP-025, T06b), atrás da chave ui_v2_config (ligada por padrão desde a T06). /configuracoes
+// abre a página inicial (settings-home.test.js); a moldura com a lista à esquerda aparece quando um grupo está aberto. Dados fictícios.
 vi.mock("../services/api", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock("../services/socket-io", () => ({ default: () => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn() }) }));
 vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
@@ -38,7 +39,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 const ADMIN = { id: 1, name: "Admin Exemplo", email: "admin@exemplo.test", profile: "admin", role: "admin" };
 const COORD = { id: 2, name: "Coord Exemplo", email: "coord@exemplo.test", profile: "user", role: "coordenacao", coordArea: "comercial" };
-const mount = ({ uiV2 = { config: true }, user = ADMIN, path = "/configuracoes" } = {}) => {
+const GROUP = "/configuracoes?secao=geral";
+const mount = ({ uiV2 = { config: true }, user = ADMIN, path = GROUP } = {}) => {
   const history = createMemoryHistory({ initialEntries: [path] });
   render(
     <ThemeProvider theme={theme}>
@@ -69,9 +71,10 @@ describe("moldura nova das configurações", () => {
     const history = mount();
     await waitFor(() => expect(screen.getByTestId("settings-v2")).toBeTruthy());
     const names = itemNames();
-    expect(names[0]).toBe("Meu perfil");
+    expect(names[0]).toBe("Visão geral");
+    expect(names[1]).toBe("Meu perfil");
     // the resale leaves the list (it has its own shortcut, for its owner)
-    expect(names.slice(1)).toEqual(legacy.filter((n) => n !== "Clientes da revenda"));
+    expect(names.slice(2)).toEqual(legacy.filter((n) => n !== "Clientes da revenda"));
     fireEvent.click(within(nav()).getByRole("button", { name: "Etiquetas" }));
     expect(history.location.search).toBe("?secao=etiquetas");
   });
@@ -181,18 +184,25 @@ describe("moldura nova das configurações", () => {
     expect(chooseTheme).toHaveBeenCalledWith("dark");
   });
 
-  it("no celular a lista é a primeira tela e a página abre com Voltar", async () => {
+  it("a lista começa pela Visão geral, que volta à página inicial", async () => {
+    const history = mount();
+    await waitFor(() => expect(screen.getByTestId("settings-v2")).toBeTruthy());
+    fireEvent.click(within(nav()).getByRole("button", { name: "Visão geral" }));
+    expect(history.location.search).toBe("");
+    await waitFor(() => expect(screen.getByTestId("settings-home")).toBeTruthy());
+  });
+
+  it("no celular a página inicial é a primeira tela e a página abre com Voltar", async () => {
     const original = window.matchMedia;
     window.matchMedia = (query) => ({ matches: /max-width/.test(query), media: query, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
     try {
-      mount();
-      await waitFor(() => expect(screen.getByTestId("settings-v2")).toBeTruthy());
-      expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-      fireEvent.click(within(nav()).getByRole("button", { name: "Geral" }));
+      mount({ path: "/configuracoes" });
+      await waitFor(() => expect(screen.getByTestId("settings-home")).toBeTruthy());
+      fireEvent.click(screen.getByRole("button", { name: "Geral" }));
       await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Geral" })).toBeTruthy());
       expect(screen.queryByRole("navigation", { name: "Grupos de configurações" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
-      await waitFor(() => expect(nav()).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId("settings-home")).toBeTruthy());
     } finally { window.matchMedia = original; }
   });
 });

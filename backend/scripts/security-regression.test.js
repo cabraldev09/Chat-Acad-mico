@@ -121,14 +121,21 @@ test('Gemini key is sealed, hidden from generic settings and never echoed in pro
 test('MCP: each tool asks for the scope of its API v1 route; a token without it is refused before the tool runs', async () => {
   const { handleRpc, toolsFor } = require('../dist/services/McpServices/Protocol');
   const { MCP_TOOLS, leadSummary } = require('../dist/services/McpServices/Catalog');
-  const expected = { buscar_lead: 'leads:read', mover_etapa: 'leads:write', criar_tarefa: 'tasks:write', ver_funil: 'leads:read', ver_metas: 'indicators:read', ler_conversa: 'readings:work' };
-  assert.deepEqual(Object.fromEntries(MCP_TOOLS.map(t => [t.name, t.scope])), expected);
+  // a token reaches only these (each with the scope of its API v1 route); every other tool is only with a person's account
+  const expected = {
+    buscar_lead: 'leads:read', ver_lead: 'leads:read', mover_etapa: 'leads:write', atribuir_responsavel: 'leads:write', adicionar_nota: 'notes:write',
+    criar_tarefa: 'tasks:write', listar_tarefas: 'tasks:read', concluir_tarefa: 'tasks:write', listar_conversas: 'tickets:read', ler_conversa: 'readings:work',
+    ver_funil: 'leads:read', ver_metas: 'indicators:read', ver_indicadores: 'indicators:read'
+  };
+  assert.deepEqual(Object.fromEntries(MCP_TOOLS.filter(t => t.scope).map(t => [t.name, t.scope])), expected);
+  // no tool deletes or sends a message to a lead
+  for (const t of MCP_TOOLS) assert.doesNotMatch(t.name, /apagar|excluir|remover_lead|enviar|mandar/i);
   // no tool enrolls: no name, description or scope of a tool writes an enrollment
   for (const t of MCP_TOOLS) assert.doesNotMatch(t.name, /matric/i);
   let ran = 0;
   const run = async () => { ran += 1; return { ok: true }; };
   const reader = { id: 1, scopes: ['leads:read'], poloIds: [1], legacy: false };
-  assert.deepEqual(toolsFor(reader).map(t => t.name).sort(), ['buscar_lead', 'ver_funil']);
+  assert.deepEqual(toolsFor(reader).map(t => t.name).sort(), ['buscar_lead', 'ver_funil', 'ver_lead']);
   for (const name of ['mover_etapa', 'criar_tarefa', 'ver_metas', 'ler_conversa']) {
     const out = await handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { leadId: 1, titulo: 'x', prazo: '2026-12-10T10:00:00Z' } } }, { caller: reader, run });
     assert.equal(out.result.isError, true);
@@ -138,4 +145,121 @@ test('MCP: each tool asks for the scope of its API v1 route; a token without it 
   // the lead that leaves has no personal field, whatever the model carries
   const out = JSON.stringify(leadSummary({ id: 3, name: 'Ana Paula', phone: '5569999990000', email: 'a@b.c', cpf: '12345678909', customFields: { x: 'y' } }));
   for (const leak of ['Ana', '99999', 'a@b', '12345678909', 'customFields']) assert.ok(!out.includes(leak), leak);
+});
+
+// ------------------------------------------------------------------ MCP with the person's account (OAuth 2.1)
+// The models of OAuth in memory (their static methods replaced): the rules that run are the real ones of the service.
+const oauthMemory = () => {
+  const { Op } = require('sequelize');
+  const db = { clients: [], codes: [], grants: [], tokens: [], seq: 1 };
+  const test = (v, c) => {
+    if (c === null) return v === null || v === undefined;
+    if (c && typeof c === 'object' && !(c instanceof Date)) {
+      return Object.getOwnPropertySymbols(c).every(op => {
+        const n = x => (x instanceof Date ? x.getTime() : x);
+        if (op === Op.lt) return v != null && n(v) < n(c[op]);
+        if (op === Op.gte) return v != null && n(v) >= n(c[op]);
+        throw new Error('op');
+      });
+    }
+    return v === c;
+  };
+  const match = (r, w = {}) => Object.keys(w).every(k => test(r[k], w[k]));
+  const patch = (Model, name) => {
+    const rows = () => db[name];
+    const wrap = d => {
+      const r = { createdAt: new Date(), ...d };
+      r.set = p => Object.assign(r, p); r.save = async () => r; r.destroy = async () => { db[name] = rows().filter(x => x !== r); };
+      return r;
+    };
+    Object.assign(Model, {
+      create: async d => { const r = wrap({ id: db.seq++, ...d }); rows().push(r); return r; },
+      bulkCreate: async l => l.map(d => { const r = wrap({ id: db.seq++, ...d }); rows().push(r); return r; }),
+      findOne: async o => rows().find(r => match(r, o.where)) || null,
+      findByPk: async id => rows().find(r => r.id === Number(id)) || null,
+      findAll: async o => rows().filter(r => match(r, o.where)),
+      count: async o => rows().filter(r => match(r, o.where)).length,
+      update: async (p, o) => { const hit = rows().filter(r => match(r, o.where)); hit.forEach(r => Object.assign(r, p)); return [hit.length]; },
+      destroy: async o => { db[name] = rows().filter(r => !match(r, o.where)); }
+    });
+  };
+  patch(require('../dist/models/McpOAuthClient').default, 'clients');
+  patch(require('../dist/models/McpOAuthCode').default, 'codes');
+  patch(require('../dist/models/McpOAuthGrant').default, 'grants');
+  patch(require('../dist/models/McpOAuthToken').default, 'tokens');
+  require('../dist/models/User').default.findByPk = async id => (Number(id) === 5 ? { id: 5, profile: 'user', role: 'consultor', coordArea: null } : null);
+  return db;
+};
+
+test('MCP OAuth: PKCE obrigatório, endereço exato, código de um uso e reuso de refresh derruba a conexão', async () => {
+  const crypto = require('crypto');
+  process.env.PUBLIC_URL = 'https://api.exemplo.test';
+  const db = oauthMemory();
+  const OAuth = require('../dist/services/McpServices/OAuth');
+  const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+  // only https or loopback, no fragment, no custom scheme
+  for (const bad of ['http://exemplo.com/cb', 'https://x.com/cb#f', 'javascript:alert(1)', 'cursor://cb', 'https://u:p@x.com/']) assert.equal(OAuth.validRedirectUri(bad), false, bad);
+  assert.equal(OAuth.validRedirectUri('http://127.0.0.1:4000/cb'), true);
+  assert.deepEqual(OAuth.authorizationServerMetadata().code_challenge_methods_supported, ['S256']);
+  const reg = await OAuth.registerClient({ client_name: 'Claude', redirect_uris: [REDIRECT] });
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  const q = { response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, state: 's', code_challenge: challenge, code_challenge_method: 'S256' };
+  // a different address is never a place to send the person (not redirectable)
+  await assert.rejects(OAuth.checkAuthorize({ ...q, redirect_uri: REDIRECT + 'x' }), e => e.error === 'invalid_request' && e.redirectable === false);
+  await assert.rejects(OAuth.checkAuthorize({ ...q, code_challenge: undefined }), e => e.error === 'invalid_request' && e.redirectable === true);
+  await assert.rejects(OAuth.checkAuthorize({ ...q, code_challenge_method: 'plain' }), e => e.error === 'invalid_request');
+  const back = new URL(await OAuth.approve(await OAuth.checkAuthorize(q), 5));
+  const code = back.searchParams.get('code');
+  const body = { client_id: reg.client_id, code, redirect_uri: REDIRECT, code_verifier: verifier };
+  await assert.rejects(OAuth.exchangeCode({ ...body, code_verifier: undefined }), e => e.error === 'invalid_request');
+  await assert.rejects(OAuth.exchangeCode({ ...body, code_verifier: crypto.randomBytes(32).toString('base64url') }), e => e.error === 'invalid_grant');
+  await assert.rejects(OAuth.exchangeCode({ ...body, redirect_uri: 'https://claude.ai/outro' }), e => e.error === 'invalid_grant');
+  const t = await OAuth.exchangeCode(body);
+  assert.ok(await OAuth.authenticateAccess(t.access_token));
+  // nothing secret is stored as given
+  assert.ok(!JSON.stringify(db).includes(t.access_token) && !JSON.stringify(db).includes(code));
+  // the same code again: refused, and the connection it made falls
+  await assert.rejects(OAuth.exchangeCode(body), e => e.error === 'invalid_grant');
+  assert.equal(await OAuth.authenticateAccess(t.access_token), null);
+  // a new connection: rotation, then reuse of the old refresh token takes the whole connection down
+  const back2 = new URL(await OAuth.approve(await OAuth.checkAuthorize(q), 5));
+  const t2 = await OAuth.exchangeCode({ ...body, code: back2.searchParams.get('code') });
+  const t3 = await OAuth.refresh({ client_id: reg.client_id, refresh_token: t2.refresh_token });
+  assert.equal(await OAuth.authenticateAccess(t2.access_token), null);
+  await assert.rejects(OAuth.refresh({ client_id: reg.client_id, refresh_token: t2.refresh_token }), e => e.error === 'invalid_grant');
+  assert.equal(await OAuth.authenticateAccess(t3.access_token), null);
+  // an expired access token is no access
+  const back3 = new URL(await OAuth.approve(await OAuth.checkAuthorize(q), 5));
+  const t4 = await OAuth.exchangeCode({ ...body, code: back3.searchParams.get('code') });
+  db.tokens.filter(x => x.kind === 'access').forEach(x => { x.expiresAt = new Date(Date.now() - 1000); });
+  assert.equal(await OAuth.authenticateAccess(t4.access_token), null);
+});
+
+test('MCP com a conta: o perfil decide as ferramentas; lead de outro polo não existe', async () => {
+  const { refusalOf, toolByName } = require('../dist/services/McpServices/Catalog');
+  const user = (role, scopes = ['mcp:read', 'mcp:write']) => ({ kind: 'user', userId: 5, role, scopes, grantId: 1 });
+  for (const role of ['consultor', 'tutor', 'relacionamento']) {
+    for (const name of ['criar_agente', 'desligar_agente', 'ligar_desligar_automacao', 'agendar_post_rascunho']) assert.equal(refusalOf(user(role), toolByName(name)), 'ERR_MCP_ROLE', `${role} ${name}`);
+  }
+  // nothing turns an agent on or publishes it through the MCP (only on its screen); testing an agent spends tokens: it needs "mcp:write"
+  assert.equal(toolByName('publicar_e_ativar_agente'), undefined);
+  assert.equal(refusalOf(user('coordenacao', ['mcp:read']), toolByName('testar_agente')), 'ERR_MCP_READ_ONLY');
+  assert.equal(refusalOf(user('relacionamento'), toolByName('transferir_conversa')), 'ERR_MCP_ROLE');
+  assert.equal(refusalOf(user('coordenacao'), toolByName('criar_agente')), null);
+  assert.equal(refusalOf(user('coordenacao', ['mcp:read']), toolByName('criar_agente')), 'ERR_MCP_READ_ONLY');
+  // a token never manages agents, automations or posts
+  assert.equal(refusalOf({ kind: 'token', tokenId: 1, scopes: ['leads:write'], poloIds: null }, toolByName('criar_agente')), 'ERR_MCP_ACCOUNT_ONLY');
+  // the lead out of reach answers as a lead that does not exist
+  const Lead = require('../dist/models/Lead').default;
+  const findOne = Lead.findOne;
+  Lead.findOne = async () => null;
+  try {
+    const { leadFor } = require('../dist/services/McpServices/Tools');
+    const admin = { user: { id: '1', profile: 'admin' }, mcpCaller: { ...user('admin'), userId: 1 } };
+    await assert.rejects(leadFor(admin, 8, 'read'), e => e.message === 'ERR_LEAD_NOT_FOUND');
+    await assert.rejects(leadFor(admin, 'abc', 'write'), e => e.message === 'ERR_LEAD_NOT_FOUND');
+  } finally {
+    Lead.findOne = findOne;
+  }
 });

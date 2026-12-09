@@ -10,7 +10,8 @@ export const SCREEN_INFO = {
   automacoes: { name: "Automações", text: "Lista dos fluxos por grupo, com liga e desliga na linha, exportar e importar." },
   agentes: { name: "Agentes de IA", text: "Duplicar um agente, aviso antes de ligar um agente em todos os números e a seção Análises de cada agente." },
   boletos: { name: "Boletos", text: "Mês, polo, busca e situação numa linha, resumo curto e a lista de alunos com uma ação por linha." },
-  config: { name: "Configurações", text: "Lista fixa à esquerda, com busca e grupos que abrem e fecham." },
+  config: { name: "Configurações", text: "Página inicial com busca e pendências, lista fixa à esquerda e grupos que abrem e fecham." },
+  stats: { name: "Estatísticas", text: "Um lugar só, com Visão geral, Comercial, Atendimento, Captação, Tutoria e Site no alto, números com a variação e seções que abrem e fecham." },
 };
 
 // a chave de configuração de cada tela ("all" é a chave geral)

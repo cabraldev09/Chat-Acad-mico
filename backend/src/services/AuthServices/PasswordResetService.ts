@@ -72,6 +72,10 @@ export const confirmReset = async (token: string, password: string): Promise<voi
   if (!user) throw new AppError("ERR_INVALID_RESET_TOKEN", 400);
   // the new password, and every session opened before stops working
   await user.update({ password, tokenVersion: (user.tokenVersion || 0) + 1 });
+  // and the assistants connected with this account (Meu perfil > Assistentes conectados): only when the change is done, never at the
+  // request (anybody can ask for a link with somebody else's e-mail)
+  const { revokeAllOf } = await import("../McpServices/OAuth");
+  await revokeAllOf(user.id, "senha").catch(() => undefined);
   await PasswordReset.update({ usedAt: new Date() }, { where: { userId: user.id, usedAt: null } as any });
   // the first password of an invited person is not a change: no security notice
   if (row.purpose === "invite") return;

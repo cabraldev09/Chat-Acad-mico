@@ -3,8 +3,8 @@ import { useHistory } from "react-router-dom";
 import { X } from "lucide-react";
 import Drawer from "@material-ui/core/Drawer";
 
-import { useAnalytics } from "../../components/analytics/kit";
-import BrandLoader from "../../components/BrandLoader";
+import { useAnalytics } from "./kit";
+import BrandLoader from "../BrandLoader";
 
 // Where each conversation of a consultant stopped in the sales process (opened from Estatísticas → Consultores)
 const mins = (m) => (m === null || m === undefined ? "—" : m < 1 ? "< 1 min" : m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`);
@@ -12,7 +12,7 @@ const pill = (color) => ({ display: "inline-block", fontSize: 11.5, fontWeight: 
 
 const Bar = ({ value }) => {
   if (value === null || value === undefined) return <span style={{ color: "var(--text-3)" }}>—</span>;
-  const color = value >= 70 ? "#0f766e" : value >= 40 ? "#b45309" : "#b91c1c";
+  const color = value >= 70 ? "var(--c-teal)" : value >= 40 ? "var(--c-warn)" : "var(--c-lost)";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 130 }}>
       <div style={{ flex: 1, height: 8, background: "var(--surface-3)", borderRadius: 99, border: "1px solid var(--line)" }}>
@@ -40,8 +40,8 @@ const Leads = ({ consultant, params, onClose }) => {
           <button type="button" aria-label="Fechar" onClick={onClose} style={{ border: "1px solid var(--line-strong)", background: "var(--surface)", borderRadius: 8, padding: 6, cursor: "pointer" }}><X size={16} /></button>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          <button type="button" onClick={() => setStep("")} style={{ ...pill(step === "" ? "#0f766e" : null), cursor: "pointer", background: step === "" ? "rgba(15,118,110,.1)" : "var(--surface)" }}>Todas ({data?.leads?.length || 0})</button>
-          {steps.map(s => <button key={s} type="button" onClick={() => setStep(s)} style={{ ...pill(step === s ? "#0f766e" : null), cursor: "pointer", background: step === s ? "rgba(15,118,110,.1)" : "var(--surface)" }}>{s} ({data.leads.filter(l => l.stoppedAt === s).length})</button>)}
+          <button type="button" onClick={() => setStep("")} style={{ ...pill(step === "" ? "var(--c-teal)" : null), cursor: "pointer", background: step === "" ? "rgba(15,118,110,.1)" : "var(--surface)" }}>Todas ({data?.leads?.length || 0})</button>
+          {steps.map(s => <button key={s} type="button" onClick={() => setStep(s)} style={{ ...pill(step === s ? "var(--c-teal)" : null), cursor: "pointer", background: step === s ? "rgba(15,118,110,.1)" : "var(--surface)" }}>{s} ({data.leads.filter(l => l.stoppedAt === s).length})</button>)}
         </div>
         {!data ? <BrandLoader size={28} /> : !leads.length ? <div style={{ color: "var(--text-2)" }}>Nenhuma conversa analisada no período.</div> : (
           <div style={{ display: "grid", gap: 8 }}>

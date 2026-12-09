@@ -2,11 +2,13 @@ import { Request, Response } from "express";
 
 import AppError from "../errors/AppError";
 import { contractedModules } from "../helpers/Plan";
+import { isSalesInstall } from "../services/ProspectServices/Prospect";
 import { readUiFlags } from "../helpers/UiFlags";
 import { planBars, planUsage } from "../services/PlanServices/Usage";
 import { installStarterPackLater } from "../services/SystemServices/StarterPack";
 import { companyIsCurrentOperation, companyLogoFile, mecRulesOn, publicCompany, readCompany, removeCompanyLogo, saveCompany, saveCompanyLogo } from "../helpers/Company";
 
+// prospeccao: the installation Ingressa Vendas (INSTALL_KIND=ingressa_vendas) shows the area "Prospecção"
 // GET /company/public: the brand and the contacts (no login: the login page and the public pages read it)
 export const showPublic = async (_req: Request, res: Response): Promise<Response> => {
   res.setHeader("Cache-Control", "public, max-age=60");
@@ -14,7 +16,7 @@ export const showPublic = async (_req: Request, res: Response): Promise<Response
   // legacy: the installation that existed before (its slogan and its public pages keep what they always showed)
   // modules: the modules of the plan of this installation (null = all; helpers/Plan): the menu hides the others
   // uiV2: only the switches of the new screens, as booleans (ESP-025); off when never saved (the screen of always)
-  return res.json({ ...publicCompany(await readCompany()), mecRules: mecRulesOn(), legacy: companyIsCurrentOperation(), modules: contractedModules(), uiV2: await readUiFlags() });
+  return res.json({ ...publicCompany(await readCompany()), mecRules: mecRulesOn(), legacy: companyIsCurrentOperation(), modules: contractedModules(), uiV2: await readUiFlags(), prospeccao: isSalesInstall() });
 };
 
 // GET /company/plan (administrator): the plan of this installation and what is in use (read only; the reseller changes it in the .env)
