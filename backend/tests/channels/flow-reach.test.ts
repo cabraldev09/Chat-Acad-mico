@@ -68,6 +68,8 @@ describe("bloco Modelo aprovado", () => {
     expect(await templateRefusal({ channel: "whatsapp_cloud" } as any, { id: 1, optOut: true, consentAt: new Date() } as any)).toMatch(/não receber/);
     expect(await templateRefusal({ channel: "whatsapp_cloud" } as any, { id: 1, optOut: false, consentAt: null } as any)).toMatch(/consentimento/);
     expect(await templateRefusal({ channel: "whatsapp_cloud" } as any, { id: 1, optOut: false, consentAt: new Date() } as any)).toBeNull();
+    // bloqueado pela equipe (spam): também não recebe o modelo, mesmo com consentimento
+    expect(await templateRefusal({ channel: "whatsapp_cloud" } as any, { id: 1, optOut: false, consentAt: new Date(), blockedAt: new Date() } as any)).toMatch(/bloqueado/);
   });
 
   it("tem as saídas “enviado” e “falhou” e exige o modelo", () => {

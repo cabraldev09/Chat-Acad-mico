@@ -98,6 +98,29 @@ describe("rodar automação numa conversa", () => {
     expect(await codeOf(runFlowManually(5, { ticketId: 11 }, 7))).toBeNull();
   });
 
+  it("fora das 24 horas: o fluxo que começa pelo Modelo aprovado roda (o modelo abre a conversa), como nos gatilhos de data e hora", async () => {
+    db.inside = false;
+    db.flow.published = graphOf(["template", { name: "retomada", language: "pt_BR", params: [] }]);
+    expect(await codeOf(runFlowManually(5, { ticketId: 11 }, 7))).toBeNull();
+    // also past the blocks that say nothing (a CRM action before the template)
+    db.flow.published = JSON.stringify({
+      nodes: [{ id: "s", type: "start", data: {} }, { id: "c", type: "crm", data: {} }, { id: "t", type: "template", data: { name: "retomada" } }],
+      edges: [{ id: "1", source: "s", target: "c" }, { id: "2", source: "c", target: "t" }]
+    });
+    expect(await codeOf(runFlowManually(5, { leadId: 40 }, 7))).toBeNull();
+    expect(startFlowForTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("recusa contato bloqueado pela equipe, numa conversa ou num lead, sem abrir nada", async () => {
+    db.contact.blockedAt = new Date();
+    expect((await codeOf(runFlowManually(5, { ticketId: 11 }, 7)))?.message).toBe("ERR_CONTACT_BLOCKED");
+    expect((await codeOf(runFlowManually(5, { leadId: 40 }, 7)))?.message).toBe("ERR_CONTACT_BLOCKED");
+    db.flow.published = graphOf(["template", { name: "retomada" }]);
+    expect((await codeOf(runFlowManually(5, { leadId: 40 }, 7)))?.message).toBe("ERR_CONTACT_BLOCKED");
+    expect(findOrCreate).not.toHaveBeenCalled();
+    expect(startFlowForTicket).not.toHaveBeenCalled();
+  });
+
   it("num lead: usa a conversa do lead e a abre para quem rodou, como Abrir conversa", async () => {
     db.ticket = { ...db.ticket, status: "pending", userId: null };
     const out = await runFlowManually(5, { leadId: 40 }, 7);

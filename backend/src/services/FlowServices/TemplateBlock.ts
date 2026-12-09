@@ -6,8 +6,8 @@ import Whatsapp from "../../models/Whatsapp";
 import { checkCampaignSend } from "../SafetyServices/SendGuard";
 
 // The block "Modelo aprovado": an approved template of the official number of the conversation, the only message the Meta lets a
-// company send to someone who has not written in the last 24 hours. It goes through the same rules as a campaign (who asked to leave,
-// who has no consent recorded) and the same sender (the switch "modelos liberados", the budget and the monthly cap of the Meta).
+// company send to someone who has not written in the last 24 hours. It goes through the same rules as a campaign (who was blocked by the
+// team, who asked to leave, who has no consent recorded) and the same sender (the switch "modelos liberados", the budget and the monthly cap of the Meta).
 
 export interface FlowTemplate {
   name: string;
@@ -18,7 +18,7 @@ export interface FlowTemplate {
 export type TemplateResult = { ok: true } | { ok: false; reason: string };
 
 // why this person cannot get a template on this number (null: it may go)
-export const templateRefusal = async (whatsapp: Pick<Whatsapp, "channel"> | null, contact: { id: number; optOut?: boolean; consentAt?: Date | null } | null): Promise<string | null> => {
+export const templateRefusal = async (whatsapp: Pick<Whatsapp, "channel"> | null, contact: { id: number; optOut?: boolean; consentAt?: Date | null; blockedAt?: Date | null } | null): Promise<string | null> => {
   if (!whatsapp || whatsapp.channel !== "whatsapp_cloud") return "A conexão da conversa não é da API oficial do WhatsApp: modelos só saem por ela.";
   if (!contact) return "Contato não encontrado.";
   const block = await checkCampaignSend(whatsapp as Whatsapp, contact);

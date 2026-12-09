@@ -18,7 +18,8 @@ export const ticketForLead = async (leadId: number, flow: ChatFlow): Promise<num
   const { default: FindOrCreateTicketService } = await import("../TicketServices/FindOrCreateTicketService");
   try {
     const { contact, whatsapp } = await resolveLeadTarget(lead, Number(lead.ownerId) || 0, null, { commercial: true });
-    if (contact.isGroup) return null;
+    // a group, or a contact blocked by the team (spam): never written to by a flow
+    if (contact.isGroup || contact.blockedAt) return null;
     await assertCanSend(contact, whatsapp, { allowTemplate: firstActionIsTemplate(parseGraph(flow.published)) });
     const ticket = await FindOrCreateTicketService(contact, whatsapp.id, 0);
     if (ticket.isGroup || ticket.isHistorical) return null;

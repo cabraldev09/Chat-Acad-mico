@@ -11,7 +11,8 @@ vi.mock("../../src/database", () => ({ default: { query: vi.fn(), getDialect: ()
 vi.mock("../../src/models/Lead", () => ({ default: { findByPk: async () => lead } }));
 vi.mock("../../src/models/ChatFlowRun", () => ({ default: { findOne: (...a: any[]) => busy(...a) } }));
 vi.mock("../../src/models/ChatFlow", () => ({ default: {} }));
-vi.mock("../../src/services/CrmServices/LeadCore", () => ({ resolveLeadTarget: async () => ({ contact: { id: 9, isGroup: false }, whatsapp: { id: 2, channel: "whatsapp_cloud" } }) }));
+const target: any = { contact: { id: 9, isGroup: false }, whatsapp: { id: 2, channel: "whatsapp_cloud" } };
+vi.mock("../../src/services/CrmServices/LeadCore", () => ({ resolveLeadTarget: async () => target }));
 vi.mock("../../src/services/CrmServices/RetentionLog", () => ({ assertCanSend: (...a: any[]) => assertCanSend(...a) }));
 vi.mock("../../src/services/TicketServices/FindOrCreateTicketService", () => ({ default: (...a: any[]) => findOrCreate(...a) }));
 
@@ -31,6 +32,7 @@ beforeEach(() => {
   busy.mockReset();
   findOrCreate.mockResolvedValue({ id: 77, isGroup: false, isHistorical: false });
   busy.mockResolvedValue(null);
+  target.contact = { id: 9, isGroup: false };
 });
 
 describe("conversa do lead para os gatilhos", () => {
@@ -51,5 +53,11 @@ describe("conversa do lead para os gatilhos", () => {
   it("conversa no meio de outro fluxo fica de fora", async () => {
     busy.mockResolvedValueOnce({ id: 1 });
     expect(await ticketForLead(5, flowOf("template"))).toBeNull();
+  });
+
+  it("contato bloqueado pela equipe fica de fora, sem abrir conversa, mesmo com Modelo aprovado", async () => {
+    target.contact = { id: 9, isGroup: false, blockedAt: new Date() };
+    expect(await ticketForLead(5, flowOf("template"))).toBeNull();
+    expect(findOrCreate).not.toHaveBeenCalled();
   });
 });

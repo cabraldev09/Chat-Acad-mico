@@ -8,6 +8,7 @@ import Lead from "../../models/Lead";
 import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
 import { insideServiceWindow } from "../ChannelServices/CloudWindow";
+import { isBlockedContact } from "../InboundServices/BlockedInbound";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
 import { resolveLeadTarget } from "../CrmServices/LeadCore";
 import FindOrCreateTicketService from "../TicketServices/FindOrCreateTicketService";
@@ -17,7 +18,8 @@ import { startFlowForTicket } from "./Runner";
 
 // "Rodar automação": a person starts a published automation on a conversation (or on the conversation of a lead, opened for them as
 // "Abrir conversa" does). It is refused when another automation is already waiting on that conversation, when the person asked not to
-// receive messages, and when the official API's 24 hours are closed and the first block sends free text (the Meta would refuse it).
+// receive messages or was blocked by the team, and when the official API's 24 hours are closed and the first block sends free text (the
+// Meta would refuse it; a flow that starts with the approved template goes, as in the triggers: the template opens the conversation).
 // The run remembers who started it (vars.__manualBy): the automation talks on a conversation that person attends (FlowServices/Effects).
 
 // blocks that say nothing and lead to one next block: the check looks past them
@@ -59,6 +61,8 @@ const checkFlow = async (flowId: number): Promise<ChatFlow> => {
 
 const checkContact = async (flow: ChatFlow, contact: Contact | null, whatsapp: Whatsapp | null): Promise<void> => {
   if (contact?.optOut) refuse("ERR_CONTACT_OPTED_OUT");
+  // blocked by the team (spam): no automation writes to them, by hand or not (ContactServices/BlockContact)
+  if (isBlockedContact(contact)) refuse("ERR_CONTACT_BLOCKED");
   if (whatsapp?.channel === "whatsapp_cloud" && contact && firstBlockSendsText(parseGraph(flow.published))) {
     if (!(await insideServiceWindow(contact.id, whatsapp.id))) refuse("ERR_FLOW_RUN_WINDOW_CLOSED");
   }

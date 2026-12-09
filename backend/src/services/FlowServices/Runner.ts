@@ -22,6 +22,7 @@ import { cleanStage } from "./StageSpec";
 import { Graph, parseGraph } from "./Graph";
 import emitTicketUpdate from "../TicketServices/EmitTicketUpdate";
 import { noteAutomation } from "../AutomationServices/AutomationTrace";
+import { isBlockedContact } from "../InboundServices/BlockedInbound";
 import { startDelayOf } from "../../helpers/ReplyPace";
 import { inflight, settleInflight } from "./Inflight";
 
@@ -343,6 +344,11 @@ export const startFlowForTicket = async (flowId: number, ticketId: number, pendi
   if (!flow || flow.status !== "published") return false;
   const ticket = await ShowTicketService(ticketId);
   if (ticket.isGroup) return false;
+  // a contact blocked by the team (spam) is never written to by a flow, whatever started it (ContactServices/BlockContact)
+  if (isBlockedContact(ticket.contact)) {
+    noteAutomation(ticket.id, `o fluxo "${flow.name}" (nº ${flow.id}) não começou: o contato está bloqueado`);
+    return false;
+  }
   await ChatFlowRun.update({ status: "done" }, { where: { ticketId, status: { [Op.in]: ["waiting", "delayed"] } } });
   await startRun(flow, ticket, undefined, pending, vars);
   return true;
@@ -364,7 +370,8 @@ export const resumeDelayedRuns = async (): Promise<void> => {
       const flow = await ChatFlow.findByPk(run.flowId);
       // eslint-disable-next-line no-await-in-loop
       const ticket = run.ticketId ? await ShowTicketService(run.ticketId).catch(() => null) : null;
-      if (!flow || flow.status !== "published" || !ticket || ticket.status === "closed") {
+      // (blocked by the team while it waited: the flow does not go on)
+      if (!flow || flow.status !== "published" || !ticket || ticket.status === "closed" || isBlockedContact(ticket.contact)) {
         // eslint-disable-next-line no-await-in-loop
         await run.update({ status: "done" });
         continue;

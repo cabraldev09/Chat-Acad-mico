@@ -731,6 +731,7 @@ const messages = {
         ERR_KB_URL_FETCH: "Não foi possível ler essa página. Confira o endereço ou cole o texto.",
         ERR_OPERATION_SETTING: "Confira os prazos e limites: use valores positivos ou zero e as opções disponíveis.",
         ERR_CONTACT_OPTED_OUT: "Este contato pediu para não receber mensagens. O envio foi bloqueado.",
+        ERR_CONTACT_BLOCKED: "Este contato está bloqueado pela equipe. Desbloqueie antes de rodar uma automação.",
         ERR_MESSAGING_WINDOW_CLOSED: "A janela de atendimento deste canal encerrou. No WhatsApp Cloud, use um template aprovado e autorizado pelo administrador. No Instagram e no Messenger, a resposta de uma pessoa até 7 dias depende da opção em Configurações, Modelos.",
         ERR_OUTSIDE_BUSINESS_HOURS: "O envio automático está fora do horário de atendimento da conexão.",
         ERR_OUTBOUND_BUDGET: "O limite diário de envios ou do orçamento estimado foi atingido.",
