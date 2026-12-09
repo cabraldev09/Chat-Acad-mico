@@ -35,7 +35,8 @@ vi.mock("../../src/helpers/AppSettings", () => ({
 }));
 vi.mock("../../src/helpers/MetaApp", () => ({ IG_GRAPH: "https://ig.test" }));
 vi.mock("../../src/channels/types", () => ({ getConfig: (w: any) => w.cfg }));
-vi.mock("../../src/libs/socket", () => ({ getIO: () => ({ emit: vi.fn() }) }));
+const emits = vi.hoisted(() => [] as Array<{ event: string; data: any }>);
+vi.mock("../../src/libs/socket", () => ({ getIO: () => ({ emit: (event: string, data: any) => { emits.push({ event, data }); return true; } }) }));
 vi.mock("../../src/services/PostServices/Jpeg", () => ({ toJpeg: vi.fn(async (f: string) => (/\.jpe?g$/i.test(f) ? f : f.replace(/\.\w+$/, "-ig.jpg"))) }));
 const notify = vi.fn(async () => 1);
 vi.mock("../../src/services/NotificationServices/Notify", () => ({ notify: (...a: any[]) => (notify as any)(...a), managerIdsOfPolos: async () => [1] }));
@@ -58,6 +59,7 @@ vi.mock("../../src/models/SocialPost", () => ({
   }
 }));
 
+import { setAppTz } from "../../src/helpers/AppTime";
 import { MAX_ATTEMPTS, POSTS_IG_ENABLED, processDuePosts, publishBackoffMs } from "../../src/services/PostServices/PublishQueue";
 
 const NOW = new Date("2027-03-10T12:00:00Z");
@@ -97,6 +99,8 @@ const only = (method: string, path: string) => calls.filter(c => c.method === me
 
 beforeEach(() => {
   triggers.length = 0;
+  emits.length = 0;
+  setAppTz("America/Sao_Paulo");
   rows.length = 0;
   calls.length = 0;
   notify.mockClear();
@@ -296,5 +300,72 @@ describe("automação ligada ao post agendado", () => {
     expect(p.status).toBe("published");
     expect(triggers).toHaveLength(0);
     expect(p.error).toMatch(/automação/);
+  });
+});
+
+describe("melhorias da fila: fuso, incerto, sem id e o aviso da tela", () => {
+  it("o aviso do sino mostra o horário no fuso da empresa, não no do servidor", async () => {
+    setAppTz("America/Rio_Branco");
+    graph = happy({ "POST /777/media": () => { throw metaError(10, "Application does not have permission for this action"); } });
+    post({ scheduledAt: new Date("2027-03-10T15:30:00Z") });
+    await run();
+    const [, notice] = notify.mock.calls[0] as any;
+    // 15:30 UTC = 10:30 no Acre (UTC-5)
+    expect(notice.body).toMatch(/10\/03,? 10:30/);
+  });
+
+  it("o nome do gatilho criado leva a data do fuso da empresa", async () => {
+    setAppTz("Pacific/Kiritimati");
+    const p = post({ automation: JSON.stringify({ keywords: "bolsa", publicReplies: "Oi", dmText: "", flowId: null }), triggerId: null });
+    await run(new Date("2027-03-10T12:00:00Z"));
+    expect(p.status).toBe("published");
+    // 12:00 UTC já é dia 11 em Kiritimati (UTC+14)
+    expect(triggers[0].name).toMatch(/^Post de 11\/03/);
+  });
+
+  it("falha sem resposta da rede fica marcada como incerta (pode ter saído)", async () => {
+    graph = happy({ "POST /777/media_publish": () => { throw new Error("socket hang up"); } });
+    const p = post();
+    await run();
+    expect(p.status).toBe("failed");
+    expect(JSON.parse(p.progress).uncertain).toBe(true);
+    const q = post({ id: 99 });
+    graph = happy({ "POST /777/media": () => { throw metaError(10, "Application does not have permission for this action"); } });
+    await run();
+    expect(JSON.parse(q.progress).uncertain).toBeUndefined();
+  });
+
+  it("publicado sem o id devolvido pela rede: marca, explica e avisa no sino", async () => {
+    graph = happy({ "GET /c9": { status_code: "PUBLISHED" } });
+    const p = post({ status: "publishing", firstComment: "#vestibular", progress: JSON.stringify({ containerId: "c9", containerAt: NOW.toISOString() }) });
+    await run();
+    expect(p.status).toBe("published");
+    expect(JSON.parse(p.progress).missingId).toBe(true);
+    expect(p.error).toMatch(/não devolveu o id/);
+    const kinds = notify.mock.calls.map((c: any) => c[1].kind);
+    expect(kinds).toContain("post_no_id");
+  });
+
+  it("o aviso de tempo real leva o polo e quem criou (para filtrar quem recebe)", async () => {
+    post();
+    await run();
+    const e = emits.find(x => x.event === "socialPost");
+    expect(e?.data).toMatchObject({ id: 1, status: "published", poloId: 2, createdBy: 5 });
+  });
+});
+
+describe("Instagram: texto alternativo e capa do Reels", () => {
+  it("imagem leva o alt_text; Reels leva a capa (cover_url) e o mostrar no feed escolhido", async () => {
+    post({ options: JSON.stringify({ altText: "Aluna na biblioteca" }) });
+    await run();
+    expect(only("POST", "/777/media")[0].params.alt_text).toBe("Aluna na biblioteca");
+    calls.length = 0;
+    graph = happy();
+    post({ kind: "reel", media: JSON.stringify([{ file: "1-v.mp4", type: "video" }]), options: JSON.stringify({ coverFile: "9-capa.png", shareToFeed: false, altText: "x" }) });
+    await run();
+    const create = only("POST", "/777/media")[0].params;
+    expect(create).toMatchObject({ media_type: "REELS", share_to_feed: false });
+    expect(create.cover_url).toMatch(/^https:\/\/api\.escola\.test\/public\/9-capa-ig\.jpg\?access=/);
+    expect(create.alt_text).toBeUndefined();
   });
 });

@@ -14,14 +14,17 @@ import TiktokOptions from "./TiktokOptions";
 import NetworkIcon from "./NetworkIcon";
 import { StateChip, accountState } from "./AccountsPanel";
 import { emptyTiktokOptions } from "./tiktok";
+import { measureFile } from "./measure";
+import { confirmDialog } from "../../components/ConfirmDialog";
 import {
-  CAPTION_LIMITS, captionFor, destKey, destinationChoices, emptyForm, formOf, kindFor, networksOf, payloadOf, problemsOf, strictestLimit,
+  CAPTION_LIMITS, captionFor, destKey, destinationChoices, emptyForm, formOf, kindFor, networksOf, noCommentPages, payloadOf, problemsOf, strictestLimit,
 } from "./publication";
 
 // O editor de uma publicação: as contas onde ela sai (uma ou mais, de redes diferentes), os arquivos, a legenda comum e a de cada rede,
 // o dia e a hora, e a prévia de cada rede. Cada conta escolhida vira um post próprio (mesmo grupo): uma rede que falha não segura a
 // outra. "Salvar rascunho" guarda como está; "Agendar" pede tudo pronto em todas as redes (o servidor confere as mesmas regras).
 const ACCEPT = "image/jpeg,image/png,image/webp,video/mp4,video/quicktime";
+const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 
 const useStyles = makeStyles((theme) => ({
   body: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 320px", gap: 24, [theme.breakpoints.down("sm")]: { gridTemplateColumns: "minmax(0, 1fr)" } },
@@ -130,11 +133,12 @@ const TiktokDestination = ({ accountId, value, videoUrl, onChange, onProblem }) 
   return <TiktokOptions accountId={Number(accountId)} value={value} videoUrl={videoUrl} onChange={change} onProblem={problem} />;
 };
 
-const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
+// `initialForm`: um formulário pronto (duplicar uma publicação); senão, o do grupo em edição ou um vazio
+const PostEditor = ({ open, group, initialForm, overview, onClose, onSaved }) => {
   const classes = useStyles();
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down("xs"));
-  const [form, setForm] = useState(() => (group ? formOf(group) : emptyForm(overview)));
+  const [form, setForm] = useState(() => initialForm || (group ? formOf(group) : emptyForm(overview)));
   const [when, setWhen] = useState({ day: "", time: "" });
   const [busy, setBusy] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -144,13 +148,13 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
 
   useEffect(() => {
     if (!open) return;
-    const f = group ? formOf(group) : emptyForm(overview);
+    const f = initialForm || (group ? formOf(group) : emptyForm(overview));
     setForm(f);
     setWhen(toLocalParts(f.scheduledAt));
     setTiktokIssues({});
     setTab(null);
     // the editor opens on the publication, not on the accounts: they change only when it opens
-  }, [open, group]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, group, initialForm]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choices = useMemo(() => destinationChoices(overview), [overview]);
   const lockedDests = form.destinations.filter((d) => d.locked);
@@ -165,6 +169,11 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
   const tiktokProblem = active.filter((d) => d.network === "tiktok").map((d) => tiktokIssues[d.accountId]).find(Boolean);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const hasComments = networks.some((n) => n === "facebook" || (n === "instagram" && !form.story));
+  // o primeiro comentário: só onde a conta pode comentar (a Página sem pages_manage_engagement fica de fora, e a tela diz)
+  const noComment = noCommentPages(overview);
+  const blockedPages = active.filter((d) => d.network === "facebook" && noComment.includes(d.whatsappId));
+  const commentTargets = active.filter((d) => (d.network === "instagram" && !form.story) || (d.network === "facebook" && !noComment.includes(d.whatsappId)));
+  const igKind = networks.includes("instagram") ? kindFor("instagram", form.media, { story: form.story }) : null;
   const onlyStory = networks.length === 1 && networks[0] === "instagram" && form.story;
 
   // the 24-hour limit of the Instagram account (one account chosen, with the publishing on)
@@ -203,13 +212,31 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
         data.append("file", file);
         // eslint-disable-next-line no-await-in-loop
         const { data: up } = await api.post("/uploads", data);
-        added.push({ file: up.filename, name: up.originalname, type: /^video\//.test(file.type) || /\.(mp4|mov)$/i.test(file.name) ? "video" : "image", url: URL.createObjectURL(file) });
+        const url = URL.createObjectURL(file);
+        added.push({ file: up.filename, name: up.originalname, type: /^video\//.test(file.type) || /\.(mp4|mov)$/i.test(file.name) ? "video" : "image", url, ...(file.size ? { size: file.size } : {}) });
+        // as medidas (proporção e duração) chegam depois, sem segurar o envio
+        const name = up.filename;
+        measureFile(file, url).then((m) => setForm((f) => ({ ...f, media: f.media.map((x) => (x.file === name ? { ...x, ...m } : x)) })));
       } catch (err) {
         toastError(err);
       }
     }
     setUploading(false);
     setForm((f) => ({ ...f, media: [...f.media, ...added].slice(0, 10) }));
+  };
+  // a capa do Reels: uma imagem enviada à parte
+  const uploadCover = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      const { data: up } = await api.post("/uploads", data);
+      setForm((f) => ({ ...f, cover: { file: up.filename, name: up.originalname, url: URL.createObjectURL(file) } }));
+    } catch (err) {
+      toastError(err);
+    }
+    setUploading(false);
   };
   const move = (i, d) => setForm((f) => {
     const media = [...f.media];
@@ -218,9 +245,23 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
   });
 
   const save = async (status) => {
+    // uma rede que a rede não confirmou (pode ter saído): a pessoa confere antes, para não publicar duas vezes
+    const uncertain = (group || []).filter((p) => p.uncertain && active.some((d) => d.id === p.id));
+    let confirm = false;
+    if (uncertain.length) {
+      confirm = await confirmDialog({
+        title: "Conferiu na rede?",
+        message: `${uncertain.map((p) => networkOf(p.network).short).join(" e ")}: a rede não respondeu quando a publicação ia sair, e ela pode ter sido publicada. Confira na conta. Se ela não está lá, salve; se está, cancele, ou ela sai duas vezes.`,
+        confirmText: "Não saiu, salvar",
+      });
+      if (!confirm) return;
+    }
     setBusy(status);
     try {
-      const body = payloadOf(form, { status, scheduledAt, automation: hasComments ? automationPayload(form.automation) : null });
+      const body = {
+        ...payloadOf(form, { status, scheduledAt, automation: hasComments ? automationPayload(form.automation) : null, noComment }),
+        ...(confirm ? { confirm: true } : {}),
+      };
       const { data } = form.key ? await api.put(`/posts/groups/${form.key}`, body) : await api.post("/posts", body);
       onSaved(data, status);
     } catch (err) {
@@ -318,6 +359,25 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
                   {network === "instagram" && (
                     <FormControlLabel control={<Checkbox color="primary" checked={!!form.story} onChange={(e) => set({ story: e.target.checked })} disabled={form.media.length > 1} />} label="Publicar como Story (sem legenda)" />
                   )}
+                  {network === "instagram" && igKind === "reel" && (
+                    <>
+                      <FormControlLabel control={<Switch color="primary" checked={form.shareToFeed !== false} onChange={(e) => set({ shareToFeed: e.target.checked })} />} label="Mostrar também no feed" />
+                      <div className={classes.hint}>Desligado, o Reels aparece só na aba de Reels do perfil.</div>
+                      <div className={classes.file} style={{ gridTemplateColumns: form.cover ? "44px minmax(0, 1fr) auto" : "minmax(0, 1fr)" }}>
+                        {form.cover ? <img className={classes.thumb} src={form.cover.url || ""} alt="" /> : null}
+                        <span className={classes.fileName}>{form.cover ? `Capa: ${form.cover.name || form.cover.file}` : "Sem capa escolhida: o Instagram usa um quadro do vídeo."}</span>
+                        {form.cover ? <IconAction title="Tirar a capa" onClick={() => set({ cover: null })}><Trash2 size={16} /></IconAction> : null}
+                      </div>
+                      <Button component="label" variant="outlined" className={classes.upload} startIcon={<ImagePlus size={16} />} disabled={uploading}>
+                        {form.cover ? "Trocar a capa" : "Escolher a capa (opcional)"}
+                        <input hidden type="file" accept={IMAGE_ACCEPT} onChange={(e) => { const f = e.target.files && e.target.files[0]; uploadCover(f); e.target.value = ""; }} />
+                      </Button>
+                    </>
+                  )}
+                  {network === "instagram" && igKind === "image" && (
+                    <TextField variant="outlined" size="small" multiline id="post-alt-text" label="Texto alternativo (opcional)" value={form.altText || ""} onChange={(e) => set({ altText: e.target.value })}
+                      inputProps={{ maxLength: 1000 }} helperText="Descreve a imagem para quem usa leitor de tela." />
+                  )}
                   {!(network === "instagram" && form.story) && (
                     <FormControlLabel control={<Switch color="primary" checked={!!own.on} onChange={(e) => setCustom(network, { on: e.target.checked })} />} label={`Personalizar para o ${label}`} />
                   )}
@@ -341,7 +401,12 @@ const PostEditor = ({ open, group, overview, onClose, onSaved }) => {
               );
             })}
 
-            {hasComments && (
+            {blockedPages.length > 0 && (
+              <div className={classes.hint}>
+                {blockedPages.map((d) => d.name).join(", ")}: a Página não deu a permissão de comentar (pages_manage_engagement), então o primeiro comentário não vai para ela. Use Entrar de novo na Página em Conexões depois que a Meta aprovar.
+              </div>
+            )}
+            {commentTargets.length > 0 && (
               <TextField variant="outlined" multiline minRows={2} id="post-first-comment" label="Primeiro comentário (opcional)" value={form.firstComment || ""} onChange={(e) => set({ firstComment: e.target.value })} inputProps={{ maxLength: 2200 }}
                 helperText="Sai logo depois do post, pela própria conta ou Página. O TikTok não tem primeiro comentário." />
             )}

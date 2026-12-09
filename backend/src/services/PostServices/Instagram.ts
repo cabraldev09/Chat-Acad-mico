@@ -76,9 +76,15 @@ const urlOf = async (m: PostMedia): Promise<Record<string, string>> =>
 // what goes in the container of each type (the caption only where the network shows one)
 const containerParams = async (ctx: PublishContext, m: PostMedia): Promise<Record<string, any>> => {
   const caption = ctx.caption ? { caption: ctx.caption } : {};
-  if (ctx.kind === "reel") return { media_type: "REELS", ...(await urlOf(m)), ...caption, share_to_feed: ctx.options.shareToFeed !== false };
+  if (ctx.kind === "reel") {
+    // the cover chosen for the Reels (an image of the public folder, as JPEG): cover_url
+    const cover = typeof ctx.options.coverFile === "string" && ctx.options.coverFile ? { cover_url: publicMediaUrl(await toJpeg(ctx.options.coverFile)) } : {};
+    return { media_type: "REELS", ...(await urlOf(m)), ...caption, share_to_feed: ctx.options.shareToFeed !== false, ...cover };
+  }
   if (ctx.kind === "story") return { media_type: "STORIES", ...(await urlOf(m)) };
-  return { ...(await urlOf(m)), ...caption };
+  // the description of the image for who cannot see it (alt_text: image posts only)
+  const alt = ctx.kind === "image" && typeof ctx.options.altText === "string" && ctx.options.altText ? { alt_text: ctx.options.altText } : {};
+  return { ...(await urlOf(m)), ...caption, ...alt };
 };
 
 const statusOf = async (a: Account, id: string): Promise<{ code: string; text: string }> => {

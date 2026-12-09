@@ -1,4 +1,5 @@
 import { networkOf } from "./calendar";
+import { mediaRuleProblems } from "./mediaRules";
 
 // Publicações: uma publicação para várias redes (as regras puras da tela, testadas em src/__tests__/posts-publication.test.js). Cada
 // destino (uma conta do Instagram, uma Página do Facebook, uma conta do TikTok) vira um post próprio no servidor, com o mesmo groupId:
@@ -71,7 +72,9 @@ export const kindFor = (network, media, { story = false } = {}) => {
 
 const MEDIA_RULE = {
   instagram: (story) => (story ? "O Story leva uma imagem ou um vídeo." : "O Instagram precisa de uma imagem ou de um vídeo (até 10 arquivos)."),
-  facebook: () => "A Página publica texto, de 1 a 10 fotos ou um vídeo, não fotos e vídeo juntos.",
+  facebook: (story, media) => ((media || []).some((m) => m.type === "video") && (media || []).some((m) => m.type !== "video")
+    ? "Página do Facebook: fotos e vídeo juntos não servem para a Página. Deixe só as fotos ou só um vídeo, ou desmarque a Página."
+    : "A Página publica texto, de 1 a 10 fotos ou um vídeo, não fotos e vídeo juntos."),
   tiktok: () => "O TikTok publica um vídeo, sozinho.",
 };
 
@@ -104,7 +107,10 @@ export const problemsOf = (form, { schedule = true, now = new Date(), scheduledA
     if (text.length > CAPTION_LIMITS[network]) out.push({ network, text: `${label}: a legenda passou de ${CAPTION_LIMITS[network].toLocaleString("pt-BR")} caracteres.` });
     if (network === "instagram" && hashtags(text) > HASHTAGS_MAX) out.push({ network, text: `${label}: use no máximo ${HASHTAGS_MAX} hashtags.` });
     if (!schedule) return;
-    if (!kindFor(network, form.media, { story: form.story })) out.push({ network, text: MEDIA_RULE[network](form.story) });
+    const kind = kindFor(network, form.media, { story: form.story });
+    if (!kind) out.push({ network, text: MEDIA_RULE[network](form.story, form.media) });
+    // a proporção, a duração e o tamanho de cada arquivo (a tabela de mediaRules.js, a mesma do servidor)
+    else mediaRuleProblems(network, kind, form.media).forEach((t) => out.push({ network, text: `${label}: ${t}.` }));
     if (network === "facebook" && !(form.media || []).length && !text.trim() && !(form.link || "").trim()) out.push({ network, text: "Página do Facebook: escreva o texto ou coloque um link." });
   });
   if (schedule) {
@@ -115,8 +121,23 @@ export const problemsOf = (form, { schedule = true, now = new Date(), scheduledA
 };
 
 // o corpo que vai ao servidor: os campos comuns e um destino por conta
-export const payloadOf = (form, { status, scheduledAt, automation }) => {
-  const shared = (form.media || []).map(({ file, name }) => ({ file, name }));
+// as medidas que a tela leu de cada arquivo (o servidor confere as mesmas regras)
+const MEASURES = ["width", "height", "durationSec", "size"];
+const mediaBody = (m) => {
+  const out = { file: m.file, name: m.name };
+  MEASURES.forEach((k) => { if (typeof m[k] === "number" && m[k] > 0) out[k] = m[k]; });
+  return out;
+};
+// as opções do Instagram: mostrar o Reels também no feed, o texto alternativo da imagem e a capa do Reels
+const instagramOptions = (form, kind) => {
+  if (kind === "reel") return { shareToFeed: form.shareToFeed !== false, ...(form.cover && form.cover.file ? { coverFile: form.cover.file } : {}) };
+  if (kind === "image" && (form.altText || "").trim()) return { altText: form.altText.trim() };
+  return {};
+};
+
+// `noComment`: as Páginas que não deram a permissão de comentar (o primeiro comentário não vai para elas)
+export const payloadOf = (form, { status, scheduledAt, automation, noComment = [] }) => {
+  const shared = (form.media || []).map(mediaBody);
   const dests = (form.destinations || []).filter((d) => !d.locked);
   const story = !!form.story;
   return {
@@ -130,7 +151,9 @@ export const payloadOf = (form, { status, scheduledAt, automation }) => {
     destinations: dests.map((d) => {
       const own = form.custom && form.custom[d.network];
       const kind = kindFor(d.network, form.media, { story }) || (d.network === "facebook" ? "image" : d.network === "tiktok" ? "video" : "image");
-      const options = d.network === "tiktok" ? (form.tiktok && form.tiktok[d.accountId]) || {} : d.network === "facebook" && kind === "text" && form.link ? { link: form.link } : {};
+      const options = d.network === "tiktok" ? (form.tiktok && form.tiktok[d.accountId]) || {}
+        : d.network === "facebook" ? (kind === "text" && form.link ? { link: form.link } : {})
+          : instagramOptions(form, kind);
       return {
         ...(d.id ? { id: d.id } : {}),
         network: d.network,
@@ -139,6 +162,7 @@ export const payloadOf = (form, { status, scheduledAt, automation }) => {
         ...(own && own.on ? { caption: own.caption || "" } : {}),
         // o Story não leva legenda
         ...(d.network === "instagram" && kind === "story" ? { caption: "" } : {}),
+        ...(d.network === "facebook" && noComment.includes(d.whatsappId) ? { firstComment: "" } : {}),
         options,
       };
     }),
@@ -151,17 +175,22 @@ export const destinationChoices = (overview) => {
   const accs = (overview && overview.accounts) || [];
   return [
     ...conns.filter((c) => (c.network || "instagram") === "instagram").map((c) => ({ network: "instagram", whatsappId: c.id, name: c.username || c.name, detail: c.username ? c.name : null, canPublish: c.canPublish, status: c.status })),
-    ...conns.filter((c) => c.network === "facebook").map((c) => ({ network: "facebook", whatsappId: c.id, name: c.username || c.name, detail: c.username ? c.name : null, canPublish: c.canPublish, status: c.status })),
+    ...conns.filter((c) => c.network === "facebook").map((c) => ({ network: "facebook", whatsappId: c.id, name: c.username || c.name, detail: c.username ? c.name : null, canPublish: c.canPublish, canComment: c.canComment || "unknown", status: c.status })),
     ...accs.filter((a) => a.network === "tiktok").map((a) => ({ network: "tiktok", accountId: a.id, name: a.name, detail: null, canPublish: a.canPublish, status: a.status })),
   ];
 };
 export const destKey = (d) => `${d.network}:${d.accountId || d.whatsappId || "none"}`;
+// as Páginas que não deram a permissão de comentar (pages_manage_engagement)
+export const noCommentPages = (overview) => ((overview && overview.connections) || []).filter((c) => c.network === "facebook" && c.canComment === "missing").map((c) => c.id);
 
 // o formulário de uma publicação nova, ou o de uma que já existe (os posts do grupo)
 export const emptyForm = (overview) => {
   const choices = destinationChoices(overview);
   // uma conta só no total: já vem escolhida
-  return { caption: "", custom: {}, media: [], story: false, link: "", firstComment: "", poloId: "", automation: null, tiktok: {}, destinations: choices.length === 1 ? [{ ...choices[0] }] : [] };
+  return {
+    caption: "", custom: {}, media: [], story: false, link: "", firstComment: "", poloId: "", automation: null, tiktok: {}, shareToFeed: true, altText: "", cover: null,
+    destinations: choices.length === 1 ? [{ ...choices[0] }] : [],
+  };
 };
 export const formOf = (posts) => {
   const list = posts || [];
@@ -175,6 +204,8 @@ export const formOf = (posts) => {
   const first = list[0] || {};
   const fb = list.find((p) => p.network === "facebook" && p.options && p.options.link);
   const auto = list.find((p) => p.automation);
+  const ig = list.find((p) => p.network === "instagram") || {};
+  const igOptions = ig.options || {};
   return {
     key: list.length ? groupKey(first) : null,
     caption: common,
@@ -186,8 +217,22 @@ export const formOf = (posts) => {
     poloId: first.poloId || "",
     automation: auto ? { enabled: true, ...auto.automation } : null,
     tiktok,
+    shareToFeed: igOptions.shareToFeed !== false,
+    altText: igOptions.altText || "",
+    cover: igOptions.coverFile ? { file: igOptions.coverFile, name: null, url: igOptions.coverUrl || null } : null,
     scheduledAt: (list.find((p) => p.scheduledAt) || {}).scheduledAt || null,
     destinations: list.map((p) => ({ id: p.id, network: p.network, whatsappId: p.whatsappId || null, accountId: p.accountId || null, name: p.connectionName || networkOf(p.network).short, status: p.status, locked: isLocked(p) })),
+  };
+};
+
+// duplicar: o mesmo conteúdo, as mesmas contas, sem data e como publicação nova (nada fica preso ao que já saiu)
+export const duplicateForm = (posts) => {
+  const f = formOf(posts);
+  return {
+    ...f,
+    key: null,
+    scheduledAt: null,
+    destinations: f.destinations.map((d) => ({ network: d.network, whatsappId: d.whatsappId, accountId: d.accountId, name: d.name })),
   };
 };
 
@@ -228,6 +273,12 @@ export const noticeItems = (overview) => {
 // a assinatura do aviso: fechado, ele só volta quando o que falta muda
 export const noticeSignature = (items) => items.map((i) => `${i.network}:${i.kind}:${i.text}`).join("|");
 
-// os filtros da tela
-export const filterGroups = (groups, { network = "all", status = "all" } = {}) => groups.filter((g) => (network === "all" || g.posts.some((p) => p.network === network))
-  && (status === "all" || g.posts.some((p) => (status === "scheduled" ? ["scheduled", "publishing"].includes(p.status) : p.status === status))));
+// os filtros da tela: rede, situação, a busca (na legenda e no nome da conta, sem diferença de acento e maiúscula) e o polo
+const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const filterGroups = (groups, { network = "all", status = "all", q = "", poloId = "" } = {}) => {
+  const term = fold(q).trim();
+  return groups.filter((g) => (network === "all" || g.posts.some((p) => p.network === network))
+    && (status === "all" || g.posts.some((p) => (status === "scheduled" ? ["scheduled", "publishing"].includes(p.status) : p.status === status)))
+    && (!term || g.posts.some((p) => fold(p.caption).includes(term) || fold(p.connectionName).includes(term)))
+    && (!poloId || g.posts.some((p) => String(p.poloId || "") === String(poloId))));
+};

@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import fs from "fs";
 import { Request, Response } from "express";
 import { Op } from "sequelize";
 
@@ -25,6 +26,8 @@ import { getPublicUrl } from "../helpers/PublicUrl";
 import { setSetting } from "../helpers/AppSettings";
 import { FB_PUBLISH_PERMISSION, POSTS_FB_ENABLED, facebookEnabled } from "../services/PostServices/Facebook";
 import { FB_LOGIN_MODE } from "../helpers/FacebookApp";
+import { FB_COMMENTS_PERMISSION } from "../services/ChannelServices/FacebookFeatures";
+import { publicFile } from "../helpers/PublicFile";
 
 // Publicações (docs/PUBLICACOES.md): the posts of the social networks, for the administration and the coordination (routes with
 // isManager). The coordination sees and changes the posts of its polos and the ones it created; it schedules only on the connections it
@@ -39,9 +42,13 @@ const scopeOf = async (req: Request) => {
   return { role, polos, me: me(req) };
 };
 
+// the cover of a Reels goes with a signed link, for the preview (the link is not saved: optionsOf drops it)
+const optionsView = (o: Record<string, any>) => (o.coverFile ? { ...o, coverUrl: signedFileUrl(o.coverFile) } : o);
+
 // what the screen shows of a post: the media with a link the browser can open (signed, for the preview)
 export const postView = (p: SocialPost, extra: { connectionName?: string | null; createdByName?: string | null } = {}) => {
   const media = parseJson<PostMedia[]>(p.media, []);
+  const progress = parseJson<Record<string, any>>(p.progress, {});
   return {
     id: p.id,
     groupId: p.groupId || null,
@@ -53,7 +60,7 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
     caption: p.caption || "",
     firstComment: p.firstComment || "",
     media: media.map(m => ({ ...m, url: signedFileUrl(m.file) })),
-    options: parseJson<Record<string, any>>(p.options, {}),
+    options: optionsView(parseJson<Record<string, any>>(p.options, {})),
     status: p.status,
     scheduledAt: p.scheduledAt || null,
     publishedAt: p.publishedAt || null,
@@ -64,6 +71,10 @@ export const postView = (p: SocialPost, extra: { connectionName?: string | null;
     automation: parseJson(p.automation, null),
     triggerId: p.triggerId || null,
     attempts: p.attempts || 0,
+    // the network did not answer the publish call: the post may have gone out (editing or sending again asks to confirm)
+    uncertain: p.status === "failed" && !!progress.uncertain,
+    // published, but the network gave no id back (no link, no first comment, no automation)
+    missingId: p.status === "published" && !!progress.missingId,
     poloId: p.poloId || null,
     createdBy: p.createdBy || null,
     createdByName: extra.createdByName || null,
@@ -108,6 +119,32 @@ const loadOwn = async (req: Request): Promise<SocialPost> => {
   return post;
 };
 
+// a post that may have gone out (the network did not answer the publish call): changing it or sending it again could publish it twice, so
+// the person confirms first that they checked the network (`confirm: true` in the body; without it, 409 ERR_POST_UNCERTAIN)
+const isUncertain = (p: SocialPost): boolean => p.status === "failed" && !!parseJson<Record<string, any>>(p.progress, {}).uncertain;
+const confirmed = (req: Request): boolean => req.body?.confirm === true || req.body?.confirm === "true";
+const needsConfirm = (req: Request, posts: SocialPost[]): void => {
+  if (posts.some(isUncertain) && !confirmed(req)) throw new AppError("ERR_POST_UNCERTAIN", 409);
+};
+
+// whether a Page may write the first comment (pages_manage_engagement): "missing" only when it entered by the login and the Meta said which
+// permissions it gave; a connection by pasted key (or one that does not say) is "unknown" and is not refused
+const commentPermission = (w: Whatsapp): "ok" | "missing" | "unknown" => {
+  const c = getConfig(w);
+  const permissions: string[] = Array.isArray(c.permissions) ? c.permissions : [];
+  if (c.mode !== FB_LOGIN_MODE || !permissions.length) return "unknown";
+  return permissions.includes(FB_COMMENTS_PERMISSION) ? "ok" : "missing";
+};
+
+// the size of the file on the disk (what the network will download), when it is there
+const sizeOnDisk = (file: string): number | null => {
+  try {
+    return fs.statSync(publicFile(file)).size;
+  } catch (e) {
+    return null;
+  }
+};
+
 // the connection and the polo a person chose must be theirs to choose
 const checkChoices = async (req: Request, input: { network: string; whatsappId: number | null; accountId: number | null; poloId: number | null }): Promise<void> => {
   if (input.accountId) {
@@ -131,6 +168,10 @@ const checkChoices = async (req: Request, input: { network: string; whatsappId: 
 // one destination of a publication for several networks)
 const fieldsFrom = async (req: Request, body: any = req.body || {}) => {
   const input = normalizePost(body);
+  input.media = input.media.map(m => {
+    const size = sizeOnDisk(m.file);
+    return size ? { ...m, size } : m;
+  });
   const schedule = body.status === "scheduled";
   const problem = postProblem(input, { schedule });
   if (problem) throw new AppError(problem, 400);
@@ -140,6 +181,11 @@ const fieldsFrom = async (req: Request, body: any = req.body || {}) => {
     if (tiktokIssue) throw new AppError(tiktokIssue, 400);
   }
   await checkChoices(req, input);
+  // the first comment of a Page needs pages_manage_engagement (the screen hides it; without it the post would go out with a warning)
+  if (input.network === "facebook" && input.firstComment && input.whatsappId) {
+    const page = await Whatsapp.findByPk(input.whatsappId);
+    if (page && commentPermission(page) === "missing") throw new AppError("ERR_POST_FIRST_COMMENT_PERMISSION", 400);
+  }
   // the comment automation that starts when the post goes out (optional)
   const automation = normalizeAutomation(body.automation);
   const automationIssue = automationProblem(automation, input.kind, input.network);
@@ -166,7 +212,10 @@ const fieldsFrom = async (req: Request, body: any = req.body || {}) => {
   };
 };
 
-// the posts between two dates (the week of the calendar) and the drafts without a date
+const PAGE_SIZE = 200;
+const PAGE_MAX = 500;
+
+// the posts between two dates (the week or the month of the calendar) and the drafts without a date
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { role, polos } = await scopeOf(req);
   const scope = postScope(role, me(req), polos);
@@ -178,7 +227,16 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
     when.push({ publishedAt: { [Op.gte]: from, [Op.lt]: to } }, { publishedAt: null, scheduledAt: { [Op.gte]: from, [Op.lt]: to } }, { scheduledAt: null, publishedAt: null });
   }
   const where: any = { [Op.and]: [scope || {}, when.length ? { [Op.or]: when } : {}] };
-  const rows = await SocialPost.findAll({ where, order: [["scheduledAt", "ASC"], ["id", "DESC"]], limit: 500 });
+  const order: any = [["scheduledAt", "ASC"], ["id", "DESC"]];
+  // by pages: `page` (from 1) and `pageSize` (up to 500); the answer says whether there is more. Without `page`, the list of before (the
+  // screens that are older than this API)
+  if (req.query.page !== undefined) {
+    const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
+    const pageSize = Math.min(PAGE_MAX, Math.max(1, Math.floor(Number(req.query.pageSize)) || PAGE_SIZE));
+    const rows = await SocialPost.findAll({ where, order, limit: pageSize + 1, offset: (page - 1) * pageSize });
+    return res.json({ posts: await viewsOf(rows.slice(0, pageSize)), page, pageSize, hasMore: rows.length > pageSize });
+  }
+  const rows = await SocialPost.findAll({ where, order, limit: PAGE_MAX });
   return res.json(await viewsOf(rows));
 };
 
@@ -220,6 +278,7 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 export const update = async (req: Request, res: Response): Promise<Response> => {
   const post = await loadOwn(req);
   if (["publishing", "published"].includes(post.status)) throw new AppError("ERR_POST_LOCKED", 409);
+  needsConfirm(req, [post]);
   const fields = await fieldsFrom(req);
   // a changed post starts over: containers created for the old media are not reused. The write is conditional: if the queue reserved the post
   // (or published it) between the reading above and now, nothing is written, or the post would go back to "scheduled" and go out twice
@@ -270,6 +329,7 @@ export const updateGroup = async (req: Request, res: Response): Promise<Response
     if (d.id && !byId.has(d.id)) throw new AppError("ERR_NOT_FOUND", 404);
     if (d.id && isLocked(byId.get(d.id) as SocialPost)) throw conflict();
   }
+  needsConfirm(req, list.filter(d => d.id).map(d => byId.get(d.id as number) as SocialPost));
   const kept = new Set(list.map(d => d.id).filter(Boolean));
   const removed = rows.filter(r => !kept.has(r.id) && !isLocked(r));
   const groupId = rows[0].groupId || randomUUID();
@@ -316,7 +376,10 @@ export const summary = async (req: Request, res: Response): Promise<Response> =>
   const from = req.query.from ? new Date(String(req.query.from)) : null;
   const to = req.query.to ? new Date(String(req.query.to)) : null;
   const ok = (d: Date | null) => (d && !Number.isNaN(d.getTime()) ? d : null);
-  const rows = await SocialPost.findAll({ where: (scope || {}) as any, attributes: ["id", "groupId", "status", "publishedAt"], limit: 5000, order: [["id", "DESC"]] });
+  // everything that is not published, and the published of the week (no cut in the number of rows: only these four columns)
+  const range = ok(from) || ok(to) ? { publishedAt: { ...(ok(from) ? { [Op.gte]: from } : {}), ...(ok(to) ? { [Op.lt]: to } : {}) } } : {};
+  const where = { [Op.and]: [scope || {}, { [Op.or]: [{ status: { [Op.ne]: "published" } }, { status: "published", ...range }] }] };
+  const rows = await SocialPost.findAll({ where: where as any, attributes: ["id", "groupId", "status", "publishedAt"], order: [["id", "DESC"]] });
   return res.json(summarize(rows, ok(from), ok(to)));
 };
 
@@ -344,7 +407,9 @@ export const overview = async (req: Request, res: Response): Promise<Response> =
       const canPublish = !byLogin || !permissions.length ? "unknown" : permissions.includes(needed) ? "ok" : "missing";
       return {
         id: w.id, network: page ? "facebook" : "instagram", name: w.name,
-        username: page ? (c.pageName || null) : c.username ? `@${c.username}` : null, status: w.status, canPublish
+        username: page ? (c.pageName || null) : c.username ? `@${c.username}` : null, status: w.status, canPublish,
+        // the first comment of a Page (pages_manage_engagement): the screen hides it where it is missing
+        ...(page ? { canComment: commentPermission(w) } : {})
       };
     }),
     // the accounts of the networks that are only for publishing (TikTok): their ids are of SocialAccounts, not of connections
@@ -366,10 +431,20 @@ export const overview = async (req: Request, res: Response): Promise<Response> =
 export const retry = async (req: Request, res: Response): Promise<Response> => {
   const post = await loadOwn(req);
   if (post.status !== "failed") throw new AppError("ERR_POST_NOT_FAILED", 409);
+  needsConfirm(req, [post]);
   const problem = postProblem(normalizePost({ ...post.toJSON(), media: parseJson(post.media, []), options: parseJson(post.options, {}), scheduledAt: new Date() }), { schedule: true });
   if (problem) throw new AppError(problem, 400);
   // only a post still failed and not reserved goes back to the queue: a second click, or the queue answering first, changes nothing (409)
-  const [changed] = await SocialPost.update({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null } as any, {
+  // confirmed (the person checked the network and the post did not go out): the mark of the call without answer goes away, so the publisher
+  // tries again; what it created before (the container, the video) is still asked about first
+  const again: Record<string, any> = {};
+  if (isUncertain(post)) {
+    const progress = parseJson<Record<string, any>>(post.progress, {});
+    delete progress.uncertain;
+    delete progress.publishStartedAt;
+    again.progress = JSON.stringify(progress);
+  }
+  const [changed] = await SocialPost.update({ status: "scheduled", attempts: 0, nextAttemptAt: new Date(), claimedAt: null, error: null, ...again } as any, {
     where: { id: post.id, status: "failed", claimedAt: null } as any
   });
   if (!changed) throw new AppError("ERR_POST_NOT_FAILED", 409);

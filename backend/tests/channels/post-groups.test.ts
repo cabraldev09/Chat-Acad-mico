@@ -14,6 +14,11 @@ const test1 = (v: any, cond: any): boolean => {
     if (cond[Op.in]) return cond[Op.in].includes(v);
     if (cond[Op.notIn]) return !cond[Op.notIn].includes(v);
     if (cond[Op.ne] !== undefined) return v !== cond[Op.ne];
+    if (cond[Op.gte] !== undefined || cond[Op.lt] !== undefined) {
+      if (v === null || v === undefined) return false;
+      const t = new Date(v).getTime();
+      return (cond[Op.gte] === undefined || t >= new Date(cond[Op.gte]).getTime()) && (cond[Op.lt] === undefined || t < new Date(cond[Op.lt]).getTime());
+    }
     return false;
   }
   return v === cond;
