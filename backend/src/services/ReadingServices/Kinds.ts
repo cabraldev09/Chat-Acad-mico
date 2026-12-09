@@ -1,5 +1,6 @@
 import { OBJECTION_TYPES } from "../CommercialServices/Rules";
 import { scrub } from "../AnalyticsServices/Scrub";
+import { Certainty, certaintyOf } from "../CrmServices/StageJudge";
 
 // What each kind of reading asks the model and how its answer is checked. Pure: no database here (the parsers are tested alone).
 // The answer is always JSON with codes and short texts with no names or numbers; anything outside the codes is dropped.
@@ -118,10 +119,15 @@ export const IMPORT_SYSTEM = [
   "(nome, CPF, inscrição, RGM, curso de um aluno). Nesse caso a matrícula citada é de outra pessoa: e_lead=false e contato_tipo equipe ou parceiro.",
   "contato_tipo: lead (a própria pessoa quer estudar), equipe, parceiro ou outro (amigo, família, fornecedor, suporte).",
   "Se for lead, diga a situação: matriculado (fez a matrícula), em_andamento (ainda decidindo), sem_resposta (parou de responder) ou desistiu (disse que não vai fazer).",
-  `etapa (só para em_andamento): ${OPEN_STAGES.join(", ")}.`,
+  "Para matriculado, só com prova clara na conversa (RGM, comprovante, 'já fiz a matrícula'); para desistiu, só quando a pessoa disse que não vai fazer.",
+  "etapa (só para em_andamento), a última que a conversa MOSTRA que aconteceu: contact_started (o consultor escreveu), in_service (a pessoa respondeu e conversam),",
+  "qualified (curso e forma de ingresso definidos, ou a grade foi enviada), ready_for_proposal (pediu valores ou proposta e está pronta para recebê-la),",
+  "proposal (a proposta foi enviada), enrollment_in_progress (ficha de matrícula ou pagamento da taxa em andamento).",
+  "certeza: alta (a conversa mostra claramente), media (indícios) ou baixa (não dá para saber). Na dúvida, baixa: uma resposta errada move o lead.",
+  "evidencia: até 160 caracteres, o trecho ou o fato da conversa que prova a situação e a etapa (sem nomes nem números da pessoa).",
   `objecao: ${OBJECTION_TYPES.join(", ")} ou nenhuma.`,
   "Responda só com JSON válido, sem markdown, exatamente no formato",
-  "{\"e_lead\":boolean,\"contato_tipo\":string,\"situacao\":string,\"curso\":string,\"etapa\":string,\"objecao\":string,\"motivo\":string,\"resumo\":string,\"proximo_passo\":string,\"parou_em\":string,\"pendente\":string,\"melhorar\":string,\"polo\":string,",
+  "{\"e_lead\":boolean,\"contato_tipo\":string,\"situacao\":string,\"certeza\":string,\"evidencia\":string,\"curso\":string,\"etapa\":string,\"objecao\":string,\"motivo\":string,\"resumo\":string,\"proximo_passo\":string,\"parou_em\":string,\"pendente\":string,\"melhorar\":string,\"polo\":string,",
   "\"avaliacao\":{\"por_que_nao_converteu\":string,\"tecnica\":number|null,\"persuasao\":number|null,\"negociacao\":number|null,\"ortografia\":number|null,\"agilidade\":number|null,",
   "\"enviou_grade\":boolean|null,\"apresentou_proposta\":boolean|null,\"fez_followup\":boolean|null,\"transferencia\":boolean|null,\"apresentou_previsao_conclusao\":boolean|null,\"apresentou_disciplinas\":boolean|null,\"melhorar\":string[]}}.",
   "curso: o nome do curso de interesse ou vazio. motivo: até 140 caracteres, por que não avançou (vazio se avançou).",
@@ -159,6 +165,11 @@ export interface ImportAnswer {
   polo: string;
   // how the consultant did (null: not a lead, or a reading made before the evaluation existed)
   evaluation: Evaluation | null;
+  // how sure the model is, and what of the conversation proves it (StageJudge: "baixa" never moves a lead)
+  certainty: Certainty;
+  evidence: string;
+  // set by the system (never by the model): the highest stage the facts prove (StageJudge.provenFloor)
+  floor?: string | null;
   // set by the system (never by the model): the person is in the register of the students
   isStudent?: boolean;
 }
@@ -169,13 +180,17 @@ export const parseImportAnswer = (text: string): ImportAnswer => {
   const lead = yesCode(p.e_lead);
   const contactType = oneOf(p.contato_tipo, CONTACT_TYPES, lead ? "lead" : "outro") as ImportAnswer["contactType"];
   const isLead = lead && contactType === "lead";
-  const situation = oneOf(p.situacao, SITUATIONS, "em_andamento") as ImportAnswer["situation"];
+  // a situation outside the codes is not guessed: it reads as "still deciding" with no certainty (nothing in the funnel moves)
+  const known = oneOf(p.situacao, SITUATIONS);
+  const situation = (known || "em_andamento") as ImportAnswer["situation"];
+  const stage = situation === "em_andamento" ? (oneOf(p.etapa, OPEN_STAGES) as ImportAnswer["stage"]) : null;
+  const certainty: Certainty = !known || (situation === "em_andamento" && !stage) ? "baixa" : certaintyOf(p.certeza);
   return {
     isLead,
     contactType,
     situation,
     course: clean(p.curso, 80),
-    stage: situation === "em_andamento" ? oneOf(p.etapa, OPEN_STAGES, "in_service") : null,
+    stage,
     objection: oneOf(p.objecao, OBJECTION_TYPES as readonly string[]),
     reason: clean(p.motivo, 140),
     summary: clean(p.resumo, 300),
@@ -184,7 +199,9 @@ export const parseImportAnswer = (text: string): ImportAnswer => {
     pending: clean(p.pendente, 140),
     improve: clean(p.melhorar, 140),
     polo: clean(p.polo, 80),
-    evaluation: isLead ? parseEvaluation(p.avaliacao, situation === "matriculado") : null
+    evaluation: isLead ? parseEvaluation(p.avaliacao, situation === "matriculado") : null,
+    certainty,
+    evidence: clean(p.evidencia, 160)
   };
 };
 

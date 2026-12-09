@@ -5268,6 +5268,50 @@ ALTER SEQUENCE public."StageAutomations_id_seq" OWNED BY public."StageAutomation
 
 
 --
+-- Name: StageSuggestions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageSuggestions" (
+    id integer NOT NULL,
+    "leadId" integer NOT NULL,
+    kind character varying(12) DEFAULT 'move'::character varying NOT NULL,
+    "fromStageId" integer,
+    "toStageId" integer,
+    "toKey" character varying(40),
+    "lostReason" character varying(120),
+    source character varying(20) NOT NULL,
+    reason character varying(300),
+    evidence character varying(300),
+    certainty character varying(8),
+    status character varying(12) DEFAULT 'pending'::character varying NOT NULL,
+    "decidedBy" integer,
+    "decidedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageSuggestions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageSuggestions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageSuggestions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageSuggestions_id_seq" OWNED BY public."StageSuggestions".id;
+
+
+--
 -- Name: StudentTokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6832,6 +6876,13 @@ ALTER TABLE ONLY public."StageAutomations" ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: StageSuggestions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions" ALTER COLUMN id SET DEFAULT nextval('public."StageSuggestions_id_seq"'::regclass);
+
+
+--
 -- Name: StudentTokens id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -8166,6 +8217,14 @@ ALTER TABLE ONLY public."StageAutomationRuns"
 
 ALTER TABLE ONLY public."StageAutomations"
     ADD CONSTRAINT "StageAutomations_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: StageSuggestions StageSuggestions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_pkey" PRIMARY KEY (id);
 
 
 --
@@ -9827,6 +9886,20 @@ CREATE UNIQUE INDEX stage_automation_runs_pending_uq ON public."StageAutomationR
 --
 
 CREATE INDEX stage_automations_stage_idx ON public."StageAutomations" USING btree ("stageId", active);
+
+
+--
+-- Name: stage_suggestions_pending_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stage_suggestions_pending_unique ON public."StageSuggestions" USING btree ("leadId") WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: stage_suggestions_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_suggestions_status ON public."StageSuggestions" USING btree (status, "createdAt");
 
 
 --
@@ -11646,6 +11719,22 @@ ALTER TABLE ONLY public."StageAutomations"
 
 
 --
+-- Name: StageSuggestions StageSuggestions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageSuggestions StageSuggestions_toStageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_toStageId_fkey" FOREIGN KEY ("toStageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
 -- Name: StudentTokens StudentTokens_studentId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12389,6 +12478,7 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000002-ai-faq-offense-idle.j
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000001-lead-pilots.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-conversation-tools.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-stage-suggestions.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270329000001-flow-run-hook-and-stage-rules.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).

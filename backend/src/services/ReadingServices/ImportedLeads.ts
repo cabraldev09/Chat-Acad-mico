@@ -39,11 +39,13 @@ export const COPIED = `(t.isHistorical = true OR (w.channel = 'whatsapp' AND EXI
 
 // (ESP-016: a conversation copied from a phone is read only when the choice of that number says the AI reads its history; the conversations
 // that go on follow the rule below)
-// The private conversations of the consultants of the last 30 days, not read yet, one reading each: the WhatsApp of each consultant (QR Code,
-// copied or going on) and the official number when a consultant answered there. A copy is read at once; a conversation going on, when it has
-// been quiet for a day.
+// The private conversations of the consultants of the last 30 days: the WhatsApp of each consultant (QR Code, copied or going on) and the
+// official number when a consultant answered there. A copy is read at once; a conversation going on, when it has been quiet for a day. A
+// conversation already read is read AGAIN when the lead wrote after its last reading (the funnel follows the conversation, not only its
+// beginning); never while a reading of it is waiting.
 export const importCandidates = async (whatsappId?: number | null, limit = 500): Promise<any[]> =>
-  rows(`SELECT x.* FROM (SELECT t.id AS ticketId, t.contactId, COALESCE(${WRITER()}, ${NUMBER_OWNER()}) AS userId, l.id AS leadId, l.poloId, t.lastMessageAt FROM Tickets t
+  rows(`SELECT x.* FROM (SELECT t.id AS ticketId, t.contactId, COALESCE(${WRITER()}, ${NUMBER_OWNER()}) AS userId, l.id AS leadId, l.poloId, t.lastMessageAt,
+      EXISTS (SELECT 1 FROM ConversationReadings r0 WHERE r0.kind = 'importacao' AND r0.ticketId = t.id) AS hasReading FROM Tickets t
       JOIN Whatsapps w ON w.id = t.whatsappId JOIN Contacts c ON c.id = t.contactId LEFT JOIN Leads l ON l.contactId = t.contactId
     WHERE w.channel IN ('whatsapp', 'whatsapp_cloud') ${whatsappId ? "AND w.id = :whatsappId" : ""}
       AND t.isGroup = false AND c.isGroup = false AND COALESCE(c.isStaff, false) = false AND COALESCE(c.isPersonal, false) = false
@@ -54,7 +56,9 @@ export const importCandidates = async (whatsappId?: number | null, limit = 500):
       AND EXISTS (SELECT 1 FROM Messages m WHERE m.ticketId = t.id AND m.fromMe = false)
       AND (${COPIED} OR t.lastMessageAt < :settled)
       AND (NOT ${COPIED} OR w.historyAiReading = true)
-      AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'importacao' AND r.ticketId = t.id)) x
+      AND NOT EXISTS (SELECT 1 FROM ConversationReadings r WHERE r.kind = 'importacao' AND r.ticketId = t.id
+        AND (r.status IN ('pendente', 'reservada')
+          OR NOT EXISTS (SELECT 1 FROM Messages m2 WHERE m2.ticketId = t.id AND m2.fromMe = false AND m2.createdAt > r.createdAt)))) x
     WHERE x.userId IS NOT NULL ORDER BY x.lastMessageAt ASC LIMIT :limit`,
   { whatsappId: whatsappId || 0, since: new Date(Date.now() - LOOKBACK_DAYS * 864e5), settled: new Date(Date.now() - SETTLED_HOURS * 3600000), limit });
 
@@ -71,10 +75,13 @@ export const enqueueImported = async (whatsappId?: number | null): Promise<numbe
     // eslint-disable-next-line no-await-in-loop
     const list = await importCandidates(whatsappId, ENQUEUE_PAGE);
     for (const c of list) {
+      // the first reading of a conversation is "copia"; a new one (the lead wrote after the last reading) is named by its last message
+      const again = c.hasReading === true || c.hasReading === 1 || c.hasReading === "1" || c.hasReading === "t";
+      const ref = again ? `reler:${new Date(c.lastMessageAt).getTime()}` : "copia";
       // eslint-disable-next-line no-await-in-loop
       const [, created] = await ConversationReading.findOrCreate({
-        where: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia" },
-        defaults: { kind: "importacao", ticketId: Number(c.ticketId), ref: "copia", leadId: c.leadId ? Number(c.leadId) : null, userId: Number(c.userId) || null, poloId: c.poloId ? Number(c.poloId) : null } as any
+        where: { kind: "importacao", ticketId: Number(c.ticketId), ref },
+        defaults: { kind: "importacao", ticketId: Number(c.ticketId), ref, leadId: c.leadId ? Number(c.leadId) : null, userId: Number(c.userId) || null, poloId: c.poloId ? Number(c.poloId) : null } as any
       });
       if (created) added += 1;
     }
@@ -127,13 +134,13 @@ const dropUntouched = async (lead: Lead, note: string, ticketId: number): Promis
 
 export const leaveFunnelIfUntouched = async (ticketId: number, note: string): Promise<boolean> => {
   const [t] = await rows(`SELECT t.contactId FROM Tickets t WHERE t.id = :ticketId`, { ticketId });
-  const lead = t ? await Lead.findOne({ where: { contactId: t.contactId } }) : null;
+  const lead = t ? await Lead.findOne({ where: { contactId: t.contactId }, order: [["isHistorical", "ASC"], ["updatedAt", "DESC"]] }) : null;
   return lead ? dropUntouched(lead, note, ticketId) : false;
 };
 
 // what a reading of a copied conversation does in the CRM
 export const applyImport = async (reading: ConversationReading, answer: ImportAnswer): Promise<ImportOutcome> => {
-  const { addActivity, changeStage, upsertLead } = await import("../CrmServices/LeadCore");
+  const { addActivity, upsertLead } = await import("../CrmServices/LeadCore");
   const ticketId = reading.ticketId;
   const [t] = await rows(`SELECT t.id, t.contactId, w.ownerId FROM Tickets t JOIN Whatsapps w ON w.id = t.whatsappId WHERE t.id = :ticketId`, { ticketId });
   if (!t) return { action: "nada", leadId: null };
@@ -147,7 +154,8 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
       AND COALESCE(m.authorUserId, -1) <> 0 AND left(COALESCE(m.body, ''), 1) <> chr(8206) AND m.createdAt >= :from`, { ticketId, from: firstTheirs }) : [null];
   const lastAt = times?.lastAt ? new Date(times.lastAt) : new Date();
   const firstMine = mine?.firstMine ? new Date(mine.firstMine) : null;
-  let lead = await Lead.findOne({ where: { contactId: contact.id } });
+  // a contact with more than one lead: the one in the funnel, the most recent (never an arbitrary one)
+  let lead = await Lead.findOne({ where: { contactId: contact.id }, order: [["isHistorical", "ASC"], ["updatedAt", "DESC"]] });
 
   if (!answer.isLead) {
     // a colleague saved with a job of the team, and the model also says "equipe": the contact becomes "Equipe" (reversible in Contatos), so
@@ -156,8 +164,21 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
       const { applyRelation } = await import("../CrmServices/Relation");
       await applyRelation(contact, "staff").catch(err => logger.warn(`Leitura: equipe do contato ${contact.id}: ${err}`));
     }
+    // StageJudge: leaving the funnel is a person's decision, except when the system itself proves it (the contact is in the register of
+    // the students, or saved with a job of the team and the model says "equipe"). Otherwise the owner gets a suggestion to confirm.
+    const proven = !!answer.isStudent || (answer.contactType === "equipe" && teamByName(contact.name));
+    if (lead && !lead.enrolledAt && !lead.isHistorical && !proven && answer.certainty !== "baixa") {
+      const { suggest } = await import("../CrmServices/StageSuggestions");
+      await suggest(lead, {
+        kind: "not_lead", source: "leitura", certainty: answer.certainty, evidence: answer.evidence,
+        reason: answer.contactType === "equipe" || answer.contactType === "parceiro"
+          ? "A conversa parece ser com alguém da equipe ou parceiro (fala de outra pessoa)."
+          : "A conversa não parece ser de alguém interessado em estudar."
+      }).catch(err => logger.warn(`Leitura: sugestão do lead ${lead!.id}: ${err}`));
+      return { action: "nao_lead", leadId: lead.id };
+    }
     // a lead the system made by itself for this conversation (still in the funnel, untouched: no proposal, no enrollment) leaves the CRM
-    if (lead && !lead.enrolledAt) {
+    if (lead && !lead.enrolledAt && proven) {
       await dropUntouched(lead, answer.isStudent
           ? "A leitura do WhatsApp indicou que esta pessoa já é aluna (está no cadastro de alunos): saiu do funil."
           : answer.contactType === "equipe" || answer.contactType === "parceiro"
@@ -208,18 +229,23 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
 
   const current = await LeadStage.findByPk(lead.stageId);
   if (lead.enrolledAt || (current && current.type === "won")) return { action: "nada", leadId: lead.id };
-  const { resolveStage, effectiveMap, keyOfStage } = await import("../CommercialServices/Pipeline");
+  const { effectiveMap } = await import("../CommercialServices/Pipeline");
+  const { applyJudgement, suggest } = await import("../CrmServices/StageSuggestions");
+  // the one rule of the funnel (StageJudge): forward and as far as the facts prove; the rest is a suggestion the owner confirms
+  const judged = { source: "leitura" as const, certainty: answer.certainty, evidence: answer.evidence, floor: answer.floor ?? null };
 
   if (answer.situation === "em_andamento") {
-    // the column of the stage; a funnel with no column for it uses the nearest one before it (never a later one). No stage (nobody of the
-    // team ever answered): the lead stays where it is
+    // the column of the stage; a funnel with no column for it uses the nearest one before it (never a later one)
     const map = await effectiveMap(lead.pipelineId);
-    const key = answer.stage ? nearestStageKey(answer.stage, k => !!map[k as keyof typeof map]) : null;
-    const to = key ? await LeadStage.findByPk(map[key]!) : null;
-    // only forward (a stage the consultant already passed is kept); a lead in a column of a situation ("Sem resposta", "Follow-up") that the
-    // conversation shows still deciding goes back to the journey
-    const inSituation = ["no_response", "follow_up"].includes(String(keyOfStage(map, current?.id)));
-    if (to && (!current || current.type !== "open" || inSituation || to.position > current.position)) await changeStage(lead.id, to.id, null).catch(err => logger.warn(`Leitura: etapa do lead ${lead!.id}: ${err}`));
+    const has = (k: string) => !!map[k as keyof typeof map];
+    const key = answer.stage ? nearestStageKey(answer.stage, has) : null;
+    const res = await applyJudgement(lead, { ...judged, target: key, reason: answer.stalledAt ? `A conversa parou em: ${answer.stalledAt}.` : null })
+      .catch(err => { logger.warn(`Leitura: etapa do lead ${lead!.id}: ${err}`); return { moved: null, suggested: null, why: "" }; });
+    // the model was not sure: what the facts alone prove still organizes the funnel (a rule, not the model)
+    const floorKey = answer.floor ? nearestStageKey(answer.floor, has) : null;
+    if (!res.moved && answer.certainty === "baixa" && floorKey) {
+      await applyJudgement(lead, { ...judged, certainty: null, target: floorKey, reason: "Pelos fatos da conversa." }).catch(() => undefined);
+    }
     // still deciding, but the last word was the consultant's and nobody answered for days: counted as one to follow up (the result of the
     // reading; nothing else is written on the lead)
     const [last] = await rows(`SELECT m.fromMe, m.createdAt FROM Messages m WHERE m.ticketId = :ticketId ORDER BY m.createdAt DESC, m.id DESC LIMIT 1`, { ticketId });
@@ -231,12 +257,13 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
   }
 
   if (answer.situation === "matriculado") {
-    // The reading NEVER enrolls anyone: a conversation (where anyone can write "RGM 123") is not proof. The lead goes to "Matrícula a
-    // confirmar" with the RGM it found as a suggestion; a person confirms it on the enrollment screen, with the proof. No wonAt, no
-    // enrolledAt, no RGM saved, nothing counted in Matrículas or Metas until then.
+    // The reading NEVER enrolls anyone: a conversation (where anyone can write "RGM 123") is not proof. The RGM it found is kept as a
+    // suggestion, the owner gets a task to confirm it on the enrollment screen with the proof, and the move to "Matrícula a confirmar" is a
+    // suggestion too (StageJudge). No wonAt, no enrolledAt, no RGM saved, nothing counted in Matrículas or Metas until then.
     const messages = await rows(`SELECT m.body, m.createdAt FROM Messages m WHERE m.ticketId = :ticketId AND m.body IS NOT NULL ORDER BY m.createdAt DESC LIMIT 200`, { ticketId });
     const texts = messages.map(m => String(m.body || ""));
     const rgm = findRgm(texts);
+    if (answer.certainty === "baixa" && !rgm) return { action: "nada", leadId: lead.id };
     // the day of the enrollment: the message that shows the RGM, else the last one that talks about the enrollment
     const said = messages.find(m => (rgm && findRgm([String(m.body || "")]) === rgm)) || messages.find(m => /matr[ií]cula (feita|realizada|confirmada|efetuada)|matriculad[oa]|fiz (a|minha) matr[ií]cula/i.test(String(m.body || "")));
     const suggested: any = { rgmSuggested: rgm || lead.rgmSuggested || null, enrolledAtSuggested: said ? new Date(said.createdAt) : lead.enrolledAtSuggested || null };
@@ -251,7 +278,13 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     }
     await lead.update(suggested);
     const stage = await confirmStage(lead.pipelineId);
-    if (!current || current.id !== stage.id) await changeStage(lead.id, stage.id, null).catch(() => undefined);
+    if (!current || current.id !== stage.id) {
+      await suggest(lead, {
+        toStageId: stage.id, toKey: "enrollment_confirm", source: "leitura", certainty: answer.certainty,
+        evidence: answer.evidence || (rgm ? `RGM citado na conversa: ${rgm}` : null),
+        reason: rgm ? `A conversa indica que a matrícula foi feita (RGM sugerido: ${rgm}).` : "A conversa indica que a matrícula foi feita, sem RGM."
+      }).catch(err => logger.warn(`Leitura: sugestão do lead ${lead!.id}: ${err}`));
+    }
     await addActivity(lead.id, null, "system", rgm
       ? `A leitura do WhatsApp indica que a matrícula foi feita. RGM sugerido pela conversa: ${rgm}. Confirme na tela de matrícula, com o comprovante.`
       : "A leitura do WhatsApp indica que a matrícula foi feita, sem RGM na conversa. Confirme na tela de matrícula, com o comprovante.");
@@ -263,15 +296,15 @@ export const applyImport = async (reading: ConversationReading, answer: ImportAn
     return { action: "confirmar", leadId: lead.id };
   }
 
-  // stopped answering, or gave up: the column of the funnel (and the reason of the loss)
+  // stopped answering, or gave up: a suggestion for the owner (StageJudge: losing a lead or "no answer" is a person's decision), with the
+  // reason of the loss and what of the conversation shows it
   const reason = lostReasonFor(answer.objection, answer.situation);
-  if (answer.situation === "sem_resposta") {
-    const target = await resolveStage("no_response", lead.pipelineId);
-    if (target && (!current || current.id !== target)) await changeStage(lead.id, target, null).catch(() => undefined);
-  } else {
-    const target = await resolveStage("no_interest", lead.pipelineId);
-    if (target && (!current || current.id !== target)) await changeStage(lead.id, target, null, { lostReason: reason, lostNote: answer.reason || undefined }).catch(() => undefined);
-  }
+  await applyJudgement(lead, {
+    ...judged,
+    target: answer.situation === "sem_resposta" ? "no_response" : "no_interest",
+    lostReason: answer.situation === "sem_resposta" ? null : reason,
+    reason: answer.situation === "sem_resposta" ? "O contato parou de responder." : `O contato desistiu${answer.reason ? `: ${answer.reason}` : "."}`
+  }).catch(err => logger.warn(`Leitura: sugestão do lead ${lead!.id}: ${err}`));
   return { action: "recuperar", leadId: lead.id };
 };
 
@@ -286,6 +319,9 @@ export const undoReadingTraces = async (lead: Lead): Promise<void> => {
   if ((lead as any).rgmSuggested || (lead as any).enrolledAtSuggested) Object.assign(patch, { rgmSuggested: null, enrolledAtSuggested: null });
   if ((lead as any).recoveryState === "aberta") Object.assign(patch, { recoveryState: null, recoveryReason: null, recoveryAt: null });
   if (Object.keys(patch).length) await lead.update(patch);
+  // the suggestion to put it in "Matrícula a confirmar" no longer applies either
+  const StageSuggestion = (await import("../../models/StageSuggestion")).default;
+  await StageSuggestion.update({ status: "obsolete", decidedAt: new Date() } as any, { where: { leadId: lead.id, status: "pending", toKey: "enrollment_confirm" } as any });
   const stage = await LeadStage.findByPk(lead.stageId);
   if (stage && stage.name === CONFIRM_STAGE) {
     const { openStagesOf } = await import("../CrmServices/Pipelines");

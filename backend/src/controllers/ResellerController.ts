@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import AppError from "../errors/AppError";
 import { isOwnerRequest } from "../middleware/isResellerOwner";
 
-import { assertMetricsToken, environmentMetrics, probe, readEntries, readRequests, writeRequest, RequestAction } from "../services/ResellerServices/Panel";
+import { assertMetricsToken, dbOf, environmentMetrics, probe, readEntries, readRequests, writeRequest, RequestAction } from "../services/ResellerServices/Panel";
 
 // GET /revenda/metricas (every environment; the read-only token of the panel): counts only, no person
 export const metrics = async (req: Request, res: Response): Promise<Response> => {
@@ -31,7 +31,7 @@ export const clients = async (_req: Request, res: Response): Promise<Response> =
   const entries = await readEntries();
   const rows = await Promise.all(entries.map(async e => {
     const { saude, metricas } = await probe(e);
-    return { cliente: e.slug, dominio: e.dominio, plano: e.plano, estado: e.estado, criadoEm: e.criadoEm, saude, metricas };
+    return { cliente: e.slug, dominio: e.dominio, plano: e.plano, estado: e.estado, criadoEm: e.criadoEm, banco: dbOf(e.banco), saude, metricas };
   }));
   return res.json({ ativo: !!process.env.RESELLER_PANEL_DIR, clientes: rows, pedidos: await readRequests() });
 };

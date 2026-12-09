@@ -78,7 +78,15 @@ export const validSlug = (s: string): boolean => SLUG_RE.test(s) && !s.endsWith(
 // basico/completo: the first two plans of the panel; captacao, polo, rede and gestao: the plans of docs/PLANOS.md (they set INSTALL_PLAN of the client)
 export const PLANS = ["basico", "completo", "captacao", "polo", "rede", "gestao"];
 
-export interface PanelEntry { slug: string; dominio: string; plano: string; estado: string; criadoEm: string; url: string; tokenMetricas?: string }
+export interface PanelEntry { slug: string; dominio: string; plano: string; estado: string; criadoEm: string; url: string; tokenMetricas?: string; banco?: string }
+
+// where the database of a client lives (deploy/tenants: "servidor" or "supabase:<host>", never the user nor the password); anything else = unknown
+export const dbOf = (banco: unknown): { tipo: "servidor" | "supabase"; host: string | null } | null => {
+  const v = String(banco || "servidor");
+  if (v === "servidor") return { tipo: "servidor", host: null };
+  const m = /^supabase:([A-Za-z0-9.-]{1,120})$/.exec(v);
+  return m ? { tipo: "supabase", host: m[1] } : null;
+};
 
 export const readEntries = async (dir = panelDir()): Promise<PanelEntry[]> => {
   if (!dir) return [];

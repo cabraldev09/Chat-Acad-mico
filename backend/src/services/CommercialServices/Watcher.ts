@@ -5,18 +5,19 @@ import Ticket from "../../models/Ticket";
 import { getSetting, setSetting } from "../../helpers/AppSettings";
 import { getAppTz } from "../../helpers/AppTime";
 import { logger } from "../../utils/logger";
-import { addActivity, changeStage } from "../CrmServices/LeadCore";
-import { effectiveMap, keyOfStage, OFFICIAL_ONLY, StageKey, STAGE_SPECS } from "./Pipeline";
+import { addActivity } from "../CrmServices/LeadCore";
+import { StageKey, STAGE_SPECS } from "./Pipeline";
 import { readConversation } from "./Process";
-import { canAutoMove, nextActionOf, targetStageKey, temperatureOf } from "./Rules";
+import { nextActionOf, targetStageKey, temperatureOf } from "./Rules";
 import { hydrate, loadState, saveState } from "./Slots";
-import { isWonOrEnrolled } from "../FlowServices/FlowStage";
+import { Certainty, certaintyOf } from "../CrmServices/StageJudge";
 
 // While a person (not the AI agent) talks to a lead, the conversation is followed for them:
-//  1) for free, by rules: what the conversation already shows (entry type, course, city, transcript, analysis...) moves the lead forward
-//     in the CRM, never backwards and never to "Matriculado" or "Perdido";
+//  1) for free, by rules: what the conversation already shows (entry type, course, city, transcript, analysis...);
 //  2) with a cheap AI call, now and then (every few new messages, or when the talk goes quiet), within a daily limit: the situation of the
-//     lead in one line, the next step and the temperature are written on the lead, and a forward stage it points to is applied the same way.
+//     lead in one line, the next step and the temperature are written on the lead.
+// Both go through the one rule of the funnel (CrmServices/StageJudge): the lead moves by itself only forward and as far as the facts prove;
+// anything else (a step further, "sem interesse", a pause) is a suggestion its owner confirms. Never "Matriculado", never a lost lead.
 // It runs a moment after the conversation stops (one run per conversation), so a burst of messages costs one look.
 
 export interface WatchConfig { enabled: boolean; useAi: boolean; dailyLimit: number; everyMessages: number }
@@ -48,19 +49,23 @@ const timers = new Map<number, NodeJS.Timeout>();
 const sinceAi = new Map<number, number>();
 
 const SITUATION_SYSTEM = [
-  "Você acompanha o atendimento comercial de uma faculdade EAD (matrícula de alunos).",
+  "Você acompanha o atendimento comercial de uma faculdade EAD (matrícula de alunos). Cada linha traz a data, quem falou (Consultor, Robô ou Lead) e o texto.",
   "Leia a conversa e responda SÓ um JSON, sem texto fora dele:",
   '{"situacao": "uma linha com o ponto em que o lead está", "proximo_passo": "o que o consultor deve fazer agora", "temperatura": "frio|morno|quente",',
-  ' "etapa": "em_atendimento|qualificado|aguardando_historico|analise_curricular|analise_concluida|pronto_para_proposta|retomar_contato|sem_interesse|nenhuma"}',
-  "Use só fatos da conversa. Qualificado = já se sabe curso e forma de ingresso. Pronto para proposta = pediu valores ou quer se matricular."
+  ' "etapa": "em_atendimento|qualificado|aguardando_historico|analise_curricular|analise_concluida|pronto_para_proposta|retomar_contato|sem_interesse|nenhuma",',
+  ' "certeza": "alta|media|baixa", "evidencia": "o trecho ou o fato da conversa que prova a etapa, até 160 caracteres, sem nomes nem números"}',
+  "Use só fatos da conversa: a etapa é a última que a conversa MOSTRA que aconteceu, nunca a que você imagina a seguir.",
+  "Em atendimento = o lead responde e conversam. Qualificado = já se sabe curso e forma de ingresso. Aguardando histórico = pediram o histórico e ele não chegou.",
+  "Pronto para proposta = pediu valores ou quer se matricular. Retomar contato = combinaram falar depois. Sem interesse = o lead disse que não vai fazer.",
+  "certeza: alta só quando a conversa mostra claramente; na dúvida, baixa (uma resposta errada move o lead)."
 ].join("\n");
 const ETAPA_TO_KEY: Record<string, StageKey | null> = {
   em_atendimento: "in_service", qualificado: "qualified", aguardando_historico: "waiting_transcript", analise_curricular: "curricular_analysis",
-  analise_concluida: "analysis_done", pronto_para_proposta: "ready_for_proposal", retomar_contato: "follow_up", sem_interesse: null, nenhuma: null
+  analise_concluida: "analysis_done", pronto_para_proposta: "ready_for_proposal", retomar_contato: "follow_up", sem_interesse: "no_interest", nenhuma: null
 };
 const TEMP: Record<string, "cold" | "warm" | "hot"> = { frio: "cold", morno: "warm", quente: "hot" };
 
-export const parseSituation = (text: string): { situacao: string; proximo_passo: string; temperatura: "cold" | "warm" | "hot" | null; etapa: StageKey | null } | null => {
+export const parseSituation = (text: string): { situacao: string; proximo_passo: string; temperatura: "cold" | "warm" | "hot" | null; etapa: StageKey | null; certeza: Certainty; evidencia: string } | null => {
   const raw = String(text || "").match(/\{[\s\S]*\}/);
   if (!raw) return null;
   try {
@@ -69,25 +74,28 @@ export const parseSituation = (text: string): { situacao: string; proximo_passo:
       situacao: String(j.situacao || "").trim().slice(0, 300),
       proximo_passo: String(j.proximo_passo || "").trim().slice(0, 200),
       temperatura: TEMP[String(j.temperatura || "").toLowerCase()] || null,
-      etapa: ETAPA_TO_KEY[String(j.etapa || "").toLowerCase()] ?? null
+      etapa: ETAPA_TO_KEY[String(j.etapa || "").toLowerCase()] ?? null,
+      certeza: certaintyOf(j.certeza),
+      evidencia: String(j.evidencia || "").replace(/\s+/g, " ").trim().slice(0, 160)
     };
   } catch (e) {
     return null;
   }
 };
 
-const moveIfForward = async (lead: Lead, target: StageKey | null, why: string): Promise<StageKey | null> => {
-  if (!target || OFFICIAL_ONLY.includes(target)) return null;
-  const fresh = await Lead.findByPk(lead.id, { attributes: ["id", "stageId", "pipelineId"] });
-  const map = await effectiveMap(fresh ? fresh.pipelineId : lead.pipelineId);
-  const current = keyOfStage(map, fresh ? fresh.stageId : lead.stageId);
-  if (!canAutoMove(current, target)) return null;
-  const id = map[target];
-  if (!id) return null;
-  if (await isWonOrEnrolled(lead.id)) return null;
-  await changeStage(lead.id, id, null, {});
-  await addActivity(lead.id, null, "system", `Acompanhamento automático moveu o lead para “${STAGE_SPECS[target].name}”: ${why}`);
-  return target;
+// the one rule of the funnel (StageJudge): moves what the facts prove, suggests the rest to the owner
+const decideStage = async (lead: Lead, target: StageKey | null, why: string, ticketId: number, slots: Record<string, any>, certainty: Certainty | null, evidence?: string): Promise<StageKey | null> => {
+  if (!target) return null;
+  const { applyJudgement, provenFloorOf } = await import("../CrmServices/StageSuggestions");
+  const floor = await provenFloorOf({ leadId: lead.id, ticketId, slots });
+  const res = await applyJudgement(lead.id, {
+    target, floor, certainty, source: "acompanhamento", reason: why, evidence: evidence || null,
+    lostReason: target === "no_interest" ? "Outro" : null
+  });
+  if (!res.moved) return null;
+  const moved = res.moved as StageKey;
+  await addActivity(lead.id, null, "system", `Acompanhamento automático moveu o lead para “${STAGE_SPECS[moved]?.name || moved}”: ${why}`);
+  return moved;
 };
 
 const agentForWatch = async (): Promise<AiAgent | null> => {
@@ -113,7 +121,7 @@ export const watchTicket = async (ticketId: number, opts: { forceAi?: boolean } 
   state.slots = read.slots;
   const replied = !!(await Message.count({ where: { ticketId: ticket.id, fromMe: false } as any }));
   state.temperature = temperatureOf(state.slots, state.readyForProposal);
-  let moved = await moveIfForward(lead, targetStageKey(state, { replied } as any) as StageKey | null, "o que a conversa já mostra");
+  let moved = await decideStage(lead, targetStageKey(state, { replied } as any) as StageKey | null, "o que a conversa já mostra", ticket.id, state.slots as any, null);
   if (moved) state.stageKey = moved;
   state.nextAction = nextActionOf(state, {});
 
@@ -125,11 +133,20 @@ export const watchTicket = async (ticketId: number, opts: { forceAi?: boolean } 
     const { askOnce, resolveKey } = await import("../AiServices/RunAiAgent");
     const apiKey = agent ? await resolveKey(agent).catch(() => "") : "";
     if (agent && apiKey) {
-      const msgs = await Message.findAll({ where: { ticketId: ticket.id } as any, order: [["createdAt", "DESC"]], limit: 20, attributes: ["body", "fromMe"] });
-      // the provider never receives the person's CPF, e-mail, phone or name
+      const msgs = await Message.findAll({
+        where: { ticketId: ticket.id, isDeleted: false } as any, order: [["createdAt", "DESC"]], limit: 30,
+        attributes: ["body", "fromMe", "transcript", "mediaType", "authorUserId", "createdAt"]
+      });
+      // the provider never receives the person's CPF, e-mail, phone or name; a voice note goes as its transcript; the system's own messages
+      // (author 0) are the robot, not the consultant; each line has its day and hour
       const { maskPii, maskNamedPerson } = await import("../AiServices/ChatExport");
       const who = String(lead.name || "");
-      const transcript = msgs.reverse().map(m => `${m.fromMe ? "Consultor" : "Lead"}: ${maskPii(maskNamedPerson(String(m.body || "").slice(0, 400), who))}`).join("\n");
+      const when = (d: Date) => new Date(d).toLocaleString("pt-BR", { timeZone: getAppTz(), day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const transcript = msgs.reverse().map(m => {
+        const text = (m as any).transcript ? `[áudio] ${(m as any).transcript}` : String(m.body || "");
+        const by = !m.fromMe ? "Lead" : (m as any).authorUserId === 0 ? "Robô" : "Consultor";
+        return `${when((m as any).createdAt)} ${by}: ${maskPii(maskNamedPerson(text.slice(0, 400), who))}`;
+      }).filter(l => !/:\s*$/.test(l)).join("\n");
       try {
         await countAiUse();
         const out = await askOnce(agent, apiKey, SITUATION_SYSTEM, transcript, 250, { ticketId: ticket.id, kind: "summary" });
@@ -144,7 +161,7 @@ export const watchTicket = async (ticketId: number, opts: { forceAi?: boolean } 
             await ticket.update({ aiSummary: s.situacao } as any);
             await addActivity(lead.id, null, "system", `Situação: ${s.situacao}${s.proximo_passo ? ` · Próximo passo: ${s.proximo_passo}` : ""}`);
           }
-          const byAi = await moveIfForward(lead, s.etapa, s.situacao || "andamento da conversa");
+          const byAi = await decideStage(lead, s.etapa, s.situacao || "andamento da conversa", ticket.id, state.slots as any, s.certeza, s.evidencia);
           if (byAi) { moved = byAi; state.stageKey = byAi; }
         }
       } catch (err) {

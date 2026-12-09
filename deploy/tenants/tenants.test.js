@@ -22,8 +22,32 @@ case "$1" in
       *.Image*) echo "sha256:abc" ;;
     esac
     exit 0 ;;
-  exec) if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"; else cat > "$FAKE_DIR/last-stdin"; fi; exit 0 ;;
-  run) if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; fi; exit 0 ;;
+  exec)
+    if [[ "$*" == *pg_dump* ]]; then echo "DUMP-DO-BANCO $*"
+    elif [[ "$*" == *PG_MAJOR* ]]; then echo 16
+    elif [[ "$*" == *"-d cli_"* ]]; then cat > /dev/null; echo "\${FAKE_LOCAL_COUNT:-7}"
+    else cat > "$FAKE_DIR/last-stdin"; fi
+    exit 0 ;;
+  run)
+    if [[ "$*" == *" tar "* ]]; then echo "TAR-DOS-ARQUIVOS"; exit 0; fi
+    # pg_remote: a database outside the server (the URL is in the env file, never in the arguments)
+    if [[ "$*" == *--env-file* ]]; then
+      [ -n "\${FAKE_REMOTE_DOWN:-}" ] && exit 2
+      case "$*" in
+        *pg_restore*) cat > "$FAKE_DIR/remote-restore"; [ -n "\${FAKE_RESTORE_FAIL:-}" ] && exit 1; touch "$FAKE_DIR/remote-restored"; exit 0 ;;
+        *pg_dump*) echo "DUMP-REMOTO"; exit 0 ;;
+        *psql*)
+          sql=$(cat)
+          case "$sql" in
+            *server_version_num*) echo "\${FAKE_REMOTE_VER:-170000}" ;;
+            *"DROP TABLE"*) rm -f "$FAKE_DIR/remote-restored"; touch "$FAKE_DIR/remote-dropped" ;;
+            *pg_class*) if [ -f "$FAKE_DIR/remote-restored" ]; then echo 9; else echo "\${FAKE_REMOTE_USED:-0}"; fi ;;
+            *count*) if [ -f "$FAKE_DIR/remote-restored" ]; then echo "\${FAKE_REMOTE_COUNT:-7}"; else echo 0; fi ;;
+          esac
+          exit 0 ;;
+      esac
+    fi
+    exit 0 ;;
   compose)
     # what the shell hands to compose (it would win over the client's compose.env)
     echo "compose-shell-env GIT_SHA=\${GIT_SHA:-} TENANT_IMAGE=\${TENANT_IMAGE:-}" >> "$FAKE_LOG"
@@ -424,6 +448,142 @@ test("app da Meta da revenda: um valor inválido no config.env para o script ant
     assert.ok(!(r.stdout + r.stderr).includes(META_SECRET));
     assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "mexeu no cliente com um valor inválido");
   }
+});
+
+// ---------------------------------------------------------------- a database of its own for each client (Supabase), never through the chat
+const SUPA = "postgresql://postgres.abcdefghijkl:Senha-Muito-Secreta-123@aws-0-sa-east-1.pooler.supabase.com:5432/postgres";
+const SECRET = "Senha-Muito-Secreta-123";
+const withStdin = (t, script, args, input, extra = {}) => spawnSync("bash", [path.join(HERE, script), ...args], { env: { ...process.env, ...t.env, ...extra }, input, encoding: "utf8" });
+const setupDb = () => {
+  const t = setup();
+  t.env = { BACKUP_ROOT: path.join(t.root, "clientes-backups"), MEMINFO_FILE: t.meminfo, PATH: `${path.join(t.root, "bin")}:${process.env.PATH}`, CHAT_ROOT: path.join(t.root, "chat"), TENANTS_ROOT: t.tenants, FAKE_LOG: path.join(t.fake, "log"), FAKE_DIR: t.fake, CADDY_RELOAD: "true", NODE_UID: String(process.getuid ? process.getuid() : 1000), UPDATE_WAIT: "2" };
+  const r = t.sh("novo-cliente.sh", ["escola-sul", "--email", "admin@sul.com"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  t.envFile = path.join(t.tenants, "escola-sul/.env");
+  return t;
+};
+const noSecret = (t, ...outs) => {
+  for (const o of outs) assert.ok(!String(o).includes(SECRET), "a senha do banco apareceu na saída");
+  assert.ok(!t.dockerLog().includes(SECRET), "a senha do banco apareceu num comando do docker");
+  for (const f of ["escola-sul/painel.json", "painel/clientes/escola-sul.json"]) {
+    const p = path.join(t.tenants, f);
+    if (fs.existsSync(p)) assert.ok(!fs.readFileSync(p, "utf8").includes(SECRET), `a senha do banco apareceu em ${f}`);
+  }
+};
+
+test("banco próprio: mover o cliente para o Supabase troca o .env (600), conta as linhas, volta ao ar e o painel mostra onde está; a senha nunca aparece", () => {
+  const t = setupDb();
+  fs.writeFileSync(t.env.FAKE_LOG, "");
+  const r = withStdin(t, "mover-para-supabase.sh", ["escola-sul"], SUPA + "\n");
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const env = fs.readFileSync(t.envFile, "utf8");
+  assert.match(env, new RegExp(`^DATABASE_URL=${SUPA.replace(/[.?]/g, "\\$&")}$`, "m"));
+  assert.match(env, /^DATABASE_URL_POOL=postgresql:\/\/.*pooler\.supabase\.com:6543\/postgres$/m);
+  assert.match(env, /^DB_SSL=true$/m);
+  for (const k of ["DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASS"]) assert.doesNotMatch(env, new RegExp(`^${k}=`, "m"), `${k} ficou no .env`);
+  assert.match(env, /^JWT_SECRET=/m, "os outros segredos do cliente saíram do .env");
+  assert.strictEqual(mode(t.envFile), "600");
+  assert.ok(!fs.existsSync(t.envFile + ".antes-supabase"), "a cópia do .env antigo ficou");
+  const log = t.dockerLog();
+  assert.match(log, /pg_restore --no-owner --no-acl --single-transaction --exit-on-error/);
+  assert.ok(log.indexOf("stop") < log.indexOf("pg_restore"), "copiou com o cliente no ar");
+  assert.ok(log.lastIndexOf("--force-recreate") > log.indexOf("pg_restore"), "não voltou o cliente depois da cópia");
+  assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-sul/estado"), "utf8").trim(), "ativo");
+  assert.match(fs.readFileSync(path.join(t.tenants, "caddy/escola-sul.caddy"), "utf8"), /reverse_proxy/);
+  const panel = JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-sul.json"), "utf8"));
+  assert.strictEqual(panel.banco, "supabase:aws-0-sa-east-1.pooler.supabase.com");
+  assert.ok(fs.existsSync(path.join(t.tenants, "escola-sul/banco-movido")));
+  assert.match(r.stdout, /Contacts=7 Tickets=7 Messages=7 Leads=7 Users=7/);
+  noSecret(t, r.stdout, r.stderr);
+  // a second move is refused (the client is already outside the server)
+  const again = withStdin(t, "mover-para-supabase.sh", ["escola-sul"], SUPA + "\n");
+  assert.notStrictEqual(again.status, 0);
+  assert.match(again.stderr, /já usa um banco fora do servidor/);
+  // the backup of that client reads the new database (pg_remote), not the shared container
+  fs.writeFileSync(t.env.FAKE_LOG, "");
+  const b = withStdin(t, "backup-cliente.sh", ["escola-sul", "--so-banco"], "");
+  assert.strictEqual(b.status, 0, b.stderr);
+  assert.match(t.dockerLog(), /run --rm -i --env-file .* sh -c pg_dump --format=custom --no-owner --no-acl "\$PGURL"/);
+  assert.doesNotMatch(t.dockerLog(), /exec chat-clientes-db pg_dump/);
+  const dumps = fs.readdirSync(path.join(t.root, "clientes-backups/escola-sul")).filter(f => f.endsWith(".dump.enc"));
+  assert.strictEqual(dumps.length >= 1, true);
+  noSecret(t, b.stdout, b.stderr);
+  // the capacity says who uses the shared database
+  const c = withStdin(t, "capacidade.sh", ["--json"], "");
+  assert.strictEqual(JSON.parse(c.stdout).clientesBancoProprio, 1);
+});
+
+test("banco próprio: uma conexão errada, direta, na porta 6543, de versão antiga ou com tabelas é recusada antes de mexer no cliente", () => {
+  const t = setupDb();
+  const before = fs.readFileSync(t.envFile, "utf8");
+  const cases = [
+    ["", {}, /entrada padrão/],
+    ["isto não é uma url", {}, /formato/],
+    [SUPA.replace("aws-0-sa-east-1.pooler.supabase.com:5432", "db.abcdefghijkl.supabase.co:5432"), {}, /Session pooler/],
+    [SUPA.replace(":5432/", ":6543/"), {}, /porta 5432/],
+    [SUPA, { FAKE_REMOTE_DOWN: "1" }, /não foi possível conectar/],
+    [SUPA, { FAKE_REMOTE_VER: "150008" }, /PostgreSQL 15/],
+    [SUPA, { FAKE_REMOTE_USED: "3" }, /não está vazio/],
+  ];
+  for (const [url, extra, msg] of cases) {
+    fs.writeFileSync(t.env.FAKE_LOG, "");
+    const r = withStdin(t, "mover-para-supabase.sh", ["escola-sul"], url + "\n", extra);
+    assert.notStrictEqual(r.status, 0, `aceitou: ${url} ${JSON.stringify(extra)}`);
+    assert.match(r.stderr, msg);
+    assert.doesNotMatch(t.dockerLog(), /compose|pg_restore/, "mexeu no cliente");
+    noSecret(t, r.stdout, r.stderr);
+  }
+  // the URL as an argument is not accepted either (it would show in the list of processes)
+  assert.notStrictEqual(withStdin(t, "mover-para-supabase.sh", ["escola-sul", SUPA], "").status, 0);
+  assert.strictEqual(fs.readFileSync(t.envFile, "utf8"), before);
+  // --testar checks the connection and changes nothing
+  fs.writeFileSync(t.env.FAKE_LOG, "");
+  const test1 = withStdin(t, "mover-para-supabase.sh", ["escola-sul", "--testar"], SUPA + "\n");
+  assert.strictEqual(test1.status, 0, test1.stderr);
+  assert.match(test1.stdout, /Nada foi alterado/);
+  assert.doesNotMatch(t.dockerLog(), /compose|pg_restore|pg_dump/);
+  assert.strictEqual(fs.readFileSync(t.envFile, "utf8"), before);
+});
+
+test("banco próprio: se a cópia falha ou as contagens não batem, o .env volta, o banco novo é esvaziado e o cliente volta ao ar no banco do servidor", () => {
+  for (const extra of [{ FAKE_RESTORE_FAIL: "1" }, { FAKE_REMOTE_COUNT: "6" }]) {
+    const t = setupDb();
+    const before = fs.readFileSync(t.envFile, "utf8");
+    fs.writeFileSync(t.env.FAKE_LOG, "");
+    const r = withStdin(t, "mover-para-supabase.sh", ["escola-sul"], SUPA + "\n", extra);
+    assert.notStrictEqual(r.status, 0, JSON.stringify(extra));
+    assert.strictEqual(fs.readFileSync(t.envFile, "utf8"), before, "o .env não voltou");
+    assert.strictEqual(mode(t.envFile), "600");
+    assert.ok(fs.existsSync(path.join(t.fake, "remote-dropped")), "o banco novo não foi esvaziado");
+    assert.strictEqual(fs.readFileSync(path.join(t.tenants, "escola-sul/estado"), "utf8").trim(), "ativo");
+    assert.match(fs.readFileSync(path.join(t.tenants, "caddy/escola-sul.caddy"), "utf8"), /reverse_proxy/, "o endereço ficou 'suspenso'");
+    assert.match(t.dockerLog().split("\n").filter(l => /^docker compose/.test(l)).pop() || "", /up -d --no-build --force-recreate/);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-sul.json"), "utf8")).banco, "servidor");
+    assert.ok(!fs.existsSync(path.join(t.tenants, "escola-sul/banco-movido")));
+    noSecret(t, r.stdout, r.stderr);
+  }
+});
+
+test("banco próprio: um cliente novo já nasce no Supabase (--banco-url-stdin), sem banco no contêiner compartilhado", () => {
+  const t = setup();
+  t.env = { PATH: `${path.join(t.root, "bin")}:${process.env.PATH}`, CHAT_ROOT: path.join(t.root, "chat"), TENANTS_ROOT: t.tenants, FAKE_LOG: path.join(t.fake, "log"), FAKE_DIR: t.fake, CADDY_RELOAD: "true", MEMINFO_FILE: t.meminfo, NODE_UID: String(process.getuid ? process.getuid() : 1000) };
+  const bad = withStdin(t, "novo-cliente.sh", ["escola-leste", "--email", "a@leste.com", "--banco-url-stdin"], SUPA + "\n", { FAKE_REMOTE_USED: "2" });
+  assert.notStrictEqual(bad.status, 0);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "escola-leste")), "criou o cliente com um banco que não estava vazio");
+  const r = withStdin(t, "novo-cliente.sh", ["escola-leste", "--email", "a@leste.com", "--banco-url-stdin"], SUPA + "\n");
+  assert.strictEqual(r.status, 0, r.stderr);
+  const env = fs.readFileSync(path.join(t.tenants, "escola-leste/.env"), "utf8");
+  assert.match(env, /^DATABASE_URL=postgresql:\/\/postgres\.abcdefghijkl:/m);
+  assert.match(env, /^DB_SSL=true$/m);
+  assert.doesNotMatch(env, /^DB_PASS=/m);
+  assert.ok(!fs.existsSync(path.join(t.fake, "last-stdin")), "criou um banco no contêiner compartilhado");
+  assert.doesNotMatch(t.dockerLog(), /chat-clientes-db up/);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-leste.json"), "utf8")).banco, "supabase:aws-0-sa-east-1.pooler.supabase.com");
+  for (const o of [r.stdout, r.stderr, t.dockerLog()]) assert.ok(!o.includes(SECRET), "a senha do banco apareceu");
+  // a client on the shared database says so in the panel
+  const s = withStdin(t, "novo-cliente.sh", ["escola-oeste", "--email", "a@oeste.com"], "");
+  assert.strictEqual(s.status, 0, s.stderr);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-oeste.json"), "utf8")).banco, "servidor");
 });
 
 test("--tipo ingressa_vendas: a instalação de prospecção nasce com INSTALL_KIND; outro tipo é recusado", () => {
