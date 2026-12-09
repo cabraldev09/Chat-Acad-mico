@@ -58,8 +58,8 @@ describe("Planos e preços", () => {
   });
 
   it("fica em Clientes da revenda, atrás da chave das Configurações novas", () => {
-    const src = fs.readFileSync("src/pages/SettingsHub/index.js", "utf8");
-    expect(src).toContain('{current.id === "revenda" && system && uiV2 && <PlanPricing />}');
+    const src = fs.readFileSync("src/pages/SettingsHub/GroupPage.js", "utf8");
+    expect(src).toContain('{id === "revenda" && system && uiV2 && <PlanPricing />}');
   });
 });
 

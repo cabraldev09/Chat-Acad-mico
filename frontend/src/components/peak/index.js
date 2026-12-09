@@ -10,7 +10,8 @@ import "../../styles/peak.css";
 
 export { PeakChart };
 
-export const ACCENT = { brand: "#4f8ef7", good: "#2ec99a", bad: "#ef5d6c", warn: "#f0a23a", violet: "#8b7cf6" };
+// the accents of the panels, from the tokens of styles/ui.css (--viz-*), so they follow the theme
+export const ACCENT = { brand: "var(--viz-brand)", good: "var(--viz-good)", bad: "var(--viz-bad)", warn: "var(--viz-warn)", violet: "var(--viz-violet)" };
 
 const nf = (v) => Number(v || 0).toLocaleString("pt-BR");
 
@@ -257,8 +258,9 @@ export const RingStat = ({ id, title, value, total, unit, tone, onClick, action 
   );
 };
 
-// one colour per slice, the same order on every chart of shares (the blues of the brand first)
-export const SHARE_PALETTE = ["#0b4279", "#0693e3", "#14b8a6", "#8b5cf6", "#f59e0b", "#ef5d6c", "#94a3b8"];
+// one colour per slice, the same order on every chart of shares (the colour of the company first); tokens --share-1..7 of styles/ui.css,
+// with their own tones in the dark theme
+export const SHARE_PALETTE = ["var(--share-1)", "var(--share-2)", "var(--share-3)", "var(--share-4)", "var(--share-5)", "var(--share-6)", "var(--share-7)"];
 
 /**
  * The parts of a whole as a ring with round ends that draws itself, after the Donut Chart of 21st.dev (written without framer-motion,

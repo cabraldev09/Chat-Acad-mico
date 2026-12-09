@@ -408,7 +408,7 @@ let backend;
       assert((await http.get("/company", as(coord))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(coord))).status === 403, "the coordination changed the company");
       assert((await http.get("/company", as(consultor))).status === 403 && (await http.put("/company", { name: "Rede Teste" }, as(consultor))).status === 403, "a consultant changed the company");
       const pub = await http.get("/company/public");
-      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "socialFacebook", "socialInstagram", "socialLinkedin", "supportEmail", "supportPhone", "timezone", "uiV2"]), `public fields: ${Object.keys(pub.data)}`);
+      assert(JSON.stringify(Object.keys(pub.data).sort()) === JSON.stringify(["article", "cnpj", "color", "colorAccent", "configured", "footer", "legacy", "legalName", "logo", "mecRules", "modules", "name", "prospeccao", "socialFacebook", "socialInstagram", "socialLinkedin", "supportEmail", "supportPhone", "timezone", "uiV2"]), `public fields: ${Object.keys(pub.data)}`);
       assert(pub.data.legacy === false && pub.data.mecRules === false, "a new installation is marked as the current operation, or with its educational content on");
     });
 
@@ -471,36 +471,36 @@ let backend;
 
     // ------------------------------------------------------------ the switches of the new screens (ESP-025, docs/UI-V2.md)
     console.log("\nChaves das telas novas (ui_v2)");
-    const KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos", "ui_v2_dashboard", "ui_v2_agentes", "ui_v2_revenda"];
+    const KEYS = ["ui_v2", "ui_v2_menu", "ui_v2_boasvindas", "ui_v2_caixa", "ui_v2_conexoes", "ui_v2_automacoes", "ui_v2_config", "ui_v2_boletos", "ui_v2_dashboard", "ui_v2_agentes", "ui_v2_revenda", "ui_v2_stats"];
     const flags = async () => (await http.get("/company/public")).data.uiV2;
-    await test("ui_v2: sem login, /company/public traz só os booleanos, tudo desligado numa instalação nova (menos automações e agentes, ligadas por padrão), e nenhuma configuração interna", async () => {
+    await test("ui_v2: sem login, /company/public traz só os booleanos, tudo desligado numa instalação nova (menos automações, agentes, configurações e estatísticas, ligadas por padrão), e nenhuma configuração interna", async () => {
       const r = await http.get("/company/public");
       assert(r.status === 200, `public ${r.status}`);
-      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: true, config: false, boletos: false, dashboard: false, agentes: true, revenda: false }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
+      assert(JSON.stringify(r.data.uiV2) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: true, config: true, boletos: false, dashboard: false, agentes: true, revenda: false, stats: true }), `uiV2: ${JSON.stringify(r.data.uiV2)}`);
       // the answer carries no raw setting: no key of the table, no secret, no switch beyond these
       const text = JSON.stringify(r.data);
       for (const word of ["mail_pass", "userApiToken", "ui_v2", "retention_", "efi_", "meta_capi", "billets_", "token", "password"]) assert(!text.includes(word), `the public company carries "${word}"`);
       assert(Object.keys(r.data).every(k => !/_/.test(k)), `a raw setting key in the public company: ${Object.keys(r.data).join(",")}`);
     });
     await test("ui_v2: o administrador liga e desliga cada chave, na primeira gravação cria a linha, e o /company/public acompanha", async () => {
-      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key IN ('ui_v2', 'ui_v2_menu', 'ui_v2_boasvindas', 'ui_v2_caixa', 'ui_v2_conexoes', 'ui_v2_automacoes', 'ui_v2_config', 'ui_v2_boletos', 'ui_v2_dashboard', 'ui_v2_agentes', 'ui_v2_revenda')`) === "0", "a switch existed before anybody saved it");
+      assert(psql(DB, `SELECT COUNT(*) FROM "Settings" WHERE key IN ('ui_v2', 'ui_v2_menu', 'ui_v2_boasvindas', 'ui_v2_caixa', 'ui_v2_conexoes', 'ui_v2_automacoes', 'ui_v2_config', 'ui_v2_boletos', 'ui_v2_dashboard', 'ui_v2_agentes', 'ui_v2_revenda', 'ui_v2_stats')`) === "0", "a switch existed before anybody saved it");
       for (const k of KEYS) {
         const on = await http.put(`/settings/${k}`, { value: "true" }, as(admin));
         assert(on.status === 200 && on.data.value === "true", `${k} on: ${on.status} ${JSON.stringify(on.data)}`);
       }
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: true, menu: true, boasvindas: true, caixa: true, conexoes: true, automacoes: true, config: true, boletos: true, dashboard: true, agentes: true, revenda: true }), `all on: ${JSON.stringify(await flags())}`);
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: true, menu: true, boasvindas: true, caixa: true, conexoes: true, automacoes: true, config: true, boletos: true, dashboard: true, agentes: true, revenda: true, stats: true }), `all on: ${JSON.stringify(await flags())}`);
       for (const k of KEYS) assert((await http.put(`/settings/${k}`, { value: "false" }, as(admin))).status === 200, `${k} off`);
       assert((await http.put("/settings/ui_v2_menu", { value: "true" }, as(admin))).status === 200, "menu on");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }), `only menu: ${JSON.stringify(await flags())}`);
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: true, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false, stats: false }), `only menu: ${JSON.stringify(await flags())}`);
       assert((await http.put("/settings/ui_v2_menu", { value: "false" }, as(admin))).status === 200, "menu off");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }), "the switch did not go back off");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false, stats: false }), "the switch did not go back off");
     });
     await test("ui_v2: valor que não é exatamente \"true\" ou \"false\" dá 400 e não grava", async () => {
       for (const bad of ["1", "sim", "TRUE", "", " true", "talvez", true, 1, null]) {
         const r = await http.put("/settings/ui_v2_caixa", { value: bad }, as(admin));
         assert(r.status === 400 && r.data.error === "ERR_INVALID_SETTING", `value ${JSON.stringify(bad)}: ${r.status} ${JSON.stringify(r.data)}`);
       }
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }), "a refused value changed a switch");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false, stats: false }), "a refused value changed a switch");
       // a key that is not one of these is not created by this route either
       assert((await http.put("/settings/ui_v2_outra", { value: "true" }, as(admin))).status === 404, "an unknown switch was created");
     });
@@ -512,7 +512,7 @@ let backend;
         }
       }
       assert((await http.put("/settings/ui_v2", { value: "true" })).status === 401, "an anonymous request changed a switch");
-      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false }), "a refused request changed a switch");
+      assert(JSON.stringify(await flags()) === JSON.stringify({ all: false, menu: false, boasvindas: false, caixa: false, conexoes: false, automacoes: false, config: false, boletos: false, dashboard: false, agentes: false, revenda: false, stats: false }), "a refused request changed a switch");
     });
 
     // ------------------------------------------------------------ the plan of the installation (resale, helpers/Plan)

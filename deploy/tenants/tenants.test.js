@@ -635,3 +635,13 @@ test("trocar o plano pelo painel: o cron executa o pedido com os limites e escre
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(q, "p1.resultado"), "utf8")).ok, true);
   assert.match(fs.readFileSync(path.join(t.tenants, "escola-norte/.env"), "utf8"), /^PLAN_LIMITS=\{"rede":\{"users":20,"qr":4\}\}$/m);
 });
+
+test("--tipo ingressa_vendas: a instalação de prospecção nasce com INSTALL_KIND; outro tipo é recusado", () => {
+  const t = setup();
+  assert.notStrictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "outra"]).status, 0);
+  assert.ok(!fs.existsSync(path.join(t.tenants, "vendas-a")), "criou com um tipo inválido");
+  assert.strictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "ingressa_vendas"]).status, 0);
+  assert.match(fs.readFileSync(path.join(t.tenants, "vendas-a/.env"), "utf8"), /^INSTALL_KIND=ingressa_vendas$/m);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-x", "--email", "a@b.com"]).status, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(t.tenants, "escola-x/.env"), "utf8"), /INSTALL_KIND/);
+});

@@ -34,7 +34,7 @@ export const useShared = makeStyles((theme) => {
   };
 });
 
-const TONE = { good: "#16a34a", warn: "#d97706", info: "#0693E3" };
+const TONE = { good: "var(--c-won)", warn: "var(--c-warn)", info: "var(--c-leads)" };
 
 // the sentences the system wrote about the numbers: one line each, with an icon of its tone in a soft circle
 const TONE_ICON = { good: CheckCircle2, warn: AlertTriangle, info: Info, bad: AlertTriangle };
@@ -69,7 +69,7 @@ export const Insights = ({ items, title = "Leitura do período" }) => {
 export const SlaBar = ({ pct }) => {
   const c = useShared();
   if (pct === null || pct === undefined) return <span style={{ opacity: 0.5 }}>—</span>;
-  const color = pct >= 80 ? "#16a34a" : pct >= 50 ? "#d97706" : "#dc2626";
+  const color = pct >= 80 ? "var(--c-won)" : pct >= 50 ? "var(--c-warn)" : "var(--c-lost)";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 110 }}>
       <div className={c.bar} style={{ flex: 1 }}><div className={c.fill} style={{ width: `${pct}%`, background: color }} /></div>

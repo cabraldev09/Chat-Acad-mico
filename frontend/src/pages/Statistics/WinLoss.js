@@ -88,7 +88,7 @@ const WinLoss = ({ params }) => {
             {stages.map((s) => (
               <tr key={s.stageId}>
                 <td data-main="1" style={{ fontWeight: 600 }}>
-                  <span aria-hidden="true" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 99, background: s.color || "#94a3b8", marginRight: 8 }} />{s.name}
+                  <span aria-hidden="true" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 99, background: s.color || "var(--c-muted)", marginRight: 8 }} />{s.name}
                 </td>
                 <td className="r" data-label="Estão nela"><Num value={s.now} onClick={() => show(s, "now")} label={`Ver os ${s.now} leads em ${s.name}`} /></td>
                 <td className="r" data-label="Entraram"><Num value={s.entered} onClick={() => show(s, "entered")} label={`Ver os ${s.entered} leads que entraram em ${s.name}`} /></td>
