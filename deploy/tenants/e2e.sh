@@ -6,6 +6,7 @@
 #   4. o painel do revendedor na operação lista os dois com saúde e números; um pedido de "suspender" é executado pelo servidor;
 #   5. --dry-run não cria nada; atualização: a versão nova vai para os 3 ambientes, e uma imagem quebrada para no primeiro cliente e volta;
 #   6. backup de um cliente com teste de restauração;
+#   6b. move o banco de um cliente para um banco só dele fora do servidor (um PostgreSQL 17 faz o papel do Supabase) e volta ao ar;
 #   7. mede a memória e a CPU de cada ambiente, sem e com um número por QR Code esperando a leitura (o Chromium aberto).
 # Precisa de root (pastas do painel são do usuário "node" do contêiner) e das portas 80 e 443 livres.
 set -Eeuo pipefail
@@ -30,6 +31,7 @@ cleanup() {
   for c in escola-a escola-b; do docker compose -p "cliente-$c" -f "$REPO/deploy/tenants/docker-compose.cliente.yml" --env-file "$TENANTS_ROOT/$c/compose.env" down -v >/dev/null 2>&1 || true; done
   docker compose -p chat-clientes-db -f "$REPO/deploy/tenants/docker-compose.db.yml" --env-file "$TENANTS_ROOT/.db.env" down -v >/dev/null 2>&1 || true
   (cd "$REPO/deploy/vps" && docker compose down -v >/dev/null 2>&1) || true
+  docker rm -f supabase-falso >/dev/null 2>&1 || true
   docker network rm chat-clientes-db >/dev/null 2>&1 || true
   rm -f "$REPO/deploy/vps/.env"
 }
@@ -163,6 +165,22 @@ check "o backup de A abre só com a senha de A (a de B não abre)" bash -c "$(de
 check "as senhas de backup de A e de B são diferentes e ficam fora do .env do contêiner" bash -c "! cmp -s '$TENANTS_ROOT/escola-a/backup.env' '$TENANTS_ROOT/escola-b/backup.env' && ! grep -q BACKUP_PASSPHRASE '$TENANTS_ROOT/escola-a/.env'"
 docker run --rm -v "$WORK:/w:ro" postgres:17-alpine pg_restore -f - /w/a.dump > "$WORK/backup-a.sql" 2>/dev/null || true
 check "o backup de A tem o lead de A e não o da operação" bash -c "grep -q 'Lead da Escola A' '$WORK/backup-a.sql' && ! grep -q 'Lead da Operacao' '$WORK/backup-a.sql'"
+
+step "6b. banco próprio do cliente (um PostgreSQL 17 no lugar do Supabase)"
+SUPA_PASS=$(openssl rand -hex 16)
+docker run -d --name supabase-falso --network chat-clientes-db -e POSTGRES_PASSWORD="$SUPA_PASS" postgres:17-alpine >/dev/null
+for i in $(seq 1 60); do docker exec supabase-falso pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1 && break; sleep 1; done; sleep 2
+SUPA_URL="postgresql://postgres:$SUPA_PASS@supabase-falso:5432/postgres?sslmode=disable"
+curl_ escola-b.clientes.localhost -X POST https://escola-b.clientes.localhost/leads -H "Authorization: Bearer $B_TOKEN" -H 'Content-Type: application/json' -d '{"name":"Lead da Escola B","phone":"5569999990003","source":"Outro"}' >/dev/null
+check "testar a conexão não muda nada" bash -c "echo '$SUPA_URL' | PG_CLIENT_NET=chat-clientes-db bash '$REPO/deploy/tenants/mover-para-supabase.sh' escola-b --testar 2>&1 | tee -a '$OUT' | grep -q 'Nada foi alterado' && grep -q '^DB_PASS=' '$TENANTS_ROOT/escola-b/.env'"
+check "B mudou para o banco próprio" bash -c "echo '$SUPA_URL' | PG_CLIENT_NET=chat-clientes-db bash '$REPO/deploy/tenants/mover-para-supabase.sh' escola-b >> '$OUT' 2>&1"
+check "B no ar no banco novo: o admin entra e vê o seu lead" bash -c "for i in \$(seq 1 30); do t=\$(curl -sk --resolve escola-b.clientes.localhost:443:127.0.0.1 -X POST https://escola-b.clientes.localhost/auth/login -H 'Content-Type: application/json' -d '{\"email\":\"admin@escola-b.test\",\"password\":\"$CLI_PASS\"}' | grep -o '\"token\":\"[^\"]*' | cut -d'\"' -f4); [ -n \"\$t\" ] && curl -sk --resolve escola-b.clientes.localhost:443:127.0.0.1 'https://escola-b.clientes.localhost/leads?search=Lead&limit=50' -H \"Authorization: Bearer \$t\" | grep -q 'Lead da Escola B' && exit 0; sleep 2; done; exit 1"
+check "os dados de B estão no banco novo e o banco antigo ficou no servidor" bash -c "[ \"\$(docker exec supabase-falso psql -U postgres -Atc 'select count(*) from \"Leads\"')\" -ge 1 ] && [ \"\$(docker exec chat-clientes-db psql -U postgres -d cli_escola_b -Atc 'select count(*) from \"Leads\"')\" -ge 1 ]"
+check "o .env de B tem só o banco novo e o painel diz onde está" bash -c "grep -q '^DATABASE_URL=postgresql://' '$TENANTS_ROOT/escola-b/.env' && ! grep -q '^DB_PASS=' '$TENANTS_ROOT/escola-b/.env' && grep -q '\"banco\":\"supabase:supabase-falso\"' '$TENANTS_ROOT/escola-b/painel.json'"
+check "A não foi tocado" bash -c "curl -sk --resolve escola-a.clientes.localhost:443:127.0.0.1 https://escola-a.clientes.localhost/health | grep -q '\"ok\":true'"
+check "backup de B pelo banco novo, com restauração testada" bash -c "PG_CLIENT_NET=chat-clientes-db bash '$REPO/deploy/tenants/backup-cliente.sh' escola-b --so-banco --testar >> '$OUT' 2>&1"
+check "mover A para o mesmo banco (que já tem B) é recusado e A continua no ar" bash -c "! (echo '$SUPA_URL' | PG_CLIENT_NET=chat-clientes-db bash '$REPO/deploy/tenants/mover-para-supabase.sh' escola-a >> '$OUT' 2>&1) && curl -sk --resolve escola-a.clientes.localhost:443:127.0.0.1 https://escola-a.clientes.localhost/health | grep -q '\"ok\":true'"
+check "a senha do banco novo não aparece nas saídas" bash -c "! grep -q '$SUPA_PASS' '$OUT'"
 
 step "7. memória e CPU por ambiente"
 sleep 20

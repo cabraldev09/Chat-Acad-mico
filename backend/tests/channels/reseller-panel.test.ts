@@ -74,3 +74,14 @@ describe("painel do revendedor (ESP-017)", () => {
     }
   });
 });
+
+describe("where the database of a client lives (painel: banco)", () => {
+  it("reads servidor and supabase:<host>, and nothing else (never a user or a password)", async () => {
+    const { dbOf } = await import("../../src/services/ResellerServices/Panel");
+    expect(dbOf(undefined)).toEqual({ tipo: "servidor", host: null });
+    expect(dbOf("servidor")).toEqual({ tipo: "servidor", host: null });
+    expect(dbOf("supabase:aws-0-sa-east-1.pooler.supabase.com")).toEqual({ tipo: "supabase", host: "aws-0-sa-east-1.pooler.supabase.com" });
+    expect(dbOf("supabase:postgres:senha@host")).toBeNull();
+    expect(dbOf("postgresql://u:p@h/db")).toBeNull();
+  });
+});

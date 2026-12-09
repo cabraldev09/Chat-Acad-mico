@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
 # Creates the environment of a new client (ESP-017), on the same server as the current operation, without touching it.
-#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo|captacao|polo|rede|gestao] [--qr N] [--dry-run] [--forcar]
+#   deploy/tenants/novo-cliente.sh <cliente> --email <admin> [--nome "Nome do admin"] [--plano basico|completo|captacao|polo|rede|gestao] [--qr N] [--dry-run] [--forcar] [--banco-url-stdin]
 # Creates: its database and database user (in the clients' database container), its secrets (<cliente>/.env, 600, never printed), its API
 # container (the same image as the operation, its own /data volume, memory and CPU limits), its subdomain <cliente>.<BASE_DOMAIN> in Caddy
 # (reloaded without dropping the operation), runs the migrations, creates the first administrator by invitation (ADMIN_INVITE: the link goes by
 # e-mail, never to the log) and registers the client in the reseller panel. Running it again on an existing client only completes what is missing.
 # --dry-run: says everything it would do and changes nothing.
+# --banco-url-stdin: the client's database is its own, outside the server (a Supabase project the owner created; see mover-para-supabase.sh):
+# its connection comes by stdin, one line (never as an argument, never printed), must be empty, and goes to the client's .env; no database
+# is made in the shared container. Only on creation (to move an existing client, mover-para-supabase.sh).
 # A NEW client is refused while the server's memory is at ALERTA_PCT (80%) or more (the same measure as capacidade.sh); --forcar creates it anyway.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 
-SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""; FORCE=0
+SLUG=""; EMAIL=""; NAME="Administrador"; PLAN="basico"; QR=""; FORCE=0; URL_STDIN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --forcar) FORCE=1 ;;
+    --banco-url-stdin) URL_STDIN=1 ;;
     --email) EMAIL=${2:-}; shift ;;
     --nome) NAME=${2:-}; shift ;;
     --plano) PLAN=${2:-}; shift ;;
@@ -44,6 +48,16 @@ if [ "$EXISTS" = "0" ]; then
     log "AVISO: memória do servidor em ${MEM_PCT}% (limite ${ALERTA_PCT}%); criando por causa de --forcar"
   fi
 fi
+DB_URL=""
+if [ "$URL_STDIN" = "1" ]; then
+  [ "$EXISTS" = "0" ] || die "o cliente $SLUG já existe: para mudar o banco dele, use mover-para-supabase.sh"
+  IFS= read -r DB_URL || true
+  DB_URL=${DB_URL%$'\r'}
+  [ -n "$DB_URL" ] || die "a conexão do banco do cliente vem pela entrada padrão (uma linha); nada foi recebido"
+  log "conferindo o banco do cliente em $(url_host "$DB_URL")"
+  DB_MAJOR=$(remote_db_check "$DB_URL")
+  log "banco do cliente OK (PostgreSQL $DB_MAJOR, vazio)"
+fi
 [ "$(tenant_state "$SLUG")" = "suspenso" ] && die "o cliente $SLUG está suspenso: use reativar-cliente.sh"
 # the first administrator comes by invitation (ESP-015): an image without that would print a random password in the log
 if [ -z "${NOVO_CLIENTE_SENHA_TESTE:-}" ] && ! grep -q "ADMIN_INVITE" "$CHAT_ROOT/backend/scripts/bootstrap-production.js" 2>/dev/null; then
@@ -58,7 +72,8 @@ masked_email=$(printf '%s' "$EMAIL" | sed -E 's/^(.).*@/\1***@/')
 [ "$DRY_RUN" = "1" ] && echo "Simulação da criação do cliente $SLUG ($HOST), plano $PLAN, até $QR números por QR Code. Nada será alterado."
 
 ensure_base
-ensure_db
+# a client with its own database outside the server does not need the shared one; the ones that already use it keep it
+if [ -z "$DB_URL" ] && [ -z "$(tenant_db_url "$SLUG")" ]; then ensure_db; fi
 
 # 1) the secrets of the client (only once: running again keeps them)
 if [ "$EXISTS" = "0" ]; then
@@ -69,13 +84,17 @@ if [ "$EXISTS" = "0" ]; then
     {
       echo "NODE_ENV=production"
       echo "DB_DIALECT=postgres"
-      echo "DATABASE_URL="
-      echo "DB_HOST=$DB_CONTAINER"
-      echo "DB_PORT=5432"
-      echo "DB_NAME=$DBN"
-      echo "DB_USER=$DBN"
-      echo "DB_PASS=$(secret 24)"
-      echo "DB_SSL=false"
+      if [ -n "$DB_URL" ]; then
+        env_db_lines "$DB_URL"
+      else
+        echo "DATABASE_URL="
+        echo "DB_HOST=$DB_CONTAINER"
+        echo "DB_PORT=5432"
+        echo "DB_NAME=$DBN"
+        echo "DB_USER=$DBN"
+        echo "DB_PASS=$(secret 24)"
+        echo "DB_SSL=false"
+      fi
       echo "JWT_SECRET=$(secret 32)"
       echo "JWT_REFRESH_SECRET=$(secret 32)"
       echo "API_PSEUDONYM_SECRET=$(secret 32)"
@@ -112,7 +131,9 @@ ensure_backup_key "$SLUG"
 env_val() { grep -E "^$1=" "$DIR/.env" | head -1 | cut -d= -f2-; }
 
 # 2) its database and user; the SQL goes by stdin (the password never appears in a process list or a log); nobody else may connect to it
-if [ "$DRY_RUN" = "1" ]; then
+if [ -n "$DB_URL" ] || [ -n "$(tenant_db_url "$SLUG")" ]; then
+  [ "$DRY_RUN" = "1" ] && echo "[simulação] banco próprio do cliente fora do servidor ($(url_host "${DB_URL:-$(tenant_db_url "$SLUG")}"))" || log "banco do cliente fora do servidor: $(tenant_db_kind "$SLUG")"
+elif [ "$DRY_RUN" = "1" ]; then
   echo "[simulação] banco $DBN e usuário $DBN no contêiner $DB_CONTAINER; só esse usuário conecta nele"
 else
   PASS=$(env_val DB_PASS)

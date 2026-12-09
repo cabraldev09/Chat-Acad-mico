@@ -28,10 +28,21 @@ one() {
   BACKUP_PASSPHRASE_ENV=$(backup_key_of "$slug"); export BACKUP_PASSPHRASE_ENV
   [ -n "$BACKUP_PASSPHRASE_ENV" ] || { log "ERRO: $slug: sem senha de backup ($(backup_key_file "$slug"))" >&2; return 1; }
   # the dump is made inside the clients' database container (no password travels): only the client's own database, whole (it has only the
-  # schema public; asking for it by name made the dump recreate it, and the restore stopped at "schema public already exists")
-  if docker exec "$DB_CONTAINER" pg_dump -U postgres --format=custom --no-owner --no-acl "$dbn" | encrypt > "$out/banco-$stamp.dump.partial" && test -s "$out/banco-$stamp.dump.partial"; then
+  # schema public; asking for it by name made the dump recreate it, and the restore stopped at "schema public already exists").
+  # A client whose database is outside the server (DATABASE_URL, mover-para-supabase.sh): pg_dump of the image PG_CLIENT_IMAGE, the URL in
+  # the env file of a throwaway container (pg_remote), never in an argument.
+  local url; url=$(tenant_db_url "$slug")
+  dump() {
+    if [ -n "$url" ]; then pg_remote "$url" 'pg_dump --format=custom --no-owner --no-acl "$PGURL"' </dev/null
+    else docker exec "$DB_CONTAINER" pg_dump -U postgres --format=custom --no-owner --no-acl "$dbn"; fi
+  }
+  major() {
+    if [ -n "$url" ]; then echo "SHOW server_version_num" | pg_remote "$url" 'psql "$PGURL" -Atq -f -' | awk '{ printf "%d\n", $1 / 10000 }'
+    else docker exec "$DB_CONTAINER" sh -c 'echo ${PG_MAJOR}'; fi
+  }
+  if dump | encrypt > "$out/banco-$stamp.dump.partial" && test -s "$out/banco-$stamp.dump.partial"; then
     mv "$out/banco-$stamp.dump.partial" "$out/banco-$stamp.dump$SUFFIX"
-    docker exec "$DB_CONTAINER" sh -c 'echo ${PG_MAJOR}' > "$out/banco-$stamp.major" 2>/dev/null || true
+    major > "$out/banco-$stamp.major" 2>/dev/null || true
     log "$slug: banco $(du -h "$out/banco-$stamp.dump$SUFFIX" | cut -f1)"
   else
     rm -f "$out/banco-$stamp.dump.partial"; log "ERRO: $slug: o backup do banco falhou" >&2; failed=1
