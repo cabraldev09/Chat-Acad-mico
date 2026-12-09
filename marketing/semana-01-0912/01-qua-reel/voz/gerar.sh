@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Locução do Reel de quarta (09/12) com o VoiceStudio local (macOS), voz "Portuguese Explainer" (preset pt).
+# Locução do Reel de quarta (09/12) com o VoiceStudio local (macOS), voz do preset "Portuguese Explainer". A versão final usa a voz salva "Vitor": troque VOZ pelo id dela (voicestudio voices list); cada fala leva cerca de 1 min.
 # Antes: voicestudio gallery presets use ml_portuguese_explainer  (cria a voz; o id muda por instalação, ajuste VOZ).
 V="/Applications/VoiceStudio.app/Contents/Resources/cli/voicestudio"; VOZ=21f620e1
 cd "$(dirname "$0")" || exit 1

@@ -9,7 +9,7 @@
 Obs.: o `hookscore.py` da skill ig-reel foi calibrado para inglês e deu nota baixa a todos; foi usado só como apoio.
 
 ## Roteiro segundo a segundo (voz + texto na tela)
-| Tempo | Voz (VoiceStudio) | Texto na tela e imagem |
+| Tempo | Voz (VoiceStudio, voz Vitor) | Texto na tela e imagem |
 |---|---|---|
 | 0:00-0:04 | "Um interessado chamou seu polo às vinte e uma e quarenta e sete." | Aviso "Novo contato · Instagram 21:47". Título "Um interessado chamou seu polo às 21h47." |
 | 0:04-0:08 | "Quem viu? Quem respondeu? Quem vai lembrar amanhã?" | Três linhas entrando em sequência |
@@ -24,7 +24,7 @@ Loop: a abertura fala em "21h47" e o fecho volta ao "funcionando", fechando a ce
 Estilo de social media de produto: título gigante e apertado (Inter ExtraBold) com uma palavra de destaque em azul ou em marca-texto que se desenha; cenas que alternam fundo escuro (navy com brilho azul) e claro (papel com textura leve); janelas de app com barra de mensagem digitada, cursor que clica, interruptores e passos numerados; cabeçalho com @ingressa_site e logo oficial, rodapé com a editoria. Princípios inspirados em carrosséis de social media de referência, sem copiar texto, cores ou marca. Áreas seguras do Instagram: nada acima de y=230 nem abaixo de y=1440, texto fora dos 230 px da direita. Nota "ilustrativo" nas janelas.
 
 ## Voz e áudio
-Locução gerada com o VoiceStudio instalado no seu Mac (voz de preset "Portuguese Explainer", `voz/gerar.sh`). Eu não consigo ouvir o áudio: confirme o tom ao assistir. A voz "Vitor" (clone) já existe no app e não foi usada, porque clone só com permissão do dono. Música: não incluí. Se quiser trilha em alta, escolha dentro do Instagram na hora de publicar (licenciamento).
+Locução com a voz salva "Vitor" (clone em português do Brasil) do VoiceStudio instalado no seu Mac, autorizada por você. Cada fala leva cerca de 1 minuto para gerar. Eu não consigo ouvir o áudio: confirme o tom ao assistir. A versão com a voz de preset "Portuguese Explainer" ficou guardada (`reel-qua-0912-voz-explainer.mp4` e `voz/explainer/`). Música: não incluí; escolha uma trilha em alta dentro do Instagram na hora de publicar (licenciamento).
 
 ## Arquivos (no seu Mac, pasta `~/Desktop/Ingressa-Marketing/marketing/semana-01-0912/01-qua-reel/`)
 - `reel-qua-0912-final.mp4` (H.264/AAC, 1080x1920, 35,1 s, normalizado para cerca de -16 LUFS). Vídeo sem normalizar: `reel-qua-0912.mp4`.

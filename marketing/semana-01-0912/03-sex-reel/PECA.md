@@ -18,7 +18,7 @@
 | 0:24-0:28 | "Comente DEMO e veja no seu polo." | Campo de comentário digita DEMO, cursor envia |
 
 ## Direção visual e voz
-Mesmo sistema visual do Reel de quarta (versão 3). Voz: VoiceStudio, preset "Portuguese Explainer".
+Mesmo sistema visual do Reel de quarta (versão 3). Voz: VoiceStudio, voz salva "Vitor" (autorizada por você). A versão com o preset "Portuguese Explainer" está em `reel-sex-1112-voz-explainer.mp4`.
 
 ## Arquivos (no seu Mac, `~/Desktop/Ingressa-Marketing/marketing/semana-01-0912/03-sex-reel/`)
 `reel-sex-1112-final.mp4` (1080x1920, 28,2 s, áudio normalizado) e `capa-sex-1112.png`. Projeto editável: `../01-qua-reel/remotion` (composição `ReelSex`, `npm run render:sex`).
