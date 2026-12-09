@@ -16,6 +16,7 @@ vi.mock("../../src/services/FlowServices/Events", () => ({ emitEvent: (...a: any
 vi.mock("../../src/services/CrmServices/Documents", () => ({ runDocumentReminders: async () => 0 }));
 vi.mock("../../src/services/CrmServices/Nps", () => ({ runNpsSurveys: async () => 0 }));
 vi.mock("../../src/services/CrmServices/Retention", () => ({ runRematricula: async () => 0, runRiskScan: async () => 0 }));
+vi.mock("../../src/services/CrmServices/Pilot", () => ({ runPilot: async () => ({ sent: 0 }) }));
 
 let triggers: Array<{ event: string; config: string }> = [];
 

@@ -19,6 +19,7 @@ import { isLate } from "../../helpers/LateMessage";
 import { previewOf } from "../../helpers/MessagePreview";
 import { PUBLIC_DIR } from "../../config/paths";
 import processOptOut from "../SafetyServices/OptOut";
+import { isBlockedContact, storeBlockedInbound } from "./BlockedInbound";
 
 const writeFileAsync = promisify(writeFile);
 
@@ -108,6 +109,20 @@ const HandleChannelMessage = async (
       input.contactName,
       input.profilePicUrl
     );
+
+    // a blocked contact (spam): the message is kept, and nothing else happens (BlockedInbound)
+    if (isBlockedContact(contact)) {
+      const blockedMedia = input.media ? await saveMediaBuffer(input.media) : undefined;
+      const sent = input.sentAt && !Number.isNaN(input.sentAt.getTime()) && input.sentAt.getTime() <= Date.now() ? input.sentAt : undefined;
+      await storeBlockedInbound(contact.id, whatsapp.id, {
+        id: input.messageId,
+        body: input.media ? bodyOfMedia(input.body, input.media.mimetype.split("/")[0], blockedMedia, blockedMedia, input.media.mimetype) : input.body,
+        mediaType: input.media ? input.media.mimetype.split("/")[0] : input.mediaType,
+        mediaUrl: blockedMedia,
+        createdAt: sent
+      });
+      return null;
+    }
 
     const open = await Ticket.findOne({
       where: {

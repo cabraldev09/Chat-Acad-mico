@@ -100,3 +100,19 @@ export const taskOptions = (d: any): { type: string; priority: string; assignee:
 // a custom field of the lead inside a flow: the variable "cf_<code>" (the code of the field in Configurações do CRM)
 export const CUSTOM_PREFIX = "cf_";
 export const customCode = (key: string): string | null => (String(key || "").startsWith(CUSTOM_PREFIX) ? String(key).slice(CUSTOM_PREFIX.length) || null : null);
+
+// the block "Espera" also waits "until a date and time" (mode "until": date YYYY-MM-DD and time HH:MM, in the company's timezone)
+export const isUntilDelay = (d: any): boolean => d?.mode === "until";
+export const untilProblem = (d: any): "date" | "time" | null => {
+  const date = String(d?.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T12:00:00Z`).getTime())) return "date";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d?.time || ""))) return "time";
+  return null;
+};
+// when the flow goes on; null = at once (a date that already passed, or a date that is not valid)
+export const delayResumeAt = (d: any, now: Date, tz: string): Date | null => {
+  if (!isUntilDelay(d)) return new Date(now.getTime() + delaySeconds(d) * 1000);
+  if (untilProblem(d)) return null;
+  const at = wallToUtc(String(d.date), String(d.time), tz);
+  return at.getTime() > now.getTime() ? at : null;
+};

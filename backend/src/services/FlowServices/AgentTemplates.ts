@@ -15,7 +15,8 @@ export interface AgentTemplate {
   description: string;
   segment: string;
   // catalog=false: an agent that does not talk about the courses of the installation (B2B): the list of courses stays out of its prompt
-  persona: { systemPrompt: string; tone: string; rules: string; forbidden: string; handoffMessage: string; unknownMessage: string; catalog?: boolean };
+  // idleClose: "Encerrar quando a pessoa some" already on (only the reception agents, where a conversation that went quiet is done)
+  persona: { systemPrompt: string; tone: string; rules: string; forbidden: string; handoffMessage: string; unknownMessage: string; catalog?: boolean; idleClose?: { enabled: boolean; askMinutes: number; closeMinutes: number } };
   // what the agent finds out (O que descobrir); absent: the default fields of a student (name, city, course...)
   slots?: Array<{ key: string; label: string; required: boolean }>;
   faq: Array<{ title: string; content: string; keywords?: string }>;
@@ -28,6 +29,9 @@ export interface AgentTemplate {
   // the internal tools the agent may use; every other one stays off (only what the job needs)
   tools?: Partial<Record<OptionalTool, boolean>>;
 }
+
+// the person went quiet: one "Posso ajudar em mais alguma coisa?" after 10 minutes and the attendance ends 30 minutes later
+const IDLE_CLOSE = { enabled: true, askMinutes: 10, closeMinutes: 30 };
 
 const HANDOFF = "Vou chamar um de nossos atendentes para continuar com você. Um momento, por favor.";
 const UNKNOWN = "Boa pergunta. Vou confirmar essa informação com a nossa equipe e te respondo por aqui.";
@@ -71,7 +75,8 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
       rules: [COMMON_RULES, "- Descubra o assunto pelo que a pessoa escreve, sem oferecer menu numerado.", "- Para dúvidas sobre cursos e polos, consulte as ferramentas antes de responder."].join("\n"),
       forbidden: COMMON_FORBIDDEN,
       handoffMessage: HANDOFF,
-      unknownMessage: UNKNOWN
+      unknownMessage: UNKNOWN,
+      idleClose: IDLE_CLOSE
     },
     faq: [
       { title: "Como falar com uma pessoa da equipe", content: "É só pedir aqui mesmo: eu passo a conversa para a nossa equipe, que continua o atendimento neste número.", keywords: "atendente, pessoa, humano, falar com alguém" },
@@ -90,7 +95,8 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
       rules: [COMMON_RULES, "- Confirme o tipo de documento, o nome completo e o curso antes de passar para a secretaria.", "- Prazo, valor de taxa e forma de entrega são sempre confirmados pela secretaria."].join("\n"),
       forbidden: COMMON_FORBIDDEN,
       handoffMessage: "Anotei o seu pedido e vou passar para a secretaria. A equipe continua o atendimento por aqui.",
-      unknownMessage: UNKNOWN
+      unknownMessage: UNKNOWN,
+      idleClose: IDLE_CLOSE
     },
     faq: [
       { title: "Pedido de declaração ou histórico", content: "Declarações, histórico escolar, certificado e diploma são emitidos pela secretaria. Eu anoto o seu pedido e passo para a equipe, que confirma o prazo e a forma de entrega.", keywords: "declaração, histórico, certificado, diploma, segunda via" },

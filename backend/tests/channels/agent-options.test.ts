@@ -49,7 +49,8 @@ describe("ferramentas do agente", () => {
         criar_lead: false, atualizar_lead: false, mover_etapa: false, criar_tarefa: false, adicionar_nota: false
       },
       toolStages: [], leadFields: [], currentOnly: false, greeting: { enabled: false, text: "" }, turnLimitAction: "equipe",
-      handoffTarget: { kind: "polo", queueId: null, userIds: [] }, observeWrites: false
+      handoffTarget: { kind: "polo", queueId: null, userIds: [] }, observeWrites: false,
+      offenseLimit: 2, idleClose: { enabled: false, askMinutes: 10, closeMinutes: 30 }
     });
   });
 });

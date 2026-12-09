@@ -212,7 +212,10 @@ const checkedImport = async (reading: ConversationReading, answer: ReturnType<ty
       EXISTS (SELECT 1 FROM EnrollmentForms f WHERE f.leadId = l.id AND f.submittedAt IS NOT NULL) AS form
     FROM Tickets t JOIN Leads l ON l.contactId = t.contactId WHERE t.id = :ticketId LIMIT 1`, { ticketId: reading.ticketId }).catch(() => []);
   const yes = (v: any) => v === true || v === 1 || v === "1" || v === "t";
-  return reconcileAnswer(answer, facts, stageFloor(facts, { proposalSent: yes(recorded?.proposal), formSubmitted: yes(recorded?.form) }));
+  const checked = reconcileAnswer(answer, facts, stageFloor(facts, { proposalSent: yes(recorded?.proposal), formSubmitted: yes(recorded?.form) }));
+  // what the facts prove, for the one rule of the funnel (StageJudge): the AI moves the lead only up to here, the rest is a suggestion
+  const { provenFloor } = await import("../CrmServices/StageJudge");
+  return { ...checked, floor: provenFloor({ ...facts, proposalSent: facts.proposalSent || yes(recorded?.proposal), formSubmitted: yes(recorded?.form) }) };
 };
 
 // the answer of a reading (from the system's AI or from the outside worker): checked, applied, kept as codes
@@ -353,6 +356,13 @@ const runLocalReadingsOnce = async (opts: { limit?: number; only?: ReadingKind; 
     try {
       // eslint-disable-next-line no-await-in-loop
       if (await waitsForAudio(r)) { run.skipped += 1; continue; }
+      // taken before it is read: two servers (or the system and the outside worker) never read and apply the same conversation twice
+      // eslint-disable-next-line no-await-in-loop
+      const [taken] = await ConversationReading.update({ status: "reservada", claimedBy: `sistema:${process.pid}`, claimedUntil: new Date(Date.now() + 30 * 60000) } as any, {
+        where: { id: r.id, [Op.or]: [{ status: "pendente" }, { status: "reservada", claimedUntil: { [Op.lt]: new Date() } }] } as any
+      });
+      if (!taken) { run.skipped += 1; continue; }
+      r.set({ status: "reservada" } as any);
       // eslint-disable-next-line no-await-in-loop
       const input = await inputOf(r);
       if ("rule" in input) {

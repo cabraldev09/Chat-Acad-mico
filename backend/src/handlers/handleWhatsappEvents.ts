@@ -21,6 +21,7 @@ import ShowWhatsAppService from "../services/WhatsappService/ShowWhatsAppService
 import CreateContactService from "../services/ContactServices/CreateContactService";
 
 import RunInboundAutomation from "../services/AutomationServices/RunInboundAutomation";
+import { isBlockedContact, storeBlockedInbound } from "../services/InboundServices/BlockedInbound";
 import { PUBLIC_DIR } from "../config/paths";
 import Whatsapp from "../models/Whatsapp";
 import Tag from "../models/Tag";
@@ -190,6 +191,21 @@ export const handleMessage = async (
         isGroup: contextPayload.groupContact.isGroup,
         community: contextPayload.groupContact.community
       });
+    }
+
+    // a blocked contact (spam): what the person sends is kept, and nothing else happens (InboundServices/BlockedInbound)
+    if (!contextPayload.groupContact && !processedMessage.fromMe && isBlockedContact(contact)) {
+      const file = mediaPayload && processedMessage.hasMedia ? await saveMediaFile(mediaPayload) : undefined;
+      const [kind] = mediaPayload && file ? mediaPayload.mimetype.split("/") : [processedMessage.type === "ptt" ? "audio" : processedMessage.type];
+      const sentAtMs = Number(processedMessage.timestamp) * 1000;
+      await storeBlockedInbound(contact.id, contextPayload.whatsappId, {
+        id: processedMessage.id,
+        body: processedMessage.body || (file ? String(file) : ""),
+        mediaType: kind || "chat",
+        mediaUrl: file ? String(file) : undefined,
+        createdAt: sentAtMs > 0 && sentAtMs <= Date.now() ? new Date(sentAtMs) : undefined
+      });
+      return;
     }
 
     const whatsapp = await ShowWhatsAppService(contextPayload.whatsappId);

@@ -367,6 +367,45 @@ ALTER SEQUENCE public."AgentMetricEvents_id_seq" OWNED BY public."AgentMetricEve
 
 
 --
+-- Name: AgentNotices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."AgentNotices" (
+    id integer NOT NULL,
+    text character varying(500) NOT NULL,
+    "poloIds" jsonb,
+    "institutionId" integer,
+    "startsAt" timestamp with time zone NOT NULL,
+    "endsAt" timestamp with time zone NOT NULL,
+    "endedAt" timestamp with time zone,
+    "endedBy" integer,
+    "createdBy" integer,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: AgentNotices_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."AgentNotices_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: AgentNotices_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."AgentNotices_id_seq" OWNED BY public."AgentNotices".id;
+
+
+--
 -- Name: AgentTurnLogs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -828,7 +867,9 @@ CREATE TABLE public."AutomationTriggers" (
     "lastRunAt" timestamp with time zone,
     "createdBy" integer,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "hookTokenHash" character varying(64),
+    "hookTokenAt" timestamp with time zone
 );
 
 
@@ -2113,7 +2154,9 @@ CREATE TABLE public."Contacts" (
     "communityId" character varying(255),
     "isPersonal" boolean DEFAULT false NOT NULL,
     "consentAt" timestamp with time zone,
-    "consentSource" character varying(20)
+    "consentSource" character varying(20),
+    "blockedAt" timestamp with time zone,
+    "blockedBy" integer
 );
 
 
@@ -2455,7 +2498,8 @@ CREATE TABLE public."CrmListItems" (
     active boolean DEFAULT true NOT NULL,
     system boolean DEFAULT false NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
-    "updatedAt" timestamp with time zone NOT NULL
+    "updatedAt" timestamp with time zone NOT NULL,
+    "requireNote" boolean DEFAULT false NOT NULL
 );
 
 
@@ -3064,7 +3108,9 @@ CREATE TABLE public."KbDocuments" (
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
     topic character varying(80),
-    "courseId" integer
+    "courseId" integer,
+    "faqAction" character varying(255),
+    "faqSector" character varying(255)
 );
 
 
@@ -3328,6 +3374,46 @@ ALTER SEQUENCE public."LeadMagnetSubmissions_id_seq" OWNED BY public."LeadMagnet
 
 
 --
+-- Name: LeadPilots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."LeadPilots" (
+    id integer NOT NULL,
+    "leadId" integer NOT NULL,
+    "ticketId" integer,
+    step integer DEFAULT 0 NOT NULL,
+    status character varying(12) DEFAULT 'active'::character varying NOT NULL,
+    "stopReason" character varying(40),
+    "nextDueAt" timestamp with time zone,
+    "lastSentAt" timestamp with time zone,
+    "startedAt" timestamp with time zone NOT NULL,
+    "endedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: LeadPilots_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."LeadPilots_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: LeadPilots_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."LeadPilots_id_seq" OWNED BY public."LeadPilots".id;
+
+
+--
 -- Name: LeadReminderLogs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3374,7 +3460,8 @@ CREATE TABLE public."LeadStages" (
     "updatedAt" timestamp with time zone NOT NULL,
     "pipelineId" integer,
     guide text,
-    "staleDays" integer
+    "staleDays" integer,
+    "requiredTaskTypes" jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
 
@@ -3636,7 +3723,8 @@ CREATE TABLE public."Messages" (
     "transcribeTriedAt" timestamp with time zone,
     "isForwarded" boolean DEFAULT false NOT NULL,
     "authorUserId" integer,
-    "financeBilletId" integer
+    "financeBilletId" integer,
+    "failCode" integer
 );
 
 
@@ -4560,7 +4648,10 @@ CREATE TABLE public."QuickAnswers" (
     message text NOT NULL,
     "createdAt" timestamp with time zone NOT NULL,
     "updatedAt" timestamp with time zone NOT NULL,
-    "userId" integer
+    "userId" integer,
+    "mediaPath" character varying(255),
+    "mediaType" character varying(255),
+    "mediaName" character varying(255)
 );
 
 
@@ -5177,6 +5268,50 @@ ALTER SEQUENCE public."StageAutomations_id_seq" OWNED BY public."StageAutomation
 
 
 --
+-- Name: StageSuggestions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public."StageSuggestions" (
+    id integer NOT NULL,
+    "leadId" integer NOT NULL,
+    kind character varying(12) DEFAULT 'move'::character varying NOT NULL,
+    "fromStageId" integer,
+    "toStageId" integer,
+    "toKey" character varying(40),
+    "lostReason" character varying(120),
+    source character varying(20) NOT NULL,
+    reason character varying(300),
+    evidence character varying(300),
+    certainty character varying(8),
+    status character varying(12) DEFAULT 'pending'::character varying NOT NULL,
+    "decidedBy" integer,
+    "decidedAt" timestamp with time zone,
+    "createdAt" timestamp with time zone NOT NULL,
+    "updatedAt" timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: StageSuggestions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public."StageSuggestions_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: StageSuggestions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public."StageSuggestions_id_seq" OWNED BY public."StageSuggestions".id;
+
+
+--
 -- Name: StudentTokens; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5541,7 +5676,9 @@ CREATE TABLE public."Tickets" (
     "tutoringAuditedMessageId" character varying(255),
     "botReminderCount" integer DEFAULT 0 NOT NULL,
     "campaignId" integer,
-    "campaignUntil" timestamp with time zone
+    "campaignUntil" timestamp with time zone,
+    "aiOffenses" integer,
+    "aiIdleAskedAt" timestamp with time zone
 );
 
 
@@ -5959,6 +6096,13 @@ ALTER TABLE ONLY public."Affiliates" ALTER COLUMN id SET DEFAULT nextval('public
 --
 
 ALTER TABLE ONLY public."AgentMetricEvents" ALTER COLUMN id SET DEFAULT nextval('public."AgentMetricEvents_id_seq"'::regclass);
+
+
+--
+-- Name: AgentNotices id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices" ALTER COLUMN id SET DEFAULT nextval('public."AgentNotices_id_seq"'::regclass);
 
 
 --
@@ -6445,6 +6589,13 @@ ALTER TABLE ONLY public."LeadMagnetSubmissions" ALTER COLUMN id SET DEFAULT next
 
 
 --
+-- Name: LeadPilots id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots" ALTER COLUMN id SET DEFAULT nextval('public."LeadPilots_id_seq"'::regclass);
+
+
+--
 -- Name: LeadReminderLogs id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6725,6 +6876,13 @@ ALTER TABLE ONLY public."StageAutomations" ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: StageSuggestions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions" ALTER COLUMN id SET DEFAULT nextval('public."StageSuggestions_id_seq"'::regclass);
+
+
+--
 -- Name: StudentTokens id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -6915,6 +7073,14 @@ ALTER TABLE ONLY public."Affiliates"
 
 ALTER TABLE ONLY public."AgentMetricEvents"
     ADD CONSTRAINT "AgentMetricEvents_pkey" PRIMARY KEY (id);
+
+
+--
+-- Name: AgentNotices AgentNotices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_pkey" PRIMARY KEY (id);
 
 
 --
@@ -7590,6 +7756,14 @@ ALTER TABLE ONLY public."LeadMagnetSubmissions"
 
 
 --
+-- Name: LeadPilots LeadPilots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8046,6 +8220,14 @@ ALTER TABLE ONLY public."StageAutomations"
 
 
 --
+-- Name: StageSuggestions StageSuggestions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_pkey" PRIMARY KEY (id);
+
+
+--
 -- Name: StudentTokens StudentTokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8296,6 +8478,13 @@ CREATE INDEX agent_metric_events_agent_id_event_created_at ON public."AgentMetri
 --
 
 CREATE UNIQUE INDEX agent_metric_once ON public."AgentMetricEvents" USING btree ("leadId", event) WHERE ((once = true) AND ("leadId" IS NOT NULL));
+
+
+--
+-- Name: agent_notices_ends_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX agent_notices_ends_at ON public."AgentNotices" USING btree ("endsAt");
 
 
 --
@@ -9052,6 +9241,20 @@ CREATE INDEX lead_magnet_submissions_phone ON public."LeadMagnetSubmissions" USI
 
 
 --
+-- Name: lead_pilots_active_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX lead_pilots_active_unique ON public."LeadPilots" USING btree ("leadId") WHERE ((status)::text = 'active'::text);
+
+
+--
+-- Name: lead_pilots_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_pilots_due ON public."LeadPilots" USING btree ("nextDueAt") WHERE ((status)::text = 'active'::text);
+
+
+--
 -- Name: lead_reminder_logs_lead_id_key_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9686,6 +9889,20 @@ CREATE INDEX stage_automations_stage_idx ON public."StageAutomations" USING btre
 
 
 --
+-- Name: stage_suggestions_pending_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX stage_suggestions_pending_unique ON public."StageSuggestions" USING btree ("leadId") WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: stage_suggestions_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stage_suggestions_status ON public."StageSuggestions" USING btree (status, "createdAt");
+
+
+--
 -- Name: student_tokens_token_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9971,6 +10188,30 @@ ALTER TABLE ONLY public."Affiliates"
 
 ALTER TABLE ONLY public."Affiliates"
     ADD CONSTRAINT "Affiliates_poloId_fkey" FOREIGN KEY ("poloId") REFERENCES public."Polos"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_createdBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_endedBy_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_endedBy_fkey" FOREIGN KEY ("endedBy") REFERENCES public."Users"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- Name: AgentNotices AgentNotices_institutionId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."AgentNotices"
+    ADD CONSTRAINT "AgentNotices_institutionId_fkey" FOREIGN KEY ("institutionId") REFERENCES public."Institutions"(id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 
 --
@@ -10806,6 +11047,22 @@ ALTER TABLE ONLY public."LeadMagnetSubmissions"
 
 
 --
+-- Name: LeadPilots LeadPilots_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: LeadPilots LeadPilots_ticketId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."LeadPilots"
+    ADD CONSTRAINT "LeadPilots_ticketId_fkey" FOREIGN KEY ("ticketId") REFERENCES public."Tickets"(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
 -- Name: LeadReminderLogs LeadReminderLogs_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11459,6 +11716,22 @@ ALTER TABLE ONLY public."StageAutomations"
 
 ALTER TABLE ONLY public."StageAutomations"
     ADD CONSTRAINT "StageAutomations_stageId_fkey" FOREIGN KEY ("stageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageSuggestions StageSuggestions_leadId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES public."Leads"(id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+--
+-- Name: StageSuggestions StageSuggestions_toStageId_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public."StageSuggestions"
+    ADD CONSTRAINT "StageSuggestions_toStageId_fkey" FOREIGN KEY ("toStageId") REFERENCES public."LeadStages"(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -12201,6 +12474,12 @@ INSERT INTO "SequelizeMeta" (name) VALUES ('20270323000001-social-post-groups.js
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270324000001-nps-on-close.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270325000001-win-chance.js') ON CONFLICT DO NOTHING;
 INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000001-ticket-reply-campaign.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270326000002-ai-faq-offense-idle.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000001-lead-pilots.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270327000101-agent-notices.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-conversation-tools.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270328000001-stage-suggestions.js') ON CONFLICT DO NOTHING;
+INSERT INTO "SequelizeMeta" (name) VALUES ('20270329000001-flow-run-hook-and-stage-rules.js') ON CONFLICT DO NOTHING;
 
 -- Row Level Security: o Supabase publica as tabelas do schema public pela API REST (chave anon).
 -- Todo o acesso passa pelo backend (conexão direta ao Postgres), então fechamos tudo.

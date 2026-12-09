@@ -125,6 +125,8 @@ import TutoringIssue from "../models/TutoringIssue";
 import ConversationReading from "../models/ConversationReading";
 import SendRelease from "../models/SendRelease";
 import NpsSurvey from "../models/NpsSurvey";
+import StageSuggestion from "../models/StageSuggestion";
+import LeadPilot from "../models/LeadPilot";
 import RetentionMessage from "../models/RetentionMessage";
 import AffiliateBonus from "../models/AffiliateBonus";
 
@@ -155,9 +157,10 @@ import GoalChange from "../models/GoalChange";
 import DataPurgeRun from "../models/DataPurgeRun";
 import SocialPost from "../models/SocialPost";
 import SocialAccount from "../models/SocialAccount";
+import AgentNotice from "../models/AgentNotice";
 
 const models = [
-  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost, SocialAccount,
+  CopilotRequest, CopilotProgress, CopilotSnapshot, OutboundDelivery, MetaWebhookEvent, InstagramCommentAction, InstagramComment, Notification, OpenbotInsight, PoloInstitution, InstitutionSetting, ConsultantReview, AiBudgetReservation, EnrollmentProof, GoalChange, DataPurgeRun, SocialPost, SocialAccount, AgentNotice,
   WebhookDelivery,
   MetaConversionEvent,
   LeadMagnetSubmission,
@@ -283,6 +286,8 @@ const models = [
   ConversationReading,
   SendRelease,
   NpsSurvey,
+  StageSuggestion,
+  LeadPilot,
   RetentionMessage,
   AffiliateBonus
 ];

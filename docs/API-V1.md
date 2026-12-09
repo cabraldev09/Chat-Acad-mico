@@ -53,7 +53,8 @@ Um lead de outro polo responde `404 ERR_LEAD_NOT_FOUND`, igual a um lead que nã
 - **`POST /leads/:id/etapa`**: `{"stageId": 12}` ou `{"chave": "proposal"}` (a chave da etapa dentro do funil do lead). Etapa de
   perda pede `lostReason` (`422 ERR_LOST_REASON_REQUIRED`). A API **nunca matricula** e não tira um aluno matriculado de "Matriculado", nem um lead que está numa etapa de ganho sem matrícula (ganho registrado pela gestão), nem para uma etapa aberta nem para uma etapa de perda
   (`422 ERR_API_STAGE_NOT_ALLOWED`; a perda zeraria a matrícula, fecharia as tarefas e cancelaria o bônus do afiliado): a matrícula é confirmada só no sistema. Campo obrigatório da etapa faltando:
-  `422 ERR_LEAD_FIELD_REQUIRED` com a lista dos campos.
+  `422 ERR_LEAD_FIELD_REQUIRED` com a lista dos campos. Etapa que exige tarefa concluída: `422 ERR_STAGE_TASK_REQUIRED`; motivo de perda que pede
+  justificativa sem `lostNote`: `422 ERR_LOST_NOTE_REQUIRED`.
 - **Tarefas**: `POST /leads/:id/tarefas` com `title`, `dueAt` (ISO), `type` (ligar, whatsapp, email, visita, proposta, documentos,
   matricula, outro) e `userId` opcional (sem ele, o responsável do lead). `?abertas=1` lista só as abertas. Concluir:
   `POST /leads/:id/tarefas/:taskId/concluir`.

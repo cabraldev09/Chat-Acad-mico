@@ -159,7 +159,7 @@ export const ACTIONS_V2 = {
 export const FIELD_ACTIONS = { set: "Definir", clear: "Limpar", add: "Somar", append: "Acrescentar" };
 export const TRANSFER_LABEL = TRANSFER;
 
-const summary = (type, d) => {
+export const summaryOf = (type, d) => {
   switch (type) {
     case "message":
       if (d.mediaUrl && !(d.media && d.media.url)) return `${(MEDIA_RULES[d.mediaKind] || MEDIA_RULES.file).label} do endereço${d.text ? `\n${d.text}` : ""}`;
@@ -173,7 +173,9 @@ const summary = (type, d) => {
       return `${d.text || "Escreva a mensagem"}${named.length ? `\n${named.join(" · ")}` : ""}`;
     }
     case "crm": return ACTIONS[d.action] || ACTIONS_V2[d.action] || "Escolha a ação";
-    case "delay": return delaySecondsOf(d) ? `Espera ${durationText(delaySecondsOf(d))}${d.window && d.window.from && d.window.to ? `, das ${d.window.from} às ${d.window.to}` : ""}` : "Escolha quanto tempo esperar";
+    case "delay":
+      if (d.mode === "until") return d.date && d.time ? `Espera até ${d.date.split("-").reverse().join("/")} às ${d.time}` : "Escolha a data e o horário";
+      return delaySecondsOf(d) ? `Espera ${durationText(delaySecondsOf(d))}${d.window && d.window.from && d.window.to ? `, das ${d.window.from} às ${d.window.to}` : ""}` : "Escolha quanto tempo esperar";
     case "template": return d.name ? `Modelo: ${d.name}` : "Escolha o modelo aprovado";
     case "loop": return d.list ? `Para cada item de {{${d.list}}}` : "Informe a lista";
     case "transfer": return TRANSFER[d.to] || "Escolha o destino";
@@ -254,8 +256,8 @@ const FlowNode = ({ id, type, data, selected }) => {
         <Icon size={15} /> <span style={{ flex: 1 }}>{["stage", "commercial"].includes(type) && data.title ? data.title : b.title}</span>
         {stat !== undefined ? <span title="Pessoas que passaram por aqui" style={{ background: "rgba(0,0,0,.28)", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>{stat === 1 ? "1 pessoa" : `${stat} pessoas`}</span> : null}
       </div>
-      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summary(type, data) && !data.text && ["message", "links", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
-        {summary(type, data)}
+      <div style={{ padding: "8px 10px", fontSize: 12.5, lineHeight: 1.4, color: comment ? "inherit" : summaryOf(type, data) && !data.text && ["message", "links", "ask", "buttons", "polo"].includes(type) ? "var(--text-3, #6b7280)" : "var(--text-2, #374151)", fontStyle: !comment && !data.text && ["message", "ask", "buttons", "polo"].includes(type) ? "italic" : "normal", display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>
+        {summaryOf(type, data)}
       </div>
       {data.__outcome && !comment && type !== "start" ? <Outcomes o={data.__outcome} /> : null}
       {type === "buttons" && (

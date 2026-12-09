@@ -417,7 +417,7 @@ export const setStage = async (req: Request, res: Response): Promise<Response> =
     }
   }
   try {
-    const lead = await changeStage(req.params.id, Number(stageId), uid(req), { lostReason, lostNote });
+    const lead = await changeStage(req.params.id, Number(stageId), uid(req), { lostReason, lostNote, byHand: true });
     return res.json(lead);
   } catch (err) {
     if (err instanceof AppError) throw err;
@@ -872,7 +872,7 @@ export const importLeads = async (req: Request, res: Response): Promise<Response
 // ------------------------------------------------------- stages / courses / opts
 const stageCrud = makeCrud(LeadStage, {
   event: "leadStage",
-  fields: ["name", "color", "type", "position", "pipelineId", "guide", "staleDays"],
+  fields: ["name", "color", "type", "position", "pipelineId", "guide", "staleDays", "requiredTaskTypes"],
   required: ["name", "color"],
   order: [["position", "ASC"], ["id", "ASC"]],
   // ?pipelineId= the columns of one funnel; none = every column (each with its pipelineId)
@@ -881,6 +881,11 @@ const stageCrud = makeCrud(LeadStage, {
     if (data.type && !["open", "won", "lost"].includes(data.type)) throw new AppError("ERR_INVALID_STAGE_TYPE");
     // the guide of the column: short, plain text (it also goes to the commercial AI)
     if (data.guide !== undefined) data.guide = String(data.guide || "").trim().slice(0, 600) || null;
+    // the tasks that must be concluded before a lead enters the column by hand (known types, or "any")
+    if (data.requiredTaskTypes !== undefined) {
+      const { cleanTaskTypes } = await import("../services/CrmServices/StageRules");
+      data.requiredTaskTypes = cleanTaskTypes(data.requiredTaskTypes);
+    }
     // the days before a lead of the column shows as cooling down: empty = 3, 0 = never
     if (data.staleDays !== undefined) {
       if (data.staleDays === null || data.staleDays === "") data.staleDays = null;
@@ -1088,9 +1093,15 @@ export const options = async (_req: Request, res: Response): Promise<Response> =
   const goals = await Goal.findAll({ where: { kind: "polo", status: "active" }, attributes: ["entryTerm", "title"] });
   const goalTerms = [...new Set(goals.map(g => goalTerm(g)).filter(Boolean) as string[])].sort();
   const { listValues, activeDefs } = await import("../services/CrmServices/CustomFields");
-  const [lostReasons, sources, defs] = await Promise.all([listValues("lostReasons"), listValues("sources"), activeDefs()]);
+  const { default: CrmListItem } = await import("../models/CrmListItem");
+  const [lostReasons, sources, defs, withNote] = await Promise.all([
+    listValues("lostReasons"), listValues("sources"), activeDefs(),
+    CrmListItem.findAll({ where: { list: "lostReasons", requireNote: true } as any, attributes: ["value"] })
+  ]);
   const leadFields = defs.map(d => ({ id: d.id, code: d.code, name: d.name, type: d.type, options: d.options, group: d.group, requiredStageIds: d.requiredStageIds }));
-  return res.json({ ...CRM_OPTIONS, lostReasons, sources, leadFields, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
+  // the reasons of loss that ask for a written note (the dialog of loss requires it)
+  const lostReasonsRequireNote = withNote.map(i => i.value);
+  return res.json({ ...CRM_OPTIONS, lostReasons, lostReasonsRequireNote, sources, leadFields, entryTerms: terms, defaultEntryTerm: defaultTerm, goalTerms });
 };
 
 export const getSettings = async (_req: Request, res: Response): Promise<Response> =>

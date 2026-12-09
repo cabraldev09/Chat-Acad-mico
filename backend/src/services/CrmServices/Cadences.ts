@@ -9,6 +9,7 @@ import { logger } from "../../utils/logger";
 import { emitEvent } from "../FlowServices/Events";
 import { runDocumentReminders } from "./Documents";
 import { runNpsSurveys } from "./Nps";
+import { runPilot } from "./Pilot";
 import { runRematricula, runRiskScan } from "./Retention";
 
 // Automatic follow-ups on top of the triggers: "a lead stopped for N days" and "the enrollment deadline is N days away".
@@ -183,8 +184,8 @@ export const runDeadlineCadences = async (): Promise<number> => {
   return fired;
 };
 
-export const runCadences = async (): Promise<{ idle: number; reactivation: number; deadline: number; documents: number; nps: number; risk: number; rematricula: number }> => {
-  const out = { idle: 0, reactivation: 0, deadline: 0, documents: 0, nps: 0, risk: 0, rematricula: 0 };
+export const runCadences = async (): Promise<{ idle: number; reactivation: number; deadline: number; documents: number; nps: number; risk: number; rematricula: number; pilot: number }> => {
+  const out = { idle: 0, reactivation: 0, deadline: 0, documents: 0, nps: 0, risk: 0, rematricula: 0, pilot: 0 };
   try {
     out.idle = await runIdleCadences();
     out.reactivation = await runReactivationCadences();
@@ -193,6 +194,7 @@ export const runCadences = async (): Promise<{ idle: number; reactivation: numbe
     out.nps = await runNpsSurveys();
     out.risk = await runRiskScan();
     out.rematricula = await runRematricula();
+    out.pilot = (await runPilot()).sent;
   } catch (err) {
     logger.warn(`cadences failed: ${(err as Error).message}`);
   }

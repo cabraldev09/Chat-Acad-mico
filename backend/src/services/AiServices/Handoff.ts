@@ -1,6 +1,5 @@
 import { Op } from "sequelize";
 import Lead from "../../models/Lead";
-import LeadStage from "../../models/LeadStage";
 import LeadTask from "../../models/LeadTask";
 import Ticket from "../../models/Ticket";
 import TicketEvent from "../../models/TicketEvent";
@@ -10,7 +9,7 @@ import Queue from "../../models/Queue";
 import AgentMetricEvent from "../../models/AgentMetricEvent";
 import { HandoffTarget, handoffTargetOf } from "./AgentOptions";
 import { eligibleForAssignment } from "../AutomationServices/AssignmentPolicy";
-import { addActivity, changeStage } from "../CrmServices/LeadCore";
+import { addActivity } from "../CrmServices/LeadCore";
 import { isWonOrEnrolled } from "../CrmServices/WonOrEnrolled";
 import { logger } from "../../utils/logger";
 import dispatchWebhook from "../WebhookServices/DispatchWebhook";
@@ -18,7 +17,7 @@ import { slotsOf, missingSlots } from "./Tools";
 import { briefIfCommercial } from "../CommercialServices/Brief";
 import { HandoffWhy, Routed, WHY_TEXT, routeToCommercial } from "../CommercialServices/Router";
 
-export type HandoffReason = "pedido" | "limite_turnos" | "limite_tokens" | "qualificado" | "sem_resposta" | "desconhecido" | "sem_roteiro";
+export type HandoffReason = "pedido" | "limite_turnos" | "limite_tokens" | "qualificado" | "sem_resposta" | "desconhecido" | "sem_roteiro" | "faq" | "ofensas" | "ia_indisponivel";
 
 const REASON: Record<HandoffReason, string> = {
   pedido: "o aluno pediu para falar com uma pessoa ou o assunto exige um humano",
@@ -27,7 +26,10 @@ const REASON: Record<HandoffReason, string> = {
   qualificado: "todos os dados necessários foram coletados",
   sem_resposta: "a IA não conseguiu responder",
   desconhecido: "a pergunta não está na base de conhecimento",
-  sem_roteiro: "o roteiro do agente não está publicado: a IA não atende sem ele"
+  sem_roteiro: "o roteiro do agente não está publicado: a IA não atende sem ele",
+  faq: "a resposta pronta da pergunta frequente pede uma pessoa da equipe",
+  ofensas: "a pessoa ofendeu o atendimento mais vezes que o limite do agente",
+  ia_indisponivel: "a IA está fora do ar (chave, saldo ou provedor): volta para a IA quando ela responder de novo, se ninguém assumir"
 };
 
 const summaryOf = (agent: AiAgent, ticket: Ticket): string => {
@@ -43,7 +45,8 @@ const summaryOf = (agent: AiAgent, ticket: Ticket): string => {
 
 // Passes the conversation to the team with everything the AI learned, so nobody asks again.
 const WHY_OF_REASON: Record<HandoffReason, HandoffWhy> = {
-  pedido: "human_request", limite_turnos: "limit_turns", limite_tokens: "limit_tokens", qualificado: "proposal", sem_resposta: "error", desconhecido: "unknown", sem_roteiro: "error"
+  pedido: "human_request", limite_turnos: "limit_turns", limite_tokens: "limit_tokens", qualificado: "proposal", sem_resposta: "error", desconhecido: "unknown", sem_roteiro: "error",
+  faq: "faq", ofensas: "offense", ia_indisponivel: "ia_indisponivel"
 };
 
 // "Transferir para humano" set to a queue or to chosen attendants (Comportamentos): the conversation goes there instead of the polo's team.
@@ -78,7 +81,8 @@ const routeToChosen = async (ticket: Ticket, agent: AiAgent, target: HandoffTarg
   return { queueId: queue ? queue.id : null, queueName: queue ? queue.name : null, userId: user ? user.id : null, userName: user ? user.name : null, poloId: null, poloName: null, fallback: false, within: true, whenText: null };
 };
 
-export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: HandoffReason, question?: string, why?: HandoffWhy): Promise<Routed | null> => {
+// `route.queueId`: the queue of the sector chosen in a FAQ answer ("Passar para a equipe" + setor, see FaqAction): it goes there first
+export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: HandoffReason, question?: string, why?: HandoffWhy, route?: { queueId?: number | null }): Promise<Routed | null> => {
   const ticket = await Ticket.findByPk(ticketId);
   if (!ticket) return null;
   await ticket.update({ aiActive: false });
@@ -106,16 +110,16 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
     const commercial = await briefIfCommercial(ticketId, lead).catch(() => false);
     // never a student nor a won lead back to "Qualificado" (an imported student has the enrollment and no wonAt)
     if (complete && !commercial && !lead.wonAt && !lead.lostAt && !(await isWonOrEnrolled(lead.id))) {
-      // the "Qualificado" column of the lead's funnel
-      const { stagesOf } = await import("../CrmServices/Pipelines");
-      const stage = await LeadStage.findOne({ where: { [Op.and]: [await stagesOf(lead.pipelineId), { name: "Qualificado" }] } as any });
-      if (stage && lead.stageId !== stage.id) await changeStage(lead.id, stage.id, null).catch(() => undefined);
+      // every data the agent asks was given: "Qualificado", through the one rule of the funnel (CrmServices/StageJudge): only forward
+      // (never back from "Proposta"), the filled data being the proof
+      const { applyJudgement } = await import("../CrmServices/StageSuggestions");
+      await applyJudgement(lead.id, { target: "qualified", floor: "qualified", certainty: null, source: "repasse", reason: "A IA coletou todos os dados do atendimento." }).catch(() => undefined);
     }
   }
 
   // the queue or the attendants chosen in the agent (only the handoffs of the agent itself: a reason of the commercial process, such as the
   // tutoring or the secretary, keeps the routing of the polo)
-  const target = handoffTargetOf(agent.persona);
+  const target: HandoffTarget = route?.queueId ? { kind: "fila", queueId: route.queueId, userIds: [] } : handoffTargetOf(agent.persona);
   if (!why && target.kind !== "polo") {
     const chosen = await routeToChosen(ticket, agent, target, lead, because).catch(err => { logger.warn(`Handoff to the chosen team failed: ${err}`); return null; });
     if (chosen) return chosen;
@@ -131,8 +135,9 @@ export const handoffToHuman = async (ticketId: number, agent: AiAgent, reason: H
 // `kind` "limite": the agent reached its limit of answers and the administrator chose to end the attendance there (Configurações);
 // "sem_resposta": the person did not answer the last retake and the administrator chose to end it. Both start the count of answers again,
 // so the next message of the person is answered (a closed conversation reopened within 2 hours keeps its count otherwise).
-const END_TEXT = { resolvido: "assunto resolvido", limite: "limite de respostas automáticas atingido", sem_resposta: "a pessoa não respondeu às retomadas" };
-export const endByAgent = async (ticketId: number, agent: AiAgent, why?: string | null, kind: "resolvido" | "limite" | "sem_resposta" = "resolvido"): Promise<void> => {
+// "inativo": the person went quiet and did not answer "Posso ajudar em mais alguma coisa?" (Configurações, workers/AiIdleClose).
+const END_TEXT = { resolvido: "assunto resolvido", limite: "limite de respostas automáticas atingido", sem_resposta: "a pessoa não respondeu às retomadas", inativo: "a pessoa não respondeu à pergunta final" };
+export const endByAgent = async (ticketId: number, agent: AiAgent, why?: string | null, kind: "resolvido" | "limite" | "sem_resposta" | "inativo" = "resolvido"): Promise<void> => {
   const ticket = await Ticket.findByPk(ticketId);
   if (!ticket) return;
   await ticket.update({ aiActive: false, ...(kind === "resolvido" ? {} : { aiTurns: 0 }) } as any);

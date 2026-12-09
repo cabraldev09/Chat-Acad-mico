@@ -53,6 +53,11 @@ class LeadStage extends Model<LeadStage> {
   @Column(DataType.INTEGER)
   staleDays: number | null;
 
+  // the types of task that must be concluded before a lead enters this column by hand ("any" = any task); empty = none
+  @Default([])
+  @Column(DataType.JSONB)
+  requiredTaskTypes: string[];
+
   @CreatedAt
   createdAt: Date;
 

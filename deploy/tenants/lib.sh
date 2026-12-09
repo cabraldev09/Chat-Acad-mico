@@ -244,8 +244,8 @@ write_panel_entry() {
   local slug=$1 plan=$2 state=$3 created=$4 token=$5
   local own="$TENANTS_ROOT/$slug/painel.json"
   [ "$DRY_RUN" = "1" ] && { echo "[simulação] cliente $slug registrado no painel do revendedor ($state)"; return 0; }
-  printf '{"slug":"%s","dominio":"%s","plano":"%s","estado":"%s","criadoEm":"%s","url":"http://cliente-%s-api:8080","tokenMetricas":"%s"}\n' \
-    "$slug" "$slug.$BASE_DOMAIN" "$plan" "$state" "$created" "$slug" "$token" > "$own"
+  printf '{"slug":"%s","dominio":"%s","plano":"%s","estado":"%s","criadoEm":"%s","url":"http://cliente-%s-api:8080","tokenMetricas":"%s","banco":"%s"}\n' \
+    "$slug" "$slug.$BASE_DOMAIN" "$plan" "$state" "$created" "$slug" "$token" "$(tenant_db_kind "$slug")" > "$own"
   chmod 600 "$own"
   publish_panel_entry "$slug"
 }
@@ -261,6 +261,17 @@ set_panel_state() {
   [ "$DRY_RUN" = "1" ] && { echo "[simulação] painel: $slug -> $state"; return 0; }
   [ -f "$own" ] || return 0
   sed -i.bak -E "s/\"estado\":\"[a-z]+\"/\"estado\":\"$state\"/" "$own" && rm -f "$own.bak"
+  publish_panel_entry "$slug"
+}
+
+# where the database of the client lives, in its panel line ("banco": servidor | supabase:<host>); added to a line written before it existed
+set_panel_db() {
+  local slug=$1 own="$TENANTS_ROOT/$1/painel.json" kind
+  kind=$(tenant_db_kind "$slug")
+  [ "$DRY_RUN" = "1" ] && { echo "[simulação] painel: banco de $slug -> $kind"; return 0; }
+  [ -f "$own" ] || return 0
+  if grep -q '"banco":"' "$own"; then sed -i.bak -E "s/\"banco\":\"[^\"]*\"/\"banco\":\"$kind\"/" "$own"; else sed -i.bak -E "s/\}[[:space:]]*$/,\"banco\":\"$kind\"}/" "$own"; fi
+  rm -f "$own.bak"
   publish_panel_entry "$slug"
 }
 
@@ -291,3 +302,63 @@ write_caddy() {
 
 # the name of the database (and of its user) of a client: a hyphen is not a plain identifier in PostgreSQL
 db_name_of() { echo "cli_${1//-/_}"; }
+
+# ---------------------------------------------------------------- a client's database outside the server (Supabase, one project per client)
+# The connection is DATABASE_URL of the client's .env (the session pooler, port 5432); empty = the shared container chat-clientes-db.
+tenant_db_url() { grep -E '^DATABASE_URL=' "$(tenant_dir "$1")/.env" 2>/dev/null | head -1 | cut -d= -f2-; }
+# where the database of a client lives, for the panel: "servidor" or "supabase:<host>" (never the user nor the password)
+tenant_db_kind() {
+  local url; url=$(tenant_db_url "$1")
+  if [ -z "$url" ]; then echo servidor; return; fi
+  local host=${url#*@}; host=${host%%[:/?]*}
+  echo "supabase:$host"
+}
+PG_CLIENT_IMAGE=${PG_CLIENT_IMAGE:-postgres:17-alpine}
+# a PostgreSQL client for a database outside the server: the URL goes in an env file (600) of a throwaway container, never in the
+# arguments of a process (a process list or a log would show it). The command refers to it as "$PGURL". PG_CLIENT_NET: a docker network
+# (the tests' stand-in for Supabase); the default network reaches the internet.
+pg_remote() {
+  local url=$1; shift
+  local f rc
+  f=$(mktemp); chmod 600 "$f"
+  printf 'PGURL=%s\n' "$url" > "$f"
+  # shellcheck disable=SC2086
+  docker run --rm -i --env-file "$f" ${PG_CLIENT_NET:+--network "$PG_CLIENT_NET"} "$PG_CLIENT_IMAGE" sh -c "$*"
+  rc=$?
+  rm -f "$f"
+  return $rc
+}
+# a URL of PostgreSQL we accept: postgres(ql)://user:password@host:port/database[?options], nothing else (no spaces, no quotes)
+valid_db_url() { [[ "$1" =~ ^postgres(ql)?://[^[:space:]\'\"@/]+:[^[:space:]\'\"@]+@[A-Za-z0-9.-]+(:[0-9]{2,5})?/[A-Za-z0-9_-]+(\?[A-Za-z0-9=\&_.-]*)?$ ]]; }
+# the transaction pooler of Supabase (port 6543) from the session one (5432): what the API uses for its many short queries
+pool_url_of() { local u=$1; case "$u" in *pooler.supabase.com:5432/*) echo "${u/pooler.supabase.com:5432\//pooler.supabase.com:6543/}" ;; *) echo "" ;; esac; }
+# url_host <url> / url_port <url>: the host and the port of a connection (5432 when it has none)
+url_host() { local h=${1#*@}; echo "${h%%[:/?]*}"; }
+url_port() { local h; h=$(url_host "$1"); local p=${1#*@"$h"}; p=${p#:}; p=${p%%[/?]*}; echo "${p:-5432}"; }
+# remote_db_check <url> [lowest major]: dies with what to fix unless the connection has the right format, is Supabase's session pooler (the
+# direct connection is IPv6 only and the server has no IPv6; the transaction pooler cannot run the migrations), connects, runs PostgreSQL of
+# that major or newer (16 by default: the shared container's) and has nothing in its schema public (a project of this client only).
+remote_db_check() {
+  local url=$1 min=${2:-16} host port ver used
+  valid_db_url "$url" || die "a conexão não tem o formato postgresql://usuario:senha@host:porta/banco (copie a do Supabase em Connect > Session pooler)"
+  host=$(url_host "$url"); port=$(url_port "$url")
+  case "$host" in
+    db.*.supabase.co) die "use a conexão do Session pooler (host ...pooler.supabase.com, porta 5432): a conexão direta do Supabase é só IPv6 e o servidor não tem IPv6" ;;
+    *.pooler.supabase.com) [ "$port" = "5432" ] || die "use a porta 5432 (Session pooler): a 6543 (Transaction pooler) não roda as migrações" ;;
+  esac
+  ver=$(echo "SHOW server_version_num" | pg_remote "$url" 'psql "$PGURL" -v ON_ERROR_STOP=1 -Atq -f -' 2>/dev/null) || die "não foi possível conectar no banco $host (confira a conexão, a senha e se o projeto está ativo)"
+  [[ "$ver" =~ ^[0-9]+$ ]] || die "resposta estranha do banco $host"
+  [ "$((ver / 10000))" -ge "$min" ] || die "o banco $host é PostgreSQL $((ver / 10000)); precisa ser $min ou mais novo"
+  used=$(echo "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S')" | pg_remote "$url" 'psql "$PGURL" -v ON_ERROR_STOP=1 -Atq -f -')
+  [ "$used" = "0" ] || die "o banco $host não está vazio ($used tabelas ou sequências): use um projeto novo, só para este cliente"
+  echo "$((ver / 10000))"
+}
+# env_db_lines <url>: the lines of the .env of a client whose database is outside the server
+env_db_lines() {
+  local url=$1 pool ssl=true
+  case "$url" in *sslmode=disable*) ssl=false ;; esac
+  pool=$(pool_url_of "$url")
+  printf 'DATABASE_URL=%s\n' "$url"
+  [ -z "$pool" ] || printf 'DATABASE_URL_POOL=%s\n' "$pool"
+  printf 'DB_SSL=%s\n' "$ssl"
+}
