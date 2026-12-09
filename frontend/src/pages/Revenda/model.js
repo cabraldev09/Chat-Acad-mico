@@ -25,3 +25,12 @@ export const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "curre
 // o mês fechado mais recente (o das faturas)
 export const lastMonth = (now = new Date()) => { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)); return d.toISOString().slice(0, 7); };
 export const monthLabel = (m) => `${m.slice(5)}/${m.slice(0, 4)}`;
+
+// onde fica o banco do cliente (o servidor só diz "servidor" ou o endereço do Supabase, nunca a senha)
+export const dbText = (c) => {
+  const b = c && c.banco;
+  if (!b) return "Não informado";
+  return b.tipo === "supabase" ? `Supabase (${b.host})` : "Servidor compartilhado";
+};
+// o nome do secret do GitHub com a conexão do banco do cliente (letras maiúsculas e "_" no lugar do "-")
+export const secretNameOf = (cliente) => `CLIENTE_DB_${String(cliente || "").toUpperCase().replace(/-/g, "_")}`;

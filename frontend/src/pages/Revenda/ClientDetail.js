@@ -1,15 +1,53 @@
 import React, { useState } from "react";
+import { toast } from "react-toastify";
 import { Link, useParams } from "react-router-dom";
 
 import { ErrorState } from "../../components/ui";
 import BrandLoader from "../../components/BrandLoader";
 import { BillingForm, WalletLine } from "../SettingsHub/ResellerBilling";
 import { askChange } from "./actions";
-import { brl, monthLabel, number, pendingOf, pendingText, planName, situationOf } from "./model";
+import { copyDialog } from "../../components/ConfirmDialog";
+import { brl, dbText, monthLabel, number, pendingOf, pendingText, planName, secretNameOf, situationOf } from "./model";
 import useResellerData from "./useResellerData";
 
-const TABS = [["resumo", "Resumo"], ["cobranca", "Cobrança"], ["acoes", "Ações"]];
+const TABS = [["resumo", "Resumo"], ["banco", "Banco"], ["cobranca", "Cobrança"], ["acoes", "Ações"]];
 const Row = ({ label, children }) => <div className="rv-row"><span>{label}</span><div>{children}</div></div>;
+
+const copy = async (text) => {
+  try { await navigator.clipboard.writeText(text); toast.success("Copiado."); } catch { copyDialog({ title: "Copie o nome", text }); }
+};
+
+// T-R1: cada cliente com o seu banco no Supabase. A conexão nunca é digitada aqui: o dono a guarda como secret do GitHub e roda o workflow.
+const DbGuide = ({ c }) => {
+  const secret = secretNameOf(c.cliente);
+  const own = c.banco && c.banco.tipo === "supabase";
+  return (
+    <section className="rv-card" role="tabpanel">
+      <Row label="Banco">{dbText(c)}</Row>
+      {own ? (
+        <p className="rv-note">Este cliente já usa um banco só dele. O backup de toda noite lê esse banco, e o servidor não guarda mais os dados dele.</p>
+      ) : (
+        <>
+          <p className="rv-note">Hoje os dados deste cliente ficam no banco compartilhado do servidor. Com um projeto do Supabase só dele, o servidor fica mais leve e um cliente não pesa no outro.</p>
+          <h3>Mover para o Supabase</h3>
+          <ol className="rv-steps">
+            <li>
+              <b>Crie o projeto.</b> No Supabase, crie um projeto só para {c.cliente}, na região São Paulo. Guarde a senha do banco num lugar seguro.
+            </li>
+            <li>
+              <b>Guarde a conexão no GitHub.</b> No projeto, abra Connect e copie a conexão do <i>Session pooler</i> (porta 5432), já com a senha. No GitHub do sistema, em Settings, Secrets and variables, Actions, crie um secret com o nome abaixo e cole a conexão. Nunca envie a conexão por mensagem.
+              <span className="rv-copy"><code>{secret}</code><button type="button" className="rv-btn" onClick={() => copy(secret)}>Copiar o nome</button></span>
+            </li>
+            <li>
+              <b>Rode o workflow.</b> No GitHub, em Actions, abra "Banco próprio do cliente (Supabase)", informe o cliente <code>{c.cliente}</code> e rode primeiro com a ação "testar". Se passar, rode com "mover": o cliente fica suspenso por alguns minutos, os dados são copiados e conferidos, e ele volta sozinho. Se algo falhar, ele volta ao banco do servidor como estava.
+            </li>
+          </ol>
+          <p className="rv-note">Os dados antigos continuam no servidor depois da mudança, até você conferir o cliente.</p>
+        </>
+      )}
+    </section>
+  );
+};
 
 const ClientDetail = () => {
   const { cliente } = useParams();
@@ -46,6 +84,7 @@ const ClientDetail = () => {
       {tab === "resumo" && (
         <section className="rv-card" role="tabpanel">
           <Row label="Plano">{planName(c.plano)}</Row>
+          <Row label="Banco">{dbText(c)}</Row>
           <Row label="Criado em">{c.criadoEm ? new Date(c.criadoEm).toLocaleDateString("pt-BR") : "—"}</Row>
           <Row label="Versão">{m.versao || "—"}</Row>
           <Row label="Polos">{number(m.polos)}</Row>
@@ -56,6 +95,8 @@ const ClientDetail = () => {
           {s.id === "fora" && <p className="rv-alert">O ambiente não respondeu à conferência. Os números acima podem faltar.</p>}
         </section>
       )}
+
+      {tab === "banco" && <DbGuide c={c} />}
 
       {tab === "cobranca" && (
         <div role="tabpanel">

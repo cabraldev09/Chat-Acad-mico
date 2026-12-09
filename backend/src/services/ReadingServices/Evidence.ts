@@ -8,6 +8,8 @@ import { ImportAnswer, OPEN_STAGES } from "./Kinds";
 export interface FactMessage { body?: string | null; fromMe: boolean | number | string; mediaType?: string | null; createdAt?: Date | string; authorUserId?: number | null }
 export interface ConversationFacts {
   teamWrote: boolean;
+  // the client wrote after a person of the team had written (they are talking)
+  leadReplied: boolean;
   lastFrom: "lead" | "team" | null;
   quietDays: number;
   firstAt: Date | null;
@@ -31,7 +33,7 @@ const GRADE = /matriz curricular|grade (do curso|curricular)|\bgrade\b[^\n]*\.pd
 const PROPOSAL_FILE = /\bproposta\b/;
 
 export const conversationFacts = (msgs: FactMessage[], now: Date = new Date()): ConversationFacts => {
-  const f: ConversationFacts = { teamWrote: false, lastFrom: null, quietDays: 0, firstAt: null, lastAt: null, gradeSent: false, proposalSent: false, fichaSent: false, paymentAsked: false, proofSent: false };
+  const f: ConversationFacts = { teamWrote: false, leadReplied: false, lastFrom: null, quietDays: 0, firstAt: null, lastAt: null, gradeSent: false, proposalSent: false, fichaSent: false, paymentAsked: false, proofSent: false };
   for (const m of msgs) {
     const text = plain(String(m.body || ""));
     if (!text.trim() && !m.mediaType) continue;
@@ -40,6 +42,7 @@ export const conversationFacts = (msgs: FactMessage[], now: Date = new Date()): 
       if (!f.firstAt || at < f.firstAt) f.firstAt = at;
       if (!f.lastAt || at >= f.lastAt) { f.lastAt = at; f.lastFrom = isMine(m.fromMe) ? "team" : "lead"; }
     }
+    if (!isMine(m.fromMe) && f.teamWrote) f.leadReplied = true;
     if (isMine(m.fromMe)) {
       if (byPerson(m)) f.teamWrote = true;
       if (GRADE.test(text) || (m.mediaType === "document" && /\b(grade|matriz)\b/.test(text))) f.gradeSent = true;

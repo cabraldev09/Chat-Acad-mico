@@ -125,6 +125,8 @@ import TutoringIssue from "../models/TutoringIssue";
 import ConversationReading from "../models/ConversationReading";
 import SendRelease from "../models/SendRelease";
 import NpsSurvey from "../models/NpsSurvey";
+import StageSuggestion from "../models/StageSuggestion";
+import LeadPilot from "../models/LeadPilot";
 import RetentionMessage from "../models/RetentionMessage";
 import AffiliateBonus from "../models/AffiliateBonus";
 
@@ -284,6 +286,8 @@ const models = [
   ConversationReading,
   SendRelease,
   NpsSurvey,
+  StageSuggestion,
+  LeadPilot,
   RetentionMessage,
   AffiliateBonus
 ];

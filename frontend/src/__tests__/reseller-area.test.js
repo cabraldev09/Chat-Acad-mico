@@ -8,7 +8,7 @@ import { ThemeProvider, createTheme } from "@material-ui/core/styles";
 vi.mock("../services/api", () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 vi.mock("../errors/toastError", () => ({ default: vi.fn() }));
 vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(true)) }));
+vi.mock("../components/ConfirmDialog", () => ({ confirmDialog: vi.fn(() => Promise.resolve(true)), copyDialog: vi.fn() }));
 vi.mock("../components/MainContainer", () => ({ default: ({ children }) => <div>{children}</div> }));
 vi.mock("../hooks/useUiV2", () => ({ default: vi.fn() }));
 vi.mock("../context/Company/CompanyContext", () => ({ useCompany: () => ({ loaded: true, company: {} }) }));
@@ -19,13 +19,13 @@ import { confirmDialog } from "../components/ConfirmDialog";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Revenda from "../pages/Revenda";
 import { buildMenu, flatMenu } from "../layout/menuModel";
-import { filterClients, pendingOf, situationOf } from "../pages/Revenda/model";
+import { dbText, filterClients, pendingOf, secretNameOf, situationOf } from "../pages/Revenda/model";
 
 // T16: a área própria da revenda (dados fictícios)
 const ADMIN = { id: 1, profile: "admin", role: "admin" };
 const clients = [
-  { cliente: "escola-norte", dominio: "escola-norte.exemplo.test", plano: "completo", estado: "ativo", saude: "ok", criadoEm: "2027-01-10T12:00:00Z", metricas: { polos: 3, usuarios: 12, conexoes: 2, conexoesLigadas: 1, mensagensNoMes: 1500, iaTokensNoMes: 20000, versao: "abc1234" } },
-  { cliente: "colegio-sul", dominio: "colegio-sul.exemplo.test", plano: "basico", estado: "suspenso", saude: "ok", metricas: null },
+  { cliente: "escola-norte", dominio: "escola-norte.exemplo.test", plano: "completo", estado: "ativo", saude: "ok", banco: { tipo: "servidor", host: null }, criadoEm: "2027-01-10T12:00:00Z", metricas: { polos: 3, usuarios: 12, conexoes: 2, conexoesLigadas: 1, mensagensNoMes: 1500, iaTokensNoMes: 20000, versao: "abc1234" } },
+  { cliente: "colegio-sul", dominio: "colegio-sul.exemplo.test", plano: "basico", estado: "suspenso", saude: "ok", banco: { tipo: "supabase", host: "aws-0-sa-east-1.pooler.supabase.com" }, metricas: null },
   { cliente: "curso-leste", dominio: "curso-leste.exemplo.test", plano: "basico", estado: "ativo", saude: "erro", metricas: null },
 ];
 const billing = { mes: "x", cobrancaLigada: true, clientes: [{ cliente: "escola-norte", configurado: true, mensalidade: 600, total: 611.73, situacao: "paga", fatura: { billetLink: "https://boleto.exemplo.test/1", dueDate: "2027-02-10T00:00:00Z" } }] };
@@ -129,6 +129,27 @@ describe("clientes", () => {
     cleanup();
     mount("/revenda/clientes/nao-existe");
     expect(await screen.findByText("Cliente não encontrado")).toBeTruthy();
+  });
+
+  it("banco: diz onde ficam os dados e guia a mudança para o Supabase sem pedir a conexão na tela", async () => {
+    mount("/revenda/clientes/escola-norte");
+    expect(await screen.findByText("abc1234")).toBeTruthy();
+    expect(screen.getByText("Servidor compartilhado")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Banco" }));
+    expect(screen.getByText("Mover para o Supabase")).toBeTruthy();
+    expect(screen.getByText("CLIENTE_DB_ESCOLA_NORTE")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copiar o nome" })).toBeTruthy();
+    expect(document.querySelector("input, textarea")).toBeNull();
+    cleanup();
+    mount("/revenda/clientes/colegio-sul");
+    fireEvent.click(await screen.findByRole("tab", { name: "Banco" }));
+    expect(screen.getAllByText("Supabase (aws-0-sa-east-1.pooler.supabase.com)").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Mover para o Supabase")).toBeNull();
+    cleanup();
+    mount("/revenda/clientes");
+    expect(await screen.findByText("Banco próprio (Supabase)")).toBeTruthy();
+    expect(dbText({})).toBe("Não informado");
+    expect(secretNameOf("a-b-c")).toBe("CLIENTE_DB_A_B_C");
   });
 
   it("as seções ainda não redesenhadas continuam com o que existe hoje", async () => {
