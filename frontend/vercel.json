@@ -133,6 +133,10 @@
       "destination": "/site-gestao.html"
     },
     {
+      "source": "/site/redes",
+      "destination": "/site-redes.html"
+    },
+    {
       "source": "/site/planos",
       "destination": "/site-planos.html"
     },

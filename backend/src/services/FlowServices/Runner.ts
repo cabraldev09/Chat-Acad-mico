@@ -108,7 +108,8 @@ const release = async (ticket: Ticket, step: StepResult, flow?: ChatFlow): Promi
 };
 
 
-const contextOf = (flow: ChatFlow): FlowContext => ({ flowId: flow.id, agentId: flow.agentId });
+// (vars.__manualBy: the person who ran it by hand; the automation talks on a conversation that person attends)
+const contextOf = (flow: ChatFlow, vars?: Record<string, any>): FlowContext => ({ flowId: flow.id, agentId: flow.agentId, manualBy: Number(vars?.__manualBy) || null });
 
 // how long to wait for more messages of the same burst before an AI stage answers (the setting of the agent that talks)
 const waitOf = async (flow: ChatFlow, nodeId: string | null): Promise<number> => {
@@ -118,7 +119,8 @@ const waitOf = async (flow: ChatFlow, nodeId: string | null): Promise<number> =>
   return agent?.waitSeconds ?? 4;
 };
 
-const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: string | null): Promise<void> => {
+// (vars: the values the run starts with, e.g. the fields of the webhook that started it ({{webhook.campo}}) or who ran it by hand)
+const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: string | null, vars: Record<string, any> = {}): Promise<void> => {
   if (flow.agentId && !(await agentForTicketInstitution(ticket, flow.agentId))) {
     noteAutomation(ticket.id, "o roteiro com IA não começou: o agente pertence a outra universidade da conversa ou está em \"Só acompanha\"");
     return;
@@ -126,13 +128,13 @@ const startRun = async (flow: ChatFlow, ticket: Ticket, fx?: Effects, pending?: 
   const graph = parseGraph(flow.published);
   const start = firstNode(graph);
   if (!start) return;
-  const run = await ChatFlowRun.create({ flowId: flow.id, ticketId: ticket.id, contactId: ticket.contactId, version: flow.version, status: "waiting", vars: "{}" } as any);
+  const run = await ChatFlowRun.create({ flowId: flow.id, ticketId: ticket.id, contactId: ticket.contactId, version: flow.version, status: "waiting", vars: JSON.stringify(vars) } as any);
   // while the flow talks, the old menu of the chatbot stays out of it
   await ticket.update({ chatbotNodeId: -1 });
-  const effects = fx || ticketEffects(ticket, flow.name, contextOf(flow));
+  const effects = fx || ticketEffects(ticket, flow.name, contextOf(flow, vars));
   inflight.add(ticket.id);
   try {
-    const step = await advance(graph, start.id, { nodeId: null, vars: {}, tries: 0, pending: pending ?? null }, effects);
+    const step = await advance(graph, start.id, { nodeId: null, vars: { ...vars }, tries: 0, pending: pending ?? null }, effects);
     if (flow.kind !== "agent") {
       noteAutomation(ticket.id, `o fluxo "${flow.name}" (nº ${flow.id}, ${flow.whatsappId ? `da conexão ${flow.whatsappId}` : "de todas as conexões"}, entrada "${parseEntry(flow.entry).type}") começou e ${step.status === "done" ? "terminou" : step.status === "waiting" ? "ficou esperando a resposta da pessoa" : step.status === "handoff" ? "passou para a equipe" : "ficou em espera"} passando por ${step.path.length} bloco(s)`);
     }
@@ -182,7 +184,9 @@ const resumeStageRunNow = async (ticketId: number): Promise<void> => {
   if (!run) return;
   const flow = await ChatFlow.findByPk(run.flowId);
   const ticket = await ShowTicketService(ticketId).catch(() => null);
-  if (!flow || flow.status !== "published" || !ticket || ticket.status === "closed" || ticket.userId) {
+  // a conversation with an attendant ends the stage, except the person who ran the automation by hand
+  const byHand = Number(stateOf(run).vars.__manualBy) || 0;
+  if (!flow || flow.status !== "published" || !ticket || ticket.status === "closed" || (ticket.userId && Number(ticket.userId) !== byHand)) {
     await run.update({ status: "done", resumeAt: null });
     noteAutomation(ticketId, `a etapa de IA não respondeu e o roteiro foi encerrado: ${!flow || flow.status !== "published" ? "o roteiro não está publicado" : !ticket ? "a conversa não existe" : ticket.status === "closed" ? "a conversa está fechada" : "um atendente assumiu a conversa"}`);
     return;
@@ -206,7 +210,7 @@ const resumeStageRunNow = async (ticketId: number): Promise<void> => {
   const state = stateOf(run);
   const crmBefore = !!state.vars.__crm;
   inflight.add(ticketId);
-  const effects = ticketEffects(ticket, flow.name, contextOf(flow));
+  const effects = ticketEffects(ticket, flow.name, contextOf(flow, state.vars));
   try {
     noteAutomation(ticketId, `a etapa de IA "${run.nodeId}" do roteiro "${flow.name}" está respondendo`);
     const step = await resume(graph, state, await lastUserText(ticketId), effects);
@@ -298,7 +302,7 @@ export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { key
       }
       const state = stateOf(active);
       const crmBefore = !!state.vars.__crm;
-      const step = await resume(graph, state, body, ticketEffects(ticket, flow.name, contextOf(flow)));
+      const step = await resume(graph, state, body, ticketEffects(ticket, flow.name, contextOf(flow, state.vars)));
       // the conversation is released before the run says "done": a message that arrives in between never finds the run ended with the
       // AI still on (it started the agent over)
       await release(ticket, step, flow);
@@ -332,16 +336,23 @@ export const runFlowForTicket = async (ticket: Ticket, body: string, opts: { key
   }
 };
 
-// start a flow for a ticket on purpose (a trigger, or the "test on my number" button)
-// (pending: the message that started it, answered by an AI stage right away)
-export const startFlowForTicket = async (flowId: number, ticketId: number, pending?: string | null): Promise<boolean> => {
+// start a flow for a ticket on purpose (a trigger, the "test on my number" button, "Rodar automação", the webhook of a flow)
+// (pending: the message that started it, answered by an AI stage right away; vars: the values the run starts with)
+export const startFlowForTicket = async (flowId: number, ticketId: number, pending?: string | null, vars?: Record<string, any>): Promise<boolean> => {
   const flow = await ChatFlow.findByPk(flowId);
   if (!flow || flow.status !== "published") return false;
   const ticket = await ShowTicketService(ticketId);
   if (ticket.isGroup) return false;
   await ChatFlowRun.update({ status: "done" }, { where: { ticketId, status: { [Op.in]: ["waiting", "delayed"] } } });
-  await startRun(flow, ticket, undefined, pending);
+  await startRun(flow, ticket, undefined, pending, vars);
   return true;
+};
+
+// the run a person started by hand on this conversation, still waiting for the answer of the person (the inbound automation passes the
+// answer to it even when that attendant holds the conversation)
+export const manualRunOf = async (ticketId: number, userId: number): Promise<boolean> => {
+  const run = await ChatFlowRun.findOne({ where: { ticketId, status: "waiting" }, order: [["id", "DESC"]], attributes: ["id", "vars"] });
+  return !!run && Number(stateOf(run).vars.__manualBy) === Number(userId);
 };
 
 // a "wait" block finished counting: the flow goes on (worker, every half minute)
@@ -365,7 +376,7 @@ export const resumeDelayedRuns = async (): Promise<void> => {
       const [claimed] = await ChatFlowRun.update({ status: "waiting", resumeAt: null } as any, { where: { id: run.id, status: "delayed" } });
       if (!claimed) continue;
       // eslint-disable-next-line no-await-in-loop
-      const step = await resume(graph, state, "", ticketEffects(ticket, flow.name, contextOf(flow)));
+      const step = await resume(graph, state, "", ticketEffects(ticket, flow.name, contextOf(flow, state.vars)));
       // eslint-disable-next-line no-await-in-loop
       // released before the run says "done" (see above)
       // eslint-disable-next-line no-await-in-loop

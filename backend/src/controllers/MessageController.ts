@@ -102,6 +102,15 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
   return res.status(row.status === "sent" ? 200 : 202).json({ id: row.id, clientKey: row.clientKey, status: row.status, duplicate });
 };
 
+// "Tentar de novo" on a failed bubble: the same text or file goes again as a new message (services/MessageServices/RetryMessage)
+export const retry = async (req: Request, res: Response): Promise<Response> => {
+  const { retryFailedMessage } = await import("../services/MessageServices/RetryMessage");
+  const { row, duplicate } = await retryFailedMessage(req, req.params.messageId);
+  if (!duplicate) await processOutbound(row.id).catch(err => logger.error(`Outbound ${row.id}: ${err}`));
+  await row.reload();
+  return res.status(row.status === "sent" ? 200 : 202).json({ id: row.id, status: row.status, error: row.status === "failed" ? row.error : null });
+};
+
 export const remove = async (
   req: Request,
   res: Response
