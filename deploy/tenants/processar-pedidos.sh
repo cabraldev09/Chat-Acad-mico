@@ -2,7 +2,7 @@
 # The buttons of the reseller panel (ESP-017): the API of the operation never runs Docker (it is exposed to the internet and has no access to the
 # server); it writes a request in painel/pedidos/ and this script, run by the server's cron every minute, carries it out with the scripts of this
 # folder and writes the result next to it (no secret in it). One request at a time; a request is read only once.
-#   pedido: {"acao":"criar|suspender|reativar","cliente":"<slug>","email":"...","nome":"...","plano":"basico|completo|captacao|polo|rede|gestao","por":"<admin>"}
+#   pedido: {"acao":"criar|suspender|reativar|plano","cliente":"<slug>","email":"...","nome":"...","plano":"basico|completo|captacao|polo|rede|gestao","limites":{...},"por":"<admin>"}
 # painel/pedidos/ is the API's (lib.sh, in_panel): this script, as root, reads a request only after moving it (rename) into a folder of its own,
 # skips one that is a link, gives it back right after, and writes the result by rename from that folder (a link at its name is replaced).
 set -uo pipefail
@@ -26,6 +26,8 @@ for name in $(in_panel pedidos names); do
   in_panel pedidos mv -f "$MV_NOFOLLOW" "./$name" "$f" || continue
   if ! regular "$f"; then rm -f "$f"; log "pedido $name ignorado: não é um arquivo comum"; continue; fi
   acao=$(field "$f" acao); slug=$(field "$f" cliente); email=$(field "$f" email); nome=$(field "$f" nome); plano=$(field "$f" plano)
+  # the limits of a change of plan: only a flat object (trocar-plano.sh checks every item)
+  limites=$(sed -nE 's/.*"limites":(\{[^{}]*\}).*/\1/p' "$f" | head -1)
   # the request goes back at once: the panel lists it while it runs
   in_panel pedidos mv -f "$MV_NOFOLLOW" "$f" "./$name" || rm -f "$f"
   out=$(mktemp "$WORK/saida.XXXXXX")
@@ -33,6 +35,7 @@ for name in $(in_panel pedidos names); do
     criar) (cd / && bash "$HERE/novo-cliente.sh" "$slug" --email "$email" --nome "${nome:-Administrador}" --plano "${plano:-basico}") >"$out" 2>&1 ;;
     suspender) (cd / && bash "$HERE/suspender-cliente.sh" "$slug") >"$out" 2>&1 ;;
     reativar) (cd / && bash "$HERE/reativar-cliente.sh" "$slug") >"$out" 2>&1 ;;
+    plano) (cd / && printf '%s\n' "$limites" | bash "$HERE/trocar-plano.sh" "$slug" "$plano") >"$out" 2>&1 ;;
     *) echo "ERRO: ação desconhecida" >"$out"; false ;;
   esac
   rc=$?

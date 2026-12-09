@@ -152,6 +152,19 @@ describe("clientes", () => {
     expect(secretNameOf("a-b-c")).toBe("CLIENTE_DB_A_B_C");
   });
 
+  it("trocar o plano: escolhe o novo, confirma e vira pedido; o plano atual não aparece na lista", async () => {
+    mount("/revenda/clientes/escola-norte");
+    fireEvent.click(await screen.findByRole("tab", { name: "Ações" }));
+    const select = screen.getByLabelText("Novo plano");
+    expect(within(select).queryByRole("option", { name: "Completo" })).toBeNull();
+    const btn = screen.getByRole("button", { name: "Trocar o plano" });
+    expect(btn.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "polo" } });
+    fireEvent.click(btn);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/revenda/clientes/escola-norte/plano", { plano: "polo" }));
+    expect(confirmDialog.mock.calls[0][0].title).toBe("Passar escola-norte para o plano Polo?");
+  });
+
   it("as seções ainda não redesenhadas continuam com o que existe hoje", async () => {
     mount("/revenda/novo");
     expect((await screen.findAllByText(/Nome curto/)).length).toBeGreaterThan(0);

@@ -586,6 +586,56 @@ test("banco próprio: um cliente novo já nasce no Supabase (--banco-url-stdin),
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-oeste.json"), "utf8")).banco, "servidor");
 });
 
+// ---------------------------------------------------------------- R2: change the plan of a client (and apply the saved limits)
+test("trocar o plano: .env com INSTALL_PLAN e PLAN_LIMITS (600), só esse cliente reinicia, o painel acompanha; limite estranho é recusado sem mexer", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com", "--plano", "basico"]).status, 0);
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-sul", "--email", "a@b.com"]).status, 0);
+  const envFile = path.join(t.tenants, "escola-norte/.env");
+  const before = fs.readFileSync(envFile, "utf8");
+  const run = (args, input) => spawnSync("bash", [path.join(HERE, "trocar-plano.sh"), ...args], { env: { ...process.env, PATH: `${path.join(t.root, "bin")}:${process.env.PATH}`, CHAT_ROOT: path.join(t.root, "chat"), TENANTS_ROOT: t.tenants, FAKE_LOG: path.join(t.fake, "log"), FAKE_DIR: t.fake, CADDY_RELOAD: "true", MEMINFO_FILE: t.meminfo, UPDATE_WAIT: "2", NODE_UID: String(process.getuid ? process.getuid() : 1000) }, input, encoding: "utf8" });
+  for (const [args, input] of [[["escola-norte", "premium"], ""], [["escola-norte", "polo"], '{"users":"8"}\n'], [["escola-norte", "polo"], '{"senha":1}\n'], [["escola-norte", "polo"], '{"users":8};rm -rf /\n'], [["escola-norte", "basico"], '{"users":8}\n'], [["nao-existe", "polo"], ""]]) {
+    const r = run(args, input);
+    assert.notStrictEqual(r.status, 0, `aceitou ${args} ${input}`);
+  }
+  assert.strictEqual(fs.readFileSync(envFile, "utf8"), before, "um pedido recusado mexeu no .env");
+  fs.writeFileSync(path.join(t.fake, "log"), "");
+  const ok = run(["escola-norte", "polo"], '{"users":8,"polos":1,"qr":2,"official":null,"aiCredits":3000}\n');
+  assert.strictEqual(ok.status, 0, ok.stderr + ok.stdout);
+  const env = fs.readFileSync(envFile, "utf8");
+  assert.match(env, /^INSTALL_PLAN=polo$/m);
+  assert.match(env, /^PLAN_LIMITS=\{"polo":\{"users":8,"polos":1,"qr":2,"official":null,"aiCredits":3000\}\}$/m);
+  assert.doesNotMatch(env, /^PLANO=/m);
+  assert.match(env, /^JWT_SECRET=/m);
+  assert.strictEqual(mode(envFile), "600");
+  const log = t.dockerLog();
+  assert.match(log, /-p cliente-escola-norte .*up -d --no-build --force-recreate/);
+  assert.doesNotMatch(log, /cliente-escola-sul/, "reiniciou outro cliente");
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(t.tenants, "painel/clientes/escola-norte.json"), "utf8")).plano, "polo");
+  // back to a plan with no limits: PLAN_LIMITS leaves
+  assert.strictEqual(run(["escola-norte", "completo"], "").status, 0);
+  const env2 = fs.readFileSync(envFile, "utf8");
+  assert.match(env2, /^PLANO=completo$/m);
+  assert.doesNotMatch(env2, /^(INSTALL_PLAN|PLAN_LIMITS)=/m);
+  // a version that does not come up: the .env goes back
+  const cenv = path.join(t.tenants, "escola-norte/compose.env");
+  fs.appendFileSync(cenv, "MARCA=quebrada\n");
+  const bad = run(["escola-norte", "rede"], "");
+  assert.notStrictEqual(bad.status, 0);
+  assert.strictEqual(fs.readFileSync(envFile, "utf8"), env2, "o .env não voltou");
+});
+
+test("trocar o plano pelo painel: o cron executa o pedido com os limites e escreve o resultado", () => {
+  const t = setup();
+  assert.strictEqual(t.sh("novo-cliente.sh", ["escola-norte", "--email", "a@b.com"]).status, 0);
+  const q = path.join(t.tenants, "painel/pedidos");
+  fs.writeFileSync(path.join(q, "p1.json"), '{"acao":"plano","cliente":"escola-norte","plano":"rede","limites":{"users":20,"qr":4},"por":"1","pedidoEm":"2026-12-08T00:00:00Z"}\n');
+  const r = t.sh("processar-pedidos.sh");
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(q, "p1.resultado"), "utf8")).ok, true);
+  assert.match(fs.readFileSync(path.join(t.tenants, "escola-norte/.env"), "utf8"), /^PLAN_LIMITS=\{"rede":\{"users":20,"qr":4\}\}$/m);
+});
+
 test("--tipo ingressa_vendas: a instalação de prospecção nasce com INSTALL_KIND; outro tipo é recusado", () => {
   const t = setup();
   assert.notStrictEqual(t.sh("novo-cliente.sh", ["vendas-a", "--email", "a@b.com", "--tipo", "outra"]).status, 0);

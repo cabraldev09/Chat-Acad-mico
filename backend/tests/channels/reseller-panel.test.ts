@@ -85,3 +85,21 @@ describe("where the database of a client lives (painel: banco)", () => {
     expect(dbOf("postgresql://u:p@h/db")).toBeNull();
   });
 });
+
+describe("trocar o plano de um cliente (pedido 'plano')", () => {
+  it("só plano conhecido e cliente que existe; os limites saem só com números inteiros ou null das chaves conhecidas", async () => {
+    const { cleanLimits } = await import("../../src/services/ResellerServices/Panel");
+    const dir = await tmp();
+    await fs.writeFile(path.join(dir, "clientes/escola-norte.json"), JSON.stringify(entry("escola-norte")));
+    await expect(writeRequest({ acao: "plano", cliente: "escola-norte", plano: "ouro", por: "1" }, dir)).rejects.toThrow("ERR_RESELLER_PLAN");
+    await expect(writeRequest({ acao: "plano", cliente: "escola-sul", plano: "polo", por: "1" }, dir)).rejects.toThrow("ERR_RESELLER_NOT_FOUND");
+    const id = await writeRequest({ acao: "plano", cliente: "escola-norte", plano: "polo", limites: { users: 8, qr: null, polos: -1, official: 1.5, senha: 3 } as any, por: "1" }, dir);
+    const body = JSON.parse(await fs.readFile(path.join(dir, "pedidos", `${id}.json`), "utf8"));
+    expect(body).toMatchObject({ acao: "plano", cliente: "escola-norte", plano: "polo", limites: { users: 8, qr: null } });
+    expect(Object.keys(body.limites).sort()).toEqual(["qr", "users"]);
+    expect(cleanLimits(null)).toBeNull();
+    expect(cleanLimits({ x: 1 })).toBeNull();
+    const plain = await writeRequest({ acao: "plano", cliente: "escola-norte", plano: "completo", por: "1" }, dir);
+    expect(JSON.parse(await fs.readFile(path.join(dir, "pedidos", `${plain}.json`), "utf8")).limites).toBeUndefined();
+  });
+});

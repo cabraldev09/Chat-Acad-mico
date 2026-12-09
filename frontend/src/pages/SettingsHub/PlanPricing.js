@@ -28,7 +28,7 @@ const textsOf = (plan) => Object.fromEntries(FIELDS.map(([k]) => [k, show(plan[k
 const grid = { display: "grid", gap: "var(--sp-2)", gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))" };
 const muted = { fontSize: "var(--fs-sm)", color: "var(--text-2)", margin: 0 };
 
-const Plan = ({ plan, onSave, busy }) => {
+const Plan = ({ plan, onSave, onApply, busy }) => {
   const [texts, setTexts] = useState(() => textsOf(plan));
   useEffect(() => { setTexts(textsOf(plan)); }, [plan]);
   const custom = plan.id === "gestao";
@@ -49,6 +49,7 @@ const Plan = ({ plan, onSave, busy }) => {
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         <Button variant="contained" color="primary" size="small" disabled={busy || !dirty || FIELDS.some(([k]) => bad(k))} onClick={() => onSave(plan, values)}>Salvar</Button>
         <Button size="small" disabled={busy || !dirty} onClick={() => setTexts(textsOf(plan))}>Desfazer</Button>
+        {plan.saved && <Button size="small" disabled={busy || dirty} onClick={() => onApply(plan)}>Aplicar aos clientes deste plano</Button>}
         <span style={muted}>{plan.saved ? "Valores salvos por você." : "Valores da tabela do site (nada salvo ainda)."}</span>
       </div>
     </div>
@@ -71,13 +72,20 @@ const PlanPricing = () => {
     try { const { data: d } = await api.put(`/revenda/planos/${plan.id}`, values); setData(d); toast.success("Plano salvo."); } catch (e) { toastError(e); } finally { setBusy(false); }
   };
 
+  // R2: the limits saved for a plan reach the clients already on it (each one restarts quickly, one at a time)
+  const apply = async (plan) => {
+    if (!(await confirmDialog({ title: `Aplicar o plano ${plan.name} aos clientes?`, message: "Os limites salvos vão para todos os clientes deste plano. O sistema de cada um reinicia em cerca de um minuto, um por vez.", confirmText: "Aplicar" }))) return;
+    setBusy(true);
+    try { const { data: d } = await api.post(`/revenda/planos/${plan.id}/aplicar`); toast.success((d && d.aviso) || "Pedido registrado."); } catch (e) { toastError(e); } finally { setBusy(false); }
+  };
+
   if (state === "hidden" || (state === "loading" && !data)) return null;
   if (state === "failed" && !data) return <ErrorState title="Não foi possível carregar os planos e preços." onRetry={load} />;
   const names = Object.fromEntries(data.plans.map((p) => [p.id, p.name]));
   return (
     <SetCard title="Planos e preços" sub="O que você salvar aqui vale para a página Plano e uso e para o preço que o site pode mostrar.">
       <div style={{ display: "grid", gap: "var(--sp-3)", minWidth: 0 }}>
-        {data.plans.map((p) => <Plan key={p.id} plan={p} onSave={save} busy={busy} />)}
+        {data.plans.map((p) => <Plan key={p.id} plan={p} onSave={save} onApply={apply} busy={busy} />)}
         {data.changes.length > 0 && (
           <details>
             <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center" }}>Quem mudou o quê</summary>

@@ -49,6 +49,29 @@ const ask = (acao: RequestAction) => async (req: Request, res: Response): Promis
   });
   return res.status(202).json({ pedido: id, aviso: "Pedido registrado: o servidor executa em até um minuto." });
 };
+// POST /revenda/clientes/:cliente/plano { plano }: the client goes to another plan, with the limits the owner saved for it (PLAN_LIMITS)
+export const changePlan = async (req: Request, res: Response): Promise<Response> => {
+  const plano = String(req.body?.plano || "");
+  const { savedLimitsOf } = await import("../services/ResellerServices/PlanCatalog");
+  const id = await writeRequest({ acao: "plano", cliente: String(req.params.cliente || ""), plano, limites: await savedLimitsOf(plano), por: String((req.user as any)?.id || "") });
+  return res.status(202).json({ pedido: id, aviso: "Pedido registrado: o servidor troca o plano em até um minuto (o sistema do cliente reinicia em cerca de um minuto)." });
+};
+
+// POST /revenda/planos/:id/aplicar: the limits saved for a plan go to every client of that plan (one request each; each restarts quickly)
+export const applyPlan = async (req: Request, res: Response): Promise<Response> => {
+  const plano = String(req.params.id || "");
+  const { savedLimitsOf, PLAN_IDS } = await import("../services/ResellerServices/PlanCatalog");
+  if (!(PLAN_IDS as readonly string[]).includes(plano)) throw new AppError("ERR_RESELLER_PLAN", 400);
+  const limites = await savedLimitsOf(plano);
+  const por = String((req.user as any)?.id || "");
+  const of = (await readEntries()).filter(e => e.plano === plano);
+  for (const e of of) {
+    // eslint-disable-next-line no-await-in-loop
+    await writeRequest({ acao: "plano", cliente: e.slug, plano, limites, por });
+  }
+  return res.status(202).json({ pedidos: of.length, aviso: of.length ? `Pedidos registrados para ${of.length} cliente(s): o servidor aplica em até um minuto, um por vez.` : "Nenhum cliente neste plano." });
+};
+
 export const create = ask("criar");
 export const suspend = ask("suspender");
 export const reactivate = ask("reativar");

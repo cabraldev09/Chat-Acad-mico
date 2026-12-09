@@ -22,3 +22,18 @@ export const askChange = async (cliente, acao, after) => {
     if (after) after();
   } catch (err) { toastError(err); }
 };
+
+// R2: outro plano para o cliente (com os limites que o dono salvou para ele); o sistema do cliente reinicia em cerca de um minuto
+export const askPlan = async (cliente, plano, nome, after) => {
+  const ok = await confirmDialog({
+    title: `Passar ${cliente} para o plano ${nome}?`,
+    message: `O sistema de ${cliente} reinicia em cerca de um minuto para valer o plano novo. Nada é apagado.`,
+    confirmText: "Trocar o plano",
+  });
+  if (!ok) return;
+  try {
+    const { data } = await api.post(`/revenda/clientes/${cliente}/plano`, { plano });
+    toast.success((data && data.aviso) || "Pedido registrado.");
+    if (after) after();
+  } catch (err) { toastError(err); }
+};
