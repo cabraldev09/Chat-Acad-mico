@@ -44,6 +44,9 @@ export interface EnvironmentMetrics {
   mensagensNoMes: number;
   iaChamadasNoMes: number;
   iaTokensNoMes: number;
+  // the size of the client's database (MB) and its use against the limits of its plan (counts only: helpers of PlanServices/Usage)
+  bancoMb: number | null;
+  uso: { barras: Array<{ key: string; used: number; limit: number | null }>; ia: { used: number; limit: number | null } } | null;
   geradoEm: string;
 }
 export const environmentMetrics = async (now = new Date()): Promise<EnvironmentMetrics> => {
@@ -58,6 +61,11 @@ export const environmentMetrics = async (now = new Date()): Promise<EnvironmentM
     one(`SELECT COUNT(*) FROM "AiUsage" WHERE "createdAt" >= :since`, { since }),
     one(`SELECT COALESCE(SUM(COALESCE("inputTokens", 0) + COALESCE("outputTokens", 0)), 0) FROM "AiUsage" WHERE "createdAt" >= :since`, { since })
   ]);
+  const bancoMb = await one(`SELECT ROUND(pg_database_size(current_database()) / 1048576.0)`).catch(() => null);
+  const uso = await import("../PlanServices/Usage")
+    .then(m => m.planBars())
+    .then(b => ({ barras: b.bars.map(x => ({ key: x.key, used: Number(x.used) || 0, limit: x.limit ?? null })), ia: { used: Number(b.ai.used) || 0, limit: b.ai.limit ?? null } }))
+    .catch(() => null);
   const limit = Number(process.env.WHATSAPP_MAX_QR);
   return {
     versao: String(process.env.GIT_SHA || "").slice(0, 7) || null,
@@ -65,6 +73,7 @@ export const environmentMetrics = async (now = new Date()): Promise<EnvironmentM
     polos, usuarios, conexoes, conexoesQr, conexoesLigadas,
     limiteQr: Number.isFinite(limit) ? limit : null,
     mensagensNoMes, iaChamadasNoMes, iaTokensNoMes,
+    bancoMb, uso,
     geradoEm: now.toISOString()
   };
 };

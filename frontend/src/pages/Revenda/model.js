@@ -35,3 +35,16 @@ export const dbText = (c) => {
 };
 // o nome do secret do GitHub com a conexão do banco do cliente (letras maiúsculas e "_" no lugar do "-")
 export const secretNameOf = (cliente) => `CLIENTE_DB_${String(cliente || "").toUpperCase().replace(/-/g, "_")}`;
+
+// o uso do cliente contra os limites do plano (o próprio ambiente conta; o painel só lê): 80% avisa, 100% chegou
+const USE_LABEL = { users: "Usuários", polos: "Polos", qr: "Números por QR Code", official: "Números oficiais", ia: "Respostas de IA no mês" };
+export const usageOf = (m) => {
+  const u = m && m.uso;
+  if (!u) return [];
+  const rows = [...(u.barras || []), { key: "ia", used: u.ia ? u.ia.used : 0, limit: u.ia ? u.ia.limit : null }];
+  return rows.map((r) => {
+    const pct = r.limit > 0 ? Math.round((r.used / r.limit) * 100) : r.limit === 0 && r.used > 0 ? 100 : null;
+    return { key: r.key, label: USE_LABEL[r.key] || r.key, used: r.used, limit: r.limit, pct, tone: pct === null ? "muted" : pct >= 100 ? "lost" : pct >= 80 ? "warn" : "won" };
+  });
+};
+export const nearLimit = (m) => usageOf(m).filter((r) => r.pct !== null && r.pct >= 80);

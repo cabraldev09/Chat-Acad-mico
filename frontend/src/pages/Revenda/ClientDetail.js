@@ -7,7 +7,7 @@ import BrandLoader from "../../components/BrandLoader";
 import { BillingForm, WalletLine } from "../SettingsHub/ResellerBilling";
 import { askChange, askPlan } from "./actions";
 import { copyDialog } from "../../components/ConfirmDialog";
-import { PLAN_OPTIONS, brl, dbText, monthLabel, number, pendingOf, pendingText, planName, secretNameOf, situationOf } from "./model";
+import { PLAN_OPTIONS, brl, dbText, usageOf, monthLabel, number, pendingOf, pendingText, planName, secretNameOf, situationOf } from "./model";
 import useResellerData from "./useResellerData";
 
 const TABS = [["resumo", "Resumo"], ["banco", "Banco"], ["cobranca", "Cobrança"], ["acoes", "Ações"]];
@@ -92,8 +92,24 @@ const ClientDetail = () => {
           <Row label="Usuários">{number(m.usuarios)}</Row>
           <Row label="Conexões ligadas">{m.conexoes === undefined ? "—" : `${number(m.conexoesLigadas)} de ${number(m.conexoes)}`}</Row>
           <Row label="Mensagens no mês">{number(m.mensagensNoMes)}</Row>
+          {m.bancoMb !== undefined && m.bancoMb !== null && <Row label="Tamanho do banco">{number(m.bancoMb)} MB</Row>}
           <Row label="IA no mês (tokens)">{number(m.iaTokensNoMes)}</Row>
           {s.id === "fora" && <p className="rv-alert">O ambiente não respondeu à conferência. Os números acima podem faltar.</p>}
+          {usageOf(m).length > 0 && (
+            <>
+              <h3>Uso do plano</h3>
+              <ul className="rv-usage" aria-label="Uso do plano">
+                {usageOf(m).map((u) => (
+                  <li key={u.key} data-tone={u.tone}>
+                    <div className="rv-usage__top"><span>{u.label}</span><b>{number(u.used)}{u.limit === null ? " (sem limite)" : ` de ${number(u.limit)}`}</b></div>
+                    {u.pct !== null && <div className="rv-usage__bar" role="progressbar" aria-label={u.label} aria-valuenow={Math.min(u.pct, 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${Math.min(u.pct, 100)}%` }} /></div>}
+                    {u.pct !== null && u.pct >= 100 && <small>Chegou ao limite do plano: ofereça o plano acima ou ajuste os limites.</small>}
+                    {u.pct !== null && u.pct >= 80 && u.pct < 100 && <small>Perto do limite ({u.pct}%).</small>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       )}
 

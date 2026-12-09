@@ -424,6 +424,15 @@ details > :not(summary) { box-sizing: border-box; }
 .rv-steps code, .rv-card code { font-size: var(--fs-xs); padding: 1px 6px; border-radius: var(--radius-ctl); background: var(--surface-2); overflow-wrap: anywhere; }
 .rv-copy { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .rv-btn--end { align-self: flex-end; }
+.rv-usage { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.rv-usage li { display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--text-1); }
+.rv-usage__top { display: flex; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.rv-usage__top span, .rv-usage small { color: var(--text-2); }
+.rv-usage__bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.rv-usage__bar span { display: block; height: 100%; background: var(--ink-won); }
+.rv-usage li[data-tone="warn"] .rv-usage__bar span { background: var(--ink-warn); }
+.rv-usage li[data-tone="lost"] .rv-usage__bar span { background: var(--ink-lost); }
+.rv-near { color: var(--ink-warn) !important; }
 .rv-requests { margin: 0; padding-left: var(--sp-3); font-size: var(--fs-sm); color: var(--text-1); }
 .rv-skels { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .rv-skels li { height: 56px; border-radius: var(--radius-card); background: var(--surface-3); }

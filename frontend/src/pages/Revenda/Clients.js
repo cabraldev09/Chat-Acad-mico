@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 import { ErrorState, Skeleton } from "../../components/ui";
 import { askChange } from "./actions";
-import { brl, filterClients, monthLabel, number, pendingOf, pendingText, planName, situationOf } from "./model";
+import { brl, filterClients, nearLimit, monthLabel, number, pendingOf, pendingText, planName, situationOf } from "./model";
 import useResellerData from "./useResellerData";
 
 const Clients = () => {
@@ -63,7 +63,7 @@ const Clients = () => {
                     <tr key={c.cliente} data-testid={`rv-client-${c.cliente}`}>
                       <td data-label="Cliente"><Link className="rv-link" to={`/revenda/clientes/${c.cliente}`} title={`Abrir ${c.cliente}`}>{c.cliente}</Link><small>{c.dominio}</small></td>
                       <td data-label="Plano">{planName(c.plano)}<small>{c.banco && c.banco.tipo === "supabase" ? "Banco próprio (Supabase)" : "Banco do servidor"}</small></td>
-                      <td data-label="Situação"><span className="v2-chip" data-tone={s.tone}>{s.text}</span>{pending && <small role="status">{pendingText(pending)}</small>}</td>
+                      <td data-label="Situação"><span className="v2-chip" data-tone={s.tone}>{s.text}</span>{pending && <small role="status">{pendingText(pending)}</small>}{nearLimit(c.metricas).length > 0 && <small className="rv-near">Perto do limite: {nearLimit(c.metricas).map((u) => u.label.toLowerCase()).join(", ")}</small>}</td>
                       <td data-label="Polos">{number(c.metricas && c.metricas.polos)}</td>
                       <td data-label="Mensalidade">{bill ? (bill.configurado ? brl(bill.mensalidade) : "A configurar") : waiting}</td>
                       <td data-label={`Fatura de ${monthLabel(mes)}`}>{bill ? bill.situacao : waiting}</td>

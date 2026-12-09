@@ -19,12 +19,12 @@ import { confirmDialog } from "../components/ConfirmDialog";
 import { AuthContext } from "../context/Auth/AuthContext";
 import Revenda from "../pages/Revenda";
 import { buildMenu, flatMenu } from "../layout/menuModel";
-import { dbText, filterClients, pendingOf, secretNameOf, situationOf } from "../pages/Revenda/model";
+import { dbText, filterClients, nearLimit, pendingOf, secretNameOf, situationOf, usageOf } from "../pages/Revenda/model";
 
 // T16: a área própria da revenda (dados fictícios)
 const ADMIN = { id: 1, profile: "admin", role: "admin" };
 const clients = [
-  { cliente: "escola-norte", dominio: "escola-norte.exemplo.test", plano: "completo", estado: "ativo", saude: "ok", banco: { tipo: "servidor", host: null }, criadoEm: "2027-01-10T12:00:00Z", metricas: { polos: 3, usuarios: 12, conexoes: 2, conexoesLigadas: 1, mensagensNoMes: 1500, iaTokensNoMes: 20000, versao: "abc1234" } },
+  { cliente: "escola-norte", dominio: "escola-norte.exemplo.test", plano: "completo", estado: "ativo", saude: "ok", banco: { tipo: "servidor", host: null }, criadoEm: "2027-01-10T12:00:00Z", metricas: { polos: 3, usuarios: 12, conexoes: 2, conexoesLigadas: 1, mensagensNoMes: 1500, iaTokensNoMes: 20000, versao: "abc1234", bancoMb: 85, uso: { barras: [{ key: "users", used: 12, limit: 12 }, { key: "polos", used: 3, limit: 10 }, { key: "qr", used: 1, limit: null }], ia: { used: 4200, limit: 5000 } } } },
   { cliente: "colegio-sul", dominio: "colegio-sul.exemplo.test", plano: "basico", estado: "suspenso", saude: "ok", banco: { tipo: "supabase", host: "aws-0-sa-east-1.pooler.supabase.com" }, metricas: null },
   { cliente: "curso-leste", dominio: "curso-leste.exemplo.test", plano: "basico", estado: "ativo", saude: "erro", metricas: null },
 ];
@@ -163,6 +163,20 @@ describe("clientes", () => {
     fireEvent.click(btn);
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/revenda/clientes/escola-norte/plano", { plano: "polo" }));
     expect(confirmDialog.mock.calls[0][0].title).toBe("Passar escola-norte para o plano Polo?");
+  });
+
+  it("uso do plano: barras com o limite, aviso perto e no limite, banco em MB; a lista mostra quem está perto", async () => {
+    mount("/revenda/clientes/escola-norte");
+    expect(await screen.findByText("Uso do plano")).toBeTruthy();
+    expect(screen.getByText("85 MB")).toBeTruthy();
+    expect(screen.getByText(/Chegou ao limite do plano/)).toBeTruthy();
+    expect(screen.getByText("Perto do limite (84%).")).toBeTruthy();
+    expect(screen.getByText("1 (sem limite)")).toBeTruthy();
+    cleanup();
+    mount("/revenda/clientes");
+    expect(await screen.findByText(/Perto do limite: usuários, respostas de ia no mês/)).toBeTruthy();
+    expect(usageOf(null)).toEqual([]);
+    expect(nearLimit({ uso: { barras: [{ key: "official", used: 1, limit: 0 }], ia: { used: 0, limit: null } } }).map((u) => u.key)).toEqual(["official"]);
   });
 
   it("as seções ainda não redesenhadas continuam com o que existe hoje", async () => {
