@@ -1,0 +1,55 @@
+/* Ingressa - sistema visual (carrossel 1080x1350, reel 1080x1920). Fontes da marca: Sora (logo e títulos) e Inter (texto). */
+@font-face{font-family:"Sora";src:url("fonts/sora-latin-600-normal.woff2");font-weight:600}
+@font-face{font-family:"Sora";src:url("fonts/sora-latin-700-normal.woff2");font-weight:700}
+@font-face{font-family:"Sora";src:url("fonts/sora-latin-800-normal.woff2");font-weight:800}
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-400-normal.woff2");font-weight:400}
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-500-normal.woff2");font-weight:500}
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-600-normal.woff2");font-weight:600}
+@font-face{font-family:"Inter";src:url("fonts/inter-latin-700-normal.woff2");font-weight:700}
+:root{--royal:#2F5BFF;--deep:#1838B8;--navy:#0F1B3D;--off:#F5F7FC;--ice:#E6EEFF;--amber:#FFB547;--line:#DCE5F6;--mute:#5B6A8E;--ok:#17A673;--red:#E5484D}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#777;font-family:"Inter",sans-serif;color:var(--navy);-webkit-font-smoothing:antialiased}
+.slide{position:relative;width:1080px;height:1350px;overflow:hidden;background:var(--off);margin:0 auto 20px}
+.slide.light{background:var(--off);background-image:radial-gradient(#C9D6F0 2px,transparent 2.5px);background-size:44px 44px}
+.slide.dark{background:radial-gradient(900px 700px at 85% 75%,#2446C9 0%,transparent 70%),var(--navy);color:#fff}
+.slide.royal{background:radial-gradient(900px 700px at 10% 100%,#1838B8 0%,transparent 65%),var(--royal);color:#fff}
+h1,h2,.sora{font-family:"Sora",sans-serif;font-weight:800;letter-spacing:-.04em;line-height:1.03}
+.top{position:absolute;left:76px;right:76px;top:60px;display:flex;justify-content:space-between;align-items:center;z-index:9}
+.idx{font-weight:700;font-size:26px;letter-spacing:.06em;opacity:.65;font-variant-numeric:tabular-nums}
+.brand{display:flex;align-items:center;gap:14px}.brand img{width:58px;height:58px;display:block}
+.brand b{font-family:"Sora";font-weight:700;font-size:46px;letter-spacing:-.05em;line-height:1}
+.abs{position:absolute}
+.foot{position:absolute;left:76px;right:76px;bottom:48px;display:flex;justify-content:space-between;font-size:26px;font-weight:600;opacity:.8;z-index:9}
+/* marca-texto: destaque da palavra-chave */
+.hl{background:var(--royal);color:#fff;padding:0 .16em;border-radius:.14em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.dark .hl,.royal .hl{background:#fff;color:var(--royal)}
+.dot{display:inline-block;width:.2em;height:.2em;border-radius:50%;background:var(--amber);margin-left:.08em}
+/* produto */
+.card{background:#fff;color:var(--navy);border-radius:24px;box-shadow:0 2px 0 rgba(15,27,61,.04),0 24px 60px -12px rgba(15,27,61,.35)}
+.dark .card,.royal .card{box-shadow:0 30px 80px -10px rgba(0,0,0,.5)}
+.ph{display:flex;align-items:center;gap:14px;padding:22px 28px;border-bottom:2px solid var(--line);font-weight:700;font-size:30px}
+.av{width:56px;height:56px;border-radius:50%;background:var(--ice);color:var(--deep);display:grid;place-items:center;font-weight:700;font-size:23px;flex:none}
+.av.s{background:var(--royal);color:#fff}.av.n{background:var(--navy);color:#fff}.av.a{background:var(--amber);color:var(--navy)}
+.li{display:flex;align-items:center;gap:18px;padding:20px 28px;border-bottom:2px solid #EEF2FA;font-size:30px;font-weight:600}
+.li small{display:block;font-size:24px;color:var(--mute);font-weight:500;margin-top:2px}
+.st{margin-left:auto;font-size:24px;font-weight:700;padding:7px 15px;border-radius:99px;background:var(--ice);color:var(--deep);white-space:nowrap}
+.st.w{background:#FFEFD2;color:#8A5200}.st.g{background:#DDF6EA;color:#0E7A53}.st.r{background:#FFE3E4;color:#B3262B}
+.bub{max-width:82%;padding:20px 26px;border-radius:26px;font-size:32px;line-height:1.28;font-weight:500;margin:12px 28px}
+.bub.i{background:#EEF2FA;border-bottom-left-radius:7px}.bub.o{background:var(--royal);color:#fff;margin-left:auto;border-bottom-right-radius:7px}
+.bub .by{display:block;font-size:23px;font-weight:700;color:var(--mute);margin-bottom:4px}
+/* funil kanban */
+.kb{display:flex;gap:18px}.col{width:300px;flex:none}
+.col h4{font-family:"Sora";font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center}
+.col h4 i{font-style:normal;font-size:22px;background:rgba(255,255,255,.18);border-radius:99px;padding:2px 12px}
+.bar{height:8px;border-radius:99px;margin-bottom:14px}
+.deal{background:#fff;color:var(--navy);border-radius:18px;padding:20px 20px 18px;margin-bottom:14px;font-size:27px;font-weight:700;box-shadow:0 10px 30px -8px rgba(0,0,0,.35)}
+.deal small{display:block;font-size:22px;font-weight:500;color:var(--mute);margin:3px 0 14px}
+.deal .meta{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700}
+.deal .av{width:38px;height:38px;font-size:16px}
+.deal.none{background:transparent;border:3px dashed rgba(255,255,255,.6);color:#fff;box-shadow:none}
+.deal.none small{color:#C9D6F8}
+/* notificação flutuante */
+.toast{position:absolute;display:flex;align-items:center;gap:16px;background:#fff;color:var(--navy);border-radius:22px;padding:18px 24px 18px 18px;font-size:27px;font-weight:700;box-shadow:0 24px 60px -10px rgba(15,27,61,.45);z-index:6}
+.toast small{display:block;font-size:22px;font-weight:500;color:var(--mute)}
+.badge{position:absolute;background:var(--red);color:#fff;font-weight:700;font-size:26px;padding:8px 18px;border-radius:99px;box-shadow:0 12px 30px -6px rgba(229,72,77,.6);z-index:6}
+.fake{position:absolute;left:76px;bottom:104px;font-size:22px;font-weight:600;opacity:.7;z-index:9}
