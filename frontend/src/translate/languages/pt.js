@@ -699,6 +699,7 @@ const messages = {
         ERR_CAMPAIGN_STEP_EMPTY: "Há uma mensagem vazia. Escreva um texto ou anexe um arquivo, ou remova a mensagem.",
         ERR_CAMPAIGN_STEPS_TEMPLATE: "Com modelo aprovado da API oficial só a primeira mensagem pode ser enviada. As seguintes dependem da resposta da pessoa.",
         ERR_CAMPAIGN_NO_LEADS: "Nenhum lead com telefone atende a esses filtros.",
+        ERR_PROSPECT_COMPANY: "Configure a empresa (Configurações › Empresa e marca) antes de preparar a prospecção: o agente fala em nome dela.",
         ERR_REACTION_FAILED: "O canal não aceitou esta reação. Tente outro emoji.",
         ERR_REACTION_EMOJI_UNSUPPORTED: "Este canal não aceita este emoji como reação.",
         ERR_AI_PERSONAL_NUMBER: "Este é um número pessoal: as conversas dele vão direto para o dono. Em Conexões, ligue \"Agente de IA atende primeiro\" nesse número para o agente atender.",

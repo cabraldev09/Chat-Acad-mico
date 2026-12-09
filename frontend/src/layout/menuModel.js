@@ -30,6 +30,7 @@ import BanknoteIcon from "lucide-react/dist/esm/icons/banknote";
 import ImageIcon from "lucide-react/dist/esm/icons/image";
 import ActivityIcon from "lucide-react/dist/esm/icons/activity";
 import StoreIcon from "lucide-react/dist/esm/icons/store";
+import BriefcaseIcon from "lucide-react/dist/esm/icons/briefcase";
 
 import { canOperateRetention, canSeeConnections, isManager } from "../utils/access";
 import { screenInPlan } from "../utils/planModules";
@@ -79,6 +80,7 @@ export const buildMenu = (ctx) => {
         id: "painel-crm", to: "/crm/painel", label: "Painel do CRM", icon: LayoutDashboardIcon, keywords: "triagem novos leads",
         badge: count(tasks.triage || 0, "Leads novos para conferir até o fim do dia", (tasks.triageLate || 0) > 0),
       },
+      manager && company && company.prospeccao && { id: "prospeccao", to: "/prospeccao", label: "Prospecção", icon: BriefcaseIcon, keywords: "mantenedores b2b vendas agente demonstracao" },
       { id: "tarefas", to: "/crm/tarefas", label: "Tarefas", icon: ListTodoIcon, keywords: "retorno lembretes atrasadas hoje", badge: tasksBadge },
       commercial && { id: "propostas", to: "/crm/propostas", label: "Propostas", icon: FileTextIcon, keywords: "bolsa simulacao desconto" },
       commercial && { id: "comissoes", to: "/crm/comissoes", label: "Comissões", icon: WalletIcon, keywords: "ganhos pagamento consultor" },
