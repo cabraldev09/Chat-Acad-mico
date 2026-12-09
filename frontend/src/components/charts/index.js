@@ -6,26 +6,23 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Lin
 // one colour per meaning (blue = leads, green = enrolled, red = lost, amber = attention), the same tooltip, legend and empty state everywhere.
 // Nothing here computes a business number: the screens pass what the API answered.
 
-// the light values (kept for the screens that still pass a colour by hand)
-export const COLORS = { leads: "#0693E3", brand: "#0B4279", won: "#16a34a", lost: "#dc2626", warn: "#d97706", muted: "#64748b", violet: "#7c3aed", teal: "#0d9488" };
-const DARK = { leads: "#38bdf8", brand: "#60a5fa", won: "#22c55e", lost: "#f87171", warn: "#fbbf24", muted: "#94a3b8", violet: "#a78bfa", teal: "#2dd4bf" };
+// the colours of the data, read from the tokens of styles/ui.css (--c-*): SVG takes var() in fill and stroke, so the charts follow the
+// light and the dark theme (and the colour of the company, --brand) by themselves. Kept as an export for the screens that pass a colour by name.
+export const COLORS = { leads: "var(--c-leads)", brand: "var(--brand)", won: "var(--c-won)", lost: "var(--c-lost)", warn: "var(--c-warn)", muted: "var(--c-muted)", violet: "var(--c-violet)", teal: "var(--c-teal)" };
+// a screen that still passes an old light value by hand gets the token of the same meaning
+const LEGACY = { "#0693e3": "leads", "#0b4279": "brand", "#16a34a": "won", "#dc2626": "lost", "#d97706": "warn", "#64748b": "muted", "#7c3aed": "violet", "#0d9488": "teal" };
 
-// the colours of the current theme (SVG needs real values: the dark theme gets lighter tones that read on the dark surface)
+// the theme of the charts: the colours by meaning (c), the grid, the axis text and the hover band, all from the tokens (--c-*, --grid,
+// --text-3, --chart-cursor). `dark` stays for the screens that ask.
 export const useChartTheme = () => {
   const dark = useTheme().palette.type === "dark";
-  return {
-    dark,
-    c: dark ? DARK : COLORS,
-    grid: dark ? "rgba(148,163,184,.12)" : "rgba(100,116,139,.16)",
-    axis: dark ? "#6b7a8f" : "#8a97a8",
-    cursor: dark ? "rgba(148,163,184,.10)" : "rgba(100,116,139,.08)",
-  };
+  return { dark, c: COLORS, grid: "var(--grid)", axis: "var(--text-3)", cursor: "var(--chart-cursor)", text: "var(--text-2)", line: "var(--line)" };
 };
-// a colour given by name ("won") or by value ("#16a34a"); a light value becomes its dark tone in the dark theme
+// a colour given by name ("won") or by value; an old light value becomes the token of the same meaning
 const tone = (t, color) => {
   if (!color) return t.c.leads;
   if (t.c[color]) return t.c[color];
-  const key = Object.keys(COLORS).find((k) => COLORS[k].toLowerCase() === String(color).toLowerCase());
+  const key = LEGACY[String(color).toLowerCase()];
   return key ? t.c[key] : color;
 };
 
@@ -107,7 +104,7 @@ export const Delta = ({ value, unit = "%", inverse }) => {
   if (value === null || value === undefined || Number.isNaN(value)) return null;
   const good = inverse ? value < 0 : value > 0;
   const color = value === 0 ? t.c.muted : good ? t.c.won : t.c.lost;
-  return <span className={c.delta} style={{ color, background: `${color}1f` }}>{value > 0 ? "↑" : value < 0 ? "↓" : "→"} {String(Math.abs(value)).replace(".", ",")}{unit}</span>;
+  return <span className={c.delta} style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{value > 0 ? "↑" : value < 0 ? "↓" : "→"} {String(Math.abs(value)).replace(".", ",")}{unit}</span>;
 };
 
 // ---------------------------------------------------------------- tooltip and legend

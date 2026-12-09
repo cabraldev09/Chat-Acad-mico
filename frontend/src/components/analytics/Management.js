@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { useChartTheme } from "../../components/charts";
+import { useChartTheme } from "../charts";
 import { AlertTriangle, Building2, CheckCircle2, Gauge, MapPin, RefreshCw, Workflow, Users } from "lucide-react";
 import api from "../../services/api";
 
-import { ErrorState } from "../../components/ui";
-import { Insights, SlaBar, hm, useShared } from "./shared";
+import { ErrorState } from "../ui";
+import { Insights, SlaBar, hm, useShared } from "./attendanceShared";
 
 const Kpi = ({ label, value, note, tone }) => (
   <div style={{ padding: "16px 18px" }}>
@@ -85,7 +85,7 @@ export const ManagementFeedback = ({ date, days, unavailableMessage }) => {
           onClick={generate}
           disabled={loading || cooldown || !!unavailableMessage}
           aria-busy={loading}
-          style={{ border: 0, borderRadius: 9, padding: "9px 14px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, background: "#0b4279", color: "#fff", font: "inherit", fontSize: 13, fontWeight: 650, cursor: loading ? "wait" : cooldown ? "default" : "pointer", opacity: loading || cooldown ? 0.75 : 1, flex: "0 0 auto" }}
+          style={{ border: 0, borderRadius: 9, padding: "9px 14px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, background: "var(--brand)", color: "var(--on-brand)", font: "inherit", fontSize: 13, fontWeight: 650, cursor: loading ? "wait" : cooldown ? "default" : "pointer", opacity: loading || cooldown ? 0.75 : 1, flex: "0 0 auto" }}
         >
           {loading ? <RefreshCw size={15} className="ui-spin" aria-hidden="true" /> : <Workflow size={15} aria-hidden="true" />}
           {loading ? "Gerando feedback…" : cooldown ? "Feedback atualizado" : unavailableMessage ? "Período indisponível" : feedback ? "Gerar novamente" : "Gerar feedback com IA"}
@@ -96,7 +96,7 @@ export const ManagementFeedback = ({ date, days, unavailableMessage }) => {
 
       {loading && <div role="status" aria-live="polite" className={c.sub} style={{ marginTop: 14 }}>Analisando os indicadores agregados dos polos…</div>}
       {error && (
-        <div role="alert" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14, color: "#b91c1c" }}>
+        <div role="alert" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14, color: "var(--ink-lost)" }}>
           <AlertTriangle size={17} aria-hidden="true" />
           <span style={{ flex: "1 1 220px" }}>Não foi possível gerar o feedback agora.</span>
           <button type="button" onClick={generate} disabled={loading} style={{ border: "1px solid currentColor", borderRadius: 8, padding: "6px 10px", background: "transparent", color: "inherit", font: "inherit", cursor: "pointer" }}>Tentar novamente</button>
@@ -121,8 +121,8 @@ export const ManagementFeedback = ({ date, days, unavailableMessage }) => {
                   const base = (feedback.base || []).find((row) => row.poloId === item.poloId) || {};
                   const insufficient = item.status === "amostra_insuficiente";
                   const badgeStyle = insufficient
-                    ? { background: "rgba(217,119,6,.12)", color: "#92400e" }
-                    : { background: "rgba(22,163,74,.12)", color: "#166534" };
+                    ? { background: "rgba(217,119,6,.12)", color: "var(--ink-warn)" }
+                    : { background: "rgba(22,163,74,.12)", color: "var(--ink-won)" };
                   const metrics = [
                     ["Atendimentos", base.attendances],
                     ["Mensagens recebidas", base.receivedMessages],
@@ -147,22 +147,22 @@ export const ManagementFeedback = ({ date, days, unavailableMessage }) => {
             )
           ) : (
             <>
-              <div style={{ borderLeft: "3px solid #0b4279", padding: "4px 0 4px 12px", fontSize: 14, lineHeight: 1.55 }}><b>Resumo orientativo da IA:</b> {feedback.summary}</div>
+              <div style={{ borderLeft: "3px solid var(--brand)", padding: "4px 0 4px 12px", fontSize: 14, lineHeight: 1.55 }}><b>Resumo orientativo da IA:</b> {feedback.summary}</div>
               {feedback.strengths && feedback.strengths.length > 0 && (
                 <div>
-                  <h3 style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, margin: "0 0 6px" }}><CheckCircle2 size={15} style={{ color: "#15803d" }} /> Sinais positivos sugeridos</h3>
+                  <h3 style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, margin: "0 0 6px" }}><CheckCircle2 size={15} style={{ color: "var(--ink-won)" }} /> Sinais positivos sugeridos</h3>
                   <ul style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 5, fontSize: 13.5, lineHeight: 1.5 }}>{feedback.strengths.map((item, i) => <li key={`${i}-${item}`}>{item}</li>)}</ul>
                 </div>
               )}
               {feedback.risks && feedback.risks.length > 0 && (
                 <div>
-                  <h3 style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, margin: "0 0 8px" }}><AlertTriangle size={15} style={{ color: "#b45309" }} /> Pontos de atenção sugeridos por polo</h3>
+                  <h3 style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 13.5, margin: "0 0 8px" }}><AlertTriangle size={15} style={{ color: "var(--ink-warn)" }} /> Pontos de atenção sugeridos por polo</h3>
                   <div style={{ display: "grid", gap: 8 }}>
                     {feedback.risks.map((risk, i) => (
                       <article key={`${risk.polo}-${i}`} style={{ border: "1px solid rgba(127,127,127,.22)", borderRadius: 10, padding: 12, minWidth: 0 }}>
                         <b style={{ display: "block", fontSize: 13.5, overflowWrap: "anywhere" }}>{risk.polo}</b>
                         <div style={{ marginTop: 5, fontSize: 13.5, lineHeight: 1.5 }}><b>Leitura da IA:</b> {risk.issue}</div>
-                        <div style={{ marginTop: 3, fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary, #64748b)" }}><b>Evidência:</b> {risk.evidence}</div>
+                        <div style={{ marginTop: 3, fontSize: 13, lineHeight: 1.5, color: "var(--text-2)" }}><b>Evidência:</b> {risk.evidence}</div>
                         <div style={{ marginTop: 3, fontSize: 13.5, lineHeight: 1.5 }}><b>Ação sugerida:</b> {risk.action}</div>
                       </article>
                     ))}
@@ -195,7 +195,7 @@ const Management = ({ data, sla, failed, onRetry, date, days }) => {
   if (!data) return <div className={c.panel} style={{ opacity: 0.6 }}>Carregando a visão de gestão...</div>;
   const t = data.total;
   const delta = t.reply.median !== null && t.previousMedian ? Math.round(((t.reply.median - t.previousMedian) / t.previousMedian) * 100) : null;
-  const medianTone = t.reply.median === null ? undefined : t.reply.median <= sla ? "#16a34a" : t.reply.median > sla * 2 ? "#dc2626" : "#d97706";
+  const medianTone = t.reply.median === null ? undefined : t.reply.median <= sla ? "var(--c-won)" : t.reply.median > sla * 2 ? "var(--c-lost)" : "var(--c-warn)";
   const hours = data.byHour.map((h) => ({ ...h, name: `${String(h.hour).padStart(2, "0")}h` }));
 
   return (
@@ -205,7 +205,7 @@ const Management = ({ data, sla, failed, onRetry, date, days }) => {
         <Kpi label="Tempo mediano de resposta" value={hm(t.reply.median)} tone={medianTone}
           note={delta === null ? `meta: ${sla} min` : `${delta > 0 ? "+" : ""}${delta}% vs. período anterior · meta ${sla} min`} />
         <Kpi label="Respondidas no prazo" value={t.reply.withinSlaPct === null ? "—" : `${t.reply.withinSlaPct}%`} note={`P90: ${hm(t.reply.p90)} · ${t.reply.count} respostas`} />
-        <Kpi label="Sem resposta agora" value={t.unansweredNow} tone={t.unansweredNow ? "#dc2626" : undefined} note={`${t.waitingNow} na fila de espera`} />
+        <Kpi label="Sem resposta agora" value={t.unansweredNow} tone={t.unansweredNow ? "var(--c-lost)" : undefined} note={`${t.waitingNow} na fila de espera`} />
         <Kpi label="Conversas abertas" value={t.openNow} note="em atendimento agora" />
       </div>
 
@@ -245,7 +245,7 @@ const Management = ({ data, sla, failed, onRetry, date, days }) => {
               <div style={{ margin: "8px 0" }}><SlaBar pct={d.reply.withinSlaPct} /></div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 10px", fontSize: 12.5, opacity: 0.85 }}>
                 <span>{d.attendances} atendimentos</span><span>{d.openNow} abertas agora</span>
-                <span style={{ color: d.unansweredNow ? "#dc2626" : undefined }}>{d.unansweredNow} sem resposta</span><span>{d.waitingNow} na fila</span>
+                <span style={{ color: d.unansweredNow ? "var(--ink-lost)" : undefined }}>{d.unansweredNow} sem resposta</span><span>{d.waitingNow} na fila</span>
                 <span>1ª resposta: {hm(d.firstResponse.median)}</span>{d.key === "sales" ? <span>{d.enrolled} matrículas</span> : <span>P90: {hm(d.reply.p90)}</span>}
               </div>
             </div>
@@ -268,7 +268,7 @@ const Management = ({ data, sla, failed, onRetry, date, days }) => {
                   <td><SlaBar pct={a.reply.withinSlaPct} /></td>
                   <td className="r">{hm(a.reply.p90)}</td>
                   <td className="r">{a.openNow}</td>
-                  <td className="r" style={{ color: a.unansweredNow ? "#dc2626" : undefined, fontWeight: a.unansweredNow ? 700 : 400 }}>{a.unansweredNow}</td>
+                  <td className="r" style={{ color: a.unansweredNow ? "var(--ink-lost)" : undefined, fontWeight: a.unansweredNow ? 700 : 400 }}>{a.unansweredNow}</td>
                   <td className="r">{a.enrolled}</td>
                 </tr>
               ))}
@@ -293,7 +293,7 @@ const Management = ({ data, sla, failed, onRetry, date, days }) => {
                     <td><SlaBar pct={p.reply.withinSlaPct} /></td>
                     <td className="r">{p.openNow}</td>
                     <td className="r">{p.waitingNow}</td>
-                    <td className="r" style={{ color: p.unansweredNow ? "#dc2626" : undefined }}>{p.unansweredNow}</td>
+                    <td className="r" style={{ color: p.unansweredNow ? "var(--ink-lost)" : undefined }}>{p.unansweredNow}</td>
                     <td className="r">{p.enrolled}</td>
                   </tr>
                 ))}

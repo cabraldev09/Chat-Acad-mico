@@ -64,8 +64,9 @@ describe("Planos e uso", () => {
   });
 
   it("nas Configurações: só o administrador; com a chave desligada, a página de sempre", () => {
-    const src = fs.readFileSync("src/pages/SettingsHub/index.js", "utf8");
-    expect(src).toContain('const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system) && !(g.id === "revenda" && resellerMoved));');
-    expect(src).toContain('{current.id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}');
+    const groups = fs.readFileSync("src/pages/SettingsHub/groups.js", "utf8");
+    expect(groups).toContain('const allowed = GROUPS.filter((g) => (!g.admin || admin) && (!g.system || system) && !(g.id === "revenda" && resellerMoved));');
+    const page = fs.readFileSync("src/pages/SettingsHub/GroupPage.js", "utf8");
+    expect(page).toContain('{id === "plano" && system && (uiV2 ? <PlanUsageV2 /> : <PlanUsage />)}');
   });
 });

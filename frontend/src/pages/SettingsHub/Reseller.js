@@ -5,7 +5,6 @@ import { toast } from "react-toastify";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
-import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
 import ResellerBilling from "./ResellerBilling";
 
@@ -14,6 +13,11 @@ import ResellerBilling from "./ResellerBilling";
 // um minuto (a API não mexe no servidor).
 const SLUG = /^[a-z][a-z0-9-]{2,29}$/;
 const n = (v) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("pt-BR"));
+// the table of the clients: on a phone one card per client (pk-stack, styles/ui.css), each value with the name of its column
+const HEADS = ["Cliente", "Plano", "Situação", "Polos", "Usuários", "Conexões", "Mensagens no mês", "IA no mês (tokens)", "Versão", "Ações"];
+const td = { padding: "8px 10px", borderTop: "1px solid var(--line)", verticalAlign: "middle" };
+const th = { padding: "8px 10px", whiteSpace: "nowrap", fontSize: 12, fontWeight: 600, color: "var(--text-2)", background: "var(--surface-2)" };
+const num = { ...td, fontVariantNumeric: "tabular-nums" };
 
 export const NewClientForm = ({ onCreated }) => {
   const [busy, setBusy] = useState(false);
@@ -85,26 +89,24 @@ const Reseller = () => {
       </Typography>
     );
   }
-  if (error) return <ErrorState onRetry={load} />;
-  if (!data) return <Typography variant="body2" color="textSecondary">Carregando…</Typography>;
+  if (error) return <SetCard title="Clientes" error="Não foi possível carregar os clientes da revenda." onRetry={load} />;
+  if (!data) return <SetCard title="Clientes" loading />;
   return (
     <>
       {!data.ativo && (
-        <Typography variant="body2" style={{ marginBottom: 12, color: "#b45309" }}>
+        <Typography variant="body2" style={{ marginBottom: 12, color: "var(--ink-warn)" }}>
           O painel ainda não está ligado neste servidor (a pasta dos clientes não está montada). Veja docs/AMBIENTES-POR-CLIENTE.md.
         </Typography>
       )}
       <SetCard title="Clientes" sub="Um ambiente por cliente: banco, arquivos e senhas próprios. Números do mês, sem dados de pessoas.">
-        {data.clientes.length === 0 ? (
-          <Typography variant="body2" color="textSecondary">Nenhum cliente ainda.</Typography>
+        {!(data.clientes || []).length ? (
+          <Typography variant="body2" color="textSecondary">Nenhum cliente ainda. Crie o primeiro logo abaixo.</Typography>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
+          <div style={{ overflowX: "auto", border: "1px solid var(--line)", borderRadius: 10 }}>
+            <table className="pk-stack" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
               <thead>
                 <tr style={{ textAlign: "left" }}>
-                  {["Cliente", "Plano", "Situação", "Polos", "Usuários", "Conexões", "Mensagens no mês", "IA no mês (tokens)", "Versão", ""].map((h) => (
-                    <th key={h} style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>{h}</th>
-                  ))}
+                  {HEADS.map((h) => <th key={h} style={th}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -112,17 +114,17 @@ const Reseller = () => {
                   const m = c.metricas || {};
                   const situation = c.estado === "suspenso" ? "Suspenso" : c.saude === "ok" ? "No ar" : "Fora do ar";
                   return (
-                    <tr key={c.cliente} style={{ borderTop: "1px solid rgba(128,128,128,.2)" }}>
-                      <td style={{ padding: "6px 8px" }}><b>{c.cliente}</b><Typography variant="caption" display="block" color="textSecondary">{c.dominio}</Typography></td>
-                      <td style={{ padding: "6px 8px" }}>{c.plano}</td>
-                      <td style={{ padding: "6px 8px", color: situation === "No ar" ? "#15803d" : situation === "Suspenso" ? "#6b7280" : "#dc2626", fontWeight: 600 }}>{situation}</td>
-                      <td style={{ padding: "6px 8px" }}>{n(m.polos)}</td>
-                      <td style={{ padding: "6px 8px" }}>{n(m.usuarios)}</td>
-                      <td style={{ padding: "6px 8px" }}>{m.conexoes === undefined ? "—" : `${n(m.conexoesLigadas)} de ${n(m.conexoes)}`}</td>
-                      <td style={{ padding: "6px 8px" }}>{n(m.mensagensNoMes)}</td>
-                      <td style={{ padding: "6px 8px" }}>{n(m.iaTokensNoMes)}</td>
-                      <td style={{ padding: "6px 8px" }}>{m.versao || "—"}</td>
-                      <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                    <tr key={c.cliente}>
+                      <td style={td} data-main="1"><b>{c.cliente}</b><Typography variant="caption" display="block" color="textSecondary">{c.dominio}</Typography></td>
+                      <td style={td} data-label="Plano">{c.plano}</td>
+                      <td style={td} data-label="Situação"><span className="v2-chip" data-tone={situation === "No ar" ? "won" : situation === "Suspenso" ? "muted" : "lost"}>{situation}</span></td>
+                      <td style={num} data-label="Polos">{n(m.polos)}</td>
+                      <td style={num} data-label="Usuários">{n(m.usuarios)}</td>
+                      <td style={num} data-label="Conexões">{m.conexoes === undefined ? "—" : `${n(m.conexoesLigadas)} de ${n(m.conexoes)}`}</td>
+                      <td style={num} data-label="Mensagens no mês">{n(m.mensagensNoMes)}</td>
+                      <td style={num} data-label="IA no mês (tokens)">{n(m.iaTokensNoMes)}</td>
+                      <td style={td} data-label="Versão">{m.versao || "—"}</td>
+                      <td style={{ ...td, whiteSpace: "nowrap" }} data-label="Ações" data-wide="1">
                         {c.estado === "suspenso"
                           ? <Button size="small" variant="outlined" onClick={() => act(c.cliente, "reativar")}>Reativar</Button>
                           : <Button size="small" variant="outlined" onClick={() => act(c.cliente, "suspender")}>Suspender</Button>}

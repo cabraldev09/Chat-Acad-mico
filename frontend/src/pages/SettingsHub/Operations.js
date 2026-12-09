@@ -7,7 +7,6 @@ import toastError from "../../errors/toastError";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { SetCard, SaveBar, Fields, Fold } from "./ui";
 import MetaCosts from "./MetaCosts";
-import BrandLoader from "../../components/BrandLoader";
 
 // The rules of the operation live in one endpoint; each part is shown in the group where it belongs:
 // "prazos" in Horário e prazos, "acompanhamento" and "equipe" in Distribuição e lembretes, "limites" in Limites e orçamento,
@@ -56,8 +55,8 @@ export default function Operations({ part = "acompanhamento" }) {
   };
   useEffect(() => { load(); }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (failed) return <SetCard title="Não foi possível carregar"><Button variant="outlined" onClick={load} style={{ justifySelf: "start" }}>Tentar de novo</Button></SetCard>;
-  if (!settings || (needsSummary && !summary)) return <BrandLoader size={28} />;
+  if (failed) return <SetCard error="Não foi possível carregar estas regras." errorText="Nada foi alterado. Tente de novo." onRetry={load} />;
+  if (!settings || (needsSummary && !summary)) return <SetCard loading />;
 
   const keysOf = (fields) => fields.map(([k]) => k).filter((k) => has(settings, k));
   const dirtyOf = (keys) => keys.some((k) => String(settings[k]) !== String(saved[k]));
@@ -229,7 +228,7 @@ export default function Operations({ part = "acompanhamento" }) {
     <>
       <SetCard title="Conferir entregas" sub="Mensagens interrompidas não são reenviadas sozinhas. Confira a conversa e registre o resultado.">
         {(summary.metaWebhooks || []).length > 0 && (
-          <div role="alert" style={{ padding: 12, borderRadius: 10, border: "1px solid #c62828" }}>
+          <div role="alert" style={{ padding: 12, borderRadius: 10, border: "1px solid var(--note-bad-line)", background: "var(--note-bad-bg)" }}>
             <Typography variant="subtitle2">Eventos da Meta com falha definitiva</Typography>
             <Typography variant="body2">O sistema não conseguiu processar estes eventos depois de cinco tentativas. Confira a conexão antes de qualquer ação.</Typography>
             {(summary.metaWebhooks || []).map((event) => (

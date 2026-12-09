@@ -25,11 +25,11 @@ const MAX_MB = 100;
 const n = (v) => Number(v || 0).toLocaleString("pt-BR");
 const hint = { fontSize: 12.5, opacity: 0.75, lineHeight: 1.5 };
 const table = { width: "100%", borderCollapse: "collapse", fontSize: 13.5 };
-const cell = { padding: "6px 8px", borderTop: "1px solid rgba(127,140,160,.25)", textAlign: "left" };
+const cell = { padding: "6px 8px", borderTop: "1px solid var(--line)", textAlign: "left" };
 const num = { ...cell, textAlign: "right", fontVariantNumeric: "tabular-nums" };
 const btn = { minHeight: 40, textTransform: "none" };
 
-const Summary = ({ data }) => {
+export const Summary = ({ data }) => {
   const rows = Object.entries(data.tables || {}).filter(([, s]) => s.created || s.skipped || (s.errors || []).length);
   const errors = rows.flatMap(([t, s]) => (s.errors || []).map((e) => `${TABLES[t] || t}: ${e}`));
   const created = rows.reduce((a, [, s]) => a + (s.created || 0), 0);
@@ -40,11 +40,11 @@ const Summary = ({ data }) => {
         {data.dryRun ? (created ? `${n(created)} registros seriam criados` : "Nada novo: tudo já existe neste sistema") : `${n(created)} registros criados`}
       </Typography>
       <div style={{ overflowX: "auto" }}>
-        <table style={table}>
+        <table style={table} className="pk-stack">
           <thead><tr><th style={cell}>Parte</th><th style={num}>{data.dryRun ? "A criar" : "Criados"}</th><th style={num}>Já existem</th><th style={num}>Erros</th></tr></thead>
           <tbody>
             {rows.map(([t, s]) => (
-              <tr key={t}><td style={cell}>{TABLES[t] || t}</td><td style={num}>{n(s.created)}</td><td style={num}>{n(s.skipped)}</td><td style={num}>{n((s.errors || []).length)}</td></tr>
+              <tr key={t}><td style={cell} data-main="1">{TABLES[t] || t}</td><td style={num} data-label={data.dryRun ? "A criar" : "Criados"}>{n(s.created)}</td><td style={num} data-label="Já existem">{n(s.skipped)}</td><td style={num} data-label="Erros">{n((s.errors || []).length)}</td></tr>
             ))}
           </tbody>
         </table>
