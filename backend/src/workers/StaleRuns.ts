@@ -7,7 +7,6 @@ import Lead from "../models/Lead";
 import LeadCommercial from "../models/LeadCommercial";
 import Ticket from "../models/Ticket";
 import { dbPorts } from "../services/CommercialServices/Ports";
-import { canAutoMove } from "../services/CommercialServices/Rules";
 import { hydrate, loadState } from "../services/CommercialServices/Slots";
 import { logger } from "../utils/logger";
 
@@ -41,7 +40,8 @@ const tick = async (): Promise<void> => {
       const state = await hydrate(await loadState(lead.id), lead);
       const ports = dbPorts(lead, state, { agentId: state.agentId, flowId: state.flowId });
       // eslint-disable-next-line no-await-in-loop
-      if (canAutoMove(await ports.stageKeyNow(), "no_response")) await ports.moveStage("no_response", `sem resposta há ${days} dias`);
+      // "Sem resposta" is the owner's decision (CrmServices/StageJudge): a suggestion, with the task to retake the contact
+      if (ports.judgeStage) await ports.judgeStage("no_response", `sem resposta ao agente há ${days} dias`);
       // eslint-disable-next-line no-await-in-loop
       await ports.task(`no_response:${run.id}`, "Retomar contato: o lead parou de responder ao agente", new Date(Date.now() + 3600000), "whatsapp");
       // eslint-disable-next-line no-await-in-loop

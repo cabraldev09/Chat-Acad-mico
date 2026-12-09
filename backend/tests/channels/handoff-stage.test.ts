@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A passagem da IA para a equipe leva o lead aberto para "Qualificado", mas nunca um aluno ou um ganho (o aluno importado não tem wonAt).
+// A passagem da IA para a equipe leva o lead aberto para "Qualificado" (pela regra única do funil, que nunca volta etapa), mas nunca um
+// aluno ou um ganho (o aluno importado não tem wonAt).
 const changeStage = vi.fn(async () => undefined);
+const applyJudgement = vi.fn(async () => ({ moved: "qualified", suggested: null, why: "" }));
 let lead: any;
 let columnType = "open";
 vi.mock("../../src/models/Ticket", () => ({ default: { findByPk: async () => ({ id: 1, contactId: 2, aiSlots: {}, update: async () => undefined }) } }));
@@ -17,17 +19,19 @@ vi.mock("../../src/services/WebhookServices/DispatchWebhook", () => ({ default: 
 vi.mock("../../src/services/AiServices/Tools", () => ({ slotsOf: () => [], missingSlots: () => [] }));
 vi.mock("../../src/services/CommercialServices/Brief", () => ({ briefIfCommercial: async () => false }));
 vi.mock("../../src/services/CommercialServices/Router", () => ({ WHY_TEXT: {}, routeToCommercial: async () => null }));
+vi.mock("../../src/services/CrmServices/StageSuggestions", () => ({ applyJudgement: (...a: any[]) => (applyJudgement as any)(...a) }));
 
 import { handoffToHuman } from "../../src/services/AiServices/Handoff";
 
 const agent: any = { id: 9, name: "Agente" };
 
 describe("passagem da IA para a equipe", () => {
-  beforeEach(() => { changeStage.mockClear(); columnType = "open"; lead = { id: 5, stageId: 3, wonAt: null, lostAt: null, enrolledAt: null }; });
+  beforeEach(() => { changeStage.mockClear(); applyJudgement.mockClear(); columnType = "open"; lead = { id: 5, stageId: 3, wonAt: null, lostAt: null, enrolledAt: null }; });
 
-  it("lead aberto vai para Qualificado, como sempre", async () => {
+  it("lead aberto vai para Qualificado, pela regra única do funil (os dados coletados são a prova)", async () => {
     await handoffToHuman(1, agent, "qualificado");
-    expect(changeStage).toHaveBeenCalledWith(5, 4, null);
+    expect(applyJudgement).toHaveBeenCalledWith(5, expect.objectContaining({ target: "qualified", floor: "qualified", source: "repasse" }));
+    expect(changeStage).not.toHaveBeenCalled();
   });
 
   it("aluno importado (coluna de ganho, matrícula, sem wonAt) não é reaberto", async () => {
@@ -35,6 +39,7 @@ describe("passagem da IA para a equipe", () => {
     lead.enrolledAt = new Date();
     await handoffToHuman(1, agent, "qualificado");
     expect(changeStage).not.toHaveBeenCalled();
+    expect(applyJudgement).not.toHaveBeenCalled();
   });
 
   it("matrícula numa coluna aberta, ou coluna de ganho sem matrícula: também não", async () => {

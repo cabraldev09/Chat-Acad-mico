@@ -64,13 +64,19 @@ describe("bloco de etapa do fluxo", () => {
   });
 
   it("o agente comercial, o acompanhamento automático e a automação de etapa perguntam antes de mover", () => {
-    for (const file of ["src/services/CommercialServices/Ports.ts", "src/services/CommercialServices/Watcher.ts", "src/services/CrmServices/StageAutomations.ts"]) {
+    for (const file of ["src/services/CommercialServices/Ports.ts", "src/services/CrmServices/StageAutomations.ts"]) {
       const src = fs.readFileSync(file, "utf8");
       // every real move of a lead is preceded by the question
       expect(src.indexOf("isWonOrEnrolled(lead.id)"), file).toBeGreaterThan(0);
       expect(src.indexOf("isWonOrEnrolled(lead.id)"), file).toBeLessThan(src.indexOf("await changeStage("));
       expect(src.match(/await changeStage\(/g), file).toHaveLength(1);
     }
+    // the follow-up of the attendances moves only through the one rule of the funnel, which asks first (won, enrolled or a won column)
+    expect(fs.readFileSync("src/services/CommercialServices/Watcher.ts", "utf8")).not.toMatch(/changeStage\(/);
+    const judge = fs.readFileSync("src/services/CrmServices/StageSuggestions.ts", "utf8");
+    expect(judge.indexOf("const locked = ")).toBeGreaterThan(0);
+    expect(judge.indexOf("const locked = ")).toBeLessThan(judge.indexOf("await changeStage("));
+    expect(judge.match(/await changeStage\(/g)).toHaveLength(1);
   });
 
   it("os blocos de etapa do fluxo e do chatbot antigo passam todos por aqui", () => {

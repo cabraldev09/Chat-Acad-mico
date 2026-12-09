@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { winColor, winWhy } from "./CardKit";
+import StageSuggestionBanner from "./StageSuggestionBanner";
 import { bestTimeText, nextBestSlot } from "./bestTime";
 
 import EnrollDialog from "./EnrollDialog";
@@ -320,6 +321,8 @@ const LeadDrawer = ({ leadId, onClose, ctx, onChanged, initialTab, side = false 
               );
             })()}
 
+            <StageSuggestionBanner leadId={lead.id} version={`${lead.stageId}-${lead.updatedAt}`} onChanged={changed}
+              onMove={(stage, extra) => move(stage, null, extra)} />
             {bestTimeText(best) && (
               <div role="note" style={{ margin: "0 0 10px", fontSize: 13, opacity: 0.85 }}>{bestTimeText(best)}</div>
             )}
