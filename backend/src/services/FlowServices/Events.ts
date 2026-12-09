@@ -7,6 +7,7 @@ import LeadReminderLog from "../../models/LeadReminderLog";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
 import { startFlowForTicket } from "./Runner";
+import { ticketForLead } from "./LeadTicket";
 import { chainAllows, debounced, withTrigger } from "./TriggerSchedule";
 
 // What the system can tell the triggers about. A trigger picks one event, optionally narrows it with a filter and runs a
@@ -75,7 +76,10 @@ export const EVENTS: EventDef[] = [
     filters: [{ key: "whatsappId", label: "Conexão", kind: "connection", help: "Vazio: qualquer conexão." }, { key: "minutes", label: "Avisar depois de quantos minutos fora", kind: "text", defaultValue: "5", help: "De 2 a 120 minutos." }],
     note: "Avisa no sino o dono da conexão e a gestão dos polos dela, uma vez por queda. Nenhum fluxo roda e o número não vai no aviso."
   },
-  { key: "lead.idle", label: "Lead parado: não responde há alguns dias", group: "CRM", available: true, filters: [{ key: "days", label: "Dias sem resposta do lead", kind: "text" }], note: "Roda na conversa aberta do lead, uma vez por silêncio. O lead precisa estar em uma etapa aberta e já ter sido contatado." },
+  { key: "lead.idle", label: "Lead parado: não responde há alguns dias", group: "CRM", available: true, filters: [{ key: "days", label: "Dias sem resposta do lead", kind: "text" }], note: "Abre (ou reabre) a conversa do lead e roda o fluxo, uma vez por silêncio. O lead precisa estar em uma etapa aberta e já ter sido contatado. Fora das 24 horas da API oficial, só roda se o primeiro bloco do fluxo for um Modelo aprovado." },
+  // reactivation (Cadences.runReactivationCadences): at most flow_reactivation_daily_max leads a day, each once per loss or per silence
+  { key: "lead.lost_days", label: "Lead perdido há alguns dias", group: "CRM", available: true, filters: [{ key: "days", label: "Dias desde a perda", kind: "text" }], note: "Abre (ou reabre) a conversa do lead perdido e roda o fluxo, uma vez por perda, até 7 dias depois do dia marcado. Fora das 24 horas da API oficial, só roda se o primeiro bloco do fluxo for um Modelo aprovado. No máximo 100 leads por dia (muda em Configurações, Limites e orçamento)." },
+  { key: "lead.stage_silent", label: "Sem resposta há alguns dias na etapa", group: "CRM", available: true, filters: [{ key: "stageId", label: "Etapa", kind: "stage" }, { key: "days", label: "Dias sem resposta na etapa", kind: "text" }], note: "Abre (ou reabre) a conversa do lead que está na etapa e não responde há esses dias, contados da entrada na etapa ou da última mensagem dele, uma vez por silêncio. Fora das 24 horas da API oficial, só roda se o primeiro bloco do fluxo for um Modelo aprovado. No máximo 100 leads por dia." },
   { key: "deadline.near", label: "Prazo de matrícula se aproximando", group: "CRM", available: true, filters: [{ key: "daysBefore", label: "Dias antes do prazo", kind: "text" }], note: "Cadastre o prazo de cada período em Configurações → Atendimento e CRM. Vale para leads do período que ainda não se matricularam." },
   {
     key: "datetime", label: "Data e hora", group: "Tempo", available: true,
@@ -88,7 +92,7 @@ export const EVENTS: EventDef[] = [
       { key: "tagId", label: "Leads com a etiqueta", kind: "tag" },
       { key: "poloId", label: "Só do polo", kind: "polo" }
     ],
-    note: "Roda na conversa aberta ou aguardando de cada lead da etapa ou da etiqueta, no fuso da empresa. Escolha uma etapa, uma etiqueta ou as duas. Fica de fora quem pediu para não receber mensagens, quem está fora das 24 horas da API oficial e quem já está no meio de um fluxo. No máximo 200 leads por vez (muda em Configurações, Limites e orçamento)."
+    note: "Roda na conversa aberta ou aguardando de cada lead da etapa ou da etiqueta, no fuso da empresa. Escolha uma etapa, uma etiqueta ou as duas. Fica de fora quem pediu para não receber mensagens, quem está fora das 24 horas da API oficial (a não ser que o primeiro bloco do fluxo seja um Modelo aprovado) e quem já está no meio de um fluxo. No máximo 200 leads por vez (muda em Configurações, Limites e orçamento)."
   },
   {
     key: "field.changed", label: "Campo do lead mudou", group: "CRM", available: true,
@@ -185,16 +189,22 @@ const recentlyFired = async (triggerId: number, leadId: number): Promise<boolean
   return debounced(last?.createdAt, new Date());
 };
 
-export const emitEvent = async (event: string, ctx: Record<string, any>): Promise<void> => {
-  if (!EVENTS.some(e => e.key === event && e.available)) return;
+// the events about a lead that may be away for days: the flow opens (or reopens) the lead's conversation (FlowServices/LeadTicket)
+export const REOPEN_EVENTS = ["lead.idle", "lead.lost_days", "lead.stage_silent"];
+
+// returns how many flows started
+export const emitEvent = async (event: string, ctx: Record<string, any>): Promise<number> => {
+  if (!EVENTS.some(e => e.key === event && e.available)) return 0;
   const triggers = await AutomationTrigger.findAll({ where: { event, active: true, flowId: { [Op.ne]: null } } as any });
-  if (!triggers.length) return;
-  const ticketId = await ticketFor(ctx);
-  if (!ticketId) return;
+  if (!triggers.length) return 0;
+  const reopen = REOPEN_EVENTS.includes(event);
+  const shared = reopen ? null : await ticketFor(ctx);
+  if (!reopen && !shared) return 0;
+  let startedCount = 0;
   for (const trigger of triggers) {
     if (!matches(parseConfig(trigger.config), ctx)) continue;
-    const key = `${trigger.id}:${ticketId}`;
-    if (Date.now() - (recent.get(key) || 0) < COOLDOWN_MS) continue;
+    if (reopen && Date.now() - (recent.get(`${trigger.id}:lead:${ctx.leadId}`) || 0) < COOLDOWN_MS) continue;
+    if (shared && Date.now() - (recent.get(`${trigger.id}:${shared}`) || 0) < COOLDOWN_MS) continue;
     // "Campo do lead mudou": never from a flow this trigger started (a loop), and once a day per lead
     const fieldChange = event === "field.changed";
     if (fieldChange && (!ctx.leadId || !chainAllows(trigger.id))) continue;
@@ -213,6 +223,9 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
       // eslint-disable-next-line no-await-in-loop
       const flow = await ChatFlow.findByPk(trigger.flowId);
       if (!flow || flow.status !== "published") continue;
+      // eslint-disable-next-line no-await-in-loop
+      const ticketId = reopen ? await ticketForLead(Number(ctx.leadId), flow) : shared;
+      if (!ticketId) continue;
       if (fieldChange) {
         // written before the flow runs: a change the flow makes while it runs already finds this trigger used
         // eslint-disable-next-line no-await-in-loop
@@ -221,7 +234,9 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
       // eslint-disable-next-line no-await-in-loop
       const started = fieldChange || queueChange ? await withTrigger(trigger.id, () => startFlowForTicket(flow.id, ticketId)) : await startFlowForTicket(flow.id, ticketId);
       if (started) {
-        recent.set(key, Date.now());
+        startedCount += 1;
+        recent.set(`${trigger.id}:${ticketId}`, Date.now());
+        if (reopen) recent.set(`${trigger.id}:lead:${ctx.leadId}`, Date.now());
         // eslint-disable-next-line no-await-in-loop
         await trigger.update({ runCount: trigger.runCount + 1, lastRunAt: new Date() });
       }
@@ -230,4 +245,5 @@ export const emitEvent = async (event: string, ctx: Record<string, any>): Promis
     }
   }
   if (recent.size > 5000) recent.clear();
+  return startedCount;
 };

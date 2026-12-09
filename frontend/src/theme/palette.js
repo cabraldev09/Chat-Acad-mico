@@ -6,6 +6,12 @@ export const brand = {
   gorse: "#FEF84C",
 };
 
+// the header of the blocks of a flow that came after the first ones (the older ones keep their colors in pages/Chatbot/nodes.js)
+export const flowBlockColors = {
+  template: "#15803d",
+  loop: "#9a3412",
+};
+
 const palette = {
   light: {
     primary: {

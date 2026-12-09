@@ -43,6 +43,8 @@ interface Input {
   // a message of a campaign: it has its own daily ceiling (the warm-up of SafetyServices/SendGuard), so it does not count against
   // nor stop at the daily cap of automatic messages of a QR Code number
   campaign?: boolean;
+  // a step of a flow on its own conversation: the conversation stays as it is (never closed after the send), so the flow can go on in it
+  keepStatus?: boolean;
 }
 
 // Sends an outbound (agent/system initiated) message to a contact through any
@@ -61,7 +63,8 @@ const SendToContact = async ({
   choices,
   ticketId,
   byPerson,
-  campaign
+  campaign,
+  keepStatus
 
 }: Input): Promise<void> => {
   const found = ticketId ? { id: ticketId } : await FindOrCreateTicketService(contact, whatsapp.id, 0);
@@ -136,7 +139,9 @@ const SendToContact = async ({
   return { id: externalId };
   });
 
-  if (keepOpen) {
+  if (keepStatus) {
+    // nothing: the flow that sent it decides what happens to the conversation
+  } else if (keepOpen) {
     if (ticket.status !== "open" || !ticket.userId) {
       await UpdateTicketService({
         ticketData: { status: "open", userId: keepOpen.userId },

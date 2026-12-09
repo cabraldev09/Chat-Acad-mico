@@ -1,7 +1,7 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import useUiV2 from "../../hooks/useUiV2";
-import { Button, Checkbox, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
+import { Button, Checkbox, CircularProgress, FormControlLabel, IconButton, MenuItem, Switch, TextField, Typography } from "@material-ui/core";
 import { Paperclip, Plus, Trash2, X } from "lucide-react";
 
 import NumberField from "../../components/NumberField";
@@ -30,7 +30,12 @@ const CONDITION_FIELDS_V2 = [
   ["ticket.window", "Janela de 24 h da conversa (API oficial)"], ["ticket.attendant", "A conversa tem atendente"], ["ticket.status", "Situação da conversa"],
   ["ticket.queue", "Fila da conversa"], ["lead.owner", "O lead tem responsável"],
 ];
+// conditions with fixed answers shown to everyone (not only with the key ui_v2_automacoes)
+const CONDITION_FIELDS_MORE = [["message.media", "A última mensagem tem anexo"], ["lead.exists", "O lead existe no CRM"]];
+const ALWAYS_CHOICES = ["message.media", "lead.exists"];
 const CONDITION_CHOICES = {
+  "message.media": [["yes", "Sim"], ["no", "Não"]],
+  "lead.exists": [["yes", "Sim"], ["no", "Não"]],
   "ticket.window": [["open", "Aberta"], ["closed", "Fechada"]],
   "ticket.attendant": [["yes", "Sim"], ["no", "Não"]],
   "ticket.status": [["open", "Em atendimento"], ["pending", "Aguardando"], ["closed", "Finalizada"]],
@@ -57,8 +62,75 @@ const Section = ({ children }) => <div style={{ display: "grid", gap: 4 }}>{chil
 // the vocabulary of the text blocks
 const VarsHint = () => (
   <Typography variant="caption" color="textSecondary">
-    Variáveis: {"{{primeiro_nome}}"}, {"{{nome}}"} e o nome de qualquer resposta guardada, como {"{{curso}}"}.
+    Variáveis: {"{{primeiro_nome}}"}, {"{{nome}}"}, {"{{responsavel}}"}, {"{{telefone}}"}, {"{{email}}"}, {"{{data_hoje}}"} e o nome de qualquer resposta guardada, como {"{{curso}}"}. Campo personalizado do lead: {"{{lead.cf_codigo}}"}.
   </Typography>
+);
+
+// the custom fields of the lead (Configurações do CRM) as variables of the flow: "cf_<code>"
+const customFieldsOf = (lists) => ((lists && lists.leadFields) || []).filter((f) => f.active !== false && f.code);
+const TASK_TYPES = [["outro", "Outro"], ["ligar", "Ligação"], ["whatsapp", "WhatsApp"], ["email", "E-mail"], ["visita", "Visita"], ["proposta", "Proposta"], ["documentos", "Documentos"], ["matricula", "Matrícula"]];
+const PRIORITIES = [["normal", "Normal"], ["high", "Alta"], ["low", "Baixa"]];
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// the address of a file of the block "Mensagem" (the same rule as the server)
+export const mediaUrlProblem = (url) => (/^https:\/\/[^/{}\s?#@]+([/?#]|$)/i.test(String(url || "").trim()) ? "" : "O endereço precisa começar com https://, com as variáveis só depois do domínio.");
+
+// the block "Modelo aprovado": an official connection, one of its approved templates and a text (with variables) for each {{n}}
+export const TemplateInspector = ({ d, set, connections }) => {
+  const official = (connections || []).filter((w) => w.channel === "whatsapp_cloud");
+  const whatsappId = d.whatsappId || (official[0] ? official[0].id : null);
+  const [list, setList] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!whatsappId) return undefined;
+    let alive = true;
+    setList(null);
+    setFailed(false);
+    api.get("/campaigns/templates", { params: { whatsappId } })
+      .then(({ data }) => { if (alive) setList((data && data.templates) || []); })
+      .catch(() => { if (alive) { setList([]); setFailed(true); } });
+    return () => { alive = false; };
+  }, [whatsappId]);
+  const params = rowsOf(d.params);
+  const choose = (key) => {
+    const t = (list || []).find((x) => `${x.name}|${x.language}` === key);
+    if (!t) return;
+    set({ name: t.name, language: t.language, body: t.body, params: Array.from({ length: t.params }, (_, i) => params[i] || (i === 0 ? "{{primeiro_nome}}" : "")) });
+  };
+  return (
+    <Section>
+      {!official.length && <Typography variant="caption" color="error">Nenhuma conexão da API oficial. O modelo só sai por uma conexão oficial; em outra, o fluxo segue pela saída “Falhou”.</Typography>}
+      {official.length > 0 && (
+        <T select label="Conexão oficial" value={whatsappId || ""} onChange={(e) => set({ whatsappId: Number(e.target.value) })} helperText="Só para ler a lista de modelos. Na conversa, o modelo sai pelo número dela.">
+          {official.map((w) => <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>)}
+        </T>
+      )}
+      {whatsappId && list === null && <CircularProgress size={18} aria-label="Carregando os modelos" />}
+      {failed && <Typography variant="caption" color="error">Não foi possível ler os modelos da Meta agora. Tente de novo mais tarde.</Typography>}
+      {list && !failed && !list.length && <Typography variant="caption" color="textSecondary">Esta conexão ainda não tem modelos aprovados.</Typography>}
+      {list && list.length > 0 && (
+        <T select label="Modelo" value={d.name ? `${d.name}|${d.language || "pt_BR"}` : ""} onChange={(e) => choose(e.target.value)}>
+          {list.map((t) => <MenuItem key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} · {t.language}</MenuItem>)}
+        </T>
+      )}
+      {d.name && !(list || []).some((t) => t.name === d.name) && list && <Typography variant="caption" color="textSecondary">Modelo escolhido: {d.name} ({d.language || "pt_BR"}).</Typography>}
+      {d.body && <Typography variant="body2" style={{ whiteSpace: "pre-wrap", background: "var(--surface-2, transparent)", border: "1px solid var(--line, rgba(127,140,160,.3))", borderRadius: 10, padding: 8 }}>{d.body}</Typography>}
+      {params.map((p, i) => (
+        <T key={i} label={`Variável {{${i + 1}}}`} value={p} onChange={(e) => { const v = e.target.value; set({ params: params.map((x, k) => (k === i ? v : x)) }); }} placeholder="{{primeiro_nome}}" />
+      ))}
+      <Typography variant="caption" color="textSecondary">Cada variável aceita texto e campos do fluxo, como {"{{primeiro_nome}}"}, {"{{curso}}"} ou {"{{responsavel}}"}. Vazia, vai um traço. Segue as regras das campanhas: não sai para quem pediu para sair nem para quem não tem consentimento. Se não sair, o fluxo segue por “Falhou” e o motivo fica em {"{{modelo_motivo}}"}.</Typography>
+    </Section>
+  );
+};
+
+// the block "Repetir para cada item"
+export const LoopInspector = ({ d, set }) => (
+  <Section>
+    <T label="Variável com a lista" value={d.list || ""} onChange={(e) => set({ list: keyOnly(e.target.value) })} placeholder="cursos" />
+    <T label="Guardar cada item em" value={d.saveTo || ""} onChange={(e) => set({ saveTo: keyOnly(e.target.value) })} placeholder="item" />
+    <Typography variant="caption" color="textSecondary">
+      A lista é uma variável do fluxo (por exemplo, o que uma Requisição de API devolveu), em JSON ou separada por vírgula, ponto e vírgula ou linha. Lê até 50 itens. Ligue a saída “Para cada item” aos blocos que usam {`{{${d.saveTo || "item"}}}`} (e {`{{${d.saveTo || "item"}_numero}}`}) e volte para este bloco no fim. Depois do último item, segue por “Terminou”.
+    </Typography>
+  </Section>
 );
 
 // a list of rows (headers, values to keep, operations) with a button to add and one to remove each
@@ -179,12 +251,23 @@ const DelayField = ({ d, set }) => {
           ? "A conversa continua sozinha na data e no horário escolhidos, no fuso da empresa. Se a data já passou, continua na hora. Se a pessoa escrever enquanto espera, o fluxo não responde."
           : "A conversa continua sozinha depois desse tempo (de 5 segundos a 30 dias, conferido a cada 5 segundos). Se a pessoa escrever enquanto espera, o fluxo não responde."}
       </Typography>
+      {!until && <FormControlLabel control={<Checkbox color="primary" size="small" checked={!!d.window} onChange={(e) => set({ window: e.target.checked ? { from: "09:00", to: "11:00" } : null })} />} label="Continuar só dentro de um horário" />}
+      {!until && d.window && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+            <T type="time" label="Das" value={d.window.from || ""} onChange={(e) => { const v = e.target.value; set({ window: { ...d.window, from: v } }); }} />
+            <T type="time" label="Às" value={d.window.to || ""} onChange={(e) => { const v = e.target.value; set({ window: { ...d.window, to: v } }); }} />
+          </div>
+          {!(HM.test(d.window.from || "") && HM.test(d.window.to || "") && d.window.from < d.window.to) && <Typography variant="caption" color="error">O início precisa ser antes do fim.</Typography>}
+          <Typography variant="caption" color="textSecondary">No fuso da empresa. Se o tempo acabar fora do horário, a conversa continua no próximo horário, num momento sorteado dentro dele, para não escrever para todos no mesmo minuto.</Typography>
+        </>
+      )}
     </Section>
   );
 };
 
 // the block "Atualizar campo"
-export const FieldOpsInspector = ({ d, set }) => {
+export const FieldOpsInspector = ({ d, set, customFields = [] }) => {
   const ops = rowsOf(d.ops);
   const patch = (i, change) => set({ ops: ops.map((x, k) => (k === i ? { ...x, ...change } : x)) });
   return (
@@ -198,6 +281,12 @@ export const FieldOpsInspector = ({ d, set }) => {
             <T label="Campo" value={String(o.field || "").replace(/^var:/, "")} onChange={(e) => patch(i, { field: keyOnly(e.target.value) })} placeholder="tentativas" />
             <IconButton size="small" aria-label="Tirar a alteração" style={{ marginTop: 10 }} onClick={() => set({ ops: ops.filter((_, k) => k !== i) })}><Trash2 size={16} /></IconButton>
           </div>
+          {customFields.length > 0 && (
+            <T select label="Ou um campo personalizado do lead" value={customFields.some((f) => `cf_${f.code}` === o.field) ? o.field : ""} onChange={(e) => { const v = e.target.value; if (v) patch(i, { field: v }); }}>
+              <MenuItem value="">Nenhum</MenuItem>
+              {customFields.map((f) => <MenuItem key={f.code} value={`cf_${f.code}`}>{f.name}</MenuItem>)}
+            </T>
+          )}
           {o.action !== "clear" && (
             <T label={o.action === "add" ? "Número a somar" : "Valor"} value={o.value ?? ""} onChange={(e) => patch(i, { value: e.target.value })} placeholder={o.action === "add" ? "1" : "{{curso}}"} />
           )}
@@ -205,7 +294,7 @@ export const FieldOpsInspector = ({ d, set }) => {
       ))}
       {ops.length < MAX_ROWS && <Button size="small" variant="outlined" startIcon={<Plus size={15} />} onClick={() => set({ ops: [...ops, { field: "", action: "set", value: "" }] })}>Adicionar alteração</Button>}
       <Typography variant="caption" color="textSecondary">
-        O campo é uma variável do fluxo, como {"{{tentativas}}"}. Com o nome de um campo do lead (curso, cidade, modalidade…), o valor vai para o cadastro. “Somar” conta números (por exemplo, quantas vezes a pessoa passou aqui).
+        O campo é uma variável do fluxo, como {"{{tentativas}}"}. Com o nome de um campo do lead (curso, cidade, modalidade…), o valor vai para o cadastro. Um campo personalizado (cf_ e o código) vai para o campo do lead e precisa caber no tipo dele. “Somar” conta números (por exemplo, quantas vezes a pessoa passou aqui).
       </Typography>
     </Section>
   );
@@ -216,7 +305,10 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
   const { user } = useContext(AuthContext) || {};
   // only who may create tags (the management) sees "criar a etiqueta se não existir"
   const canCreateTags = isManager(user);
-  const conditionFields = uiV2 ? [...CONDITION_FIELDS, ...CONDITION_FIELDS_V2] : CONDITION_FIELDS;
+  const customFields = customFieldsOf(lists);
+  const conditionFields = [...CONDITION_FIELDS, ...(uiV2 ? CONDITION_FIELDS_V2 : []), ...CONDITION_FIELDS_MORE, ...customFields.map((f) => [`lead.cf_${f.code}`, `Campo do lead: ${f.name}`])];
+  const choicesOf = (field) => (CONDITION_CHOICES[field] && (uiV2 || ALWAYS_CHOICES.includes(field)) ? CONDITION_CHOICES[field] : null);
+  const askFields = [...FIELDS, ...customFields.map((f) => [`cf_${f.code}`, `${f.name} (campo personalizado do lead)`])];
   if (!node) {
     return (
       <div style={{ padding: 16, opacity: 0.75, fontSize: 14, lineHeight: 1.5 }}>
@@ -240,8 +332,25 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
       {node.type === "message" && (
         <Section>
           {text(d.media ? "Legenda (opcional)" : "Mensagem")}
-          <MediaField media={d.media || null} onChange={(media) => set({ media })} />
+          {!d.mediaUrl && <MediaField media={d.media || null} onChange={(media) => set({ media })} />}
           <Typography variant="caption" color="textSecondary">Imagem (até {MEDIA_RULES.image.max / 1048576} MB), áudio ou vídeo (até {MEDIA_RULES.video.max / 1048576} MB) ou documento (até {MEDIA_RULES.file.max / 1048576} MB). Com anexo, o texto vai como legenda.</Typography>
+          {!d.media && (
+            <>
+              <FormControlLabel control={<Checkbox color="primary" size="small" checked={d.mediaUrl !== undefined && d.mediaUrl !== null} onChange={(e) => set(e.target.checked ? { mediaUrl: "", mediaKind: "file" } : { mediaUrl: null, mediaKind: null })} />} label="Anexo de um endereço (https)" />
+              {d.mediaUrl !== undefined && d.mediaUrl !== null && (
+                <>
+                  <div style={{ display: "grid", gridTemplateColumns: "110px minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+                    <T select label="Tipo" value={d.mediaKind || "file"} onChange={(e) => set({ mediaKind: e.target.value })}>
+                      {Object.entries(MEDIA_RULES).map(([k, r]) => <MenuItem key={k} value={k}>{r.label}</MenuItem>)}
+                    </T>
+                    <T label="Endereço do arquivo" value={d.mediaUrl} onChange={(e) => set({ mediaUrl: e.target.value })} placeholder="https://arquivos.exemplo.com/{{codigo}}.pdf" />
+                  </div>
+                  {mediaUrlProblem(d.mediaUrl) && <Typography variant="caption" color="error">{mediaUrlProblem(d.mediaUrl)}</Typography>}
+                  <Typography variant="caption" color="textSecondary">O arquivo é baixado na hora do envio. Só endereços públicos com https, do tipo e do tamanho escolhidos. Se não der, o bloco conta um erro e segue pela saída “se der erro”, quando ligada.</Typography>
+                </>
+              )}
+            </>
+          )}
           <VarsHint />
         </Section>
       )}
@@ -291,11 +400,11 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
         <Section>
           {text("Pergunta")}
           <VarsHint />
-          <T select label="Onde guardar a resposta" value={FIELDS.some(([k]) => k === d.field) ? d.field : "__custom"} onChange={(e) => set({ field: e.target.value === "__custom" ? "resposta" : e.target.value })}>
-            {FIELDS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+          <T select label="Onde guardar a resposta" value={askFields.some(([k]) => k === d.field) ? d.field : "__custom"} onChange={(e) => set({ field: e.target.value === "__custom" ? "resposta" : e.target.value })}>
+            {askFields.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
             <MenuItem value="__custom">Outra variável do fluxo</MenuItem>
           </T>
-          {!FIELDS.some(([k]) => k === d.field) && <T label="Nome da variável" value={d.field || ""} onChange={(e) => set({ field: e.target.value.replace(/[^\w]/g, "") })} />}
+          {!askFields.some(([k]) => k === d.field) && <T label="Nome da variável" value={d.field || ""} onChange={(e) => set({ field: e.target.value.replace(/[^\w]/g, "") })} />}
           <T select label="Tipo de resposta" value={d.validate || "text"} onChange={(e) => set({ validate: e.target.value })}>
             {VALIDATE.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </T>
@@ -318,7 +427,7 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
               )}
               {(r.all || []).map((c, ci) => (
                 <div key={ci} style={{ display: "grid", gap: 2, marginTop: 4 }}>
-                  <T select label={ci === 0 ? "Quando" : r.match === "any" ? "Ou então" : "E também"} value={conditionFields.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => { const v = e.target.value; set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: v === "__var" ? "var:" : v, ...(CONDITION_CHOICES[v] ? { op: "eq", value: CONDITION_CHOICES[v][0][0] } : v === "ticket.queue" ? { op: "eq", value: lists.queues[0] ? String(lists.queues[0].id) : "" } : {}) } : y)) } : x)) }); }}>
+                  <T select label={ci === 0 ? "Quando" : r.match === "any" ? "Ou então" : "E também"} value={conditionFields.some(([k]) => k === c.field) ? c.field : "__var"} onChange={(e) => { const v = e.target.value; set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, field: v === "__var" ? "var:" : v, ...(choicesOf(v) ? { op: "eq", value: choicesOf(v)[0][0] } : v === "ticket.queue" ? { op: "eq", value: lists.queues[0] ? String(lists.queues[0].id) : "" } : {}) } : y)) } : x)) }); }}>
                     {conditionFields.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                     <MenuItem value="__var">Uma resposta do fluxo</MenuItem>
                   </T>
@@ -327,12 +436,12 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
                     <T select label="Condição" value={c.op} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, op: e.target.value } : y)) } : x)) })}>
                       {OPS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                     </T>
-                    {uiV2 && (CONDITION_CHOICES[c.field] || c.field === "ticket.queue") && !["empty", "notempty"].includes(c.op) && (
+                    {(choicesOf(c.field) || (uiV2 && c.field === "ticket.queue")) && !["empty", "notempty"].includes(c.op) && (
                       <T select label="Valor" value={c.value ?? ""} onChange={(e) => { const v = e.target.value; set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, value: v } : y)) } : x)) }); }}>
-                        {(CONDITION_CHOICES[c.field] || lists.queues.map((q) => [String(q.id), q.name])).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                        {(choicesOf(c.field) || lists.queues.map((q) => [String(q.id), q.name])).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
                       </T>
                     )}
-                    {!["empty", "notempty"].includes(c.op) && !(uiV2 && (CONDITION_CHOICES[c.field] || c.field === "ticket.queue")) && (
+                    {!["empty", "notempty"].includes(c.op) && !(choicesOf(c.field) || (uiV2 && c.field === "ticket.queue")) && (
                       <T label="Valor" value={c.value ?? ""} onChange={(e) => set({ rules: d.rules.map((x) => (x.id === r.id ? { ...x, all: x.all.map((y, k) => (k === ci ? { ...y, value: e.target.value } : y)) } : x)) })}
                         helperText={c.field === "hours" ? "open ou closed" : undefined} />
                     )}
@@ -452,6 +561,24 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
           {d.action === "create_task" && (
             <>
               <T label="Título da tarefa" value={d.title || ""} onChange={(e) => set({ title: e.target.value })} />
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6, alignItems: "start" }}>
+                <T select label="Tipo da tarefa" value={d.taskType || "outro"} onChange={(e) => set({ taskType: e.target.value })}>
+                  {TASK_TYPES.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                </T>
+                <T select label="Prioridade" value={d.priority || "normal"} onChange={(e) => set({ priority: e.target.value })}>
+                  {PRIORITIES.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+                </T>
+              </div>
+              <T select label="Quem faz" value={d.assignee || "owner"} onChange={(e) => { const v = e.target.value; set(v === "user" ? { assignee: v, userId: d.userId || (lists.users[0] ? lists.users[0].id : null) } : { assignee: v, userId: null }); }}>
+                <MenuItem value="owner">O responsável pelo lead</MenuItem>
+                <MenuItem value="user">Uma pessoa</MenuItem>
+                <MenuItem value="none">Ninguém (fica na lista de tarefas)</MenuItem>
+              </T>
+              {d.assignee === "user" && (
+                <T select label="Pessoa" value={d.userId || ""} onChange={(e) => set({ userId: e.target.value })}>
+                  {lists.users.map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
+                </T>
+              )}
               <NumberField fullWidth size="small" variant="outlined" margin="dense" label="Prazo (minutos)" InputLabelProps={{ shrink: true }} value={d.minutes || 60} onChange={(v) => set({ minutes: v || 60 })} />
             </>
           )}
@@ -496,7 +623,9 @@ const Inspector = ({ node, update, remove, lists, nodes, flowId, kind, startPane
 
       {node.type === "webhook" && <ApiInspector d={d} set={set} />}
 
-      {node.type === "setfield" && <FieldOpsInspector d={d} set={set} />}
+      {node.type === "setfield" && <FieldOpsInspector d={d} set={set} customFields={customFields} />}
+      {node.type === "template" && <TemplateInspector d={d} set={set} connections={lists.connections} />}
+      {node.type === "loop" && <LoopInspector d={d} set={set} />}
 
       {node.type === "random" && (
         <Section>

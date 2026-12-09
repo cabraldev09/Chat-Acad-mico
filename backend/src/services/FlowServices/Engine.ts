@@ -4,7 +4,7 @@ import { cleanLinkButtons } from "../../helpers/LinkButtons";
 import { FlowNode, Graph, handleOf, nextNodeId } from "./Graph";
 import { cleanStage } from "./StageSpec";
 import { doneSteps, lockExit, markSteps, pendingSteps, pendingText, stepsKey } from "./StepLock";
-import { FlowMedia, delayResumeAt, mediaOf } from "./BlockRules";
+import { FlowMedia, LOOP_MAX, customCode, delayResumeAt, isUntilDelay, listItems, mediaOf, windowResumeAt } from "./BlockRules";
 import { getAppTz } from "../../helpers/AppTime";
 
 export { DELAY_MAX_SECONDS, DELAY_MIN_SECONDS, MEDIA_KINDS, delayResumeAt, delaySeconds, mediaOf, rawDelaySeconds } from "./BlockRules";
@@ -46,7 +46,16 @@ export interface Effects {
   startFlow(flowId: number): Promise<boolean>;
   // the block "Estado comercial": a step of the commercial journey (find the lead, a column of the CRM, a task, the handoff brief...)
   commercial(node: FlowNode, vars: Record<string, any>): Promise<void>;
+  // the block "Modelo aprovado": an approved template of the official number (the only message that reaches someone outside the 24 h)
+  sendTemplate?(tpl: { name: string; language: string; params: string[]; body: string }): Promise<{ ok: true } | { ok: false; reason: string }>;
+  // the block "Mensagem" with the file at an address (already filled): downloaded with the guards of RemoteMedia and sent; same returns as `say`
+  sayRemote?(url: string, kind: string, caption: string): Promise<void | SayResult>;
+  // read-only values of the conversation for the texts: {{responsavel}}, {{telefone}}, {{email}}, {{data_hoje}} (never kept in the run)
+  context?(): Promise<Record<string, string>>;
 }
+
+// the values `context` gives, by name; an answer of the person with the same name wins
+export const CONTEXT_KEYS = ["responsavel", "telefone", "email", "data_hoje"];
 
 export interface ApiRequest {
   url: string;
@@ -117,6 +126,11 @@ export interface StepResult {
 }
 
 const MAX_STEPS = 80;
+// each turn of a repetition ("Repetir para cada item") allows this many more blocks, so 50 items with a small body still finish
+const LOOP_STEPS = 20;
+const loopKey = (nodeId: string): string => `__loop_${nodeId}`;
+// a parameter of a template: one line, at most 200 letters, never empty (the Meta refuses an empty one)
+const templateParam = (v: string): string => String(v || "").replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim().slice(0, 200) || "-";
 const MAX_TRIES = 2;
 
 export const normalize = (s: string): string =>
@@ -126,13 +140,19 @@ export const normalize = (s: string): string =>
     .replace(/[̀-ͯ]/g, "")
     .trim();
 
-export const render = (text: string, vars: Record<string, any>, who: { name: string; first: string }): string =>
+export const render = (text: string, vars: Record<string, any>, who: { name: string; first: string }, ctx: Record<string, string> = {}): string =>
   String(text || "").replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, key: string) => {
     if (key === "nome") return who.name;
     if (key === "primeiro_nome") return who.first;
-    const v = vars[key.replace(/^vars\./, "")];
+    const k = key.replace(/^vars\./, "");
+    const v = vars[k] !== undefined && vars[k] !== null ? vars[k] : ctx[k];
     return v === undefined || v === null ? "" : String(v);
   });
+
+// the context of the conversation, read only when a text uses one of its names
+const usesContext = (texts: string[]): boolean => texts.some(t => CONTEXT_KEYS.some(k => new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`).test(String(t || ""))));
+const contextFor = async (texts: string[], vars: Record<string, any>, fx: Effects): Promise<Record<string, string>> =>
+  fx.context && usesContext(texts) && CONTEXT_KEYS.some(k => vars[k] === undefined) ? fx.context() : {};
 
 const menuText = (text: string, options: any[]): string => `${text}\n\n${options.map((o, i) => `*${i + 1}* - ${o.label}`).join("\n")}`;
 
@@ -272,7 +292,8 @@ const leadFieldsIn = async (texts: string[], fx: Effects): Promise<Record<string
   texts.forEach(t => String(t || "").replace(/\{\{\s*(lead\.\w+)\s*\}\}/g, (_m, k: string) => { keys.add(k); return ""; }));
   const out: Record<string, string> = {};
   for (const k of keys) out[k] = await fx.readField(k); // eslint-disable-line no-await-in-loop
-  return out;
+  // {{responsavel}}, {{telefone}}... come along with the fields of the lead (an answer of the person with the same name wins in `fill`)
+  return { ...(await contextFor(texts, {}, fx)), ...out };
 };
 
 // {{nome}}, {{primeiro_nome}}, {{lead.x}} and the answers ({{curso}}, {{var:curso}}), each value made safe for where it goes
@@ -283,7 +304,7 @@ const fill = (text: string, vars: Record<string, any>, who: { name: string; firs
     if (key === "nome") v = who.name;
     else if (key === "primeiro_nome") v = who.first;
     else if (key.startsWith("lead.")) v = lead[key];
-    else v = vars[key];
+    else v = vars[key] !== undefined && vars[key] !== null ? vars[key] : lead[key];
     return escape(v === undefined || v === null ? "" : String(v));
   });
 
@@ -342,12 +363,21 @@ export const applyFieldOps = async (ops: any[], vars: Record<string, any>, fx: E
     // eslint-disable-next-line no-await-in-loop
     const lead = await leadFieldsIn([op.value], fx);
     const value = fill(String(op.value ?? ""), vars, who, lead, v => v).slice(0, 500);
-    const before = String(vars[key] ?? "");
+    // a custom field of the lead ("cf_<code>") starts from what the lead has, and every change goes to the lead
+    const custom = !!customCode(key);
+    // eslint-disable-next-line no-await-in-loop
+    const before = String(vars[key] ?? (custom ? await fx.readField(`lead.${key}`) : ""));
     switch (op.action) {
-      case "clear": vars[key] = ""; break;
+      case "clear":
+        vars[key] = "";
+        // eslint-disable-next-line no-await-in-loop
+        if (custom) await fx.saveField(key, "");
+        break;
       case "add": {
         const total = (Number(before.replace(",", ".")) || 0) + (Number(value.replace(",", ".")) || 0);
         vars[key] = String(Math.round(total * 100) / 100);
+        // eslint-disable-next-line no-await-in-loop
+        if (custom) await fx.saveField(key, vars[key]);
         break;
       }
       // eslint-disable-next-line no-await-in-loop
@@ -439,7 +469,14 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
     throw err;
   };
 
-  for (let steps = 0; steps < MAX_STEPS; steps += 1) {
+  let budget = MAX_STEPS;
+  let ctx: Record<string, string> | null = null;
+  // the context of the conversation ({{responsavel}}...), read at most once per step and only when a text uses it
+  const textOf = async (text: string): Promise<string> => {
+    if (ctx === null && usesContext([text])) ctx = await contextFor([text], state.vars, fx);
+    return render(text, state.vars, fx.who(), ctx || {});
+  };
+  for (let steps = 0; steps < budget; steps += 1) {
     if (!current) return done("done");
     const node = byId.get(current);
     if (!node) return done("done");
@@ -457,7 +494,19 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
       case "message": {
         const media = mediaOf(d.media);
         // eslint-disable-next-line no-await-in-loop
-        const o = sayOutcome(node.id, media && fx.sayMedia ? await fx.sayMedia(media, render(d.text, state.vars, who)) : await fx.say(render(d.text, state.vars, who)));
+        const caption = await textOf(d.text);
+        const remote = String(d.mediaUrl || "").trim();
+        let o: Outcome;
+        if (!media && remote && fx.sayRemote) {
+          // the address of the file may carry variables ({{codigo}}): each value is encoded, the host stays what the flow wrote
+          // eslint-disable-next-line no-await-in-loop
+          const url = fill(remote, state.vars, who, await leadFieldsIn([remote], fx), encodeURIComponent);
+          // eslint-disable-next-line no-await-in-loop
+          o = sayOutcome(node.id, await fx.sayRemote(url, String(d.mediaKind || "file"), caption));
+        } else {
+          // eslint-disable-next-line no-await-in-loop
+          o = sayOutcome(node.id, media && fx.sayMedia ? await fx.sayMedia(media, caption) : await fx.say(caption));
+        }
         outcomes.push(o);
         current = o.kind === "error" ? go("error") || go() : go();
         break;
@@ -469,7 +518,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
           .filter((b: any) => b && b.length)
           .map((b: any) => b[0]);
         // eslint-disable-next-line no-await-in-loop
-        const o = sayOutcome(node.id, await fx.say(render(d.text, state.vars, who), undefined, buttons));
+        const o = sayOutcome(node.id, await fx.say(await textOf(d.text), undefined, buttons));
         outcomes.push(o);
         current = o.kind === "error" ? go("error") || go() : go();
         break;
@@ -479,14 +528,14 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         state.tries = 0;
         // eslint-disable-next-line no-await-in-loop
         // (over 10 options a channel cannot show buttons: only the numbered text goes)
-        await fx.say(menuText(render(d.text, state.vars, who), d.options || []), (d.options || []).length <= 10 ? { question: render(d.text, state.vars, who), options: (d.options || []).map((o: any) => ({ id: String(o.id), label: String(o.label) })) } : undefined);
+        await fx.say(menuText(await textOf(d.text), d.options || []), (d.options || []).length <= 10 ? { question: await textOf(d.text), options: (d.options || []).map((o: any) => ({ id: String(o.id), label: String(o.label) })) } : undefined);
         return done("waiting");
       }
       case "ask":
         state.nodeId = node.id;
         state.tries = 0;
         // eslint-disable-next-line no-await-in-loop
-        await fx.say(render(d.text, state.vars, who));
+        await fx.say(await textOf(d.text));
         return done("waiting");
       case "polo": {
         // eslint-disable-next-line no-await-in-loop
@@ -498,7 +547,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         }
         state.nodeId = node.id;
         state.tries = 0;
-        const question = render(d.text, state.vars, who);
+        const question = await textOf(d.text);
         const options = polos.map(p => ({ id: String(p.id), label: p.name }));
         // eslint-disable-next-line no-await-in-loop
         await fx.say(menuText(question, options), polos.length <= 10 ? { question, options } : undefined);
@@ -535,12 +584,46 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
           break;
         }
         state.nodeId = node.id;
-        return done("delayed", at);
+        // with a window ("das 9h às 11h", company's timezone) a counted wait resumes inside it, spread inside it
+        return done("delayed", isUntilDelay(d) ? at : windowResumeAt(at, d.window, getAppTz()));
+      }
+      case "template": {
+        const raw: any[] = Array.isArray(d.params) ? d.params.slice(0, 10) : [];
+        // eslint-disable-next-line no-await-in-loop
+        const lead = await leadFieldsIn(raw.map(p => String(p ?? "")), fx);
+        const params = raw.map(p => templateParam(fill(String(p ?? ""), state.vars, who, lead, v => v)));
+        const res = fx.sendTemplate
+          ? // eslint-disable-next-line no-await-in-loop
+            await fx.sendTemplate({ name: String(d.name || ""), language: String(d.language || "pt_BR"), params, body: String(d.body || "") })
+          : { ok: false as const, reason: "Este canal não envia modelos." };
+        // why it failed, for a message or a condition after it ({{modelo_motivo}}); empty when it went out
+        state.vars.modelo_motivo = res.ok ? "" : res.reason;
+        outcomes.push(res.ok ? { node: node.id, kind: "ok" } : { node: node.id, kind: "error", code: "ERR_TEMPLATE_FAILED" });
+        current = res.ok ? go("sent") : go("failed");
+        break;
+      }
+      case "loop": {
+        // the list is read when the repetition starts; each turn puts the next item in the variable and goes through "para cada item"
+        const key = loopKey(node.id);
+        if (!state.vars[key]) state.vars[key] = { items: listItems(state.vars[String(d.list || "").replace(/^var:/, "")]).slice(0, LOOP_MAX), i: 0 };
+        const loop = state.vars[key];
+        const target = String(d.saveTo || "item").replace(/^var:/, "").replace(/[^\w]/g, "") || "item";
+        if (loop.i < loop.items.length) {
+          state.vars[target] = loop.items[loop.i];
+          state.vars[`${target}_numero`] = String(loop.i + 1);
+          loop.i += 1;
+          budget += LOOP_STEPS;
+          current = go("each");
+        } else {
+          delete state.vars[key];
+          current = go("done");
+        }
+        break;
       }
       case "ai":
         try {
           // eslint-disable-next-line no-await-in-loop
-          if (d.text) await fx.say(render(d.text, state.vars, who));
+          if (d.text) await fx.say(await textOf(d.text));
           // eslint-disable-next-line no-await-in-loop
           await fx.handToAi(node);
         } catch (err) {
@@ -577,7 +660,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
       case "transfer":
         try {
           // eslint-disable-next-line no-await-in-loop
-          if (d.text) await fx.say(render(d.text, state.vars, who));
+          if (d.text) await fx.say(await textOf(d.text));
           // eslint-disable-next-line no-await-in-loop
           await fx.transfer(node, state.vars);
         } catch (err) {
@@ -627,7 +710,7 @@ export const advance = async (graph: Graph, startId: string | null, state: RunSt
         break;
       case "end":
         // eslint-disable-next-line no-await-in-loop
-        if (d.text) await fx.say(render(d.text, state.vars, who));
+        if (d.text) await fx.say(await textOf(d.text));
         // eslint-disable-next-line no-await-in-loop
         if (d.close) await fx.close();
         return done("done");

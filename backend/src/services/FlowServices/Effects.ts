@@ -68,6 +68,11 @@ import { paceBeforeSend } from "../../helpers/ReplyPace";
 import { ownNumberOf, pickQueueOwner, readableNumber } from "./QueueOwner";
 import { managerIdsOfPolos, notify, notifyManagers } from "../NotificationServices/Notify";
 import { polishReply, repeatsHandoff, withoutRepeats } from "../../helpers/ReplyPolish";
+import { customCode, taskOptions } from "./BlockRules";
+import { sendFlowTemplate } from "./TemplateBlock";
+import { fetchRemoteMedia } from "./RemoteMedia";
+import { activeDefs, mergeCustomFields } from "../CrmServices/CustomFields";
+import { todayInAppTz } from "../../helpers/AppTime";
 
 // invisible mark: bot messages are told apart from the team's
 const MARK = "‎";
@@ -93,6 +98,15 @@ const hostOf = (url: string): string => {
 };
 
 const firstName = (n: string): string => String(n || "").trim().split(/\s+/)[0] || "";
+// "5511900001111" as "(11) 90000-1111" (other numbers stay as they are)
+const readablePhone = (raw: string): string => {
+  const d = String(raw || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return d;
+};
+// the value of a custom field of the lead as text (a list becomes "a, b"; yes or no as "sim" or "não")
+const customText = (v: any): string => (v === undefined || v === null ? "" : Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "sim" : "não") : String(v));
 
 // what the AI is told when it has to open the conversation of a stage (nobody wrote yet)
 const OPENING_HINT = "(A conversa desta etapa está começando. Cumprimente a pessoa em uma frase e comece pelo objetivo da etapa.)";
@@ -443,6 +457,45 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
       }
     },
 
+    // the block "Mensagem" with the file at an address: downloaded with the guards of RemoteMedia (https, public address, type, size)
+    async sayRemote(url: string, kind: string, caption: string) {
+      if (await humanHasTicket(ticket.id)) return "skipped";
+      try {
+        const file = await fetchRemoteMedia(url, kind);
+        await SendWhatsAppMedia({
+          media: { filename: file.stored, originalname: file.name, mimetype: file.mimetype, path: path.join(PUBLIC_DIR, file.stored) } as Express.Multer.File,
+          ticket,
+          body: caption ? `${MARK}${caption}` : undefined,
+          ...(kind === "file" ? { displayName: file.name } : {}),
+          automated: true
+        });
+      } catch (err) {
+        // only the host and the reason (never the path or the query of the address, which may carry a code of the person)
+        logger.warn(`Flow could not send a file from ${hostOf(url)}: ${(err as any)?.message || err}`);
+        noteAutomation(ticket.id, `o anexo do endereço (${hostOf(url)}) não saiu: ${(err as any)?.message || "erro"}`);
+        await TicketEvent.create({ ticketId: ticket.id, type: "send_failed", actorId: null, note: `O fluxo “${flowName}” não conseguiu enviar um anexo` } as any).catch(() => undefined);
+        return { failed: true, status: (err as any)?.response?.status ?? null };
+      }
+    },
+
+    async sendTemplate(tpl) {
+      const res = await sendFlowTemplate(ticket, tpl);
+      if (!res.ok) noteAutomation(ticket.id, `o modelo “${tpl.name}” do fluxo “${flowName}” não saiu: ${res.reason}`);
+      return res;
+    },
+
+    // {{responsavel}}, {{telefone}}, {{email}} and {{data_hoje}} (in the company's timezone)
+    async context() {
+      const [lead, contact] = await Promise.all([leadOf(), Contact.findByPk(ticket.contactId, { attributes: ["id", "number", "email"] })]);
+      const owner = lead?.ownerId ? await User.findByPk(lead.ownerId, { attributes: ["name"] }) : null;
+      return {
+        responsavel: firstName(owner?.name || ""),
+        telefone: readablePhone(contact?.number || lead?.phone || ""),
+        email: String(lead?.email || contact?.email || ""),
+        data_hoje: todayInAppTz().split("-").reverse().join("/")
+      };
+    },
+
     async readField(field) {
       if (field === "hours") return isWithinBusinessHours(await ticket.$get("whatsapp").then(w => w as any)) ? "open" : "closed";
       // "Última mensagem da pessoa" in a run started by a trigger: the last message the person sent in this conversation
@@ -460,6 +513,12 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
         if (field === "ticket.status") return now ? String(now.status || "") : "";
         return now && now.queueId ? String(now.queueId) : "";
       }
+      // the last message of the person carries a file (image, audio, video, document)
+      if (field === "message.media") {
+        const m = await Message.findOne({ where: { ticketId: ticket.id, fromMe: false, isDeleted: false }, order: [["createdAt", "DESC"]], attributes: ["mediaType"] });
+        return m && m.mediaType && !["chat", "conversation", "extendedTextMessage"].includes(m.mediaType) ? "yes" : "no";
+      }
+      if (field === "lead.exists") return (await leadOf()) ? "yes" : "no";
       if (field === "lead.owner") {
         const owned = await leadOf();
         return owned && owned.ownerId ? "yes" : "no";
@@ -472,6 +531,8 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
         return tags.map(t => t.name).join(", ");
       }
       if (!lead) return "";
+      const custom = field.startsWith("lead.") ? customCode(field.slice(5)) : null;
+      if (custom) return customText(((lead as any).customFields || {})[custom]);
       switch (field) {
         case "lead.course": return lead.courseId ? (await Course.findByPk(lead.courseId))?.name || "" : "";
         case "lead.polo": return lead.poloId ? (await Polo.findByPk(lead.poloId))?.name || "" : "";
@@ -484,6 +545,20 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
     },
 
     async saveField(field, value) {
+      // a custom field of the lead ("cf_<code>"): checked against its type; a value that does not fit stays only in the flow
+      const custom = customCode(field);
+      if (custom) {
+        const lead = await leadOf();
+        if (!lead) return;
+        try {
+          const merged = mergeCustomFields((lead as any).customFields, { [custom]: value === "" ? null : value }, await activeDefs());
+          lead.set({ customFields: merged } as any);
+          await lead.update({ customFields: merged } as any);
+        } catch (err) {
+          noteAutomation(ticket.id, `o valor não cabe no campo personalizado “${custom}” e ficou só no fluxo`);
+        }
+        return;
+      }
       if (!LEAD_FIELDS.includes(field)) return;
       const collected = { ...(ticket.aiSlots || {}), [field]: value };
       await ticket.update({ aiSlots: collected });
@@ -569,9 +644,13 @@ export const ticketEffects = (ticket: Ticket, flowName: string, flowCtx: FlowCon
           if (d.poloId) await choosePolo(lead, Number(d.poloId));
           return "";
         }
-        case "create_task":
-          await LeadTask.create({ leadId: lead.id, userId: lead.ownerId || null, type: "outro", title: String(d.title).slice(0, 160), dueAt: new Date(Date.now() + (Number(d.minutes) || 60) * 60000) } as any);
+        case "create_task": {
+          // the type, the priority and who does it (the responsible person of the lead, one person, or nobody: the task waits in the list)
+          const t = taskOptions(d);
+          const userId = t.assignee === "user" ? t.userId : t.assignee === "owner" ? lead.ownerId || null : null;
+          await LeadTask.create({ leadId: lead.id, userId, type: t.type, priority: t.priority, title: String(d.title).slice(0, 160), ticketId: ticket.id, dueAt: new Date(Date.now() + (Number(d.minutes) || 60) * 60000) } as any);
           return "";
+        }
         case "add_note":
           await addActivity(lead.id, null, "system", String(d.text).slice(0, 1000));
           return "";
@@ -793,14 +872,29 @@ export const simEffects = (sample: SimSample = {}, opts: { agent?: AiAgent | nul
     async say(text, _choices, links) { messages.push(links && links.length ? linksFallbackText(text, links) : text); },
     async sayMedia(media, caption) { messages.push(`[${MEDIA_LABEL[media.kind] || "Arquivo"}: ${media.name || "anexo"}]${caption ? ` ${caption}` : ""}`); },
     async sayBlocks(text, max) { splitIntoBlocks(text, max).forEach(b => messages.push(b)); },
+    async sayRemote(url, kind, caption) { messages.push(`[${MEDIA_LABEL[kind] || "Arquivo"} do endereço ${hostOf(url)}]${caption ? ` ${caption}` : ""}`); },
+    async sendTemplate(tpl) {
+      const params = tpl.params;
+      messages.push(`[Modelo ${tpl.name}] ${tpl.body ? tpl.body.replace(/\{\{(\d+)\}\}/g, (_m, n) => params[Number(n) - 1] ?? "") : params.join(" · ")}`);
+      return { ok: true };
+    },
+    async context() {
+      const lead = sample.lead || {};
+      return { responsavel: lead.responsavel || "Consultor", telefone: lead.telefone || "(00) 90000-0000", email: lead.email || "", data_hoje: todayInAppTz().split("-").reverse().join("/") };
+    },
     async readField(field) {
       if (field === "hours") return sample.hours || "open";
       if (field === "channel") return sample.channel || "whatsapp";
       if (field === "tag") return (sample.tags || []).join(", ");
       if (field === "message") return sample.message || "";
+      if (field === "message.media") return "no";
+      if (field === "lead.exists") return Object.keys(sample.lead || {}).length ? "yes" : "no";
       return (sample.lead || {})[field.replace(/^lead\./, "")] || "";
     },
-    async saveField(field, value) { if (LEAD_FIELDS.includes(field)) actions.push(`Guarda no cadastro: ${field} = ${value}`); },
+    async saveField(field, value) {
+      if (LEAD_FIELDS.includes(field)) actions.push(`Guarda no cadastro: ${field} = ${value}`);
+      else if (customCode(field)) actions.push(`Guarda no campo personalizado ${customCode(field)}: ${value === "" ? "(vazio)" : value}`);
+    },
     async crm(node) {
       const d = node.data || {};
       const text: Record<string, string> = {

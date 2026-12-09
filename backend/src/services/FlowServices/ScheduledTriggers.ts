@@ -11,12 +11,13 @@ import { logger } from "../../utils/logger";
 import { assertCanSend } from "../CrmServices/RetentionLog";
 import { startFlowForTicket } from "./Runner";
 import { DatetimeConfig, dueSlot } from "./TriggerSchedule";
+import { firstActionIsTemplate, parseGraph } from "./Graph";
 
 // The trigger "Data e hora": at the chosen time (once, or every chosen weekday) the flow starts on the open conversation of each lead of
 // the stage and/or tag (and polo). The time slot is claimed in the database before anything is sent, so the same slot never runs twice,
 // even with two servers or after a restart. Every lead goes through the same checks as the automatic messages of the retention area
-// (assertCanSend): who asked to stop, the safe mode and the daily ceiling of the QR Code numbers, and the 24 h of the official API (the
-// flow sends free text, so a lead outside the window is skipped).
+// (assertCanSend): who asked to stop, the safe mode and the daily ceiling of the QR Code numbers, and the 24 h of the official API (a flow
+// that sends free text skips a lead outside the window; a flow whose first block is an approved template reaches them).
 
 const parse = (raw: string): DatetimeConfig => {
   try {
@@ -60,6 +61,7 @@ const runOne = async (trigger: AutomationTrigger, now: Date): Promise<number> =>
   }
   const cap = Math.max(1, Math.min(2000, Number(await getSetting("flow_datetime_max_leads", "200")) || 200));
   const leads = await audience(config, cap);
+  const allowTemplate = firstActionIsTemplate(parseGraph(flow.published));
   let started = 0;
   for (const l of leads) {
     try {
@@ -68,7 +70,7 @@ const runOne = async (trigger: AutomationTrigger, now: Date): Promise<number> =>
       if (!contact || !whatsapp) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
-        await assertCanSend(contact, whatsapp);
+        await assertCanSend(contact, whatsapp, { allowTemplate });
       } catch (_) {
         // opted out, window closed, daily ceiling or a number in safe mode that never talked to this person: skipped
         continue;
