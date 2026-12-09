@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { Button, Typography } from "@material-ui/core";
 
 import api from "../../services/api";
-import { ErrorState } from "../../components/ui";
 import { SetCard } from "./ui";
 import InstallPlan from "./InstallPlan";
 
@@ -24,11 +23,11 @@ const Meter = ({ label, used, limit }) => {
     <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14 }}>
         <span style={{ fontWeight: 600, color: "var(--text-1)" }}>{label}</span>
-        <span style={{ color: full ? "#b91c1c" : "var(--text-2)", whiteSpace: "nowrap" }}>{limit ? `${used} de ${limit}` : `${used} · sem limite`}</span>
+        <span style={{ color: full ? "var(--ink-lost)" : "var(--text-2)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{limit ? `${used} de ${limit}` : `${used} · sem limite`}</span>
       </div>
       {limit ? (
         <div role="progressbar" aria-label={label} aria-valuenow={used} aria-valuemin={0} aria-valuemax={limit} style={{ height: 6, borderRadius: 6, background: "var(--track)", overflow: "hidden" }}>
-          <div style={{ width: `${pct}%`, height: "100%", borderRadius: 6, background: full ? "#dc2626" : pct >= 80 ? "#d97706" : "var(--company-brand, #0B4279)" }} />
+          <div style={{ width: `${pct}%`, height: "100%", borderRadius: 6, background: full ? "var(--c-lost)" : pct >= 80 ? "var(--c-warn)" : "var(--brand)" }} />
         </div>
       ) : null}
     </div>
@@ -44,8 +43,8 @@ const PlanUsage = () => {
   };
   useEffect(load, []);
 
-  if (failed) return <ErrorState title="Não foi possível carregar o plano." onRetry={load} />;
-  if (!data) return <SetCard title="Plano e uso" sub="Carregando" />;
+  if (failed) return <SetCard title="Plano e uso" error="Não foi possível carregar o plano." onRetry={load} />;
+  if (!data) return <SetCard title="Plano e uso" loading />;
   const off = data.modules.filter((m) => !m.on);
   return (
     <>

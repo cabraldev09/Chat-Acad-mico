@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 
 const handlers = {};
 vi.mock("../services/socket-io", () => ({ default: () => ({ on: (ev, fn) => { handlers[ev] = fn; }, disconnect: () => {} }) }));
@@ -14,7 +15,7 @@ import MetaTemplates from "../pages/SettingsHub/MetaTemplates";
 describe("Modelos da Meta", () => {
   it("uma atualização automática que falha avisa que a lista pode estar desatualizada", async () => {
     api.get.mockResolvedValueOnce({ data: { templates: [], pack: [], linked: [] } }).mockRejectedValueOnce(new Error("rede"));
-    render(<MetaTemplates />);
+    render(<MemoryRouter><MetaTemplates /></MemoryRouter>);
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(handlers.metaTemplates).toBeTruthy());
     await act(async () => { handlers.metaTemplates(); });

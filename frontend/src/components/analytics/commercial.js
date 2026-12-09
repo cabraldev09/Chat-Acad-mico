@@ -8,14 +8,14 @@ import Tooltip from "@material-ui/core/Tooltip";
 
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
-import NumberTicker from "../../components/NumberTicker";
-import { BlockTitle, CompareBars, Progress, num, useAnalytics, useKit } from "../../components/analytics/kit";
-import { ManagementFeedback } from "../Reports/Management";
-import { ConsultantDrawer } from "../../components/analytics/ConsultantDetail";
+import NumberTicker from "../NumberTicker";
+import { BlockTitle, CompareBars, Progress, num, useAnalytics, useKit } from "./kit";
+import { ManagementFeedback } from "./Management";
+import { ConsultantDrawer } from "./ConsultantDetail";
 import { appTz } from "../../utils/appTime";
 
 const DAYS = [["1", "Seg"], ["2", "Ter"], ["3", "Qua"], ["4", "Qui"], ["5", "Sex"], ["6", "Sáb"], ["0", "Dom"]];
-const LEVEL = { high: "#dc2626", medium: "#d97706", low: "#0693E3" };
+const LEVEL = { high: "var(--c-lost)", medium: "var(--c-warn)", low: "var(--c-leads)" };
 const dateInPoloTime = (date) => date.toLocaleDateString("en-CA", { timeZone: appTz() });
 
 const supervisorPeriod = (period) => {
@@ -132,7 +132,7 @@ const AREAS = [
   { key: "gestao", label: "Gestão" },
 ];
 const ROLE_LABEL = { consultor: "Consultor(a)", tutor: "Tutor(a)", academico: "Acadêmico", relacionamento: "Relacionamento", coordenacao: "Coordenação", admin: "Administração" };
-const TONES = { on: "#16a34a", warn: "#d97706", bad: "#dc2626", off: "#94a3b8" };
+const TONES = { on: "var(--c-won)", warn: "var(--c-warn)", bad: "var(--c-lost)", off: "var(--c-muted)" };
 // one reading of where the person is: online and working, online but stopped, in working hours but out of the system, or offline
 const statusOf = (p) => {
   if (p.online && p.state === "active") return { tone: "on", rank: 1, text: `Online${p.lastActivityAt ? ` · última ação ${since(p.lastActivityAt)}` : ""}` };
@@ -204,7 +204,7 @@ const Team = ({ members, canOpen, onOpen }) => {
                     style={{ padding: "10px 0", alignItems: "center", cursor: clickable ? "pointer" : "default" }} title={clickable ? "Ver os números desta pessoa" : undefined}>
                     <span style={{ position: "relative", width: 36, height: 36, flex: "none" }}>
                       <span style={{ width: 36, height: 36, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: 12.5, fontWeight: 700, background: "color-mix(in srgb, var(--c-brand) 14%, transparent)", color: "var(--c-brand)" }}>{initials(m.user.name)}</span>
-                      <span aria-hidden="true" style={{ position: "absolute", right: -1, bottom: -1, width: 11, height: 11, borderRadius: "50%", background: tone, border: "2px solid var(--card-bg, #fff)" }} />
+                      <span aria-hidden="true" style={{ position: "absolute", right: -1, bottom: -1, width: 11, height: 11, borderRadius: "50%", background: tone, border: "2px solid var(--card-bg)" }} />
                     </span>
                     <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 1 }}>
                       <span style={{ display: "flex", gap: 6, alignItems: "baseline", minWidth: 0 }}>
@@ -327,8 +327,8 @@ const Alerts = ({ alerts, onOpen, history }) => {
         <div className="mx-empty"><span className="mx-ico" data-tone="good" aria-hidden="true"><CheckCircle2 size={17} /></span><div><b>Tudo em dia</b><span>Nada pedindo atenção agora.</span></div></div>
       ) : (
         <>
-          {block("Precisa de atenção", "resolva primeiro", attention, "#dc2626")}
-          {block("Oportunidades", "metas do dia, retornos e conversão", chances, "#2563eb")}
+          {block("Precisa de atenção", "resolva primeiro", attention, "var(--c-lost)")}
+          {block("Oportunidades", "metas do dia, retornos e conversão", chances, "var(--c-leads)")}
           {hidden > 0 && !showAll && (
             <button type="button" onClick={() => setShowAll(true)} style={{ marginTop: 10, border: 0, background: "none", color: "var(--c-brand)", fontWeight: 650, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>
               Ver mais {hidden} {hidden === 1 ? "pessoa" : "pessoas"}
@@ -424,7 +424,7 @@ const PoloBoard = ({ data, polos, history, feedbackPeriod }) => {
 // empty list to everybody else). Always plain text (React escapes it; no HTML or Markdown is read), with the origin "OpenBot" and the date
 // on every item, and only totals: the server refuses personal data. "Dispensar" hides the item; nothing runs because of what it says.
 const INSIGHT_TONE = { urgent: "bad", warning: "warn", info: "info" };
-const INSIGHT_COLOR = { urgent: "#dc2626", warning: "#d97706", info: "#0693E3" };
+const INSIGHT_COLOR = { urgent: "var(--c-lost)", warning: "var(--c-warn)", info: "var(--c-leads)" };
 const OpenbotInsights = ({ items, onDismiss, onDismissAll, onOpen }) => {
   const c = useKit();
   // "Dispensar todos" asks once more in the same place (no browser dialog): a second click confirms
@@ -442,13 +442,13 @@ const OpenbotInsights = ({ items, onDismiss, onDismissAll, onOpen }) => {
         {onDismissAll && items.length > 1 && (
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", flex: "none" }}>
             {confirming && (
-              <button type="button" style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: "#64748b" }} onClick={() => setConfirming(false)}>
+              <button type="button" style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: "var(--text-2)" }} onClick={() => setConfirming(false)}>
                 Cancelar
               </button>
             )}
             <button
               type="button"
-              style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: confirming ? "#dc2626" : "#64748b" }}
+              style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: confirming ? "var(--ink-lost)" : "var(--text-2)" }}
               onClick={() => { if (confirming) { setConfirming(false); onDismissAll(); } else setConfirming(true); }}
             >
               {confirming ? `Confirmar: dispensar as ${items.length}` : "Dispensar todos"}
@@ -472,7 +472,7 @@ const OpenbotInsights = ({ items, onDismiss, onDismissAll, onOpen }) => {
                     Ver detalhe <ChevronRight size={15} aria-hidden="true" />
                   </button>
                 )}
-                <button type="button" style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: "#64748b" }} onClick={() => onDismiss(item.id)}>
+                <button type="button" style={{ border: 0, background: "none", cursor: "pointer", padding: "6px 0", font: "inherit", fontSize: 12.5, fontWeight: 650, color: "var(--text-2)" }} onClick={() => onDismiss(item.id)}>
                   Dispensar
                 </button>
               </div>

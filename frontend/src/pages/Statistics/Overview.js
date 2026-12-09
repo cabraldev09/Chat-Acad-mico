@@ -68,7 +68,7 @@ const Tile = ({ label, value, loading, children }) => (
   </li>
 );
 
-const WeekChart = ({ weeks }) => {
+export const WeekChart = ({ weeks }) => {
   const t = useChartTheme();
   const axis = { tickLine: false, axisLine: false, tick: { fill: t.axis, fontSize: 11.5 } };
   return (

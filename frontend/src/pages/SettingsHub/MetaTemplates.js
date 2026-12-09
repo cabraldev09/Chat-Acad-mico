@@ -1,5 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
+import { Link } from "react-router-dom";
 import { Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, TextField } from "@material-ui/core";
 import { RefreshCw, Send, Plus, Trash2, X } from "lucide-react";
 
@@ -10,31 +11,35 @@ import IconAction from "../../components/IconAction";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { AuthContext } from "../../context/Auth/AuthContext";
 import { isStrictAdmin } from "../../utils/access";
+import { SectionCard } from "../../components/ui";
 
 // Configurações → Modelos da Meta: the templates of the official WhatsApp account by department, with their status (updated live), the
 // recommended pack (written as notices for Utility, the cheapest paid category; the Meta may still move one to Marketing), and a form to create a new one with its
 // department, where it is used and up to 3 quick-reply buttons.
-const card = { border: "1px solid var(--line-strong)", borderRadius: 12, background: "var(--surface)", padding: 16, boxShadow: "var(--shadow-card)", minWidth: 0 };
+const card = { border: "1px solid var(--line)", borderRadius: "var(--radius-card)", background: "var(--surface)", padding: 20, minWidth: 0 };
+// the ink of each state (styles/ui.css): never colour alone, the label is always written
+const INK = { won: "var(--ink-won)", warn: "var(--ink-warn)", lost: "var(--ink-lost)", info: "var(--ink-info)", violet: "var(--c-violet)" };
+const groupTitle = { margin: 0, fontSize: 13.5, fontWeight: 600, color: "var(--text-2)" };
 const hint = { fontSize: 13, color: "var(--text-2)", lineHeight: 1.5 };
 
 const STATUS = {
-  APPROVED: ["Aprovado", "#15803d"],
-  PENDING: ["Em análise", "#b45309"],
-  IN_APPEAL: ["Em recurso", "#b45309"],
-  REJECTED: ["Recusado", "#b91c1c"],
-  PAUSED: ["Pausado", "#b91c1c"],
-  DISABLED: ["Desativado", "#b91c1c"],
+  APPROVED: ["Aprovado", INK.won],
+  PENDING: ["Em análise", INK.warn],
+  IN_APPEAL: ["Em recurso", INK.warn],
+  REJECTED: ["Recusado", INK.lost],
+  PAUSED: ["Pausado", INK.lost],
+  DISABLED: ["Desativado", INK.lost],
 };
 // the category the Meta gave each template (it decides, even when the template is sent as Utility): it sets the price of each send
 const CATEGORY = {
-  UTILITY: ["Utilidade", "#0369a1", "Categoria de aviso: a mais barata das pagas, e grátis dentro das 24 h."],
-  MARKETING: ["Marketing", "#b45309", "A Meta classificou como Marketing: cada envio custa mais que Utilidade."],
-  AUTHENTICATION: ["Autenticação", "#6d28d9", "Categoria de códigos de acesso."],
+  UTILITY: ["Utilidade", INK.info, "Categoria de aviso: a mais barata das pagas, e grátis dentro das 24 h."],
+  MARKETING: ["Marketing", INK.warn, "A Meta classificou como Marketing: cada envio custa mais que Utilidade."],
+  AUTHENTICATION: ["Autenticação", INK.violet, "Categoria de códigos de acesso."],
 };
 const CategoryBadge = ({ category }) => {
   if (!category) return null;
   const [label, color, title] = CATEGORY[category] || [category, "var(--text-2)", ""];
-  return <span title={title} style={{ display: "inline-block", fontSize: 12, fontWeight: 700, color, background: `${color}14`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>{label}</span>;
+  return <span title={title} style={{ display: "inline-block", fontSize: 12, fontWeight: 700, color, background: `color-mix(in srgb, ${color} 9%, transparent)`, borderRadius: 999, padding: "2px 9px", whiteSpace: "nowrap" }}>{label}</span>;
 };
 const USE = { abertura: "Abertura do departamento (fora das 24 h)", aviso: "Aviso do sistema", campanha: "Campanhas" };
 const DEPT_ORDER = ["atendimento", "tutoria", "relacionamento", "financeiro"];
@@ -49,7 +54,7 @@ const Bubble = ({ body, examples = [], buttons = [] }) => {
   const text = String(body || "").replace(/\{\{(\d+)\}\}/g, (m, n) => examples[Number(n) - 1] || m);
   return (
     <div style={{ background: "var(--surface-2)", borderRadius: 10, padding: 10, display: "grid", gap: 4, maxWidth: 520 }}>
-      <div style={{ background: "var(--surface)", borderRadius: "10px 10px 10px 2px", padding: "8px 10px", fontSize: 13.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", boxShadow: "0 1px .5px rgba(11,20,26,.15)" }}>{text || <i style={{ opacity: .6 }}>Texto do modelo</i>}</div>
+      <div style={{ background: "var(--surface)", borderRadius: "10px 10px 10px 2px", padding: "8px 10px", fontSize: 13.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere", border: "1px solid var(--line)" }}>{text || <i style={{ opacity: .6 }}>Texto do modelo</i>}</div>
       {buttons.filter(Boolean).map((b, i) => <div key={i} style={{ background: "var(--surface)", borderRadius: 10, padding: "6px 10px", textAlign: "center", fontSize: 13, fontWeight: 600, color: "var(--accent)" }}>{b}</div>)}
     </div>
   );
@@ -64,9 +69,9 @@ const Row = ({ t, onRemove }) => (
       {onRemove && <IconAction title="Remover da conta da Meta" onClick={() => onRemove(t.name)}><Trash2 size={15} /></IconAction>}
     </div>
     {(t.purpose || t.use) && <div style={{ fontSize: 13 }}>{t.purpose}{t.use ? <span style={{ color: "var(--text-2)" }}>{t.purpose ? " · " : ""}{USE[t.use] || t.use}</span> : null}</div>}
-    {t.category === "MARKETING" && <div style={{ fontSize: 12.5, color: "#b45309" }}>A Meta enquadrou como Marketing: cada envio custa mais. Para voltar a Utilidade, reescreva como aviso (sem convite nem oferta) e envie com outro nome.</div>}
-    {t.result && <div style={{ fontSize: 12.5, color: /^enviado|^já existe/.test(t.result) ? "#15803d" : "#b91c1c" }}>Envio: {t.result}</div>}
-    {t.reason && <div style={{ fontSize: 13, color: "#b91c1c" }}>Motivo da Meta: {t.reason}</div>}
+    {t.category === "MARKETING" && <div style={{ fontSize: 12.5, color: INK.warn }}>A Meta enquadrou como Marketing: cada envio custa mais. Para voltar a Utilidade, reescreva como aviso (sem convite nem oferta) e envie com outro nome.</div>}
+    {t.result && <div style={{ fontSize: 12.5, color: /^enviado|^já existe/.test(t.result) ? INK.won : INK.lost }}>Envio: {t.result}</div>}
+    {t.reason && <div style={{ fontSize: 13, color: INK.lost }}>Motivo da Meta: {t.reason}</div>}
     {t.body && <div style={{ ...hint, overflowWrap: "anywhere" }}>{t.body}</div>}
     {t.buttons && t.buttons.length > 0 && <div style={hint}>Botões: {t.buttons.join(" · ")}</div>}
   </div>
@@ -180,15 +185,9 @@ export default function MetaTemplates({ values, save }) {
   };
 
   if (error) {
-    return (
-      <div style={card}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>Modelos da Meta</div>
-        <div style={hint}>{error} Confira em Conexões se há um número da API oficial com o token salvo e a conta do WhatsApp (WABA) informada.</div>
-        <Button size="small" variant="outlined" style={{ marginTop: 10 }} onClick={() => load()} startIcon={<RefreshCw size={14} />}>Tentar de novo</Button>
-      </div>
-    );
+    return <SectionCard title="Modelos da Meta" error={error} errorText="Confira em Conexões se há um número da API oficial com o token salvo e a conta do WhatsApp (WABA) informada." onRetry={() => load()} />;
   }
-  if (!data) return <div style={hint}><CircularProgress size={14} /> Lendo os modelos na Meta...</div>;
+  if (!data) return <SectionCard title="Modelos da Meta" description="Lendo os modelos na Meta." loading />;
 
   const departments = data.departments || {};
   const packNames = new Set((data.pack || []).map((p) => p.name));
@@ -198,14 +197,14 @@ export default function MetaTemplates({ values, save }) {
   return (
     <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
       {stale && (
-        <div role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 12px", borderRadius: 10, background: "rgba(245,158,11,.14)", fontSize: 13 }}>
+        <div role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 12px", borderRadius: 10, border: "1px solid var(--note-warn-line)", background: "var(--note-warn-bg)", color: "var(--note-warn-text)", fontSize: 13 }}>
           <span style={{ flex: "1 1 220px" }}>Não foi possível atualizar agora: a lista pode estar desatualizada.</span>
           <Button size="small" variant="outlined" onClick={() => load()}>Tentar de novo</Button>
         </div>
       )}
       <div style={card}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-          <div style={{ fontWeight: 700, flex: "1 1 220px" }}>Pacote recomendado</div>
+          <h3 style={{ margin: 0, fontWeight: 600, fontSize: 15, flex: "1 1 220px" }}>Pacote recomendado</h3>
           {checkedAt && <span style={{ fontSize: 12, color: "var(--text-2)" }}>Conferido às {checkedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
           <Button size="small" variant="outlined" onClick={() => load(false, true)} disabled={busy || sending} startIcon={<RefreshCw size={14} className={busy ? "ui-spin" : undefined} />}>{busy ? "Atualizando..." : "Atualizar"}</Button>
           {admin && (
@@ -224,7 +223,7 @@ export default function MetaTemplates({ values, save }) {
             if (!items.length) return null;
             return (
               <div key={d} style={{ display: "grid", gap: 8 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em" }}>{departments[d] || d}</div>
+                <h4 style={groupTitle}>{departments[d] || d}</h4>
                 {items.map((p) => {
                   const t = (data.templates || []).find((x) => x.name === p.name);
                   return <Row key={p.name} t={{ ...p, status: t?.status, reason: t?.reason, category: t?.category || p.category, result: packResults[p.name] }} />;
@@ -237,7 +236,7 @@ export default function MetaTemplates({ values, save }) {
 
       {values && save && (
         <div style={card}>
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>Em uso</div>
+          <h3 style={{ margin: "0 0 4px", fontWeight: 600, fontSize: 15 }}>Em uso</h3>
           <div style={hint}>Qual modelo aprovado o sistema usa em cada momento. Os do pacote entram aqui sozinhos quando a Meta aprova.</div>
           <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
             {IN_USE.map(([key, label, params]) => {
@@ -263,7 +262,7 @@ export default function MetaTemplates({ values, save }) {
 
       {!admin && <div style={{ ...card, ...hint }}>Só o administrador cria, envia e remove modelos na conta oficial. Aqui você acompanha a lista e o status de cada um.</div>}
       {admin && <div style={card}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>Criar modelo</div>
+        <h3 style={{ margin: "0 0 4px", fontWeight: 600, fontSize: 15 }}>Criar modelo</h3>
         <div style={hint}>Um aviso sobre algo que a pessoa já tem com a instituição (matrícula, solicitação, documento, boleto, prazo), sem oferta nem desconto: é o que a Meta aceita como Utilidade. Use {"{{1}}"}, {"{{2}}"}... para o que muda de pessoa para pessoa e dê um exemplo de cada.</div>
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginTop: 12, alignItems: "start" }}>
           <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
@@ -296,7 +295,7 @@ export default function MetaTemplates({ values, save }) {
                   <TextField size="small" variant="outlined" label="Aprovado por" value={draft.approvedBy} onChange={(e) => setDraft({ ...draft, approvedBy: e.target.value.slice(0, 120) })} style={{ flex: "1 1 180px" }} />
                   <TextField size="small" variant="outlined" type="date" label="Aprovado em" InputLabelProps={{ shrink: true }} value={draft.approvedAt} onChange={(e) => setDraft({ ...draft, approvedAt: e.target.value })} style={{ flex: "1 1 160px" }} />
                 </div>
-                {draft.approvedText.trim() && draft.approvedText.replace(/\s+/g, " ").trim() !== draft.body.replace(/\s+/g, " ").trim() && <div style={{ ...hint, color: "#b91c1c" }}>O texto do modelo precisa ser exatamente o texto aprovado pelo dono.</div>}
+                {draft.approvedText.trim() && draft.approvedText.replace(/\s+/g, " ").trim() !== draft.body.replace(/\s+/g, " ").trim() && <div style={{ ...hint, color: INK.lost }}>O texto do modelo precisa ser exatamente o texto aprovado pelo dono.</div>}
               </div>
             )}
             <TextField size="small" variant="outlined" label="Nome (letras minúsculas e _)" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} />
@@ -330,31 +329,31 @@ export default function MetaTemplates({ values, save }) {
           <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>Como a pessoa vê</div>
             <Bubble body={draft.body} examples={examples} buttons={draft.buttons} />
-            {edge && <div style={{ ...hint, color: "#b91c1c" }}>A Meta não aceita variável no começo nem no fim do texto. Comece e termine com palavras, por exemplo: "Matrícula confirmada, {"{{1}}"}: ...".</div>}
-            {/^\s*(ol[áa]|oi)\b/i.test(draft.body) && draft.use !== "campanha" && <div style={{ ...hint, color: "#b45309" }}>Quem já conversa com a equipe estranha um "Olá" no meio do processo: comece pelo nome ({"{{1}}"}, ...).</div>}
-            {/(desconto|promo|oferta|gr[áa]tis|imperd[íi]vel|últimas vagas)/i.test(draft.body) && <div style={{ ...hint, color: "#b91c1c" }}>Palavras de oferta fazem a Meta recusar como Utilidade.</div>}
+            {edge && <div style={{ ...hint, color: INK.lost }}>A Meta não aceita variável no começo nem no fim do texto. Comece e termine com palavras, por exemplo: "Matrícula confirmada, {"{{1}}"}: ...".</div>}
+            {/^\s*(ol[áa]|oi)\b/i.test(draft.body) && draft.use !== "campanha" && <div style={{ ...hint, color: INK.warn }}>Quem já conversa com a equipe estranha um "Olá" no meio do processo: comece pelo nome ({"{{1}}"}, ...).</div>}
+            {/(desconto|promo|oferta|gr[áa]tis|imperd[íi]vel|últimas vagas)/i.test(draft.body) && <div style={{ ...hint, color: INK.lost }}>Palavras de oferta fazem a Meta recusar como Utilidade.</div>}
           </div>
         </div>
       </div>}
 
       <div style={card}>
-        <div style={{ fontWeight: 700, marginBottom: 6 }}>Todos os modelos da conta</div>
+        <h3 style={{ margin: "0 0 10px", fontWeight: 600, fontSize: 15 }}>Todos os modelos da conta</h3>
         <div style={{ display: "grid", gap: 14 }}>
           {byDept.map(([d, items]) => items.length > 0 && (
             <div key={d} style={{ display: "grid", gap: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em" }}>{departments[d] || d}</div>
+              <h4 style={groupTitle}>{departments[d] || d}</h4>
               {items.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={!admin || packNames.has(t.name) ? null : remove} />)}
             </div>
           ))}
           {others.length > 0 && (
             <div style={{ display: "grid", gap: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: ".05em" }}>Sem departamento (modelos antigos)</div>
+              <h4 style={groupTitle}>Sem departamento (modelos antigos)</h4>
               {others.map((t) => <Row key={`${t.name}-${t.language}`} t={t} onRemove={admin ? remove : null} />)}
             </div>
           )}
           {!(data.templates || []).length && <div style={hint}>Nenhum modelo na conta ainda.</div>}
         </div>
-        <div style={{ ...hint, marginTop: 8 }}>Para os modelos saírem nas campanhas e na abertura de conversas, o envio precisa estar autorizado no topo desta seção.</div>
+        <div style={{ ...hint, marginTop: 8 }}>Para os modelos saírem nas campanhas e na abertura de conversas, o envio precisa estar autorizado em <Link to="/configuracoes?secao=envio" style={{ color: "var(--brand)", fontWeight: 600 }}>Envio fora das 24 horas</Link>.</div>
       </div>
     </div>
   );

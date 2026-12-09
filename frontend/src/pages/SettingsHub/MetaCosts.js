@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, CircleDollarSign, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { BarsChart } from "../../components/charts";
+import { SectionCard } from "../../components/ui";
+import StatTile from "../../components/ui/StatTile";
 import api from "../../services/api";
 import toastError from "../../errors/toastError";
 
@@ -16,7 +18,7 @@ const PERIODS = [
   ["30", "30 dias", () => [iso(new Date(Date.now() - 29 * 864e5)), iso(new Date())]],
   ["anterior", "Mês passado", () => { const d = new Date(); return [iso(new Date(d.getFullYear(), d.getMonth() - 1, 1)), iso(new Date(d.getFullYear(), d.getMonth(), 0))]; }],
 ];
-const card = { border: "1px solid var(--line-strong)", borderRadius: 12, background: "var(--surface)", padding: 16, boxShadow: "var(--shadow-card)", minWidth: 0 };
+const card = { border: "1px solid var(--line)", borderRadius: "var(--radius-card)", background: "var(--surface)", padding: 16, minWidth: 0 };
 const cell = { padding: "8px 10px", borderBottom: "1px solid var(--line)", fontSize: 13, textAlign: "left", fontVariantNumeric: "tabular-nums" };
 const th = { ...cell, fontSize: 12, fontWeight: 700, color: "var(--text-2)", background: "var(--surface-2)" };
 const CATEGORY = { MARKETING: "Marketing", UTILITY: "Utilidade", AUTHENTICATION: "Autenticação", SERVICE: "Respostas (24 h)", SEM_CATEGORIA: "Antes da separação por categoria" };
@@ -25,13 +27,13 @@ const reais = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency",
 // the estimate of the month against the cap of the month (Limites e orçamento), always this month whatever the period chosen
 function MonthCap({ month, onLimits }) {
   const pct = month.pct === null ? null : Math.min(100, month.pct);
-  const tone = month.pct >= 100 ? "#b91c1c" : month.pct >= 80 ? "#b45309" : "var(--accent)";
+  const tone = month.pct >= 100 ? "var(--c-lost)" : month.pct >= 80 ? "var(--c-warn)" : "var(--brand)";
   return (
     <div style={{ ...card, display: "grid", gap: 8 }} aria-label="Teto do mês">
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>Este mês no WhatsApp oficial</div>
         <span style={{ flex: 1 }} />
-        {onLimits && <button type="button" onClick={onLimits} style={{ border: 0, background: "transparent", padding: 0, color: "var(--accent)", font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Ajustar o teto</button>}
+        {onLimits && <button type="button" onClick={onLimits} style={{ border: 0, background: "transparent", padding: 0, color: "var(--brand)", font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Ajustar o teto</button>}
       </div>
       <div style={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>
         {reais(month.spentUsd * month.usdBrl)}
@@ -54,10 +56,13 @@ export default function MetaCosts({ onLimits }) {
   const [period, setPeriod] = useState("mes");
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  // the first read of a period failed: said on the screen, with "Tentar de novo" (a later automatic refresh that fails keeps the numbers shown)
+  const [failed, setFailed] = useState(false);
   const load = useCallback(async (fresh) => {
     const [from, to] = PERIODS.find((p) => p[0] === period)[2]();
     setBusy(true);
-    try { const { data: d } = await api.get("/meta/costs", { params: { from, to, ...(fresh ? { fresh: 1 } : {}) } }); setData(d); } catch (err) { toastError(err); }
+    setFailed(false);
+    try { const { data: d } = await api.get("/meta/costs", { params: { from, to, ...(fresh ? { fresh: 1 } : {}) } }); setData(d); } catch (err) { toastError(err); setFailed(true); }
     setBusy(false);
   }, [period]);
   useEffect(() => { setData(null); load(false); const t = setInterval(() => load(true), 5 * 60 * 1000); return () => clearInterval(t); }, [load]);
@@ -73,30 +78,29 @@ export default function MetaCosts({ onLimits }) {
         </div>
         <span style={{ flex: 1 }} />
         {data && <span style={{ fontSize: 12, color: "var(--text-2)" }}>Lido na Meta às {new Date(data.updatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
-        <button type="button" onClick={() => load(true)} disabled={busy} style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "1px solid var(--line-strong)", background: "var(--surface)", borderRadius: 8, padding: "6px 12px", font: "inherit", fontWeight: 600, cursor: "pointer" }}>
+        <button type="button" onClick={() => load(true)} disabled={busy} style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 36, border: "1px solid var(--line-strong)", background: "var(--surface)", color: "var(--text-1)", borderRadius: "var(--radius-ctl)", padding: "0 12px", font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
           <RefreshCw size={14} className={busy ? "ui-spin" : undefined} /> Atualizar agora
         </button>
       </div>
 
       {failing.map((a) => (
-        <div key={`${a.wabaId}-${a.connections.join()}`} role="alert" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 14px", borderRadius: 10, border: "1px solid rgba(217,119,6,.4)", background: "rgba(217,119,6,.08)", fontSize: 13 }}>
-          <AlertTriangle size={16} style={{ color: "#b45309", flex: "none", marginTop: 1 }} />
+        <div key={`${a.wabaId}-${a.connections.join()}`} role="alert" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 14px", borderRadius: 10, border: "1px solid var(--note-warn-line)", background: "var(--note-warn-bg)", color: "var(--note-warn-text)", fontSize: 13 }}>
+          <AlertTriangle size={16} style={{ flex: "none", marginTop: 1 }} />
           <span><b>{a.connections.join(", ")}</b>: {a.error} <Link to="/connections">Abrir Conexões</Link></span>
         </div>
       ))}
 
       {data?.month && <MonthCap month={data.month} onLimits={onLimits} />}
 
-      {!data ? <div style={{ color: "var(--text-2)", fontSize: 13 }}>Consultando a Meta…</div> : !data.accounts.length ? (
-        <div style={{ ...card, color: "var(--text-2)", fontSize: 13.5 }}>Nenhuma conexão da API oficial. Os custos aparecem aqui quando houver um número da Meta em Conexões.</div>
+      {!data && failed ? <SectionCard title="Gasto na Meta" error="Não foi possível consultar a Meta agora." errorText="Confira a conexão da API oficial em Conexões e tente de novo." onRetry={() => load(true)} />
+        : !data ? <SectionCard title="Gasto na Meta" description="Consultando a Meta." loading />
+        : !data.accounts.length ? (
+        <SectionCard title="Gasto na Meta" empty emptyTitle="Nenhuma conexão da API oficial." emptyText="Os custos aparecem aqui quando houver um número da Meta em Conexões." />
       ) : (
         <>
-          <div className="dash-stagger" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
-            {[["Gasto no período", money(data.total), "var(--accent)"], ["Gasto hoje", money(data.today), "#0f766e"], ["Modelos cobrados", paid.toLocaleString("pt-BR"), "#0B4279"], ["Gratuitas (janela de 24 h)", data.freeVolume.toLocaleString("pt-BR"), "var(--text-3)"]].map(([l, v, tone]) => (
-              <div key={l} className="ui-card" style={{ padding: 14, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text-2)", fontSize: 12.5 }}><CircleDollarSign size={15} style={{ color: tone }} /> {l}</div>
-                <div style={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: "tabular-nums", marginTop: 4, overflowWrap: "anywhere" }}>{v}</div>
-              </div>
+          <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))" }}>
+            {[["Gasto no período", money(data.total)], ["Gasto hoje", money(data.today)], ["Modelos cobrados", paid.toLocaleString("pt-BR")], ["Gratuitas (janela de 24 h)", data.freeVolume.toLocaleString("pt-BR")]].map(([l, v]) => (
+              <StatTile key={l} label={l} value={v} />
             ))}
           </div>
           {data.pricing && (
