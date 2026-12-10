@@ -13,7 +13,7 @@ import { assertLead, assertLeadRead, crmPolosOf } from "../middleware/scope";
 import { isQueueLead, maskQueueMessage, maskQueueTicket, queueContactIds, redactQueueLead } from "../helpers/LeadQueue";
 import { assertCampaignVisible } from "../services/CampaignServices/Access";
 import { listVisibleTo } from "../helpers/ListScope";
-import { coordinationReachesConnection, ownerOfConnection } from "../helpers/PoloAccess";
+import { coordinationReachesConnection, ownerOfConnection, polosOfCoordination } from "../helpers/PoloAccess";
 import { hasContactAccess } from "../middleware/canAccessContact";
 import Ticket from "../models/Ticket";
 import Lead from "../models/Lead";
@@ -133,6 +133,13 @@ export const eventAllowed = async (user: User, event: string, data: any, rooms: 
       if (!manager) return false;
       const { canSeeConsultant } = await import("../services/AnalyticsServices/AnalyticsService");
       return canSeeConsultant(user, target);
+    }
+    // Publicações: the administration, who created the post and the coordination of its polo (the same rule of the list, PostServices/Posts.canTouch)
+    if (event === "socialPost") {
+      if (!manager) return false;
+      if (user.role === "admin" || user.profile === "admin" || Number(data.createdBy) === Number(user.id)) return true;
+      const polos = await polosOfCoordination(req);
+      return !polos || (!!data.poloId && polos.includes(Number(data.poloId)));
     }
     if (["aiLearning", "flow", "automationTrigger"].includes(event)) return manager;
     // campaigns and contact lists: the administration and the consultants as before; the coordination only the ones of its polos (an event that carries only

@@ -38,6 +38,7 @@ export const NOTICE_KINDS: Record<string, string> = {
   operation: "Operação do sistema",
   payment_paid: "Taxas de matrícula pagas",
   post_failed: "Publicações que não saíram",
+  post_no_id: "Publicações sem o link da rede",
   proposal_viewed: "Propostas abertas",
   qr_auto_cap: "Limite de envios automáticos",
   queue_lead: "Leads esperando na fila",

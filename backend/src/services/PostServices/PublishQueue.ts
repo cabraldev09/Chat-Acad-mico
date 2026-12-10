@@ -4,6 +4,7 @@ import SocialPost from "../../models/SocialPost";
 import Whatsapp from "../../models/Whatsapp";
 import { getIO } from "../../libs/socket";
 import { logger } from "../../utils/logger";
+import { getAppTz } from "../../helpers/AppTime";
 import { managerIdsOfPolos, notify } from "../NotificationServices/Notify";
 import { publisherOf } from "./Networks";
 import { attachAutomation } from "./PostAutomation";
@@ -31,16 +32,23 @@ const KIND_LABEL: Record<string, string> = { image: "Imagem", carousel: "Carross
 // 2 min, 8 min, 32 min... at most 2 hours
 export const publishBackoffMs = (attempts: number): number => Math.min(2 * 3600000, 2 * 60000 * 4 ** Math.max(0, attempts - 1));
 
-const emit = (post: { id: number }, status: string): void => {
+// the screen of the posts reads the week again; the polo and the author go along so only who may see the post hears it (libs/socket.ts)
+const emit = (post: { id: number; poloId?: number | null; createdBy?: number | null }, status: string): void => {
   try {
-    getIO().emit("socialPost", { id: post.id, status });
+    getIO().emit("socialPost", { id: post.id, status, poloId: post.poloId || null, createdBy: post.createdBy || null });
   } catch (e) {
     // no socket in this process (tests, the whatsapp container sends it by its own channel)
   }
 };
 
+// the day and time in the time zone of the company (Configurações > Empresa), not the one of the server
+const whenOf = (row: SocialPost): string =>
+  row.scheduledAt ? new Date(row.scheduledAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: getAppTz() }) : "";
+
+const NETWORK_NAME: Record<string, string> = { instagram: "o Instagram", facebook: "o Facebook", tiktok: "o TikTok" };
+
 const warnFailed = async (row: SocialPost, error: string, attempts: number): Promise<void> => {
-  const when = row.scheduledAt ? new Date(row.scheduledAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  const when = whenOf(row);
   await notify([row.createdBy, ...(await managerIdsOfPolos([row.poloId]))], {
     kind: "post_failed",
     level: "warning",
@@ -48,6 +56,19 @@ const warnFailed = async (row: SocialPost, error: string, attempts: number): Pro
     body: `${KIND_LABEL[row.kind] || "Post"}${when ? ` agendado para ${when}` : ""}: ${error}`.slice(0, 1000),
     link: "/publicacoes",
     dedupeKey: `post-failed-${row.id}-${attempts}`
+  });
+};
+
+// published, but the network gave no id back: no link, no first comment, no automation; the person checks the post on the network
+const warnNoId = async (row: SocialPost): Promise<void> => {
+  const when = whenOf(row);
+  await notify([row.createdBy, ...(await managerIdsOfPolos([row.poloId]))], {
+    kind: "post_no_id",
+    level: "warning",
+    title: "Publicação sem o link da rede",
+    body: `${KIND_LABEL[row.kind] || "Post"}${when ? ` agendado para ${when}` : ""}: ${NETWORK_NAME[row.network] || "a rede"} não devolveu o id do post. Confira se ele saiu.`.slice(0, 1000),
+    link: "/publicacoes",
+    dedupeKey: `post-no-id-${row.id}`
   });
 };
 
@@ -67,7 +88,9 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
   if (!row) return;
 
   let progress: Progress = parseJson<Progress>(row.progress, {});
-  const fail = async (error: string, attempts: number) => {
+  // uncertain: the network did not answer the publish call, so the post may have gone out (editing or sending it again asks to confirm)
+  const fail = async (error: string, attempts: number, uncertain = false) => {
+    if (uncertain) progress = { ...progress, uncertain: true };
     await save(row.id, { status: "failed", attempts, error: error.slice(0, 500), claimedAt: null, progress: JSON.stringify(progress) });
     emit(row, "failed");
     await warnFailed(row, error, attempts);
@@ -103,6 +126,7 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
       await save(row.id, { status: "publishing", claimedAt: null, nextAttemptAt: new Date(now.getTime() + WAIT_MS), progress: JSON.stringify(progress) });
       return;
     }
+    if (!result.externalId) progress = { ...progress, missingId: true };
     const patch: Record<string, unknown> = {
       status: "published", publishedAt: now, externalId: result.externalId, permalink: result.permalink, error: null, claimedAt: null, progress: JSON.stringify(progress)
     };
@@ -120,11 +144,17 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
     // the comment automation chosen with the post starts now, for the id the network gave
     let note: string | null = null;
     try {
-      note = await attachAutomation(row, result.externalId);
+      note = await attachAutomation(row, result.externalId, now);
     } catch (err) {
       note = `Publicado, mas a automação de comentários não foi criada: ${(err as Error).message}`;
     }
+    if (!result.externalId) {
+      const what = [row.firstComment && publisher.comment ? "o primeiro comentário" : null, "o link"].filter(Boolean).join(" e ");
+      const auto = note ? " A automação de comentários também não foi ligada: crie o gatilho em Chatbot e fluxos." : "";
+      note = `Publicado, mas ${NETWORK_NAME[row.network] || "a rede"} não devolveu o id do post: ${what} não ${what.includes(" e ") ? "puderam" : "pôde"} ser ligado${what.includes(" e ") ? "s" : ""}. Confira o post na rede.${auto}`;
+    }
     if (note) await save(row.id, { error: [patch.error, note].filter(Boolean).join(" ").slice(0, 500) });
+    if (!result.externalId) await warnNoId(row).catch(err => logger.warn(`Post ${row.id}: aviso sem id: ${(err as Error).message}`));
     emit(row, "published");
   } catch (raw) {
     const err = raw instanceof PublishError ? raw : new PublishError(String((raw as Error)?.message || raw));
@@ -140,7 +170,7 @@ const handle = async (listed: SocialPost, now: Date, sleep: (ms: number) => Prom
       emit(row, "scheduled");
       return;
     }
-    await fail(err.message, attempts);
+    await fail(err.message, attempts, err.uncertain);
   }
 };
 

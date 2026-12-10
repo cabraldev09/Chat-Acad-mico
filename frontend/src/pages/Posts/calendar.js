@@ -68,6 +68,20 @@ export const weekLabel = (start) => {
   return `${left} a ${end.getDate()} de ${MONTHS[end.getMonth()]} de ${end.getFullYear()}`;
 };
 
+// the month of a date: the grid starts on the Monday on or before the 1st and ends on the Sunday on or after the last day (whole weeks)
+export const monthStartOf = (date) => new Date(date.getFullYear(), date.getMonth(), 1);
+export const addMonths = (date, n) => new Date(date.getFullYear(), date.getMonth() + n, 1);
+export const monthGrid = (date) => {
+  const first = monthStartOf(date);
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+  const start = weekStartOf(first);
+  const days = [];
+  for (let d = start; d <= last || days.length % 7; d = addDays(d, 1)) days.push(d);
+  return { start, end: addDays(days[days.length - 1], 1), days };
+};
+// "março de 2027"
+export const monthLabel = (date) => `${MONTHS[date.getMonth()]} de ${date.getFullYear()}`;
+
 // the moment a post sits on: when it went out, or when it is scheduled for (a draft may have none)
 export const postDate = (p) => {
   const raw = p.publishedAt || p.scheduledAt;

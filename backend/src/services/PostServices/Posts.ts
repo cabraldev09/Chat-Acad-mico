@@ -3,6 +3,7 @@ import { Op } from "sequelize";
 
 import { commentTriggerProblem } from "../ChannelServices/InstagramComments";
 import { tiktokOptionsOf, tiktokOptionsProblem } from "./TiktokRules";
+import { mediaRuleProblem } from "./MediaRules";
 
 // Publicações (docs/PUBLICACOES.md): the rules of a post, the same for every network. What only one network checks (Instagram wants
 // JPEG, MP4 or MOV) is in its publisher (Publishers.ts). A draft may be incomplete; a scheduled post must be ready to go out.
@@ -24,7 +25,22 @@ const CHANNEL_OF: Record<string, string> = { instagram: "instagram", facebook: "
 export const channelOf = (network: string): string => CHANNEL_OF[network] || network;
 export const STATUSES = ["draft", "scheduled", "publishing", "published", "failed"] as const;
 export type MediaType = "image" | "video";
-export interface PostMedia { file: string; type: MediaType; name: string | null }
+// width, height, durationSec and size: what the screen measured of the file (for the check of each network, MediaRules.ts)
+export interface PostMedia { file: string; type: MediaType; name: string | null; width?: number; height?: number; durationSec?: number; size?: number }
+const MEASURES = ["width", "height", "durationSec", "size"] as const;
+const measuresOf = (m: any): Partial<PostMedia> => {
+  const out: Record<string, number> = {};
+  MEASURES.forEach(k => {
+    const v = Number(m?.[k]);
+    if (m?.[k] !== undefined && m?.[k] !== null && Number.isFinite(v) && v > 0 && v < 1e12) out[k] = k === "durationSec" ? Math.round(v * 10) / 10 : Math.round(v);
+  });
+  return out;
+};
+// a plain file name of the public folder (never a path)
+const plainFile = (v: unknown): string | null => {
+  const f = String(v ?? "");
+  return f && f === path.basename(f) && !/[\\/\x00]/.test(f) ? f : null;
+};
 
 // the Instagram limits: 2,200 characters, 30 hashtags, up to 10 items in a carousel. The caption limit is of each network (the title of
 // a TikTok video also takes 2,200; a Page post, 63,206); the first comment, 2,200 everywhere.
@@ -57,11 +73,20 @@ const date = (v: unknown): Date | null => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
+export const ALT_TEXT_MAX = 1000;
 // what only one network uses, in the shape it expects (anything else the screen sends is dropped)
 export const optionsOf = (network: string, raw: any): Record<string, any> => {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   const out: Record<string, any> = {};
-  if (network === "instagram" && typeof o.shareToFeed === "boolean") out.shareToFeed = o.shareToFeed;
+  if (network === "instagram") {
+    // Reels: also show it on the feed (the API takes share_to_feed); the description of the image for who cannot see it (alt_text); the
+    // cover of a Reels (an image of the public folder, cover_url)
+    if (typeof o.shareToFeed === "boolean") out.shareToFeed = o.shareToFeed;
+    const alt = String(o.altText ?? "").replace(/\s+/g, " ").trim().slice(0, ALT_TEXT_MAX);
+    if (alt) out.altText = alt;
+    const cover = plainFile(o.coverFile);
+    if (cover) out.coverFile = cover;
+  }
   if (network === "tiktok") return { ...tiktokOptionsOf(o) };
   if (network === "facebook" && o.link !== undefined && o.link !== null && String(o.link).trim()) out.link = String(o.link).trim().slice(0, 1001);
   return out;
@@ -92,9 +117,9 @@ export const normalizePost = (raw: any): PostInput => ({
   firstComment: usesAccount(String(raw?.network)) ? null : text(raw?.firstComment, CAPTION_MAX),
   media: (Array.isArray(raw?.media) ? raw.media : [])
     .slice(0, MEDIA_MAX + 1)
-    .map((m: any) => ({ file: String(m?.file || ""), name: m?.name ? String(m.name).slice(0, 120) : null }))
+    .map((m: any) => ({ file: String(m?.file || ""), name: m?.name ? String(m.name).slice(0, 120) : null, measures: measuresOf(m) }))
     .filter((m: any) => m.file && m.file === path.basename(m.file) && !/[\\/\x00]/.test(m.file))
-    .map((m: any) => ({ file: m.file, type: mediaTypeOf(m.file) as MediaType, name: m.name })),
+    .map((m: any) => ({ file: m.file, type: mediaTypeOf(m.file) as MediaType, name: m.name, ...m.measures })),
   options: optionsOf(String(raw?.network || "instagram"), raw?.options),
   scheduledAt: date(raw?.scheduledAt),
   poloId: id(raw?.poloId)
@@ -140,6 +165,10 @@ export const postProblem = (p: PostInput, { schedule, now = new Date() }: { sche
   }
   if (p.kind === "image" && p.media.some(m => m.type !== "image")) return "ERR_POST_MEDIA_TYPE";
   if ((p.kind === "reel" || p.kind === "video") && p.media[0].type !== "video") return "ERR_POST_MEDIA_TYPE";
+  // the files each network takes: proportion, duration and size (MediaRules.ts); the cover of a Reels is an image
+  const mediaIssue = mediaRuleProblem(p.network, p.kind, p.media);
+  if (mediaIssue) return mediaIssue;
+  if (p.options.coverFile && (p.kind !== "reel" || mediaTypeOf(p.options.coverFile) !== "image")) return "ERR_POST_COVER";
   if (!p.scheduledAt) return "ERR_POST_DATE";
   if (p.scheduledAt.getTime() < now.getTime() - 60000) return "ERR_POST_DATE_PAST";
   return null;
@@ -190,7 +219,7 @@ export const automationProblem = (a: PostAutomation | null, kind: string, networ
 // groupId. What they share (the files, the day and time, the polo, the first comment, the automation) comes once; each destination says
 // its network, its account and its type, and may bring its own caption (and the options of its network).
 export const DESTINATIONS_MAX = 10;
-export interface Destination { id: number | null; network: string; whatsappId: number | null; accountId: number | null; kind: string | null; caption: string | null | undefined; options: any }
+export interface Destination { id: number | null; network: string; whatsappId: number | null; accountId: number | null; kind: string | null; caption: string | null | undefined; firstComment: string | undefined; options: any }
 
 export const normalizeDestinations = (raw: unknown): Destination[] =>
   (Array.isArray(raw) ? raw : []).slice(0, DESTINATIONS_MAX + 1).map((d: any) => ({
@@ -201,6 +230,8 @@ export const normalizeDestinations = (raw: unknown): Destination[] =>
     kind: d?.kind ? String(d.kind) : null,
     // undefined or null: the shared caption; a string (even empty): the caption of this network alone
     caption: typeof d?.caption === "string" ? d.caption : undefined,
+    // a string (even empty): the first comment of this network alone (the screen leaves it out of a Page without the permission)
+    firstComment: typeof d?.firstComment === "string" ? d.firstComment : undefined,
     options: d?.options
   }));
 
@@ -227,6 +258,7 @@ export const destinationBody = (shared: any, d: Destination): any => ({
   accountId: d.accountId,
   kind: d.kind || shared?.kind,
   caption: d.caption !== undefined ? d.caption : shared?.caption,
+  firstComment: d.firstComment !== undefined ? d.firstComment : shared?.firstComment,
   options: d.options !== undefined ? d.options : {},
   // the comment automation goes only where the network has the comment trigger and the type receives comments
   automation: AUTOMATION_NETWORKS.includes(d.network) && d.kind !== "story" && !(d.network === "facebook" && d.kind === "video") ? shared?.automation : null

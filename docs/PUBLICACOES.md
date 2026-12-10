@@ -56,12 +56,33 @@ redes ao mesmo tempo**: no editor, a pessoa marca as contas (uma ou mais contas 
   - reels: 1 vídeo MP4 ou MOV;
   - story: 1 imagem ou 1 vídeo (sem legenda nem comentário).
   - Legenda e primeiro comentário: até 2.200 caracteres; no máximo 30 hashtags.
+- **Conferência antes de agendar:** a proporção (largura / altura), a duração do vídeo e o tamanho de cada arquivo, por rede e tipo, numa
+  tabela só (`services/PostServices/MediaRules.ts`; a tela usa a mesma em `pages/Posts/mediaRules.js` e um teste confere que são iguais):
+  - Instagram, imagem e carrossel: proporção de 4:5 a 1,91:1, imagem até 8 MB; vídeo do carrossel de 3 a 60 s;
+  - Reels: de 3 s a 15 min, até 300 MB; Story: vídeo de 3 a 60 s (até 100 MB), imagem até 8 MB;
+  - Página: foto até 10 MB, vídeo até 4 h; TikTok: vídeo de pelo menos 3 s (o máximo vem da conta, `creator_info`).
+  A tela mede o arquivo ao escolher (`measure.js`) e manda as medidas com ele (`width`, `height`, `durationSec`, `size`, guardadas em
+  `media`); o servidor confere de novo ao agendar (o tamanho, pelo arquivo no disco) e recusa com `ERR_POST_MEDIA_RATIO`,
+  `ERR_POST_MEDIA_DURATION` ou `ERR_POST_MEDIA_SIZE`. Uma medida que a tela não leu (post antigo) não é conferida. Fotos e vídeo juntos
+  com a Página escolhida: a tela diz que a Página não aceita os dois juntos.
 - **Arquivos:** vão pelo envio comum do sistema (`POST /uploads`): até 30 MB por arquivo e 30 envios por hora por pessoa. Ficam na
   pasta pública com nome aleatório e só abrem com link assinado (`helpers/SignedFile.ts`).
+- **Post incerto:** quando a rede não respondeu ao pedido de publicação, o post fica "Falhou" com a marca `uncertain` (em `progress`):
+  ele pode ter saído. Editar (`PUT /posts/:id`, `PUT /posts/groups/:key` com essa rede) ou **Tentar de novo** pede `confirm: true` no
+  corpo; sem ele, 409 `ERR_POST_UNCERTAIN`. A tela pergunta antes ("Conferiu na rede?"). Confirmado, a tentativa esquece a marca e o
+  `publishStartedAt` e o publicador ainda pergunta à rede pelo que já criou (contêiner, vídeo).
+- **Publicado sem id:** se a rede não devolve o id do post, ele fica publicado com a marca `missingId`, o motivo (sem link, sem primeiro
+  comentário, sem automação) e um aviso no sino (`post_no_id`) para quem criou e a gestão do polo.
 - **Situações:** rascunho, agendado, publicando, publicado, falhou (com o motivo). Um post publicando ou publicado não é mais editado.
   Apagar um publicado tira só da lista: o post continua na rede.
-- **Calendário:** semana de segunda a domingo, com os rascunhos sem data à parte, e a visão em lista. No celular os dias ficam um
-  embaixo do outro.
+- **Calendário:** semana de segunda a domingo, **mês** (semanas inteiras de segunda a domingo; no celular, só os dias com publicação, um
+  embaixo do outro) e a visão em lista, com os rascunhos sem data à parte. Filtros por rede, situação, **busca** (legenda e nome da conta,
+  sem diferença de acento) e **polo** (quando a pessoa tem mais de um). Arrastar para reagendar ficou de fora: mudar o dia é pelo editor.
+- **Duplicar:** nos detalhes de uma publicação, **Duplicar** abre o editor com o mesmo conteúdo e as mesmas contas, como publicação nova e
+  sem data (nada fica preso ao que já saiu).
+- **Lista paginada:** `GET /posts?from&to&page&pageSize` devolve `{ posts, page, pageSize, hasMore }` (até 500 por página, 200 por padrão)
+  e a tela lê todas as páginas do período. Sem `page`, a rota devolve a lista como antes (para a tela de antes desta API). O resumo
+  (`/posts/summary`) conta tudo o que não saiu e o que saiu no período, sem limite de linhas.
 
 ## Publicar no Instagram (desligado por padrão)
 - **Chave:** `posts_instagram_enabled` (padrão `false`). Só a administração liga ou desliga, no aviso do topo da tela ou em Contas
@@ -80,6 +101,9 @@ redes ao mesmo tempo**: no editor, a pessoa marca as contas (uma ou mais contas 
   4. consulta `status_code` até `FINISHED` (imagem: algumas vezes na hora; vídeo: volta a cada 30 s, até 15 min);
   5. publica (`POST /{ig-user-id}/media_publish`) e depois escreve o primeiro comentário (`POST /{media-id}/comments`, permissão de
      comentários que já existe). Se o comentário falhar, o post continua publicado e a tela mostra o aviso.
+- **Opções do Instagram:** Reels com **Mostrar também no feed** (`share_to_feed`, ligado por padrão) e **capa** opcional (uma imagem,
+  `cover_url`, `options.coverFile`); imagem com **texto alternativo** (`alt_text`, até 1.000 caracteres, `options.altText`; a API aceita só
+  em post de uma imagem, não em carrossel, Reels nem Story).
 - **Novas tentativas:** até 4, esperando 2, 8 e 32 minutos. Erro de permissão, acesso vencido ou arquivo recusado não tenta de novo. Na
   última falha, o sino avisa quem criou e a gestão do polo (`post_failed`), com o motivo. O botão **Tentar de novo** devolve à fila.
 - **Nunca publica duas vezes:** a reserva, a trava da volta e o `progress` do post. Antes de publicar de novo, o sistema pergunta ao
@@ -136,8 +160,9 @@ redes ao mesmo tempo**: no editor, a pessoa marca as contas (uma ou mais contas 
     até `ready` (no máximo 30 minutos).
 - **Agendamento:** o nosso (a fila), não o nativo da Página (`scheduled_publish_time`): o nativo exigiria outro caminho para editar e
   cancelar, e a fila já tem as tentativas, o aviso e a trava.
-- **Primeiro comentário:** `POST /{post-id}/comments` pela Página (precisa de `pages_manage_engagement`; sem ela o post fica publicado
-  com o aviso).
+- **Primeiro comentário:** `POST /{post-id}/comments` pela Página (precisa de `pages_manage_engagement`). O overview diz `canComment` de
+  cada Página (`ok`, `missing`, `unknown` para a conectada por token colado). Com `missing`, a tela esconde o campo para a Página (manda
+  `firstComment: ""` naquele destino) e o servidor recusa o comentário nela (`ERR_POST_FIRST_COMMENT_PERMISSION`).
 - **Novas tentativas e nunca duas vezes:** as mesmas da fila do Instagram. O pedido que cria o post é marcado **antes**
   (`publishStartedAt`); se o Facebook recusa com resposta, pode tentar de novo; se não responde (ou a volta caiu no meio), o post fica
   "Falhou" pedindo para conferir na Página, sem tentar sozinho. Vídeo com erro de processamento no Facebook é enviado de novo (o que deu
@@ -233,7 +258,10 @@ Tabela `SocialPosts` (migração `20270306000001-social-posts.ts`; `groupId` em 
 `claimedAt`, `progress`) e `groupId` (as redes da mesma publicação).
 
 ## Horário, privacidade e fila
-- **Horário:** o dia e a hora do agendamento valem no fuso da empresa (Configurações > Empresa), não no do navegador. Pode ser qualquer
+- **Horário:** o dia e a hora do agendamento valem no fuso da empresa (Configurações > Empresa), não no do navegador. O aviso do sino e o
+  nome do gatilho da automação também usam o fuso da empresa (`getAppTz`), não o do servidor.
+- **Tempo real:** o aviso `socialPost` (a tela lê a semana de novo) leva o polo e quem criou e só chega à administração, a quem criou e à
+  coordenação do polo do post (`libs/socket.ts`). Pode ser qualquer
   hora e minuto; a semana do calendário e o "hoje" seguem o mesmo fuso.
 - **Comentários do Instagram:** `InstagramCommentActions` entra no expurgo por retenção (180 dias) e no apagamento do titular
   (`CommentPrivacy.ts`, o texto do comentário vira "apagado").
