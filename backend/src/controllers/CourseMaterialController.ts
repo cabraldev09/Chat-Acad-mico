@@ -5,7 +5,7 @@ import path from "path";
 
 import { PUBLIC_DIR } from "../config/paths";
 import AppError from "../errors/AppError";
-import { ticketFromTarget } from "../helpers/ChatTarget";
+import { ticketFromTargetInfo } from "../helpers/ChatTarget";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 import Course from "../models/Course";
@@ -178,7 +178,7 @@ export const discard = async (req: Request, res: Response): Promise<Response> =>
 export const send = async (req: Request, res: Response): Promise<Response> => {
   const row = await load(req.params.id);
   const course = await Course.findByPk(row.courseId, { attributes: ["name"] });
-  const ticketId = await ticketFromTarget(req, req.body || {}, { allowGroups: true });
+  const { ticketId, fellBack, connection } = await ticketFromTargetInfo(req, req.body || {}, { allowGroups: true, windowAware: true });
   await assertTicketAccess(req, ticketId, "send");
   const ticket = await ShowTicketService(ticketId);
   if (ticket.status === "closed") throw new AppError("Só é possível enviar para conversas abertas.", 400);
@@ -190,5 +190,5 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   fs.copyFileSync(source, path.join(PUBLIC_DIR, copyName));
   const name = `${(course && course.name) || "Curso"}.${ext}`.replace(/[\\/:*?"<>|]/g, "_");
   await SendWhatsAppMedia({ media: { filename: copyName, originalname: name, mimetype: row.mime, path: path.join(PUBLIC_DIR, copyName) } as Express.Multer.File, ticket, body: String(req.body?.caption || "").slice(0, 900), displayName: name });
-  return res.json({ ok: true, ticketId });
+  return res.json({ ok: true, ticketId, fellBack, connection });
 };

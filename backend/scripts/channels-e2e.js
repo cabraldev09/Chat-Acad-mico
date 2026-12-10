@@ -4244,13 +4244,27 @@ const postMeta = (id, payload, secret, badSig) => {
         if (usable > 1) assert(noDefault.status === 409 && noDefault.data.error === "ERR_CHOOSE_CONNECTION" && noDefault.data.data.connections.length === usable, `asks which ${JSON.stringify(noDefault.data)}`);
         else if (usable === 1) assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh}`) === "1", "no conversation opened by the only connection");
         else assert(noDefault.status === 400 && /Conexões/.test(noDefault.data.error), `nothing connected ${JSON.stringify(noDefault.data)}`);
-        // the person already talked to the official number: the conversation opens there, without asking
+        // the person already talked to the official number, and wrote in the last 24 hours: the conversation opens there, without asking
         if (cid && sql(`SELECT status FROM Whatsapps WHERE id = ${cid}`) === "CONNECTED") {
           sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
-          sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days')`);
+          const lastOfficial = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '3 days', NOW() - INTERVAL '2 hours') RETURNING id`).split("\n")[0];
+          sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('grade-window-in', ${lastOfficial}, 'oi', false, true, 'chat', 0, NOW() - INTERVAL '2 hours', NOW())`);
           const again = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
           assert(again.data.error !== "ERR_CHOOSE_CONNECTION" && again.data.error !== "ERR_NO_DEF_WAPP_FOUND", `the number of the last conversation ${again.status} ${JSON.stringify(again.data)}`);
           assert(sql(`SELECT whatsappId FROM Tickets WHERE contactId = ${fresh} AND status <> 'closed' ORDER BY id DESC LIMIT 1`) === String(cid), "the conversation did not open in the number the person talked to");
+          // the 24 hours of the official number are over (the person wrote 3 days ago): the grade never opens a conversation there to be refused; it
+          // goes by a QR Code number that is connected (saying so), or is refused at once, clearly, when there is none
+          sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
+          sql(`DELETE FROM Messages WHERE id = 'grade-window-in'`);
+          const oldOfficial = sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days') RETURNING id`).split("\n")[0];
+          sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('grade-window-out', ${oldOfficial}, 'oi', false, true, 'chat', 0, NOW() - INTERVAL '3 days', NOW())`);
+          const qrConnected = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') = 'whatsapp' AND (ownerId IS NULL OR ownerId = 1)`));
+          const closed = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
+          assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh} AND whatsappId = ${cid} AND status <> 'closed'`) === "0", "a conversation was opened in the official number out of its 24 hours");
+          if (qrConnected === 0) assert(closed.status === 400 && /não há número de QR Code conectado/.test(closed.data.error), `no QR Code number ${closed.status} ${JSON.stringify(closed.data)}`);
+          else assert(closed.data.error !== "ERR_MESSAGING_WINDOW_CLOSED", `the grade was refused by the 24 hours ${closed.status} ${JSON.stringify(closed.data)}`);
+          sql(`DELETE FROM Messages WHERE id = 'grade-window-out'`);
+          sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
         }
         // opening a conversation by hand ("+", Contatos, the card "Conversar") follows the same rule: never "no default WhatsApp", never
         // the disconnected default; the number asked (the one a card arrived in) is used; a second open says where the first one is
