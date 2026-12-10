@@ -12,7 +12,7 @@ import CourseRegulation from "../models/CourseRegulation";
 import CommercialGrade from "../models/CommercialGrade";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 import ShowTicketService from "../services/TicketServices/ShowTicketService";
-import { ticketFromTarget } from "../helpers/ChatTarget";
+import { ticketFromTargetInfo } from "../helpers/ChatTarget";
 import SendWhatsAppMedia from "../services/WbotServices/SendWhatsAppMedia";
 import SendWhatsAppMessage from "../services/WbotServices/SendWhatsAppMessage";
 import { gradePath, gradeView, importDefaultGrades, publishGrade, removeGrade } from "../analysis/Grades";
@@ -128,7 +128,7 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   const g = await load(req.params.id);
   // a contact was chosen (not a conversation): its open conversation is used, or one is opened for the person
   // a grade has nothing personal in it: it may go to a group too (through the QR connection where the group lives)
-  const ticketId = await ticketFromTarget(req, req.body || {}, { allowGroups: true });
+  const { ticketId, fellBack, connection } = await ticketFromTargetInfo(req, req.body || {}, { allowGroups: true, windowAware: true });
   const wantSummary = req.body?.summary !== false;
   const wantPdf = req.body?.pdf !== false;
   if (!wantSummary && !wantPdf) throw new AppError("Escolha enviar o resumo, o PDF ou os dois.", 400);
@@ -165,5 +165,5 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   } catch (err) {
     // the grade went out; only the count is lost
   }
-  return res.json({ ok: true });
+  return res.json({ ok: true, fellBack, connection });
 };

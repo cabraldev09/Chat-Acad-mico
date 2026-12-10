@@ -10,6 +10,7 @@ import { copyText, errorText, openPdf } from "../Analysis/shared";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Portal, cn } from "../Analysis/orig";
 import { ContactChooser } from "../Analysis/ContactChooser";
 import BrandLoader from "../../components/BrandLoader";
+import { sentThrough, connectionKind } from "../../utils/sentThrough";
 
 // "Grades": the matrices of the courses, in the look of the original ("Grades comerciais"). The commercial team finds a
 // course, copies the summary or sends the PDF to the candidate in the conversation; the management publishes them.
@@ -56,8 +57,9 @@ const SendDialog = ({ grade, onClose }) => {
   const send = async () => {
     setBusy(true);
     try {
-      await api.post(`/grades/${grade.id}/send`, { contactId: contact.id, summary, pdf, ...(whatsappId ? { whatsappId: Number(whatsappId) } : {}) });
-      toast.success(`Grade enviada para ${contact.name}.`);
+      const { data } = await api.post(`/grades/${grade.id}/send`, { contactId: contact.id, summary, pdf, ...(whatsappId ? { whatsappId: Number(whatsappId) } : {}) });
+      const via = sentThrough(data);
+      (via ? toast.info : toast.success)(`Grade enviada para ${contact.name}.${via}`);
       onClose();
     } catch (e) {
       const body = e && e.response && e.response.data;
@@ -77,7 +79,7 @@ const SendDialog = ({ grade, onClose }) => {
       <p className="text-xs text-slate-500">
         {contact && contact.isGroup
           ? "A grade vai para o grupo pelo número de QR Code que participa dele. Com o PDF, o resumo vai como descrição dele, numa mensagem só."
-          : "Se você já tem uma conversa aberta com o contato, o envio vai nela. Se não tem, abrimos uma conversa para você. Com o PDF, o resumo vai como descrição dele, numa mensagem só."}
+          : "Se você já tem uma conversa aberta com o contato, o envio vai nela. Se não tem, abrimos uma conversa para você. Com o PDF, o resumo vai como descrição dele, numa mensagem só. O número oficial só envia até 24 horas depois da última mensagem da pessoa: depois disso, o envio sai por um número de QR Code conectado."}
       </p>
       {choice && (
         <div role="alert" className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -87,7 +89,7 @@ const SendDialog = ({ grade, onClose }) => {
               Enviar pela conexão
               <select value={whatsappId} onChange={(e) => setWhatsappId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900">
                 <option value="">Escolha a conexão</option>
-                {options.map((w) => <option key={w.id} value={w.id}>{w.name}{w.status && w.status !== "CONNECTED" ? " (desconectada)" : ""}</option>)}
+                {options.map((w) => <option key={w.id} value={w.id}>{w.name}{connectionKind(w)}{w.status && w.status !== "CONNECTED" ? " (desconectada)" : ""}</option>)}
               </select>
             </label>
           )}

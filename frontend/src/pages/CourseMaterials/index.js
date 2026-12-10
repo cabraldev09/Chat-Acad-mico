@@ -11,6 +11,7 @@ import { ContactChooser } from "../Analysis/ContactChooser";
 import { confirmDialog } from "../../components/ConfirmDialog";
 import { matchesSearch } from "../../utils/search";
 import BrandLoader from "../../components/BrandLoader";
+import { sentThrough, connectionKind } from "../../utils/sentThrough";
 
 // THE COMMERCIAL AREA OF THE COURSES. Each course with its format and the practical share that the MEC asks for, the text the institution approved and the prints it
 // sent. The management attaches a print, the AI reads it, the management confirms; from then on the agent and the consultants say the same. Whoever sells copies
@@ -56,8 +57,9 @@ const SendDialog = ({ material, courseName, onClose }) => {
   const send = async () => {
     setBusy(true);
     try {
-      await api.post(`/course-materials/${material.id}/send`, { contactId: contact.id, caption, ...(whatsappId ? { whatsappId: Number(whatsappId) } : {}) });
-      toast.success(`Print enviado para ${contact.name}.`);
+      const { data } = await api.post(`/course-materials/${material.id}/send`, { contactId: contact.id, caption, ...(whatsappId ? { whatsappId: Number(whatsappId) } : {}) });
+      const via = sentThrough(data);
+      (via ? toast.info : toast.success)(`Print enviado para ${contact.name}.${via}`);
       onClose();
     } catch (e) {
       const body = e && e.response && e.response.data;
@@ -73,7 +75,7 @@ const SendDialog = ({ material, courseName, onClose }) => {
       {choice && (
         <div role="alert" className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <span>{choice.message}</span>
-          {options.length > 0 && <select value={whatsappId} onChange={(e) => setWhatsappId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm"><option value="">Escolha a conexão</option>{options.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}
+          {options.length > 0 && <select value={whatsappId} onChange={(e) => setWhatsappId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm"><option value="">Escolha a conexão</option>{options.map((w) => <option key={w.id} value={w.id}>{w.name}{connectionKind(w)}</option>)}</select>}
         </div>
       )}
       <div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancelar</Button><Button onClick={send} disabled={busy || !contact || (!!choice && !whatsappId)}>{busy ? "Enviando…" : "Enviar"}</Button></div>
