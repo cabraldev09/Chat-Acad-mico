@@ -39,3 +39,15 @@ describe("conexão por QR Code: o que a tela diz e quando reabrir", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+import { RECONNECT_MAX_ATTEMPTS, RECONNECT_MAX_DELAY_MS, reconnectDelayMs } from "../../src/providers/WhatsApp/SessionNotes";
+
+describe("reconexão automática", () => {
+  it("espera cada vez mais, até 5 min, e insiste por uns 20 minutos antes de pedir uma pessoa", () => {
+    expect(reconnectDelayMs(1)).toBe(2000);
+    expect(reconnectDelayMs(2)).toBe(4000);
+    expect(reconnectDelayMs(20)).toBe(RECONNECT_MAX_DELAY_MS);
+    const total = Array.from({ length: RECONNECT_MAX_ATTEMPTS }, (_, i) => reconnectDelayMs(i + 1)).reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThan(15 * 60000);
+  });
+});

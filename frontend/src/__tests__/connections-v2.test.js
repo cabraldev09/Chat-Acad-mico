@@ -527,3 +527,15 @@ describe("pontos da revisão (erro, coordenação, QR, rascunhos, o que a tela d
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/whatsappsession/13"));
   });
 });
+
+import { unstableNote } from "../pages/Connections/v2/catalog";
+describe("aviso preventivo de conexão instável", () => {
+  const now = Date.now();
+  it("avisa durante a reconexão automática e logo após voltar; fica quieto quando está estável", () => {
+    expect(unstableNote({ channel: "whatsapp", status: "OPENING", statusNote: "Abrindo de novo (tentativa 2)." }, now)).toMatch(/instável/);
+    expect(unstableNote({ channel: "whatsapp", status: "CONNECTED", lastAttemptAt: new Date(now - 5 * 60000).toISOString() }, now)).toMatch(/Reconectou há pouco/);
+    expect(unstableNote({ channel: "whatsapp", status: "CONNECTED", lastAttemptAt: new Date(now - 5 * 3600000).toISOString() }, now)).toBe("");
+    expect(unstableNote({ channel: "whatsapp", status: "OPENING", statusNote: "QR Code lido; carregando as conversas" }, now)).toBe("");
+    expect(unstableNote({ channel: "telegram", status: "OPENING", statusNote: "tentativa 2" }, now)).toBe("");
+  });
+});

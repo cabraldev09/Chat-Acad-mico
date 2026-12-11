@@ -130,6 +130,28 @@ export const nextAction = (w) => {
   return "";
 };
 
+// Aviso preventivo: a conexão ainda não caiu de vez, mas está instável. O sistema reconecta sozinho (com esperas cada vez maiores, por uns 20
+// minutos); nesse tempo a pessoa só precisa manter o celular ligado e com internet, sem reler o QR Code. Só vale para WhatsApp por QR Code.
+export const UNSTABLE_RECENT_MIN = 30;
+export const unstableNote = (w, now = Date.now()) => {
+  if (!w || (w.channel || "whatsapp") !== "whatsapp" || turnedOff(w)) return "";
+  const retrying = ["OPENING", "TIMEOUT", "DISCONNECTED"].includes(w.status) && /tentativa|reconectando|abrindo de novo/i.test(String(w.statusNote || ""));
+  const afterQr = w.status === "OPENING" && String(w.statusNote || "").startsWith("QR Code lido");
+  if (retrying && !afterQr) return "Conexão instável: o sistema está tentando reconectar sozinho. Mantenha o celular ligado e com internet; não precisa ler o QR Code agora.";
+  const recent = w.lastAttemptAt ? (now - new Date(w.lastAttemptAt).getTime()) / 60000 : Infinity;
+  if (w.status === "CONNECTED" && recent >= 0 && recent < UNSTABLE_RECENT_MIN) return "Reconectou há pouco: a conexão pode estar instável. Confira a internet do celular e deixe o WhatsApp atualizado.";
+  return "";
+};
+
+// Dicas para manter o número por QR Code conectado (mostradas na tela de Conexões)
+export const KEEP_ONLINE_TIPS = [
+  "Deixe o celular ligado, com internet (Wi-Fi ou dados) e com bateria.",
+  "No celular, não restrinja a bateria do WhatsApp (modo economia pode desligá-lo).",
+  "Não toque em “Sair” nem em “Desconectar” em Aparelhos conectados no WhatsApp.",
+  "Abra o WhatsApp no celular pelo menos uma vez por semana: o WhatsApp desvincula o aparelho após cerca de 14 dias offline.",
+  "Não use a mesma conta no WhatsApp Web em outro computador ao mesmo tempo.",
+];
+
 // o nome sugerido (único entre as conexões): "WhatsApp", "WhatsApp 2"...
 export const suggestName = (base, existing) => {
   const names = new Set((existing || []).map((w) => norm(w.name)));

@@ -23,7 +23,7 @@ import FacebookDialog from "../FacebookDialog";
 import MyNumberDialog from "../MyNumberDialog";
 import ConnectDialog from "./ConnectDialog";
 import DetailDialog from "./DetailDialog";
-import { filterByName, healthOf, nextAction, statusOf } from "./catalog";
+import { filterByName, healthOf, KEEP_ONLINE_TIPS, nextAction, statusOf, unstableNote } from "./catalog";
 
 // T02 Conexões (ESP-025, chave ui_v2_conexoes): a tela nova. Resumo de saúde, lista com o estado em texto, "Conectar canal" (catálogo em modal) e o
 // detalhe de cada canal. As mesmas permissões da tela de sempre: a gestão vê e conecta tudo (a coordenação, o que é do seu polo, como o servidor já
@@ -205,6 +205,7 @@ const ConnectionsV2 = () => {
                     </span>
                     {(w.statusNote || hint) && st.tone !== "won" && <span className="cx-row__sub">{w.statusNote || hint}</span>}
                     {w.statusNote && st.tone === "won" && <span className="cx-row__sub">{w.statusNote}</span>}
+                    {unstableNote(w) && <span className="cx-row__sub" role="status" data-testid={`cx-unstable-${w.id}`}>⚠ {unstableNote(w)}</span>}
                   </div>
                   <div className="cx-row__actions">
                     <button type="button" className="cx-btn" onClick={() => setDetailId(w.id)} aria-label={`${w.status === "qrcode" && canReadQr(w) ? "Ler QR Code" : "Detalhes"} de ${w.name}`}>{w.status === "qrcode" && canReadQr(w) ? "Ler QR Code" : "Detalhes"}</button>
@@ -214,6 +215,12 @@ const ConnectionsV2 = () => {
             })}
             </ul>
           </>
+        )}
+        {list.some((w) => (w.channel || "whatsapp") === "whatsapp") && (
+          <details className="cx-note" data-testid="cx-keep-online">
+            <summary>Como manter o WhatsApp por QR Code conectado</summary>
+            <ul>{KEEP_ONLINE_TIPS.map((t) => <li key={t}>{t}</li>)}</ul>
+          </details>
         )}
         <p className="cx-note">O WhatsApp desconecta os aparelhos vinculados quando o celular fica cerca de 14 dias sem internet. Abra o WhatsApp no celular pelo menos uma vez por semana.</p>
       </div>

@@ -14,6 +14,13 @@ export const disconnectNote = (reason: string): string => {
   return `Desconectou (${r || "sem motivo informado"}); reconectando.`;
 };
 
+// Automatic reconnection after a fall: the wait doubles from 2 s up to 5 min and it keeps trying ~10 times (about 20 min) before it asks a
+// person. Before it gave up after ~2 min (6 tries, 60 s at most), which asked for a new QR Code for what was only a phone or a network
+// blip. Hammering WhatsApp is still avoided: the waits grow.
+export const RECONNECT_MAX_ATTEMPTS = Number(process.env.WHATSAPP_RECONNECT_MAX_ATTEMPTS) || 10;
+export const RECONNECT_MAX_DELAY_MS = Number(process.env.WHATSAPP_RECONNECT_MAX_DELAY_MS) || 5 * 60 * 1000;
+export const reconnectDelayMs = (attempt: number): number => Math.min(2000 * 2 ** (Math.max(1, attempt) - 1), RECONNECT_MAX_DELAY_MS);
+
 // WhatsApp itself unlinked this device: the saved login is dead
 export function isLogoutReason(reason: string): boolean {
   return /^(LOGOUT|UNPAIRED|UNPAIRED_IDLE)$/i.test(String(reason || ""));
