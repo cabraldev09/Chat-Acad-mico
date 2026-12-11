@@ -17,7 +17,7 @@ const WHAT = { DISCONNECTED: "está desconectada", TIMEOUT: "não responde", qrc
 // the QR Code was read and the conversations are coming (the server writes this note): not a number that fell. It only shows if the load
 // takes far longer than the server's own limit (10 minutes, after which it opens the session again)
 const LOADING_MIN = 30;
-const loading = (w) => w.status === "OPENING" && String(w.statusNote || "").startsWith("QR Code lido");
+const loading = (w) => ["OPENING", "qrcode", "PAIRING"].includes(w.status) && String(w.statusNote || "").startsWith("QR Code lido");
 const limitOf = (w) => (loading(w) ? LOADING_MIN : DOWN[w.status]);
 const whatOf = (w) => (loading(w) ? "está carregando as conversas" : WHAT[w.status]);
 

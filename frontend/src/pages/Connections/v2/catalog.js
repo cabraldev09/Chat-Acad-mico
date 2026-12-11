@@ -103,7 +103,9 @@ export const STATUS = {
   TIMEOUT: { text: "Sem resposta do celular", tone: "warn" },
   DISCONNECTED: { text: "Desconectado", tone: "lost" },
 };
-export const statusOf = (w) => STATUS[w && w.status] || { text: "Estado desconhecido", tone: "muted" };
+// o QR Code já foi lido (o servidor escreve "QR Code lido; carregando..."): o estado é "Conectando", nunca "Aguardando a leitura", mesmo que o status chegue atrasado
+export const qrWasRead = (w) => !!w && ["qrcode", "PAIRING", "OPENING"].includes(w.status) && String(w.statusNote || "").startsWith("QR Code lido");
+export const statusOf = (w) => (qrWasRead(w) ? { text: "QR Code lido, carregando as conversas…", tone: "info" } : STATUS[w && w.status] || { text: "Estado desconhecido", tone: "muted" });
 
 // desligada por uma pessoa (não é falha): quem e quando
 export const turnedOff = (w) => !!w && w.status === "DISCONNECTED" && !!w.disconnectedAt;
@@ -124,6 +126,7 @@ export const healthOf = (list) => {
 export const nextAction = (w) => {
   if (!w) return "";
   if (turnedOff(w)) return turnedOffText(w);
+  if (qrWasRead(w)) return "";
   if (w.status === "qrcode") return "Leia o QR Code com o celular do número.";
   if (w.status === "DISCONNECTED") return w.channel === "instagram" ? "Entre de novo com a conta do Instagram." : "Use Reiniciar. Se não voltar, leia o QR Code de novo ou confira o token.";
   if (w.status === "TIMEOUT") return "Abra o WhatsApp no celular e confira a internet; depois use Reiniciar.";

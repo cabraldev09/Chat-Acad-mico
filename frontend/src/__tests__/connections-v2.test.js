@@ -539,3 +539,13 @@ describe("aviso preventivo de conexão instável", () => {
     expect(unstableNote({ channel: "telegram", status: "OPENING", statusNote: "tentativa 2" }, now)).toBe("");
   });
 });
+
+import { qrWasRead } from "../pages/Connections/v2/catalog";
+describe("QR Code lido muda o estado na hora", () => {
+  it("mesmo com o status atrasado em qrcode, a nota de QR lido vale: conectando, não aguardando", () => {
+    const w = { status: "qrcode", statusNote: "QR Code lido; carregando as conversas do WhatsApp Web (pode levar alguns minutos)." };
+    expect(qrWasRead(w)).toBe(true);
+    expect(statusOf(w).text).toMatch(/QR Code lido/);
+    expect(statusOf({ status: "qrcode", statusNote: "Aguardando a leitura" }).text).toBe("Aguardando a leitura do QR Code");
+  });
+});

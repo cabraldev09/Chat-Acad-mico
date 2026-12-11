@@ -122,6 +122,17 @@ const useWhatsApps = () => {
 		};
 	}, [isAuth]);
 
+	// A missed live event (the socket dropped, the tab slept) must not leave a number on "Aguardando a leitura do QR Code" after the QR was read:
+	// while any number is still starting (QR, pairing, opening), the list is asked again every few seconds.
+	const starting = whatsApps.some(w => ["qrcode", "PAIRING", "OPENING"].includes(w.status));
+	useEffect(() => {
+		if (!isAuth || !starting) return undefined;
+		const timer = setInterval(() => {
+			api.get("/whatsapp/").then(({ data }) => dispatch({ type: "LOAD_WHATSAPPS", payload: data })).catch(() => undefined);
+		}, 5000);
+		return () => clearInterval(timer);
+	}, [isAuth, starting]);
+
 	return { whatsApps, loading, error, reload: () => setAttempt(n => n + 1) };
 };
 
