@@ -68,3 +68,10 @@ describe("aviso de conexão caída", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("aviso com o QR já lido", () => {
+  it("status ainda 'qrcode' mas a nota diz que o QR foi lido: sem aviso de espera pela leitura", async () => {
+    await mount(number({ status: "qrcode", statusNote: NOTE, statusSince: ago(900), lastAttemptAt: ago(1) }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

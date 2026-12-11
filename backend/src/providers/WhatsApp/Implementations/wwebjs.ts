@@ -27,7 +27,7 @@ import { markSessionForCopy } from "../../../helpers/SessionCopy";
 import fs from "fs";
 import path from "path";
 import { onDisconnected } from "../../../services/SafetyServices/SendGuard";
-import { disconnectNote, isLogoutReason, qrIsStale, setAsideLoginIn } from "../SessionNotes";
+import { disconnectNote, isLogoutReason, qrIsStale, RECONNECT_MAX_ATTEMPTS, reconnectDelayMs, setAsideLoginIn } from "../SessionNotes";
 import { getIO } from "../../../libs/socket";
 import Whatsapp from "../../../models/Whatsapp";
 import AppError from "../../../errors/AppError";
@@ -749,7 +749,6 @@ const removeSession = (whatsappId: number): void => {
 };
 
 const reconnectAttempts = new Map<number, number>();
-const RECONNECT_MAX_ATTEMPTS = 6;
 
 // After the QR Code is read, WhatsApp Web must finish loading ("ready"). When it never does (little memory
 // for Chromium, or a WhatsApp Web update) the screen would stay on "QR CODE" forever: this timer says so and retries.
@@ -838,7 +837,7 @@ const retryLater = async (whatsappId: number, reason: string): Promise<void> => 
       getIO().emit("whatsappAlert", { whatsappId, name: row.name, ownerId: row.ownerId, reason });
       return;
     }
-    const delay = Math.min(2000 * 2 ** (attempt - 1), 60000);
+    const delay = reconnectDelayMs(attempt);
     logger.warn(`Session ${row.name}: ${reason}. Opening again in ${delay / 1000}s (attempt ${attempt})`);
     await row.update({ status: "OPENING", lastAttemptAt: new Date(), statusNote: `${reason[0].toUpperCase()}${reason.slice(1)}; abrindo de novo (tentativa ${attempt}).` });
     getIO().emit("whatsappSession", { action: "update", session: row });
@@ -2069,7 +2068,7 @@ const initOnce = async (whatsapp: Whatsapp): Promise<void> => {
           io.emit("whatsappAlert", { whatsappId: whatsapp.id, name: whatsapp.name, ownerId: whatsapp.ownerId, reason: String(reason) });
           return;
         }
-        const delay = Math.min(2000 * 2 ** (attempt - 1), 60000);
+        const delay = reconnectDelayMs(attempt);
         logger.warn(
           `Session ${sessionName} disconnected. Restarting in ${delay / 1000}s (attempt ${attempt})...`
         );

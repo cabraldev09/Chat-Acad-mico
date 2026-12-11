@@ -10,13 +10,14 @@ import { isManager } from "../../utils/access";
 
 // A number that stays disconnected stops receiving messages: the alert says so, with how long it has been down, as soon
 // as it is more than a blip (a reconnection takes a minute or two on its own).
-const DOWN = { DISCONNECTED: 3, TIMEOUT: 3, qrcode: 15, PAIRING: 15, OPENING: 15 };
+// The server reconnects by itself for about 20 minutes (waits that grow up to 5 min): asking for "Reconectar" before that is premature.
+const DOWN = { DISCONNECTED: 10, TIMEOUT: 10, qrcode: 15, PAIRING: 15, OPENING: 20 };
 const WHAT = { DISCONNECTED: "está desconectada", TIMEOUT: "não responde", qrcode: "está esperando a leitura do QR Code", PAIRING: "está esperando o pareamento", OPENING: "está abrindo há muito tempo" };
 
 // the QR Code was read and the conversations are coming (the server writes this note): not a number that fell. It only shows if the load
 // takes far longer than the server's own limit (10 minutes, after which it opens the session again)
 const LOADING_MIN = 30;
-const loading = (w) => w.status === "OPENING" && String(w.statusNote || "").startsWith("QR Code lido");
+const loading = (w) => ["OPENING", "qrcode", "PAIRING"].includes(w.status) && String(w.statusNote || "").startsWith("QR Code lido");
 const limitOf = (w) => (loading(w) ? LOADING_MIN : DOWN[w.status]);
 const whatOf = (w) => (loading(w) ? "está carregando as conversas" : WHAT[w.status]);
 
@@ -61,7 +62,7 @@ const ConnectionAlert = () => {
     ? "Abra Conexões e leia o QR Code com o celular (WhatsApp → Aparelhos conectados)."
     : loading(first.w)
       ? "O QR Code já foi lido; se não terminar, toque em Reconectar."
-      : "O sistema tenta reabrir sozinho; se continuar, toque em Reconectar.";
+      : "O sistema tenta reabrir sozinho (mantenha o celular ligado e com internet); se continuar, toque em Reconectar.";
   // "há 27 min" (since it is like this) or "(última tentativa há 2 min)"; loading after the QR was read always says since when it loads
   const lastOne = (d) => tried(d.w) && !loading(d.w);
   const howLong = (d) => (lastOne(d) ? `(última tentativa há ${since(d.minutes)})` : `há ${since(d.minutes)}`);
