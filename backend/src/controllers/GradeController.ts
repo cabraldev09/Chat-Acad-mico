@@ -9,10 +9,11 @@ import AppError from "../errors/AppError";
 import { isManagerRole, roleOf } from "../helpers/Roles";
 import Course from "../models/Course";
 import CourseRegulation from "../models/CourseRegulation";
+import Contact from "../models/Contact";
 import CommercialGrade from "../models/CommercialGrade";
 import { assertTicketAccess } from "../middleware/canAccessTicket";
 import ShowTicketService from "../services/TicketServices/ShowTicketService";
-import { ticketFromTarget } from "../helpers/ChatTarget";
+import { assertWindowOpen, connectionWindows, ticketFromTarget } from "../helpers/ChatTarget";
 import SendWhatsAppMedia from "../services/WbotServices/SendWhatsAppMedia";
 import SendWhatsAppMessage from "../services/WbotServices/SendWhatsAppMessage";
 import { gradePath, gradeView, importDefaultGrades, publishGrade, removeGrade } from "../analysis/Grades";
@@ -121,6 +122,14 @@ export const importDefaults = async (req: Request, res: Response): Promise<Respo
   return res.json(await importDefaultGrades());
 };
 
+// before sending: through which connections can this contact be written to now (the official API only inside the 24 h window)
+export const windows = async (req: Request, res: Response): Promise<Response> => {
+  const contact = await Contact.findByPk(Number(req.query.contactId), { attributes: ["id", "name", "isGroup", "channel"] });
+  if (!contact) throw new AppError("Contato não encontrado.", 404);
+  if (contact.isGroup) return res.json({ connections: [] });
+  return res.json({ connections: await connectionWindows(contact, Number(req.user.id)) });
+};
+
 const CAPTION_LIMIT = 1000;
 
 // Sends the matrix into a conversation: the summary text and/or the PDF, through the same safe path as any message
@@ -135,6 +144,7 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
   await assertTicketAccess(req, ticketId, "send");
   const ticket = await ShowTicketService(ticketId);
   if (ticket.status === "closed") throw new AppError("Só é possível enviar para conversas abertas.", 400);
+  await assertWindowOpen(ticket, await Contact.findByPk(ticket.contactId, { attributes: ["id", "name", "isGroup", "channel"] }) as Contact, Number(req.user.id));
   // with the PDF, the summary goes as its description (one message, like attaching a document with a caption);
   // a caption has a size limit, so a longer text goes first as its own message
   const summary = wantSummary ? gradeSummaryOf(g).trim() : "";

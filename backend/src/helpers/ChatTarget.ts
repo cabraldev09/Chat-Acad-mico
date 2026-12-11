@@ -6,6 +6,8 @@ import Contact from "../models/Contact";
 import Ticket from "../models/Ticket";
 import User from "../models/User";
 import Whatsapp from "../models/Whatsapp";
+import { lastInboundAt } from "../services/OutboundServices/LastInbound";
+import { inMessagingWindow } from "../services/OutboundServices/Policy";
 import ActivateForSending from "../services/TicketServices/ActivateForSending";
 import CreateTicketService from "../services/TicketServices/CreateTicketService";
 
@@ -71,6 +73,18 @@ const reaches = (contact: Contact, w: Whatsapp): boolean => {
   return c === "whatsapp" ? ch === "whatsapp" || ch === "whatsapp_cloud" : ch === c;
 };
 
+// can a free message go to this person through this connection now? The QR Code numbers have no window; the official API (and Instagram and
+// Messenger) only answer within 24 h of the last message of the person.
+export const windowOpen = async (contact: { id: number }, w: Pick<Whatsapp, "id" | "channel">): Promise<boolean> =>
+  inMessagingWindow(w.channel || "whatsapp", await lastInboundAt(contact.id, w.id));
+
+// the connected ones that can reach the person AND write to them now (window open), for the screens to offer
+export const openConnections = async (contact: Contact, me: number): Promise<Whatsapp[]> => {
+  const connected = (await sendableConnections(me)).filter(w => reaches(contact, w) && w.status === "CONNECTED");
+  const flags = await Promise.all(connected.map(w => windowOpen(contact, w)));
+  return connected.filter((_, i) => flags[i]);
+};
+
 // The connection to write to a person in when nobody chose one. It never depends on a connection marked as default (a missing or
 // disconnected default used to stop every send with "no default WhatsApp"): it picks among the connections that are CONNECTED, can reach
 // this person and that I may use, in this order: the number the person already talked to; my own number; the one marked as default; the
@@ -80,7 +94,12 @@ export const pickConnection = async (contact: Contact, me: number, ask = true): 
   const reachable = (await sendableConnections(me)).filter(w => reaches(contact, w));
   const connected = reachable.filter(w => w.status === "CONNECTED");
   // opening a conversation by hand (to read it, or to write when the number comes back) does not need the number online right now
-  const usable = connected.length || ask ? connected : reachable;
+  const connectedOrAll = connected.length || ask ? connected : reachable;
+  // a free message only goes where the 24 h window is open (a QR Code number never closes): those come first, so a grade is not refused
+  // by the official number when a QR Code number can send it
+  const flags = await Promise.all(connectedOrAll.map(w => windowOpen(contact, w)));
+  const open = connectedOrAll.filter((_, i) => flags[i]);
+  const usable = open.length ? open : connectedOrAll;
   if (!usable.length) throw new AppError("Nenhuma conexão de WhatsApp está conectada para falar com esta pessoa. Confira a página de Conexões.", 400);
   const last = await Ticket.findOne({
     where: { contactId: contact.id, whatsappId: { [Op.in]: usable.map(w => w.id) } } as any,
@@ -116,9 +135,16 @@ const personTicket = async (contact: Contact, wanted: number | null, me: number)
   const pool = wanted ? open.filter(t => t.whatsappId === wanted) : open;
   // mine first, then the one nobody took
   const own = pool.find(t => t.userId === me) || pool.find(t => usable(t) && t.segment !== "onboarding");
-  if (own) return own.id;
+  // my conversation is in a number whose 24 h window closed (official API) while another number can write now: that one is taken
+  let alternative: Whatsapp | null = null;
+  if (own) {
+    const current = own.whatsappId ? await Whatsapp.findByPk(own.whatsappId, { attributes: ["id", "channel"] }) : null;
+    if (wanted || !current || (await windowOpen(contact, current))) return own.id;
+    alternative = (await openConnections(contact, me))[0] || null;
+    if (!alternative) return own.id;
+  }
 
-  const target = wanted ? await Whatsapp.findByPk(wanted) : await pickConnection(contact, me);
+  const target = wanted ? await Whatsapp.findByPk(wanted) : alternative || await pickConnection(contact, me);
   if (!target) throw new AppError("Conexão não encontrada.", 404);
   const busy = open.find(t => t.whatsappId === target.id);
   if (busy) {
@@ -135,6 +161,27 @@ const personTicket = async (contact: Contact, wanted: number | null, me: number)
     });
   }
   return (await CreateTicketService({ contactId: contact.id, status: "open", userId: me, whatsappId: target.id })).id;
+};
+
+// the send is about to start in this conversation: if its number cannot write now (official API, window closed), nothing is sent half-way;
+// the person is asked to pick another connection that can, or told there is none
+export const assertWindowOpen = async (ticket: Ticket, contact: Contact, me: number): Promise<void> => {
+  if (contact.isGroup || !ticket.whatsappId) return;
+  const current = await Whatsapp.findByPk(ticket.whatsappId, { attributes: ["id", "channel"] });
+  if (!current || (await windowOpen(contact, current))) return;
+  const others = (await openConnections(contact, me)).filter(w => w.id !== current.id);
+  if (!others.length) throw new AppError("ERR_MESSAGING_WINDOW_CLOSED", 409);
+  throw new AppError(CHOOSE_CONNECTION, 409, {
+    message: `A janela de 24 h do número oficial com ${contact.name} está fechada. Envie por um número de QR Code (sem essa limitação).`,
+    connections: others.map(connectionView)
+  });
+};
+
+// what the screen shows before sending: the connections that reach the person and whether each can write now
+export const connectionWindows = async (contact: Contact, me: number) => {
+  const reachable = (await sendableConnections(me)).filter(w => reaches(contact, w) && w.status === "CONNECTED");
+  const flags = await Promise.all(reachable.map(w => windowOpen(contact, w)));
+  return reachable.map((w, i) => ({ ...connectionView(w), windowOpen: flags[i] }));
 };
 
 export const ticketFromTarget = async (req: Request, body: TargetBody, options: TargetOptions = {}): Promise<number> => {

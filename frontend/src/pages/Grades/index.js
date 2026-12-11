@@ -48,8 +48,18 @@ const SendDialog = ({ grade, onClose }) => {
   const [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState(null); // { message, connections } when the server asks which connection
   const [whatsappId, setWhatsappId] = useState("");
+  const [windows, setWindows] = useState([]); // the connections that reach the contact and whether each can write now (24 h window)
 
-  useEffect(() => { if (grade) { setContact(null); setChoice(null); setWhatsappId(""); } }, [grade]);
+  useEffect(() => { if (grade) { setContact(null); setChoice(null); setWhatsappId(""); setWindows([]); } }, [grade]);
+  // warns before sending: the official API only writes inside the 24 h window; a QR Code number has no such limit
+  useEffect(() => {
+    if (!grade || !contact || contact.isGroup) { setWindows([]); return undefined; }
+    let alive = true;
+    api.get("/grades/windows", { params: { contactId: contact.id } })
+      .then(({ data }) => { if (alive) setWindows((data && data.connections) || []); })
+      .catch(() => { if (alive) setWindows([]); });
+    return () => { alive = false; };
+  }, [grade, contact]);
 
   if (!grade) return null;
   const pick = (c) => { setContact(c); setChoice(null); setWhatsappId(""); };
@@ -68,6 +78,8 @@ const SendDialog = ({ grade, onClose }) => {
     }
     setBusy(false);
   };
+  const closed = windows.filter((w) => !w.windowOpen);
+  const open = windows.filter((w) => w.windowOpen);
   const options = (choice && choice.connections) || [];
   const blocked = !!choice && (!options.length || !whatsappId);
 
@@ -79,6 +91,24 @@ const SendDialog = ({ grade, onClose }) => {
           ? "A grade vai para o grupo pelo número de QR Code que participa dele. Com o PDF, o resumo vai como descrição dele, numa mensagem só."
           : "Se você já tem uma conversa aberta com o contato, o envio vai nela. Se não tem, abrimos uma conversa para você. Com o PDF, o resumo vai como descrição dele, numa mensagem só."}
       </p>
+      {contact && !choice && closed.length > 0 && (
+        <div role="status" className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {open.length > 0 ? (
+            <>
+              <span>A janela de 24 h do número oficial ({closed.map((w) => w.name).join(", ")}) está fechada para {contact.name}. A grade vai por um número que pode escrever agora.</span>
+              <label className="grid gap-1 text-xs font-medium text-slate-700">
+                Enviar pela conexão
+                <select value={whatsappId} onChange={(e) => setWhatsappId(e.target.value)} className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900">
+                  <option value="">Automático</option>
+                  {open.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </label>
+            </>
+          ) : (
+            <span>A janela de 24 h do número oficial ({closed.map((w) => w.name).join(", ")}) está fechada para {contact.name}, e não há número de QR Code conectado que alcance essa pessoa. O envio vai falhar até ela responder ou até você conectar um número de QR Code em Conexões.</span>
+          )}
+        </div>
+      )}
       {choice && (
         <div role="alert" className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <span>{choice.message}</span>
