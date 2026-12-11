@@ -4237,7 +4237,7 @@ const postMeta = (id, payload, secret, badSig) => {
       sql(`UPDATE Users SET whatsappId = NULL WHERE id = 1`);
       try {
         const fresh = sql(`INSERT INTO Contacts (name, number, email, isGroup, kind, channel, createdAt, updatedAt) VALUES ('Sem Padrão Grade', '5569933339471', '', false, 'person', 'whatsapp', NOW(), NOW()) RETURNING id`).split("\n")[0];
-        const usable = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') IN ('whatsapp', 'whatsapp_cloud') AND (ownerId IS NULL OR ownerId = 1)`));
+        const usable = Number(sql(`SELECT COUNT(*) FROM Whatsapps WHERE status = 'CONNECTED' AND COALESCE(channel, 'whatsapp') = 'whatsapp' AND (ownerId IS NULL OR ownerId = 1)`)); // the official number is not offered: this person has no message inside its 24 h window
         const noDefault = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
         assert(noDefault.data.error !== "ERR_NO_DEF_WAPP_FOUND" && !/Padrão desconectado/.test(JSON.stringify(noDefault.data)), `the default connection decided the send ${noDefault.status} ${JSON.stringify(noDefault.data)}`);
         assert(sql(`SELECT COUNT(*) FROM Tickets WHERE contactId = ${fresh} AND whatsappId = ${deadDefault}`) === "0", "a conversation was opened in the disconnected default");
@@ -4248,6 +4248,8 @@ const postMeta = (id, payload, secret, badSig) => {
         if (cid && sql(`SELECT status FROM Whatsapps WHERE id = ${cid}`) === "CONNECTED") {
           sql(`DELETE FROM Tickets WHERE contactId = ${fresh}`);
           sql(`INSERT INTO Tickets (status, contactId, whatsappId, unreadMessages, isGroup, segment, isHistorical, lastMessage, lastMessageAt, createdAt, updatedAt) VALUES ('closed', ${fresh}, ${cid}, 0, false, 'sales', false, 'oi', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days', NOW() - INTERVAL '3 days')`);
+          // the person wrote to the official number a few hours ago: its 24 h window is open, so it is the number used
+          sql(`INSERT INTO Messages (id, ticketId, body, fromMe, read, mediaType, ack, createdAt, updatedAt) VALUES ('grade-window-open', (SELECT id FROM Tickets WHERE contactId = ${fresh} ORDER BY id DESC LIMIT 1), 'oi', false, true, 'chat', 0, NOW() - INTERVAL '2 hours', NOW())`);
           const again = await http.post(`/grades/${marketing.id}/send`, { contactId: Number(fresh), pdf: false }, auth());
           assert(again.data.error !== "ERR_CHOOSE_CONNECTION" && again.data.error !== "ERR_NO_DEF_WAPP_FOUND", `the number of the last conversation ${again.status} ${JSON.stringify(again.data)}`);
           assert(sql(`SELECT whatsappId FROM Tickets WHERE contactId = ${fresh} AND status <> 'closed' ORDER BY id DESC LIMIT 1`) === String(cid), "the conversation did not open in the number the person talked to");
